@@ -357,14 +357,28 @@ function isScpLike(url: string): boolean {
   return /^([^@/]+@)?[A-Za-z0-9._-]+:(?![/0-9])/.test(url);
 }
 
-/**
- * Browser-only proactive CORS guard. In a browser (`globalThis.location.origin`
- * present), a cross-origin smart-HTTP target with NO corsProxy will be blocked
- * by the same-origin policy → throw a directed error pointing at the proxy
- * env-config. In Node (no `location`) this is INERT so real-server integration
- * tests can drive actual cross-origin requests.
- */
+const hasLogin = (address: string): boolean => {
+  const url = URL.parse(address);
+  return !!(url?.username || url?.password);
+};
+
+/** `given`: the repository has a login, by default the one of its address. */
+export function assertOneLogin(
+  url: string,
+  corsProxy: string,
+  given = hasLogin(escapedLogin(url)),
+): void {
+  if (given && hasLogin(corsProxy)) {
+    throw new NotImplementedError(
+      'git.cors.logins',
+      'proxy and repository logins share Authorization — remove the login from one address',
+    );
+  }
+}
+
+/** Named remotes may allow the page. Refuse explicit cross-origin URLs before the request. */
 export function assertCorsReachable(url: string, corsProxy: string): void {
+  assertOneLogin(url, corsProxy);
   const loc = (browserGlobals() as { location?: { origin?: string } }).location;
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
@@ -376,7 +390,7 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   if (target.origin !== loc.origin && !corsProxy) {
     throw new NotImplementedError(
       'git.cors',
-      'cross-origin git smart-HTTP needs a CORS proxy — set RIFTY_GIT_CORS_PROXY (browser same-origin ceiling)',
+      'cross-origin git smart-HTTP needs a trusted proxy — export RIFTY_GIT_CORS_PROXY in the terminal or set it in the command environment. The proxy sees the repository login when requested.',
     );
   }
 }

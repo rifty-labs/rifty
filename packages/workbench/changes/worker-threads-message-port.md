@@ -1,0 +1,1 @@
+- No COI: in `node a.js && node b.js` a `MessagePort` that still held `a.js` at its `process.exit()` is closed with it, and `b.js` runs. Before, it was refused (`no-coi.nodeAfterLiveExit`).

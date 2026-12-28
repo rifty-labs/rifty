@@ -76,6 +76,11 @@ export class InstallClaimGuard {
 
   assertWrites(paths: readonly string[]): void {
     this.assertPaths(paths);
+    this.assertAdmitted(paths);
+  }
+
+  /** Enough for a chmod: permission bits forge no claim. */
+  assertAdmitted(paths: readonly string[]): void {
     const blocked = this.#pending && paths.find(this.#pending);
     if (blocked) throw new Error(`contents write before preflight: ${blocked}`);
   }

@@ -1,0 +1,1 @@
+- The guest bundle holds `node-comparisons.js`, Node's deep comparison.

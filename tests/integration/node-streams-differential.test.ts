@@ -92,8 +92,9 @@ const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 // m10 counts a host signal's listeners: rifty's `getEventListeners` reads only its own targets.
 // TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
 const HOST_TARGET = 'runtime-js/stream-core-abort-listeners-host-event-target';
-// TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
-const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
+// This realm tells no place of a throw, as the isolate; the browser hosts do.
+// TODO(backlog: runtime-js/isolate-fatal-report-header)
+const NO_PLACE = 'runtime-js/isolate-fatal-report-header';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
 // TODO(backlog: runtime-js/process-argv0-in-warning-hint)
 const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
@@ -129,22 +130,21 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw TypeError',
     ),
   },
-  // The `Emitted 'error'` line is Node's; what is left is the fatal report's form (no blank line and
-  // no `Node.js v…` line).
+  // What is left is the blank line under the place.
   'e1-unhandled-error': {
     stderr: pin(
-      BROWSER_FATAL,
+      NO_PLACE,
       "\nError: boom\nEmitted 'error' event on Readable instance at:\n\nNode.js v24.16.0\n",
-      "Error: boom\nEmitted 'error' event on Readable instance at:\n",
+      "Error: boom\nEmitted 'error' event on Readable instance at:\n\nNode.js v24.16.0\n",
     ),
   },
-  // As e1; the missing `[ERR_UNHANDLED_ERROR]` and own properties: in-process Node's realm hook keys on
-  // Node's own `kIsNodeError` (ADR-0581, in-process only).
+  // As e1; the missing `[ERR_UNHANDLED_ERROR]`: in-process Node's realm hook keys on Node's own
+  // `kIsNodeError` (ADR-0581, in-process only). The brace Node prints on a frame of its own.
   'e2-unhandled-non-error': {
     stderr: pin(
-      BROWSER_FATAL,
+      NO_PLACE,
       "\nError [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js v24.16.0\n",
-      "Error: Unhandled error. ('str')\n",
+      "Error: Unhandled error. ('str') {\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js v24.16.0\n",
     ),
   },
   // The `(Use `rifty --trace-warnings …`)` hint; the warnings' text and classes are Node's.
@@ -164,16 +164,16 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
   },
   'p1-intrinsics-replaced: Array.prototype.shift throws': {
     stderr: pin(
-      BROWSER_FATAL,
+      NO_PLACE,
       '\nError: replaced shift called\n\nNode.js v24.16.0\n',
-      'Error: replaced shift called\n',
+      'Error: replaced shift called\n\nNode.js v24.16.0\n',
     ),
   },
   'p1-intrinsics-replaced: Array.prototype.splice throws': {
     stderr: pin(
-      BROWSER_FATAL,
+      NO_PLACE,
       '\nError: replaced splice called\n\nNode.js v24.16.0\n',
-      'Error: replaced splice called\n',
+      'Error: replaced splice called\n\nNode.js v24.16.0\n',
     ),
   },
   'p1-intrinsics-replaced: String.prototype.includes throws': {
@@ -200,13 +200,13 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
   // `timers.ts` `runImmediateTurn` reads the live `Map.prototype.get`: an uncaught throw in an immediate.
   'p1-intrinsics-replaced: Map.prototype.get throws': {
     exit: pin(LIVE, '0', '1'),
-    stderr: pin(LIVE, '', 'Error: replaced get called\n'),
+    stderr: pin(LIVE, '', 'Error: replaced get called\n\nNode.js v24.16.0\n'),
     stdout: pin(LIVE, 'Map.prototype.get throws => A.B.C. 12 hello intrinsics finished:ok\n', ''),
   },
   // The same turn's live `Map.prototype.delete`.
   'p1-intrinsics-replaced: Map.prototype.delete throws': {
     exit: pin(LIVE, '0', '1'),
-    stderr: pin(LIVE, '', 'Error: replaced delete called\n'),
+    stderr: pin(LIVE, '', 'Error: replaced delete called\n\nNode.js v24.16.0\n'),
     stdout: pin(
       LIVE,
       'Map.prototype.delete throws => A.B.C. 12 hello intrinsics finished:ok\n',

@@ -68,3 +68,8 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
   function) ends the server; Node answers 500. Compat `modules.md`, parity `domain/rejections-to-process`.
 - (-) A program that catches in its own `try` an error thrown in a nested `domain.run` keeps, as in Node,
   that domain entered.
+
+## Corrections
+
+- 2026-12-27 — §8: the first async context no longer retires the realm: `queueMicrotask` is the global's own there
+  (ADR-0703 §4), and its wrapper ends with the program (ADR-0636 §5). `no-coi-shared-realm.spec.ts`.

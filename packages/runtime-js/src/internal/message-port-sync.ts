@@ -8,14 +8,18 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
+import { asyncContext, runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
+import { clearImmediate, setImmediate } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
+import { hostSetTimeout } from './node-ipc-inbox.ts';
 import { invalidArgType } from './node-received.ts';
 
-/** ADR-0447's, on every port of the realm. */
-type RefPort = MessagePort & { ref(): void; unref(): void };
+// A DOM environment (happy-dom, jsdom) puts its own over the global ones; a port takes the realm's.
+const NativeEvent = globalThis.Event;
+const NativeMessageEvent = globalThis.MessageEvent;
+
 type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): unknown };
 /** What a moved port's posts need of `worker_threads`, which not every realm holds. */
 export interface PortMessageCodec {
@@ -35,20 +39,35 @@ interface Outbox {
   end(): void;
 }
 
-/** What `new Worker` sends beside a port it moves. */
-export interface PortLink {
-  /** `null`: the port had posted before, so counts would not match; the kept end only listens. */
-  readonly log: SharedArrayBuffer | null;
-  /** The kept end's last message, never shown: it closed. Only the two ends know it. */
-  readonly closed: string;
+/** `'close'` is asked of a pair split any way but by `worker_threads`. */
+export const CLOSE_UNTOLD =
+  'the other end went elsewhere than into a thread by worker_threads, and the browser does not tell that it closed';
+
+/** An end of a pair made here. */
+export interface PairEnd {
+  /** Either end was closed. */
+  readonly closed: boolean;
+  readonly moved: boolean;
+  /** Messages it posted here. */
+  readonly posted: number;
+  readonly port: MessagePort;
+  readonly peer: PairEnd;
 }
 
 /** The realm's bookkeeping of its ports (`message-port-ref.ts`). */
 export interface PortRealm {
   /** The port was closed or moved here. */
   detached(port: object): boolean;
-  /** `ref`/`unref` work on a port that came by `adopt`; returns its release for good. */
-  own(port: MessagePort): () => void;
+  /** An end whose pair was made here and is still here whole. */
+  whole(port: object): PairEnd | undefined;
+  /** The other end of a pair split between threads, unless it is lost. */
+  far(port: object): { readonly over: boolean; readonly posted: number } | undefined;
+  /** The async context a port was made in, one that came by a transfer: the current one. */
+  frame(port: object): typeof asyncContext.c;
+  /** Its `'close'` event was: `ref` holds nothing any more. */
+  over(port: object): void;
+  /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
+  hears(port: object, on: boolean): void;
 }
 
 interface Inbox {
@@ -61,6 +80,7 @@ interface Added {
   readonly type: string;
   readonly listener: Listener;
   readonly capture: boolean;
+  readonly web: boolean;
   readonly native: (event: Event) => void;
 }
 interface AddOptions {
@@ -73,39 +93,58 @@ const addOptions = (options: unknown): AddOptions =>
   typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
 
 interface PortState {
-  /** `on`'s listeners, and `addEventListener`'s of `'message'`: one list, as in Node. */
+  /** `on`'s listeners, and `addEventListener`'s of `'message'` and `'close'`: one list, as in Node. */
   readonly added: Added[];
   /** Messages that arrived and no listener or synchronous read has taken yet. */
   readonly held: MessageEvent[];
   /** Turns posted for them. */
   due: number;
-  /** The kept end of such a pair: its last message. */
-  kept: string | null;
+  /** Messages that arrived. */
+  arrived: number;
+  /** `start()` with no listener: what arrives is lost, as in Node. */
+  flowing: boolean;
   inbox: Inbox | null;
-  /** In the thread: what its kept end's `close()` looks like, and what it does. */
-  end: { readonly closed: string; release(): void } | null;
 }
 
 export interface MessagePortSync {
   /** The kept end of a pair whose other end moves into a thread, which writes the log. */
-  keep(port: MessagePort, link: PortLink): void;
+  keep(port: MessagePort, log: SharedArrayBuffer): void;
   /** In that thread: the moved end. */
-  adopt(port: MessagePort, link: PortLink, codec: PortMessageCodec): void;
+  write(port: MessagePort, log: SharedArrayBuffer, codec: PortMessageCodec): void;
+  /** Messages it received. */
+  arrived(port: object): number;
+  /** A port that came from another thread, with that count. */
+  begin(port: MessagePort, arrived: number): void;
+  /** Its other end, in another thread, ended. */
+  ended(port: MessagePort): void;
+  /** Its other end went where nobody can tell, and it waits for the close. */
+  lost(port: MessagePort): void;
+  /** `then`, once each of `ports` whose messages are on their way had its `'close'`. */
+  afterEnds(ports: readonly MessagePort[], then: () => void): void;
   /** `null`: nothing unread. */
   receive(port: MessagePort): { readonly bytes: Uint8Array } | { readonly value: unknown } | null;
-  /** A port `adopt` took. */
+  /** A port `write` took. */
   outbox(port: object): Outbox | undefined;
-  /** Before a transfer of `port`; `true` = `moved` wants to know that it happened. */
-  leaving(port: object): boolean;
-  moved(port: object): void;
-  /** Before `port.close()` takes effect. */
-  closing(port: object): void;
+  /** Before a transfer of `port`. */
+  leaving(port: object): void;
+  /** Node closes the object a port moved from. */
+  left(port: object): void;
+  /** `on` listens to its `'close'`: its other end, moved, could not tell it. */
+  hearsClose(port: object): boolean;
+  /** Before `port.close(callback)` takes effect. */
+  closing(port: object, callback: unknown): void;
+  /** After it. */
+  closed(port: object): void;
+  /** Returns what drops the `'close'` events on their way since: the program that waits for them ended. */
+  capture(): () => void;
 }
 
 // A program may replace the global one (vitest's jsdom does).
 const { MessageEvent } = globalThis;
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
+/** Turns of the loop with no message: none is on its way. A posted one takes two at most. */
+const LOST_AFTER = 1000;
 /** Node's other emitter methods: by name, no program needs them yet. */
 const ABSENT = [
   ['emit', 2],
@@ -123,8 +162,9 @@ export function installMessagePortSync(
 ): MessagePortSync {
   const states = new WeakMap<object, PortState>();
   const outboxes = new WeakMap<object, Outbox>();
-  const { addEventListener, removeEventListener, dispatchEvent, start, postMessage } =
-    Port.prototype;
+  /** Ports whose `'close'` event is over. */
+  const told = new WeakSet<object>();
+  const { addEventListener, removeEventListener, dispatchEvent, start } = Port.prototype;
   const onmessage = Object.getOwnPropertyDescriptor(Port.prototype, 'onmessage') as {
     get(this: MessagePort): unknown;
     set(this: MessagePort, value: unknown): void;
@@ -142,27 +182,26 @@ export function installMessagePortSync(
       added: [],
       held: [],
       due: 0,
-      kept: null,
+      arrived: 0,
+      flowing: false,
       inbox: null,
-      end: null,
     };
     state = created;
     // Added before every other listener, so called first (a port has no capture phase). Two or more hear
     // the message from `give`: the browser runs ticks and promise jobs between them, Node after the last.
     // One alone (each port of rifty's own) hears the browser's event.
     const arrive = (event: Event): void => {
-      const { inbox, end } = created;
+      const { inbox } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
-      const over = end !== null && (event as MessageEvent).data === end.closed;
-      if (inbox !== null && !over) inbox.delivered += 1;
-      const read = inbox !== null && inbox.delivered <= inbox.reader.taken; // synchronously already
-      if (over || read) {
-        event.stopImmediatePropagation();
-        if (over) end.release();
+      created.arrived += 1;
+      if (inbox !== null && ++inbox.delivered <= inbox.reader.taken) {
+        event.stopImmediatePropagation(); // read synchronously already
+        endIfClosed(port);
         return;
       }
       inbox?.reader.skip();
       const hear = listeners(port, created);
+      if (hear === 0 && created.flowing) return;
       const next = () => give(port, created);
       const first = created.held.push(event as MessageEvent) === 1;
       const waits = hear === 0 || !first || turnMustWait(next);
@@ -188,18 +227,100 @@ export function installMessagePortSync(
 
   /** The oldest message, to every listener there is. */
   const give = (port: MessagePort, state: PortState): void => {
-    if (realm.detached(port) || !listened(port, state)) return;
+    const heard = listened(port, state);
+    if (realm.detached(port) || !(heard || state.flowing)) return;
     const held = state.held.shift();
-    if (held !== undefined)
+    if (held !== undefined && heard)
       dispatchEvent.call(
         port,
-        new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
+        new NativeMessageEvent('message', { data: held.data, ports: [...held.ports] }),
       );
+  };
+
+  /** It hears that its other end closed. */
+  const paired = (port: object): boolean => Boolean(realm.whole(port) ?? realm.far(port));
+  const hearsClose = (port: object, web: boolean): boolean =>
+    states.get(port)?.added.some((one) => one.type === 'close' && (web || !one.web)) === true;
+
+  /**
+   * Node tells both ends of a closed pair, each once it has its messages. The browser tells neither:
+   * what the other end posted is counted.
+   */
+  const end = (port: MessagePort): void => {
+    if (told.has(port)) return;
+    const pair = realm.whole(port);
+    if (paired(port) && !realm.detached(port)) {
+      if (!(pair ? told.has(pair.peer.port) : realm.far(port)?.over)) return; // it will ask
+      // It asks again when somebody listens, or what was read synchronously arrives.
+      if (unread(port)) return;
+    }
+    told.add(port);
+    realm.over(port);
+    dispatchEvent.call(port, new NativeEvent('close'));
+    states.delete(port);
+    if (pair) endSoon(pair.peer.port, false);
+  };
+  /** Messages the other end posted to it. */
+  const posted = (port: MessagePort): number =>
+    (realm.whole(port)?.peer ?? realm.far(port))?.posted ?? 0;
+  /** Some did not arrive, or no listener took them. */
+  const unread = (port: MessagePort): boolean => {
+    const state = states.get(port);
+    return (state?.arrived ?? 0) < posted(port) || Boolean(state?.held.length);
+  };
+  /**
+   * What the other end posted here is on its way to this one's listener. One the program kept from
+   * `arrive` (a listener it added past this module stopped it) never comes, and Node ends all the same.
+   */
+  const awaiting = (port: MessagePort): (() => boolean) => {
+    let turns = 0;
+    let arrived = 0;
+    return () => {
+      const state = states.get(port);
+      if (!state || !paired(port) || realm.detached(port)) return false;
+      const heard = listened(port, state);
+      const holds = heard && state.held.length > 0;
+      if (!holds && !((heard || state.flowing) && state.arrived < posted(port))) return false;
+      if (state.arrived > arrived || holds) turns = 0;
+      arrived = state.arrived;
+      turns += 1;
+      if (turns > LOST_AFTER) state.arrived = posted(port);
+      return turns <= LOST_AFTER;
+    };
+  };
+  /** Turns of `inTurn` to come. */
+  const ending = new Set<ReturnType<typeof setImmediate>>();
+  const inTurn = (port: MessagePort, holds: boolean, run: () => void): void => {
+    const { c } = asyncContext;
+    asyncContext.c = realm.frame(port);
+    const turn = setImmediate(() => {
+      ending.delete(turn);
+      run();
+    });
+    ending.add(turn);
+    asyncContext.c = c;
+    if (!holds) turn.unref();
+  };
+  /**
+   * `end`, in a turn of its own, behind what is on its way `to` an end. `holds`: Node's loop waits for
+   * the end that was closed, for the other one only while the port is referenced.
+   */
+  const endSoon = (port: MessagePort, holds: boolean, to = port): void => {
+    if (told.has(port)) return;
+    const waits = awaiting(to);
+    // Another thread's messages take time, not turns.
+    const again = realm.far(to) ? () => hostSetTimeout(queue, 0) : () => queue();
+    const queue = (): void => inTurn(port, holds, () => (waits() ? again() : end(port)));
+    queue();
+  };
+  const endIfClosed = (port: MessagePort): void => {
+    if ((realm.whole(port)?.closed || realm.far(port)?.over) && !realm.detached(port))
+      endSoon(port, false);
   };
 
   /** The messages a stopped port held, each in a task of its own, while somebody listens. */
   const replay = (port: MessagePort, state: PortState): void => {
-    const holds = state.end === null; // in a thread its listener holds the port, or was told not to
+    const holds = !realm.far(port); // its listener does, or was told not to
     for (; state.due < state.held.length; state.due += 1)
       turn(() => {
         state.due -= 1;
@@ -207,17 +328,18 @@ export function installMessagePortSync(
       }, holds);
   };
 
-  /** Runs `change`; the first `'message'` listener starts the port, in a thread it holds it too. */
+  /** Runs `change`; the first `'message'` listener starts the port. */
   const changing = (port: MessagePort, state: PortState, change: () => void): void => {
     const before = listened(port, state);
     change();
     const after = listened(port, state);
     if (before === after) return;
-    // Elsewhere here a listener holds no port (ADR-0447).
-    if (state.end !== null) (port as RefPort)[after ? 'ref' : 'unref']();
+    state.flowing = false;
+    realm.hears(port, after);
     if (!after) return;
     start.call(port);
     replay(port, state);
+    endIfClosed(port);
   };
 
   const add = (
@@ -239,13 +361,13 @@ export function installMessagePortSync(
       // work on while the process ends (its children's output).
       if (!web && isActiveProcessExiting()) return;
       if (once) remove(port, type, listener, capture);
-      const value = !web && event instanceof MessageEvent ? event.data : event;
+      const value = !web && event instanceof NativeMessageEvent ? event.data : event;
       if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
       else listener.handleEvent(value);
     };
     changing(port, state, () => {
       addEventListener.call(port, type, native, { capture });
-      state.added.push({ type, listener, capture, native });
+      state.added.push({ type, listener, capture, web, native });
     });
   };
 
@@ -267,8 +389,8 @@ export function installMessagePortSync(
     if (listener === undefined || listener === null) return port;
     if (typeof listener !== 'function' && typeof listener !== 'object')
       throw invalidArgType('"listener" argument', 'an instance of EventListener', listener);
-    if (type === 'close')
-      throw new NotImplementedError('MessagePort.close-event', 'the browser tells no port its end');
+    if (type === 'close' && !paired(port) && !told.has(port) && !realm.detached(port))
+      throw new NotImplementedError('MessagePort.close-event', CLOSE_UNTOLD);
     add(port, type, listener, { once }, false);
     return port;
   };
@@ -292,13 +414,26 @@ export function installMessagePortSync(
     },
     addEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       const kind = typeof listener;
-      if (`${type}` !== 'message' || !listener || (kind !== 'function' && kind !== 'object'))
-        return addEventListener.call(this, type, listener as EventListener, options as AddOptions);
-      add(this, 'message', listener, addOptions(options), true);
+      const name = `${type}`;
+      if (
+        (name !== 'message' && name !== 'close') ||
+        !listener ||
+        (kind !== 'function' && kind !== 'object')
+      )
+        addEventListener.call(this, type, listener as EventListener, options as AddOptions);
+      else add(this, name, listener, addOptions(options), true);
     },
     removeEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       removeEventListener.call(this, type, listener as EventListener, options as AddOptions);
       remove(this, `${type}`, listener, options);
+    },
+    start(this: MessagePort) {
+      start.call(this);
+      const state = stateOf(this);
+      if (listened(this, state)) return;
+      state.flowing = true;
+      replay(this, state);
+      endIfClosed(this);
     },
   };
   for (const [name, length] of ABSENT) {
@@ -328,14 +463,10 @@ export function installMessagePortSync(
   });
 
   return {
-    keep(port, { log, closed }) {
-      const state = stateOf(port);
-      state.kept = closed;
-      if (log !== null) state.inbox = { reader: new PortLogReader(log), delivered: 0 };
+    keep(port, log) {
+      stateOf(port).inbox = { reader: new PortLogReader(log), delivered: 0 };
     },
-    adopt(port, { log, closed }, codec) {
-      stateOf(port).end = { closed, release: realm.own(port) };
-      if (log === null) return;
+    write(port, log, codec) {
       const writer = new PortLogWriter(log);
       outboxes.set(port, {
         record: (clone) => writer.append(codec.encode(clone)),
@@ -344,16 +475,42 @@ export function installMessagePortSync(
         end: () => writer.end(),
       });
     },
+    arrived: (port) => states.get(port)?.arrived ?? 0,
+    begin(port, arrived) {
+      stateOf(port).arrived = arrived;
+    },
+    ended: endIfClosed,
+    lost: (port) =>
+      inTurn(port, false, () => {
+        throw new NotImplementedError('MessagePort.close-event', CLOSE_UNTOLD);
+      }),
+    afterEnds(ports, then) {
+      const waits = (port: MessagePort): boolean => {
+        const far = realm.far(port);
+        if (far === undefined || told.has(port) || realm.detached(port)) return false;
+        const state = states.get(port);
+        return !unread(port) || Boolean(state && (state.flowing || listened(port, state)));
+      };
+      const ask = (): void => {
+        if (ports.some(waits)) hostSetTimeout(ask, 0);
+        else then();
+      };
+      ask();
+    },
     outbox: (port) => outboxes.get(port),
     receive(port) {
       const state = states.get(port);
-      if (!state?.inbox && realm.detached(port)) return null;
+      if (!state?.inbox && (told.has(port) || realm.detached(port))) return null;
       if (!state?.inbox)
         throw new NotImplementedError(
           RECEIVE,
           "it reads a port whose other end, never posted on before, went into a Worker by the constructor's transferList",
         );
-      if (state.held.length > 0) return { value: state.held.shift()?.data };
+      if (state.held.length > 0) {
+        const { data } = state.held.shift() as MessageEvent;
+        endIfClosed(port);
+        return { value: data };
+      }
       // The port has its own copy of what is read here: started, it lets go of it.
       start.call(port);
       const read = state.inbox.reader.take();
@@ -378,23 +535,37 @@ export function installMessagePortSync(
           'MessagePort.transfer.read',
           'messages taken off this port, or held since its last listener left, cannot move with it',
         );
-      return Boolean(state?.kept || state?.end);
     },
-    moved(port) {
-      states.get(port)?.inbox?.reader.close();
-      states.delete(port);
+    left(port) {
+      const state = states.get(port);
+      state?.inbox?.reader.close();
+      if (state) state.inbox = null;
       outboxes.get(port)?.end();
       outboxes.delete(port);
+      endSoon(port as MessagePort, true);
     },
-    closing(port) {
-      const state = states.get(port);
-      if (state?.kept && !realm.detached(port)) {
-        if (!state.inbox?.reader.closed) postMessage.call(port as MessagePort, state.kept);
-        state.inbox?.reader.close();
-      }
+    hearsClose: (port) => hearsClose(port, false),
+    closing(port, callback) {
+      if (typeof callback === 'function')
+        add(port as MessagePort, 'close', callback as Listener, { once: true }, false);
+      states.get(port)?.inbox?.reader.close();
       outboxes.delete(port);
       // Node closes on a later turn: what is unread can be read until then.
-      queueMicrotask(() => states.delete(port));
+      if (!paired(port)) queueMicrotask(() => states.delete(port));
+    },
+    closed(port) {
+      if (paired(port) || hearsClose(port, true))
+        endSoon(port as MessagePort, true, realm.whole(port)?.peer.port);
+    },
+    capture() {
+      const before = new Set(ending);
+      return () => {
+        for (const turn of ending) {
+          if (before.has(turn)) continue;
+          clearImmediate(turn);
+          ending.delete(turn);
+        }
+      };
     },
   };
 }

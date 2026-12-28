@@ -33,12 +33,12 @@ export const isObject = (value: unknown): value is object =>
 const { add, delete: remove } = Set.prototype;
 
 /** A logical child drains its own submitted work, independently of the root. Released once. */
-export function holdHostIo(owner?: SameRealmCallbacks): () => void {
+export function holdHostIo(owner?: SameRealmCallbacks, kind?: string): () => void {
   if (!owner) {
     let held = true;
-    keepaliveRef();
+    keepaliveRef(kind);
     return () => {
-      if (held) keepaliveUnref();
+      if (held) keepaliveUnref(kind);
       held = false;
     };
   }

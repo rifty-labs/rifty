@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
@@ -10,16 +10,13 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
+import { callNoting, callPlainly } from '../internal/throw-place.ts';
 import { CJS_CACHE_MISS, runningEsmText, tryLoadCachedCjs } from './cjs-cache.ts';
-import {
-  type CjsExtensions,
-  type CjsLoaderDeps,
-  type CjsRequire,
-  compileCjsSource,
-} from './cjs.ts';
+import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
+import { type Requirer, cannotFind, requireStackOf } from './not-found-errors.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import {
   baseDirectories,
@@ -29,6 +26,8 @@ import {
 } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
+
+const { ReflectApply } = primordials;
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
@@ -57,10 +56,12 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
+  const { stats } = seams.resolver;
   const nodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
+    stats,
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
     load(filename, parent, isMain) {
@@ -128,7 +129,11 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         return undefined;
       }
       const script = text.replace(/^#!.*/, '');
-      return compileCjsSource(this as CjsModule, script, filename, seams.deps());
+      const [run, self, ...args] = compiledCjs(this as CjsModule, script, filename, seams.deps());
+      stats.begin();
+      const result = callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);
+      stats.end();
+      return result;
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
@@ -194,12 +199,11 @@ function resolveModuleFilename(
     // Without a filename Node looks a `#` request up as any name; other errors here say what is missing.
     if (!error.requireStack && !(nowhere && imports)) throw error;
     // Node's report of a miss names a parent by its filename, else its id, as they are.
-    const stack = parent ? [(parent.filename || parent.id) as string] : [];
-    const head = `Cannot find module '${request}'`;
+    const stack = requireStackOf(parent as Requirer | null | undefined);
     throw new ModuleLoadError(
       'MODULE_NOT_FOUND',
       error.specifier,
-      parent ? `${head}\nRequire stack:\n- ${stack.join()}` : head,
+      cannotFind(request, stack),
       nowhere ? undefined : error.importer,
       stack,
     );

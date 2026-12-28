@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`url.domainToASCII`, `url.domainToUnicode`, `url.urlToHttpOptions` and `url.format(URL, options)` behave as in Node"
+title: "`url.domainToASCII`, `url.domainToUnicode` and `url.format(URL, options)` behave as in Node"
 created: 2026-11-24
-why: rifty's `node:url` has no `domainToASCII`/`domainToUnicode`/`urlToHttpOptions` and its `format(URL, options)` ignores the options, on every host
+why: rifty's `node:url` has no `domainToASCII`/`domainToUnicode` and its `format(URL, options)` ignores the options, on every host
 sources: [PR-440, PR-440-review-round-3]
 code: [packages/runtime-js/src/builtins/url.ts]
 ---
@@ -19,7 +19,7 @@ are `undefined`. Owner: runtime-js `node:url`. Trigger: a package calling one. N
 
 2026-11-24 — `url.format(string)` (and the rest of the legacy parser) moved to
 ADR-0574 (PR #444). Left here: the WHATWG-side members (Node: ada's host
-parser, `bindingUrl.format`): `domainToASCII`, `domainToUnicode`, `urlToHttpOptions`, and
+parser, `bindingUrl.format`): `domainToASCII`, `domainToUnicode`, and
 `format(URL, { fragment, unicode, search, auth })`.
 Since PR #444 (ADR-0574 §5) each of them is a `NotImplementedError('url.<member>')`;
-`format(URL, options)` only where an option changes Node's output (`url.format.options`).
+`format(URL, options)` only where an option changes Node's output (`url.format.options`). `urlToHttpOptions` is delivered.

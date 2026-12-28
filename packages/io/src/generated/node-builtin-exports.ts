@@ -9,6 +9,10 @@
 // Globals a composition may leave out: `<capability>Globals`, their names;
 // `<capability>GlobalsFunctions`, each one's shape, as above. Functions its absence refuses where
 // their owner stays: `<capability>Members`, their paths; `<capability>MembersFunctions`, as above.
+export const httpCommonExports =
+  '_checkInvalidHeaderChar _checkIsHttpToken chunkExpression continueExpression CRLF freeParser methods parsers kIncomingMessage HTTPParser isLenient prepareError kSkipPendingData';
+export const httpCommonFunctions =
+  '[[1,1,"checkInvalidHeaderChar"],[1,1,"checkIsHttpToken"],0,0,0,[3,1],0,0,0,[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0],["REQUEST",7,0],["RESPONSE",7,0],["kOnMessageBegin",7,0],["kOnHeaders",7,0],["kOnHeadersComplete",7,0],["kOnBody",7,0],["kOnMessageComplete",7,0],["kOnExecute",7,0],["kOnTimeout",7,0],["kLenientNone",7,0],["kLenientHeaders",7,0],["kLenientChunkedLength",7,0],["kLenientKeepAlive",7,0],["kLenientTransferEncoding",7,0],["kLenientVersion",7,0],["kLenientDataAfterClose",7,0],["kLenientOptionalLFAfterCR",7,0],["kLenientOptionalCRLFAfterChunk",7,0],["kLenientOptionalCRBeforeLF",7,0],["kLenientSpacesAfterChunkSize",7,0],["kLenientAll",7,0]]],[0,1],[3,1]]';
 export const assertExports =
   'AssertionError CallTracker ok fail equal notEqual deepEqual notDeepEqual deepStrictEqual notDeepStrictEqual strictEqual notStrictEqual partialDeepStrictEqual match doesNotMatch throws rejects doesNotThrow doesNotReject ifError strict Assert';
 export const assertStrictExports =
@@ -142,6 +146,7 @@ export const webStreamsMembersFunctions =
 
 /** Per builtin, `node:` dropped: its `<name>Exports` (ADR-0623: each links). */
 export const nodeBuiltinExports: Readonly<Record<string, string>> = {
+  _http_common: httpCommonExports,
   assert: assertExports,
   'assert/strict': assertStrictExports,
   async_hooks: asyncHooksExports,

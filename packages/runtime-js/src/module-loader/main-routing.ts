@@ -70,6 +70,8 @@ export interface MainClaim {
   readonly id: string;
   readonly imported?: boolean;
   onMain(module: CjsModule): void;
+  /** Its throw, at once: before the ticks and promise jobs it queued. */
+  readonly onThrow?: ((error: unknown) => void) | undefined;
 }
 
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */

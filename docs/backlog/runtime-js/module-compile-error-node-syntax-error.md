@@ -31,7 +31,7 @@ error naming the module") and
 (`esm-ast.ts`, the loader's parser; its `(2:8)` is Node's caret position, the
 message lacks V8's `';'`).
 The caught-error side (`instanceof`, `name`, `code`) is code read, not probed.
-Neighbour: `sync-uncaught-header-throw-site-source` owns the printed header. Fault:
+The printed place comes with the position. Fault:
 `provenance-lie` at the module compile boundary. Compat ⚠️ `process.md`
 "Fatal error stderr bytes".
 

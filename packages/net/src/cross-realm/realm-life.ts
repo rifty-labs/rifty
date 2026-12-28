@@ -3,7 +3,8 @@
  * its Web Locks go: a realm that talks to another holds one for life, and the peer waits for it.
  * A client that leaves while its realm lives says so in a frame.
  */
-import { hasPortTable, portOwner } from '@riftydev/io/internal/primitives';
+import { deferTask } from '@riftydev/io';
+import { hasPortTable, portBind } from '@riftydev/io/internal/primitives';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
@@ -69,9 +70,14 @@ export function holdChannel(name: string): () => void {
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void locks?.request(name, () => released);
-  return release;
+  const over = locks?.request(name, () => released).then(() => void (over && leaving.delete(over)));
+  return () => {
+    release();
+    if (over) leaving.add(over);
+  };
 }
+/** Of the channels given up, and not yet gone: a client of this realm would find them held. */
+const leaving = new Set<Promise<void>>();
 
 /** Whether a realm answers on the channel `name`. No `query()`: Node 24.16's tells of its own thread alone. */
 export async function channelHeld(name: string): Promise<boolean> {
@@ -80,9 +86,33 @@ export async function channelHeld(name: string): Promise<boolean> {
   return locks.request(name, options, (lock) => lock === null);
 }
 
-/** `holdChannel` for the HTTP requests to `port`; the table of ports, where there is one, does it. */
+const takenPorts = new Map<number, () => void>();
+
+/**
+ * `listen`'s request for the lock of `port`, which this realm then holds until `leavePortLock`. Waits
+ * for it until `over` aborts. A host without locks has no other realm that serves a port.
+ */
+export function takePortLock(port: number, over: AbortSignal, taken: () => void): void {
+  const take = (resolve: () => void): void => {
+    takenPorts.set(port, resolve);
+    taken();
+  };
+  if (locks === undefined) deferTask(() => over.aborted || take(() => {}));
+  const options = { signal: over };
+  locks?.request(PORT_LOCK_PREFIX + port, options, () => new Promise<void>(take)).catch(() => {}); // Over first.
+}
+
+export function leavePortLock(port: number): void {
+  takenPorts.get(port)?.();
+  takenPorts.delete(port);
+}
+
+/**
+ * `holdChannel` for the HTTP requests to `port`, where `listen` did not take its lock; the table of
+ * ports, where there is one, does it.
+ */
 export function holdPort(port: number): () => void {
-  return hasPortTable() ? () => {} : holdChannel(PORT_LOCK_PREFIX + port);
+  return hasPortTable() || takenPorts.has(port) ? () => {} : holdChannel(PORT_LOCK_PREFIX + port);
 }
 
 /**
@@ -90,7 +120,8 @@ export function holdPort(port: number): () => void {
  * the lock says that there is one.
  */
 export async function portHolder(port: number, table: boolean): Promise<number> {
-  if (table) return portOwner(port);
+  if (table) return portBind(port);
+  await Promise.all(leaving);
   return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
 }
 

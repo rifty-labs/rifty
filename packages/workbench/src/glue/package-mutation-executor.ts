@@ -236,6 +236,8 @@ export function classifyVfsMutationIntentsPackageImpact(
   root: string,
 ): PackageMutationImpact {
   return intents.reduce<PackageMutationImpact>((impact, intent) => {
+    // Permission bits change neither package.json nor what is installed.
+    if (intent.kind === 'chmod') return impact;
     let next: PackageMutationImpact;
     if ('path' in intent) {
       next = packageMutationImpactForPath(intent.path, root);
@@ -366,7 +368,7 @@ export function assertPortableVfsMutationIntents(
   assertPaths: (paths: readonly string[]) => void,
   intents: readonly VfsMutationIntent[],
 ): void {
-  assertPaths(intents.flatMap(vfsMutationIntentPaths));
+  assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(vfsMutationIntentPaths));
 }
 
 function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {

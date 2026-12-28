@@ -227,16 +227,14 @@ pendingWork(100).then(() => {
 /**
  * Fault matrix rows 2-3 (provenance-lie): Chromium gives no close or detach
  * signal (evidence §Chromium), so a release that would happen on the far side
- * of a transfer can't be observed. Every such move is refused with a named throw
+ * of a transfer can't be observed. Moving the other end of a referenced port is refused with a named throw
  * before anything is detached (ADR-0447); Node allows it, so this is an explicit
- * gap and has no Node rows. Every browser transfer entry point is covered.
+ * gap and has no Node rows. `worker_threads`' own posts link the ends and refuse nothing
+ * (rows `worker-threads-port-between-*`).
  */
 export const transferCeilingCase: MessagePortRefCase = {
   name: 'transfer-ceiling',
-  source: `const { Worker } = require('node:worker_threads');
-const worker = new Worker('setInterval(() => {}, 1000)', { eval: true });
-console.log('PORT|worker=' + typeof worker.postMessage);
-const rows = [];
+  source: `const rows = [];
 const outcome = (fn, buffer) => {
   try { fn(); return 'no-throw'; }
   catch (error) { return error.name + ':' + error.feature + ',' + buffer.byteLength; }
@@ -244,13 +242,13 @@ const outcome = (fn, buffer) => {
 const { port1: held, port2: peer } = new MessageChannel();
 held.ref();
 const { port1: via } = new MessageChannel();
-const entries = [
+for (const [name, send] of [
   ['port-postMessage', (value, list) => via.postMessage(value, list)],
   ['structuredClone', (value, list) => structuredClone(value, { transfer: list })],
-  ['worker-postMessage', (value, list) => worker.postMessage(value, list)],
-];
-for (const [name, send] of entries) {
-  for (const [label, target] of [['referenced', held], ['peer', peer]]) {
+]) {
+  const own = new MessageChannel().port1;
+  own.ref();
+  for (const [label, target] of [['referenced', own], ['peer', peer]]) {
     const buffer = new ArrayBuffer(4);
     rows.push(name + '-' + label + '=' + outcome(() => send({ target, buffer }, [target, buffer]), buffer));
   }
@@ -268,7 +266,6 @@ held.onmessage = (event) => {
   held.unref();
   held.close();
   via.close();
-  worker.terminate();
 };
 peer.postMessage('after-refused-transfers');
 `,
@@ -276,12 +273,11 @@ peer.postMessage('after-refused-transfers');
 
 /** ADR-0447 named outcome of {@link transferCeilingCase}; Node has no counterpart. */
 export const transferCeilingRows: readonly string[] = [
-  'PORT|worker=function',
-  ...['port-postMessage', 'structuredClone', 'worker-postMessage'].flatMap((name) =>
-    ['referenced', 'peer'].map(
-      (label) => `PORT|${name}-${label}=NotImplementedError:MessagePort.transfer.referenced,4`,
-    ),
-  ),
+  // The port that moves lets go of the program, as in Node; the one that stays would not hear its end.
+  ...['port-postMessage', 'structuredClone'].flatMap((name) => [
+    `PORT|${name}-referenced=no-throw`,
+    `PORT|${name}-peer=NotImplementedError:MessagePort.transfer.referenced,4`,
+  ]),
   'PORT|ref-peer-transferred=NotImplementedError:MessagePort.ref.transferred,false',
   'PORT|ref-received=NotImplementedError:MessagePort.ref.transferred,false',
   'PORT|still-entangled=after-refused-transfers,true',

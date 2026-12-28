@@ -52,6 +52,10 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
   caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).
+- a CommonJS `.ts`/`.cts` that `import` loaded, and every file below it, `require`s through Node's ES module loader: no
+  `require.cache`, `.extensions` or `.main`, `module.parent` undefined, `module.children` empty, `Require stack` of one
+  file. Here it is the ordinary `require`: `a.cts` that requires `b.cjs` that misses gives `[b.cjs, a.cts]`, Node `[b.cjs]`
+  (2026-12-27, live Node v24.16.0; review of PR #1820).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
@@ -61,6 +65,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `import('./b.cjs?2')` has the old names here and the new ones in Node; under a hook also when `./b.cjs` itself is
   edited. The reverse with `require.extensions['.x']` registered between two imports. Under a hook, after an error or in a
   `require` cycle, a re-export may ask `load` once more or once less.
+  Nor is `delete require.cache[…]` of such a file seen: the `require` after it makes a module with a parent in Node, here
+  `module.parent` stays undefined and `Require stack` ends at the file (review of PR #1820).
   Root: Node puts a module in `require.cache` as it reads the names, before it runs, and keeps names and text on it; here
   such a file is not in `require.cache` and its names live beside it (`namesAhead`, `cjs-interop-authority.ts`; under
   hooks its text in `readAhead`, `hooked-loading.ts`). Until the module itself is there, more cases of this kind will turn
@@ -157,6 +163,8 @@ Loud (throws where Node loads, or Node's error under another text):
   builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
   Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
   `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
 - `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
@@ -173,6 +181,11 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
   `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
+- `import('http://…')` that the browser runs, not the loader (2026-12-27, #1776, no-COI toolchain, Chromium 148): in an indirect
+  `eval`, in `vm.runInThisContext`'s text and in `runtime.eval`'s own text it loads the module. The request leaves for the
+  network, and to the page's origin it carries the page's cookies, `HttpOnly` ones too. Node v24.16.0 requests nothing:
+  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`eval`, `node -e`), `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` (`vm` without
+  `importModuleDynamically`). In a module and in `new Function` the loader has it: the line above, or a loud refusal.
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later

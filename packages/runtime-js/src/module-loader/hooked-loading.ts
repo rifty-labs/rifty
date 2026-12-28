@@ -116,7 +116,7 @@ export interface HookedLoadingSeams {
 type MainInstaller = (module: CjsModule) => void;
 
 /** The filename of a request, from wherever it is asked (`require`, `Module._load`). */
-export type LocateFile = (request: string) => string;
+export type LocateFile = (request: string, requiredBy?: CjsModule) => string;
 
 export interface HookedLoading {
   /** Whether any hook was ever registered. */
@@ -281,14 +281,18 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
 
   const locateFrom =
     (from: string, lookup?: () => Iterable<string> | undefined): LocateFile =>
-    (request) => {
+    (request, requiredBy) => {
       const target = resolver.resolvePath(request, {
         // Node's `path.resolve` of a filename that is no path.
         fromFile: isAbsolute(from) ? from : joinPath(getProcessCwd(), '[module]'),
         esm: false,
         lookup: lookup?.(),
+        requiredBy,
       });
-      if (target.kind !== 'builtin') return realPath(target.path);
+      if (target.kind !== 'builtin') {
+        const { path, canonical } = target;
+        return canonical ? path : resolver.hasTwins ? realPath(path) : resolver.realFile(path);
+      }
       return request.startsWith('node:') ? request : target.id.slice(5);
     };
 
@@ -310,7 +314,9 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
           resolver.resolvePath(specifier, { fromFile: '/', esm: false });
           return { __proto__: null, url: specifier, format: 'builtin' };
         }
-        const filename = underConditions(context.conditions, 'require', () => locate(specifier));
+        const filename = underConditions(context.conditions, 'require', () =>
+          locate(specifier, parent),
+        );
         return { __proto__: null, url: filenameToUrl(filename), format: undefined };
       },
     );
@@ -390,8 +396,9 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       state.source = builtin.given.source as string;
     }
     if (again !== undefined) required.set(again, filename);
+    let ran = false;
     try {
-      return seams.execute(
+      const exports = seams.execute(
         filename,
         (module, file) => {
           states.set(module, state);
@@ -404,10 +411,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         parent,
         onMain,
       );
-    } catch (error) {
-      if (again !== undefined) required.delete(again);
-      throw error;
+      ran = true;
+      return exports;
     } finally {
+      // No `catch`: where it was thrown would be here.
+      if (!ran && again !== undefined) required.delete(again);
       readAhead.delete(filename);
     }
   }

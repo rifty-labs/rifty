@@ -37,6 +37,7 @@ createServer(async (request, response) => {
     if (url.pathname === '/held.js') return send(types['.js'], '');
     return send('text/html', page(seen), { 'referrer-policy': 'no-referrer' });
   }
+  if (url.pathname === '/arrived') await held.promise;
   if (url.pathname === '/release') {
     (await held.promise)();
     held = Promise.withResolvers();
@@ -57,6 +58,8 @@ createServer(async (request, response) => {
       types['.js'],
       "(onmessage = () => fetch('/api/worker').then((r) => r.text()).then(postMessage))()",
     );
+  if (url.pathname === '/file')
+    return send('application/zip', seen, { 'content-disposition': 'attachment' });
   if (url.pathname === '/csp')
     return send('text/html', page(seen), { 'content-security-policy': "script-src 'self'" });
   if (url.pathname === '/unsaid')

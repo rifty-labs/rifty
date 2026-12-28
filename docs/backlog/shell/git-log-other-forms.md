@@ -12,15 +12,15 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 
 - Refused by name: the list `LACKING` in `_git-log.ts`, `%<`, `%>`, `%w`, `%(…)`, `%N`, `%G?`,
   `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
-- Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; rifty lists one file
-  deleted and one created. The same search serves `diff`, `status` and the summary of `commit`.
+- Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; only staged name lists pair them here.
+  Ties may differ. `diff.renames=copies` is refused there if a copy could show. A score can be a few percent off git's. Share the search with `log`, `status` and the summary of `commit`.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.
 - `refs/replace` and `.git/info/grafts` are not read: `git log` lists the history as it was committed. `%x80` to `%xff`
   are refused by name.
 - `git log --first-parent a..b -- <path>`, also with `a...b`: rifty lists a merge whose parents `a` reaches, git does not.
-- `git commit`, `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
+- `checkout`, `branch -v`, `push`, `reset`, `tag -d`, `stash` print short names of 7 digits, git as many as
   `shortIds` in `packages/git/src/short-ids.ts` gives.
 - `git log --not a...b`: refused by name.
 - `[include]` in a configuration is not followed: `log.date` or `core.abbrev` in such a file has no effect.
@@ -29,7 +29,7 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
 - An option after a path (`git log a -1`) is taken; git refuses most of them.
 - `app/[slug]/page.tsx` is the file of that name. git lists `app/s/page.tsx` too, which fits the pattern: beside a directory
   `app/s` rifty refuses by name (`git.log.glob-pathspec`).
-- Not as git: `core.abbrev=010` is ten (git: octal), `--merges --no-merges` does not report a lost commit, `:/text --` and
+- Not as git: `--merges --no-merges` does not report a lost commit, `:/text --` and
   `a..:/text` are refused as unknown revisions.
 - `git log main:a` lists nothing in git; rifty says the revision is unknown.
 - `--pretty=r` is `raw`, whatever `pretty.r…` is configured.
@@ -40,5 +40,5 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
   `git log --first-parent --no-diff-merges --name-only` lists the files of a merge here, none in git.
 - `git diff` with a conflict in the index: the lists and counts are refused by name (`git.diff.unmerged`), and the patch is
   one against a single side, git's is of both. rifty's own merge leaves no conflict in the index.
-- `git diff`: `--diff-filter`, `-z`, `--exit-code`, `--quiet`, `--color=never`, patterns and `a...b` with several merge
+- `git diff`: `--diff-filter` and `-z` outside the staged name lists, `--exit-code`, `--quiet`, `--color=never`, patterns and `a...b` with several merge
   bases are refused by name; lint-staged calls the first two. So is `git show --stat` and its like.
