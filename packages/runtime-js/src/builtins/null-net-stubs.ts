@@ -18,9 +18,11 @@ import {
   tlsDefaults,
 } from '@riftydev/io';
 import { bindFrame, isIP } from '@riftydev/io/internal';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
-import { http2Constants, lateMembers } from './node-members/index.ts';
+import { http2Constants } from './http2-constants.ts';
+import { lateMembers } from './node-members/index.ts';
 import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
 import { queueRequestTurn } from './timers.ts';
@@ -146,8 +148,25 @@ const failures = Object.fromEntries(
     .split(' ')
     .map((name) => [name, name === 'EOF' ? name : `E${name}`]),
 );
-/** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. */
-const resultOrder = lateMembers('dns', 'getDefaultResultOrder setDefaultResultOrder');
+/** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. Of one program: the realm may run another after it. */
+let order: { program: object; value: string } | undefined;
+const orderOf = () => {
+  const program = nodeStartupOptions();
+  if (order?.program !== program) order = { program, value: program.dnsResultOrder };
+  return order;
+};
+/** Not in a file of first use (ADR-0640): Vite 8 asks the order at each start. */
+const resultOrder = {
+  // biome-ignore lint/complexity/useArrowFunction: Node's has a `prototype`.
+  getDefaultResultOrder: function () {
+    return orderOf().value;
+  },
+  // biome-ignore lint/complexity/useArrowFunction: Node's has a `prototype`.
+  setDefaultResultOrder: function (value: unknown): void {
+    validators().validateOneOf(value, 'dnsOrder', ['verbatim', 'ipv4first', 'ipv6first']);
+    orderOf().value = value as string;
+  },
+};
 
 export const dns = {
   lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
@@ -264,18 +283,17 @@ export class Http2ServerResponse {
   }
 }
 
+// Keys in Node's order.
 export const createHttp2 = () => ({
+  connect: notImpl('http2.connect'),
+  constants: http2Constants(),
   createServer: notImpl('http2.createServer'),
   createSecureServer: notImpl('http2.createSecureServer'),
-  connect: notImpl('http2.connect'),
   getDefaultSettings: notImpl('http2.getDefaultSettings'),
   getPackedSettings: notImpl('http2.getPackedSettings'),
   getUnpackedSettings: notImpl('http2.getUnpackedSettings'),
   performServerHandshake: notImpl('http2.performServerHandshake'),
   sensitiveHeaders: Symbol('nodejs.http2.sensitiveHeaders'),
-  // Real spec constants (pure data) — undici's client-h2.js reads
-  // `constants.HTTP2_HEADER_*` at module-eval.
-  constants: http2Constants(),
   Http2ServerRequest,
   Http2ServerResponse,
 });

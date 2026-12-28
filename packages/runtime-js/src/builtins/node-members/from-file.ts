@@ -4,7 +4,7 @@ import type { members } from './members.ts';
 
 const FILE: AssetFile = {
   name: 'node-members.js',
-  neededBy: '`http2`, `cluster` or a rare function of util, dns, tls or process',
+  neededBy: '`cluster` or a rare function of util, dns, tls or process',
   sibling: atLoad(nodeMembersUrl),
 };
 

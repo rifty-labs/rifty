@@ -90,7 +90,6 @@ const HOST = {
   ],
   '@riftydev/io/internal': ['loopTime'],
   '../../internal/event-loop-keepalive.ts': ['loopHolds'],
-  '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
   '../../repl/inspect.ts': ['inspect'],
   '../util.ts': ['deprecate'],
@@ -123,10 +122,7 @@ const { outputFiles, metafile } = await build({
   ],
 });
 const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
-if (
-  inputs.sort().join() !==
-  'cluster.ts,http2-constants.ts,members.ts,system-errors.ts,tls-classes.ts'
-)
+if (inputs.sort().join() !== 'cluster.ts,members.ts,system-errors.ts,tls-classes.ts')
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');
 const sha = digest();
