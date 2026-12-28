@@ -311,7 +311,7 @@ export class UDP {
     const hold = this.#receiving && this.#refed;
     if (hold === (this.#release !== undefined)) return;
     this.#release?.();
-    this.#release = hold ? holdHostIo(this.#owner) : undefined;
+    this.#release = hold ? holdHostIo(this.#owner, 'UDPWrap') : undefined;
   }
   recvStart(): number {
     this.#receiving = true;

@@ -3,7 +3,7 @@
  * reads from one place alone, a realm's `error` event. So a program's code runs as a listener wherever
  * rifty has to catch its throw: the event comes as that listener ends, inside `dispatchEvent`.
  */
-import { primordials, realmRecord } from '@riftydev/io';
+import { browserGlobals, primordials, realmRecord } from '@riftydev/io';
 import { isNativeError, turnEvents, turnThrew } from '@riftydev/io/internal';
 import { type ScriptPlace, thrownPlace } from './error-stack-hook.ts';
 
@@ -55,15 +55,11 @@ realm[KEY] = throws;
 /** The script of rifty's own rethrow: by its name the event tells it from any other throw of rifty's. */
 const RETHROW = 'rifty:rethrow';
 // Made at load, before a program's globals. The isolate has none of the browser's three.
-const {
-  Event: HostEvent,
-  EventTarget: HostEventTarget,
-  reportError,
-} = globalThis as {
+const { Event: HostEvent, EventTarget: HostEventTarget } = globalThis as {
   Event: typeof Event;
   EventTarget?: typeof EventTarget;
-  reportError?: (error: unknown) => void;
 };
+const { reportError } = browserGlobals() as { reportError?: (error: unknown) => void };
 const { ReflectApply } = primordials;
 /** `throw error` of an error rifty caught from program code: its place stays. */
 export const rethrow: (error: unknown) => never = new Function(

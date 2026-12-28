@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 
-/** Programs started with `node --import`: dotenv, mocha, tsx, drizzle-kit and Sentry as npm publishes them. */
+/** Programs started with `node --import`: dotenv, mocha, tsx, esbuild-register, drizzle-kit and Sentry as npm publishes them. */
 
 const root = new URL('./import-tools/', import.meta.url);
 export const importToolsFiles: Readonly<Record<string, string>> = {
@@ -50,6 +50,12 @@ after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`,
   [`node --import tsx -p "require('./lib/color').Color.Red"`, ['red', 0]],
   ['node --import tsx threads.mjs', ['.cts red true\n.cts red true', 0]],
   ['npx mocha --import=tsx a.test.ts', ['1 passing', 0]],
+  [
+    'npx tsx --tsconfig aliased/tsconfig.json aliased/main.ts',
+    ['aliased 3 {"old":"function","main":false} undefined', 0],
+  ],
+  ['node -r esbuild-register registered.cts', ['registered 3 red true', 0]],
+  ['node watch.mjs', ['watched run 1,run 2 0', 0]],
   // tsx writes a file on one line, its map inline.
   ['node --import tsx module/trace.ts', [`${TRACE}<anonymous> (trace.ts:13:3)`, 0]],
   ['npx tsx module/trace.ts', [`${TRACE}<anonymous> (trace.ts:13:3)`, 0]],

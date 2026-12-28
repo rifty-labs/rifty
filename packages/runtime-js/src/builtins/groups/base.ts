@@ -2,12 +2,14 @@ import {
   type BuiltinGroup,
   bindNodeInternalsUtil,
   registerBuiltin,
+  registerHttpParser,
   registerNetAddresses,
   setEncodingNameFormat,
   setReceivedInspect,
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
+import { loadHttpParser } from '../../node-http-parser/load.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
 import nodeConstants from '../constants.ts';
@@ -17,7 +19,6 @@ import diagnosticsChannelModule from '../diagnostics_channel.ts';
 import { EventEmitter } from '../events.ts';
 import fsModule, { promises as fsPromises } from '../fs.ts';
 import {
-  cluster,
   punycode,
   repl,
   sys,
@@ -29,9 +30,11 @@ import {
 import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
+import { cluster } from '../node-members/index.ts';
 import { nodeSockets } from '../node-sockets/index.ts';
-import { dns, createTls, http2 } from '../null-net-stubs.ts';
+import { dns, createHttp2, createTls } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
+import { parcelWatcher } from '../parcel-watcher/index.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
 import { bindFileStdoutFactory } from '../process-file-stdout.ts';
@@ -112,7 +115,7 @@ export const baseBuiltins: BuiltinGroup = {
     'dns/promises': () => dns.promises,
     tls: createTls,
     dgram: () => nodeSockets().dgram(),
-    http2: () => http2,
+    http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,
     v8: v8Module,
@@ -125,8 +128,10 @@ export const baseBuiltins: BuiltinGroup = {
     constants: () => nodeConstants,
     punycode: () => punycode,
     sys: () => sys,
-    cluster: () => cluster,
+    cluster,
     zlib: undefined,
+    // Not Node's: what the resolver gives `@parcel/watcher` for its binding (ADR-0730).
+    'rifty:parcel-watcher': parcelWatcher,
   },
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no
@@ -140,6 +145,7 @@ export const baseBuiltins: BuiltinGroup = {
     // Of the cwd, an absolute path: no guest-replaceable `path.resolve` step.
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
+    registerHttpParser(loadHttpParser);
     registerNetAddresses(nodeSockets);
     installed = true;
     refreshRuntimeJsProcessBuiltin();

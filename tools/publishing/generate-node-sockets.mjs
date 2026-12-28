@@ -112,7 +112,7 @@ const HOST = {
   '@riftydev/io': [
     'Buffer',
     'NotImplementedError',
-    'deferPool',
+    'admitPool',
     'loadBuiltin',
     'markTransferMode',
     'nodeEventsShared',
@@ -125,7 +125,7 @@ const HOST = {
   '../../internal/node-validators.ts': ['nodeError'],
   '../../internal/posix-file-url.ts': ['URLConstructor'],
   '../host-async-hold.ts': ['holdHostIo'],
-  '../timers.ts': ['setImmediate'],
+  '../timers.ts': ['queueRequestTurn', 'setImmediate'],
   '../process-bootstrap-identity.ts': ['forItsProcess', 'sameRealmCallbacks'],
   '../process-public.ts': ['publicNodeProcess'],
   '../timers-poll.ts': ['pollCallbackQueue'],

@@ -331,8 +331,8 @@ export class Socket extends ClientSocket {
     const holds = this.#refed && this.#peer !== undefined && !this.used && !this.destroyed;
     if (holds === this.#held) return;
     this.#held = holds;
-    if (holds) this.#loop?.ref();
-    else this.#loop?.unref();
+    if (holds) this.#loop?.ref('TCPSocketWrap');
+    else this.#loop?.unref('TCPSocketWrap');
   }
 
   ref(): this {

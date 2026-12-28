@@ -15,6 +15,17 @@ test('a mocked module and the clock', () => {
   expect(Date.now()).toBe(2000);
   jest.useRealTimers();
 });
+test('functions of the global: replaced by the fake clock, called on `global`', () => {
+  jest.useFakeTimers();
+  const done = jest.fn();
+  queueMicrotask(done);
+  jest.runAllTicks();
+  expect(done).toHaveBeenCalledTimes(1);
+  jest.useRealTimers();
+  expect(global.atob(global.btoa('text'))).toBe('text');
+  expect(global.structuredClone({ a: [1] })).toEqual({ a: [1] });
+  expect(require('node:buffer').atob).toBe(atob);
+});
 test('the module itself', () => {
   const { later: real } = jest.requireActual('./clock');
   expect(jest.isMockFunction(real)).toBe(false);

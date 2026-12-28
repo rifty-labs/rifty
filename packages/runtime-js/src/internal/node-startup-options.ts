@@ -4,7 +4,7 @@
  * every bundle copy in the realm reads one record.
  */
 
-import { realmRecord } from '@riftydev/io';
+import { forgetBuiltin, realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
@@ -31,6 +31,8 @@ export interface NodeStartupOptions {
   readonly transformTypes: boolean;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
+  /** `--dns-result-order`: `dns.getDefaultResultOrder()` at the start. */
+  readonly dnsResultOrder: string;
   /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
 }
@@ -53,6 +55,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     stripTypes: values.get('--strip-types') !== false,
     transformTypes: values.get('--experimental-transform-types') === true,
     disabledWarnings: list('--disable-warning'),
+    dnsResultOrder: (values.get('--dns-result-order') as string | undefined) ?? 'verbatim',
     toldUndelivered: new Set<string>(),
   });
 }
@@ -61,6 +64,7 @@ const NONE = compile(new Map());
 
 export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
   Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
+  forgetBuiltin('cluster');
 }
 
 /** This realm's startup options; none outside a started Node program. */

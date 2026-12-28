@@ -115,6 +115,7 @@ describe('builtin shadow substitution catalog contract', () => {
     });
     expect(esbuild?.materialization.files.map((file) => file.path)).toEqual([
       'bin/esbuild',
+      'lib/in-place.cjs',
       'lib/main.cjs',
       'package.json',
     ]);

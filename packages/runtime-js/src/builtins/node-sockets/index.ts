@@ -3,7 +3,7 @@ import {
   Buffer,
   type NetAddresses,
   NotImplementedError,
-  deferPool,
+  admitPool,
   loadBuiltin,
   markTransferMode,
   nodeEventsShared,
@@ -19,7 +19,7 @@ import { holdHostIo } from '../host-async-hold.ts';
 import { forItsProcess, sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { pollCallbackQueue } from '../timers-poll.ts';
-import { setImmediate } from '../timers.ts';
+import { queueRequestTurn, setImmediate } from '../timers.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
@@ -39,8 +39,8 @@ export function nodeSockets(): NodeSockets {
   loaded ??= nodeSocketsOver({
     Buffer,
     NotImplementedError,
+    admitPool,
     bindFrame,
-    deferPool,
     deprecate,
     holdHostIo,
     inspect,
@@ -55,6 +55,7 @@ export function nodeSockets(): NodeSockets {
     primordials,
     promisify,
     publicNodeProcess,
+    queueRequestTurn,
     readByLoop,
     forItsProcess,
     sameRealmCallbacks,

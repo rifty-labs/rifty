@@ -10,18 +10,20 @@ import {
   NotImplementedError,
   admitPool,
   connectHttpTls,
-  deferPool,
   deferTick,
+  nodeBuiltinExports,
   nodeInternals,
   noteDnsLookup,
   primordials,
+  tlsDefaults,
 } from '@riftydev/io';
-import { isIP } from '@riftydev/io/internal';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { HTTP2_CONSTANTS } from './http2-constants.ts';
+import { constants as cryptoConstants } from './crypto-constants.ts';
+import { http2Constants, lateMembers } from './node-members/index.ts';
 import { nodeSockets } from './node-sockets/index.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
-import { createTlsClasses } from './tls-classes.ts';
+import { queueRequestTurn } from './timers.ts';
 import { deprecate } from './util.ts';
 
 const notImpl = (feature: string) => () => {
@@ -111,6 +113,12 @@ function asksNobody(hostname: string): boolean {
   return !hostname || isIP(hostname) !== 0;
 }
 
+const askPool = (answer: () => void): unknown =>
+  queueRequestTurn(
+    bindFrame(() => admitPool(answer)),
+    'GetAddrInfoReqWrap',
+  );
+
 type DnsLookupCallback = (
   err: Error | null,
   address?: string | null | Found[],
@@ -121,6 +129,16 @@ type DnsLookupCallback = (
 function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R) {
   return Object.defineProperties(read, { name: { value: name }, length: { value: length } });
 }
+
+/** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
+const failures = Object.fromEntries(
+  /NODATA.*CANCELLED/
+    .exec(nodeBuiltinExports.dns as string)![0]
+    .split(' ')
+    .map((name) => [name, name === 'EOF' ? name : `E${name}`]),
+);
+/** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. */
+const resultOrder = lateMembers('dns', 'getDefaultResultOrder setDefaultResultOrder');
 
 export const dns = {
   lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
@@ -145,24 +163,33 @@ export const dns = {
     });
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) deferTick(answer);
-    else deferPool(answer);
+    else askPool(answer);
   },
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
   resolve6: notImpl('dns.resolve6'),
   lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
   reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
+  ...resultOrder,
+  ADDRCONFIG: 32,
+  ALL: 16,
+  V4MAPPED: 8,
+  ...failures,
   promises: {
     lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
       if (hostname) validators().validateString(hostname, 'hostname');
       const asked = lookupOptions(options, false);
-      // Node: an address resolves in the call, a name asks the pool.
-      let answered = asksNobody(hostname);
-      admitPool(() => {
-        answered = true;
-      });
-      return new HostPromise((resolve) => {
-        if (answered) resolve(lookupLocal(hostname, asked));
+      return new HostPromise((resolve, reject) => {
+        const answer = (): void => {
+          try {
+            resolve(lookupLocal(hostname, asked));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        // Node: an address resolves in the call, a name asks the pool.
+        if (asksNobody(hostname)) answer();
+        else askPool(answer);
       });
     },
     resolve: notImpl('dns.promises.resolve'),
@@ -172,6 +199,8 @@ export const dns = {
       nodeSockets().promises.lookupService(...args),
     ),
     reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().promises.reverse(...args)),
+    ...resultOrder,
+    ...failures,
   },
 };
 
@@ -179,14 +208,27 @@ export const dns = {
 Object.defineProperty(dns.lookup, kCustomPromisifyArgs, { value: ['address', 'family'] });
 Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostname', 'service'] });
 
-export const createTls = (): Record<string, unknown> => ({
-  createServer: notImpl('tls.createServer'),
-  connect(...args: unknown[]) {
-    if (!connectHttpTls) throw new NotImplementedError('tls.connect');
-    return connectHttpTls(...args);
-  },
-  ...createTlsClasses(),
-});
+// `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
+tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
+
+export const createTls = (): Record<string, unknown> => {
+  const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
+  tlsDefaults.checkServerIdentity = late.checkServerIdentity;
+  return {
+    createServer: notImpl('tls.createServer'),
+    connect(...args: unknown[]) {
+      if (!connectHttpTls) throw new NotImplementedError('tls.connect');
+      return connectHttpTls(...args);
+    },
+    ...late,
+    CLIENT_RENEG_LIMIT: 3,
+    CLIENT_RENEG_WINDOW: 600,
+    DEFAULT_CIPHERS: tlsDefaults.ciphers,
+    DEFAULT_ECDH_CURVE: 'auto',
+    DEFAULT_MIN_VERSION: 'TLSv1.2',
+    DEFAULT_MAX_VERSION: 'TLSv1.3',
+  };
+};
 
 // `node:http2`: HTTP/2 multiplexes frames over one raw TCP/TLS connection, but
 // the browser/WASI realm has no raw socket API (rifty's `node:http` runs over the
@@ -214,7 +256,7 @@ export class Http2ServerResponse {
   }
 }
 
-export const http2 = {
+export const createHttp2 = () => ({
   createServer: notImpl('http2.createServer'),
   createSecureServer: notImpl('http2.createSecureServer'),
   connect: notImpl('http2.connect'),
@@ -225,7 +267,7 @@ export const http2 = {
   sensitiveHeaders: Symbol('nodejs.http2.sensitiveHeaders'),
   // Real spec constants (pure data) — undici's client-h2.js reads
   // `constants.HTTP2_HEADER_*` at module-eval.
-  constants: HTTP2_CONSTANTS,
+  constants: http2Constants(),
   Http2ServerRequest,
   Http2ServerResponse,
-};
+});

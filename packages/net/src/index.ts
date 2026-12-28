@@ -54,13 +54,5 @@ export type {
 } from './ws.ts';
 
 export { leaveRealm } from './cross-realm/realm-life.ts';
-// ADR-0186 — cross-realm bind-claim window knob (the `listen()` claim defers
-// `'listening'` by this long; injectable so single-realm harnesses/tests can run
-// it at 0 and deployments can tune the bound). `releasePort` is the `close()`
-// counterpart (mirrors the public `unregisterPort`); `claimPort` stays internal
-// to `listen`.
-export {
-  getDefaultClaimWindowMs,
-  releasePort,
-  setDefaultClaimWindowMs,
-} from './cross-realm/port-claim.ts';
+/** Gives up a port taken by `listen` (ADR-0731), beside `unregisterPort`. */
+export { releasePort } from './cross-realm/port-claim.ts';

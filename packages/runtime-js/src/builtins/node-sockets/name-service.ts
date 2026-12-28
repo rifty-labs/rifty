@@ -3,9 +3,10 @@
  * (`lib/dns.js`, `lib/internal/dns/{callback_resolver,promises}.js`), this machine's own name, and a
  * refusal by name for the rest.
  */
-import { NotImplementedError, deferPool, nodeInternals, primordials } from '@riftydev/io';
-import { isIP } from '@riftydev/io/internal';
+import { NotImplementedError, admitPool, nodeInternals, primordials } from '@riftydev/io';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { forItsProcess } from '../process-bootstrap-identity.ts';
+import { queueRequestTurn } from '../timers.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import { EINVAL, ErrnoException } from './system-error.ts';
 
@@ -43,6 +44,13 @@ function addressOf(text: unknown): AddressHandle | undefined {
   return undefined;
 }
 
+/** `kind`: as `process.getActiveResourcesInfo()` names the request; it names none of c-ares'. */
+const askPool = (answer: () => void, kind?: string): unknown =>
+  queueRequestTurn(
+    bindFrame(() => admitPool(answer)),
+    kind,
+  );
+
 type Answer = (error: Error | null, ...values: string[]) => void;
 
 function askService(address: unknown, port: unknown, answer: Answer): void {
@@ -52,7 +60,7 @@ function askService(address: unknown, port: unknown, answer: Answer): void {
     if (bits === 1n || bits === 0xffff7f000001n) answer(null, 'localhost', service);
     else answer(new NotImplementedError(`dns.lookupService('${address}')`));
   });
-  deferPool(tell);
+  askPool(tell, 'GetNameInfoReqWrap');
 }
 function checkService(address: unknown, port: unknown): void {
   if (isIP(address as string) === 0) throw new codes.ERR_INVALID_ARG_VALUE('address', address);
@@ -81,7 +89,7 @@ export function reverse(name: string, callback: Answer): void {
   validateFunction(callback, 'callback');
   const error = badName(name);
   if (error) throw error;
-  deferPool(forItsProcess(() => callback(unanswered(name))));
+  askPool(forItsProcess(() => callback(unanswered(name))));
 }
 
 export const promises = {
@@ -100,7 +108,7 @@ export const promises = {
     return new HostPromise((_, reject) => {
       const error = badName(name);
       if (error) reject(error);
-      else deferPool(() => reject(unanswered(name)));
+      else askPool(() => reject(unanswered(name)));
     });
   },
 };

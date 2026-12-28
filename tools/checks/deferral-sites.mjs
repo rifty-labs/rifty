@@ -101,7 +101,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
     site: 'dns.lookup, dns.promises.lookup',
     node: 'an address answers on a tick (callback) or at once (promise); a name asks the pool',
-    gates: 3,
+    gates: 2,
     cells: {
       lookupName: `${DNS}.lookup('localhost', cb)`,
       lookupAddress4: `${DNS}.lookup('127.0.0.1', cb)`,
@@ -121,7 +121,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
     site: 'dns.lookupService, dns.reverse and their promises',
     node: 'the pool, the resolver’s sockets; arguments and a bad address are refused in the call',
-    gates: 3,
+    gates: 1,
     cells: {
       service: `${DNS}.lookupService('127.0.0.1', 80, cb)`,
       serviceBadAddress: `attempt(() => ${DNS}.lookupService('localhost', 80, cb))`,

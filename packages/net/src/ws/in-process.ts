@@ -47,7 +47,7 @@ const BRIDGE_CONNECT_TIMEOUT_MS = 1000;
 const BRIDGE_CLOSE_TIMEOUT_MS = 1000;
 
 interface BridgeFrame {
-  type: 'open' | 'open-ack' | 'msg' | 'close';
+  type: 'open' | 'open-ack' | 'reply' | 'msg' | 'close';
   cid: string;
   data?: WsMessage;
   opcode?: number;
@@ -527,6 +527,10 @@ export class WebSocket extends EventTarget {
       this.protocol = frame.protocol ?? '';
       this.readyState = State.OPEN;
       this.dispatchEvent(new Event('open'));
+      return;
+    }
+    if (frame.type === 'reply' && this.readyState === State.CONNECTING) {
+      this.failBridgeConnection();
       return;
     }
     if (frame.type === 'msg' && this.readyState === State.OPEN && frame.data !== undefined) {
