@@ -1,0 +1,1 @@
+- `process.execPath` is `/usr/local/bin/node`, `process.argv0` and `process.title` are `node` (were `/usr/local/bin/rifty`, `rifty`).
