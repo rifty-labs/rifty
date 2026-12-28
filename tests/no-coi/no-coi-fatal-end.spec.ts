@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncOptionsWithStringEncoding, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -93,18 +94,35 @@ function rifty(
   );
 }
 
-/** The same lines in bash over live Node, each a process of its own. */
+/** A port no process of this machine has: Node's side of the rows takes a real one. */
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const server = createServer().listen(0, () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
+/** The same lines in bash over live Node, each a process group of its own: none outlives its line. */
 function native(files: Readonly<Record<string, string>>, lines: readonly string[]) {
   const cwd = mkdtempSync(join(tmpdir(), 'rifty-fatal-end-'));
   try {
     for (const [path, content] of Object.entries(files)) writeFileSync(join(cwd, path), content);
     const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
     return lines.map((line) => {
-      const { status, stdout } = spawnSync('/bin/bash', ['-c', line], {
+      const { pid, status, stdout } = spawnSync('/bin/bash', ['-c', line], {
         cwd,
         env: { PATH },
         encoding: 'utf8',
-      });
+        detached: true,
+        timeout: 30_000,
+        killSignal: 'SIGKILL',
+      } as SpawnSyncOptionsWithStringEncoding);
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'ESRCH' });
+      }
       return { exitCode: status, stdout };
     });
   } finally {
@@ -172,6 +190,7 @@ test('a program that ended with its await open neither prints nor writes into a 
 test('exit() with the await open: its status at once, after its listeners, and nothing behind it', async ({
   page,
 }) => {
+  const port = await freePort();
   const listener = `process.on('exit', (code) => {
   console.log('exit', code);
   fs.writeFileSync('exit', 'listener');
@@ -191,7 +210,7 @@ test('exit() with the await open: its status at once, after its listeners, and n
     ),
     'server.mjs': `import http from 'node:http';
 setTimeout(() => process.exit(7), 100);
-await new Promise((resolve) => http.createServer(() => {}).listen(4570).on('close', resolve));
+await new Promise((resolve) => http.createServer(() => {}).listen(${port}).on('close', resolve));
 `,
     'sync.mjs': "console.log('a'); process.exit(4);",
     'sync.cjs': "console.log('a'); process.exit(4);",
@@ -219,12 +238,13 @@ test("the shell's own commands go on behind it", async ({ page }) => {
 });
 
 test('what it wrote before stands, on disk too; its port goes with it', async ({ page }) => {
+  const port = await freePort();
   const files = {
     'w.mjs': `import fs from 'node:fs'; fs.writeFileSync('kept', 'before'); ${ENDS.tick} ${OPEN}`,
     'exit.mjs': `import fs from 'node:fs'; fs.writeFileSync('exit', 'before'); ${ENDS.exit} ${OPEN}`,
     'now.mjs': `import fs from 'node:fs'; fs.writeFileSync('now', 'before'); throw new Error('x');`,
-    'server.mjs': `import http from 'node:http'; await new Promise((r) => http.createServer((q, s) => s.end('old')).listen(4571, r)); ${ENDS.tick} ${OPEN}`,
-    'next.mjs': `import http from 'node:http'; const s = http.createServer((q, r) => r.end('new')).listen(4571, () => http.get({ port: 4571 }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(); }))); s.on('error', (e) => console.log(e.code));`,
+    'server.mjs': `import http from 'node:http'; await new Promise((r) => http.createServer((q, s) => s.end('old')).listen(${port}, r)); ${ENDS.tick} ${OPEN}`,
+    'next.mjs': `import http from 'node:http'; const s = http.createServer((q, r) => r.end('new')).listen(${port}, () => http.get({ port: ${port} }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(); }))); s.on('error', (e) => console.log(e.code));`,
   };
   const steps: Step[] = [
     { line: 'node w.mjs; echo $?; cat kept' },
@@ -246,21 +266,22 @@ test('what it wrote before stands, on disk too; its port goes with it', async ({
 test('such a program starts no child any more; one it left ends with the line, its port too', async ({
   page,
 }) => {
+  const port = await freePort();
   const files = {
     'starts.mjs': suspended(
       ENDS.tick,
       `import('node:child_process').then(({ spawn }) => spawn(process.execPath, ['-e', "require('fs').writeFileSync('late', 'program')"]));`,
     ),
     'leaves.mjs': `import { spawn } from 'node:child_process';
-const child = spawn(process.execPath, ['-e', "require('http').createServer((q, s) => s.end('old')).listen(4572, () => console.log('up'))"]);
+const child = spawn(process.execPath, ['-e', "require('http').createServer((q, s) => s.end('old')).listen(${port}, () => console.log('up'))"]);
 await new Promise((resolve) => child.stdout.once('data', resolve));
 console.log('up');
 ${ENDS.tick}
 ${OPEN}
 `,
     'next.cjs': `const http = require('http');
-http.createServer((q, s) => s.end('new')).on('error', (e) => console.log(e.code)).listen(4572, () =>
-  http.get({ port: 4572 }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(); })));
+http.createServer((q, s) => s.end('new')).on('error', (e) => console.log(e.code)).listen(${port}, () =>
+  http.get({ port: ${port} }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(); })));
 `,
   };
   const starts = 'node starts.mjs; echo $?; echo next > late; sleep 1.5; cat late';
