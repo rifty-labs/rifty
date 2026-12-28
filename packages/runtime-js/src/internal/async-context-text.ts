@@ -33,16 +33,34 @@ const INSERTED = new RegExp(
     .replace(/(\\\.)?\u00AA/g, (_, dot = '') => `${dot}(?:ª|\\\\u00AA)${dot ? '' : '+'}`),
   'g',
 );
-/** The loader's names for `import` and `Function` (`SourceHelperNames.sourceWord`). */
-const WORD =
-  /(?<![\p{ID_Continue}$])ª+(?:(mport)(?=\s*(?:[(.]|\/[*/]))|unction(?![\p{ID_Continue}$]))/gu;
+const HEX = '[\\da-fA-F]';
+/** Space as a string literal spells it: an `eval` text. */
+const ESCAPE = String.raw`\\(?:[fnrtv]|x${HEX}{2}|u000b|u202[89])`;
+const SPACE = String.raw`(?:\s|${ESCAPE}|\\[\n\r])*`;
+const END = String.raw`(?![\p{ID_Continue}$\\])`;
+/**
+ * The loader's names for `import` and `Function` (`SourceHelperNames.sourceWord`): `import` of a call
+ * or of `import.meta`, in an `eval` text after an escape too (`"\nimport(…)"`). A comment after it is
+ * enough: its end is not looked for, that would be quadratic.
+ */
+const WORD = new RegExp(
+  [
+    String.raw`(?:(?<![\p{ID_Continue}$]|\\u\{${HEX}+\})|(?<=${ESCAPE}))\u00AA+`,
+    String.raw`(?:(mport)(?=${SPACE}(?:\(|\/[*/]|\.${SPACE}(?:meta${END}|\/[*/])))|unction${END})`,
+  ].join(''),
+  'gu',
+);
 const { apply } = Reflect;
 const { replace, includes } = String.prototype;
-/** A function's own text back. */
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
-  const own = apply(replace, text, [INSERTED, '$1']) as string;
-  return apply(replace, own, [
+  return apply(replace, text, [INSERTED, '$1']) as string;
+}
+
+/** A function's own text back. */
+export function ownText(text: string): string {
+  if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
+  return apply(replace, withoutInsertions(text), [
     WORD,
     (_: string, tail?: string) => (tail ? 'import' : 'Function'),
   ]) as string;

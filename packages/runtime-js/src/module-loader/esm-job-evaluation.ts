@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
@@ -31,6 +32,8 @@ import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { moduleUrl } from './module-url.ts';
 import { guestFunction } from './realm-function.ts';
 import { moduleKey } from './resolved-module-read.ts';
+
+const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
 interface EvaluationDfs {
@@ -343,7 +346,7 @@ function factoryArguments(
     url: moduleUrl(resolved),
   };
   return [
-    Object.defineProperty(dynamicImport, 'meta', { value: meta }),
+    defineProperty(dynamicImport, 'meta', { __proto__: null, value: meta } as object),
     importStatic,
     job.record.slots,
     importStatic,

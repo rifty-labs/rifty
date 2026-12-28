@@ -42,21 +42,21 @@ cycle import is `runtime-js/esm-module-job-graph-parity` residual 2. Compat
 Code built from either text finds no such name, in Node too. The local name is not in the text, so the mask
 that gives `import`, `import.meta` and `Function` back (`internal/async-context-text.ts`) cannot.
 
-The other way round: a module's own `ªmport(` and `ªunction` read as `import(` and `Function` in its functions' texts
+The other way round: a module's own `ªmport` before `(`, `.meta` or a comment and `ªunction` read as `import` and `Function` in its functions' texts
 (declared in parity `modules/function-source-text`; the module itself runs). The mask has the text alone, not the names
 its source had taken.
 
 A quoted `import()`, `import.meta` or `Function(…)` (2026-12-28, both module kinds):
 
-| code | Node | rifty, `err.stack` through the hook | rifty, `err.message` read first, and all of it without the hook |
-|---|---|---|---|
-| `import('a').b()` | `import("a").b is not a function` | `import(...).b …` | `ªmport(...).b …` |
-| `const [q] = import('a')` | `import("a") is not iterable` | `ªmport is not a function or its return value is not iterable` | the same |
-| `new (Function('')().x)()` | `Function(...)(...).x is not a constructor` | as Node | `ªunction(...)(...).x …` |
-| `import.meta.b()` | `(intermediate value).b is not a function` | `import.meta.b …` | `ªmport.meta.b …` |
+| code | Node | rifty |
+|---|---|---|
+| `import('a').b()` | `import("a").b is not a function` | `ªmport(...).b …` |
+| `const [q] = import('a')` | `import("a") is not iterable` | `ªmport is not a function or its return value is not iterable` |
+| `new (Function('return {}')().x)()` | `Function(...)(...).x is not a constructor` | `ªunction(...)(...).x …` |
+| `import.meta.b()` | `(intermediate value).b is not a function` | `ªmport.meta.b …` |
+| `structuredClone(() => Function('')())` | `() => Function('')() could not be cloned.` | `() => ªunction('')() could …` |
 
-The hook (`internal/error-stack-hook.ts`) comes with a source whose columns moved: `node a.cjs` with the first line
-alone reports `ªmport(...).b is not a function` (Chromium, with isolation and without).
+Messages are not masked: a guest's own error may hold these words.
 
 ## Next
 

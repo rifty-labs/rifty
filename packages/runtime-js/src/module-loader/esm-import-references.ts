@@ -416,12 +416,12 @@ function walk(node: unknown, ctx: Ctx): void {
         call.callee.type === 'Identifier' &&
         (call.callee as unknown as Identifier).name === 'eval';
       const replacement = isDirectEval
-        ? rewriteDirectEvalImportArgument(call.arguments[0], ctx.helpers.dynamicImport)
+        ? rewriteDirectEvalImportArgument(call.arguments[0], ctx.helpers.dynamicImport, ctx.source)
         : null;
       walkCallee(call.callee, ctx);
       call.arguments.forEach((argument, index) => {
         if (index === 0 && replacement !== null)
-          emit(ctx, argument.start, argument.end, replacement);
+          for (const { start, end, text } of replacement) emit(ctx, start, end, text);
         else walk(argument, ctx);
       });
       return;

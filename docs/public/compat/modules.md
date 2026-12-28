@@ -169,19 +169,21 @@ call is a `TypeError`. A named import links. Checked: `packages/workbench/src/no
   CommonJS function whose direct `eval` names `Function` in literal text. ⚠️ A `var Function` that a direct
   `eval` of composed text declares is not seen by a `Function(…)` call in the same function.
 - `toString()` of a module's function gives the source's text, and code built from it runs (parity
-  `modules/function-source-text`; Vite 8 compiles `.less` and `.styl` files so). ⚠️ Not the source's: in an ES module a name
-  bound by `import` shows as rifty's read of it, `(__m0().sep)` for `sep`
-  (`docs/backlog/runtime-js/esm-import-binding-message-names.md`); literal text of a direct `eval` with `import()` that is
-  joined of parts or has an escape shows as one string; a source's own `ªunction`, or `ªmport` before `(` or `.`, shows as
-  `Function`, `import`. ❌ A `.less` file with `@import` in Vite 8: `receiveMessageOnPort` in its Worker ([process.md](process.md)).
+  `modules/function-source-text`; Vite 8 compiles `.less` and `.styl` files so). ⚠️ Not the source's: in an ES module a
+  name bound by `import` shows as rifty's read of it, `(__m0().sep)` for `sep`
+  (`docs/backlog/runtime-js/esm-import-binding-message-names.md`); literal text of a direct `eval` with `import()` whose
+  `import` is split, joined to its `(` or written with an escape shows as one string, `import()` in `node -e` text as
+  `$rimp0()`, a `Function` called by an escaped name as `Function`; a source's own `ªunction`, and
+  `ªmport` before `(`, `.meta` or a comment, show as `Function`, `import`. ❌ A `.less` file with `@import` in Vite 8:
+  `receiveMessageOnPort` in its Worker ([process.md](process.md)).
 - ⚠️ V8's messages that quote such a call are not Node's, in the report of an uncaught error too: for `import('a').b()`
-  `ªmport(...).b is not a function` (Node: `import("a").b …`), for `Function('')().b()` `ªunction(...)(...).b …`, for
-  `import.meta.b()` `ªmport.meta.b …` (Node: `(intermediate value).b …`). Where rifty's stack hook runs, as in a program
-  with an `await`, `err.stack` has the word itself, and `err.message` once the stack was read
+  `ªmport(...).b is not a function` (Node: `import("a").b …`), for `Function('return {}')().b()` `ªunction(...)(...).b …`, for
+  `import.meta.b()` `ªmport.meta.b …` (Node: `(intermediate value).b …`)
   (`docs/backlog/runtime-js/esm-import-binding-message-names.md`).
 - A direct `eval` of literal text resolves its `import()` from the module.
-  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
-  a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
+  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's, as in literal
+  text that makes rifty's name for `import` (`ªmport`) of an escape or of parts: a relative specifier fails with
+  Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
   ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`
   when it also has a top-level `new.target`, reads `await` as a top-level name, or assigns to a call
   (`f()++`, legal until it runs); a `new Function` body with `import` or `eval` does for the last one

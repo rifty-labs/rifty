@@ -5,7 +5,8 @@ import type { ParityCase } from '../../src/types.ts';
  * `import`, `import.meta` and `Function` in it; and code built from that text runs. The same functions
  * in a CommonJS and in an ES module, one of them with `ª` of its own. Declared: `import()` in text a
  * constructor other than `Function` in place compiles is refused by name (`function-constructor-passed`);
- * a source's own `ªmport(` and `ªunction` read as `import(` and `Function` in a text.
+ * `import()` in an `eval` text that has the loader's name for it is the engine's own, which finds no guest file;
+ * a source's own `ªmport` before `(` or a comment and `ªunction` read as `import` and `Function` in a text.
  */
 const functions = String.raw`
   const list = {
@@ -24,6 +25,13 @@ const functions = String.raw`
     single: () => eval('import("node:path")').then((m) => m.sep),
     double: () => eval("import('node:path')").then((m) => m.sep),
     template: () => eval(${'`'}import('node:path')${'`'}).then((m) => m.sep),
+    lines: () => eval(${'`'}// first
+      import('node:path')${'`'}).then((m) => m.sep),
+    escapes: () => eval("\n\timport('node:path')").then((m) => m.sep),
+    apart: () => eval("import\n\t('node:path')").then((m) => m.sep),
+    joined: () => eval('// first\n' +
+      'import("node:path")').then((m) => m.sep),
+    inner: () => eval('() => import("node:path")').toString(),
     strings: () => ['import(', "Function", ${'`'}import.meta${'`'}, /import\(|Function/.source].join(),
     waits: async () => { try { await null; } catch { await 1; } return await import('node:path').then((m) => m.sep); },
   };
@@ -45,6 +53,24 @@ const words = String.raw`
     called: async () => [ªmport(1), ªªmport, (await import('node:path')).sep].join(),
     built: () => new Function('return 2')() + ªunction,
     read: () => [ªmport].length + ªªmport,
+    trivia: () => { const ªmport = 4; return ªmport /* why */ + ªmport // (
+      + 1; },
+    member: () => { const ªmport = { metal: 1, other: 2 }; return ªmport.other + ªmport . metal; },
+    escaped: () => { const ªunction\u0061 = 1, \u{61}ªunction = 2; return ªunction\u0061 + \u{61}ªunction; },
+  };
+`;
+/** What the text of these shows is rifty's; what they do is Node's. */
+const runs = String.raw`
+  const list = {
+    split: () => eval('imp' +
+      'ort("node:path")').then((m) => m.sep),
+    halves: () => eval('1; import' +
+      ' ("node:path")').then((m) => m.sep),
+    separated: () => eval('import' + "\u2028('node:path')").then((m) => m.sep),
+    vertical: () => eval("\u000bimport('node:path')").then((m) => m.sep),
+    coded: () => eval('\u0069mport("node:path")').then((m) => m.sep),
+    bound: () => eval("const \xAAmport = () => 42; import('./late.mjs')").then((m) => m.default),
+    parts: () => eval('const ' + 'ª' + 'mport = () => 42; ' + "import('./late.mjs')").then((m) => m.default),
   };
 `;
 const meta = String.raw`
@@ -61,6 +87,7 @@ const meta = String.raw`
 `;
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   setup: {
     files: {
       'texts.cjs': `${functions} module.exports = list;`,
@@ -69,6 +96,13 @@ const c: ParityCase = {
       'words.mjs': `${words} export default list;`,
       'texts.mjs': `${functions} export default list;`,
       'own.mjs': `${own} export default list;`,
+      'runs.cjs': `${runs} module.exports = list;`,
+      'runs.mjs': `${runs} export default list;`,
+      'crlf.cjs':
+        "module.exports = () => eval(`// first\r\nimport('node:path')`).then((m) => m.sep);",
+      'late.mjs': 'export default 1;',
+      'patched.mjs':
+        'export default [typeof import.meta.url, (await import("node:path")).sep].join();',
       'meta.mjs': `${meta} export default metas;`,
     },
   },
@@ -99,16 +133,33 @@ const c: ParityCase = {
           await row(kind + ' ' + name + ' in an async function', async () => { const v = await run(await new AsyncFunction('__local', 'return ' + local)((name) => import(name))); return typeof v === 'function' ? v.name : v; });
         }
       }
+      for (const [kind, list] of [['cjs', require('./runs.cjs')], ['esm', (await import('./runs.mjs')).default]])
+        for (const [name, f] of Object.entries(list)) {
+          try { console.log(kind, name, await f()); } catch (e) { console.log(kind, name, e.code); }
+          if (name !== 'bound' && name !== 'parts') console.log(kind, name, 'built again', await new Function('return ' + f)()());
+        }
+      const crlf = require('./crlf.cjs');
+      console.log('crlf', JSON.stringify(crlf.toString()), await crlf());
+      const mine = new Error('ªunction ªmport(1)');
+      console.log(mine.stack.split('\\n')[0], mine.message);
+      const { defineProperty } = Object;
+      Object.defineProperty = (target, key, value) => {
+        if (key === 'meta') throw new Error('guest');
+        return defineProperty(target, key, value);
+      };
+      await row('patched', async () => (await import('./patched.mjs')).default);
+      Object.defineProperty = defineProperty;
     })();
   `,
   nodeDeclared: (stdout) =>
     stdout
       .replace(
-        /^((?:cjs|esm) (?:spaced in an async function|both built again)) \/$/gm,
+        /^((?:cjs|esm) (?:(?:spaced|escapes|apart) in an async function|both built again)) \/$/gm,
         '$1 NotImplementedError Not implemented: module-loader.function-constructor-passed',
       )
-      .replace(/^(?:cjs|esm) words (?:called|built) .*=>.*$/gm, (line) =>
-        line.replace('ªmport(', 'import(').replace('ªunction', 'Function'),
+      .replace(/^((?:cjs|esm) (?:bound|parts)) 1$/gm, '$1 ERR_MODULE_NOT_FOUND')
+      .replace(/^(?:cjs|esm) words (?:called|built|trivia) .*=>.*$/gm, (line) =>
+        line.replace(/ªmport(?=\(| \/)/g, 'import').replace('ªunction', 'Function'),
       ),
 };
 

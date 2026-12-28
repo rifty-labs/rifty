@@ -4,6 +4,11 @@ import { type EsmEdit, type Undo, applyEdits } from './esm-edits.ts';
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
   primordials;
 const create = Object.create;
+const padStart = primordials.StringPrototypePadStart as (
+  text: string,
+  length: number,
+  fill: string,
+) => string;
 const indexOf: (text: string, search: string, from: number) => number =
   Function.prototype.call.bind(String.prototype.indexOf);
 
@@ -104,9 +109,14 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
       return candidate;
     },
     sourceWord(word) {
-      let name = `ª${StringPrototypeSlice(word, 1)}`;
-      while (source.includes(name)) name = `ª${name}`;
-      return name;
+      const tail = StringPrototypeSlice(word, 1);
+      let longest = 0;
+      for (let at = indexOf(source, tail, 0); at !== -1; at = indexOf(source, tail, at + 1)) {
+        let from = at;
+        while (source[from - 1] === 'ª') from--;
+        if (at - from > longest) longest = at - from;
+      }
+      return padStart(tail, longest + word.length, 'ª');
     },
   };
 }

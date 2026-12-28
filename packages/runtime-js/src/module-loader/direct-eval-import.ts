@@ -1,6 +1,7 @@
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
-import { stringLiteral } from './esm-edits.ts';
+import { ownText } from '../internal/async-context-text.ts';
+import { type EsmReplacement, stringLiteral } from './esm-edits.ts';
 
 interface NodeShape {
   readonly type: string;
@@ -14,21 +15,21 @@ interface Edit {
   readonly end: number;
 }
 
-export interface DirectEvalImportEdit extends Edit {
-  readonly text: string;
-}
-
 const importToken = /\bimport\b/;
 
 /**
- * Rewrite a statically-known eval argument that contains real `import()` syntax.
+ * Rewrite a statically-known eval argument that contains real `import()` syntax. `text`: the source
+ * the argument stands in.
  */
 export function rewriteDirectEvalImportArgument(
   argument: unknown,
   helperName: string,
-): string | null {
+  text: string,
+): EsmReplacement[] | null {
   const source = staticString(argument);
   if (source === undefined || !importToken.test(source)) return null;
+  // Its own binding of the name would take the call: left to the engine, which refuses it.
+  if (source.includes(helperName)) return null;
 
   let program: Program;
   try {
@@ -70,35 +71,57 @@ export function rewriteDirectEvalImportArgument(
   walk(program);
   if (edits.length === 0) return null;
 
-  let rewritten = '';
-  let position = 0;
-  for (const edit of edits.sort((a, b) => a.start - b.start)) {
-    rewritten += source.slice(position, edit.start);
-    rewritten += helperName;
-    position = edit.end;
+  edits.sort((a, b) => a.start - b.start);
+  const { start, end } = argument as NodeShape;
+  // The words alone, where the source spells each out: `Function#toString` shows the rest as it is.
+  const words = wordsIn(argument, text);
+  const all = wordOffsets(source, 0);
+  if (words.length === all.length) {
+    const own = edits.map((edit) => {
+      const at = words[all.indexOf(edit.start)] as number;
+      return { start: at, end: at + WORD.length, text: helperName };
+    });
+    // One the text would not give back (`'import' + '("x")'`) goes the other way.
+    if (ownText(replaced(text, own, start, end)) === text.slice(start, end)) return own;
   }
-  rewritten += source.slice(position);
-  // Quoted as the source has it, where its text is the string: `Function#toString` shows this one.
-  const quoted = ownQuotes(argument, source);
-  return quoted ? quoted + rewritten + quoted : stringLiteral(rewritten);
+  const calls = edits.map((edit) => ({ ...edit, text: helperName }));
+  return [{ start, end, text: stringLiteral(replaced(source, calls, 0, source.length)) }];
 }
 
-function ownQuotes(argument: unknown, value: string): string | undefined {
-  const { type, raw, quasis } = argument as {
-    type: string;
-    raw?: string;
-    quasis?: { value: { raw: string } }[];
-  };
-  if (type === 'Literal') return raw?.slice(1, -1) === value ? raw[0] : undefined;
-  return type === 'TemplateLiteral' && quasis?.[0]?.value.raw === value ? '`' : undefined;
+function replaced(text: string, edits: EsmReplacement[], start: number, end: number): string {
+  let result = '';
+  let from = start;
+  for (const edit of edits) {
+    result += text.slice(from, edit.start) + edit.text;
+    from = edit.end;
+  }
+  return result + text.slice(from, end);
+}
+
+const WORD = 'import';
+
+function wordOffsets(text: string, base: number): number[] {
+  const found: number[] = [];
+  for (let at = text.indexOf(WORD); at !== -1; at = text.indexOf(WORD, at + 1))
+    found.push(base + at);
+  return found;
+}
+
+/** Where `text` spells the word in the literals of `node` (a {@link staticString}). */
+function wordsIn(node: unknown, text: string): number[] {
+  const current = unwrapChain(node) as NodeShape;
+  if (current.type === 'BinaryExpression')
+    return [...wordsIn(current.left, text), ...wordsIn(current.right, text)];
+  return wordOffsets(text.slice(current.start, current.end), current.start);
 }
 
 /** Direct eval only: an indirect one cannot see the lexical import helper. */
 export function rewriteDirectEvalImportCallArgument(
   callNode: unknown,
   helperName: string,
+  text: string,
   evalIsShadowed: boolean,
-): DirectEvalImportEdit | null {
+): EsmReplacement[] | null {
   if (!callNode || typeof callNode !== 'object') return null;
   const call = callNode as NodeShape;
   const callee = call.callee as NodeShape | undefined;
@@ -111,11 +134,7 @@ export function rewriteDirectEvalImportCallArgument(
   ) {
     return null;
   }
-  const argument = (call.arguments as unknown[] | undefined)?.[0] as NodeShape | undefined;
-  const text = rewriteDirectEvalImportArgument(argument, helperName);
-  return text === null || argument === undefined
-    ? null
-    : { start: argument.start, end: argument.end, text };
+  return rewriteDirectEvalImportArgument((call.arguments as unknown[])[0], helperName, text);
 }
 
 export function staticString(node: unknown): string | undefined {
