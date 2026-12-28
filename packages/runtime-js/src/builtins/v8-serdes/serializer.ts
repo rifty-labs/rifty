@@ -24,22 +24,27 @@ const P = primordials as unknown as {
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
   ObjectPrototypePropertyIsEnumerable(value: object, key: number): boolean;
-};
+  /** Absent where the engine has no resizable buffers. */
+  ArrayBufferPrototypeGetResizable?(value: object): boolean;
+  ArrayBufferPrototypeGetMaxByteLength?(value: object): number;
+} & Record<
+  `${'DataView' | 'TypedArray'}PrototypeGet${'Buffer' | 'ByteOffset' | 'ByteLength'}`,
+  (view: object) => never
+>;
 
-interface ResizableArrayBuffer extends ArrayBuffer {
-  readonly resizable?: boolean;
-  readonly maxByteLength: number;
-  readonly detached?: boolean;
-}
+/** Past a subclass's getters, as V8 reads a view. */
+const ofView = (view: ArrayBufferView, what: 'Buffer' | 'ByteOffset' | 'ByteLength'): never =>
+  P[`${types.isDataView(view) ? 'DataView' : 'TypedArray'}PrototypeGet${what}`](view);
+const isResizable = (buffer: object): boolean =>
+  P.ArrayBufferPrototypeGetResizable?.(buffer) === true;
 
 /** What Node's `lib/v8.js` puts on the prototype, and a subclass on the instance. */
 interface Delegate {
   _getDataCloneError(message: string): unknown;
   _writeHostObject?: unknown;
   _getSharedArrayBufferId?: unknown;
-  /** Ours, for a message: a platform object is refused, where `v8.serialize` writes `{}` as Node. */
-  _refusesPlatformObjects?: boolean;
 }
+export const NOT_PLAIN: unique symbol = Symbol('not plain');
 
 const isSmi = (value: number): boolean => (value | 0) === value && !Object.is(value, -0);
 /** An array index: V8 keeps it as an element and lists it as a number. */
@@ -70,14 +75,49 @@ function refusal(value: unknown): string | undefined {
   }
 }
 
+/** Plain data: an array, an object literal, bytes. Its members are looked at one by one. */
+const isPlain = (value: object): boolean => {
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null)
+    return !Object.hasOwn(value, Symbol.toStringTag);
+  const buffer: object = ArrayBuffer.isView(value) ? ofView(value, 'Buffer') : value;
+  return types.isArrayBuffer(buffer) && !isResizable(buffer);
+};
 const NOT_LATIN1 = /[^\0-\xff]/;
 const charCodeAt = P.StringPrototypeCharCodeAt;
 
+/** Fewer cost less copied than kept apart. */
+const BIG_BYTES = 1 << 14;
+/**
+ * A message as bytes, in parts: big ones are the value's own, good until its next change. Refuses a platform
+ * object, where `v8.serialize` writes `{}` as Node. `plainOnly`: throws `NOT_PLAIN` for what reading could run
+ * guest code for, or the native clone refuses.
+ */
+export let writeMessage: (
+  serializer: Serializer,
+  value: unknown,
+  plainOnly: boolean,
+) => Uint8Array[];
+
 export class Serializer {
+  static {
+    writeMessage = (serializer, value, plainOnly) => {
+      serializer.#message = true;
+      serializer.#plainOnly = plainOnly;
+      serializer.writeHeader();
+      serializer.writeValue(value);
+      return serializer.#parts();
+    };
+  }
   #bytes = new Uint8Array(64);
   #view = new DataView(this.#bytes.buffer);
   #size = 0;
   #viewsAsHostObjects = false;
+  #message = false;
+  #plainOnly = false;
+  /** Bytes that belong before `at` of `#bytes`. */
+  readonly #apart: { readonly at: number; readonly source: Uint8Array }[] = [];
   readonly #ids = new Map<object, number>();
   readonly #transfers = new Map<ArrayBuffer, number>();
 
@@ -106,8 +146,21 @@ export class Serializer {
   }
 
   #raw(source: Uint8Array): void {
+    if (this.#message && source.length >= BIG_BYTES)
+      return void this.#apart.push({ at: this.#size, source });
     const at = this.#reserve(source.length);
     this.#bytes.set(source, at);
+  }
+
+  #parts(): Uint8Array[] {
+    const parts: Uint8Array[] = [];
+    let from = 0;
+    for (const { at, source } of this.#apart) {
+      parts.push(this.#bytes.subarray(from, at), source);
+      from = at;
+    }
+    parts.push(this.#bytes.subarray(from, this.#size));
+    return parts;
   }
 
   #double(value: number): void {
@@ -174,7 +227,7 @@ export class Serializer {
     } else if (typeof value === 'symbol') this.#refuse(refusal(value) as string);
     else {
       if (ArrayBuffer.isView(value) && !this.#viewsAsHostObjects && !this.#ids.has(value))
-        this.#receiver(value.buffer);
+        this.#receiver(ofView(value, 'Buffer'));
       this.#receiver(value as object);
     }
   }
@@ -189,7 +242,8 @@ export class Serializer {
     this.#ids.set(value, this.#ids.size);
     // Plain data first: each brand check below costs a thrown TypeError.
     if (types.isProxy(value)) this.#refuse(refusal(value) as string);
-    else if (Array.isArray(value)) this.#array(value);
+    if (this.#plainOnly && !isPlain(value)) throw NOT_PLAIN;
+    if (Array.isArray(value)) this.#array(value);
     else if (P.ObjectPrototypeToString(value) === '[object Object]') this.#plain(value);
     else if (isRefused(value)) this.#refuse(refusal(value) as string);
     else if (ArrayBuffer.isView(value)) this.#arrayBufferView(value);
@@ -214,8 +268,7 @@ export class Serializer {
     const keys = Object.keys(value);
     const proto = Object.getPrototypeOf(value);
     if (keys.length === 0 && proto !== Object.prototype && proto !== null) {
-      if ((this as unknown as Delegate)._refusesPlatformObjects)
-        this.#refuse(`${P.ObjectPrototypeToString(value)} is a platform object.`);
+      if (this.#message) this.#refuse(`${P.ObjectPrototypeToString(value)} is a platform object.`);
       const message = refusal(value); // no property to read: the probe runs no guest code
       // V8 names a refused kind so; a host class (`URL`) is Blink's refusal, a plain object to Node.
       if (message !== undefined && /^(?:#<|\[object )/u.test(message)) this.#refuse(message);
@@ -230,6 +283,8 @@ export class Serializer {
     let written = 0;
     for (const key of keys) {
       if (!Object.hasOwn(value, key)) continue; // a getter deleted it
+      if (this.#plainOnly && !('value' in (Object.getOwnPropertyDescriptor(value, key) as object)))
+        throw NOT_PLAIN;
       const member = (value as Record<string, unknown>)[key];
       this.#object(elementKey(key));
       this.#object(member);
@@ -245,9 +300,11 @@ export class Serializer {
     let numbers = true;
     for (let i = 0; i < length && dense; i++) {
       dense = P.ObjectPrototypePropertyIsEnumerable(value, i);
-      if (!dense || !numbers) continue;
-      const element = Object.getOwnPropertyDescriptor(value, i)?.value;
-      numbers = typeof element === 'number';
+      if (!dense || !(numbers || this.#plainOnly)) continue;
+      const own = Object.getOwnPropertyDescriptor(value, i) as PropertyDescriptor;
+      if (this.#plainOnly && !('value' in own)) throw NOT_PLAIN;
+      const element = own.value;
+      numbers &&= typeof element === 'number';
       if (numbers && !isSmi(element)) doubles = true;
     }
     this.#byte(dense ? TAG.beginDenseArray : TAG.beginSparseArray);
@@ -298,10 +355,7 @@ export class Serializer {
 
   #error(value: Error): void {
     // A `DOMException` is an Error to V8, a class of its own to a clone.
-    if (
-      (this as unknown as Delegate)._refusesPlatformObjects &&
-      P.ObjectPrototypeToString(value) === '[object DOMException]'
-    )
+    if (this.#message && P.ObjectPrototypeToString(value) === '[object DOMException]')
       this.#refuse('DOMException is a platform object.');
     const message = Object.getOwnPropertyDescriptor(value, 'message');
     const cause = Object.getOwnPropertyDescriptor(value, 'cause');
@@ -340,7 +394,7 @@ export class Serializer {
       this.#varint(transfer);
       return;
     }
-    const { resizable, maxByteLength } = value as ResizableArrayBuffer;
+    const resizable = isResizable(value);
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(value);
@@ -349,7 +403,7 @@ export class Serializer {
     }
     this.#byte(resizable ? TAG.resizableArrayBuffer : TAG.arrayBuffer);
     this.#varint(bytes.length);
-    if (resizable) this.#varint(maxByteLength);
+    if (resizable) this.#varint(P.ArrayBufferPrototypeGetMaxByteLength?.(value) as number);
     this.#raw(bytes);
   }
 
@@ -367,9 +421,9 @@ export class Serializer {
       : P.TypedArrayPrototypeGetSymbolToStringTag(value);
     this.#byte(TAG.arrayBufferView);
     this.#byte(VIEW_TAGS[name] as number);
-    this.#varint(value.byteOffset);
-    this.#varint(value.byteLength);
-    this.#varint((value.buffer as ResizableArrayBuffer).resizable ? VIEW_BACKED_BY_RAB : 0);
+    this.#varint(ofView(value, 'ByteOffset'));
+    this.#varint(ofView(value, 'ByteLength'));
+    this.#varint(isResizable(ofView(value, 'Buffer')) ? VIEW_BACKED_BY_RAB : 0);
   }
 
   writeHeader(): void {
@@ -411,7 +465,8 @@ export class Serializer {
   writeRawBytes(source: ArrayBufferView): void {
     if (!ArrayBuffer.isView(source))
       throw argumentType('source must be a TypedArray or a DataView');
-    this.#raw(new Uint8Array(source.buffer, source.byteOffset, source.byteLength));
+    const [buffer, at] = [ofView(source, 'Buffer'), ofView(source, 'ByteOffset')];
+    this.#raw(new Uint8Array(buffer, at, ofView(source, 'ByteLength')));
   }
 
   _setTreatArrayBufferViewsAsHostObjects(value: unknown): void {
