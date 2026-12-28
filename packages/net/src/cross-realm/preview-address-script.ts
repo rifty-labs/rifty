@@ -45,8 +45,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `hide`: the page has no `navigator.serviceWorker`, as in a browser without service workers. There is one per scope,
  * the preview's: `register()` would fail or hand the page that one, `unregister()` take the preview away. First of all,
- * without the Navigation API too. A blank child has none either, and is asked by our getter. Not one opened at an
- * address: of all blank windows Chromium 148 keeps that one for the page that comes, whose script needs the getter.
+ * without the Navigation API too. A blank child has none either, and is asked by our getter. Chromium keeps some of
+ * those windows for the page that comes (one opened at an address, a frame at `javascript:void(0)`): its script has
+ * the getter `lent` by a blank frame, there for that alone.
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -82,8 +83,19 @@ const owner = win.Navigator.prototype, was = Object.getOwnPropertyDescriptor(own
 delete owner.serviceWorker;
 return was;
 };
-const container = hide(window)?.get, nav = window.navigation;
-if (!nav || !container) return;
+const sources = Symbol.for('rifty.preview.source');
+const lent = () => {
+const frame = document.createElement('iframe');
+document.documentElement.append(frame);
+const { get } = hide(frame.contentWindow) ?? {};
+frame.remove();
+return get;
+};
+const nav = window.navigation;
+if (!nav) return void hide(window);
+if (window[sources]) return;
+const container = hide(window)?.get ?? lent();
+if (!container) return;
 const containerOf = (win) => container.call(win.navigator), sw = containerOf(window);
 const own = ${JSON.stringify(own)}, path = location.pathname;
 if ((path + '/').startsWith(own + '/') && performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) {
@@ -124,7 +136,6 @@ while (host !== host.parent && attempt(() => host.parent.document)) host = host.
 return host;
 };
 const tree = (win) => attempt(() => [win, ...Array.from(win).flatMap(tree)]) ?? [];
-const sources = Symbol.for('rifty.preview.source');
 Object.defineProperty(window, sources, { value: (url) => seen.filter((it) => leads(it, url)).pop() });
 const sourceOf = (url) => [...tree(highest()), window.opener].map((win) => attempt(() => win[sources](url))).filter(Boolean).sort((a, b) => a.at - b.at).pop();
 const save = ({ url, name }) => {
@@ -233,18 +244,13 @@ const was = Object.getOwnPropertyDescriptor(owner, name), native = owner[name];
 const ours = { [name](...args) {
 here(() => before?.(this, args[0]));
 const made = native.apply(this, args);
-here(() => after?.(made, args[0]));
+here(() => after?.(made));
 return made;
 } }[name];
 attempt(() => { owner[name] = ours; });
 if (win !== window) on('pagehide', (e) => { if (!e.persisted && owner[name] === ours) Object.defineProperty(owner, name, was); });
 };
-wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made, url) => {
-if (!isBlank(made)) return;
-const known = watched.has(made.document);
-watch(made);
-if (!known && (!url || resolve(url, doc) === 'about:blank')) hide(made);
-});
+wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) { watch(made); hide(made); } });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
