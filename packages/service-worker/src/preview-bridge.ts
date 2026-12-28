@@ -231,6 +231,12 @@ export function createPreviewInterceptor(
   const subscription = binding.subscribeReadiness(scope);
   /** Who asked for a navigation that was redirected, by the client it will result in. */
   const redirected = new Map<string, number | undefined>();
+  /**
+   * Requests with `same-origin` cookies another port led on, by client and address: they take none, to
+   * their own port neither (Fetch, "response tainting"). Two at once to one address are told apart by
+   * nothing.
+   */
+  const ledOn = new Set<string>();
 
   const fetchHandler = (event: FetchEvent): void => {
     const { clientId, request } = event;
@@ -251,6 +257,7 @@ export function createPreviewInterceptor(
         const author = redirected.has(resultingClientId)
           ? redirected.get(resultingClientId)
           : await authorOf(match.port);
+        const wasLedOn = ledOn.delete(`${clientId} ${request.url}`);
         const response = await routePreview(
           scope,
           request,
@@ -272,7 +279,17 @@ export function createPreviewInterceptor(
             return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
           },
           author,
+          wasLedOn ? 'omit' : request.credentials,
         );
+        const leads = REDIRECTS.has(response.status) && request.redirect === 'follow';
+        const to = response.headers.get('location');
+        if (
+          request.credentials === 'same-origin' &&
+          (wasLedOn || author !== match.port) &&
+          leads &&
+          to?.startsWith(scopeOrigin)
+        )
+          ledOn.add(`${clientId} ${to}`);
         // One that goes to another site comes back as another client (Chromium): it leaves an entry, an id and
         // a number, until the browser stops this idle worker.
         if (resultingClientId !== '' && REDIRECTS.has(response.status))
@@ -350,7 +367,7 @@ export function createPreviewInterceptor(
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);
-      event.respondWith(serve(frame));
+      event.respondWith(frames.after(event, frame).then(serve));
       return;
     }
     // One without a referrer may be a `noreferrer` link of the program.
@@ -364,7 +381,7 @@ export function createPreviewInterceptor(
     // Once a client, and only while a program's page is open: the host's later requests pass by.
     event.respondWith(
       frames.identify(event).then((frame) => {
-        if (frame) return serve(frame);
+        if (frame) return frames.after(event, frame).then(serve);
         frames.set(resultingClientId, 'host');
         return fetch(request);
       }),

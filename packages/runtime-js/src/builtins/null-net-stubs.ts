@@ -217,7 +217,10 @@ Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostna
 tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
 
 export const createTls = (): Record<string, unknown> => {
-  const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
+  const late = lateMembers(
+    'tls',
+    'TLSSocket Server SecureContext createSecureContext checkServerIdentity',
+  );
   tlsDefaults.checkServerIdentity = late.checkServerIdentity;
   return {
     createServer: notImpl('tls.createServer'),

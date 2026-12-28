@@ -676,7 +676,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
  * it is waited for without a clock, as a connection in the kernel's backlog is; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
  * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
- * process once its server has the request.
+ * process once its server has the request. `onHead`: the answer's headers as sent, before it resolves: a
+ * page's `Response` drops `Set-Cookie`.
  */
 export async function requestSiblingRealm(
   port: number,
@@ -685,6 +686,7 @@ export async function requestSiblingRealm(
   refused: Error,
   table = hasPortTable(),
   refed?: () => boolean,
+  onHead?: (headers: HeaderPairs) => void,
 ): Promise<Response> {
   // The connection on this process's event loop, from the start; its clock asks who is there.
   let ask = async (): Promise<void> => {};
@@ -763,6 +765,7 @@ export async function requestSiblingRealm(
         return !exchange.over.aborted;
       });
     exchange.onHead = (head) => {
+      onHead?.(head.headers);
       // A client that drops the response closes the connection.
       const answer = head.body ? exchange.receive(() => exchange.reset()) : null;
       const response = new Response(answer, {
