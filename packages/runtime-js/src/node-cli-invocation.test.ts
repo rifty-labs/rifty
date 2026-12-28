@@ -389,7 +389,11 @@ describe('classifyNodeInvocation', () => {
       expect(() => classifyNodeInvocation(['--test', ...line])).toThrow(
         'Not implemented: node.option.--watch (node --test --watch)',
       );
-    // Node names each conflict at once.
+    // Node names each conflict at once, of `--watch` the first.
+    expect(classifyNodeInvocation(['--watch', '--check', '-i', 'a.js'])).toEqual({
+      kind: 'usageError',
+      message: 'node: either --watch or --check can be used, not both\n',
+    });
     expect(classifyNodeInvocation(['--test', '--watch-path=.', '-i'])).toEqual({
       kind: 'usageError',
       message:

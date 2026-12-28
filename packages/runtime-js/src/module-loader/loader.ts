@@ -33,7 +33,7 @@ import {
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
-import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
+import { hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
@@ -61,6 +61,7 @@ import {
   readMain,
   readsAsEsm,
   requiredMain,
+  runnerStarts,
   startedByRunner,
   tellRejected,
   tellingThrow,
@@ -629,13 +630,9 @@ function createModuleLoaderCore(
     resolver,
   };
 
-  const entryJob = (resolved: ResolvedModule) => {
-    const record = registry.get(moduleKey(resolved));
-    return record && currentJob(record, deps);
-  };
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's warnings and 13.
   const trackEsmEntry = (resolved: ResolvedModule) =>
-    trackEntryEvaluation(() => unsettledTopLevelAwaitWarnings(entryJob(resolved), deps));
+    trackEntryEvaluation(() => unsettledTopLevelAwaitWarnings(resolved, deps));
   function importMain(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
@@ -652,6 +649,7 @@ function createModuleLoaderCore(
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       const imported = importsEveryMain();
+      const forRunner = runnerStarts();
       pendingMain = { id: resolved.id, onMain, imported, onThrow: imported ? undefined : onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && resolved.kind === 'esm') reports?.mainImported(resolved);
@@ -664,8 +662,11 @@ function createModuleLoaderCore(
             done(boxNamespace({ default: importedRun(resolved)() })),
           )
         : deps.loadAsyncResolved(resolved);
+      // Not claimed yet: a preload has run the file.
+      const run = imported && cjsCache()[resolved.id];
+      if (run) deps.claimMain?.(resolved.id)?.onMain(run);
       pendingMain = undefined;
-      if (resolved.kind === 'esm' && !startedByRunner()) {
+      if (resolved.kind === 'esm' && !forRunner) {
         const settled = trackEsmEntry(resolved);
         // As Node's `import()`: its `then` export runs once, nothing waits on it (`namespace-box.ts`).
         void loaded.then((box) => {
@@ -674,7 +675,7 @@ function createModuleLoaderCore(
         }, settled);
       }
       if (onThrow && (imported || resolved.kind === 'esm'))
-        void loaded.catch((error) => tellRejected(error, onThrow, entryJob(resolved)));
+        void loaded.catch((error) => tellRejected(error, onThrow));
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;

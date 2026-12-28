@@ -189,6 +189,20 @@ export function startEvaluation(job: EsmJob): void {
   job.endEvaluation = (failure) => (failure ? reject(failure.error) : resolve());
 }
 
+let thrown: { readonly error: unknown; readonly turn: Promise<void> } | undefined;
+async function threeJobs(): Promise<void> {
+  await null;
+  await null;
+  await null;
+}
+/** A module that awaited nothing itself threw `error`, now. */
+export function noteThrow(error: unknown): void {
+  if (throwTurn(error) === undefined) thrown = { error, turn: threeJobs() };
+}
+/** Resolved in the promise job after that throw which Node goes on to tell a main's error from. */
+export const throwTurn = (error: unknown): Promise<void> | undefined =>
+  thrown !== undefined && thrown.error === error ? thrown.turn : undefined;
+
 export function failEvaluation(job: EsmJob, error: unknown): void {
   job.phase = 'errored';
   job.error = error;

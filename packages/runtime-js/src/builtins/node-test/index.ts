@@ -46,9 +46,11 @@ export function nodeTest(): NodeTest {
       rejectionIsLost,
       loader: groupHooks.programLoader,
       importMain: (path) =>
-        asRunner(() =>
-          importNodeMain(groupHooks.programLoader as ModuleLoader, path, path, publishMainModule),
-        ),
+        asRunner(
+          () =>
+            importNodeMain(groupHooks.programLoader as ModuleLoader, path, path, publishMainModule),
+          // A promise given the namespace calls its `then` export, as Node's `import()`.
+        ).then((box) => box.namespace),
       loadBuiltin,
       nodeInternals,
       nodeAssertFile,

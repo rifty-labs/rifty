@@ -10,16 +10,16 @@ import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
 import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
 import { moduleUrl } from './module-url.ts';
 import { moduleKey } from './resolved-module-read.ts';
+import type { ResolvedModule } from './resolver.ts';
 
 /** Node's `kUnderlineBufsize`. */
 const UNDERLINE_BUFSIZE = 1020;
 const encoder = new TextEncoder();
 
-/** The warnings for the entry `root`'s stalled modules, concatenated; '' when none is. */
-export function unsettledTopLevelAwaitWarnings(
-  root: EsmJob | undefined,
-  deps: EsmLoaderDeps,
-): string {
+/** The warnings for the stalled modules of `entry`, concatenated; '' when none is. */
+export function unsettledTopLevelAwaitWarnings(entry: ResolvedModule, deps: EsmLoaderDeps): string {
+  const entryRecord = deps.registry.get(moduleKey(entry));
+  const root = entryRecord && currentJob(entryRecord, deps);
   let text = '';
   const visited = new Set<EsmJob>();
   const visit = (job: EsmJob): void => {

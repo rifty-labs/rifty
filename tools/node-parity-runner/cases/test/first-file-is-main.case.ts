@@ -5,7 +5,7 @@ import { RUN_NODE_TEST } from './run-node-test.ts';
 const COMMON = `
 const test = require('node:test');
 const { basename } = require('node:path');
-console.log(basename(__filename), require.main === module, basename(module.id), module.parent, process.mainModule === module, basename(require.main?.filename ?? 'none'));
+console.log(basename(__filename), require.main === module, basename(module.id), module.parent?.id, process.mainModule === module, basename(require.main?.filename ?? 'none'));
 if (require.main === module) test('guarded', () => { throw new Error('regression'); });
 `;
 const MODULE = `
@@ -22,6 +22,16 @@ export default {
       'project/b.cjs': COMMON,
       'project/a.mjs': MODULE,
       'project/b.mjs': MODULE,
+      'project/then.mjs': "export function then() { throw new Error('called'); }",
+      'project/then.cjs': "exports.then = () => { throw new Error('called'); };",
+      'project/seen.cjs': `
+const first = require.cache[require.resolve('./a.cjs')];
+console.log('the main is the preloaded file', require.main === first, process.mainModule === first);`,
+      'project/nested.cjs': `
+try { require('node:module').runMain('./extra.cjs'); } catch (error) { console.log('caught', error.message); }`,
+      'project/extra.cjs': "console.log(module.id, module.parent); throw new Error('nested');",
+      'project/runs-nested.cjs': `
+require('node:test').run({ files: ['./nested.cjs'], isolation: 'none' }).on('test:fail', (t) => console.log('fail', t.name)).resume();`,
       'project/redirect.cjs': `
 require('node:module').registerHooks({
   resolve: (specifier, context, next) => next(context.parentURL === undefined ? specifier.replace('a.mjs', 'b.mjs') : specifier, context),
@@ -42,7 +52,11 @@ run(
   [['--test', none, 'a.mjs', 'b.cjs']],
   [['-r', './redirect.cjs', '--test', none, 'a.mjs']],
   [['run.cjs']],
+  [['--test', none, 'then.mjs']],
+  [['--test', none, 'then.cjs']],
+  [['-r', './a.cjs', '--test', none, 'a.cjs', 'seen.cjs']],
+  [['runs-nested.cjs']],
 );`,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 10,
 } satisfies ParityCase;

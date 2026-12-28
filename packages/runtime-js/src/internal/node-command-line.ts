@@ -205,8 +205,10 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
       found.push('--watch-path cannot be used in combination with --test');
   }
   if (values.get('--watch') === true) {
-    for (const beside of ['--check', '--eval', '--interactive', '--test-force-exit'])
-      either('--watch', beside);
+    const beside = ['--check', '--eval', '--interactive', '--test-force-exit'].find(
+      (name) => (values.get(name) ?? false) !== false,
+    );
+    if (beside !== undefined) either('--watch', beside);
   }
   return found.length === 0 ? null : found.join('\nnode: ');
 }

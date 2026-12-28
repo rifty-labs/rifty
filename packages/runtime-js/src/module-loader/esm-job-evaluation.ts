@@ -9,6 +9,7 @@ import {
   failEvaluation,
   finishEvaluation,
   markJobSuspended,
+  noteThrow,
   rebuildExports,
   requireAsyncModuleError,
   requireCycleError,
@@ -113,7 +114,13 @@ export function evaluateAsyncJob(
 
     const evaluateBody = (): undefined | Promise<void> => {
       resolveOpaqueStarExports(job, prepared, importNamespaces);
-      const invocation = invokeAsyncFactory(job, prepared, deps, importNamespaces);
+      let invocation: ReturnType<typeof invokeAsyncFactory>;
+      try {
+        invocation = invokeAsyncFactory(job, prepared, deps, importNamespaces);
+      } catch (error) {
+        noteThrow(error); // Now: behind the dependencies' promises the `catch` runs a job later.
+        throw error;
+      }
       if (invocation instanceof Promise) {
         markJobSuspended(job);
         return invocation.then(
@@ -145,6 +152,7 @@ export function evaluateAsyncJob(
     }
     return job.evaluation ?? Promise.resolve();
   } catch (error) {
+    noteThrow(error);
     failEvaluation(job, error);
     return Promise.reject(error);
   } finally {

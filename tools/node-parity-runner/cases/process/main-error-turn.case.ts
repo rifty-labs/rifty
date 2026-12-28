@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A main's own error reaches its listeners, or ends the program, so many promise jobs after the throw:
  * one job sooner or later and an `exit()` the program had queued loses, or wins, where Node's does not.
- * Not here: a throw behind a top-level `await` (backlog `main-error-behind-await-is-told-late`).
+ * Not here: a throw behind a top-level `await` (backlog `main-error-turn`).
  */
 const QUEUED = `
 const seen = [];
@@ -26,9 +26,17 @@ for (const kind of ['mjs', 'cjs']) {
   files[`project/exits.${kind}`] = EXITS;
 }
 files['project/linked.mjs'] = `import './dependency.mjs';${QUEUED}${THROWS}`;
+// Where in the graph it is thrown, or awaited before, changes nothing.
+files['project/awaits.mjs'] = 'await 0;';
+files['project/throws.mjs'] = QUEUED + THROWS;
+files['project/behind.mjs'] = `import './awaits.mjs';${QUEUED}${THROWS}`;
+files['project/behind-exits.mjs'] = `import './awaits.mjs';${EXITS}`;
+files['project/beside.mjs'] = "import './awaits.mjs'; import './throws.mjs';";
+files['project/above.mjs'] = "import './throws.mjs'; import './awaits.mjs';";
+files['project/over-common.mjs'] = "import './ends.cjs';";
 const mains = Object.keys(files)
   .map((path) => path.slice('project/'.length))
-  .filter((name) => !['empty.mjs', 'dependency.mjs'].includes(name));
+  .filter((name) => !['empty.mjs', 'dependency.mjs', 'awaits.mjs'].includes(name));
 const lines = mains.flatMap((name) => [[name], ['--import', './empty.mjs', name]]);
 
 export default {

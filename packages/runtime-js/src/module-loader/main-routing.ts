@@ -1,7 +1,7 @@
+/** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import type { FsSync } from '@riftydev/vfs';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-/** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
-import type { EsmJob } from './esm-job-types.ts';
+import { throwTurn } from './esm-job-state.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
@@ -17,6 +17,12 @@ import type { TypeScriptSources } from './typescript-source.ts';
 let byRunner = false;
 /** Whether a main that starts now is `node:test`'s first file: no entry of the program, no `Module.runMain`. */
 export const startedByRunner = (): boolean => byRunner;
+/** The start is decided, its code runs next: what that starts is no runner's. */
+export function runnerStarts(): boolean {
+  const started = byRunner;
+  byRunner = false;
+  return started;
+}
 /** `run` starts a main for `node:test`, which imports its first file with no parent (`--test-isolation=none`). */
 export function asRunner<T>(run: () => T): T {
   byRunner = true;
@@ -120,18 +126,15 @@ export function tellingThrow<T>(
 }
 
 /**
- * A rejected main's error, in the promise job after Node's throw that Node tells it in: the first, for an
- * ES module that awaited nothing the third. Parity `process/main-error-turn`.
+ * A rejected main's error, in the promise job after the throw that Node tells it in: an ES module's in the
+ * fifth, wherever in the graph it threw. Parity `process/main-error-turn`.
  */
 export async function tellRejected(
   error: unknown,
   onThrow: (error: unknown) => void,
-  job: EsmJob | undefined,
 ): Promise<void> {
-  if (job?.suspended === false) {
-    await null;
-    await null;
-  }
+  const turn = throwTurn(error);
+  if (turn) await turn;
   onThrow(error);
 }
 
