@@ -62,7 +62,9 @@ process.on('disconnect', () => process.exit());
 `,
   'sent.cjs': `const agent = require('child_process').fork('./agent.cjs');
 agent.once('message', (port) => {
-  require('dd-trace').init({ url: 'http://127.0.0.1:' + port, startupLogs: false });
+  // Not \`/\`: the playground's preview asks every server for it.
+  require('dd-trace').init({ url: 'http://127.0.0.1:' + port, startupLogs: false })
+    .use('http', { server: { blocklist: ['/'] } });
   const http = require('http');
   const server = http.createServer((req, res) => res.end('hello')).listen(0, () => {
     http.get({ port: server.address().port, path: '/hello' }, (res) => {
