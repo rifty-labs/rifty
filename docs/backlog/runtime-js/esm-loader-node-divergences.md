@@ -49,6 +49,13 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import.meta.resolve('./x')` gives `./x.js` or `./x/index.js` where that file is, Node `./x` (a path is never looked up);
   `pkg/x` and `pkg/` of a package without `exports` too, `pkg/` its `main`. The URL of a missing path is
   made of the path: `./a%2Bb.js` gives `a+b.js`, `./a//b.js` `a/b.js`, `./a.js?` `a.js` (2026-12-28, review of PR #1962).
+- `import.meta.resolve('./x.js')` of a file resolved before and deleted since: `ENOENT`; Node its URL (PR #1962 review).
+- `import 'p/x.js'` where the nearest `node_modules/p` lacks the file and an outer one has it: the outer one; Node stops at
+  the nearest, `ERR_MODULE_NOT_FOUND` (the same review; `main` too).
+- `"#dep": "p/private"` that `p` does not export, or a `p` whose `main` is missing: the text says `imported from` the asking
+  file; Node names the `package.json` (the same review).
+- `module.findPackageJSON`: `file:./x` goes by the base, Node by the root; `%2F` in a path is `ERR_INVALID_FILE_URL_PATH`, Node
+  `ERR_INVALID_MODULE_SPECIFIER` (the same review).
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
