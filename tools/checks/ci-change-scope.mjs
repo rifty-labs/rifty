@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { QUEUE_PROOF_JOBS } from './ci-gate.mjs';
+import { PROBE_EVENT, PROBE_GATE, QUEUE_PROOF_JOBS } from './ci-gate.mjs';
 
 const DOCUMENT_BASENAMES = new Set([
   'AGENTS.MD',
@@ -77,56 +77,150 @@ export function changedPathsBetween(base, head, cwd = process.cwd()) {
 }
 
 /**
+ * @typedef {{ id: number, event: string, head_sha: string, path: string, run_attempt?: number }} Run
+ * @typedef {{ name: string, conclusion: string | null }} Job
+ * @typedef {{ run: number | null, why: string[] }} Proof
+ */
+
+/** Every job `name` (matrix children too) concluded `c`, at least one. @param {Job[]} jobs */
+const all = (jobs, /** @type {string} */ name, /** @type {string} */ c) => {
+  const of = jobs.filter((j) => j.name === name || j.name.startsWith(`${name} (`));
+  return of.length > 0 && of.every((j) => j.conclusion === c);
+};
+const notGreen = (/** @type {Job[]} */ jobs, /** @type {string[]} */ names) =>
+  names.filter((name) => !all(jobs, name, 'success'));
+
+/**
  * A push to main the merge queue already proved: the queue fast-forwards main to the candidate it
  * tested, so the push's SHA is that `merge_group` run's head (same SHA ⇒ same tree). Proof = a
  * `merge_group` run of this workflow at `sha` whose `CI gate` and static/build jobs succeeded and
- * whose node + browser lane jobs all succeeded, or all skipped (a docs-only candidate; build too
- * may skip there: a process-only one). Anything
- * else is no proof: the push runs the full gate.
- * @param {Array<{ id: number, event: string, head_sha: string, path: string }>} runs
- * @param {(id: number) => Promise<Array<{ name: string, conclusion: string | null }>>} jobsOf
+ * whose node + packed jobs all succeeded with the browser lanes all green or all skipped (it rested
+ * on a probe: `browserProof` decides whether main owes them), or every one of them skipped (a
+ * docs-only candidate; build too may skip there: a process-only one). Anything else is no proof:
+ * the push runs the full gate.
+ * @param {Run[]} runs
+ * @param {(id: number) => Promise<Job[]>} jobsOf
  * @param {string} sha
  * @param {string} path workflow file of this run (`.github/workflows/ci.yml`)
- * @returns {Promise<{ run: number | null, why: string[] }>}
+ * @returns {Promise<Proof>}
  */
 export async function queueProof(runs, jobsOf, sha, path) {
   const why = [];
+  const { light, build, skipped, always, browser } = QUEUE_PROOF_JOBS;
   for (const run of runs) {
     if (run.event !== 'merge_group' || run.head_sha !== sha || run.path !== path) continue;
     const jobs = await jobsOf(run.id);
-    const of = (/** @type {string} */ name) =>
-      jobs
-        .filter((j) => j.name === name || j.name.startsWith(`${name} (`))
-        .map((j) => j.conclusion);
-    const all = (/** @type {string} */ name, /** @type {string} */ c) => {
-      const cs = of(name);
-      return cs.length > 0 && cs.every((x) => x === c);
-    };
-    const [light, heavy] = [QUEUE_PROOF_JOBS.light, QUEUE_PROOF_JOBS.heavy];
-    const ran = heavy.every((name) => all(name, 'success'));
-    const docs = heavy.every((name) => all(name, 'skipped'));
+    const every = (/** @type {string[]} */ names, /** @type {string} */ c) =>
+      names.every((name) => all(jobs, name, c));
+    const ran =
+      every(always, 'success') && (every(browser, 'success') || every(browser, 'skipped'));
+    const docs = every([...always, ...browser], 'skipped');
     const bad = [
-      ...light.filter((name) => !all(name, 'success')),
-      ...QUEUE_PROOF_JOBS.skipped.filter((name) => !all(name, 'skipped')),
+      ...notGreen(jobs, light),
+      ...skipped.filter((name) => !all(jobs, name, 'skipped')),
       // a process-only candidate skips build, docs-only lanes beside it
-      ...QUEUE_PROOF_JOBS.build.filter(
-        (name) => !(all(name, 'success') || (docs && all(name, 'skipped'))),
-      ),
+      ...notGreen(jobs, build).filter((name) => !(docs && all(jobs, name, 'skipped'))),
     ];
     if (bad.length === 0 && (ran || docs)) return { run: run.id, why };
     why.push(
-      `merge_group run ${run.id}: ${[...bad, ...(ran || docs ? [] : ['lanes neither all success nor all skipped'])].join(', ')}`,
+      `merge_group run ${run.id}: ${[...bad, ...(ran || docs ? [] : ['lanes neither green nor skipped as a probe or a docs-only scope skips them'])].join(', ')}`,
     );
   }
   if (why.length === 0) why.push(`no merge_group run of ${path} at ${sha}`);
   return { run: null, why };
 }
 
+const RED = new Set(['failure', 'timed_out']);
+
 /**
- * GitHub REST reads for `queueProof`; any failure throws (the caller fails closed).
- * @param {{ apiUrl: string, repo: string, token: string }} o
+ * The green browser probe of `sha` (ADR-0588 correction 2026-12-28): its gate and every browser job
+ * succeeded, first attempt. One red on the head — a red gate or job, a re-run — and none counts (a
+ * red stays red: a second probe is a re-roll, also one that cancelled the first after its red); a
+ * probe cancelled or unfinished without a red has no vote.
+ * @param {Run[]} runs
+ * @param {(id: number) => Promise<Job[]>} jobsOf
+ * @param {string} sha the PR head
+ * @param {string} path workflow file of this run
+ * @returns {Promise<Proof>}
  */
-export function githubRuns({ apiUrl, repo, token }) {
+export async function probeProof(runs, jobsOf, sha, path) {
+  const why = [];
+  let green = null;
+  let red = false;
+  for (const run of runs) {
+    if (run.event !== PROBE_EVENT || run.head_sha !== sha || run.path !== path) continue;
+    const jobs = await jobsOf(run.id);
+    const bad = notGreen(jobs, [PROBE_GATE, ...QUEUE_PROOF_JOBS.browser]);
+    if (run.run_attempt !== 1) bad.push(`attempt ${run.run_attempt}`);
+    if (bad.length === 0) green ??= run.id;
+    else why.push(`probe run ${run.id}: ${bad.join(', ')} not green`);
+    red ||= run.run_attempt !== 1 || jobs.some((j) => RED.has(j.conclusion ?? ''));
+  }
+  if (green === null && why.length === 0) why.push(`no browser probe of ${sha}`);
+  return { run: red ? null : green, why };
+}
+
+/** Steps back over documentation landings; past it the browser lanes simply run. */
+const LOOK_BACK = 20;
+
+/**
+ * The run whose green browser lanes stand for a push to main: this SHA's own candidate or push run,
+ * or that of an older main commit only documentation away; first attempt (a re-run into green is no
+ * reading of main). Main's runs replace one another while
+ * they wait (ci.yml `concurrency`): a documentation push may be the one left to run the browser
+ * lanes a code push before it owed.
+ * @param {string} sha
+ * @param {(sha: string) => Promise<Run[]>} runsOf
+ * @param {(id: number) => Promise<Job[]>} jobsOf
+ * @param {string} path
+ * @param {(sha: string) => string | null} docsParent the commit's first parent when it landed
+ *   documentation only, else null
+ * @returns {Promise<number | null>}
+ */
+export async function browserProof(sha, runsOf, jobsOf, path, docsParent) {
+  /** @type {string | null} */
+  let at = sha;
+  for (let n = 0; at !== null && n < LOOK_BACK; n++) {
+    for (const run of await runsOf(at)) {
+      if (run.event !== 'merge_group' && run.event !== 'push') continue;
+      if (run.head_sha !== at || run.path !== path || run.run_attempt !== 1) continue;
+      const jobs = await jobsOf(run.id);
+      if (notGreen(jobs, ['CI gate', ...QUEUE_PROOF_JOBS.browser]).length === 0) return run.id;
+    }
+    at = docsParent(at);
+  }
+  return null;
+}
+
+/** A commit's parents, first first; [] for an unknown one. */
+function parentsOf(/** @type {string} */ sha, cwd = process.cwd()) {
+  try {
+    const args = ['rev-list', '--parents', '-n', '1', sha, '--'];
+    const stdio = /** @type {const} */ (['ignore', 'pipe', 'ignore']);
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio }).trim().split(' ').slice(1);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The PR head a candidate merges: the second parent of a merge commit standing on the queue's base
+ * (merge method MERGE, one PR per candidate). Any other shape names no head.
+ */
+export function candidateHead(
+  /** @type {string} */ base,
+  /** @type {string} */ candidate,
+  cwd = process.cwd(),
+) {
+  const [first, head, ...more] = parentsOf(candidate, cwd);
+  return first === base && head && more.length === 0 ? head : null;
+}
+
+/**
+ * GitHub REST reads for the proofs, bounded; any failure throws (the caller fails closed).
+ * @param {{ apiUrl: string, repo: string, token: string, path: string }} o path: workflow file
+ */
+export function githubRuns({ apiUrl, repo, token, path: workflow }) {
   const get = async (/** @type {string} */ path) => {
     const res = await fetch(`${apiUrl}/repos/${repo}/${path}`, {
       headers: {
@@ -134,14 +228,16 @@ export function githubRuns({ apiUrl, repo, token }) {
         authorization: `Bearer ${token}`,
         'x-github-api-version': '2022-11-28',
       },
+      signal: AbortSignal.timeout(30_000), // the lanes wait for this job
     });
     if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
     return res.json();
   };
   return {
-    /** @param {string} sha */
+    /** @param {string} sha this workflow's runs at it, every event */
     async runs(sha) {
-      const r = await get(`actions/runs?event=merge_group&head_sha=${sha}&per_page=100`);
+      const file = workflow.slice(workflow.lastIndexOf('/') + 1);
+      const r = await get(`actions/workflows/${file}/runs?head_sha=${sha}&per_page=100`);
       if (r.total_count > r.workflow_runs.length) throw new Error('runs: page short of total');
       return r.workflow_runs;
     },
@@ -154,8 +250,31 @@ export function githubRuns({ apiUrl, repo, token }) {
   };
 }
 
-function writeResult(code, paths, reason, proof = '', processScope = false) {
-  process.stdout.write(`code=${code}\nproof=${proof}\nprocess=${processScope}\n`);
+/** This run's workflow file and the API; throws when the environment names neither. */
+function github() {
+  const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_WORKFLOW_REF } = process.env;
+  if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_TOKEN || !GITHUB_WORKFLOW_REF)
+    throw new Error('GITHUB_API_URL/REPOSITORY/TOKEN/WORKFLOW_REF unset');
+  // `owner/repo/.github/workflows/ci.yml@refs/heads/main` → `.github/workflows/ci.yml`
+  const path = GITHUB_WORKFLOW_REF.slice(
+    GITHUB_REPOSITORY.length + 1,
+    GITHUB_WORKFLOW_REF.lastIndexOf('@'),
+  );
+  const o = { apiUrl: GITHUB_API_URL, repo: GITHUB_REPOSITORY, token: GITHUB_TOKEN, path };
+  return { path, ...githubRuns(o) };
+}
+
+const message = (/** @type {unknown} */ error) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * @param {{ code: boolean, reason: string, paths?: string[], process?: boolean,
+ *   proof?: number | null, browserProof?: number | null }} r
+ */
+function writeResult({ code, reason, paths = [], process: proc = false, proof, browserProof: b }) {
+  process.stdout.write(
+    `code=${code}\nproof=${proof ?? ''}\nprocess=${proc}\nbrowser_proof=${b ?? ''}\n`,
+  );
   const detail = paths.length === 0 ? '' : ` paths=${JSON.stringify(paths)}`;
   process.stderr.write(`heavy CI ${code ? 'enabled' : 'skipped'}: ${reason}${detail}\n`);
 }
@@ -168,51 +287,72 @@ function classify(base, head, what) {
     const reason = code
       ? 'code-affecting or empty diff'
       : `${proc ? 'process-only' : 'documentation-only'} ${what}`;
-    writeResult(code, paths, reason, '', proc);
+    return { code, paths, reason, process: proc };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    writeResult(true, [], `diff classification failed open (${message})`);
+    return { code: true, reason: `diff classification failed open (${message(error)})` };
+  }
+}
+
+/** A candidate's browser lanes: skipped only for a green probe of the very head it merges. */
+async function candidateProbe(base, candidate) {
+  try {
+    const head = candidateHead(base, candidate);
+    if (head === null)
+      return { run: null, why: `${candidate} is no merge of one PR head on ${base}` };
+    const { path, runs, jobs } = github();
+    const { run, why } = await probeProof(await runs(head), jobs, head, path);
+    return { run, why: run === null ? why.join('; ') : `probe run ${run} of head ${head}` };
+  } catch (error) {
+    return { run: null, why: `probe unreadable (${message(error)})` };
+  }
+}
+
+/** A push to main: what its candidate proved, and which run its browser lanes rest on. */
+async function pushScope(sha) {
+  const full = { code: true };
+  try {
+    const { path, runs, jobs } = github();
+    const { run: proof, why } = await queueProof(await runs(sha), jobs, sha, path);
+    if (proof === null)
+      return { ...full, reason: `push receives the full gate: ${why.join('; ')}` };
+    const proven = `tree proven by merge_group run ${proof}`;
+    try {
+      const run = await browserProof(sha, runs, jobs, path, (at) => {
+        const [parent] = parentsOf(at);
+        return parent && !requiresHeavyCi(changedPathsBetween(parent, at)) ? parent : null;
+      });
+      const reason = `${proven}; browser lanes ${run === null ? 'owed: they run here' : `passed in run ${run}`}`;
+      return { ...full, proof, browserProof: run, reason };
+    } catch (error) {
+      return { ...full, proof, reason: `${proven}; browser lanes run here (${message(error)})` };
+    }
+  } catch (error) {
+    return { ...full, reason: `queue proof unreadable, full gate (${message(error)})` };
   }
 }
 
 async function main() {
   const [eventName, base, head] = process.argv.slice(2);
-  if (eventName === 'pull_request') return classify(base, head, 'PR');
+  if (eventName === 'pull_request') return writeResult(classify(base, head, 'PR'));
   // the candidate against the queue's base (its first parent): exactly what the PR adds to main
   if (eventName === 'merge_group') {
-    if (!base || !head) return writeResult(true, [], 'merge_group without base/head: full gate');
-    return classify(base, head, 'merge-queue candidate');
+    if (!base || !head)
+      return writeResult({ code: true, reason: 'merge_group without base/head: full gate' });
+    const scope = classify(base, head, 'merge-queue candidate');
+    if (!scope.code) return writeResult(scope);
+    // `static-queue` runs this too, for `process` alone: it holds no token and reads no probe
+    if (!process.env.GITHUB_TOKEN)
+      return writeResult({ ...scope, reason: `${scope.reason}; no token: probe not looked up` });
+    const { run, why } = await candidateProbe(base, head);
+    const lanes = run === null ? 'browser lanes run here' : 'browser lanes skipped';
+    return writeResult({
+      ...scope,
+      browserProof: run,
+      reason: `${scope.reason}; ${lanes}: ${why}`,
+    });
   }
-  if (eventName === 'push') {
-    const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_WORKFLOW_REF } = process.env;
-    try {
-      if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_TOKEN || !GITHUB_WORKFLOW_REF || !head)
-        throw new Error('GITHUB_API_URL/REPOSITORY/TOKEN/WORKFLOW_REF or the SHA unset');
-      // `owner/repo/.github/workflows/ci.yml@refs/heads/main` → `.github/workflows/ci.yml`
-      const path = GITHUB_WORKFLOW_REF.slice(
-        GITHUB_REPOSITORY.length + 1,
-        GITHUB_WORKFLOW_REF.lastIndexOf('@'),
-      );
-      const api = githubRuns({
-        apiUrl: GITHUB_API_URL,
-        repo: GITHUB_REPOSITORY,
-        token: GITHUB_TOKEN,
-      });
-      const proof = await queueProof(await api.runs(head), api.jobs, head, path);
-      if (proof.run !== null)
-        return writeResult(
-          true,
-          [],
-          `tree proven by merge_group run ${proof.run}`,
-          String(proof.run),
-        );
-      return writeResult(true, [], `push receives the full gate: ${proof.why.join('; ')}`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return writeResult(true, [], `queue proof unreadable, full gate (${message})`);
-    }
-  }
-  writeResult(true, [], `${eventName || 'unknown event'} receives the full gate`);
+  if (eventName === 'push' && head) return writeResult(await pushScope(head));
+  writeResult({ code: true, reason: `${eventName || 'unknown event'} receives the full gate` });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

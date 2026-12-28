@@ -14,6 +14,13 @@ import { transform } from 'esbuild';
 import { carried } from './async-context.mjs';
 import { checkInternals } from './node-internals.mjs';
 
+// Node's primordials names, from io's generated copy of Node's own file (ADR-0580).
+const { default: nodePrimordials } = await import(
+  new URL('../../packages/io/src/primordials/generated/primordials.js', import.meta.url).href
+);
+const available = {};
+nodePrimordials(undefined, available);
+
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
 export const acorn = createRequire(
@@ -411,13 +418,12 @@ export function loaderSource(
   epilogues = {},
   { primordialsFrom, head = '', guard = '' } = {},
 ) {
+  for (const name of primordials)
+    if (available[name] === undefined) throw new Error(`${label}: no primordial ${name}`);
   const own = primordialsFrom !== undefined;
-  return `${own ? `import { primordials as setPrimordials } from '${primordialsFrom}';\n` : ''}export const PRIMORDIALS = ${JSON.stringify(primordials)};
-export const BINDINGS = ${JSON.stringify(Object.keys(found.bindings))};
+  return `${own ? `import { primordials as setPrimordials } from '${primordialsFrom}';\n` : ''}export const BINDINGS = ${JSON.stringify(Object.keys(found.bindings))};
 export const INTERNAL_BINDINGS = ${JSON.stringify(found.internalBindings)};
 ${head}export default function ${factory}(${own ? '' : 'setPrimordials, '}setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('${label}: no primordial ' + PRIMORDIALS[i]);
 ${guard}  const defs = {
     __proto__: null,
 ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${carried(text)}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}

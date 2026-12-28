@@ -200,7 +200,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   openFileSync(path: string): OpenFile {
     return layeredFile(this.#fs.openFileSync(path), {
       change: (at, kind, run) => {
-        this.#claimGuard.assertWrites([at]);
+        this.#claimGuard[kind === 'chmod' ? 'assertAdmitted' : 'assertWrites']([at]);
         this.#assertRevisionAvailable();
         const done = run();
         this.#recordMutation([at], [], [], [], kind === 'write' ? [at] : []);
@@ -274,7 +274,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   chmodSync(path: string, mode: number): void {
-    this.#setMetadata(path, (normalized) => this.#fs.chmodSync(normalized, mode));
+    this.#setMetadata(path, (normalized) => this.#fs.chmodSync(normalized, mode), true);
   }
 
   lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
@@ -330,9 +330,9 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#setMetadata(path, (normalized) => this.#fs.utimes(normalized, atimeMs, mtimeMs));
   }
 
-  #setMetadata(path: string, apply: (normalized: string) => void): void {
+  #setMetadata(path: string, apply: (normalized: string) => void, chmod = false): void {
     const normalized = normalizeOwnerPath(path);
-    this.#claimGuard.assertWrites([normalized]);
+    this.#claimGuard[chmod ? 'assertAdmitted' : 'assertWrites']([normalized]);
     if (this.#entries.has(normalized)) this.#assertRevisionAvailable();
     apply(normalized);
     this.#recordMutation([normalized]);

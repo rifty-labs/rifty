@@ -26,7 +26,6 @@ import {
 } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
-import { fatalReportText } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
@@ -86,7 +85,7 @@ export interface NoCoiChildComposition {
   readonly installRegistry: ((config: string) => void) | undefined;
   readonly fetch: NodeFetch;
   readonly portsHoldLoop: (() => boolean) | undefined;
-  /** Hands `tell` the ports this realm has open, at every change: the owner waits for them. */
+  /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
   readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
   /** Each launch's twin substitution: twin preparation's or its absence; `undefined`: none. */
   readonly prepareTwins:
@@ -216,11 +215,7 @@ export function installNoCoiChildWorker({
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
-      // In one frame: the browser's own report goes by the owner, and may come after the exit.
-      await exitNodeProcessAfterJobs(proc, (error, code) => {
-        const report = new TextEncoder().encode(fatalReportText(error));
-        control.postMessage({ kind: 'control:self-exit', code, report });
-      });
+      await exitNodeProcessAfterJobs(proc);
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };
       if (exit?.code === 'RIFTY_PROCESS_EXIT' && typeof exit.exitCode === 'number') {

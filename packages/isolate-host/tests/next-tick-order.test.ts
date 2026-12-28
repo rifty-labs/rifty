@@ -23,7 +23,7 @@ import { nodeEval, nodeRun } from './support.ts';
 type Pin = string | 'node';
 
 const PATCHED_THEN =
-  'name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF';
+  'name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame';
 
 /** Today's rifty line per row (`exec`), or `'node'`; a witness row adds ` witness=<content>`. */
 const EXEC: Readonly<Record<string, Pin>> = {

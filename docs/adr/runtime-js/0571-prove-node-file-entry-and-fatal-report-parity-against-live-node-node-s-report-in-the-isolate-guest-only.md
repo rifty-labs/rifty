@@ -4,6 +4,7 @@ Status: Accepted
 Date: 2026-11
 
 > TL;DR: `node <file>` gets Node's entry identity on the no-COI SDK and the COI Workbench, proven row by row against live Node; Node's fatal report (no header) prints in the isolate guest only, the browser hosts keep main's fatal text, and every row that is not Node's bytes is an exact pin with a named compat row.
+> 2026-12-26: superseded for the report — every host prints Node's, with its place where V8 gives one (ADR-0445 §2026-12-26); entry identity, projections and pins stand.
 
 ## Context
 

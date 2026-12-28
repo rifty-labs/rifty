@@ -171,13 +171,10 @@ export async function runNpmDevServerNodeWsScenario(page: Page): Promise<void> {
     throw error;
   }
   expect(home.contentType).toContain('text/html');
-  expect(home.body).toContain('data-rifty-ws-bridge');
+  expect(home.body).not.toContain('data-rifty-ws-bridge');
   expect(home.body).not.toMatch(/webpack/i);
 
-  const pageOrigin = await page.evaluate(() => globalThis.location.origin);
   await openShellTerminal(page);
-  await runTerminalLineSettled(page, 'grep ALLOWED_ORIGIN server.mjs', 30_000);
-  await expectTerminalContains(page, `ALLOWED_ORIGIN = ${JSON.stringify(pageOrigin)}`, 15_000);
   await runTerminalLineSettled(page, 'cat package.json', 30_000);
   await expectTerminalContains(page, /"dev"\s*:\s*"node server\.mjs"/u, 15_000);
   expect(await allTerminalBuffers(page)).not.toMatch(/webpack serve/u);

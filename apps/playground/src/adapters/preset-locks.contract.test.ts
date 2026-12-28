@@ -65,10 +65,14 @@ describe('committed preset locks Contract (ADR-0586)', () => {
   // Presets run in the COI Workbench owner; a lock of another tier is rewritten on replay
   // (`reprojectShadowLockfile`), so the lane would not replay its committed bytes.
   it.each(lockIds)('%s: its shadow substitutions are already the COI tier', (id) => {
-    const { replacements } = reprojectShadowLockfile(JSON.parse(lockOf(id)) as Lockfile, 'coi');
+    const regenerate = `regenerate: pnpm --filter @riftydev/playground preset-locks:write ${id}`;
+    // Throws on a trace of another shadow catalog.
+    const project = () =>
+      reprojectShadowLockfile(JSON.parse(lockOf(id)) as Lockfile, 'coi').replacements;
+    expect(project, regenerate).not.toThrow();
     expect(
-      replacements.map((replacement) => replacement.installPath),
-      `regenerate: pnpm --filter @riftydev/playground preset-locks:write ${id}`,
+      project().map((replacement) => replacement.installPath),
+      regenerate,
     ).toEqual([]);
   });
 

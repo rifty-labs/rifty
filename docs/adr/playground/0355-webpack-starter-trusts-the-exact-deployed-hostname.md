@@ -4,6 +4,9 @@ Status: Accepted
 Date: 2026-08
 Relates to: ADR-0349, ADR-0354
 
+> Correction (2026-12-27, ADR-0702): §4 replaced, and §1, §2 with it: the page's
+> Origin is `http://localhost:<its port>`, so the starter has no `allowedHosts`.
+
 > TL;DR: the webpack starter visibly allow-lists only the browser page's exact
 > hostname, while Workbench and the WebSocket bridge remain generic.
 

@@ -39,6 +39,16 @@ const ends = {
       console.log(`child ${code}`),
     );
   },
+  // Its server closed, only a port's listener waits: the timer that sends holds nothing.
+  message: () => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      server.listen(port, () => console.log('up again'));
+    };
+    setTimeout(() => port2.postMessage(1), 1000).unref();
+    ends.close();
+  },
   // Not in Node: rifty has no cluster.
   gap: () => cluster.fork(),
   busy: () => http.createServer().listen(port),

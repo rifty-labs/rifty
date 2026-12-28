@@ -49,8 +49,8 @@ export function createInstallClaimFs(raw: FsSync): {
     },
     openFileSync: (path) =>
       layeredFile(raw.openFileSync(path), {
-        change: (at, _kind, run) => {
-          guard.assertPaths([at]);
+        change: (at, kind, run) => {
+          if (kind !== 'chmod') guard.assertPaths([at]);
           return run();
         },
       }),
@@ -71,7 +71,7 @@ export function createInstallClaimFs(raw: FsSync): {
       raw.symlinkSync(target, guardedPath(path));
     },
     chmodSync(path, mode) {
-      raw.chmodSync(guardedPath(path), mode);
+      raw.chmodSync(canonicalClaimGuardPath(path), mode);
     },
     lutimesSync(path, atime, mtime) {
       raw.lutimesSync(guardedPath(path), atime, mtime);

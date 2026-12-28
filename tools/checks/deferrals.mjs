@@ -46,8 +46,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    6,
-    'The guest’s own `queueMicrotask`, wrapped to keep its frame; the capture rifty’s own calls use, and the end of a frame set in a run nothing carries',
+    8,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame, and its slot’s name; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, and of the frame a caught throw left (no guest callback)',
   ],
   [
     'packages/io/src/events/bindings.ts',
@@ -81,7 +81,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/util/turn.ts', 4, 'the queues deferral.ts schedules on'],
+  ['packages/io/src/util/turn.ts', 5, 'the queues deferral.ts schedules on; a flag forgotten'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -123,16 +123,10 @@ export const ALLOWED = [
     'a callback’s throw, reported to the realm',
   ],
   [
-    'packages/runtime-js/src/builtins/process-lifecycle-events.ts',
-    3,
-    'rethrows, as uncaught, a throw inside a callback already delivered; reads, after every realm `error` listener, whether a guest canceled a fatal’s report (`event.defaultPrevented`)',
-  ],
-  [
     'packages/runtime-js/src/builtins/next-tick.ts',
-    2,
-    'the tick queue’s drain; `nextTick` refuses before it',
+    3,
+    'the tick queue’s drain; a tick’s throw, reported to a realm with no process; `nextTick` refuses before it',
   ],
-  ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
   [
     'packages/workbench/src/workers/maybe-sync.ts',
     1,

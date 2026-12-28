@@ -1,0 +1,1 @@
+- `chmod -R u+w .` works in a project with installed packages, and `fs.chmod` of the project, `package.json` or `node_modules` no longer makes rifty forget that they are installed (was: `EPERM` on `node_modules/.rifty-install-stamp.json`, nothing changed).

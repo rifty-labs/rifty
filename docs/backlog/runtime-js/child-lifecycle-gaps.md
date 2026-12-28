@@ -106,6 +106,9 @@ matches the child's pid after 15 ms. Nested `spawn` prints true on all three.
 With `execFile` or `util.promisify(execFile)` Node prints true. Both rifty builds
 exit 0 with empty stdout, or print false if a 40 ms child timer holds them open.
 The child neither owns the grandchild's lifetime nor supplies its parent pid.
+`execFile` needs no Promise turn for it (PR #1833, 2026-12-27, in-process): `execFile('node', ['late.js'], cb)` or
+`promisify(execFile)` in the child's first turn, `late.js` printing after 50 ms: Node runs `cb`, rifty's child
+exits 0 before it. `exec` waits: `bindChildProcessBuiltin` (`child_process-exec.ts`) binds it, not `execFile`.
 
 A CJS dependency loaded through `module.createRequire` schedules
 `setTimeout(() => process.stdout.write(process.arch), 15)`. Node prints its CPU.
@@ -184,6 +187,9 @@ Its functions (`timers.promises` is the same object) use the parent's timers, PR
 `setTimeout(30, 'held').then(console.log)` prints nothing (Node `held`); after `setImmediate().then(write); process.exit(0)`
 `write` runs (Node: not); `util.promisify(setImmediate)('ok')` ends the child with a `TypeError` (Node resolves `ok`).
 Fix: one `timers/promises` object per child over its `createTimerScope`.
+After an `await` the warnings of `util.deprecate` and `util.promisify` (`DEP0174`), `util.debuglog` and
+`util.styleText`'s stream are the parent's too, and what a `callbackify` callback throws misses the child's `uncaughtException` (PR #1833 review; before one they are the child's,
+parity `child_process/same-realm-util`).
 A same-realm child's pending `setImmediate` also holds the parent (`holdLoop` counts both): after `spawn('node', …).unref()` of
 a child that queues immediates for 400 ms, the parent's unref'd 100 ms timer fires (Node: not; the child's `setTimeout` does not hold it).
 

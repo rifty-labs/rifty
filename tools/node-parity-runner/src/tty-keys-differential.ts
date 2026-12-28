@@ -134,7 +134,10 @@ export function modeKeySequence(seed: number, phases: number, interrupt: boolean
   return writes;
 }
 
-/** The program: each phase's reads joined, printed when `~` ends it, then the mode flips. */
+/**
+ * The program: each phase's reads joined; when `~` ends it, the mode flips, then they are printed. In
+ * that order: the ioctl waits until n_tty has echoed the whole write, which the output would cut into.
+ */
 export function modeDifferentialCase(seed: number, phases: number, interrupt: boolean): ParityCase {
   return {
     kind: 'tty-keys',
@@ -148,11 +151,12 @@ export function modeDifferentialCase(seed: number, phases: number, interrupt: bo
       process.stdin.on('data', (chunk) => {
         reads += chunk.toString('hex');
         if (!chunk.includes(0x7e) || phase === ${phases - 1}) return;
-        say(JSON.stringify([phase, raw, reads]));
+        const line = JSON.stringify([phase, raw, reads]);
         reads = '';
         phase++;
         raw = !raw;
         process.stdin.setRawMode(raw);
+        say(line);
         say('__RIFTY_TTY_STEP__');
       });
       process.stdin.on('end', () => { if (reads) say(JSON.stringify([phase, raw, reads])); });

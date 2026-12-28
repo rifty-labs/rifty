@@ -48,7 +48,7 @@ export const streamsMatrix = {
     [
       'Fetch consumers',
       '⚠️',
-      'Bundled undici reaches response completion. Missing `performance.markResourceTiming` throws at resource reporting. In the consumer matrix, got fails to import `tls.checkServerIdentity`. Same-realm child file imports can fail in the browser loader. Streaming Wasm remains a ceiling.',
+      'Bundled undici reaches response completion. Missing `performance.markResourceTiming` throws at resource reporting. Same-realm child file imports can fail in the browser loader. Streaming Wasm remains a ceiling.',
     ],
     [
       '`node:stream/consumers`',

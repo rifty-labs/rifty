@@ -30,6 +30,14 @@ describe('install claim guarded filesystem', () => {
     expect(claims.read('/project')).toBeNull();
   });
 
+  it('chmod changes the bits of a claim, never its bytes', () => {
+    const { fs, claims } = createInstallClaimFs(new MemoryFsSync());
+    claims.write('/project', encode('claim'), { mkdirTree: true });
+    fs.chmodSync(installStampPath('/project'), 0o600);
+    expect(fs.statSync(installStampPath('/project')).mode).toBe(0o600);
+    expect(decode(claims.read('/project')!)).toBe('claim');
+  });
+
   it('a claim leaves the time of node_modules as it was', () => {
     const memory = new MemoryFsSync();
     const { fs, claims } = createInstallClaimFs(memory);
