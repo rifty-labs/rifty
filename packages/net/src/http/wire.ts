@@ -5,6 +5,7 @@
  * all that an `import()` reaches.
  */
 import type { Buffer, Duplex } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { ServedRequest } from '../port-registrations.ts';
 import type { SocketPeer } from './connect-options.ts';
 

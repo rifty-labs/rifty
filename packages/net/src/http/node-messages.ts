@@ -16,7 +16,7 @@ import {
   primordials,
   rootStreamTick,
 } from '@riftydev/io';
-import { debuglog, isUint8Array } from '@riftydev/io/internal';
+import { debuglog, isUint8Array, setTimeout } from '@riftydev/io/internal';
 import createNodeHttp from './generated/node-http.js';
 
 export type HeaderValue = string | number | readonly string[];

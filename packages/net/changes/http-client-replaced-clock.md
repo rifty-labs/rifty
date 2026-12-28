@@ -1,0 +1,1 @@
+- `node:http`, `node:https` and `node:net` work while a program has a fake clock (sinon, jest) in place of its timers, as in Node: a request gave a socket and then nothing, to a server of the same process too. Their time-outs run by the real clock.

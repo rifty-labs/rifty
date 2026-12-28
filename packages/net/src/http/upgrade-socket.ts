@@ -1,6 +1,6 @@
 import { Buffer, Duplex, NotImplementedError, deferTask, unpooledConcat } from '@riftydev/io';
 import { unpooledCopy } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { bindFrame, clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';

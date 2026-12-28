@@ -16,7 +16,7 @@ import {
   openHostBroadcastChannel,
   rootStreamTick,
 } from '@riftydev/io';
-import { runTurn } from '@riftydev/io/internal';
+import { clearInterval, runTurn, setInterval } from '@riftydev/io/internal';
 import { AbortController, Response } from '@riftydev/io/internal/web-classes';
 import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {

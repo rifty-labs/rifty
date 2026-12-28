@@ -16,7 +16,14 @@ import {
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  clearTimeout,
+  keptSetImmediate,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
@@ -102,9 +109,9 @@ export function loopTask(run: () => void): void {
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
 export function handleCompletion(run: () => void): void {
-  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
-    | ((fn: () => void) => unknown)
-    | undefined;
+  const setImmediate = (keptSetImmediate() ??
+    loadBuiltin('timers')?.setImmediate ??
+    globalThis.setImmediate) as ((fn: () => void) => unknown) | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
 }

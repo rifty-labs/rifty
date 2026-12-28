@@ -1,3 +1,5 @@
+import { setTimeout } from '@riftydev/io/internal';
+
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;

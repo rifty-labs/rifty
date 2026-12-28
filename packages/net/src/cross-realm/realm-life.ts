@@ -4,6 +4,7 @@
  * A client that leaves while its realm lives says so in a frame.
  */
 import { deferTask } from '@riftydev/io';
+import { setTimeout } from '@riftydev/io/internal';
 import { hasPortTable, portOwner } from '@riftydev/io/internal/primitives';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';

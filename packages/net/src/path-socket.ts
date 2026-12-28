@@ -16,7 +16,13 @@ import {
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  clearTimeout,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {

@@ -13,7 +13,13 @@ import {
   deferTick,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  clearTimeout,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
 import {

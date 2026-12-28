@@ -8,7 +8,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { hostWebSocket, runTurn } from '@riftydev/io/internal';
+import { clearTimeout, hostWebSocket, runTurn, setTimeout } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import { LoopHandle } from '../registry.ts';

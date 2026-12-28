@@ -8,6 +8,7 @@ import {
   hasPortTable,
   isLoopbackUrl,
 } from '@riftydev/io';
+import { setTimeout } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { Request } from '@riftydev/io/internal/web-classes';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
@@ -56,10 +57,9 @@ export async function exchangeWithPort(
  */
 export async function portAnswers(port: number): Promise<number> {
   if (await claimWon(port)) return localServer(port) ? 1 : 0;
-  const until = Date.now() + CROSS_REALM_PROBE_MS;
-  for (;;) {
+  for (let asked = 0; ; asked++) {
     const holder = await portHolder(port, hasPortTable());
-    if (holder || hasPortTable() || Date.now() > until) return holder;
+    if (holder || hasPortTable() || asked === 10) return holder;
     await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
   }
 }

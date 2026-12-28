@@ -1,0 +1,1 @@
+- `installTimerGlobals` keeps the timers it installs for `node:http` and `node:net`: a program's fake clock no longer stops them.

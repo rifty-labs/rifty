@@ -7,6 +7,7 @@ import {
   closeTurn,
   inspect,
   installedProxyIdentity,
+  keepTimers,
   openTurn,
   runInFrame,
   turnEvents,
@@ -771,6 +772,7 @@ export function installTimerGlobals(): void {
   g.clearTimeout = clearTimeout;
   g.setInterval = setInterval;
   g.clearInterval = clearInterval;
+  keepTimers({ ...timers } as unknown as typeof globalThis);
 }
 
 export default timers;
