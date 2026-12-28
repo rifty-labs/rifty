@@ -37,6 +37,11 @@ test('npm builds an executable CLI and a new tab keeps the mode', async ({ page 
     for (const [name, text] of Object.entries(files))
       await writeOwnerFile(page, `/scratch/${name}`, text);
     await run(page, 'npm install && npm run build');
+    const reinstall = async () => (await run(page, 'npm install')).replace(/ in \d+ms/, '');
+    const installed = await reinstall();
+    await run(page, 'chmod -R g+w . && test -x dist/cli.js');
+    expect(await run(page, 'ls -l package.json')).toMatch(/^-rw-rw-r-- /);
+    expect(await reinstall()).toBe(installed);
     const launch = 'test -x dist/cli.js && ./dist/cli.js';
     expect(await run(page, launch)).toBe('built\n');
     await closeOwner(page);

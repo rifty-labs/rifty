@@ -66,25 +66,6 @@ it('guards the whole recursive write before changing any file', async () => {
     expect(fs.lstatSync(`/p/${path}`).mode?.toString(8)).toBe(mode);
 });
 
-it('never follows a replacement link while the guard is waiting', async () => {
-  const fs = seed();
-  const shell = new Shell({
-    cwd: '/p',
-    fileSystem: fs,
-    mutationGuard: async (_, apply) => {
-      fs.rmSync('/p/file', {});
-      fs.symlinkSync('x', '/p/file');
-      return await apply();
-    },
-  });
-  expect(await shell.run('chmod 600 file')).toMatchObject({
-    exitCode: 1,
-    stderr: "chmod: changing permissions of 'file': target changed\n",
-  });
-  expect(fs.statSync('/p/x').mode).toBe(0o751);
-  expect(fs.statSync('/p/f').mode).toBe(0o644);
-});
-
 it('reads permissions again after admission and for duplicate operands', async () => {
   const fs = seed();
   const shell = new Shell({

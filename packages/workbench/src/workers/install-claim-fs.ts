@@ -71,7 +71,7 @@ export function createInstallClaimFs(raw: FsSync): {
       raw.symlinkSync(target, guardedPath(path));
     },
     chmodSync(path, mode) {
-      raw.chmodSync(guardedPath(path), mode);
+      raw.chmodSync(canonicalClaimGuardPath(path), mode);
     },
     lutimesSync(path, atime, mtime) {
       raw.lutimesSync(guardedPath(path), atime, mtime);

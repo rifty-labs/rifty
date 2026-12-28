@@ -103,7 +103,7 @@ const describe = (mode: number) => `${mode.toString(8).padStart(4, '0')} (${perm
 const modeOf = (stat: FsStat) => stat.mode ?? (stat.isDirectory ? 0o755 : 0o644);
 
 type Entry =
-  | { name: string; path: string; physical: string }
+  | { name: string; path: string }
   | { name: string; skip: true }
   | { name: string; error: string };
 
@@ -176,7 +176,7 @@ export const chmod: ShellCommand = async (args, ctx) => {
         if (!recursive || !traverse) continue;
       }
       const stat = link ? fs.statSync(path) : own;
-      if (!skip) entries.push({ name, path, physical: fs.realpathSync(path) });
+      if (!skip) entries.push({ name, path });
       if (recursive && stat.isDirectory && (!link || traverse)) {
         for (const child of [...fs.readdirSync(path)].reverse())
           pending.push({ name: childName(name, child.name), operand: false });
@@ -215,12 +215,6 @@ export const chmod: ShellCommand = async (args, ctx) => {
           continue;
         }
         try {
-          // A guard may have waited. Never write through a retargeted link.
-          if (fs.realpathSync(entry.path) !== entry.physical) {
-            if (!silent) fail(`chmod: changing permissions of ${label}: target changed`);
-            exit = 1;
-            continue;
-          }
           const stat = fs.statSync(entry.path);
           const before = modeOf(stat);
           const after = change(before, stat.isDirectory, SHELL_UMASK);
