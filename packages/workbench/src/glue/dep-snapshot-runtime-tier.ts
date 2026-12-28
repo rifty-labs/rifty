@@ -70,7 +70,8 @@ export function projectDependencySnapshotTier(
   return {
     ...snapshot,
     installArtifactIdentity: selectedIdentity,
-    lockfile: JSON.stringify(result.lockfile),
+    // As the baked lock and an install write it: a project's first `npm install` changes no byte.
+    lockfile: `${JSON.stringify(result.lockfile, null, 2)}\n`,
     nodeModules: {
       ...snapshot.nodeModules,
       files: files.sort((a, b) => a.path.localeCompare(b.path)),

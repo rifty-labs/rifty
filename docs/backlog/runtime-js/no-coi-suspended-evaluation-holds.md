@@ -23,7 +23,7 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   and exits 13; no-COI does not end (the entry's evaluation is awaited before the drain). A
   CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI does not end
   (by the code; not measured). An `exit(n)` from a timer while such an await is suspended: Node n;
-  no-COI does not end either, as `main` (review round 3, Opus and Sol probes, both trees).
+  no-COI does not end either (a fatal error does end it, 2026-12-27: rows `suspended-throw-*`), as `main` (review round 3, Opus and Sol probes, both trees).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
 - an `import()` that settles while a module of its graph stays suspended (it rejects: a sibling

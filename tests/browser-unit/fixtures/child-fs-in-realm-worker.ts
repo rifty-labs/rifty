@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { portsHoldLoop } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { RegistryClient, install } from '@riftydev/npm-client';
 import { shadowSubstitutionPlanForInstallResult } from '@riftydev/npm-client/internal';
@@ -168,7 +169,7 @@ async function capturedNodeRun(options: {
       cwd: options.root,
       bin: options.bin,
     });
-    await awaitDrain({ capMs: 600_000 });
+    await awaitDrain({ capMs: 600_000, hasRef: portsHoldLoop });
     exitCode = riftyProcess.exitCode;
   } catch (error) {
     const explicit = exitCodeFromThrow(error);

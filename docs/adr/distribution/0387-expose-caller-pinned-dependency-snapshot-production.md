@@ -52,3 +52,7 @@ snapshot-backed project definition and acquisition path.
 - 2026-12-26 — new paths also admit a lock entry not on disk that only rifty's twins and picks ask
   for, by Arborist's edges (ADR-0399 note 2026-12-26; `ownPathsForInstallResult`). Every caller pin
   stays exact.
+
+- 2026-12-28 — install scripts (packages', the project's) do not run and refuse nothing, as
+  `npm ci --ignore-scripts`: the producer has no script host. ADR-0649's refusal by name stopped
+  every project with core-js (#1861). An option that keeps the refusal: no caller asks for it.

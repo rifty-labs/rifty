@@ -255,8 +255,10 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
       );
       // The owner's buffer, before dispose ends the owner (as the frontend-build set spec reads it).
       const ownerRequests = await workers[0]?.evaluate(() => {
+        const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+          .browserGlobals as typeof globalThis;
         const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-        const timeline = native?.get?.call(self) as Performance;
+        const timeline = native?.get?.call(globalThis) as Performance;
         return timeline.getEntriesByType('resource').map((entry) => entry.name);
       });
       return { result, ownerRequests: ownerRequests ?? [] };
@@ -872,8 +874,10 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
       },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1091,8 +1095,10 @@ test('the frontend-build set without the shell: owner and child exec a file as s
       { files: shellFiles },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1253,8 +1259,10 @@ test('the frontend-build set without readline: owner and child import it by ever
       { probe: readlineProbe, owner: readlineOwner },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1479,8 +1487,10 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
         { probe: webStreamsProbe, owner: webStreamsOwner },
       );
       const ownerRequests = await workers[0]?.evaluate(() => {
+        const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+          .browserGlobals as typeof globalThis;
         const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-        const timeline = native?.get?.call(self) as Performance;
+        const timeline = native?.get?.call(globalThis) as Performance;
         return timeline.getEntriesByType('resource').map((entry) => entry.name);
       });
       return { result, ownerRequests: ownerRequests ?? [] };

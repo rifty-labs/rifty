@@ -8,7 +8,6 @@ import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts'
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type {
-  SerializedRuntimeError,
   ToolchainActivationState,
   ToolchainCommandResult,
   ToolchainRequest,
@@ -37,11 +36,13 @@ import {
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
+import { installToolchainCloseSignal } from './no-coi-owner-close.ts';
 import {
   type NoCoiOwnerComposition,
   type NoCoiTwins,
   compositionError,
   mismatch,
+  programLoadError,
   refusal,
 } from './no-coi-owner-composition.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
@@ -55,17 +56,10 @@ import {
 
 declare const self: DedicatedWorkerGlobalScope;
 
-let composition: NoCoiOwnerComposition;
+/** Taken at load: a program's realm has no `postMessage` (ADR-0675). */
+const send: (message: unknown) => void = self.postMessage.bind(self);
 
-/** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
-function programLoadError(cause: unknown): Error {
-  const error = new Error(
-    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
-    { cause },
-  );
-  error.name = 'SandboxProgramLoadError';
-  return error;
-}
+let composition: NoCoiOwnerComposition;
 
 let opened!: () => void;
 const afterOpening = new Promise<void>((resolve) => {
@@ -118,14 +112,14 @@ function fetchProgram(): void {
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
     const ready = module.install(module.list);
-    ready.net?.tellPorts((ports) => self.postMessage({ type: 'toolchain-ports', ports }));
+    ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
     return ready;
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
     const engine = ready.vmEngine?.catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
-      self.postMessage({
+      send({
         type: 'stderr',
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
@@ -216,7 +210,7 @@ function installationSlug(registryUrl: string): string {
 }
 
 function post(message: ToolchainResult): void {
-  self.postMessage({ type: 'toolchain-result', result: message });
+  send({ type: 'toolchain-result', result: message });
 }
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
@@ -340,8 +334,7 @@ async function applySnapshot(
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
-    onProgress: (progress) =>
-      self.postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
+    onProgress: (progress) => send({ type: 'progress', operation: 'snapshot', id, ...progress }),
   });
   return activationSnapshot(input.cwd, bindings);
 }
@@ -408,11 +401,11 @@ async function startInstalledBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
       {
-        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        onOutput: (chunk, stream) => send({ type: stream, chunk }),
         // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
         saveWrites: (limit) =>
           Promise.race([flushMirror(), limit]).catch((failure: Error) =>
-            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+            send({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
           ),
       },
     );
@@ -456,9 +449,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.rmSync(file.path, { force: true });
       fs.writeFileSync(file.path, file.data);
     }
-    applyRecoveryLinksAndModes(fs, state);
-    // Not a claim's own: its path is not this fs's to touch.
-    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    // Not a claim's own: it is written last.
+    const ordinary = <T>(by: Readonly<Record<string, T>> = {}) =>
+      Object.entries(by).filter(([path]) => !path.endsWith(suffix));
+    const modes = Object.fromEntries(ordinary(state.modes));
+    applyRecoveryLinksAndModes(fs, { links: state.links, modes });
+    const times = ordinary(state.times);
     applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
@@ -466,6 +462,8 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       installContext.claims.write(file.path.slice(0, -suffix.length) || '/', file.data, {
         mkdirTree: true,
       });
+      const mode = state.modes?.[file.path];
+      if (mode !== undefined) fs.chmodSync(file.path, mode);
     }
     // Its claim, written into it, gave `node_modules` a new time.
     const claimed = new Set(claims.map((file) => dirname(file.path)));
@@ -542,7 +540,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
-    self.postMessage({ type: 'toolchain-command-started', id: request.id });
+    send({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let installs: NoCoiCommandInstalls | undefined;
     let unsettled = false;
@@ -591,7 +589,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         cancelTwins: async () => twins?.cancel(),
         onOutput(chunk, stream) {
-          self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
+          send({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
         flush,
         effects: projectContext.effects,
@@ -664,7 +662,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   if (event.data?.type === 'toolchain-command-stop') {
     const { id, force } = event.data as { id?: unknown; force?: unknown };
     if (activeCommand !== null && activeCommand.id === id) {
-      self.postMessage({ type: 'toolchain-command-stopping', id });
+      send({ type: 'toolchain-command-stopping', id });
       if (force === true) activeCommand.force();
       else activeCommand.controller.abort();
     }
@@ -712,7 +710,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   // One that disagrees with itself never opens: `createSandbox` rejects with its error.
   const refused = compositionError(entryComposition);
   if (refused) {
-    installToolchainCloseSignal()({ error: serializeRuntimeError(refused) });
+    installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
     return;
   }
   composition = entryComposition;
@@ -755,7 +753,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     const detached = noCoiCallerEnded((call as { caller: string }).caller);
     return activeCommand.installs.programs.handle(call, { detached });
   });
-  closeToolchainWorker = installToolchainCloseSignal();
+  closeToolchainWorker = installToolchainCloseSignal(send);
   setRuntimeWorkerFsComposition(() => {
     installContext = createNoCoiInstallContext();
     projectContext = createNoCoiProjectFs(installContext.fs);
@@ -764,7 +762,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   self.addEventListener('message', onToolchainMessage);
   void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
-    self.postMessage({
+    send({
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend,
@@ -772,27 +770,4 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
       capabilities: composition.capabilities,
     });
   });
-}
-
-function installToolchainCloseSignal() {
-  const nativeClose = self.close.bind(self);
-  let signalled = false;
-  const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
-    if (!signalled) {
-      signalled = true;
-      self.postMessage({
-        type: 'toolchain-terminal',
-        reason: 'closed',
-        ...end,
-      });
-    }
-    nativeClose();
-  };
-  Object.defineProperty(self, 'close', {
-    configurable: true,
-    enumerable: false,
-    writable: false,
-    value: () => close(),
-  });
-  return close;
 }

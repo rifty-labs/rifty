@@ -1,0 +1,12 @@
+{
+  "name": "request-mocks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "axios": "1.23.0",
+    "msw": "2.15.0",
+    "nock": "14.0.17",
+    "nock-13": "npm:nock@13.5.6",
+    "vitest": "5.1.2"
+  }
+}

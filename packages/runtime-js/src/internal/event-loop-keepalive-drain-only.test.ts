@@ -8,6 +8,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
+import { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 import { NodeProcess } from '../builtins/process.ts';
 import { awaitDrain, resetKeepalive } from './event-loop-keepalive.ts';
 import { handleRealmUncaughtError } from './realm-error-traps.ts';
@@ -15,6 +16,7 @@ import { handleRealmUncaughtError } from './realm-error-traps.ts';
 const originalProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 afterEach(() => {
   resetKeepalive();
+  setDefaultProcessOutputSink(null);
   setActiveNodeProcessBootstrap(null);
   if (originalProcess !== undefined) Object.defineProperty(globalThis, 'process', originalProcess);
 });
@@ -22,10 +24,9 @@ afterEach(() => {
 /** The no-spec process an in-process host runs: no kernel stdio, no control port. */
 function portlessProcess(stderr: string[]): NodeProcess {
   const process = new NodeProcess();
-  process.stderr.write = (chunk: string | Uint8Array): boolean => {
-    stderr.push(String(chunk));
-    return true;
-  };
+  setDefaultProcessOutputSink((_fd, bytes) => {
+    stderr.push(new TextDecoder().decode(bytes));
+  });
   Object.defineProperty(globalThis, 'process', {
     value: process,
     configurable: true,
@@ -58,12 +59,14 @@ describe('eval terminal before the drain of a port-less process', () => {
     expect(stderr.join('')).toBe('');
   });
 
-  it('an uncaught error claimed before the drain rejects that drain with its projection', async () => {
-    portlessProcess([]);
+  it('an uncaught error claimed before the drain is reported there, and ends the process', async () => {
+    const stderr: string[] = [];
+    portlessProcess(stderr);
     const drain = evalEntry('1').then(() => {
       expect(handleRealmUncaughtError(new Error('qm'))).toBe(true);
       return awaitDrain({ capMs: 1000 });
     });
-    await expect(drain).rejects.toThrow('qm');
+    await expect(drain).rejects.toMatchObject({ code: 'RIFTY_PROCESS_EXIT', exitCode: 1 });
+    expect(stderr.join('')).toContain('Error: qm\n');
   });
 });

@@ -53,8 +53,11 @@ self.addEventListener('message', async (event: MessageEvent) => {
       await awaitDrain();
       result = { ok: true, value: Reflect.get(globalThis, '__compilerProbe') };
     }
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
+  } catch (thrown) {
+    // The process reported an uncaught error and ended: its exit signal has the error as `cause`.
+    const ended = Reflect.get(Object(thrown), 'code') === 'RIFTY_PROCESS_EXIT';
+    const error = ended ? (thrown as Error).cause : thrown;
+    if (!(error instanceof Error)) throw thrown;
     result = {
       ok: false,
       name: error.name,

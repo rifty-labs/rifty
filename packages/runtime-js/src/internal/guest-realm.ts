@@ -3,6 +3,7 @@
  * and three more ({@link KEPT}). rifty's own code reads the browser's from `browserGlobals()`.
  */
 import { browserGlobals, hideBrowserGlobals } from '@riftydev/io';
+import nodeBuffer from '../builtins/buffer.ts';
 import { installRealmFunction } from '../module-loader/realm-function.ts';
 
 /**
@@ -36,12 +37,16 @@ const KEPT = `
   .split(/\s+/u);
 
 /**
- * Once, before the first program of a realm: its `Function` (ADR-0641) and its names. For a
- * Worker rifty makes; never in one of the embedder's (the runtime Worker, the no-COI toolchain's, a page).
+ * Once, before the first program of a realm: its `Function` (ADR-0641) and its names. For a Worker
+ * rifty starts to run programs (ADR-0703); never in a page or the plain runtime Worker. `keepAssigned`:
+ * the embedder's own names stay, a main program's only way to something of its host's.
  */
-export function installGuestRealm(): void {
+export function installGuestRealm(keepAssigned = false): void {
   installRealmFunction();
-  hideBrowserGlobals(new Set(KEPT));
+  hideBrowserGlobals(new Set(KEPT), keepAssigned);
   if (browserGlobals() === globalThis) return;
+  // Bound to the global just now; `buffer` has the same two functions, whatever a program assigns.
+  const { atob, btoa } = globalThis;
+  Object.assign(nodeBuffer, { atob, btoa });
   Object.defineProperty(globalThis, Symbol.toStringTag, { value: 'global', configurable: true });
 }

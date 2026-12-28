@@ -4,6 +4,7 @@ import {
   closeOwner,
   execLine,
   execLineKeys,
+  execLineUntil,
   gotoHarness,
   writeOwnerFile,
 } from './fixtures.ts';
@@ -265,8 +266,8 @@ console.error('READY'); setInterval(() => {}, 1000)`,
       `trap 'echo no' INT; sh -c 'trap "echo no" INT; node wait.cjs; echo no'; echo no`,
     );
     expect
-      .soft(await execLine(page, 'timeout 3 sh term.sh; echo $?'))
-      .toEqual({ out: 'READY\n124\n', exit: 0 });
+      .soft(await execLineUntil(page, 'sh term.sh', 'READY\n'))
+      .toEqual({ out: 'READY\n', exit: { code: null, signal: 'SIGTERM' } });
     // Interactive bash runs no EXIT of a $( ) that dies with its child.
     expect
       .soft(

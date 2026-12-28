@@ -6,7 +6,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { RegistryClient, extractTarGz, install } from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+import {
+  planShadowSubstitutionsFromLockfile,
+  readExistingLockfile,
+  writeLockfileIfChanged,
+} from '@riftydev/npm-client/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
@@ -21,18 +25,19 @@ import {
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
 import { workspaceArchiveFileBytes } from './workspace-archive.ts';
 
-function legacySnapshot(): DepSnapshot {
+function bakedSnapshot(name: string): DepSnapshot {
   return parseDepSnapshot(
     gunzipSync(
       readFileSync(
         new URL(
-          '../../../../apps/playground/public/snapshots/vite-node-modules.json.gz',
+          `../../../../apps/playground/public/snapshots/${name}-node-modules.json.gz`,
           import.meta.url,
         ),
       ),
     ).toString('utf8'),
   );
 }
+const legacySnapshot = () => bakedSnapshot('vite');
 
 async function apply(snapshot: DepSnapshot, runtimeTier: 'coi' | 'no-coi') {
   const memory = createMemoryFs();
@@ -129,6 +134,20 @@ it('preserves the exact no-COI snapshot files and receipt', async () => {
   expect(result.lock).toEqual(JSON.parse(snapshot.lockfile));
   expect(result.plan.shadowPlan.bindings).toHaveLength(1);
 }, 30_000);
+
+// Every snapshot a Playground preset opens from; no-COI refuses vite8's lightningcss pin.
+it.each([
+  ['vite', 'coi'],
+  ['vite', 'no-coi'],
+  ['typescript', 'coi'],
+  ['typescript', 'no-coi'],
+  ['vite8', 'coi'],
+] as const)("the %s snapshot's lock is as an install writes it (%s)", async (name, tier) => {
+  const { vfs } = await apply(bakedSnapshot(name), tier);
+  const lock = await readExistingLockfile(vfs, '/target');
+  if (!lock) throw new Error('no lock');
+  expect(await writeLockfileIfChanged(vfs, '/target', lock)).toBe(false);
+});
 
 it.each(['corrupt', 'missing', 'trace', 'identity'])(
   'rejects %s replay evidence before touching the destination',
