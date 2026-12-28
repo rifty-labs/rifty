@@ -489,15 +489,20 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
       'by a script written into it',
       "wrote(open(''), '<p>wait<script>setTimeout(() => { location.href = \"/pay\"; })</script>')",
     ],
-    [
-      'after a download',
-      `${waits} win.location.href = '/file'; setTimeout(() => { win.location.href = '/pay'; }, 500)`,
-    ],
   ] as const) {
     const popup = await popupOf(source);
     await soft.poll(() => seen(popup).catch(() => null), { message: way }).toEqual(at('/pay'));
     await popup.close();
   }
+  const twice = await popupOf(waits);
+  const saved = twice.waitForEvent('download');
+  await act(frameOf(page, 'program'), "open('', 'taken').location.href = '/file'");
+  await saved;
+  await act(frameOf(page, 'program'), "open('', 'taken').location.href = '/pay'");
+  await soft
+    .poll(() => seen(twice).catch(() => null), { message: 'after a download' })
+    .toEqual(at('/pay'));
+  await twice.close();
 
   const loads = "const win = wrote(frame(), '<p>loading'); win.document.close();";
   for (const [way, source] of [
@@ -543,7 +548,7 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
   for (const path of ['/file', '/none']) {
     const answered = context.waitForEvent('response', (one) => one.url().endsWith(path));
     const stays = await popupOf(`${waits} win.location.href = '${path}'`);
-    await answered;
+    soft((await answered).status(), path).toBe(path === '/none' ? 204 : 200);
     await hostOpens(`${host}?after`, `after ${path}`);
     await stays.close();
   }
@@ -557,6 +562,11 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     [
       'about:blank again',
       "const { frameElement } = frame(); frameElement.onload = () => { document.title = 'done'; }; frameElement.src = 'about:blank'",
+    ],
+    // Its `navigate` tells the address: the leaving is no second answer.
+    [
+      'a file in a srcdoc frame',
+      "const { frameElement } = frame(); frameElement.srcdoc = '<p>loading'; frameElement.onload = () => { frameElement.onload = null; frameElement.contentWindow.location.href = '/file'; fetch('/api/then').then(() => { document.title = 'done'; }); }",
     ],
   ] as const) {
     const answered = way.startsWith('a file') && page.waitForEvent('download');
@@ -581,6 +591,14 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     [
       'a form',
       `${waits} document.body.insertAdjacentHTML('beforeend', '<form action="/held" method="post"><button formtarget="taken">b</button></form>'); document.body.lastElementChild.firstChild.click()`,
+    ],
+    [
+      'a form whose handler gives the target',
+      `${waits} document.body.insertAdjacentHTML('beforeend', '<form action="/held" method="post"></form>'); const sent = document.body.lastElementChild; sent.onsubmit = () => { sent.target = 'taken'; }; sent.requestSubmit()`,
+    ],
+    [
+      'a link, by <base target>',
+      `${waits} document.head.insertAdjacentHTML('beforeend', '<base target="taken">'); const link = ${link}; link.removeAttribute('target'); document.body.appendChild(link).click()`,
     ],
   ] as const) {
     const waiting = await popupOf(source);
