@@ -483,8 +483,12 @@ export function serveSiblingRealms(port: number, handler: PortHandler): () => vo
     }
     // The thread of an ended process may run on: the port is another's.
     if (!open || !ownsPort(port)) return;
-    if ('probe' in data) void heard.then(() => unseen(data));
-    else if ('connection' in data) {
+    // A `listen` asks with `sent: 0`: closed by then, this server refuses none.
+    if ('probe' in data) {
+      void heard.then(() => {
+        if (open || data.sent > 0) void unseen(data);
+      });
+    } else if ('connection' in data) {
       if (data.bind !== portBind(port)) return;
       const inflow = data.early ? inflowOf(data.connection) : undefined;
       heard = heard

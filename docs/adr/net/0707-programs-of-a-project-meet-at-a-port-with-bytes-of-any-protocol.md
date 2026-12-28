@@ -31,6 +31,8 @@ class of their own.
 5. **Where the client cannot know, it waits.** Without the table (no-COI), and at a path, `'connect'` comes with the
    server's answer: `accept`, `http`, `refuse`. In one process too: there Node's server hears of the connection first, and
    one that its listener resets was never made: the server's words go out as the listener returns.
+   A knock carries no bytes then. A server that listens for a port another one had tells it `again` (ADR-0731), and it is
+   sent anew, unless that one let the client in: it does so in the turn that finds the server open, so before the lock goes.
 6. **Addresses.** `127.0.0.1` or `::1`. The client's port is taken from the table under a mark of its own: nobody can
    listen on it, nobody finds a server there.
 7. **A connection goes out at one moment, to who listens then:** at the next tick to an address, to a name once it is
