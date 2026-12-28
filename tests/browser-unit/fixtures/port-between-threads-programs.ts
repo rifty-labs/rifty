@@ -2,16 +2,16 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 
 // A `MessagePort` pair whose ends live in different threads (ADR-0447): each end hears that the other
 // closed or that its thread ended, after everything that was posted, and holds its loop until then.
-// Node's order of a crashed or terminated thread's `'exit'` and its ports' `'close'` is a race: those
-// rows print them apart.
+// Node's order of a thread's `'exit'` and the `'close'` its end brings to its ports is a race: rows
+// print them apart.
 
 const THREAD = `const { parentPort, workerData } = require('node:worker_threads');
 const acts = {
   quit(port) { port.postMessage('x'); process.exit(3); },
   crash(port) { port.postMessage('x'); throw new Error('boom'); },
   end(port) { port.postMessage('x'); },
-  close(port) { port.postMessage('x'); port.on('close', () => port.hasRef()); port.close(); setTimeout(() => {}, 80); },
-  closeFirst(port) { port.close(); port.postMessage('never'); setTimeout(() => {}, 40); },
+  close(port) { port.postMessage('x'); port.on('close', () => port.hasRef()); port.close(); parentPort.once('message', () => {}); },
+  closeFirst(port) { port.close(); port.postMessage('never'); parentPort.once('message', () => {}); },
   hold(port) { port.on('message', () => {}); parentPort.postMessage('up'); },
   echo(port) { port.on('message', (m) => port.postMessage('echo ' + m)); port.on('close', () => parentPort.postMessage('heard')); },
   many(port, cell) { for (let i = 0; i < 2000; i++) port.postMessage(i); Atomics.store(cell, 0, 1); Atomics.notify(cell, 0); },
@@ -55,12 +55,14 @@ export const portBetweenThreadsPrograms: readonly NodeFileProgram[] = [
   for (const by of ['post', 'workerData']) for (const act of ['quit', 'end', 'close', 'closeFirst', 'crash', 'hold']) {
     const { port, worker } = start(by, act);
     const seen = [], ends = [];
-    const apart = act === 'crash' || act === 'hold';
+    const apart = !act.startsWith('close');
     port.on('message', (m) => seen.push(m));
     port.on('close', () => (apart ? seen : ends).push('close'));
     worker.on('error', (e) => ends.push(e.message));
     worker.on('exit', (code) => ends.push('exit ' + code));
-    const both = Promise.all([once(port, 'close'), once(worker, 'exit')]);
+    // The thread that closed its port lives until this end heard of it.
+    const closed = apart ? once(port, 'close') : closing(port).then((how) => { if (how !== 'close') ends.push(how); worker.postMessage('heard'); });
+    const both = Promise.all([closed, once(worker, 'exit')]);
     if (act === 'hold') { await once(worker, 'message'); console.log('terminated', await worker.terminate()); }
     await both;
     console.log(by, act, seen, ends, port.hasRef());
@@ -179,6 +181,7 @@ process.on('exit', () => console.log('exit'));
     const ends = new Worker('./thread.cjs', { workerData: { port: port2, act }, transferList: [port2] });
     ends.on('error', () => {});
     console.log(act, Atomics.wait(cell, 0, 0, 20000), cell[1]);
+    ends.postMessage('heard');
     await once(ends, 'exit');
   }
   // On its way back when its thread is terminated; then to one more thread, and back again.
@@ -189,9 +192,10 @@ process.on('exit', () => console.log('exit'));
       const cell = new Int32Array(new SharedArrayBuffer(4));
       const worker = new Worker('./thread.cjs', { workerData: { port, act, cell }, transferList: [port] });
       Atomics.wait(cell, 0, 0, 20000);
+      const exit = once(worker, 'exit');
       worker.terminate();
       ({ port } = await once(worker, 'message'));
-      await once(worker, 'exit');
+      await exit;
     }
     port1.on('message', (m) => { console.log(m); port1.close(); });
     port.on('close', () => console.log('closed'));
@@ -204,6 +208,7 @@ process.on('exit', () => console.log('exit'));
   row(
     'dying',
     `(async () => {
+  setInterval(() => {}, 1000); // Node's ends with the thread, else, before the last 'close'
   // Ports sent all the while a thread ends: Node closes every one it did not take.
   for (const end of ['process.exit(1)', 'throw new Error(1)', 'terminate']) {
     const worker = new Worker("require('node:worker_threads').parentPort.on('message', ({ n, port }) => { if (n === 5) { " + (end === 'terminate' ? '' : end) + " } port.postMessage(n); port.close(); })", { eval: true });
@@ -221,10 +226,12 @@ process.on('exit', () => console.log('exit'));
     }
     console.log(end, new Set(await Promise.all(closes)));
   }
-  // And one sent from the 'close' of another, whose thread has ended by then.
-  for (const end of ['process.exit()', 'terminate']) {
+  // And one sent from the 'close' of another, whose thread has ended by then. In Node 'exit' may come
+  // before that 'close', and a Worker sends nothing after it: then once more.
+  for (const end of ['process.exit()', 'terminate']) for (let sent = false; !sent; ) {
     const worker = new Worker("require('node:worker_threads').parentPort.on('message', ({ port }) => { port.postMessage('up'); " + (end === 'terminate' ? '' : 'setTimeout(() => ' + end + ', 50);') + " })", { eval: true });
-    const exit = once(worker, 'exit');
+    let over = false;
+    const exit = once(worker, 'exit').then(() => { over = true; });
     const send = () => {
       const { port1, port2 } = new MessageChannel();
       worker.postMessage({ port: port2 }, [port2]);
@@ -232,9 +239,10 @@ process.on('exit', () => console.log('exit'));
     };
     const first = send();
     await once(first, 'message');
-    const closed = closing(first).then(() => closing(send())).then((how) => ['the next one', how]);
+    const closed = closing(first).then(() => { sent = !over; return sent && closing(send()); });
     if (end === 'terminate') worker.terminate();
-    console.log(end, await closed);
+    const how = await closed;
+    if (sent) console.log(end, ['the next one', how]);
     await exit;
   }
   process.exit(); // a port that never closed would hold it
