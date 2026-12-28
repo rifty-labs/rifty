@@ -85,6 +85,10 @@ inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, 
 Not to be taken again: `http2.constants` (ADR-0640, 2026-12-28). Vite and Vitest load `http2` at every start, so its file
 was a request at each: 60 ms of 484 at 50 ms a request.
 
+Rejected 2026-12-28: `<link rel="prefetch">` of `node-assert.js` in the Playground's page. Cold browser, 50 ms, 20 Mbit/s,
+15 pairs: the request Vite waits for 57–64 → 2–4 ms, its `ready in` 564 → 525 ms (median of the pair differences 45). Once
+per browser and release, inside an opening of 6.5 s that shows no difference; later starts read the browser's cache.
+
 ## Question
 
 Which parts leave when room is short, and does an embedder accept a `.js` file beside the `.wasm` ones? Carrier at
