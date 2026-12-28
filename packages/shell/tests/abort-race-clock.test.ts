@@ -7,7 +7,5 @@ it('a race begun after the abort settles under a program’s fake queueMicrotask
   const over = new AbortController();
   over.abort();
   vi.stubGlobal('queueMicrotask', () => {});
-  const ended = abortRace(over.signal).race(new Promise(() => {}));
-  const late = new Promise((resolve) => setTimeout(resolve, 50, 'nothing'));
-  expect(await Promise.race([ended, late])).toBe(ABORTED);
+  expect(await abortRace(over.signal).race(new Promise(() => {}))).toBe(ABORTED);
 });

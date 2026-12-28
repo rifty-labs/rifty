@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { childServerFiles } from '../no-coi/fixtures/child-server-programs.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
@@ -53,7 +54,8 @@ test('a program with a fake clock runs as in Node: a server of another process, 
       const node = onNode(program, ...args);
       expect(node).not.toContain('NOTHING');
       const run = await execLine(page, ['node', program, ...args].join(' '));
-      expect(run.out.replaceAll('\r\n', '\n')).toBe(node);
+      // A terminal here, a pipe there: `console.log(true)` is coloured on the first.
+      expect(stripVTControlCharacters(run.out).replaceAll('\r\n', '\n')).toBe(node);
       expect(run.exit).toBe(0);
     }
   } finally {
