@@ -3,8 +3,8 @@ area: perf
 status: draft
 title: Linking a file of `export *` lines takes cubic time in their number
 created: 2026-12-28
-why: a barrel of 500 `export *` lines links in 0.5 s and one of 1 000 in 2.3 s, where Node takes about 40 ms with reading the files
-user_story: As a developer whose package re-exports its files by `export *` (an icon set, generated API types), I want its import to take no longer than in Node
+why: `import { AddFilled } from '@fluentui/react-icons'` takes 24 s where Node takes 0.3 s; a barrel of 1 000 `export *` lines 2.3 s, Node 33 ms
+user_story: As a developer whose package re-exports its files by `export *` (an icon set, generated API types), I want its import to take about what it takes in Node, but today a program that imports one Fluent icon waits 24 s
 sources: [packages/runtime-js/src/module-loader/esm-job-linker.ts]
 code: [packages/runtime-js/src/module-loader/esm-job-linker.ts]
 ---
@@ -28,4 +28,13 @@ By `vm.SourceTextModule`, whose graph is the same one, linking alone took 61, 37
 `linkPreparedGraph` resolves each name (N) through every `export *` line (N), and `linkedDependencyJob` finds the line's
 module by a scan of the dependencies (N). A chain copies the set of names being resolved at each step.
 
-Real-world reach unmeasured: no package with 500 such lines in one file was looked for.
+Published packages, same day and loader, all files in the memory VFS, one name imported (Node: from disk, three runs):
+
+| package | `export *` lines | names | rifty | Node |
+|---|---|---|---|---|
+| `@fluentui/react-icons` 2.0.348 (`lib/index.js`, its `import` entry) | 62 | about 28 000 | 24.1 s | 0.30-0.32 s |
+| `date-fns` 4.4.0 | 245 | about 250 | 0.31-0.52 s | 0.62-0.68 s |
+
+So it is the names that cost, not the lines alone. Not profiled; not timed in a browser. `@aws-sdk/client-ec2` 3.1197.0 has
+869 such lines in `dist-es/commands/index.js`, which Node does not load (`main` is CommonJS). Icon sets that list
+`export { default as X }` instead (`lucide-react`, `@tabler/icons-react`) have none.
