@@ -112,7 +112,10 @@ export class Socket extends ClientSocket {
   /** The stream asked for bytes. */
   #reads = false;
   #received = 0;
+  /** Handed to the connection. */
   #written = 0;
+  /** Of the last write that found it connecting. */
+  #waiting = 0;
   #wire: Wire | undefined;
   #loading: Promise<Wire> | undefined;
   /** To a program that reads the bytes; until its server tells, to any of another process. */
@@ -187,7 +190,9 @@ export class Socket extends ClientSocket {
   }
 
   get bytesWritten(): number | undefined {
-    return this.used ? undefined : this.#written + this.writableLength;
+    if (this.used) return undefined;
+    const queued = (this as unknown as { writableBuffer: { chunk: Buffer }[] }).writableBuffer;
+    return queued.reduce((n, { chunk }) => n + chunk.length, this.#written + this.#waiting);
   }
 
   override push(chunk: Uint8Array | null): boolean {
@@ -600,53 +605,53 @@ export class Socket extends ClientSocket {
   }
 
   override _write(chunk: Buffer, encoding: string, cb: (error?: Error) => void): void {
-    this._writeGeneric(false, chunk, encoding, this.#counted(chunk, cb));
-  }
-
-  /** Whoever takes the bytes, or loses them; one that never connected has nobody. */
-  #counted(chunk: Buffer, cb: (error?: Error) => void): (error?: Error) => void {
-    if (!(this.#peer || this._handle)) return cb;
-    return (error) => {
-      this.#written += chunk.length;
-      cb(error);
-    };
+    this._writeGeneric(false, chunk, encoding, cb);
   }
 
   _unrefTimer(): void {
     this.activity();
   }
 
-  /** `net.js`: where an interceptor takes the bytes. */
+  /** `net.js`: where an interceptor takes the bytes; `data` are the parts of a `writev`. */
   _writeGeneric(
     writev: boolean,
-    chunk: Buffer,
+    data: Buffer | { chunk: unknown }[],
     encoding: string,
     cb: (error?: Error) => void,
   ): void {
+    const chunk = Array.isArray(data)
+      ? unpooledConcat(data.map(({ chunk }) => chunk as Buffer))
+      : data;
     const owner = this._handle?.owner;
-    if (owner && owner !== this) return void owner.write(chunk, encoding as never, cb as never);
-    const open = this.#peer || this.connecting;
-    if (chunk.length === 0 || !open) {
+    if (owner && owner !== this) {
+      this.#written += chunk.length;
+      return void owner.write(chunk, cb as never);
+    }
+    if (!(this.connecting || (this.#peer && chunk.length))) {
       this.activity();
-      cb(open ? undefined : socketClosedError());
+      cb(this.#peer ? undefined : socketClosedError());
       return;
     }
-    this.#sent = true;
+    this.#sent ||= chunk.length > 0;
+    const again = (): void => this._writeGeneric(writev, data, encoding, cb);
     // net.js _writeGeneric: Writable queues subsequent writes behind this one.
     // _construct would fail them all before the connection's close event.
     if (this.connecting) {
-      this.#whenConnected(() => this._writeGeneric(writev, chunk, encoding, cb), cb);
+      this.#waiting = chunk.length;
+      this.#whenConnected(again, cb);
       return;
     }
     // A write accepted on TCP readiness still waits for TLS readiness.
     if (this.secureConnecting) {
       this.#secured = () => {
         if (this.destroyed) cb(systemError('write', 'ECANCELED', -125));
-        else this._writeGeneric(writev, chunk, encoding, cb);
+        else again();
       };
       return;
     }
     this.activity();
+    this.#waiting = 0;
+    this.#written += chunk.length;
     if (this.#pipe) this.#pipe.write(chunk, cb);
     else this.#carry(chunk, cb);
   }
@@ -660,8 +665,7 @@ export class Socket extends ClientSocket {
 
   /** What queued up behind a write goes as one, as Node's `writev`. */
   override _writev(parts: { chunk: unknown }[], cb: (error?: Error) => void): void {
-    const chunk = unpooledConcat(parts.map(({ chunk }) => chunk as Buffer));
-    this._writeGeneric(true, chunk, 'buffer', this.#counted(chunk, cb));
+    this._writeGeneric(true, parts, '', cb);
   }
 
   override _read(): void {

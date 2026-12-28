@@ -40,17 +40,12 @@ export function onServerClose(
   holder: number,
   closed: (all: boolean) => void,
 ): () => void {
-  return server ? onKeptEnd(server, closed) : onHolderGone(port, holder, closed);
-}
-
-function onKeptEnd(server: PortRegistration, end: (all: boolean) => void): () => void {
-  const kept = { server, end };
-  keptConnections.add(kept);
-  return () => void keptConnections.delete(kept);
-}
-
-/** A server of another process: nothing tells of its end, so a connection that waits asks. */
-function onHolderGone(port: number, holder: number, closed: (gone: boolean) => void): () => void {
+  if (server) {
+    const kept = { server, end: closed };
+    keptConnections.add(kept);
+    return () => void keptConnections.delete(kept);
+  }
+  // Nothing tells of the end of another process's server, so a connection that waits asks.
   const timer = setInterval(async () => {
     if ((await portHolder(port, hasPortTable())) !== holder) closed(true);
   }, CROSS_REALM_PROBE_MS);

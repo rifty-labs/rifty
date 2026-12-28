@@ -43,6 +43,25 @@ await failed('expect', net.connect(port).end(asks));
 await failed('dot path', net.connect(port).end(request.replace('/', '/a/../b')));
 await failed('half', net.connect(port).end(request.slice(0, -2)));
 
+// What a refused WebSocket handshake leaves behind: for its server's socket, never for its 'request'.
+let asked = 0;
+const refuses = createServer(() => asked++).on('upgrade', (_req, peer) => {
+  peer.on('error', () => {});
+  setTimeout(() => peer.write('HTTP/1.1 401 No\r\nContent-Length: 0\r\n\r\n'), 20);
+});
+await new Promise((resolve) => refuses.listen(0, resolve));
+const upgrade = 'GET / HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n';
+const handshake = `${upgrade}Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AQIDBAUGBwgJCgsMDQ4PEA==\r\n\r\n`;
+const again = net.connect(refuses.address().port);
+again.once('data', () => again.write(request)).write(handshake);
+await failed('after a refusal', again);
+const early = net.connect(refuses.address().port);
+early.write(handshake);
+early.write(Buffer.from([0x81, 0x81, 1, 2, 3, 4, 64]));
+await failed('before a refusal', early.resume());
+console.log(`asked ${asked}`); // A terminal colours a bare number.
+refuses.close();
+
 const host = 'db.example';
 const to = (options) => () => tls.connect({ host, port: 443, servername: host, ...options });
 thrown('ca', to({ ca: 'PEM' }));

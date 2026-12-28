@@ -16,8 +16,12 @@ const server = http.createServer((req, res) => {
   if (req.url === '/away') res.writeHead(302, { location: 'http://api.example.com/user' });
   res.end(`real ${req.method} ${req.url}`);
 });
-new WebSocketServer({ server }).on('connection', (socket) => {
+new WebSocketServer({ server }).on('connection', (socket, { url }) => {
   asked++;
+  if (url === '/burst') {
+    socket.send('at once');
+    return socket.close(1000, 'done');
+  }
   socket.on('message', (data, binary) => socket.send(binary ? data : `echo ${data}`));
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -40,6 +44,21 @@ const overWebSocket = (options) =>
     });
     socket.on('message', (data, binary) => {
       if (got.push(binary ? data.length : String(data)) === 2) socket.close(1000, 'bye');
+    });
+  });
+/** Its server speaks and closes at once, while the program does not read. */
+const paused = (options) =>
+  new Promise((done, fail) => {
+    const got = [];
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/burst`, options);
+    socket.on('error', fail).on('close', (code, reason) => done([...got, code, String(reason)]));
+    socket.on('message', (data) => got.push(String(data)));
+    socket.on('open', () => {
+      socket.pause();
+      setTimeout(() => {
+        got.push('resumed');
+        socket.resume();
+      }, 50);
     });
   });
 const raw = () =>
@@ -89,6 +108,8 @@ const rows = (title, more = {}) =>
       fetch: () => byFetch(`${own}/free`),
       ws: () => overWebSocket(),
       'ws over net.connect': () => overWebSocket(wired),
+      'ws, paused': () => paused(),
+      'ws over net.connect, paused': () => paused(wired),
       raw,
       ...more,
     }).map(([name, ask]) => [`${title}: ${name}`, () => counted(ask)]),

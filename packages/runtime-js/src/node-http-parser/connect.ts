@@ -113,8 +113,8 @@ export function createConnect({
     if (address === undefined) return -107;
     Object.assign(into, {
       address,
-      port: own(socket, `${side}Port`),
       family: own(socket, `${side}Family`),
+      port: own(socket, `${side}Port`),
     });
     return 0;
   };
@@ -220,25 +220,33 @@ export function createConnect({
     });
   }
 
-  /** `getpeername` and `getsockname` of whoever answers. */
+  /** `net.js` `_getpeername` and `_getsockname`: of whoever has the handle; the peer's outlives it. */
   function addresses(socket: Socket): void {
-    const ask = (side: 'remote' | 'local', key: 'Address' | 'Port' | 'Family') => ({
+    let known: Address | undefined;
+    const peer = (): Address => {
+      const to = socket._handle;
+      if (known || !to?.getpeername || socket.connecting) return known ?? {};
+      const into: Address = {};
+      if (!to.getpeername(into)) known = into;
+      return into;
+    };
+    const local = (): Address => {
+      const into: Address = {};
+      socket._handle?.getsockname?.(into);
+      return into;
+    };
+    const { address } = socket;
+    for (const [side, ask] of Object.entries({ remote: peer, local }))
+      for (const [name, key] of [
+        ['Address', 'address'],
+        ['Port', 'port'],
+        ['Family', 'family'],
+      ] as const)
+        Object.defineProperty(socket, side + name, { configurable: true, get: () => ask()[key] });
+    Object.defineProperty(socket, 'address', {
       configurable: true,
-      get: () => {
-        const to = socket._handle;
-        if (!to) return own(socket, side + key);
-        const into: Record<string, unknown> = {};
-        to[side === 'remote' ? 'getpeername' : 'getsockname']?.(into);
-        return into[key.toLowerCase()];
-      },
-    });
-    Object.defineProperties(socket, {
-      remoteAddress: ask('remote', 'Address'),
-      remotePort: ask('remote', 'Port'),
-      remoteFamily: ask('remote', 'Family'),
-      localAddress: ask('local', 'Address'),
-      localPort: ask('local', 'Port'),
-      localFamily: ask('local', 'Family'),
+      writable: true,
+      value: () => (local().address === undefined ? (address as Run).call(socket) : local()),
     });
   }
 

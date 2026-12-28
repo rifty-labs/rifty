@@ -25,7 +25,8 @@ the same method and call the original.
    before the first or not.
 4. **What is let through** is sent by a second socket of the platform (ADR-0689), and only there refused by name.
 5. **A WebSocket handshake is bytes too**: `wire.ts` opens the platform's WebSocket and the socket becomes it. So `ws` over a
-   `net.connect` of the program's own, and undici's `WebSocket`, work without any mock.
+   `net.connect` of the program's own, and undici's `WebSocket`, work without any mock. What is written behind the handshake waits for
+   the answer: after a 101 it is the WebSocket's, after a refusal it is refused (`net.Socket.write.upgrade`), never another request.
 6. **In the file, not the bundle**: the handle, `lookup` and `fetch`'s side are in `http-parser.wasm` (ADR-0705).
 
 Rejected: deciding as soon as the program's `connect` returned, over a second socket (one that takes the handle later was

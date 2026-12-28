@@ -25,6 +25,9 @@ One program: an `http.Server` and requests to it, each over nine ways to connect
 
 A socket of the program's own closed in its `'connect'` listener: Node's request emits `'finish'` before `ECONNRESET`, rifty's does not.
 
+On a socket of the program's own, what it writes behind a WebSocket handshake the server refused (`401`, `Connection: keep-alive`), before
+the refusal or after it, fails with `net.Socket.write.upgrade`: Node gives it to the socket of that `'upgrade'`, the bridge carries nothing after a refusal.
+
 ## Next
 
 `http.Server` lets a client in with bytes, as `net.Server` does (`acceptBytes`, ADR-0707). With a mock loaded (ADR-0709) the same five refuse by name

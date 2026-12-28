@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** `bytesWritten` of what went out, what met no server, and what a program's own `_writeGeneric` took. */
+/** `bytesWritten`, step by step, of what went out, what met no server, and what a program's own `_writeGeneric` took. */
 const c: ParityCase = {
   kind: 'http',
   expected: /mock 4/,
@@ -8,6 +8,29 @@ const c: ParityCase = {
     const net = require('node:net');
     const own = net.Socket.prototype.connect;
     const closed = (socket) => new Promise((done) => socket.on('error', () => {}).on('close', done));
+    const writes = {
+      two: (socket, told) => { socket.write('abc', told); socket.write('\u00e4', told); },
+      corked: (socket, told) => { socket.cork(); socket.write('abc', told); socket.write('\u00e4', told); told(); socket.uncork(); },
+      'an empty one first': (socket, told) => { socket.write('', told); socket.write('\u00e4', told); },
+      destroyed: (socket, told) => { socket.write('abc', told); socket.write('d', told); told(); socket.destroy(); },
+    };
+    /** The count at each step. */
+    const steps = async (title, port, name, open) => {
+      const seen = [];
+      const socket = net.connect(port, '127.0.0.1');
+      const count = (step) => seen.push(step + ' ' + socket.bytesWritten);
+      let left = 2;
+      socket.on('connect', () => count('connect')).on('error', () => count('error'));
+      const done = closed(socket);
+      writes[name](socket, (error) => {
+        count('told');
+        if (error !== undefined && open && --left === 0) socket.destroy();
+      });
+      count('written');
+      await done;
+      count('closed');
+      console.log(title + ', ' + name + ':', seen.join(', '));
+    };
     const run = async (title) => {
       const never = new net.Socket();
       never.write('abc', () => {});
@@ -21,7 +44,9 @@ const c: ParityCase = {
       await new Promise((done) => socket.write('x', done));
       console.log(title, 'written', socket.bytesWritten);
       socket.destroy();
+      for (const row of Object.keys(writes)) await steps(title + ' reaches', port, row, true);
       await new Promise((done) => server.close(done));
+      for (const row of Object.keys(writes)) await steps(title + ' refused', port, row, false);
       const refused = net.connect(port, '127.0.0.1');
       refused.write('lost');
       refused.write('a longer one');

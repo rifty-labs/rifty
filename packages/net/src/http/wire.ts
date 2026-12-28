@@ -98,7 +98,7 @@ class Decoder {
   #target: { method: string; path: string } | undefined;
   readonly #fields: string[] = [];
   #headBytes = 0;
-  #state: 'head' | 'size' | 'data' | 'delimiter' | 'end' = 'head';
+  #state: 'head' | 'size' | 'data' | 'delimiter' | 'end' | 'upgrade' = 'head';
   #left = 0;
   #chunked = false;
   #uploaded = 0;
@@ -110,7 +110,16 @@ class Decoder {
 
   /** In the middle of a request. */
   get partial(): boolean {
-    return this.#state !== 'head' || this.#headBytes > 0;
+    return !(this.#state === 'head' || this.upgrade) || this.#headBytes > 0;
+  }
+
+  /** Behind a handshake: no request, unless its server serves that one as any other. */
+  get upgrade(): boolean {
+    return this.#state === 'upgrade';
+  }
+
+  plain(): void {
+    this.#state = 'head';
   }
 
   /** In the middle of a request's head. */
@@ -120,6 +129,11 @@ class Decoder {
 
   *write(chunk: Buffer): Generator<Head | Uint8Array | typeof END, void, void> {
     for (let at = 0; at < chunk.length; ) {
+      if (this.upgrade) {
+        if (at === 0) throw this.#line.refusal('upgrade');
+        yield chunk.subarray(at);
+        return;
+      }
       if (this.#state === 'data') {
         // In pieces: the server takes one at a time.
         const part = chunk.subarray(at, at + Math.min(this.#left, UPLOAD_ROOM));
@@ -179,6 +193,7 @@ class Decoder {
       this.#target = undefined;
       this.#headBytes = 0;
       this.#uploaded = 0;
+      if (head.upgrade) this.#state = 'upgrade';
       yield head;
       if (!head.body) yield END;
       return;
@@ -365,11 +380,13 @@ export class Wire {
   readonly #line: Line;
   readonly #tools: WireTools;
   readonly #decoder: Decoder;
-  readonly #unwatch: () => void;
+  #unwatch: () => void;
   /** Its answer is not all with the program. */
   #exchange: Exchange | undefined;
   /** Whose upload the program is writing: a server may answer before it has all of it. */
   #uploading: Exchange | undefined;
+  /** The last exchange, until its answer is all with the program. */
+  #running: Promise<void> | undefined;
   #spoken = false;
   /** A write went to the closed connection: its reset fails the next one. */
   #reset = false;
@@ -403,11 +420,16 @@ export class Wire {
   async write(chunk: Buffer): Promise<void> {
     const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
+    if (this.#decoder.upgrade && !this.#tunnel) {
+      // Where it goes is the server's to say.
+      await this.#running;
+      if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
+    }
     const tunnel = this.#tunnel;
     if (tunnel)
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         activity();
-        tunnel.write(this.#tools.copy(chunk), (error) => (error ? reject(error) : resolve()));
+        tunnel.write(this.#tools.copy(chunk), () => resolve());
       });
     // What arrives starts the server's wait again.
     if (this.#due === 'next') this.#due = undefined;
@@ -419,7 +441,7 @@ export class Wire {
     // What came behind a head in one write is read first: it may be refused.
     let due: Exchange | undefined;
     const start = (): void => {
-      if (due) void this.#run(due);
+      if (due) this.#running = this.#run(due);
       due = undefined;
     };
     try {
@@ -432,6 +454,7 @@ export class Wire {
         } else if (part instanceof Uint8Array) {
           activity();
           start();
+          if (this.#decoder.upgrade) return await this.write(part as Buffer);
           await this.#uploading?.give(part);
           if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
@@ -461,7 +484,7 @@ export class Wire {
   final(done: (error?: Error) => void): void {
     const { refusal, served } = this.#line;
     this.#ended = true;
-    if (this.#tunnel) return void this.#tunnel.end(done);
+    if (this.#tunnel) return void this.#tunnel.end(() => done());
     this.#tools.turn(() => {
       // A server may answer before it has the whole of an upload.
       const answered = this.#shut || this.#uploading?.known;
@@ -479,7 +502,6 @@ export class Wire {
 
   read(): void {
     this.#wanted = true;
-    this.#tunnel?.resume();
     this.#resume?.();
     this.#settle();
   }
@@ -557,7 +579,7 @@ export class Wire {
     const { socket, send, lost } = this.#line;
     const body = exchange.body();
     try {
-      const refused = head.upgrade ? await this.#upgrade(head, signal) : undefined;
+      const refused = head.upgrade ? await this.#upgrade(exchange) : undefined;
       if (refused === null) return;
       const response = refused ?? (await send({ method, path, headers, body, signal }));
       exchange.answered();
@@ -571,10 +593,12 @@ export class Wire {
     }
   }
 
-  /** `client-upgrade.ts` speaks to a request; this socket's program reads the bytes. `null`: upgraded. */
-  #upgrade(head: Head, signal: AbortSignal): Promise<Response | undefined | null> {
+  /** `client-upgrade.ts` speaks to a request; this socket's program reads the bytes. `null`: nothing to answer. */
+  async #upgrade(exchange: Exchange): Promise<Response | undefined | null> {
+    const { signal, head } = exchange;
     const { method, path, headers } = head;
-    return new Promise((resolve, onFailure) => {
+    const refused = await new Promise<Response | undefined | null>((resolve, onFailure) => {
+      signal.addEventListener('abort', () => resolve(null));
       this.#line
         .upgrade({
           url: this.#line.authority.origin + path,
@@ -583,6 +607,7 @@ export class Wire {
           sent: headers,
           signal,
           onFailure,
+          onEnd: () => void this.#turn(() => this.#over()),
           onUpgrade: (response, tunnel) => {
             const { statusMessage, rawHeaders } = response as {
               statusMessage: string;
@@ -590,13 +615,24 @@ export class Wire {
             };
             let head = `HTTP/1.1 101 ${statusMessage}`;
             for (const [i, part] of rawHeaders.entries()) head += (i % 2 ? ': ' : '\r\n') + part;
-            resolve(null);
-            if (this.#line.socket.destroyed) tunnel.destroy();
-            else void this.#turn(() => this.#become(`${head}\r\n\r\n`, tunnel));
+            this.#turn(() => this.#become(`${head}\r\n\r\n`, tunnel)).then(() => resolve(null));
           },
         })
         .then(resolve, onFailure);
     });
+    if (refused === undefined) this.#decoder.plain();
+    else {
+      // The connection is no more of those its HTTP server ends.
+      this.#unwatch();
+      this.#unwatch = () => exchange.abort();
+    }
+    return refused;
+  }
+
+  /** The server ended the connection: heard once the program has read what came before. */
+  #over(): void {
+    this.#shut = true;
+    this.#settle(true);
   }
 
   #become(head: string, tunnel: Duplex): void {
@@ -604,13 +640,17 @@ export class Wire {
     this.#tunnel = tunnel;
     this.#exchange = undefined;
     socket.push(this.#tools.bytes(head));
+    // The bridge has no backpressure (`net/ws-bridge-flow-control`): a pause would lose what waits behind it.
     tunnel.on('data', (chunk) => {
       activity();
-      if (!socket.push(chunk)) tunnel.pause();
+      socket.push(chunk);
     });
-    tunnel.on('end', () => this.#tools.peerEOF(socket));
     tunnel.on('error', (error) => socket.destroy(error as Error));
-    tunnel.on('close', () => this.#tools.later(() => socket.destroy()));
+    tunnel.on('close', () => {
+      this.#tunnel = undefined;
+      this.#over();
+    });
+    if (this.#ended) tunnel.end();
   }
 
   async #answer(exchange: Exchange, response: Response): Promise<void> {
@@ -657,11 +697,13 @@ export class Wire {
   #frame({ method, close }: Head, response: Response) {
     const { bodyless, shownHeaders, bytes } = this.#tools;
     const own = this.#line.kind === 'loopback';
+    // Its server's socket wrote it, and ends the connection itself.
+    const refused = this.#decoder.upgrade;
     const { status, statusText } = response;
     const shown = (own ? undefined : shownHeaders(method, response)) ?? response.headers;
     const connection = tokens(shown.get('connection') ?? '');
     const dropped = own
-      ? ['connection', 'content-length', 'transfer-encoding']
+      ? [refused ? '' : 'connection', 'content-length', 'transfer-encoding']
       : [...HOP, 'trailer', 'upgrade', 'set-cookie', 'proxy-authenticate', ...connection];
     let head = `HTTP/1.1 ${status} ${statusText}\r\n`;
     for (const [name, value] of shown) if (!dropped.includes(name)) head += `${name}: ${value}\r\n`;
@@ -670,19 +712,20 @@ export class Wire {
     const told = given !== null && /^\d+$/.test(given) ? Number(given) : null;
     const empty = none || !response.body || told === 0;
     // A raw `net.Server` of the project ends its connection with its one answer.
-    const ends = own && !shown.has('connection');
+    const ends = own && (refused || !shown.has('connection'));
     const chunked = !empty && told === null && (!ends || shown.has('transfer-encoding'));
     // A parser still waits for the end of a 205. HEAD and 304 may tell the length of what they stand for.
     if (method !== 'HEAD' && status === 205) head += 'content-length: 0\r\n';
     else if (told !== null) head += `content-length: ${given}\r\n`;
     else if (chunked) head += 'transfer-encoding: chunked\r\n';
     else if (empty && !none) head += 'content-length: 0\r\n';
-    const last = close || ends || connection.includes('close');
+    const last = !refused && (close || ends || connection.includes('close'));
     if (!ends) head += last ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
     // Another process tells its `keepAliveTimeout` in whole seconds; its buffer is one.
     const limit = own ? /timeout=(\d+)/.exec(shown.get('keep-alive') ?? '')?.[1] : undefined;
-    const keepMs =
-      this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined);
+    const keepMs = refused
+      ? undefined
+      : (this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined));
     const length = told === null && !chunked ? undefined : told;
     return { first: bytes(`${head}\r\n`), close: last, empty, length, keepMs };
   }
