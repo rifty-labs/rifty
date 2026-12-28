@@ -378,6 +378,13 @@ describe('classifyNodeInvocation', () => {
       scriptArgs: ['x'],
       execArgv: ['--watch', '--', './a.js'],
     });
+    for (const line of [['--watch-path=src'], ['--watch-path', 'src']])
+      expect(classifyNodeInvocation([...line, 'a.js'])).toEqual({
+        kind: 'entry',
+        arg: 'a.js',
+        scriptArgs: [],
+        execArgv: [...line, '--', 'a.js'],
+      });
     expect(() => classifyNodeInvocation(['--watch'])).toThrow(
       'node --watch without a program file',
     );

@@ -77,6 +77,9 @@ function read(
   const fail = (message: string): void => {
     into.error = message;
   };
+  const imply = (name: string): void => {
+    for (const implied of NODE_OPTION_IMPLIES.get(name) ?? []) into.values.set(implied, true);
+  };
 
   while (into.error === null) {
     const next = peek();
@@ -147,8 +150,7 @@ function read(
     }
     if (boolean) {
       into.values.set(name, !negated);
-      if (!negated)
-        for (const implied of NODE_OPTION_IMPLIES.get(name) ?? []) into.values.set(implied, true);
+      if (!negated) imply(name);
       continue;
     }
     if (type === 'noop') continue;
@@ -169,6 +171,7 @@ function read(
       const list = into.values.get(name) as readonly string[] | undefined;
       into.values.set(name, [...(list ?? []), value]);
     } else into.values.set(name, value);
+    imply(name);
   }
   return { options, positionals: args.slice(index) };
 }

@@ -1,6 +1,6 @@
 // Runs `node --watch` as a child, edits its files and prints what it did, without times: the same text
 // from Node and from rifty. `node drive.cjs <scenario>…`
-const { spawn, spawnSync, fork } = require('node:child_process');
+const { spawn, execFile, fork } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 
@@ -62,9 +62,11 @@ const get = () =>
       .on('error', (error) => done(error.code));
   });
 const children = () =>
-  spawnSync('ps', ['--ppid', `${watcher.pid}`, '-o', 'pid', '--no-headers'], { encoding: 'utf8' })
-    .stdout.split('\n')
-    .filter((line) => line.trim() !== '').length;
+  new Promise((done) =>
+    execFile('ps', ['--ppid', `${watcher.pid}`, '-o', 'pid', '--no-headers'], (_error, pids) =>
+      done(pids.split('\n').filter((line) => line.trim() !== '').length),
+    ),
+  );
 /** Without stacks: their frames are each engine's own. */
 const said = () =>
   out
@@ -88,7 +90,7 @@ const scenarios = {
     for (let i = 1; i <= 30; i++) {
       if (i % 2 === 0) await edit('lib.mjs', `export const text = 'a${i}';`, '> up');
       else await edit('server.mjs', server(`v${i}`), '> up');
-      seen.push(`${await get()} (${children()})`);
+      seen.push(`${await get()} (${await children()})`);
     }
     console.log(seen.join('\n'));
     console.log(said().split('\n').slice(0, 3).join('\n'));

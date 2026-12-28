@@ -208,4 +208,5 @@ export const NODE_OPTION_ALIASES: ReadonlyMap<string, readonly string[]> = new M
 /** What a given option turns on with it (Node's `Implies`), of the options rifty acts on. */
 export const NODE_OPTION_IMPLIES: ReadonlyMap<string, readonly string[]> = new Map([
   ['--experimental-transform-types', ['--strip-types', '--enable-source-maps']],
+  ['--watch-path', ['--watch']],
 ]);

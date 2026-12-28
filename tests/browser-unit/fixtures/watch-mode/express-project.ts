@@ -7,8 +7,8 @@ const manifest = JSON.parse(
 const index = (name: string) => `import express from 'express';
 import { greet } from './greet.mjs';
 const app = express();
-app.get('/', (_req, res) => res.send(greet('${name}') + process.env.MARK));
-app.get('/last', (_req, res) => { console.log('last request'); res.send('bye'); });
+app.get('/', (_req, res) => res.json(greet('${name}') + process.env.MARK));
+app.get('/last', (_req, res) => { console.log('last request'); res.json('bye'); });
 app.listen(3112, () => console.log('up'));
 `;
 
@@ -27,8 +27,8 @@ export const watchedExpress = (): Record<string, string> => ({
 
 /** Each edit and what `/` answers after it; the first mends the start. */
 export const watchedEdits = [
-  ['src/greet.mjs', "export const greet = (name) => 'Hello ' + name;", 'Hello one!'],
-  ['src/index.js', index('two'), 'Hello two!'],
-  ['.env', 'MARK=?', 'Hello two?'],
-  ['src/greet.mjs', "export const greet = (name) => 'Bye ' + name;", 'Bye two?'],
+  ['src/greet.mjs', "export const greet = (name) => 'Hello ' + name;", '"Hello one!"'],
+  ['src/index.js', index('two'), '"Hello two!"'],
+  ['.env', 'MARK=?', '"Hello two?"'],
+  ['src/greet.mjs', "export const greet = (name) => 'Bye ' + name;", '"Bye two?"'],
 ] as const;

@@ -19,7 +19,8 @@ export async function onNode(scenario: string): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-watch-mode-'));
   try {
     await writeFile(join(cwd, 'drive.cjs'), await driver());
-    const { NODE_OPTIONS: _options, NODE_PATH: _path, ...env } = process.env;
+    // The runner's own variables colour the text.
+    const env = { PATH: process.env.PATH, HOME: cwd };
     return await new Promise((done, fail) =>
       execFile(
         process.execPath,

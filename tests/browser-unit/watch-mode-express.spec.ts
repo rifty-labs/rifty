@@ -43,7 +43,7 @@ test('npm run dev with node --watch: a server that failed starts after an edit, 
       if (at > 0) await writeOwnerFile(page, `/scratch/${path}`, text);
       await expect.poll(() => get('/'), { timeout: 30_000 }).toBe(answer);
     }
-    expect(await get('/last')).toBe('bye');
+    expect(await get('/last')).toBe('"bye"');
     const { out } = await dev;
     expect(out).toContain("does not provide an export named 'greet'");
     expect(out.split('Restarting').length - 1, out).toBe(watchedEdits.length);
