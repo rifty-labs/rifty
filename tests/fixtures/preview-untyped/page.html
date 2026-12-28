@@ -1,0 +1,74 @@
+<!doctype html><html><head></head><body><script type="module">
+const json = async (url) => (await fetch(url)).json();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const frame = (src) => {
+  const child = document.createElement('iframe');
+  child.src = src;
+  document.body.append(child);
+  return child;
+};
+/** The frames the preview put its script into: on localhost none. */
+const scripted = [];
+/** What a frame shows, or `nothing`: a file saved, no content, a broken answer. */
+const shown = async (name, src, ms) => {
+  const child = frame(src);
+  await Promise.race([new Promise((resolve) => { child.onload = resolve; }), sleep(ms)]);
+  const { contentDocument: seen, contentWindow } = child;
+  if (contentWindow.__riftyWebSocketBridgeInstalled) scripted.push(name);
+  for (const script of seen?.querySelectorAll('script[data-rifty-ws-bridge]') ?? []) script.remove();
+  // In the head are the script and the spaces it came before, which a browser drops at the start.
+  const text = (seen?.body ?? seen?.documentElement)?.textContent ?? '';
+  const state = !seen || seen.URL === 'about:blank' || (name.endsWith('cut') && !text)
+    ? 'nothing'
+    : `${seen.contentType} ${seen.characterSet} ${text.length} ${text.trim().slice(0, 100)}`;
+  child.remove();
+  return state;
+};
+const all = async (list, see) => {
+  const seen = {};
+  const rest = [...list];
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    for (let name = rest.shift(); name !== undefined; name = rest.shift()) seen[name] = await see(name);
+  }));
+  return seen;
+};
+const until = async (what) => {
+  for (;;) {
+    const value = await what();
+    if (value) return value;
+    await sleep(50);
+  }
+};
+const { bodies, cases } = await json('/names');
+const at = (name) => `/case?name=${encodeURIComponent(name)}`;
+const [ofBodies, ofCases] = await Promise.all([
+  all(Array.from({ length: bodies }, (_, i) => `body ${i}`), (name) => shown(name, `/body?name=${name.slice(5)}`, 8000)),
+  all(cases, (name) => shown(name, at(name), name.endsWith('cut') ? 2000 : 8000)),
+]);
+const seen = {
+  bodies: ofBodies,
+  cases: ofCases,
+  // The page's own requests get what the server sent.
+  fetched: await all(['html', 'html, nosniff', 'text/html to save', 'text/html to save, gzip', 'no content', 'not modified'].flatMap((name) => [`GET ${name}`, `HEAD ${name}`]), async (name) => {
+    const [method] = name.split(' ', 1);
+    const answer = await fetch(at(name.slice(method.length + 1)), { method });
+    return [answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()];
+  }),
+};
+const long = frame('/long');
+seen.long = [await until(() => long.contentDocument?.body?.textContent.length)];
+await fetch('/go');
+seen.long = [seen.long[0] > 1000, await until(() => long.contentDocument.body.textContent.endsWith('the rest'))];
+const removed = frame('/begun?name=removed');
+const moved = frame('/begun?name=moved');
+await until(async () => (await json('/told')).begun.length === 2);
+// The head is on its way: a page that goes before it is not told to the server (`net/preview-leaves-before-the-head`).
+await sleep(500);
+removed.remove();
+moved.src = '/names';
+seen.left = await until(async () => {
+  const { left } = await json('/told');
+  return left.length === 2 && left.sort();
+});
+globalThis.result = { seen, scripted: scripted.sort() };
+</script></body></html>

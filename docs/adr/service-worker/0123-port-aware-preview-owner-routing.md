@@ -6,6 +6,15 @@ Date: 2026-06-11
 > TL;DR: `/preview/<port>` resolves the controlling window first, then routes
 > to a Worker only when that Worker claimed the same page owner token and port.
 
+> Correction 2026-12-27: no Worker owns a preview port. `WorkerOwnerBinding` and
+> `PortAwareOwnerBinding` are removed, `FirstWindowOwnerBinding` is the default again. Nothing in
+> the product announced a port from a Worker: Real Vite answers through the page (ADR-0688). In
+> Chromium none can: `navigator.serviceWorker` is absent in dedicated and shared Workers (measured,
+> 108 and 148); Firefox 133+ and Safari 11.1+ have it (MDN compat data, not run). It cost 1.2 KB
+> gzip of `sw.js`. Stays: a window names its `ownerToken` and `ports`, two windows on one port get
+> 503, and so does a request of a host's Worker for itself. Routing version unchanged: no frame a
+> page sends is read otherwise. A host with a Worker owner gives its own `hooks.binding`.
+
 ## Context
 
 ADR-0046 added `PreviewOwnerBinding` for window and Worker owners but kept

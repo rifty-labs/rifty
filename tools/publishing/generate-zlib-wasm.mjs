@@ -1,8 +1,11 @@
 // ADR-0573: Node v24.16.0 deps/zlib (Chromium fork) → zlib.wasm and deps/brotli → brotli.wasm
 // (ADR-0692) by a pinned wasi-sdk → runtime-js `zlib-engine/generated/`, plus the Node test inputs the engine's tests read. Pins (URL + sha256)
 // live in generated/sources.json; every download is checked before it is unpacked.
+// Each `.wasm`, a file browsers read at first use, is that module with one more section, the JS that
+// drives it: `rifty:zlib`, `rifty:brotli` (ADR-0640). `zlib-wasm.js` holds zlib's module alone.
 //   --write    fetch, build, write generated/ + the test fixtures
-//   --check    no toolchain: committed module, licence and fixtures match sources.json
+//   --write-js no toolchain: the sections again, after an edit to that JS
+//   --check    no toolchain: committed modules, their sections, licence and fixtures match
 //   --rebuild  fetch, build in a temp dir, require byte equality with the committed files
 // Optional `--cache DIR` (default ~/.cache/rifty-zlib-wasm) keeps the verified downloads.
 import { existsSync } from 'node:fs';
@@ -10,14 +13,21 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from '
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostScript } from './generate-host-script.mjs';
+import { customSection } from './wasm-section.mjs';
 import { WASI_LIBC_LICENSE, sh, sha256, wasmToolchain } from './wasm-toolchain.mjs';
 
 const args = process.argv.slice(2);
 const mode = args[0];
 const cacheAt = args.indexOf('--cache');
 const cache = cacheAt === -1 ? join(homedir(), '.cache/rifty-zlib-wasm') : args[cacheAt + 1];
-if (!['--write', '--check', '--rebuild'].includes(mode) || args.length !== (cacheAt === -1 ? 1 : 3))
-  throw new Error('Usage: generate-zlib-wasm.mjs --write|--check|--rebuild [--cache DIR]');
+if (
+  !['--write', '--write-js', '--check', '--rebuild'].includes(mode) ||
+  args.length !== (cacheAt === -1 ? 1 : 3)
+)
+  throw new Error(
+    'Usage: generate-zlib-wasm.mjs --write|--write-js|--check|--rebuild [--cache DIR]',
+  );
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const GEN = join(repo, 'packages/runtime-js/src/zlib-engine/generated');
@@ -321,6 +331,33 @@ export const zlibAssetUrl = (): string => new URL('./zlib.wasm', import.meta.url
 export const brotliAssetUrl = (): string => new URL('./brotli.wasm', import.meta.url).href;
 `;
 
+/** Names `from-file.ts` hands to the sections' JS, by the module they are imported from. */
+const HOST = {
+  '@riftydev/io/errors': ['NotImplementedError'],
+  '@riftydev/io/internal': ['bufferOf', 'byteLengthOf', 'byteOffsetOf', 'nativeViewBytes'],
+  './realm': ['realm'],
+};
+/** `<name>.wasm`: the module and the JS that drives it. */
+async function assetFile(name, exported, wasm) {
+  const { text } = await hostScript({
+    name: `${name}.wasm`,
+    entry: `zlib-engine/${name}.ts`,
+    exported,
+    host: HOST,
+    sourceURL: `node:internal/zlib/${name}`,
+  });
+  return Buffer.concat([wasm, customSection(`rifty:${name}`, Buffer.from(text))]);
+}
+const zlibFile = (wasm) => assetFile('zlib', 'ZlibEngine', wasm);
+const brotliFile = (wasm) => assetFile('brotli', 'BrotliEngine', wasm);
+/** `sources.json`'s `file`: what a package may ship (`tools/checks/esbuild-legacy-retirement.mjs`). */
+const pinOf = (bytes) => ({ bytes: bytes.length, sha256: sha256(bytes) });
+/** The modules alone: zlib's as `zlib-wasm.js` commits it, Brotli's the start of its file. */
+const committedZlib = (js) =>
+  Buffer.from(/ZLIB_WASM_BASE64 =\n {2}'([^']+)'/.exec(js)?.[1] ?? '', 'base64');
+const committedBrotli = async () =>
+  (await readFile(join(GEN, 'brotli.wasm'))).subarray(0, pins.brotli.wasm.bytes);
+
 /** Every output file, keyed by repo-relative path. */
 async function render() {
   const [tc, opt, node] = [await toolchain(), await binaryen(), await nodeSource()];
@@ -335,6 +372,7 @@ async function render() {
     await readFile(join(node, 'deps/brotli/LICENSE'), 'utf8'),
   );
   const meta = { node: pins.node.version, toolchain: toolchainText, sha256: sha256(wasm) };
+  const [file, brotliAsset] = [await zlibFile(wasm), await brotliFile(brotli.wasm)];
   const sources = {
     ...pins,
     build: {
@@ -345,6 +383,7 @@ async function render() {
       toolchain: toolchainText,
     },
     wasm: { bytes: wasm.length, sha256: meta.sha256 },
+    file: pinOf(file),
     brotli: {
       build: {
         sources: brotli.sources,
@@ -352,14 +391,15 @@ async function render() {
         link: BROTLI_LINK,
         wasmOpt: BROTLI_WASM_OPT,
       },
-      wasm: { bytes: brotli.wasm.length, sha256: sha256(brotli.wasm) },
+      wasm: pinOf(brotli.wasm),
+      file: pinOf(brotliAsset),
     },
     licence: sha256(licenceText),
     fixtures: Object.fromEntries(Object.entries(fixtures).map(([f, b]) => [f, sha256(b)])),
   };
   const out = {
-    [join(GEN, 'zlib.wasm')]: wasm,
-    [join(GEN, 'brotli.wasm')]: brotli.wasm,
+    [join(GEN, 'zlib.wasm')]: file,
+    [join(GEN, 'brotli.wasm')]: brotliAsset,
     [join(GEN, 'asset-url.ts')]: ASSET_URL,
     [join(GEN, 'zlib-wasm.js')]: moduleText(wasm, meta),
     [join(GEN, 'zlib-wasm.d.ts')]: DTS,
@@ -383,15 +423,24 @@ async function listFiles(dir, base = dir) {
 
 async function check() {
   const js = await readFile(join(GEN, 'zlib-wasm.js'), 'utf8');
-  const wasm = await readFile(join(GEN, 'zlib.wasm'));
+  const wasm = committedZlib(js);
   const meta = { node: pins.node.version, toolchain: pins.build.toolchain, sha256: sha256(wasm) };
   const problems = [];
   if (meta.sha256 !== pins.wasm.sha256 || wasm.length !== pins.wasm.bytes)
-    problems.push(`zlib.wasm bytes ${wasm.length}/${meta.sha256} ≠ sources.json`);
-  const brotli = await readFile(join(GEN, 'brotli.wasm'));
+    problems.push(`zlib-wasm.js bytes ${wasm.length}/${meta.sha256} ≠ sources.json`);
+  const brotli = await committedBrotli();
   if (sha256(brotli) !== pins.brotli.wasm.sha256 || brotli.length !== pins.brotli.wasm.bytes)
     problems.push(`brotli.wasm bytes ${brotli.length}/${sha256(brotli)} ≠ sources.json`);
   if (js !== moduleText(wasm, meta)) problems.push('zlib-wasm.js text');
+  for (const [name, file, pin] of [
+    ['zlib.wasm', await zlibFile(wasm), pins.file],
+    ['brotli.wasm', await brotliFile(brotli), pins.brotli.file],
+  ])
+    if (
+      !file.equals(await readFile(join(GEN, name))) ||
+      JSON.stringify(pinOf(file)) !== JSON.stringify(pin)
+    )
+      problems.push(`${name}: run pnpm zlib-wasm:js`);
   if ((await readFile(join(GEN, 'asset-url.ts'), 'utf8')) !== ASSET_URL)
     problems.push('asset-url.ts');
   if ((await readFile(join(GEN, 'zlib-wasm.d.ts'), 'utf8')) !== DTS)
@@ -411,7 +460,18 @@ async function check() {
 }
 
 if (mode === '--check') await check();
-else {
+else if (mode === '--write-js') {
+  const file = await zlibFile(committedZlib(await readFile(join(GEN, 'zlib-wasm.js'), 'utf8')));
+  const brotliAsset = await brotliFile(await committedBrotli());
+  await writeFile(join(GEN, 'zlib.wasm'), file);
+  await writeFile(join(GEN, 'brotli.wasm'), brotliAsset);
+  const sources = {
+    ...pins,
+    file: pinOf(file),
+    brotli: { ...pins.brotli, file: pinOf(brotliAsset) },
+  };
+  await writeFile(join(GEN, 'sources.json'), `${JSON.stringify(sources, null, 2)}\n`);
+} else {
   // wasm-opt.js runs on this Node: part of the toolchain, pinned like the rest (the oracle's Node).
   if (process.version !== pins.binaryen.node)
     throw new Error(

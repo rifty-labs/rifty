@@ -34,6 +34,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-glob.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
+      | 'fs-cp.js'
       | 'node-source-map.js',
       string
     >

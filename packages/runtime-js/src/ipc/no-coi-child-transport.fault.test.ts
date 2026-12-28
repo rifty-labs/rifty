@@ -5,7 +5,8 @@
  */
 import { encodeReply, encodeRequest } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNoCoiChildSyncApi, noCoiOwnerUnanswered } from './no-coi-child-transport.ts';
+import { createNoCoiChildSyncApi } from './no-coi-child-transport.ts';
+import { noCoiOwnerUnanswered } from './owner-unanswered.ts';
 
 function answering(status: number, headers: Record<string, string>, body: Uint8Array) {
   return class {

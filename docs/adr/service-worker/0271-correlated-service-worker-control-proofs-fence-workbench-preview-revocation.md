@@ -6,6 +6,9 @@ Date: 2026-07
 > TL;DR: each service-worker control proof owns a reply `MessagePort`; Workbench
 > closes a mounted preview only after a correlated post-GOODBYE proof settles.
 
+> Correction 2026-12-27 (ADR-0123 note): no Worker owns a preview port, so the limits below about a
+> Worker owner hold only for a host's own `hooks.binding`.
+
 ## Context
 
 `setupPreviewBridge` teardown posts `rifty:preview:goodbye`, then removes its

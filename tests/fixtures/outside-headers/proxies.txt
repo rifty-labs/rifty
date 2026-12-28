@@ -1,0 +1,10 @@
+vite, a string: 200 GET 
+vite, a string: 200 POST body
+vite, { target }: 200 GET 
+vite, { target }: 200 POST body
+vite, changeOrigin: 200 GET 
+vite, changeOrigin: 200 POST body
+http-proxy-middleware: 200 GET 
+http-proxy-middleware: 200 POST body
+http-proxy-middleware, changeOrigin: 200 GET 
+http-proxy-middleware, changeOrigin: 200 POST body

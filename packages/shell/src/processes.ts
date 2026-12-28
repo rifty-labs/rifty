@@ -14,6 +14,8 @@ export type KillOutcome = 'ok' | 'ESRCH' | 'EPERM';
 /** The process a job is, from its `&` to its end. */
 export interface JobProcess {
   readonly pid: number;
+  /** A sh in this process installed or removed its INT action. */
+  listenInt?(listener: (() => void) | undefined): void;
   /** The job is this one command from here on, as after execve. */
   runs(command: string): void;
   /** The job ended by itself. */
@@ -21,6 +23,8 @@ export interface JobProcess {
 }
 
 export interface ShellProcesses {
+  /** Hostless shell: reserve a PID on first observation. The Workbench root is PID 1. */
+  rootPid?(): number;
   /**
    * A new process for a job started by `parent` (absent: the terminal's shell); `end` runs when a
    * signal ended it.
@@ -41,15 +45,32 @@ export interface CommandProcess {
 
 /** A shell with no host's table: its jobs are all the processes there are. */
 export function ownProcesses(): ShellProcesses {
-  const running = new Map<number, { command: string; end(signal: SignalName): void }>();
+  const running = new Map<
+    number,
+    {
+      command: string;
+      parent: number | undefined;
+      int: (() => void) | undefined;
+      end(signal: SignalName): void;
+    }
+  >();
   let last = 1;
+  let root: number | undefined;
+  const rootPid = () => {
+    root ??= ++last;
+    return root;
+  };
   return {
-    start(command, _parent, end) {
+    rootPid,
+    start(command, parent, end) {
       const pid = ++last;
-      const job = { command, end };
+      const job = { command, parent, end, int: undefined as (() => void) | undefined };
       running.set(pid, job);
       return {
         pid,
+        listenInt: (listener) => {
+          job.int = listener;
+        },
         runs: (line) => {
           job.command = line;
         },
@@ -59,13 +80,19 @@ export function ownProcesses(): ShellProcesses {
     signal(pid, signal) {
       const job = running.get(pid);
       if (job === undefined) return pid === 1 ? 'EPERM' : 'ESRCH';
-      if (signal !== null && !IGNORED.has(signal)) {
+      if (signal === 'SIGINT' && job.int) job.int();
+      else if (signal !== null && !IGNORED.has(signal)) {
         running.delete(pid);
         job.end(signal);
       }
       return 'ok';
     },
-    list: () => [...running].map(([pid, { command }]) => ({ pid, ppid: 1, command })),
+    list: () =>
+      [...running].map(([pid, { command, parent }]) => ({
+        pid,
+        ppid: parent ?? rootPid(),
+        command,
+      })),
   };
 }
 
