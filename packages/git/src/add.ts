@@ -61,7 +61,7 @@ export async function addPaths(
   // A file goes where the index has another one in the place of its directory. Those leave first:
   // isomorphic-git's removal takes everything under the path with it.
   for (const path of [...there].flatMap(parentsOf)) if (index.has(path)) gone.add(path);
-  for (const path of gone) await git.remove({ ...repo, filepath: path });
+  if (gone.size) await git.remove({ ...repo, filepath: [...gone] });
   await stage({ ...repo, fs: filesOnly(repo, there) }, there);
 }
 
