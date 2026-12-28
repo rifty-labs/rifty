@@ -1,3 +1,4 @@
+import { Shell } from '@riftydev/shell';
 /**
  * A program removes `node_modules/.rifty-install-stamp.json` (ADR-0261 correction 2026-12-28): the
  * removal revokes the claim first, then answers as Node's unlink/rm of that file; forgery stays EPERM.
@@ -5,7 +6,6 @@
  * runtime-js' fs handlers call it. no-COI: the Worker's `InstallClaimFs`.
  */
 import type { FsSync, VfsMutationIntent } from '@riftydev/vfs';
-import { Shell } from '@riftydev/shell';
 import { guardVfsMutations } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';

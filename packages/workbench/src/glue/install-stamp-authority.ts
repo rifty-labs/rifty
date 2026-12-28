@@ -696,7 +696,12 @@ export function createInstallStampAuthority(options: {
       // A claim of an epoch no install holds: none promotes it; the program's removal takes it.
       const dead = `${authorityId}:${++epochSequence}`;
       if (rawInput.inPlace && prior)
-        await writeRawStamp(io, input.root, pendingInstallStamp(prior, dead, 0, runtimeTier), false);
+        await writeRawStamp(
+          io,
+          input.root,
+          pendingInstallStamp(prior, dead, 0, runtimeTier),
+          false,
+        );
       else await removeStamp(io, input.root);
       if (!options.flush) return;
       let report: PersistFailureReport | undefined;

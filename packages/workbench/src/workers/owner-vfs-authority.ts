@@ -178,15 +178,15 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         this.#assignSubtree(root, this.#treeRevision, assigned);
       }
     }
-    const installStampClaims = (this.#claims = claimsKeepingTreeTime(this.#fs, {
+    this.#claims = claimsKeepingTreeTime(this.#fs, {
       read: (root: string) => this.#readInstallStampClaim(root),
       write: (root: string, data: Uint8Array, claimOptions: { readonly mkdirTree: boolean }) =>
         this.#writeInstallStampClaim(root, data, claimOptions),
       remove: (root: string) => this.#removeInstallStampClaim(root),
-    }));
+    });
     receiveCompositionCapabilities?.(
       Object.freeze({
-        installStampClaims,
+        installStampClaims: this.#claims,
         appliedMutations: this.#appliedJournal.appliedMutations,
       }),
     );
