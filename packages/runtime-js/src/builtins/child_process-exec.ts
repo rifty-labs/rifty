@@ -656,9 +656,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           throw new TypeError('require specifier must be a string');
         const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
         const local = builtins.get(id);
-        if (local) return local;
-        if (isBuiltinSpecifier(specifier))
-          return loader ? loader.require(specifier) : loadBuiltin(specifier);
+        if (local || isBuiltinSpecifier(specifier))
+          return loader ? loader.require(specifier) : (local ?? loadBuiltin(specifier));
         throw new NotImplementedError(
           'child_process.same-realm.require',
           `same-realm child cannot require non-builtin ${specifier}`,
