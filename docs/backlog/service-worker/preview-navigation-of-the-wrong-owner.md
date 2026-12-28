@@ -17,13 +17,16 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    `const p = window.open(''); p.document.write('<p>wait</p>'); setTimeout(() => { p.location.href = '/pay'; }, 300)`.
    The same with an `iframe` written into, and with a blank `iframe` in an open shadow root.
    `document.write` takes the window's listeners off and gives it the opener's address, so the page
-   no longer sees its blank window leave.
+   no longer sees its blank window leave. A form or a link in it that the user or the opener sets off is the
+   program's; a link or `requestSubmit()` of a script inside what is written, run before `write` returns, is not.
    Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
    frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
    - a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
+   - a link just clicked, or its menu opened, or a form just sent: the address it had before its own handler
+     changed it, and the one the program gives it later: ten seconds;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
    - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first

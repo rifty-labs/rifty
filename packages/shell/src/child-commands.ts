@@ -31,10 +31,10 @@ import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
-  freeRepositoryTurn,
-  queuedRepositoryTurn,
-  setRepositoryLockScope,
-} from './repository-lock.ts';
+  freeOwnerTurn as freeRepositoryTurn,
+  queuedOwnerTurn as queuedRepositoryTurn,
+} from './index-lock.ts';
+export { setRepositoryLockScope } from './repository-lock.ts';
 export type { CommandContext } from './types.ts';
 export type {
   ChildCommandExecutor,

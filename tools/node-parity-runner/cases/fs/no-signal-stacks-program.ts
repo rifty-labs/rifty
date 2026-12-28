@@ -8,8 +8,9 @@
  * as Node; main: `EBADF` / a code-less `TypeError`); `writeFile` of an unopened fd fails `EBADF`, as Node
  * (main: a code-less `TypeError`; PR #728). The program's own nameless functions have no name in
  * the isolate, as in Node (main: `eval`; ADR-0683). PR #728 moved the fd core to `fs-fd.ts`/`fs-fd-sync.ts`:
- * in-process frames name those files. The isolate bundle's suffix on `invalidArgType`
- * prints as `#` (that name only); any other frame change, or a bundler-chosen name, turns it red.
+ * in-process frames name those files. A bundled frame of rifty (file `rifty`) prints without the
+ * digits the bundler adds to a name taken twice (`invalidArgType4`): any new function anywhere moves
+ * them. Any other frame change turns it red.
  */
 export const NO_SIGNAL_STACKS_PROGRAM = `const fs = require('node:fs');
 const frames = (e) =>
@@ -20,8 +21,8 @@ const frames = (e) =>
       const m = /^\\s*at (?:(.*?) \\()?(.*?)(?::\\d+)*\\)?$/.exec(l);
       if (!m) return '?';
       const file = m[2].split(/[\\\\/]/).pop();
-      // The isolate bundle's copy suffix on rifty's \`invalidArgType\` (\`invalidArgType4\`) as \`#\`; no other name.
-      return (m[1] || '<anon>').replace(/^invalidArgType\\d+$/, 'invalidArgType#') + ' ' + file;
+      const name = m[1] || '<anon>';
+      return (file === 'rifty' ? name.replace(/\\d+$/, '') : name) + ' ' + file;
     })
     .filter((f) => !f.endsWith(' main.js') && !f.startsWith('node:'));
 const rows = [
@@ -50,4 +51,4 @@ export const NO_SIGNAL_STACKS_INPROC =
 
 /** Isolate guest (`runCode`). */
 export const NO_SIGNAL_STACKS_ISOLATE =
-  'readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | <anon> rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType# rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | <anon> [eval] | e [eval] | new Promise <anonymous> | <anon> [eval]\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType# rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | rows [eval] | e [eval] | new Promise <anonymous> | <anon> [eval]\n';
+  'readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | <anon> rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | <anon> [eval] | e [eval] | new Promise <anonymous> | <anon> [eval]\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | rows [eval] | e [eval] | new Promise <anonymous> | <anon> [eval]\n';
