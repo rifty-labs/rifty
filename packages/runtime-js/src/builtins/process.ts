@@ -418,15 +418,15 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
       if (
-        launch?.kind === 'eval' ||
-        (launch?.kind === 'program' && (launch.ipc ?? 'none') === 'none')
+        (launch?.kind === 'eval' || launch?.kind === 'program') &&
+        (launch.ipc ?? 'none') === 'none'
       ) {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
       } else {
         this.#publicIpc = true;
-        const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
+        const ipc = launch?.ipc;
         this.#ipcSerialization = ipc === 'json' || ipc === 'advanced' ? ipc : null;
         this.connected = true;
         // A raw port never holds its Worker.

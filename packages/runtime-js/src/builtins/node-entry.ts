@@ -275,6 +275,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetEntryEvaluation();
   forgetUncountedSources();
   startNodeProcess(opts.vfs, opts.cwd);
+  startNodeProcessIpc(process);
   resetCpuTime();
   const options = nodeStartupOptions();
   // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
@@ -431,7 +432,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     origin = 'unhandledRejection';
     refuseInputType();
   };
-  startNodeProcessIpc(process);
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
   try {

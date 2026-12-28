@@ -43,8 +43,7 @@ export interface NodeEntryProgramLaunch {
   readonly sh?: string;
   readonly bin: boolean;
   readonly remoteFs: boolean;
-  /** Public Node fork lane and its `serialization` (ADR-0448). Omitted and
-   * `none` are equivalent for non-fork launches. */
+  /** Public Node IPC and its `serialization` (ADR-0448). */
   readonly ipc?: 'none' | 'json' | 'advanced';
   /** Host-only physical root of the project mounted in the child's guest namespace. */
   readonly remoteFsRoot?: string;
@@ -60,6 +59,7 @@ export interface NodeEntryProgramLaunch {
 
 export interface NodeEntryEvalLaunch {
   readonly kind: 'eval';
+  readonly ipc?: NodeEntryProgramLaunch['ipc'];
   readonly source: string;
   /** The program is what the child's stdin delivers; `source` is ''. */
   readonly fromStdin?: true;
@@ -362,6 +362,14 @@ export function snapshotNodeEntryTerminalBootstrap(
   });
 }
 
+function launchIpc(record: Record<string, unknown>) {
+  const ipc = optionalOwnField(record, 'ipc');
+  if (ipc !== undefined && ipc !== 'none' && ipc !== 'json' && ipc !== 'advanced') {
+    throw new TypeError('node-entry bootstrap launch.ipc must be none, json or advanced');
+  }
+  return ipc;
+}
+
 function snapshotLaunch(value: unknown): NodeEntryLaunch {
   const record = objectRecord(value, 'node-entry bootstrap launch');
   const kind = requiredOwnField(record, 'kind', 'node-entry bootstrap launch');
@@ -388,10 +396,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const remoteFs = booleanOwnField(record, 'remoteFs', 'node-entry bootstrap launch');
     const remoteFsRoot = remoteFsRootValue(optionalOwnField(record, 'remoteFsRoot'), remoteFs);
     const publicRoot = publicRootValue(optionalOwnField(record, 'publicRoot'), remoteFsRoot);
-    const ipc = optionalOwnField(record, 'ipc');
-    if (ipc !== undefined && ipc !== 'none' && ipc !== 'json' && ipc !== 'advanced') {
-      throw new TypeError('node-entry bootstrap launch.ipc must be none, json or advanced');
-    }
+    const ipc = launchIpc(record);
     const nodeServe = booleanOwnField(record, 'nodeServe', 'node-entry bootstrap launch');
     const previewScope = previewScopeValue(optionalOwnField(record, 'previewScope'));
     const terminal = optionalOwnField(record, 'terminal');
@@ -427,6 +432,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'kind',
         'source',
         'fromStdin',
+        'ipc',
         'print',
         'execArgv',
         'remoteFs',
@@ -439,6 +445,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       'node-entry bootstrap eval launch',
     );
     const source = stringOwnField(record, 'source', 'node-entry bootstrap launch');
+    const ipc = launchIpc(record);
     const fromStdin = optionalOwnField(record, 'fromStdin');
     if (fromStdin !== undefined && (fromStdin !== true || source !== '')) {
       throw new TypeError("node-entry bootstrap launch.fromStdin must be true, with source ''");
@@ -453,6 +460,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     return Object.freeze({
       kind: 'eval',
+      ...(ipc === undefined ? {} : { ipc }),
       source,
       ...(fromStdin === undefined ? {} : { fromStdin }),
       print,

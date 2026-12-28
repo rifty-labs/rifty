@@ -1,0 +1,1 @@
+- `child_process.spawn` now accepts an `'ipc'` slot at fd 3 or higher for Node children. This enables `execaNode`, two-way messaging and graceful cancellation. Duplicate slots throw `ERR_IPC_ONE_PIPE` in both `spawn` and `fork`.
