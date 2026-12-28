@@ -28,13 +28,13 @@ apps/playground/dist                              # publish dir
 `pnpm build` builds all libraries then the playground (`vite build`). Output
 includes the hashed worker chunks (`kernel-worker-*.js`, `owner-worker-*.js`,
 `node-worker-*.js`, `dev-server-worker-*.js`, `typescript-worker-*.js`, plus
-their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`), emitted through
+their shared `chunk-*.js` modules and the files read on first use, `zlib-*.wasm`, `node-assert-*.js`
+and others (ADR-0640)), emitted through
 the shared Workbench esbuild splitting graph (`buildWorkbenchWorkerGraph`) via
 the playground's build plugin so `?worker&url` entries share one runtime per
-realm (ADR-0073). These siblings are unhashed, so the browser revalidates them, as it does
-`index.html` and `sw.js` (Netlify's default). Every file with a content hash in its name gets
+realm (ADR-0073). The browser revalidates `index.html` and `sw.js` (Netlify's default). Every file with a content hash in its name gets
 `Cache-Control: public, max-age=31536000, immutable`: the build adds a rule per file to
-`dist/_headers` (`apps/playground/build/immutable-assets-plugin.ts`). A deployed REPL crashing with `[worker error] undefined`
+`dist/_headers` (`apps/playground/build/immutable-assets-plugin.ts`), which `vite preview` follows too. A deployed REPL crashing with `[worker error] undefined`
 means that bundling regressed.
 
 ## Deploy

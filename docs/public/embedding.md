@@ -19,7 +19,10 @@ runs on the host origin. Keep sensitive app data off that origin.
    to `build/public/rifty/` and its service worker to `build/public/sw.js`.
    The example sets `publicDir` to `build/public`. In an app with an existing
    public directory, copy to that directory instead. Serve JS and
-   WASM with their proper MIME types. Revalidate stable filenames on upgrades.
+   WASM with their proper MIME types. The workers and the files they read on first use have fixed
+   names, and a file that must be revalidated costs a request at every start of a program: serve the
+   directory under a path with the release (`/rifty/<version>/`) and give it
+   `Cache-Control: public, max-age=31536000, immutable`. Under a stable path, revalidate.
    QuickJS and the lazy runtime assets load beside their workers. SQLite is
    optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
 2. Use `build.target: 'es2022'` and
