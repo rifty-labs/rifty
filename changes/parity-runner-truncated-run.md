@@ -1,0 +1,1 @@
+- `pnpm test:parity`: a run that ends before its last case fails, and a case's `uncaughtException` / `unhandledRejection` listeners leave the runner's process with it. A case file that did not load after such a listener ended the run there with exit code 0.
