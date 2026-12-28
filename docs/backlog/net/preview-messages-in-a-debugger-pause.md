@@ -28,6 +28,7 @@ of a `node:http` program over and over, without COI, while a debugger pauses the
 46 answers of 338. By reading: the server's `accept` is lost, the page asks again (`requestSiblingRealm`), and the
 server, which has answered, knows no such request (`unseen`).
 
-The locks refused in the same pause are asked for again (`tests/browser-unit/preview-paused.spec.ts`).
+Asked for again after the pause (`tests/browser-unit/preview-paused.spec.ts`): the locks refused in it, and the `open`
+of a page's socket that the host missed.
 No match in `docs/backlog`, `docs/process/traps.md` or the declined concepts (searched: debugger, pause,
 breakpoint, lost messages). `ws-bridge-flow-control.md` is of the same frames, not of their loss.

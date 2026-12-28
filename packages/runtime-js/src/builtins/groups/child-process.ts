@@ -5,6 +5,7 @@ import { SYNC_CHILD } from '../../ipc/sync-child-frame.ts';
 import childProcess, { createChildProcessBuiltin, processCommandIo } from '../child_process.ts';
 
 export const childProcessBuiltins: BuiltinGroup = {
+  capability: 'child-process',
   builtins: {
     // #26 PART B: register the execSync handler on first require, not at startup. Its code may come
     // later, with the node-entry worker URL.

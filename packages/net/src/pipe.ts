@@ -88,6 +88,8 @@ export interface PipeTools {
   readonly bindFrame: <F extends (...args: never[]) => unknown>(run: F) => F;
   /** A turn of its own: what a listener throws there is the program's uncaught exception. */
   readonly turn: (run: () => void) => void;
+  /** Behind the ticks and jobs of the event that runs, ahead of immediates and timers. */
+  readonly pending: (run: () => void) => void;
   /** A handle's completion: a later turn. */
   readonly completion: (run: () => void) => void;
   readonly systemError: (syscall: string, code: string, errno: number) => Error;
@@ -249,7 +251,7 @@ export class Pipe {
       this.#leave();
     } else if (pass) {
       // The kernel resets what waits in the backlog of a socket that closes.
-      if (!accepted) this.#hear({ gone: true, reset: true, at: 0 });
+      if (!accepted) this.#hear({ gone: true, reset: true, at: Number.POSITIVE_INFINITY });
     } else {
       if (!accepted) this.#leave();
       if ('refuse' in frame) this.#done?.(refused);
@@ -273,6 +275,11 @@ export class Pipe {
 
   #sayGone(): void {
     this.#closedAt ??= this.#tools.order();
+    // libuv refuses a reset while a FIN is under way (`EINVAL`), and that one goes out.
+    if (this.resets && this.#ending) {
+      this.resets = false;
+      this.#post({ end: true });
+    }
     if (this.#unsaid && this.resets) this.#unsaid = [{ refuse: true }];
     else this.#post({ gone: true, reset: this.resets, at: this.#closedAt, took: this.#took });
   }
@@ -309,8 +316,14 @@ export class Pipe {
         this.#error = tcp && (this.#peerEnded || (late && !frame.reset)) ? 'EPIPE' : 'ECONNRESET';
       this.#peerGone = this.#peerEnded = true;
       // The first write past the close brings a reset, the next one fails by it: its bytes are lost.
-      if (late && !frame.reset && first !== this.#sent.at(-1)?.at)
-        socket.destroy(this.#fail('write', 'EPIPE'));
+      // Past a reset the first one does.
+      const reset = frame.reset || (tcp && first !== undefined && !late);
+      const last = this.#sent.at(-1)?.at ?? 0;
+      if (reset ? last > frame.at : late && first !== last) {
+        const error = this.#fail('write', reset ? (this.#error as Code) : 'EPIPE');
+        if (this.#blocked) this.#blocked(error);
+        else socket.destroy(error);
+      }
       this.#turn();
     }
   }
@@ -401,10 +414,10 @@ export class Pipe {
 
   /** The program's FIN. */
   final(cb: Done): void {
-    this.#post({ end: true });
     this.#ending = true;
-    this.#tools.completion(() => {
+    this.#tools.pending(() => {
       this.#ending = false;
+      if (!this.#closed) this.#post({ end: true });
       cb();
       this.#run(() => this.#later());
     });

@@ -29,7 +29,10 @@ import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { projectTerminalStateFromOwner } from '../workbench/internal/playground-terminal-state.ts';
 import { createNodeCliProjectRuntime } from '../workbench/node-project-runtime.ts';
 import { createPreviewReadiness } from '../workbench/preview-readiness.ts';
-import { createUnusedProjectContent } from '../workbench/project-content.test-fixture.ts';
+import {
+  createUnusedProjectContent,
+  createUnusedProjectPreviews,
+} from '../workbench/project-content.test-fixture.ts';
 import {
   type InspectedProjectDefinition,
   defineNodeCliProject,
@@ -1112,6 +1115,7 @@ function ownerHarness(options: OwnerHarnessOptions = {}): OwnerHarness {
           });
     return createProjectSession<unknown>({
       content: createUnusedProjectContent(`first-materialization-${definition.id}`),
+      previews: createUnusedProjectPreviews(`first-materialization-${definition.id}`),
       runtime,
       terminal,
       createTerminal: () => {

@@ -392,7 +392,6 @@ function admitThread(
     published: false,
     upstreamAuthority,
     physicalRoute: context,
-    remoteListening: false,
     command,
     hostOwned: false,
     cwd,

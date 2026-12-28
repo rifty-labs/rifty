@@ -8,6 +8,7 @@ import {
   execLine,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
 } from './fixtures.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
@@ -81,7 +82,8 @@ for (const [method, cancel] of [
       await route.fulfill({ body: archive });
     });
     await gotoHarness(page);
-    await bootOwner(page, options);
+    // Watches the running owner, reached through its module's URL.
+    await bootOwner(page, { ...options, workerAssets: await sourceWorkerAssets(page) });
     const owner = page.workers()[0]!;
     const ts = cancel === 'close during TS disposal';
     if (ts) {

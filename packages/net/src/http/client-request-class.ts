@@ -85,6 +85,8 @@ export function clientRequestClass(globalAgent: Args[0], readEnv: Args[1]): type
         );
       },
     });
+  // Bundlers rename a function whose name is taken; a program sees Node's.
+  defineProperty(ClientRequest, 'name', { value: 'ClientRequest', configurable: true });
   const { prototype } = ClientRequest;
   setPrototypeOf(ClientRequest, OutgoingMessage);
   setPrototypeOf(prototype, OutgoingMessage.prototype);

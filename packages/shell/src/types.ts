@@ -175,6 +175,8 @@ export interface RunOptions {
   readonly foreground?: ForegroundSignals;
   /** The shell ends with this run, as `bash -c`'s: its EXIT action is part of the run. */
   readonly last?: boolean;
+  /** The file the text is of: a refusal of the text names it. */
+  readonly file?: string;
   /** Install or remove the shell process's SIGINT listener. */
   readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** The process this shell is, when it is not the terminal's own. */

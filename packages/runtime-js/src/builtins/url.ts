@@ -1,7 +1,7 @@
 /**
  * `node:url`. Legacy API (`Url`, `parse`, `resolve`, `resolveObject`, `format`): Node v24.16.0's
  * own `lib/url.js`, generated (ADR-0574, `url-legacy/`). WHATWG members: the realm's `URL` /
- * `URLSearchParams` and rifty's POSIX file-URL conversions. ada-backed helpers are named gaps.
+ * `URLSearchParams`, rifty's POSIX file-URL conversions, and the domain helpers over the realm's host parser.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -13,7 +13,8 @@ import {
   fileURLToPathPosix,
 } from '../internal/posix-file-url.ts';
 import { resolve as resolvePath } from './path.ts';
-import { legacy } from './url-legacy/bindings.ts';
+import { legacy, toASCII } from './url-legacy/bindings.ts';
+import { punycodeToCodePoints } from './url-legacy/to-ascii.ts';
 
 // No binding named `URL`/`URLSearchParams` here: a bundle holding one renames a bundled class of
 // that name (the isolate guest's Node `URL` would print as `URL2`, bundle-public-names.test.ts).
@@ -36,12 +37,33 @@ export function fileURLToPath(u: URL | string): string {
   return fileURLToPathPosix(u);
 }
 
-/** ada's WHATWG host parser (owner: backlog node-url-legacy-format-and-helpers). */
-function domainToASCII(..._args: unknown[]): never {
-  throw new NotImplementedError('url.domainToASCII');
+/** Node's `set_hostname` on a `ws://` URL: the host that `domain` begins with, `''` where it is none. */
+function domainToASCII(domain: unknown): string {
+  // biome-ignore lint/style/noArguments: Node refuses a missing argument, not `undefined`.
+  if (arguments.length < 1)
+    throw Object.assign(new TypeError('The "domain" argument must be specified'), {
+      code: 'ERR_MISSING_ARGS',
+    });
+  if (!URLConstructor) throw new NotImplementedError('url.domainToASCII');
+  const host = `${domain}`.replace(/[\t\n\r]/g, '').replace(/[/?#\\].*/s, '');
+  if (!host || /@|:(?![^[]*\]$)/.test(host)) return '';
+  let name: string;
+  try {
+    name = new URLConstructor(`ws://${host}/`).hostname;
+  } catch {
+    return '';
+  }
+  // Chromium escapes a space and `*`; the URL standard refuses the one and keeps the other.
+  name = name.replaceAll('%2A', '*');
+  return name.includes('%') ? '' : toASCII(name);
 }
-function domainToUnicode(..._args: unknown[]): never {
-  throw new NotImplementedError('url.domainToUnicode');
+function domainToUnicode(_domain: unknown): string {
+  // biome-ignore lint/style/noArguments: as above.
+  const ascii: string = Reflect.apply(domainToASCII, undefined, arguments);
+  return ascii.replace(/(?<![^.])xn--([^.]*)/g, (label, rest) => {
+    const points = punycodeToCodePoints(rest);
+    return points ? String.fromCodePoint(...points) : label;
+  });
 }
 function urlToHttpOptions(url: URL): object {
   if (url === null || (typeof url !== 'object' && typeof url !== 'function'))

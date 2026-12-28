@@ -44,6 +44,18 @@ const clients = {
     s.write('x');
     throw new Error('mine');
   },
+  'end, exit': (s) => {
+    s.end('bytes');
+    process.exit();
+  },
+  'end, tick, exit': (s) => {
+    s.end('bytes');
+    process.nextTick(() => process.exit());
+  },
+  'end, crash': (s) => {
+    s.end();
+    throw new Error('mine');
+  },
   note: (s) => {
     s.write('x');
     s.write(Buffer.alloc(100_000));
@@ -72,6 +84,8 @@ if (role === 'server') {
   // Gone at once, and heard.
   net.connect(Number(port), HOST).unref().write('note');
 } else if (role === 'idle') {
+  // What a lookup waits for holds the process, not its socket.
+  net.connect({ port: Number(port), host: 'localhost', lookup() {} });
   // An idle time of no connection holds no process.
   for (const s of [new net.Socket(), net.connect(Number(port), HOST), net.connect(Number(port))])
     s.setTimeout(20_000, () => {})
@@ -189,7 +203,8 @@ if (role === 'server') {
 
   const server = net.createServer();
   await new Promise((ok) => server.listen(0, HOST, ok));
-  for (const how of ['flood', 'leave', 'crash', 'note', 'last', 'reset', 'close']) {
+  const leaving = ['leave', 'crash', 'end, exit', 'end, tick, exit', 'end, crash', 'note'];
+  for (const how of ['flood', ...leaving, 'last', 'reset', 'close']) {
     const child = fork(file, ['client', how, server.address().port]);
     const exited = once(child, 'exit');
     const [peer] = await once(server, 'connection');

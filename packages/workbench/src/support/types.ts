@@ -1,3 +1,5 @@
+import type { NoCoiCapability } from '@riftydev/runtime-js/internal';
+
 export type SandboxSupportCheckId =
   | 'window'
   | 'secure-context'
@@ -43,6 +45,12 @@ export interface SandboxSupportOptions {
   readonly nonCoiVmEngine?: 'host' | 'quickjs';
   /** Require WASM for planned non-COI WASI/esbuild/SQLite workloads as well. */
   readonly wasm?: boolean;
+  /**
+   * The no-COI composition's capabilities, as its owner states them; omitted: stock's, all of them.
+   * Without `vm` QuickJS never runs (`nonCoiVmEngine` asks for nothing); without `opfs` the OPFS
+   * check is `not-applicable`.
+   */
+  readonly capabilities?: readonly NoCoiCapability[];
   /** Per probe/cleanup phase, 1–60,000 ms; default 5,000. Suspended tabs can delay timers. */
   readonly timeoutMs?: number;
 }

@@ -1,1 +1,0 @@
-- Guest files: error stacks of ES modules name Node's line, column and `file:` URL; the first line of a CommonJS file has Node's columns.

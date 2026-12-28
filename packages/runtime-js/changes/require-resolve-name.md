@@ -1,0 +1,1 @@
+- `require.resolve.name` is `resolve` in the published Workers too; the bundler had made it `resolve2` (#1958).

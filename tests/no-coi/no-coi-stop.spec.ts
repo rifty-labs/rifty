@@ -393,7 +393,8 @@ test('no-COI Stop: a program that is still loading never starts in the next one'
       skipServiceWorker: true,
       storage: { persistence: 'ephemeral' },
       toolchain: {
-        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        // From sources: there the text's chunk is a file of the name routed above.
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
       },
     });
     const project = sandbox.project({ root: '/app' });

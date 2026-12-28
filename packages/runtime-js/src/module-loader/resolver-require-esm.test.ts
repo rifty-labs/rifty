@@ -182,7 +182,7 @@ describe('package target exact resolution', () => {
     for (const esm of [false, true]) {
       expect(() =>
         resolver.resolve('#extensionless', { fromFile: '/scope/entry.js', esm }),
-      ).toThrow(/Cannot find package import/);
+      ).toThrow(/^Cannot find module '\/scope\/target'/);
       expect(resolver.resolve('#explicit', { fromFile: '/scope/entry.js', esm }).id).toBe(
         '/scope/target.js',
       );

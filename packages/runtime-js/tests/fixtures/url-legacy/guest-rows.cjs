@@ -15,6 +15,16 @@ const patched = call();
 for (const [o, k, v] of saved) o[k] = v;
 console.log(patched);`;
 module.exports = {
+  // The host parser of Chromium escapes a space and `*`, and lets `xn--a` by (parity: `url/domain-to-ascii`).
+  'domain-to-ascii': {
+    hosts: ['browser'],
+    files: {
+      'main.js': `const url = require('url');
+for (const f of [url.domainToASCII, url.domainToUnicode])
+  for (const domain of ['español.com', 'xn--fiq228c.com', 'XN--maana-pta.com', 'faß.de', 'xn--iñvalid.com', 'xn--a', 'localhost', '', '127.1', '[::1]', '::1', '%5B::1%5D', 'a b', ' a', 'a ', '\\ta\\n', 'a*b', 'a<b', 'a|b', 'a%41', 'a%2fb', 'a%zz', 'a/b', 'a\\\\b', 'a?b', 'a:80', 'a@b', 'http://a.com', undefined])
+    console.log(JSON.stringify([domain, f(domain)]));`,
+    },
+  },
   // Review rounds 1–3: guest programs that broke DEP0169's caller detection (url.parse threw, or
   // `.stack` of later errors became an array). DEP0169 is not emitted any more (ADR-0574, user's
   // choice 2026-11-24); each must give Node's stdout but for its DEP0169 line.

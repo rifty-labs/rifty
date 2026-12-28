@@ -96,7 +96,7 @@ export interface Admitted {
   readonly spelled: string;
 }
 
-/** `sh <spelled> args…`: unchecked; sh preflights the whole file before it runs (sh-file.ts). */
+/** `sh <spelled> args…`: unchecked; sh parses the whole file before it runs any of it. */
 function shScript(file: Admitted, bytes: Uint8Array, args: readonly string[]): FileStart {
   return { kind: 'sh', argv: [file.spelled, ...args], path: file.path, bytes };
 }
@@ -131,7 +131,7 @@ export type FileStart =
   | { readonly kind: 'env-miss'; readonly program: string; readonly denied: boolean }
   /**
    * `sh <argv>`: this machine's sh runs the file `argv[0]`, read at `path` as `bytes`; not yet
-   * preflighted (`checkShFile`, sh-file.ts), so exec lookup needs no sh of its own.
+   * checked (`checkShFile`, sh-file.ts), so exec lookup needs no sh of its own.
    */
   | {
       readonly kind: 'sh';

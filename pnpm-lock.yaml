@@ -389,10 +389,19 @@ importers:
       '@riftydev/workbench':
         specifier: workspace:*
         version: link:../workbench
+      '@xterm/addon-fit':
+        specifier: ^0.10.0
+        version: 0.10.0(@xterm/xterm@5.5.0)
+      '@xterm/xterm':
+        specifier: ^5.5.0
+        version: 5.5.0
     devDependencies:
       '@types/react':
         specifier: 18.3.28
         version: 18.3.28
+      monaco-editor:
+        specifier: ^0.52.0
+        version: 0.52.2
       react:
         specifier: 18.3.1
         version: 18.3.1

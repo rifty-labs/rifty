@@ -1,1 +1,0 @@
-- A no-COI project command under `timeout` gets the signal: `process.on('SIGTERM')` runs, without a listener the program ends (143, 137 for `KILL`).

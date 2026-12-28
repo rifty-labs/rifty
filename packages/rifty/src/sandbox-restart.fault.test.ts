@@ -44,6 +44,7 @@ class BoundaryWorker {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: BoundaryWorker.backend,
+      capabilities: [],
     });
   }
   /** fs ops sent so far, in order. */

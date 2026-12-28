@@ -145,6 +145,40 @@ describe('runPreviewWarmup', () => {
       await expect(Promise.race([result, 'still waits'])).resolves.toBe('live');
     });
 
+    it('a probe given up for an announce does not give the next one longer', async () => {
+      let alive = true;
+      let announce = (): void => {};
+      const silent: PreviewWarmupHooks = slowServer(2 ** 31 - 1);
+      const signals: AbortSignal[] = [];
+      const late = vi.fn();
+      const hooks: PreviewWarmupHooks = {
+        ...silent,
+        late,
+        probe: (signal) => {
+          signals.push(signal);
+          return silent.probe(signal);
+        },
+        wake: () =>
+          new Promise<void>((resolve) => {
+            announce = resolve;
+          }),
+      };
+      const result = runPreviewWarmup(hooks, CFG, () => alive);
+      while (late.mock.calls.length === 0) await vi.advanceTimersByTimeAsync(100);
+      for (let i = 0; i < 5; i += 1) {
+        announce();
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const last = signals.at(-1);
+      expect(last?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(CFG.probeTimeoutMs);
+      expect(last?.aborted).toBe(true);
+      alive = false;
+      announce();
+      await vi.advanceTimersByTimeAsync(CFG.warmupIntervalMs);
+      await expect(result).resolves.toBe('cancelled');
+    });
+
     it('a silent one gets ever fewer probes', async () => {
       const hooks = slowServer(2 ** 31 - 1);
       let alive = true;

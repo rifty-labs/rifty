@@ -68,6 +68,16 @@ if (role === 'server') {
     });
 } else if (role === 'exit') {
   net.connect(at, () => process.exit());
+} else if (role === 'end, exit') {
+  net.connect(at, function () {
+    this.end('bytes');
+    process.exit();
+  });
+} else if (role === 'end, tick, exit') {
+  net.connect(at, function () {
+    this.end('bytes');
+    process.nextTick(() => process.exit());
+  });
 } else if (role === 'flood') {
   // Writes to a reader that is busy, then does not read, then reads.
   const socket = net.connect(at);
@@ -162,7 +172,7 @@ if (role === 'server') {
 
   const counts = net.createServer().listen(file);
   await once(counts, 'listening');
-  for (const last of ['last', 'exit']) {
+  for (const last of ['last', 'exit', 'end, exit', 'end, tick, exit']) {
     const child = fork(fileURLToPath(import.meta.url), [last, file]);
     const left = once(child, 'exit').then(([code]) => [code, Date.now()]);
     const [socket] = await once(counts, 'connection');

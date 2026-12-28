@@ -23,6 +23,7 @@ Implement only when the state model is real and parity-tested:
 - `git revert` of a commit that adds, moves or removes a submodule throws `git.revert.submodule`; git 2.53 reverts it.
   A submodule a file takes the place of is reverted as in git.
 - `git apply <patch-file>` / `git apply -` supports clean text unified diffs for add/modify/delete hunks against the VFS worktree, all-or-nothing. Unsupported patch modes/features throw directed `NotImplementedError('git.apply.<x>')`; context conflicts leave every file untouched.
+- `stash apply --index` and `pop --index` refuse overlapping binary and partial-context index patches, link and binary worktree merges, and earlier isomorphic-git stashes. Ordinary worktree text conflicts write markers and stages 1–3.
 - Stash conflict detection misses renames inferred from similar content. On
   1eb6d5a58 with Node 24.16.0, commit `src/plain` containing four lines
   (one, two, three, four, each LF-terminated). Delete it, run `git stash push`,
