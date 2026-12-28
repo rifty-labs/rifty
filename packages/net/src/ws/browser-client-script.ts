@@ -83,17 +83,22 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // realm-life.ts, for this page.
   var realm = Math.random().toString(36).slice(2);
   var held = null;
+  // Chromium refuses a lock it grants while a debugger pauses the page, as Playwright does at each window
+  // a page opens. No timer runs in the pause: the next one is after it.
+  function lock(...request) {
+    return navigator.locks.request(...request).catch((error) => {
+      if (error.name !== 'AbortError')
+        return new Promise((over) => setTimeout(over)).then(() => lock(...request));
+    });
+  }
+  var REALM = ${JSON.stringify(REALM_LOCK_PREFIX)};
   function holdRealm() {
-    if (!held) held = new Promise((resolve, reject) => {
-      navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + realm, () => {
+    return held ??= new Promise((resolve) => {
+      lock(REALM + realm, () => {
         resolve();
         return new Promise(() => {});
-      }).catch(reject);
+      });
     });
-    return held;
-  }
-  function listens(name) {
-    return navigator.locks.request(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
   }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
   var previewPath = ${JSON.stringify(previewPath)};
@@ -375,7 +380,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         channel.addEventListener('message', this.__onMessage);
         this.__channels.push(channel);
       }
+      // The lock may come late: given up by then, the socket is nobody's.
       holdRealm().then(() => {
+        if (this.readyState) return;
         for (var j = 0; j < this.__channels.length; j++) {
           this.__channels[j].postMessage({
             type: 'open',
@@ -386,14 +393,15 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             realm: realm
           });
         }
+        // Not before: a server refuses a socket it is asked of and has not heard of.
+        this.__ask(names[names.length - 1]);
       });
-      this.__ask(names[names.length - 1]);
     }
     // The lock tells whether a server is there, not the clock: one that computes is waited for.
     __ask(name) {
       this.__connectTimer = setTimeout(async () => {
-        var there = await listens(name);
-        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING || this.__accepted) return;
+        var there = await lock(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
+        if (this.readyState || this.__accepted) return;
         if (!there) return this.__lost();
         for (var i = 0; i < this.__channels.length; i++)
           this.__channels[i].postMessage({ type: 'probe', cid: this.__cid });
@@ -429,9 +437,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         this.__accepted = true;
         clearTimeout(this.__connectTimer);
         // Its process died: the lock goes with it.
-        navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + f.realm, { signal: this.__over.signal }, () => {
+        lock(REALM + f.realm, { signal: this.__over.signal }, () => {
           setTimeout(() => this.__lost(), ${LAST_FRAMES_MS});
-        }).catch(() => {});
+        });
         return;
       }
       if (f.type === 'open-ack' && this.readyState === RiftyBridgeWebSocket.CONNECTING) {
