@@ -308,8 +308,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   of `fetch`, `installShell`, `twins`, `prepareTwins` it is nothing listed, since their absence is
   what refuses by name. Each field stated, so a part left out is a compile error where TypeScript
   sees it; a JS host's part that disagrees with the list, or is not there, is a named `TypeError`
-  (its `program` must hand a program module: without the core's `check` nothing checks). Two moments,
-  one implementation each, no new request, `import()` or await:
+  (but `program` must hand a program module: without the core's `check` every program fails unnamed).
+  Two moments, one implementation each, no new request, `import()` or await:
   - before ready (`compositionError`, the owner's start graph): the requires table — `net` needs
     `fetch` (net's http is built on Node's fetch classes), `fetch` needs `web-streams` (its bodies),
     `git` needs `shell` (a shell command), and `shell` "in this build includes" `git` only until the
@@ -341,11 +341,12 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   child's `twin.prepare` beside a set owner without twins is closed the same way (landing row).
   Rows: `tests/no-coi/no-coi-composition-checks.spec.ts`, `no-coi-program-core.test.ts`. Not here:
   the list in the ready message, `capabilityReport` / `checkSandboxSupport` following it, any public
-  name; an unknown id in a JS host's list is not refused. Stock, bench `--runs 0` (6b65f4ab06 → cd80ad534f, both
-  routes, memory and OPFS): same files and names at every stage (22 / 51, install 68 / child 21), npm
-  requests 0 / 167, start set +1096 B min / +426 gzip (the requires table and the owner-part check
-  +806, the stock list +156, the owner's call +134), until built +2006 / +853 (the landing check
-  +709 in the runner chunk, the ids on the groups and net +196), child +196 / +96; `dist` equal to Node's.
-  Set (stand report's method, snapshot · memory, same pair): same files per stage (20 / 33 / 11;
-  without zlib 20 / 32 / 11), before ready +1070 / +445 (without zlib +1063 / +442), until built
-  +2014 / +893 (+1999 / +883), 62 emitted files as base; `dist` equal to Node's.
+  name; an unknown id in a JS host's list is not refused.
+  Stock, bench `--runs 0` (0b3773ba01 → 7a140fb554, both routes, memory and OPFS): same files and
+  names at every stage (22 / 51, install 68 / child 21), npm requests 0 / 167, start set +1085 B min /
+  +422 gzip (the requires table and the owner-part check +806, the stock list +156, the owner's call
+  +123), until built +2039 / +869 (the landing check +750 in the runner chunk, the ids on the groups
+  and net +196), child +196 / +85; `dist` equal to Node's. Set (stand report's method, snapshot ·
+  memory, same pair): same files per stage (20 / 33 / 11; without zlib 20 / 32 / 11), before ready
+  +1059 / +426 (without zlib +1052 / +418), until built +2036 / +905 (+2021 / +894), 62 emitted files
+  as base; `dist` equal to Node's.
