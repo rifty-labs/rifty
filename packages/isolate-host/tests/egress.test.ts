@@ -11,7 +11,8 @@ const PROBES: Readonly<Record<string, string>> = {
   'https.get': "require('https').get('https://example.com/')",
   'net.connect': "require('net').connect(80, 'example.com')",
   tls: "require('tls').connect(443, 'example.com')",
-  dgram: "require('dgram').createSocket('udp4')",
+  dgram:
+    "const s = require('dgram').createSocket('udp4'); await new Promise((_, no) => s.send('x', 53, '8.8.8.8', (e) => { s.close(); no(e); }))",
   http2: "require('http2').connect('https://example.com')",
   WebSocket: "new WebSocket('ws://example.com/')",
 };

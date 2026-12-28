@@ -10,6 +10,8 @@ export interface SameRealmCallbacks {
   readonly run: <T>(fn: () => T) => T;
   readonly wake: () => void;
   readonly retired: () => boolean;
+  /** Its loop goes on. */
+  readonly holdsLoop: () => boolean;
 }
 
 interface NodeProcessBootstrapIdentity {
@@ -49,6 +51,12 @@ export function sameRealmCallbacks(
   process: object | null = activeProcess,
 ): SameRealmCallbacks | undefined {
   return process === null ? undefined : identities.get(process)?.callbacks;
+}
+
+/** `run` as a callback of the process that asks: what it throws is a same-realm child's own. */
+export function forItsProcess(run: () => void): () => void {
+  const owner = sameRealmCallbacks();
+  return owner ? () => owner.invoke(run) : run;
 }
 
 export function readNodeProcessBootstrapIdentity(

@@ -1,0 +1,43 @@
+<!doctype html>
+<div id="root"></div>
+<script type="module">
+  import { RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
+  import { projects } from '@riftydev/workbench';
+  import { createElement as h, StrictMode } from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { options } from './src/options.ts';
+
+  const project = projects.vite({
+    id: 'terminal-io',
+    viteVersion: '7.3.6',
+    files: {
+      '/index.html': '<h1>Live</h1>',
+      '/vite.config.js': `
+        let keys = '';
+        console.log('readable');
+        console.log('\\x1b[4munder\\x1b[0;53mover\\x1b[0;9mstrike\\x1b[0m');
+        process.stdin.on('data', bytes => {
+          keys += bytes.toString('hex');
+          console.log('stdin=' + keys + '.');
+        });
+        process.stdout.on('resize', () => {
+          console.log('rows=' + process.stdout.rows + '. cols=' + process.stdout.columns + '.');
+        });
+        export default { clearScreen: false };
+      `,
+    },
+  });
+  const root = createRoot(document.getElementById('root'));
+  root.render(h(StrictMode, null, h(RiftyProvider, { options, project },
+    h('div', { id: 'panels', style: { display: 'grid', gridTemplateRows: '1fr 1fr', height: 600 } },
+      h('div', { style: { flex: 1 } }, 'Host panel'),
+      h('div', { style: { flex: 1 } }, h(RiftyTerminal, { style: { height: '100%' } })),
+    ),
+    h(RiftyTerminal, {
+      'aria-label': 'Split',
+      style: { '--rifty-terminal-background': '#fff', '--rifty-terminal-foreground': '#111' },
+    }),
+    h(RiftyPreview),
+  )));
+  window.closeProject = () => root.unmount();
+</script>

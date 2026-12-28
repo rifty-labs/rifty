@@ -1,5 +1,7 @@
 # Changelog — @riftydev/shadow-registry
 
+- Without cross-origin isolation `tsx`, `node --import tsx`, `tsx watch`, `mocha --import=tsx` and `esbuild-register` run when the built-in npm installed them: esbuild's `transformSync`, `formatMessagesSync` and `analyzeMetafileSync` answer there as upstream's own process does; they were `NotImplementedError('worker_threads.Worker')`. The substitution catalog changes with it: `npm install` writes the trace of an earlier rifty's `package-lock.json` anew, versions kept; a dependency snapshot an earlier rifty made is refused by name: make it again.
+- Internal: `self` in the `esbuild` stand-in is its own name for the global (ADR-0675).
 - Twin catalogue: `typescript` `^7.1.2` → same-version `@typescript/typescript-wasip1-wasm` (`lib/tsc.js`, ADR-0614).
 - `finalizeToolchainInstallFiles` and `planToolchainInstallFiles` read what is installed from `node_modules/.package-lock.json`, then from `package-lock.json`: after `npm ci` the lock may name `@emnapi/core` that is not there, and the install failed.
 - `readInstalledLock` (`runtime/common`): that reading.

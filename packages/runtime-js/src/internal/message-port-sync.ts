@@ -2,9 +2,9 @@
  * What Node's `MessagePort` has beyond the browser's, for a sync bridge (synckit, esbuild `*Sync`):
  * `on`/`once`/`off`, one account of `'message'` listeners however added (the first starts the port,
  * the last one's leaving stops it), and the synchronous read of `receiveMessageOnPort` (ADR-0653).
- * A port moved into a Worker by its constructor's `transferList` posts twice: through the port, and
- * as bytes into a log (`message-port-log.ts`) the kept end reads while its thread cannot take events. Both
- * carry every message in one order, so counts alone tell what was read.
+ * A port of a pair split between threads posts twice: through the port, and as bytes into a log
+ * (`message-port-log.ts`) the other end reads while its thread cannot take events. Both carry every message
+ * in one order, so counts alone tell what was read.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -23,8 +23,11 @@ const NativeMessageEvent = globalThis.MessageEvent;
 type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): unknown };
 /** What a moved port's posts need of `worker_threads`, which not every realm holds. */
 export interface PortMessageCodec {
-  /** `null` = bytes cannot carry the value. */
-  encode(value: unknown): Uint8Array | null;
+  /**
+   * The value's bytes in parts; `[null]` = they cannot carry it. `plainOnly`: it is not cloned yet; `undefined` =
+   * reading it could run the program's code, or the port will refuse it.
+   */
+  encode(value: unknown, plainOnly: boolean): readonly (Uint8Array | null)[] | undefined;
   /** `postMessage`'s second argument, read and refused as Node's. */
   transferList(argument: unknown, port: object): readonly Transferable[];
   /** A clone's refusal in Node's words. */
@@ -34,9 +37,19 @@ export interface PortMessageCodec {
 interface Outbox {
   /** The clone the port is about to post. */
   record(clone: unknown): void;
+  /** Plain data needs no clone of its own: written as it is, or `false`. */
+  recordPlain(value: unknown): boolean;
   transferList: PortMessageCodec['transferList'];
   refusal(error: unknown): unknown;
-  end(): void;
+  /** The port refused what was recorded. */
+  undo(): void;
+  readonly writer: PortLogWriter;
+}
+
+/** What goes with an end: its way out and its way in, each absent where messages were before the split. */
+export interface PortLogs {
+  readonly writes?: SharedArrayBuffer | null;
+  readonly reads?: SharedArrayBuffer | null;
 }
 
 /** `'close'` is asked of a pair split any way but by `worker_threads`. */
@@ -70,12 +83,6 @@ export interface PortRealm {
   hears(port: object, on: boolean): void;
 }
 
-interface Inbox {
-  readonly reader: PortLogReader;
-  /** `'message'` events this port received since the log exists. */
-  delivered: number;
-}
-
 interface Added {
   readonly type: string;
   readonly listener: Listener;
@@ -103,14 +110,15 @@ interface PortState {
   arrived: number;
   /** `start()` with no listener: what arrives is lost, as in Node. */
   flowing: boolean;
-  inbox: Inbox | null;
+  inbox: PortLogReader | null;
 }
 
 export interface MessagePortSync {
-  /** The kept end of a pair whose other end moves into a thread, which writes the log. */
-  keep(port: MessagePort, log: SharedArrayBuffer): void;
-  /** In that thread: the moved end. */
-  write(port: MessagePort, log: SharedArrayBuffer, codec: PortMessageCodec): void;
+  /** From now on what it posts goes into `writes` too, and what it hears is in `reads`. */
+  log(port: MessagePort, logs: PortLogs, codec: PortMessageCodec): void;
+  logs(port: object): PortLogs;
+  /** Neither end is in sight: nobody writes or reads them. */
+  dropLogs(logs: PortLogs): void;
   /** Messages it received. */
   arrived(port: object): number;
   /** A port that came from another thread, with that count. */
@@ -123,12 +131,12 @@ export interface MessagePortSync {
   afterEnds(ports: readonly MessagePort[], then: () => void): void;
   /** `null`: nothing unread. */
   receive(port: MessagePort): { readonly bytes: Uint8Array } | { readonly value: unknown } | null;
-  /** A port `write` took. */
+  /** A port whose posts are written. */
   outbox(port: object): Outbox | undefined;
   /** Before a transfer of `port`. */
   leaving(port: object): void;
-  /** Node closes the object a port moved from. */
-  left(port: object): void;
+  /** Node closes the object a port moved from. `sent`: its logs went with it. */
+  left(port: object, sent: boolean): void;
   /** `on` listens to its `'close'`: its other end, moved, could not tell it. */
   hearsClose(port: object): boolean;
   /** Before `port.close(callback)` takes effect. */
@@ -138,9 +146,6 @@ export interface MessagePortSync {
   /** Returns what drops the `'close'` events on their way since: the program that waits for them ended. */
   capture(): () => void;
 }
-
-// A program may replace the global one (vitest's jsdom does).
-const { MessageEvent } = globalThis;
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
 /** Turns of the loop with no message: none is on its way. A posted one takes two at most. */
@@ -194,12 +199,11 @@ export function installMessagePortSync(
       const { inbox } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
       created.arrived += 1;
-      if (inbox !== null && ++inbox.delivered <= inbox.reader.taken) {
+      if (inbox?.delivered() === false) {
         event.stopImmediatePropagation(); // read synchronously already
         endIfClosed(port);
         return;
       }
-      inbox?.reader.skip();
       const hear = listeners(port, created);
       if (hear === 0 && created.flowing) return;
       const next = () => give(port, created);
@@ -257,7 +261,10 @@ export function installMessagePortSync(
     told.add(port);
     realm.over(port);
     dispatchEvent.call(port, new NativeEvent('close'));
+    const state = states.get(port);
+    if (state) state.inbox = null; // its listener keeps the state while the program keeps the port
     states.delete(port);
+    outboxes.delete(port);
     if (pair) endSoon(pair.peer.port, false);
   };
   /** Messages the other end posted to it. */
@@ -463,17 +470,31 @@ export function installMessagePortSync(
   });
 
   return {
-    keep(port, log) {
-      stateOf(port).inbox = { reader: new PortLogReader(log), delivered: 0 };
-    },
-    write(port, log, codec) {
-      const writer = new PortLogWriter(log);
+    log(port, { writes, reads }, codec) {
+      if (reads) stateOf(port).inbox = new PortLogReader(reads);
+      if (!writes) return;
+      const writer = new PortLogWriter(writes);
+      const record = (value: unknown, plainOnly: boolean): boolean => {
+        const parts = codec.encode(value, plainOnly);
+        if (parts) writer.append(...parts);
+        return parts !== undefined;
+      };
       outboxes.set(port, {
-        record: (clone) => writer.append(codec.encode(clone)),
+        record: (clone) => record(clone, false),
+        recordPlain: (value) => record(value, true),
         transferList: codec.transferList,
         refusal: codec.refusal,
-        end: () => writer.end(),
+        undo: () => writer.undo(),
+        writer,
       });
+    },
+    logs: (port) => ({
+      writes: outboxes.get(port)?.writer.buffer,
+      reads: states.get(port)?.inbox?.buffer,
+    }),
+    dropLogs({ writes, reads }) {
+      if (writes) new PortLogWriter(writes).end();
+      if (reads) new PortLogReader(reads).close();
     },
     arrived: (port) => states.get(port)?.arrived ?? 0,
     begin(port, arrived) {
@@ -504,7 +525,7 @@ export function installMessagePortSync(
       if (!state?.inbox)
         throw new NotImplementedError(
           RECEIVE,
-          "it reads a port whose other end, never posted on before, went into a Worker by the constructor's transferList",
+          'it reads a port whose pair worker_threads split between threads before the other end posted, while there is memory for its messages',
         );
       if (state.held.length > 0) {
         const { data } = state.held.shift() as MessageEvent;
@@ -513,7 +534,7 @@ export function installMessagePortSync(
       }
       // The port has its own copy of what is read here: started, it lets go of it.
       start.call(port);
-      const read = state.inbox.reader.take();
+      const read = state.inbox.take();
       if (read === 'none') return null;
       if (read === 'opaque')
         throw new NotImplementedError(
@@ -523,24 +544,24 @@ export function installMessagePortSync(
       if (read === 'gap')
         throw new NotImplementedError(
           `${RECEIVE}.unread`,
-          'over 64 MiB of messages unread, or the other end moved to a third thread; a "message" listener gets them',
+          'over 64 MiB of messages unread, or the other end went elsewhere than into a thread by worker_threads; a "message" listener gets them',
         );
       return { bytes: read };
     },
     leaving(port) {
-      const state = states.get(port);
-      const inbox = state?.inbox;
-      if (state?.held.length || (inbox && inbox.delivered < inbox.reader.taken))
+      if (states.get(port)?.held.length)
         throw new NotImplementedError(
           'MessagePort.transfer.read',
-          'messages taken off this port, or held since its last listener left, cannot move with it',
+          'messages that came while the port had no listener (it had one before, or was read synchronously) cannot move with it',
         );
     },
-    left(port) {
+    left(port, sent) {
       const state = states.get(port);
-      state?.inbox?.reader.close();
+      if (!sent) {
+        state?.inbox?.close();
+        outboxes.get(port)?.writer.end();
+      }
       if (state) state.inbox = null;
-      outboxes.get(port)?.end();
       outboxes.delete(port);
       endSoon(port as MessagePort, true);
     },
@@ -548,7 +569,10 @@ export function installMessagePortSync(
     closing(port, callback) {
       if (typeof callback === 'function')
         add(port as MessagePort, 'close', callback as Listener, { once: true }, false);
-      states.get(port)?.inbox?.reader.close();
+      const state = states.get(port);
+      state?.inbox?.close();
+      // Its memory goes now: a program may open and close thousands before its loop turns.
+      if (state?.inbox?.empty && state.held.length === 0) state.inbox = null;
       outboxes.delete(port);
       // Node closes on a later turn: what is unread can be read until then.
       if (!paired(port)) queueMicrotask(() => states.delete(port));

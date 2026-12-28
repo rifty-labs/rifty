@@ -8,7 +8,6 @@ import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts'
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type {
-  SerializedRuntimeError,
   ToolchainActivationState,
   ToolchainCommandResult,
   ToolchainRequest,
@@ -37,9 +36,13 @@ import {
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
+import { installToolchainCloseSignal } from './no-coi-owner-close.ts';
 import {
   type NoCoiOwnerComposition,
   type NoCoiTwins,
+  compositionError,
+  mismatch,
+  programLoadError,
   refusal,
 } from './no-coi-owner-composition.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
@@ -57,16 +60,6 @@ declare const self: DedicatedWorkerGlobalScope;
 const send: (message: unknown) => void = self.postMessage.bind(self);
 
 let composition: NoCoiOwnerComposition;
-
-/** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
-function programLoadError(cause: unknown): Error {
-  const error = new Error(
-    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
-    { cause },
-  );
-  error.name = 'SandboxProgramLoadError';
-  return error;
-}
 
 let opened!: () => void;
 const afterOpening = new Promise<void>((resolve) => {
@@ -104,16 +97,21 @@ function fetchProgram(): void {
   // module too, or the first child waits for the network; if it fails, that child reports it.
   const fetched = Promise.all([
     composition.program(),
-    composition.childEntry().catch(() => {}),
+    composition.childEntry().catch(() => null),
   ]).then(
-    ([module]) => module,
+    ([module, child]) => {
+      // Both realms' parts against the list, before anything installs: a mismatch fails every program.
+      const found = module.check(composition.capabilities, module.list, child);
+      if (found) throw mismatch(...found);
+      return module;
+    },
     (cause: unknown) => {
       throw programLoadError(cause);
     },
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    const ready = module.install();
+    const ready = module.install(module.list);
     ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
     return ready;
   });
@@ -707,8 +705,14 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
-/** The composition is the only list of groups and optional parts this core runs with (ADR-0622). */
+/** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
+  // One that disagrees with itself never opens: `createSandbox` rejects with its error.
+  const refused = compositionError(entryComposition);
+  if (refused) {
+    installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
+    return;
+  }
   composition = entryComposition;
   fetchProgram();
   runtimeWorker = bootRuntimeWorker(
@@ -749,7 +753,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     const detached = noCoiCallerEnded((call as { caller: string }).caller);
     return activeCommand.installs.programs.handle(call, { detached });
   });
-  closeToolchainWorker = installToolchainCloseSignal();
+  closeToolchainWorker = installToolchainCloseSignal(send);
   setRuntimeWorkerFsComposition(() => {
     installContext = createNoCoiInstallContext();
     projectContext = createNoCoiProjectFs(installContext.fs);
@@ -765,27 +769,4 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
       ...(reason === undefined ? {} : { vfsReason: reason }),
     });
   });
-}
-
-function installToolchainCloseSignal() {
-  const nativeClose = self.close.bind(self);
-  let signalled = false;
-  const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
-    if (!signalled) {
-      signalled = true;
-      send({
-        type: 'toolchain-terminal',
-        reason: 'closed',
-        ...end,
-      });
-    }
-    nativeClose();
-  };
-  Object.defineProperty(self, 'close', {
-    configurable: true,
-    enumerable: false,
-    writable: false,
-    value: () => close(),
-  });
-  return close;
 }

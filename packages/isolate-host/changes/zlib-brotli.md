@@ -1,1 +1,0 @@
-- Brotli in `node:zlib` works as in Node 24.16: `brotliCompress`, `brotliDecompress`, their `Sync` forms, `createBrotliCompress`, `createBrotliDecompress`, parameters, dictionaries, flushes and errors, with Node's bytes. It threw `NotImplementedError`. The package reads its `dist/brotli.wasm` at a run's first Brotli call.

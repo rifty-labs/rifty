@@ -46,7 +46,7 @@ const viteCommandMatrix = {
     [
       '`vite` / `npm run dev` server lifecycle',
       '⚠️',
-      'The installed CLI child publishes real listened ports; stock Vite HMR crosses the generic preview WebSocket bridge.',
+      "The installed CLI child publishes real listened ports; stock Vite HMR crosses the generic preview WebSocket bridge. With an API beside the page, `run().ready` names the first port proved to answer (of two opened at once usually the lower), by design: it does not wait for a page. `session.previews` lists the open ports (of several `vite preview` runs, the newest's), and the playground panel goes to the one that answers `/` with HTML.",
     ],
     [
       '`vite build` with local-importing config',
@@ -503,7 +503,7 @@ const matrices = [
       [
         '`apply <patch-file>` / `apply -`',
         '⚠️',
-        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. From repo subdirectories, patch entries outside cwd scope are ignored before unsupported metadata is interpreted. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary patches, renames/copies, mode-only changes, quoted/unsafe paths, and no-final-newline hunks are directed ceilings',
+        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. CR in patch lines is file content, including in a patch saved with CRLF throughout. No warnings about added whitespace. Use the patch starting at `diff --git` from `git show`, whose leading commit text is refused (`git.apply.format`). From repo subdirectories, patch entries outside cwd scope are ignored before unsupported metadata is interpreted. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary patches, renames/copies, a change of mode even beside an edit (`git.apply.mode`), quoted/unsafe paths, and no-final-newline hunks are directed ceilings',
       ],
       [
         '`rm` / `mv`',
@@ -621,7 +621,7 @@ const matrices = [
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
         '⚠️',
-        "`git commit` of what is staged (`-m`, `-F`, `--amend`, `--allow-empty`) runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). A hook's `git add` goes to the index of the repository and stays there when the commit is refused. ❌ With `-a`, `-i`, `-o` (`--amend --only` too) or paths no hook runs: the commit is made and names each one skipped, `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. As in git, another commit can be made while a hook runs, and one refused after it wrote its message can leave it in `COMMIT_EDITMSG` to the first; one with `-a`, `-i`, `-o` or paths does not write that file. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`. Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend, `pre-push` on push. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
+        "`git commit` runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). On a plain commit a hook's `git add` stays staged even on refusal. Concurrent plain commits share `COMMIT_EDITMSG`. With `-a`, `-i`, `-o`, paths or `--amend --only`, hooks before publication see a temporary index. Changes there reach the repository only on success. Edits to working files stay. A path commit leaves unrelated changes staged. `GIT_INDEX_FILE` names `.git/next-index-<uuid>.lock` even for `-a` and `-i` (git uses `.git/index.lock` for those). A Web Lock excludes competing index writers until the commit is made, refused or killed; all of them get git's `index.lock` refusal, also a `merge` or `pull` that would find another reason or nothing to do. A killed Worker can leave an inactive file, ignored by later commits. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`; `-a`, `-i`, `-o` and paths with no message hook commit and leave it alone (git writes through it). Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend, `pre-push` on push. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
       ],
     ],
     tests: [

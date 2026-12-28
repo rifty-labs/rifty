@@ -104,7 +104,7 @@ export async function unlinkAll(
 }
 
 /** Deletes the file and the directories that empties, short of the caller's own. Answers why it cannot. */
-async function unlinkTracked(
+export async function unlinkTracked(
   { vfs, disk, root, cwd }: Worktree,
   path: string,
   submodule: boolean,

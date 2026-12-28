@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+- Read command settings without changing repository configuration. Pair staged renames, including edited files, before selecting names.
+### Fixed
+
+- Read the repository’s `http.corsProxy` before realm defaults when `corsProxy` is omitted. Clone reads it too, and saves the `corsProxy` it was given without its login, not the realm’s.
+- Refuse logins in both URLs before the first request. The proxy and repository share one `Authorization` header. A login from `onAuth` is refused when the proxy has one.
+- A proxy address that cannot be read is refused without showing it, one without `https://` too. A `/` at its end changes nothing. `%` and `\` in its login are escaped.
+- **Breaking, for embedders:** `git` no longer sends the cookies of the page's user, to a `corsProxy` on the page's own origin either. A proxy behind the site's login no longer answers: git takes its 401 for the server's and gives the proxy the login of the repository's address, and a login page or a redirect ends the command. Put the proxy outside the page's login; a token in the path of its address works, but the program can read it in `.git/config`.
+- The login of an address goes to a proxy on the page's own origin after a 401 too, as from git; a refused one no longer opens the browser's login window.
+- Internal: the page's origin and the host's `__RIFTY_GIT_CORS_PROXY__` are read past a program's Node globals (ADR-0675).
+### Fixed
+
+- The counted lines of `commit`, `diff` and `changedFiles` are git's: those of git's patch, not the fewest. After an `npm install` that changed a `package-lock.json` in many places `git commit` said `907 insertions(+), 1 deletion(-)`, git `4708 insertions(+), 3802 deletions(-)`.
+### Added
+
+- `status({ ignored: true })` lists the ignored files too.
+### Added
+
+- `changedFiles` lists what differs between two commits, with modes and counted lines; `diff` gives counted lines, and sizes of binary files. `mergeBase` names the commit `a...b` starts from.
+### Added
+
+- `log` takes several revisions (`a..b`, `a...b`, `^a`) and paths, `skip`, `firstParent` and `merges`; a range is written `a..b` in `ref`. `refs` lists every ref with its commit, `shortIds` shortens names as git does.
+
+### Changed
+
+- A step of `main~300` no longer reads the pack again.
+- `@` is `HEAD`.
+- `log` and `show` give the message of a commit as it is stored: its CRs, its newlines at the end, its `encoding`.
+### Fixed
+
+- `diff` of a long file takes memory by its length, not by lines × lines: with a `package-lock.json` of 30,000 lines 115 MB and 0.05 s, before 7.6 GB and 6.7 s.
+- `diff` shows the hunks of `git diff --no-indent-heuristic`: a block that could stand in several places is where git leaves it, and a long file changed in many places has git's changes, not the fewest.
+### Added
+
+- `pull` reads `pull.ff`, `branch.<name>.rebase` and `pull.rebase`, and takes `fastForward` and `rebase`; `merge` reads `merge.ff`.
+- `MergeStoppedError`: git ends the command here whatever the files are; `reason` says why.
+
+### Changed
+
+- `merge` takes `fastForward: 'allow' | 'never' | 'only'` in place of `fastForwardOnly`.
+- `pull` of a diverged branch without a setting, `rebase` or `fastForward` throws `MergeStoppedError`, as git refuses it. Before, it merged.
+- A `pull` that needs a rebase throws `NotImplementedError('git.pull.rebase')`. Before, it merged.
+- `cherryPick` of a change that is already there throws `MergeStoppedError`. Before, it made an empty commit.
+
 ### Changed
 
 - `move()` takes a list of `[from, to]` pairs and writes the index once.

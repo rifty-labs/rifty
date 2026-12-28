@@ -1,5 +1,6 @@
 import { ClosedHandleError } from '../errors.ts';
-import type { PreviewAdvertisement } from '../preview-readiness.ts';
+import type { PreviewAdvertisement, PreviewHandle } from '../preview-readiness.ts';
+import type { ProjectPreviews } from '../project-session.ts';
 
 export interface BrowserPlaygroundPreview {
   readonly port: number;
@@ -93,6 +94,21 @@ function semanticEntry(entry: PreviewAdvertisement): BrowserPlaygroundPreview {
   });
 }
 
+const handlesOf = (entries: readonly PreviewHandle[]): readonly PreviewHandle[] =>
+  Object.freeze(entries.map(({ port, url }) => Object.freeze({ port, url })));
+
+/** The registry as a `ProjectSession` gives it: ports and URLs alone. */
+export function projectPreviews(registry: BrowserPlaygroundPreviewRegistry): ProjectPreviews {
+  return Object.freeze({
+    snapshot: () => handlesOf(registry.snapshot()),
+    subscribe(listener: Parameters<ProjectPreviews['subscribe']>[0]) {
+      if (typeof listener !== 'function')
+        throw new TypeError('Preview listener must be a function');
+      return registry.subscribe((entries) => listener(handlesOf(entries)));
+    },
+  });
+}
+
 function aggregate(errors: readonly Error[], message: string): Error {
   if (errors.length === 1) return errors[0] as Error;
   return new AggregateError(errors, message);
@@ -120,7 +136,7 @@ export function createBrowserPlaygroundPreviewAuthority(
 
   const assertLive = (): void => {
     if (failure !== null) throw failure;
-    if (state !== 'live') throw new ClosedHandleError('Playground preview registry');
+    if (state !== 'live') throw new ClosedHandleError('Preview registry');
   };
 
   const publishPublic = (snapshot: readonly BrowserPlaygroundPreview[]): void => {
@@ -226,7 +242,7 @@ export function createBrowserPlaygroundPreviewAuthority(
 
   const failInvariant = (reason: unknown): Error => {
     if (failure !== null) return failure;
-    if (state === 'closed') return new ClosedHandleError('Playground preview registry');
+    if (state === 'closed') return new ClosedHandleError('Preview registry');
     state = 'failed';
     const primary = errorFrom(reason);
     const errors = [primary];
@@ -438,7 +454,7 @@ export function createBrowserPlaygroundPreviewAuthority(
           await closing;
           return;
         }
-        if (state !== 'live') throw new ClosedHandleError('Playground preview registry');
+        if (state !== 'live') throw new ClosedHandleError('Preview registry');
         const pending = operationTail;
         await pending;
         if (pending !== operationTail || state !== 'live') continue;
@@ -450,7 +466,7 @@ export function createBrowserPlaygroundPreviewAuthority(
     recover() {
       if (failure !== null) return Promise.reject(failure);
       if (state !== 'live') {
-        return Promise.reject(new ClosedHandleError('Playground preview registry'));
+        return Promise.reject(new ClosedHandleError('Preview registry'));
       }
       if (recoveryPromise !== null) return recoveryPromise;
       const recovery = (async (): Promise<void> => {
@@ -479,7 +495,7 @@ export function createBrowserPlaygroundPreviewAuthority(
       if (closePromise !== null) return closePromise;
       if (state === 'closed') return Promise.resolve();
       state = 'closing';
-      abortGeneration(latestGeneration, new ClosedHandleError('Playground preview registry'));
+      abortGeneration(latestGeneration, new ClosedHandleError('Preview registry'));
       closePromise = operationTail.then(async () => {
         const errors: Error[] = [];
         if (publicSnapshot.length > 0 || routedSnapshot.length > 0) {

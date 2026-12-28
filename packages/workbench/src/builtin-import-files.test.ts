@@ -45,7 +45,8 @@ export const use = () => [new BlockList().rules, all.BlockList === BlockList];
   });
   const loader = createModuleLoader(vfs, { cwd: '/work' });
   const read: Record<string, string> = {};
-  const others = [...listBuiltins()].filter((name) => !LAST.includes(name));
+  // `dgram` is the file `net`'s classes are in: read here, it would hide their read below.
+  const others = [...listBuiltins()].filter((name) => !LAST.includes(name) && name !== 'dgram');
   for (const name of [...others, ...LAST]) {
     const before = reads.length;
     await loader.import(`node:${name}`, '/work/entry.mjs');
