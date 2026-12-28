@@ -273,7 +273,8 @@ export class Socket extends ClientSocket {
     const { allowHalfOpen, highWaterMark, signal } = options as SocketOptions;
     if (signal && !('aborted' in Object(signal)))
       throw invalidArgType('signal', 'an instance of AbortSignal', signal);
-    const socket = new Socket({ allowHalfOpen, highWaterMark });
+    // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
+    const socket = new this({ allowHalfOpen, highWaterMark });
     if (options.timeout) socket.setTimeout(options.timeout);
     // At a path: it has no address, so Node keeps the list and never asks it.
     if (options.blockList) Object.assign(socket, { blockList: options.blockList });
@@ -296,7 +297,8 @@ export class Socket extends ClientSocket {
     return runInFrame(
       null,
       () => {
-        const socket = new Socket({ allowHalfOpen, highWaterMark });
+        // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
+        const socket = new this({ allowHalfOpen, highWaterMark });
         socket.#peer = { kind: 'program', tls: false };
         socket.#ends = ends;
         socket.#closed = closed;
