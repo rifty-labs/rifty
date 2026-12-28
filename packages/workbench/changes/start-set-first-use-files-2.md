@@ -1,1 +1,0 @@
-- New asset `node-comparisons.js` (6 KB gzipped) beside the worker chunks: serve it with them. A program's first `assert.deepEqual` or `util.isDeepStrictEqual` reads it; without it only that call fails, by name.

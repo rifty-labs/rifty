@@ -14,7 +14,9 @@
  * upstream form import from there, not from this file.
  */
 
+import { type PortUse, leavePort, takePort } from '@riftydev/io';
 import { serveSiblingRealms } from './cross-realm/loopback.ts';
+import { isPortClaimed } from './cross-realm/port-claim.ts';
 import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   type PortHandler,
@@ -134,6 +136,32 @@ export function allocateEphemeralPort(
     if (!registrations.has(port) && !taken(port)) return port;
   }
   return 0;
+}
+
+/**
+ * A port to listen on, or to connect from; 0: none is left. From a random place: a client of a closed
+ * port may still be on its way, and without the table processes do not see each other's.
+ */
+export const takeFreePort = (use: PortUse): number =>
+  allocateEphemeralPort(
+    (port) => clientPorts.has(port) || isPortClaimed(port) || !takePort(port, use),
+    Math.floor(Math.random() * 65_536),
+  );
+
+/** Of this realm: without the table nobody else tells of them. */
+const clientPorts = new Set<number>();
+
+/** A port to connect from, until `leave`; 0: none is left. */
+export function takeClientPort(): { readonly port: number; readonly leave: () => void } {
+  const port = takeFreePort('client');
+  clientPorts.add(port);
+  return {
+    port,
+    leave(): void {
+      clientPorts.delete(port);
+      leavePort(port, true);
+    },
+  };
 }
 
 export async function dispatchToPort(port: number, request: Request): Promise<Response> {

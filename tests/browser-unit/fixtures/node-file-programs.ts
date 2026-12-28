@@ -56,6 +56,8 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
+import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -84,6 +86,7 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -97,6 +100,8 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
+import { portLogPrograms } from './port-log-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
@@ -105,6 +110,7 @@ import {
   eventLoopUtilizationProgram,
 } from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
 import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
@@ -489,6 +495,17 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
         "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
     },
     argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  ...connectionCloseThenEndPrograms,
+  {
+    name: 'http-connection-close-beside-timers',
+    files: { 'main.js': connectionCloseBesideTimersCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-connection-close-order',
+    files: { 'main.js': connectionCloseOrderCase.code },
+    argv: ['main.js'],
   },
   {
     name: 'event-loop-utilization',
@@ -900,6 +917,8 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...portBetweenThreadsPrograms,
+  ...portLogPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
@@ -931,6 +950,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 export const fatalPrograms: readonly NodeFileProgram[] = [
   ...fatalReportPrograms,
   ...uncaughtContextPrograms,
+  ...rejectionContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
@@ -1156,7 +1176,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // The guest's Buffer names (isolate guest bundle; the browser carriers run the dev server).
+    // The guest's Buffer names (isolate guest bundle; browser-unit runs the published Workers).
     name: 'throw-in-buffer-method',
     files: {
       'main.js':

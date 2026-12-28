@@ -1,2 +1,0 @@
-- dd-trace starts with a program in the terminal and finds a request's client among its proxies.
-- New asset `node-sockets.js` beside the worker chunks: serve it with them, as `node-glob.js`. The first `net.BlockList` or `net.SocketAddress` reads it; without it only that call fails, by name.

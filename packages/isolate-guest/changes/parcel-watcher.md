@@ -1,1 +1,0 @@
-- The guest bundle holds `parcel-watcher.js`, rifty's binding of `@parcel/watcher`, read by the first `require` of the package.

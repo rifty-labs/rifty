@@ -1,8 +1,10 @@
 /**
- * `Buffer` as a constructor/callable and `buf.slice` in the isolate guest = live Node: the parity
- * cases' programs (the in-process run is the parity runner's). Oracle: live `node`.
+ * `Buffer` as a constructor/callable, `buf.slice` and base64 under a program's own `atob`/`btoa` in
+ * the isolate guest = live Node: the parity cases' programs (the in-process run is the parity
+ * runner's). Oracle: live `node`.
  */
 import { expect, it } from 'vitest';
+import base64Globals from '../../../tools/node-parity-runner/cases/buffer/base64-globals-replaced.case.ts';
 import nodeModules from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacy from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
 import slice from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
@@ -13,6 +15,7 @@ import { nodeEval } from './support.ts';
 for (const [name, code] of [
   ['the legacy constructor', legacy.code],
   ['buf.slice is a view', slice.code],
+  ["base64 under a program's own atob and btoa", base64Globals.code],
 ] as const) {
   it(`runCode: ${name} = node -e`, { timeout: 60_000 }, async () => {
     const oracle = await nodeEval(code);

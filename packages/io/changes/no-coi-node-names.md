@@ -1,2 +1,0 @@
-- Internal: `hideBrowserGlobals(names, true)` leaves on the global what the embedder assigned there under a name of its own (ADR-0703).
-- Internal: Node's names a Worker has on a prototype (`queueMicrotask`, `structuredClone`, `crypto`, …) become the program's global's own.

@@ -8,14 +8,27 @@
 //   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª
 //   yield X        new(ª?.a)(yield new(ª.w)(X,ªc,1).ª,ªc)?.ª  async generators
 //   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
-//   return X       return new(ª.w)(X).ª                       async functions
-//   catch {…}      catch {ªc.r;…}                             when the try can suspend
+//   return X       return new(ª.q)(X).ª                       async functions; `(X,ªc)` in one that suspends
+//   catch (e) {…}  catch (e) {ªc.d(e);…}                      when the try can suspend; `(ªe/*ª*/)` where it has no name
+//   try {…} catch ({ a }) {…}
+//                  try{ /*ª*/try {…}catch(ªe){throw ªc.t(ªe)}} catch ({ a }) {ªc.r;…}
+//   try {…} finally {…}
+//                  try {…}catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
+//   try {…} catch … finally {…}
+//                  try{ /*ª*/try {…} catch …}/*ª*/catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
 //   for await (a of X) S
 //                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
-//                    {/*ª*/ªc.r;try{S}finally{ªc.p}}}/*ª*/finally{ªc.r}}
+//                    {/*ª*/ªc.b;try{S}catch(ªe){throw ªc.t(ªe)}finally{ªc.p}}ªc.b}/*ª*/finally{ªc.r}}
 //   {await using a = X; …}
-//                  {/*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
-//   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}     `ª.g` in an async generator
+//                  { /*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
+//   await using a = X, b = Y
+//                  await using a = X;using ªg0=ªc.k;/*ª,*/ await using /*ª*/b = Y
+//                  one job more at the block's end where `Y` is `null`: the engine waits before each `using`
+//   the body       const ªc=new ª.s;try{/*ª*/…}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}
+//                  `ª.g` in an async generator
+//                  try{/*ª*/…}catch(ªe){throw ª.o(ªe)}       of an async function that never suspends
+//   a body none of it fits into (`unfit`)
+//                  ª.u;…                                      no rejection is told by its reason from then on
 //   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the
@@ -125,20 +138,22 @@ export function parseNotingAsync(
 
 const RECOVER = 'ªc.r';
 const OPERAND = ' new(ª.w)(';
+const GIVEN = ' new(ª.q)(';
 
 interface Scope {
   readonly async: boolean;
   readonly generator: boolean;
   suspends: boolean;
-  /** Its body cannot be a block: not rewritten, so it loses the store. */
+  /** What is inserted for its `return`s, once it is known to suspend. */
+  readonly returns?: (() => void)[];
+  /** Its body cannot be a block: not rewritten but for {@link BLIND}, so it loses the store. */
   readonly skipped?: boolean;
 }
 
 /**
  * A body no block can hold. A top-level function shares its name with a `var`, a parameter, another
  * function (in a block too: Annex B) or what `eval` may declare. Or a place the engine suspends in that takes
- * no insertion: `await using a = x, b = y`, where `y` throws, and `for (await using a = x;;)`, some of
- * which crash V8 13.6.
+ * no insertion: `for (await using a = x;;)`, some of which crash V8 13.6.
  */
 function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[] = []): boolean {
   const names = new Set<string>();
@@ -175,7 +190,6 @@ function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[]
       return true;
     if (node.type === 'VariableDeclaration') {
       const all = node.declarations as Node[];
-      if (node.kind === 'await using' && all.length > 1) return true;
       if (node.kind === 'var' && all.some((d) => binds(d.id as Node))) return true;
     }
     if (names.size > 0 && node.type === 'CallExpression') {
@@ -245,12 +259,18 @@ function neverThenable(node: Node | null | undefined): boolean {
 
 function arrowEnd(node: Node, source: string): number {
   const params = node.params as Node[];
-  let at = params.length > 0 ? (params[params.length - 1] as Node).end : node.start;
+  const at = params.length > 0 ? (params[params.length - 1] as Node).end : node.start;
+  return after(at, '=>', source) + 2;
+}
+
+/** Where `token` is from `at` on, past the comments. */
+function after(start: number, token: string, source: string): number {
+  let at = start;
   for (;;) {
     if (source.startsWith('/*', at)) at = source.indexOf('*/', at + 2) + 2;
-    else if (source.startsWith('//', at)) {
+    else if (/^(?:\/\/|<!--|-->)/.test(source.slice(at, at + 4))) {
       while (!/[\n\r\u2028\u2029]/.test(source[at] as string)) at++;
-    } else if (source.startsWith('=>', at)) return at + 2;
+    } else if (source.startsWith(token, at)) return at;
     else at++;
   }
 }
@@ -265,19 +285,31 @@ export interface AsyncContextRewrite {
 const STATE = 'const ªc=new ª.s;try{';
 const OPEN = `${STATE}/*ª*/`;
 const GENERATOR_OPEN = OPEN.replace('ª.s', 'ª.g');
-const CLOSE = '}finally{ªc.x}';
+const CLOSE = '}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}';
+/** Around an async function's that does not: only what it throws is told. */
+const THROWS = 'try{/*ª*/';
+const THROWN = '}catch(ªe){throw ª.o(ªe)}';
+/** What rejects in a body that is left alone is not seen. */
+const BLIND = 'ª.u;';
+// Around a block. The space tells it, after a `try`, from the opening of a function's own.
+const HOLD = '{ /*ª*/try';
+/** What a `try` that may suspend threw, where nothing names it before the function goes on. */
+const TELL = 'catch(ªe){throw ªc.t(ªe)}';
 /** Not the property `ª` of a helper's instance. */
 const NAME = /(?<!\.)\u00AA/g;
 
-function marked(source: string, wraps: readonly EsmWrap[], topLevel: boolean): AsyncContextRewrite {
+function marked(
+  source: string,
+  wraps: readonly EsmWrap[],
+  topLevel: AsyncContextRewrite['topLevel'],
+): AsyncContextRewrite {
   const own = wraps.filter((w) => w.open !== '' || w.close !== '');
-  if (own.length === 0) return { wraps: own, topLevel: undefined };
   const mark = markOf(source);
-  if (mark === 'ª') return { wraps: own, topLevel: topLevel ? [OPEN, CLOSE] : undefined };
+  if (mark === 'ª') return { wraps: own, topLevel };
   const named = (text: string) => text.replace(NAME, mark);
   return {
     wraps: own.map((w) => ({ ...w, open: named(w.open), close: named(w.close) })),
-    topLevel: topLevel ? [named(OPEN), named(CLOSE)] : undefined,
+    topLevel: topLevel && [named(topLevel[0]), named(topLevel[1])],
   };
 }
 
@@ -304,7 +336,11 @@ export function collectAsyncContextWraps(
   /** Where the last bare `yield` ends. */
   let bare = -1;
   walk(suspending, top);
-  return marked(source, wraps, top.suspends);
+  return marked(
+    source,
+    wraps,
+    top.skipped ? [BLIND, ''] : top.suspends ? [OPEN, CLOSE] : undefined,
+  );
 
   function func(node: Node): void {
     const body = node.body as Node;
@@ -315,6 +351,7 @@ export function collectAsyncContextWraps(
       async: node.async === true && !skipped,
       generator: node.generator === true,
       suspends: false,
+      returns: [],
       skipped,
     };
     walk(node.params, scope);
@@ -323,15 +360,16 @@ export function collectAsyncContextWraps(
       const at = wraps.length;
       // A placeholder keeps the outer wrap ahead of the inner ones.
       wraps.push({ start, end: node.end, open: '', close: '' });
-      if (!neverThenable(body)) wrap(start, node.end, OPERAND, ').ª');
+      const returns = wraps.length;
+      if (!neverThenable(body)) wrap(start, node.end, GIVEN, ').ª');
       walk(body, scope);
-      if (scope.suspends)
-        wraps[at] = {
-          start,
-          end: node.end,
-          open: `{${STATE}return(`,
-          close: `)/*ª*/${CLOSE}}`,
-        };
+      if (scope.suspends && !neverThenable(body)) suspended(returns);
+      wraps[at] = {
+        start,
+        end: node.end,
+        open: `{${scope.suspends ? STATE : THROWS}return/*ª*/(`,
+        close: `)/*ª*/${scope.suspends ? CLOSE : THROWN}}`,
+      };
       return;
     }
     const statements = block ? (body.body as Node[]) : [];
@@ -340,13 +378,29 @@ export function collectAsyncContextWraps(
     const at = wraps.length;
     wraps.push({ start: body.start, end: body.end, open: '', close: '' });
     walk(block ? statements : body, scope);
-    if (scope.suspends)
+    if (scope.suspends) for (const insert of scope.returns ?? []) insert();
+    if (skipped)
       wraps[at] = {
         start,
         end: body.end - 1,
-        open: `${start === body.start + 1 ? '' : ';'}${scope.generator ? GENERATOR_OPEN : OPEN}`,
-        close: CLOSE,
+        open: `${start === body.start + 1 ? '' : ';'}${BLIND}`,
+        close: '',
       };
+    else if (scope.suspends || (scope.async && start < body.end - 1)) {
+      const open = !scope.suspends ? THROWS : scope.generator ? GENERATOR_OPEN : OPEN;
+      wraps[at] = {
+        start,
+        end: body.end - 1,
+        open: start === body.start + 1 ? open : `;${open}`,
+        close: scope.suspends ? CLOSE : THROWN,
+      };
+    }
+  }
+
+  /** The operand of a `return` in a function that suspends. */
+  function suspended(at: number): void {
+    const { close, ...operand } = wraps[at] as EsmWrap;
+    wraps[at] = { ...operand, close: close.replace(').ª', ',ªc).ª') };
   }
 
   function suspend(scope: Scope): void {
@@ -416,7 +470,11 @@ export function collectAsyncContextWraps(
           if (scope.generator) {
             suspend(scope);
             returned(node, argument, ',ªc).ª');
-          } else if (!neverThenable(argument)) returned(node, argument, ').ª');
+          } else if (!neverThenable(argument)) {
+            const at = wraps.length;
+            scope.returns?.push(() => suspended(at));
+            returned(node, argument, ').ª', GIVEN);
+          }
         }
         ended(node, scope);
         return;
@@ -427,16 +485,33 @@ export function collectAsyncContextWraps(
         const finalizer = node.finalizer as Node | null;
         const outer = scope.suspends;
         scope.suspends = false;
+        // Placeholders, as a function's: what the `try` with its handler threw, what its block did.
+        const at = wraps.length;
+        const none = { start: block.start, end: block.end, open: '', close: '' };
+        wraps.push(none, none);
         walk(block, scope);
         const inBlock = scope.suspends;
         if (handler) {
           walk(handler.param, scope);
           const body = handler.body as Node;
-          if (inBlock) enter(body);
+          const param = handler.param as Node | null;
+          if (inBlock) {
+            if (param === null) wrap(body.start, body.end, '(ªe/*ª*/)', '');
+            const own = param?.type === 'Identifier' ? (param.name as string) : '';
+            // One with the rewrite's letter would be renamed with its own.
+            const name = param === null ? 'ªe' : own.includes('ª') ? '' : own;
+            if (!name) wraps[at + 1] = { ...none, open: HOLD, close: `${TELL}}` };
+            wraps.push(entered(body, name ? `ªc.d(${name});` : `${RECOVER};`));
+          }
           walk(body, scope);
         }
         if (finalizer) {
-          if (scope.suspends) enter(finalizer);
+          if (scope.suspends) {
+            wraps[at] = handler
+              ? { ...none, end: handler.end, open: HOLD, close: `}/*ª*/${TELL}` }
+              : { ...none, close: TELL };
+            wraps.push(entered(finalizer, `${RECOVER};`));
+          }
           walk(finalizer, scope);
         }
         scope.suspends ||= outer;
@@ -444,12 +519,21 @@ export function collectAsyncContextWraps(
       }
       case 'BlockStatement':
         if (!scope.skipped && (node.body as Node[]).some((n) => n.kind === 'await using'))
-          wrap(node.start, node.end, '{/*ª*/try', `finally{${RECOVER}}}`);
+          wrap(node.start, node.end, HOLD, `finally{${RECOVER}}}`);
         break;
       case 'VariableDeclaration':
         // Suspends where its block ends, however it is left.
         if (node.kind === 'await using' && !scope.skipped) {
           suspend(scope);
+          // A statement each: what `Y` throws comes with `a` to dispose of. No line ends after `using`.
+          const [first, ...more] = node.declarations as [Node, ...Node[]];
+          let { end } = first;
+          for (const next of more) {
+            const comma = after(end, ',', source);
+            wrap(comma, comma + 1, `;using ${guarded()};/*ª`, '*/');
+            wrap(next.start, next.end, 'await using /*ª*/', '');
+            end = next.end;
+          }
           wrap(node.start, node.end, '', `;using ${guarded()};`);
         }
         if (node === head) break;
@@ -468,9 +552,9 @@ export function collectAsyncContextWraps(
         if ((node.await !== true && !using) || scope.skipped) break;
         suspend(scope);
         const body = node.body as Node;
-        wrap(label ?? node.start, node.end, '{/*ª*/try{/*ª*/', `}/*ª*/finally{${RECOVER}}}`);
+        wrap(label ?? node.start, node.end, '{/*ª*/try{/*ª*/', `ªc.b}/*ª*/finally{${RECOVER}}}`);
         if (node.await === true) iterated(node.right as Node, false);
-        wrap(body.start, body.end, `{/*ª*/${RECOVER};try{`, '}finally{ªc.p}}');
+        wrap(body.start, body.end, '{/*ª*/ªc.b;try{', `}${TELL}finally{ªc.p}}`);
         walk(using ? left.declarations : left, scope);
         walk(node.right, scope);
         walk(body, scope);
@@ -499,10 +583,11 @@ export function collectAsyncContextWraps(
   }
 
   /** The state set right at a block's start: after an empty one the function goes on too. */
-  function enter(block: Node): void {
+  function entered(block: Node, open: string): EsmWrap {
     const empty = (block.body as Node[]).length === 0;
-    if (empty) wrap(block.end - 1, block.end, `${RECOVER};`, '');
-    else wrap(block.start + 1, block.end - 1, `${RECOVER};`, '');
+    return empty
+      ? { start: block.end - 1, end: block.end, open, close: '' }
+      : { start: block.start + 1, end: block.end - 1, open, close: '' };
   }
 
   /** A callee is no member of the helper's instance: that would be its `this`. */
@@ -536,12 +621,12 @@ export function collectAsyncContextWraps(
   }
 
   /** Around a `return`'s operand, parentheses included: from the keyword to the operand's close. */
-  function returned(node: Node, argument: Node, close: string): void {
+  function returned(node: Node, argument: Node, close: string, open = OPERAND): void {
     let end = node.end;
     // Drop a trailing `;` the statement owns; comments between stay inside.
     if (source[end - 1] === ';' && end - 1 >= argument.end) end--;
     // A comma operand stays one argument.
     const list = argument.type === 'SequenceExpression';
-    wrap(node.start + 6, end, list ? `${OPERAND}/*ª*/(` : OPERAND, list ? `)/*ª*/${close}` : close);
+    wrap(node.start + 6, end, list ? `${open}/*ª*/(` : open, list ? `)/*ª*/${close}` : close);
   }
 }

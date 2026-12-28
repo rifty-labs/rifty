@@ -54,9 +54,15 @@ export async function doInit(
   vfs: Vfs,
   ctx: CommandContext,
 ): Promise<number> {
-  const { fresh, gitdir } = await initAt(vfs, dir, () => g.init(branch)).catch((error: unknown) => {
+  const { fresh, gitdir } = await initAt(vfs, dir, async () =>
+    g.init(branch ?? (await g.getConfig('init.defaultBranch'))),
+  ).catch((error: unknown) => {
     if (!(error instanceof BranchNameError)) throw error;
-    throw new GitUsageError(`invalid initial branch name: '${error.branch}'`, 128);
+    const what =
+      branch === undefined
+        ? `branch name: init.defaultBranch = ${error.branch}`
+        : `initial branch name: '${error.branch}'`;
+    throw new GitUsageError(`invalid ${what}`, 128);
   });
   if (!fresh && branch !== undefined)
     ctx.stderr.write(`warning: re-init: ignored --initial-branch=${branch}\n`);

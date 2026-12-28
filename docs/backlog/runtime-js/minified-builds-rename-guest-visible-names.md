@@ -41,18 +41,17 @@ as a mutant: all names matched Node on Chromium.
 - `fs.Stats` is emitted as `In=class{dev=1;ino;`, so `console.log(fs.statSync('/'))` prints
   `In {…}` and an `ERR_INVALID_ARG_TYPE` message says "Received an instance of In". Node prints
   `Stats`.
-- `dgram.Socket` is emitted as `ob=class{constructor(){throw new W("dgram.createSocket")`, so its
-  name is `ob`. Node's is `Socket`, which the source names on purpose (`null-net-stubs.ts:107`).
 - Frames: `Immediate` is emitted as `_l=class{…_onImmediate`. The frame type name inside a
   `setImmediate` and a `setTimeout` callback reads `_l` and `Su` (Node: `Immediate`, `Timeout`), and
   `util.inspect(fs.readFileSync)` gives `[Function: bg]` (Node: `[Function: readFileSync]`). All of
-  these come from the same mutant, which also shows `In` and `tb` for the two classes above.
+  these come from the same mutant, which also shows `In` for the class above.
 - Reported by reviewers, not run: renamed `http.IncomingMessage`, `http.ServerResponse`,
   `worker_threads.Worker`, `assert.AssertionError`, `fs.Dirent`, `fs.Dir`, `http2.*`,
   `DatabaseSync` and `TimersList` in inspect output, and in MaxListeners warnings.
 
 **Not covered by any lane:** the parity runner bundles with `keepNames` + `minifyWhitespace`
-(`kernel-worker-bundle.ts:151`), browser-unit runs Vite dev, and e2e-prod's names row
+(`kernel-worker-bundle.ts:151`), browser-unit runs the published graph
+(`minifyWhitespace` only), and e2e-prod's names row
 (`node-events-names.spec.ts`) covers `events` only.
 - Named explicitly in source: `Buffer`, `stream.*`, `events`, `process` (`process.ts:842`),
   `http.Server`/`net.Server` (`net/src/builtins.ts:33`).

@@ -5,7 +5,7 @@
  * rest connect directly, as in Node.
  */
 import { Buffer } from '@riftydev/io';
-import { isIP } from '../ip-address.ts';
+import { isIP } from '@riftydev/io/internal';
 import type { ClientRequest } from './client-request.ts';
 
 type Env = Record<string, unknown>;

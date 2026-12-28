@@ -72,14 +72,14 @@ test('dd-trace starts and tells a client from its proxies as in native Node; `ne
     page.evaluate((line) => Reflect.get(globalThis, 'ddProject').run(line).completion, line);
   const install = await run('npm install');
   expect(install, install.stderr).toMatchObject({ exitCode: 0 });
-  // Playwright shows a worker's requests on Chromium only.
-  const reads = browserName === 'chromium' ? [0, 1] : [0, 0];
   for (const [i, line] of lines.entries()) {
     expect([line, await run(line)]).toMatchObject([
       line,
       { exitCode: 0, stdout: DD_TRACE_RUNS[i]?.[1], stderr: '' },
     ]);
-    expect([line, requests.length]).toEqual([line, reads[i]]);
+    // `import.mjs`, the first, uses `net` alone; a later program may run in a realm that has the file.
+    // Playwright shows a worker's requests on Chromium only.
+    if (browserName === 'chromium') expect([line, requests.length > 0]).toEqual([line, i > 0]);
   }
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
 });

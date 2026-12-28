@@ -4,7 +4,7 @@ status: draft
 title: isomorphic-git write-side failure swallows (mkdir/write with no prior read failure)
 created: 2026-08-15
 why: ADR-0357 kills read-failure→absence lies; write-side swallows inside isomorphic-git remain
-sources: [PR #260 class-kill sweep of node_modules/isomorphic-git 1.38.x]
+sources: [PR #260 class-kill sweep of node_modules/isomorphic-git 1.38.x, PR #1856 review]
 code: [packages/git/src/exact-read-failures.ts]
 ---
 
@@ -42,3 +42,15 @@ returned `['a', 'extra']`. Shell `git reset --mixed HEAD` calls this path.
 `resetIndexTo` catches every `git.remove` rejection. ADR-0357 covers
 `readFile` and `readdir`, not this index probe. Include it in the shell Git
 fault inventory above (quota-perm-fail → provenance-lie).
+
+## A damaged object is taken for a written one (PR #1856 review, 2026-12-28)
+
+An object file that is there is not written again, whatever is in it. On f041270875, Memory VFS,
+fixed author and committer dates: `git commit -m two`, `git reset --soft HEAD~1`, empty the file of
+that commit object, `git commit -m two` again.
+
+- git 2.53.0: 128, `object file … is empty`, `cannot update ref`; HEAD and index stay, `status` works.
+- rifty: 0, the ref moves; then `git log` and `git status` end with 128, `Invalid compressed buffer`.
+
+With no hooks too. Not measured: a blob or a tree, whose name does not depend on the time, so a
+write cut short is met again by the next `git add` of the same content (corrupt-input → torn-state).

@@ -22,6 +22,7 @@ import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/real
 import {
   Server as NetServer,
   type ServerOptions,
+  acceptBytes,
   emitConnection,
   inheritServer,
   openConnection,
@@ -241,6 +242,9 @@ function defineHttpServer(): HttpServerConstructor {
       this[kStopUpgrades] = serveUpgrades(this, port);
     } else this[kStopUpgrades]?.();
   };
+
+  // It answers requests: a client's bytes come as those.
+  proto[acceptBytes] = undefined;
 
   proto[serveRequest] = function serveHttp(request) {
     if (this.listenerCount('upgrade') > 0 && isWebSocketUpgradeRequest(request)) {

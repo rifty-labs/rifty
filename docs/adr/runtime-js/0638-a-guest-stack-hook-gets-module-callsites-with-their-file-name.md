@@ -52,6 +52,6 @@ tell V8's read from a guest's.
 - (-) `eval` and `Function` code in a module: V8 gives the origin without a position.
 - (-) Told apart by name only: a guest function whose own `sourceURL` is a loaded module's path reads
   as that module (V8 gives its `sourceURL` for the eval origin too).
-- (-) Not covered: `vm` scripts (`backlog/runtime-js/vm-host-realm-frame-naming`). A CommonJS module's first line and
+- (-) Not covered: `vm` scripts (since 2026-12-27 they are: ADR-0450 §Corrections). A CommonJS module's first line and
   a path with whitespace: ADR-0683.
 - Guard: parity `modules/callsite-file-names`, `modules/callsite-slot`; browser-unit `callsites`; no-COI `no-coi-callsites`.

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { sourceColumn } from '../../../packages/runtime-js/src/builtins/vm/callsite-projection.ts';
 import { withoutInsertions } from '../../../packages/runtime-js/src/internal/async-context-text.ts';
 import {
   asyncToken,
@@ -14,7 +15,7 @@ import { applyEdits } from '../../../packages/runtime-js/src/module-loader/esm-e
 import { rewriteScript } from '../../../packages/runtime-js/src/module-loader/script-rewrite.ts';
 import type { Options } from './acorn.ts';
 import { programs } from './programs.ts';
-import { treeDifference } from './tree.ts';
+import { placesDifference, treeDifference } from './tree.ts';
 
 /**
  * Tell a getter (`Symbol.asyncIterator`, a thenable's `then`) read twice or early; the last is no
@@ -191,9 +192,16 @@ function checkFile(name: string, source: string): void {
   const { wraps } = collectAsyncContextWraps(parsed.suspending, source);
   if (wraps.length === 0) return;
   report.rewritten++;
-  const text = applyEdits(source, [wraps]).body;
+  const { body: text, columnShifts } = applyEdits(source, [wraps]);
   const moved = inserted(source, text, options);
   if (moved) report.differ.push(`${name}, tree ${moved}`);
+  const places = placesDifference(source, text, options, withoutInsertions, (line, column) =>
+    sourceColumn(columnShifts, line, column),
+  );
+  report.functions += places.functions;
+  report.places += places.points;
+  if (places.differ.length > 0)
+    report.differ.push(`${name}, ${places.differ.length}: ${places.differ[0]}`);
   try {
     if (options.sourceType === 'module') new vm.SourceTextModule(text);
     else vm.compileFunction(text.replace(/^#!/, '//'));
@@ -206,7 +214,7 @@ function checkFile(name: string, source: string): void {
   }
 }
 
-const report = { rewritten: 0, known: 0, differ: [] as string[] };
+const report = { rewritten: 0, known: 0, functions: 0, places: 0, differ: [] as string[] };
 if (kind === 'trees') for (const [name, source] of packageFiles()) checkFile(name, source);
 else
   for (const program of kind === 'programs' ? randomPrograms() : corpusPrograms()) {

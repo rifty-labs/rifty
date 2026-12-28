@@ -1,0 +1,5 @@
+{
+  "name": "bu-execa",
+  "private": true,
+  "dependencies": { "execa": "9.6.1" }
+}
