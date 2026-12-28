@@ -129,7 +129,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
     if (!ask.deleted && !ask.modified) continue;
     const { stat } = await entryAt(io, abs, path);
     if (ask.deleted && !stat) rows.push({ tag: 'R', path });
-    if (!ask.modified || flags.assumeValid) continue;
+    if (!ask.modified || (stat && flags.assumeValid)) continue;
     if (
       stat &&
       (mode === GITLINK

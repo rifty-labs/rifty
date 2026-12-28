@@ -57,7 +57,15 @@ const SPECS: string[][] = [
     'sp*b.js',
   ],
   ...[':(glob)*.js', ':(glob)**/*.js', ':(glob)src/*', ':(glob)src/**', ':(glob)[x]/**'],
-  ...[':(glob)src**', ':(glob)sr**.js', ':(glob)[x]/i**', ':(glob)s**/c.js', ':!/.', ':!.'],
+  ...[
+    ':(glob)src**',
+    ':(glob)sr**.js',
+    ':(glob)[x]/i**',
+    ':(glob)s**/c.js',
+    ':!/.',
+    ':!/./',
+    ':!.',
+  ],
   ...[':(top)*.js', ':(top)src', ':(top,glob)*.js', ':(top)[x]/*.js', ':(top)./src//a.js'],
   ...[':/', ':/*.js', ':/src/', ':', ':!*.js', ':!src', ':!src/', ':^src/deep', ':!/*.js'],
   ...[

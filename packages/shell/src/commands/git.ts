@@ -1013,16 +1013,25 @@ class ApplyPathFailure extends Error {
 }
 
 function patchPath(raw: string): string | null {
-  const token = raw.split('\t', 1)[0]?.trim() ?? '';
+  const token = raw.split('\t', 1)[0] ?? '';
   if (token === '/dev/null') return null;
   if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
-  const stripped = token.startsWith('a/') || token.startsWith('b/') ? token.slice(2) : token;
+  // The others are those of `diff.mnemonicPrefix`.
+  const stripped = /^[abciow]\//.test(token) ? token.slice(2) : token;
   if (stripped === '' || isAbsolute(stripped)) throw new NotImplementedError('git.apply.path');
   const parts = stripped.split('/').filter((p) => p.length > 0);
   if (parts.length === 0 || parts.some((p) => p === '..')) {
     throw new NotImplementedError('git.apply.path');
   }
   return parts.join('/');
+}
+
+/** The path a `diff --git a/x b/x` names twice: it may have spaces. */
+function pathNamedTwice(line: string): string | null {
+  const names = line.slice('diff --git '.length);
+  const half = (names.length - 1) / 2;
+  const same = names[1] === '/' && names.slice(2, half) === names.slice(half + 3);
+  return same ? patchPath(names.slice(0, half)) : null;
 }
 
 function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
@@ -1060,7 +1069,7 @@ function parseUnifiedPatch(text: string): PatchFile[] {
     if (line.startsWith('diff --git ')) {
       current = { oldPath: null, newPath: null, hunks: [] };
       files.push(current);
-      head = line.slice('diff --git '.length);
+      head = line;
       i += 1;
       continue;
     }
@@ -1081,7 +1090,8 @@ function parseUnifiedPatch(text: string): PatchFile[] {
     if (sole) {
       // An empty file has no more than this: its name is in the first line, twice.
       const f = ensureFile();
-      const path = patchPath(head.slice(0, (head.length - 1) / 2));
+      const path = pathNamedTwice(head);
+      if (path === null) throw new NotImplementedError('git.apply.path');
       if (sole[1] === 'new') f.newPath = path;
       else f.oldPath = path;
       if (sole[1] === 'new' && sole[2] === '100755') f.exec = true;
@@ -1251,9 +1261,11 @@ function filterPatchFilesForCwd(files: PatchFile[], root: string, cwd: string): 
 }
 
 function diffGitPaths(line: string): string[] | null {
-  const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(line);
-  if (!match) return null;
   try {
+    const path = pathNamedTwice(line);
+    if (path !== null) return [path];
+    const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(line);
+    if (!match) return null;
     return [patchPath(match[1] as string), patchPath(match[2] as string)].filter(
       (path): path is string => path !== null,
     );

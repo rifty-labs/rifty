@@ -67,7 +67,13 @@ export async function changedFiles(
         await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
     const [old, now] = [before, after].map((leaf) => (leaf?.type === 'tree' ? undefined : leaf));
-    if ((old === undefined && now === undefined) || !takes(path, (now ?? old)?.type === 'commit'))
+    if (
+      (old === undefined && now === undefined) ||
+      !takes(
+        path,
+        [old, now].some((leaf) => leaf?.type === 'commit'),
+      )
+    )
       return;
     stats.push({
       filepath: path,

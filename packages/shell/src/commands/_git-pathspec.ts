@@ -96,6 +96,7 @@ export function readPaths(
   const exclude: typeof include = [];
   const whole: typeof include = [];
   const leading: typeof include = [];
+  const [included, excluded] = [new Set<string>(), new Set<string>()];
   const paths: string[] = [];
   for (const operand of typed) {
     let raw = operand;
@@ -123,7 +124,7 @@ export function readPaths(
       }
     }
     // Git takes nothing away for `:!/.`, all of it for `:!/`.
-    const nothing = negative && top && raw === '.';
+    const nothing = negative && top && /^\.(\/\.?)*$/.test(raw);
     if (operand) raw ||= '.';
     const path = top ? raw : map(raw);
     paths.push(path);
@@ -136,6 +137,7 @@ export function readPaths(
         : path.slice(0, Math.max(0, path.replace(/\/$/, '').length - suffix.length));
     const takes = readPathPattern(path, prefix, glob, trees);
     if (!nothing) (negative ? exclude : include).push(takes);
+    (negative ? excluded : included).add(path);
     if (negative) continue;
     const wild = path.search(/[*?[\\]/);
     const start = wild < 0 ? path : path.slice(0, wild);
@@ -148,11 +150,14 @@ export function readPaths(
   }
   const scope = verb === 'ls-files' ? map('.') : '.';
   const excludes = (file: string) => exclude.some((t) => t(file));
-  /** A submodule answers to `sub/` too. */
+  /** A submodule answers to `sub/` too, to no pattern with a slash at its end. */
   const matches = (file: string, submodule = false): boolean => {
-    const any = (tests: typeof include) =>
-      tests.some((t) => t(file) || (submodule && t(`${file}/`)));
-    return (include.length ? any(include) : pathspecMatch(file, scope)) && !any(exclude);
+    const any = (tests: typeof include, names: Set<string>) =>
+      tests.some((t) => t(file)) || (submodule && names.has(`${file}/`));
+    return (
+      (include.length ? any(include, included) : pathspecMatch(file, scope)) &&
+      !any(exclude, excluded)
+    );
   };
   /** Untracked `dir/` is listed file by file: some path may name only a part of it. */
   const enters = (dir: string) => !whole.some((t) => t(dir)) && leading.some((t) => t(dir));

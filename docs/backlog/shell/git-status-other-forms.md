@@ -21,7 +21,8 @@ code: [packages/shell/src/commands/_git-status.ts]
   `statusMatrix` sees each `.git`: stop there and report the directory, unless the index has files
   under it.
 - A conflict git left in the index (rifty makes none): git `UU a` and `Unmerged paths:`, rifty `MM a`.
-- A file replaced by a link: git ` T a`, `typechange:`, rifty ` M a`, `modified:`.
+- A file replaced by a link: git ` T a`, `typechange:`, rifty ` M a`, `modified:`. Where the file held just the link's
+  target (`printf target > f`, `ln -s target f`), rifty shows nothing, and `git add -A` leaves it; `git diff` lists it.
 - `status --long -z`: git refuses with 128, rifty prints the long text.
 - A branch whose upstream stands in a file `.git/config` includes: git names the upstream, rifty says
   nothing of it (`git branch -vv` refuses).

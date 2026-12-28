@@ -435,6 +435,10 @@ it('a submodule answers to its name with a slash', async () => {
       ['ls-files', '--', 'sub/'],
       ['ls-files', '--', 'sub'],
       ['ls-files', '--', ':!sub/', ':!pkg'],
+      ...['sub/*', 's*/', ':!sub/*', ':!s*/', ':(top)sub/', ':(glob)sub/**'].flatMap((spec) => [
+        ['ls-files', '--', spec],
+        ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', spec],
+      ]),
       ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', 'sub/'],
       ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', ':!sub/'],
       ['show', '--name-only', '--pretty=format:', 'HEAD', '--', 'sub/'],
@@ -523,4 +527,52 @@ it('a patch quotes a name with a tab, so that no other file is taken for it', as
     { code: 128, err: expect.stringContaining('git.apply.path') },
   ]);
   expect(applied.rifty.files).toContain('file initial\n');
+});
+
+it('a submodule that became a file still answers to its name with a slash', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('init', '-q', 'sub').write('sub/f', 'x');
+      new Repo(join(r.dir, 'sub')).git('add', 'f').git('commit', '-qm', 'sub');
+      r.git('-c', 'advice.addEmbeddedRepo=false', 'add', 'sub').git('commit', '-qm', 'sub');
+      r.rm('sub').write('sub', 'file').git('add', 'sub').git('commit', '-qm', 'file');
+    },
+    [['show', '--name-only', '--pretty=format:', 'HEAD', '--', 'sub/']],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('a deleted file of assume-unchanged is modified', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('update-index', '--assume-unchanged', 'gone').rm('gone'),
+    [['ls-files', '-m']],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('git apply takes names as they are in the headers', async () => {
+  // A space at the end, the prefixes of diff.mnemonicPrefix.
+  const files = (r: Repo) => r.write('file ', 'initial\n').git('add', '-A');
+  const made = await session(
+    (r) =>
+      files(r)
+        .git('commit', '-qm', 'twins')
+        .git('rm', '-q', 'file ')
+        .write('pkg/empty', '')
+        .write('pkg/full', 'full\n')
+        .write('out side', 'no end')
+        .git('add', '-A'),
+    [
+      ['-c', 'diff.mnemonicPrefix=true', 'diff', '--cached', '--', 'file ', 'pkg'],
+      ['diff', '--cached'],
+    ],
+  );
+  const [mnemonic, plain] = (made.git.said as { out: string }[]).map(({ out }) => out);
+  const root = await session((r) => files(r).write('p', mnemonic ?? ''), [['apply', 'p']]);
+  expect(root.git.files).toEqual(expect.arrayContaining(['pkg/empty ', 'file initial\n']));
+  expect(root.rifty).toEqual(root.git);
+  // From a directory git takes what is below it, and rifty must not stop at the rest.
+  const below = await session((r) => files(r).write('p', plain ?? ''), [['apply', '../p']], 'pkg');
+  expect(below.git.said).toMatchObject([{ code: 0 }]);
+  expect(below.rifty).toEqual(below.git);
 });
