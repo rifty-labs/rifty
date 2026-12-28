@@ -523,7 +523,12 @@ const matrices = [
       [
         '`corsProxy`',
         '✅',
-        'Env-config `RIFTY_GIT_CORS_PROXY` (D-004) — never hardcoded; unset → cross-origin clone throws',
+        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the command, not the realm’s, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
+      ],
+      [
+        'Logins in both proxy and repository URLs',
+        '❌',
+        "`NotImplementedError('git.cors.logins')` before the first request. Both use `Authorization`. Remove the login from one URL. A login from `onAuth` is refused the same way once the server asks for it.",
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [
@@ -563,9 +568,9 @@ const matrices = [
         "`NotImplementedError('git.transport.git')` — smart-HTTP is the only in-browser transport",
       ],
       [
-        'Cross-origin smart-HTTP without a proxy',
+        'Cross-origin clone, ls-remote or explicit fetch/pull/push URL without a proxy',
         '❌',
-        "`NotImplementedError('git.cors')` in the browser (same-origin ceiling) — set `RIFTY_GIT_CORS_PROXY`; GitHub/GitLab/Bitbucket send no CORS headers",
+        "`NotImplementedError('git.cors')` in the browser. Set `RIFTY_GIT_CORS_PROXY` in the terminal or command environment. Use a trusted proxy. It receives the repository login when the server asks for it.",
       ],
       [
         'Executable bit (`100755`) & symlinks',
@@ -626,6 +631,7 @@ const matrices = [
       '`packages/git/tests/checkout.test.ts`',
       '`packages/git/tests/diff.test.ts`',
       '`packages/git/tests/cors-proxy.test.ts`',
+      '`tests/no-coi/git-cors-proxy.spec.ts`',
       '`packages/git/tests/http-plugin.test.ts`',
       '`packages/git/tests/loud-throws.test.ts`',
       '`packages/git/tests/network.integration.test.ts`',
@@ -635,7 +641,7 @@ const matrices = [
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       '`push [-u] [-f] [-n] [-d] [-q] [-v] [--tags] [--porcelain] [<remote> [<refspec>…]]`: rows, verdicts, advice, codes and both repositories compared with git 2.53 on `git http-backend`. Follows `remote.<name>.push` and `push.default` (`simple` when unset). One request for each ref, git sends one for all: `pre-receive` runs for each. Each request names the commit the ref was seen at: one that arrived in between is not overwritten, with `-f` too. A failure on the way ends with 128 after the rows of what arrived. The name and password of an address are left out of all it says, also where git shows them: in its advice and in what the server says. Refused by name: `--all`, `--mirror`, `--follow-tags` and `push.followTags`, `--force-with-lease`, `--atomic`, `--prune`, wildcard refspecs (in `remote.<name>.push` too), `push.default=matching`, `remote.<name>.mirror`, a remote with several addresses. Not read: `insteadOf`, a `remote.<name>.fetch` of its own for the tracking refs (backlog `shell/git-push-other-forms`).',
-      'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
+      'Without a proxy, `fetch`, `pull` and `push` to a configured remote try it directly. Browser CORS still applies. For GitHub, GitLab or Bitbucket use a trusted smart-HTTP proxy, e.g. `export RIFTY_GIT_CORS_PROXY=https://proxy.example` in the terminal.',
       'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`, and `git rm` does not refuse it.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],

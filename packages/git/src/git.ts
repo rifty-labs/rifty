@@ -17,7 +17,7 @@ import {
   nextCommit,
 } from './commit-tree.ts';
 import { configEntries } from './config-text.ts';
-import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import { type DiffSide, diffEntry } from './diff-entry.ts';
 import {
@@ -26,6 +26,7 @@ import {
   LostTipError,
   PathspecError,
   assertCorsReachable,
+  assertOneLogin,
   assertSupportedTransport,
   escapedLogin,
   isGitNotFound,
@@ -246,6 +247,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     dir: opts.dir,
     http: opts.http ?? riftyGitHttp(),
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
+    useConfig: opts.corsProxy === undefined,
     cache: {},
   };
   const commandConfig = opts.commandConfig ?? '';
@@ -257,6 +259,7 @@ export function makeGit(opts: MakeGitOptions): Git {
 }
 
 interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>> {
+  readonly useConfig: boolean;
   /** The packs isomorphic-git has read, by name; else it reads them again for each object. */
   readonly cache: object;
 }
@@ -271,16 +274,17 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
-  // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
-  // from our narrowed GitAuthProvider to isomorphic-git's callback.
   const { dir, corsProxy } = bound;
   const repo = { fs: shownFs, dir };
   const onAuthFailure = (url: string): never => {
     throw new AuthenticationFailedError(url);
   };
   // Asked with the login of the address when the server refused it.
-  const onAuth = (url: string, { username, password }: GitAuth) =>
-    opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+  const onAuth = (url: string, { username, password }: GitAuth) => {
+    const given = opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+    if (given) assertOneLogin(url, net.corsProxy, true); // It would replace the proxy's.
+    return given;
+  };
   const http = refusesBrokenLists(loginWhenAsked(bound.http));
   const net = { http, corsProxy, onAuth, onAuthFailure };
 
@@ -515,7 +519,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   /** Every address a text of the network may name: the call's, the proxy's, those of the config. */
   const addresses = async (url = ''): Promise<string[]> => {
-    const known = [url, corsProxy];
+    const known = [url, net.corsProxy];
     try {
       const text = await configText(carrier.fs, dir);
       known.push(...configEntries(text).map(({ value = '' }) => value));
@@ -538,7 +542,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       mapGitNetworkError(e, await addresses(args.url));
     }
   };
-  const network = { ...net, serverRefs, addresses };
+  // One transport per operation. An explicit empty override disables even a saved proxy.
+  const network = async (url?: string, remote = false) => {
+    if (url !== undefined) assertSupportedTransport(url);
+    net.corsProxy = await proxyFor(carrier.fs, dir, bound);
+    if (url !== undefined) (remote ? assertOneLogin : assertCorsReachable)(url, net.corsProxy);
+    return { ...net, serverRefs, addresses };
+  };
 
   const api: Git = {
     init: (branch) => initRepository(carrier.fs, dir, branch),
@@ -761,9 +771,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return removeRemote(carrier.fs, dir, remote);
     },
     async lsRemote(args) {
-      assertSupportedTransport(args.url);
-      assertCorsReachable(args.url, corsProxy);
-      return serverRefs(args);
+      return (await network(args.url)).serverRefs(args);
     },
     async merge(input) {
       return mergeRef(mergeRepo, input);
@@ -781,48 +789,39 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       await clearStashes(repo);
     },
     async clone(args) {
-      assertSupportedTransport(args.url);
-      assertCorsReachable(args.url, corsProxy);
+      await network(args.url);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
       const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
       if (gitdir) await assertNothingIn(gatedFs, abs, dir, gitdir);
       try {
-        return await cloneInto({ ...repo, fileFs: carrier.fs }, args, net, preflightTreeUnion);
+        const into = { ...repo, fileFs: carrier.fs, saveProxy: !bound.useConfig };
+        return await cloneInto(into, args, net, preflightTreeUnion);
       } catch (e) {
         if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async fetch(args = {}) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
+      const transport = await network(args.url);
       try {
-        await fetchFrom(repo, args, network);
+        await fetchFrom(repo, args, transport);
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async pull(args) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
+      const transport = await network(args.url);
       try {
-        await pullInto(mergeRepo, args, () => pullFrom(repo, args, network));
+        await pullInto(mergeRepo, args, () => pullFrom(repo, args, transport));
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
-    push: (args) =>
-      pushRefs({ fs: carrier.fs, dir }, args, {
-        // A remote's own server is asked as `fetch` and `pull` ask it: it may allow the page.
-        lsRemote: async (from) => {
-          assertSupportedTransport(from.url);
-          return args.remote ? serverRefs(from) : api.lsRemote(from);
-        },
+    async push(args) {
+      await network(args.url, !!args.remote);
+      return pushRefs({ fs: carrier.fs, dir }, args, {
+        lsRemote: serverRefs,
         send: (one) =>
           git
             .push({ fs, ...net, dir, ...one, url: escapedLogin(one.url) })
@@ -836,7 +835,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           await git.readObject({ fs, dir, oid, format: 'deflated' });
           return oid;
         },
-      }),
+      });
+    },
   };
   return api;
 }

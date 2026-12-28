@@ -5,10 +5,19 @@ import http from 'node:http';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const frame = (opcode, body) => Buffer.concat([Buffer.from([0x80 | opcode, body.length]), body]);
+// Which server is asked, and what it is told of the page: a text frame, by the ports' names.
+const who = (req, server) => {
+  const name = (at) =>
+    String(at).replace(process.argv[2], 'PAGE').replace(other.address().port, 'OTHER');
+  const told = [req.headers.host, req.headers.origin, server.address().port].map(name);
+  return [...told, Boolean(req.socket.encrypted)].join(' ');
+};
 const server = http.createServer((req, res) => {
+  if (req.url === '/other') return res.end(JSON.stringify([other.address().port, nobody]));
   if (req.url === '/end') return res.end('bye', () => setTimeout(() => process.exit(3), 100));
   res.setHeader('content-type', 'text/html');
   if (req.url === '/part') return res.end('<!doctype html><title>part</title>');
+  if (req.url === '/leaf') return res.end(readFileSync('leaf.html'));
   const policy = /^\/policy\?(.+)/.exec(req.url);
   if (policy) {
     res.setHeader('content-security-policy', decodeURIComponent(policy[1]));
@@ -16,10 +25,16 @@ const server = http.createServer((req, res) => {
   }
   res.end(readFileSync(req.url === '/about' ? 'about.html' : 'page.html'));
 });
-server.on('upgrade', (req, socket) => {
+function upgrade(req, socket) {
   if (req.url === '/refused') return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
   if (req.url === '/never') return;
+  // A server's usual defence: a page of its own only.
+  if (req.url === '/own' && req.headers.origin !== `http://${req.headers.host}`)
+    return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + GUID);
+  // Busy before it answers: the page waits with one socket, or Next 16 gives its page's only
+  // channel to one that is gone.
+  if (req.url === '/late') for (const until = Date.now() + 2500; Date.now() < until; );
   socket.write(
     `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept.digest('base64')}\r\n\r\n`,
   );
@@ -30,8 +45,16 @@ server.on('upgrade', (req, socket) => {
     if (req.url === '/slow-close' && (data[0] & 15) === 8) setTimeout(answer, 1500);
     else answer();
   });
+  if (req.url === '/who' || req.url === '/own') socket.write(frame(1, Buffer.from(who(req, this))));
   if (req.url === '/busy') for (const until = Date.now() + 2500; Date.now() < until; );
   if (req.url === '/bye')
     setTimeout(() => socket.end(frame(8, Buffer.from('\x0f\xa1bye', 'latin1'))), 100);
+}
+const other = http.createServer().on('upgrade', upgrade);
+server.on('upgrade', upgrade);
+let nobody;
+const closed = http.createServer().listen(0, () => {
+  nobody = closed.address().port;
+  other.listen(0, () => closed.close());
 });
-server.listen(Number(process.argv[2]), () => console.log('up'));
+closed.on('close', () => server.listen(Number(process.argv[2]), () => console.log('up')));
