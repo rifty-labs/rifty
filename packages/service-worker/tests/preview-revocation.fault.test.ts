@@ -54,7 +54,8 @@ function loadPackage(): Promise<typeof import('../src/preview-bridge.ts')> {
   return import('../src/preview-bridge.ts');
 }
 
-async function harness() {
+/** `again`: not the first run of the Service Worker, which the browser stops after 30 s idle. */
+async function harness({ again = false } = {}) {
   const { createPreviewInterceptor, setupPreviewBridge } = await loadPackage();
   const page = listeners();
   const worker = listeners();
@@ -66,6 +67,7 @@ async function harness() {
   const scope = {
     location: { origin: 'http://x' },
     caches: memoryCaches(),
+    registration: { scope: 'http://x/', active: again ? {} : null },
     clients: { get: async () => client, matchAll: async () => [client] },
     addEventListener: worker.add,
     removeEventListener: worker.remove,
@@ -284,6 +286,26 @@ describe('[fault: observable-order] preview request against a closing server', (
 
     expect(await Promise.all(responses.map(outcome))).toEqual(['200 five', '200 three']);
   });
+
+  it.each([
+    [true, '200 three'],
+    [false, '503 No client to serve preview port 3000'],
+  ])(
+    'a port its page has not named yet is waited for when the Service Worker runs again (%s): %s',
+    async (again, seen) => {
+      const h = await harness({ again });
+      h.mount(answers('five'), { ports: [5173] });
+      h.toWorker.hold();
+      h.mount(answers('three'), { ports: [3000] });
+      const waits = vi.spyOn(globalThis, 'setTimeout');
+      onTestFinished(() => waits.mockRestore());
+      const response = outcome(h.fetch(3000));
+      const waited = vi.waitFor(() => expect(waits).toHaveBeenCalledWith(expect.any(Function), 50));
+      await Promise.race([response, waited]);
+      h.toWorker.release();
+      expect(await response).toBe(seen);
+    },
+  );
 
   it('answers a request that waited for readiness and got another port', async () => {
     const h = await harness();

@@ -94,7 +94,8 @@ function install(
       get: async (id: string) => clients.find((client) => client.id === id),
     },
     location: { origin: 'http://x' },
-    registration: { scope: registrationScope },
+    // Not its first run: the browser has the script active as it starts.
+    registration: { scope: registrationScope, active: {} },
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = [...(listeners[type] ?? []), listener];
     },
