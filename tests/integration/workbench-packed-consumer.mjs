@@ -74,15 +74,21 @@ if (checkBudgets && !surfaceOnly && !withBudgets) {
 }
 const embedOnly = process.argv.includes('--embed-only');
 if (embedOnly && (surfaceOnly || withBudgets)) throw new Error('--embed-only must run alone');
+const frontendBuildOnly = process.argv.includes('--frontend-build-only');
+if (frontendBuildOnly && (surfaceOnly || withBudgets || embedOnly))
+  throw new Error('--frontend-build-only must run alone');
 const proofs = embedOnly
   ? ['embed']
-  : surfaceOnly
-    ? ['surface']
-    : [...(withBudgets ? ['surface'] : []), 'journey', 'embed'];
+  : frontendBuildOnly
+    ? ['frontend-build']
+    : surfaceOnly
+      ? ['surface']
+      : [...(withBudgets ? ['surface'] : []), 'journey', 'embed', 'frontend-build'];
 const fixtureRoots = {
   embed: resolve(repoRoot, 'apps/embed-example'),
   surface: resolve(repoRoot, 'tests/integration/fixtures/no-coi-packed-toolchain-consumer'),
   journey: resolve(repoRoot, 'tests/integration/fixtures/workbench-vite-consumer'),
+  'frontend-build': resolve(repoRoot, 'tests/integration/fixtures/no-coi-frontend-build-consumer'),
 };
 const packedRoots = (proof) =>
   proof === 'embed'
@@ -107,6 +113,7 @@ const unknownArguments = process.argv
       ![
         '--keep',
         '--embed-only',
+        '--frontend-build-only',
         '--surface-only',
         '--check-budgets',
         '--with-budgets',
@@ -1336,6 +1343,19 @@ async function proveJourney(consumerRoot, firstPartyCount, externalCount) {
   );
 }
 
+// The goal's scenario on the public composition, a Playwright spec over this consumer (ADR-0720):
+// its own verdict, printed whole (an expected failure passes, so its log is the evidence). Past the
+// spec's own 300 s: a hang prints its log inside the CI step's 28 min.
+async function proveFrontendBuild(consumerRoot) {
+  const { stdout } = await run(
+    'pnpm',
+    ['exec', 'playwright', 'test', '-c', 'tests/integration/packed/playwright.config.ts'],
+    { timeoutMs: 360_000, env: { RIFTY_FRONTEND_BUILD_CONSUMER: consumerRoot } },
+  );
+  console.log(stdout);
+  console.log('Packed frontend-build consumer spec ran');
+}
+
 async function main() {
   await assertExtractedWorkbench();
   const plans = [];
@@ -1390,9 +1410,12 @@ async function main() {
           workspaceTarballs,
           externalTarballs,
         );
-        const prove = { surface: proveSurface, journey: proveJourney, embed: proveEmbeddedApp }[
-          plan.proof
-        ];
+        const prove = {
+          surface: proveSurface,
+          journey: proveJourney,
+          embed: proveEmbeddedApp,
+          'frontend-build': proveFrontendBuild,
+        }[plan.proof];
         await prove(consumerRoot, tarballs.size, plan.externalClosure.length);
       } catch (error) {
         console.error(`Packed ${plan.proof} proof failed`);
