@@ -38,6 +38,26 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
 - A member's own .npmrc: no `ignoring workspace config` warning. An invalid
   `registry` or `_auth`: exit 1 as npm, in rifty's words (`npx: …`).
 
+With `script-shell=/bin/bash` in `bash/.npmrc`, the script's environment at
+b91356dec0, both modes (npm: real bash; rifty: its own sh rules):
+
+| In `bash/` | Variable | npm | rifty |
+|---|---|---|---|
+| `npx probe` | `SHLVL` | `0` | absent |
+| `npx probe` | `_` | `<root>/node_modules/.bin/probe` | absent |
+| `OLDPWD=/not-here npx probe` | `OLDPWD` | absent | `/not-here` |
+| `OLDPWD= npx probe` | `OLDPWD` | absent | empty |
+
+An `OLDPWD` that is a directory passes in both. With `/bin/sh` (dash) npm and
+rifty agree: `OLDPWD` passes as given, no `SHLVL`, no `_`.
+
+`npx -c "npx probe"`, `probe` in `node_modules/.bin`, measured from a linked
+directory in both modes at b91356dec0 (COI also at 9a215f8f13, the base): npm
+prints `npm error code EUSAGE` with the `npm exec` usage and exits 1; rifty runs
+`probe` and exits 0. The outer npx exports `npm_config_call="npx probe"`; npm's
+inner npx refuses a call beside a command (`npm_config_call='npx probe' npx
+probe` alone exits 1 too). Local `npx` does not read that variable.
+
 Separate observation for the image route in both modes. With the unmodified
 probe, `npx -c probe` exports `npm_config_workspaces_update=""` from the
 fallback image's `workspaces-update=false` setting. Clean npm 11.21.3 omits it.
