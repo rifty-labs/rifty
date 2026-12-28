@@ -2,6 +2,7 @@
   "name": "e2e-dd-trace",
   "private": true,
   "dependencies": {
-    "dd-trace": "6.32.0"
+    "dd-trace": "6.32.0",
+    "hot-shots": "19.0.0"
   }
 }

@@ -12,11 +12,12 @@ const { ArrayPrototypePush: push, ArrayPrototypeSort: sort } = primordials;
 /**
  * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
  * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
- * immediates of now: a clock the program fakes later holds none back. `holds`: the loop waits for it.
+ * `setImmediate`, the realm's of now unless given: a clock the program fakes later holds none back. `holds`: the loop waits for it.
  */
-export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void {
+export function pollCallbackQueue(
+  setImmediate: (run: () => void) => unknown = globalThis.setImmediate,
+): (run: () => void, holds?: boolean) => void {
   if (!postTask) {
-    const { setImmediate } = globalThis;
     return (run, holds = true) => {
       const turn = setImmediate(run) as { unref?(): void };
       if (!holds) turn.unref?.();

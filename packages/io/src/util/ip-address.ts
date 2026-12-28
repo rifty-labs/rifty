@@ -1,4 +1,7 @@
-/** `net.isIP`/`isIPv4`/`isIPv6`: Node's grammar, shared with the isolate guest (`node-data.ts`). */
+/** `net.isIP`/`isIPv4`/`isIPv6`: Node's grammar, for `net`, `dns` and `dgram` of every host. */
+import { primordials } from '../primordials/node-primordials.ts';
+
+const exec = primordials.RegExpPrototypeExec as (regexp: RegExp, text: string) => unknown;
 // Regex grammar from Node lib/internal/net.js; parity pins coercion and edge cases.
 const v4Seg = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])';
 const v4Str = `(?:${v4Seg}\\.){3}${v4Seg}`;
@@ -19,11 +22,11 @@ const IPv6Reg = new RegExp(
 );
 
 export function isIPv4(input: string): boolean {
-  return IPv4Reg.exec(input) !== null;
+  return exec(IPv4Reg, input) !== null;
 }
 
 export function isIPv6(input: string): boolean {
-  return IPv6Reg.exec(input) !== null;
+  return exec(IPv6Reg, input) !== null;
 }
 
 export function isIP(input: string): number {
