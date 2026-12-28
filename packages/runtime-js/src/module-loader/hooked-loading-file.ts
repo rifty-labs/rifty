@@ -4,12 +4,13 @@
  * `module.registerHooks()`, replaced member of `Module` or call of one (ADR-0708). This is the part
  * every loader carries.
  */
-import { Buffer, primordials } from '@riftydev/io';
+import { Buffer, NotImplementedError, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { type ModuleInstance, isLoaderBuiltin } from '../builtins/module.ts';
+import { type ModuleInstance, WRAPPER, isLoaderBuiltin } from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
@@ -44,6 +45,9 @@ const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
 const host = () => ({
   ...globals,
   Buffer,
+  NotImplementedError,
+  HostFunction,
+  WRAPPER,
   isAbsolute,
   joinPath,
   isLoaderBuiltin,

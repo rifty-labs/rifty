@@ -1,0 +1,1 @@
+- `Module.wrapper` and `Module.wrap` can be written: text added inside Node's wrapper is compiled into every later CommonJS file, so rewire's `__get__`, `__set__` and `__with__`, and requizzle (jsdoc) work. A wrapper with other parameters, none, or a second function throws `NotImplementedError('module.wrapper')` with the file's name.

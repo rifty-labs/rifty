@@ -58,6 +58,7 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
    A file read for an `import` that did not run it (a re-export's names, a mock of `_load`), then
    edited and deleted from `require.cache`: Node's `require` reads it anew, rifty has the first text.
 12. `_load(request, module)` without `isMain`: `_resolveFilename` gets `undefined`, rifty's `false`.
+13. `new Module.wrap('')` constructs, rifty `TypeError`; a refused `Reflect.defineProperty(Module.wrapper, 'length', { configurable: true })` throws `TypeError`, rifty `false`.
 
 ## Challenge
 
