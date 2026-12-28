@@ -47,7 +47,9 @@ export type {
   ChildCommandStdio,
 } from './exec-commands.ts';
 
-export interface ShellChildCommandOptions extends ExecCommandOptions {
+export interface ShellChildCommandOptions
+  extends ExecCommandOptions,
+    Pick<ShellOptions, 'npxContext'> {
   readonly assertCommand?: (name: string) => void;
   /** The processes of the machine this process is on. */
   readonly processes?: Pick<ShellProcesses, 'list' | 'signal'>;
@@ -153,6 +155,7 @@ async function runSh(
           process: !!becomes,
         }),
     externalNpx: externalNpx?.(),
+    npxContext: options.npxContext,
     ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
     assertCommand,
     execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
