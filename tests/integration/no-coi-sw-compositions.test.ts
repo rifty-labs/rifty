@@ -16,6 +16,7 @@ const LIFECYCLE = [sw('control-ping'), sw('protocol'), sw('sw-lifecycle')];
 const SYNC_FS = [sw('sync-fs-bridge')];
 /** What only preview routing reaches: the stock graph less the set's (`preview-owner-binding.ts` is types). */
 const PREVIEW_ROUTING = [
+  'packages/io/src/loopback-host.ts',
   'packages/io/src/loopback.ts',
   'packages/io/src/preview-protocol.ts',
   sw('owner-binding-window'),
