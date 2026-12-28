@@ -1,0 +1,1 @@
+- `fs.Dir.readSync()` and `read()` drain large `opendir` batches in linear time. A batch of 131,072 entries no longer throws `RangeError` on the first read.

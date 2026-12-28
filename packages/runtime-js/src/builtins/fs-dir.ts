@@ -18,7 +18,7 @@ export class Dir implements AsyncIterable<Dirent> {
   readonly #entries: Dirent[];
   readonly #bufferSize: number;
   #index = 0;
-  #buffered: Dirent[] = [];
+  #batchEnd = 0;
   #closed = false;
   #queue: (() => void)[] | null = null;
 
@@ -28,19 +28,22 @@ export class Dir implements AsyncIterable<Dirent> {
     this.#bufferSize = bufferSize;
   }
 
-  /** The next batch (the directory handle's read); false at the end. */
-  #fill(): boolean {
-    const batch = this.#entries.slice(this.#index, this.#index + this.#bufferSize);
-    this.#index += batch.length;
-    this.#buffered.push(...batch);
-    return batch.length > 0;
+  /** The snapshot already holds the batch. Expose only [index, batchEnd) until the next I/O. */
+  #fill(): void {
+    const end = this.#index + this.#bufferSize;
+    this.#batchEnd = end < this.#entries.length ? end : this.#entries.length;
+  }
+
+  #readBuffered(): Dirent | null {
+    if (this.#index === this.#batchEnd) return null;
+    return this.#entries[this.#index++] ?? null;
   }
 
   readSync(): Dirent | null {
     this.#assertOpen();
     if (this.#queue !== null) throw fsError('ERR_DIR_CONCURRENT_OPERATION', this.path, 'readdir');
-    if (this.#buffered.length === 0 && !this.#fill()) return null;
-    return this.#buffered.shift() ?? null;
+    if (this.#index === this.#batchEnd) this.#fill();
+    return this.#readBuffered();
   }
 
   read(): Promise<Dirent | null>;
@@ -67,8 +70,8 @@ export class Dir implements AsyncIterable<Dirent> {
       });
       return;
     }
-    const buffered = this.#buffered.shift();
-    if (buffered !== undefined) {
+    const buffered = this.#readBuffered();
+    if (buffered !== null) {
       if (maybeSync) riftyProcess.nextTick(() => runNodeCallback(cb, null, buffered));
       else cb(null, buffered);
       return;
@@ -81,9 +84,9 @@ export class Dir implements AsyncIterable<Dirent> {
         for (const op of queue) op();
       });
     ioTurn(() => this.#fill()).then(
-      (more) => {
+      () => {
         settled();
-        runNodeCallback(cb, null, more ? (this.#buffered.shift() ?? null) : null);
+        runNodeCallback(cb, null, this.#readBuffered());
       },
       (err) => {
         settled();
