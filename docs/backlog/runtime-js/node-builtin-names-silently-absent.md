@@ -33,8 +33,8 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `console` | 11 | _stdoutErrorHandler _stderrErrorHandler _ignoreErrors _times profile profileEnd timeStamp context createTask _stdout _stderr |
 | `constants` | 2 | EBADMSG ENOSTR |
 | `crypto` | 17 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
-| `dns` | 45 | lookupService Resolver getDefaultResultOrder setDefaultResultOrder setServers ADDRCONFIG ALL V4MAPPED NODATA FORMERR SERVFAIL NOTFOUND NOTIMP REFUSED BADQUERY BADNAME BADFAMILY BADRESP CONNREFUSED TIMEOUT EOF FILE NOMEM DESTRUCTION BADSTR BADFLAGS NONAME BADHINTS NOTINITIALIZED LOADIPHLPAPI ADDRGETNETWORKPARAMS CANCELLED getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse |
-| `dns/promises` | 42 | lookupService Resolver getDefaultResultOrder setDefaultResultOrder setServers NODATA FORMERR SERVFAIL NOTFOUND NOTIMP REFUSED BADQUERY BADNAME BADFAMILY BADRESP CONNREFUSED TIMEOUT EOF FILE NOMEM DESTRUCTION BADSTR BADFLAGS NONAME BADHINTS NOTINITIALIZED LOADIPHLPAPI ADDRGETNETWORKPARAMS CANCELLED getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse |
+| `dns` | 3 | Resolver setServers getServers |
+| `dns/promises` | 3 | Resolver setServers getServers |
 | `http` | 4 | _connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv |
 | `module` | 8 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths |
 | `net` | 5 | _createServerHandle _normalizeArgs BlockList SocketAddress Stream |

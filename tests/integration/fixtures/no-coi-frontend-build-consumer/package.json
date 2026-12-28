@@ -1,0 +1,17 @@
+{
+  "name": "rifty-no-coi-frontend-build-consumer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@riftydev/sdk": "0.1.0",
+    "@riftydev/workbench": "0.1.0"
+  },
+  "devDependencies": {
+    "vite": "5.4.21"
+  }
+}

@@ -62,6 +62,7 @@ async function boot() {
     type: 'toolchain-ready',
     protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
     vfsBackend: 'memory',
+    capabilities: [],
   });
   await runtime.toolchainReady;
   const restoring = runtime.restoreToolchainState(state);
@@ -378,6 +379,7 @@ describe('fs abort: the caller stops waiting', () => {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: [],
     });
     await runtime.toolchainReady;
     await flushed();

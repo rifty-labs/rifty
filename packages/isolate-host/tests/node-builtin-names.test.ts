@@ -1,9 +1,13 @@
 // ADR-0623's check over the builtins the isolate guest ships, its own objects included (process,
 // net/http/https egress, child_process/worker_threads, zlib, stream/promises): every Node v24.16.0
 // name links and reads what the default export's property reads. The program:
-// `workbench/src/node-builtin-names.test-fixture.ts`.
+// `tests/fixtures/node-builtin-names.ts`.
 import { expect, it } from 'vitest';
-import { nodeBuiltinNamesProgram } from '../../workbench/src/node-builtin-names.test-fixture.ts';
+import {
+  ISOLATE_LACKS,
+  nodeBuiltinNamesProgram,
+  staleOn,
+} from '../../../tests/fixtures/node-builtin-names.ts';
 import { runCode } from '../src/index.ts';
 import { inSandboxRuns } from './package-closure.ts';
 
@@ -23,10 +27,16 @@ it(
       .map((id) => id.replace(/^node:/u, ''));
     const program = {
       ...nodeBuiltinNamesProgram(modules),
-      'print.mjs': "import { differ } from './main.mjs';\nconsole.log(JSON.stringify(differ));",
+      'print.mjs':
+        "import { differ, lacked } from './main.mjs';\nconsole.log(JSON.stringify({ differ, lacked }));",
     };
     const files = new Map(Object.entries(program).map(([name, text]) => [name, encode(text)]));
     const [guest] = await inSandboxRuns(files, 'print.mjs', [[]]);
-    expect(guest).toEqual({ stdout: '[]\n', stderr: '', exitCode: 0 });
+    expect(guest).toMatchObject({ stderr: '', exitCode: 0 });
+    const { differ, lacked } = JSON.parse(guest?.stdout ?? '');
+    expect({ differ, stale: staleOn(ISOLATE_LACKS, lacked) }).toEqual({
+      differ: [],
+      stale: [],
+    });
   },
 );

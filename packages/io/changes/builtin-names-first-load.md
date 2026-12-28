@@ -1,0 +1,1 @@
+- Add `dnsExports`: the names Node v24.16.0 exports from `node:dns`, a row of `nodeBuiltinExports`.

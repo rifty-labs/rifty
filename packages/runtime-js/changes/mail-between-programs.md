@@ -1,0 +1,3 @@
+- `tls.createSecureContext()` and `tls.SecureContext`: the options' types are checked as in Node, and a connection it is given to refuses by name. It was no function, so `smtp-server` failed as it was made.
+- `dns.resolve4` and `dns.resolve6` answer for `localhost`, in the callback form and in `dns.promises`.
+- `url.domainToASCII` and `url.domainToUnicode` are Node's over the browser's host parser: `nodemailer.createTransport('smtp://user:pass@localhost:2525')` works.

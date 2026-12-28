@@ -79,7 +79,15 @@ return exports;
 
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
 const HOST = {
-  '@riftydev/io': ['NotImplementedError', 'loadBuiltin', 'netHandles', 'primordials'],
+  '@riftydev/io': [
+    'NO_OWN_TLS',
+    'NotImplementedError',
+    'checkSecureContext',
+    'deferTick',
+    'loadBuiltin',
+    'netHandles',
+    'primordials',
+  ],
   '@riftydev/io/internal': ['loopTime'],
   '../../internal/error-stack-hook.ts': ['errorSites'],
   '../../internal/event-loop-keepalive.ts': ['loopHolds'],
@@ -119,7 +127,7 @@ const { outputFiles, metafile } = await build({
 const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
 if (
   inputs.sort().join() !==
-  'call-sites.ts,cluster.ts,http2-constants.ts,members.ts,process-members.ts,system-errors.ts,tls-classes.ts'
+  'call-sites.ts,cluster.ts,members.ts,process-members.ts,system-errors.ts,tls-classes.ts'
 )
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');

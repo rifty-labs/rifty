@@ -109,6 +109,8 @@ export interface HookedLoadingSeams {
   ) => ModuleInstance) &
     ModuleTables;
   loadBuiltin(id: string): Record<string, unknown>;
+  /** For the loader itself: the program has not loaded it (`builtin-names.ts`). */
+  ownBuiltin(id: string): Record<string, unknown>;
   /** What `require` answers for a filename it has loaded, else `CJS_CACHE_MISS`. */
   required(filename: string, parent: CjsModule | undefined): unknown;
   /** A fresh CommonJS record of `filename`, loaded by `load`. */
@@ -126,6 +128,8 @@ export interface HookedLoadingSeams {
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
   staticNames(resolved: ResolvedModule): void;
+  /** `_load` with a parent, before it resolves. */
+  requested(directory: string, request: unknown): void;
 }
 
 export interface HookedLoading extends LoadingMembers {
@@ -300,7 +304,7 @@ export function createHookedLoading(
       : readAsNode(path);
   };
   const readAsNode = (path: string): Uint8Array =>
-    (seams.loadBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
+    (seams.ownBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
 
   const { Module } = seams;
   const defaults: ReadonlySet<string> = new Set(defaultConditions('require'));
@@ -412,6 +416,7 @@ export function createHookedLoading(
   const load: LoadingMembers['_load'] = (request, parent, isMain = false, options = undefined) => {
     const owner = parent as CjsModule | undefined;
     if (parent) {
+      seams.requested(`${(parent as { path?: unknown }).path}`, request);
       const again = memo(parent, request);
       const before = required.get(again) ?? loadedBy.get(again);
       if (before !== undefined) {

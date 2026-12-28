@@ -1,5 +1,13 @@
 /** Functions of Node's modules that few programs call, over one file the first use of one reads (ADR-0640). */
-import { NotImplementedError, loadBuiltin, netHandles, primordials } from '@riftydev/io';
+import {
+  NO_OWN_TLS,
+  NotImplementedError,
+  checkSecureContext,
+  deferTick,
+  loadBuiltin,
+  netHandles,
+  primordials,
+} from '@riftydev/io';
 import { loopTime } from '@riftydev/io/internal';
 import { errorSites } from '../../internal/error-stack-hook.ts';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
@@ -13,9 +21,12 @@ import type { members as contents } from './members.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module; `util.ts` adds its own. */
 export const host: Record<string, unknown> = {
+  NO_OWN_TLS,
   NotImplementedError,
+  deferTick,
   loadBuiltin,
-  // `netHandles` is bound as `node:net` is registered.
+  // Net's, bound as it is registered: a program may have opened the file before.
+  checkSecureContext: (options: Record<string, unknown>) => checkSecureContext(options),
   netHandles: () => netHandles(),
   primordials,
   loopTime,
@@ -39,7 +50,6 @@ function members(): Members {
 
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => members().cluster.cluster();
-export const http2Constants = (): object => members().http2.constants;
 
 /**
  * `names` of `module`, functions one factory call hands out: each the function itself for all a program

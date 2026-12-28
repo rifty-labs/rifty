@@ -64,6 +64,8 @@ export interface ResolveOptions {
    * request, `node_modules` ones for a bare one; an absolute or `#` request ignores them, as Node.
    */
   readonly lookup?: Iterable<string> | undefined;
+  /** A search Node has not: `node --watch` is not told of it. */
+  readonly ownSearch?: boolean;
   /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
   readonly main?: boolean;
   /** The file a `file:` URL names and no other, as Node's `import`: the main module's. */
@@ -231,9 +233,9 @@ export function createResolver(
         pkgCache,
         specifier,
         fromDir,
-        opts.fromFile,
         opts.esm,
         order,
+        opts.fromFile,
       );
       if (filePath === null) {
         throw new ModuleLoadError(
@@ -416,9 +418,12 @@ function importNotFound(
   }
   const directory = hasTrailingDirectorySegment(specifier);
   if (directory && path !== '/') path += '/';
-  return directory || vfs.statSyncOrNull(path)?.isDirectory
-    ? new ERR_UNSUPPORTED_DIR_IMPORT(path, fromFile, true)
-    : new ERR_MODULE_NOT_FOUND(path, fromFile, true);
+  return importFindsNone(path, fromFile, directory || vfs.statSyncOrNull(path)?.isDirectory);
+}
+
+function importFindsNone(path: string, fromFile: string, directory: boolean | undefined): Error {
+  const Missing = directory ? ERR_UNSUPPORTED_DIR_IMPORT : ERR_MODULE_NOT_FOUND;
+  return new Missing(path, fromFile, true);
 }
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
@@ -716,7 +721,7 @@ function resolveOwnName(
   if (specifier !== name && !specifier.startsWith(`${name}/`)) return null;
   if (esm && parsePackageRequest(specifier)?.name !== name) return null;
   const subpath = `.${specifier.slice(name.length)}`;
-  return resolveExported(vfs, pkgCache, scope.dir, exports, specifier, subpath, esm, fromFile);
+  return resolveExported(vfs, scope.dir, exports, specifier, subpath, esm, fromFile);
 }
 
 function resolvePackageExports(
@@ -738,21 +743,11 @@ function resolvePackageExports(
   if (pkg.exports === undefined || pkg.exports === null) return null;
 
   const importedFrom = esm ? fromFile : null;
-  return resolveExported(
-    vfs,
-    pkgCache,
-    pkgDir,
-    pkg.exports,
-    specifier,
-    parsed.subpath,
-    esm,
-    importedFrom,
-  );
+  return resolveExported(vfs, pkgDir, pkg.exports, specifier, parsed.subpath, esm, importedFrom);
 }
 
 function resolveExported(
   vfs: ModuleTree,
-  pkgCache: PkgCache,
   pkgDir: string,
   exports: ExportsField,
   specifier: string,
@@ -766,21 +761,29 @@ function resolveExported(
     throw pathNotExported(subpath, pkgJsonPath, importedFrom);
   }
 
-  const targetPath = joinPath(pkgDir, target);
-  const exactTarget = resolveExactPackageTarget(vfs, pkgDir, target);
+  const targetPath = targetAt(pkgDir, target);
+  const exactTarget = resolveExactPackageTarget(vfs, targetPath);
   if (exactTarget !== null) return exactTarget;
-  if (esm) throw importNotFound(vfs, pkgCache, target, importedFrom ?? pkgJsonPath, pkgDir);
-  throw new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    specifier,
-    `Cannot find module '${targetPath}' exported by ${pkgJsonPath}`,
-  );
+  throw noTarget(vfs, targetPath, specifier, esm ? importedFrom : null);
+}
+
+/** `from`: `null` for `require`. */
+function noTarget(vfs: ModuleTree, path: string, specifier: string, from: string | null): Error {
+  return from === null
+    ? new ModuleLoadError('MODULE_NOT_FOUND', specifier, `Cannot find module '${path}'`)
+    : importFindsNone(path, from, path.endsWith('/') || vfs.statSyncOrNull(path)?.isDirectory);
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
-function resolveExactPackageTarget(vfs: ModuleTree, dir: string, target: string): string | null {
+function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
+  const isFile = !targetPath.endsWith('/') && vfs.statSyncOrNull(targetPath)?.isFile;
+  return isFile ? targetPath : null;
+}
+
+/** A trailing slash stays: such a target is a directory. */
+function targetAt(dir: string, target: string): string {
   const path = isAbsolute(target) ? normalizePath(target) : joinPath(dir, target);
-  return !target.endsWith('/') && vfs.statSyncOrNull(path)?.isFile === true ? path : null;
+  return target.endsWith('/') && path !== '/' ? `${path}/` : path;
 }
 
 /**
@@ -794,9 +797,9 @@ function resolveImportsSpecifier(
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
-  fromFile: string,
   esm: boolean,
   order: FileDirResolutionOrder,
+  fromFile: string,
 ): string | null {
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
@@ -809,10 +812,14 @@ function resolveImportsSpecifier(
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
-  const written = isRelativeSpecifier(resolved) || isAbsolute(resolved);
-  const found = written
-    ? resolveExactPackageTarget(vfs, dir, resolved)
-    : resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
+  if (isRelativeSpecifier(resolved) || isAbsolute(resolved)) {
+    const path = targetAt(dir, resolved);
+    const target = resolveExactPackageTarget(vfs, path);
+    if (target === null) throw noTarget(vfs, path, specifier, esm ? fromFile : null);
+    return target;
+  }
+  // Bare specifier — recurse through the normal bare resolver.
+  const found = resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
   if (found === null && esm) {
     throw importNotFound(vfs, pkgCache, resolved, fromFile, dir, joinPath(dir, 'package.json'));
   }

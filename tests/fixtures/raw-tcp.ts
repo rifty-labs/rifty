@@ -16,13 +16,16 @@ export const rawTcp = {
     'main.mjs': read('./raw-tcp/main.mjs'),
     'processes.mjs': read('./raw-tcp/processes.mjs'),
     'busy.mjs': read('./raw-tcp/busy.mjs'),
+    'starttls.mjs': read('./raw-tcp/starttls.mjs'),
   },
   commands: {
     // Errors, exits, kills between processes.
     'node processes.mjs': read('./raw-tcp/processes.txt'),
-    // pg, redis, ioredis and mysql2, the server in the process and in a child.
+    // pg, redis, ioredis, nodemailer and mysql2, the server in the process and in a child.
     'node main.mjs own': packages,
     'node main.mjs other': packages,
+    // rifty's own: Node encrypts, or refuses the certificate.
+    'node starttls.mjs': read('./raw-tcp/starttls.txt'),
   },
   /** Where the processes share a table of ports: without one a client waits for its server. */
   coi: { 'node busy.mjs': read('./raw-tcp/busy.txt') },
