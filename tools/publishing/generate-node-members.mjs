@@ -78,12 +78,17 @@ return exports;
 }`;
 
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
+const VALIDATORS = ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'];
 const HOST = {
   '@riftydev/io': ['NotImplementedError', 'loadBuiltin', 'netHandles', 'primordials'],
-  '@riftydev/io/internal': ['loopTime'],
+  '@riftydev/io/internal': ['loopTime', 'asyncContext'],
+  acorn: ['Parser'],
+  '../module-loader/async-context-rewrite.ts': ['installMark', 'markOf'],
+  '../module-loader/coverage-edits.ts': ['coverage'],
   '../../internal/event-loop-keepalive.ts': ['loopHolds'],
   '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
-  '../../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
+  '../../internal/node-validators.ts': VALIDATORS,
+  '../internal/node-validators.ts': VALIDATORS,
   '../../repl/inspect.ts': ['inspect'],
   '../util.ts': ['deprecate'],
 };
@@ -117,7 +122,7 @@ const { outputFiles, metafile } = await build({
 const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
 if (
   inputs.sort().join() !==
-  'cluster.ts,http2-constants.ts,members.ts,system-errors.ts,tls-classes.ts'
+  '../../v8-coverage/collect.ts,../../v8-coverage/profiler.ts,../../v8-coverage/ranges.ts,../../v8-coverage/session.ts,cluster.ts,http2-constants.ts,members.ts,system-errors.ts,tls-classes.ts'
 )
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');

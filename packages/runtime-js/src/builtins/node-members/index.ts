@@ -1,10 +1,13 @@
 /** Functions of Node's modules that few programs call, over one file the first use of one reads (ADR-0640). */
 import { NotImplementedError, loadBuiltin, netHandles, primordials } from '@riftydev/io';
-import { loopTime } from '@riftydev/io/internal';
+import { asyncContext, loopTime } from '@riftydev/io/internal';
+import { Parser } from 'acorn';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { installMark, markOf } from '../../module-loader/async-context-rewrite.ts';
+import { coverage } from '../../module-loader/coverage-edits.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { nodeMembersOver } from './from-file.ts';
 import type { members as contents } from './members.ts';
@@ -13,6 +16,11 @@ import type { members as contents } from './members.ts';
 export const host: Record<string, unknown> = {
   NotImplementedError,
   loadBuiltin,
+  asyncContext,
+  Parser,
+  installMark,
+  markOf,
+  coverage,
   // `netHandles` is bound as `node:net` is registered.
   netHandles: () => netHandles(),
   primordials,

@@ -218,7 +218,7 @@ function runScriptInThisContext(
 ): unknown {
   const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
   // Before the name is taken: a text it refuses is not kept.
-  const { source, shifts } = rewriteScript(code);
+  const { source, shifts } = rewriteScript(code, false, undefined, filename);
   const sourceURL = named && endlessScriptURL(named, code);
   if (sourceURL) {
     setScriptFrames(sourceURL, code, shifts);

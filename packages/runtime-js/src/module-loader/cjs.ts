@@ -211,7 +211,7 @@ export function compiledCjs(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis, filename);
   installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {

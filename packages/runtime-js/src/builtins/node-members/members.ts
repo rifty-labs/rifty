@@ -9,6 +9,7 @@ import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { inspect } from '../../repl/inspect.ts';
+import { sessionClass } from '../../v8-coverage/session.ts';
 import { deprecate } from '../util.ts';
 import { cluster } from './cluster.ts';
 import utilDiff from './generated/internal-diff.js';
@@ -209,6 +210,12 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  get inspector() {
+    return { Session: sessionClass(false) };
+  },
+  get inspectorPromises() {
+    return { Session: sessionClass(true) };
+  },
   cluster: { cluster },
   http2: { constants: HTTP2_CONSTANTS },
   get util() {
