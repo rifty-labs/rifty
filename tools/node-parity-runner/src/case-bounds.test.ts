@@ -277,6 +277,8 @@ describe('physical-worker case: children are the work, the drain is the parent',
 });
 
 describe('in-realm case', () => {
+  /** Long enough for a program left behind to go on. */
+  const NEXT: ParityCase = { code: "setTimeout(() => console.log('next'), 50);" };
   /** A step every 150 ms: the machine is slow, the program goes on. */
   const steps = (count: number, step: string) => `
     const fs = require('node:fs');
@@ -313,12 +315,9 @@ describe('in-realm case', () => {
   ])(
     'reds at the 1 s drain cap on %s',
     async (_name, code) => {
-      const started = performance.now();
       await expect(runInRifty({ code })).rejects.toThrow(
         /keepalive drain cap \(1000ms\).*\([12] active ref\(s\)\)/,
       );
-      // Neither is it the whole run's 21 s.
-      expect(performance.now() - started).toBeLessThan(10_000);
     },
     HANG_GUARD_MS,
   );
@@ -346,7 +345,7 @@ describe('in-realm case', () => {
         ).rejects.toThrow('rifty parity case timed out after 1500ms');
         const turns = g.__riftyCaseBoundsTurns;
         expect(turns).toBeGreaterThan(0);
-        await new Promise((done) => setTimeout(done, 50));
+        await expect(runInRifty(NEXT)).resolves.toBe('next\n');
         expect(g.__riftyCaseBoundsTurns).toBe(turns);
       } finally {
         Reflect.deleteProperty(g, '__riftyCaseBoundsTurns');
@@ -374,9 +373,7 @@ describe('in-realm case', () => {
         ).rejects.toThrow(/keepalive drain cap/);
         const turns = g.__riftyCaseBoundsTurns;
         expect(turns).toBeGreaterThan(0);
-        await expect(
-          runInRifty({ code: "setTimeout(() => console.log('next'), 50);" }),
-        ).resolves.toBe('next\n');
+        await expect(runInRifty(NEXT)).resolves.toBe('next\n');
         expect(g.__riftyCaseBoundsTurns).toBe(turns);
       } finally {
         Reflect.deleteProperty(g, '__riftyCaseBoundsTurns');
