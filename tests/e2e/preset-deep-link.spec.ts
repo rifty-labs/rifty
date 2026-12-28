@@ -64,6 +64,23 @@ test('?preset=real-vite&autorun=1 cold-boots real-vite and auto-installs', async
   await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
 });
 
+// These open from a snapshot baked for the other runtime tier: its lock is written anew.
+for (const id of ['project-files', 'node-worker', 'typescript-ls']) {
+  test(`?preset=${id}: npm install with nothing to change leaves git status clean`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto(`/?preset=${id}`);
+    await openShellTerminal(page);
+    await runTerminalLineSettled(page, 'npm install', 120_000);
+    await runTerminalLineSettled(page, 'git status --porcelain && echo STATUS_DONE', 60_000);
+    const output = await terminalBuffer(page);
+    expect(output.slice(output.lastIndexOf('git status --porcelain'))).toMatch(
+      /^git status --porcelain && echo STATUS_DONE\r?\nSTATUS_DONE/u,
+    );
+  });
+}
+
 // `&lock=` (ADR-0586): every refusal is a visible error and the starter does not
 // open — never a cold install instead. Row 1 is what a user typing `lock=` on the
 // Netlify deploy gets: no `/__e2e-fixtures` route, the SPA fallback answers index.html.
