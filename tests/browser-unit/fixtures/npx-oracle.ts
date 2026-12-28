@@ -156,7 +156,6 @@ export function oracle(root: string) {
         .replaceAll(app, root)
         .replaceAll(`${dir}/package`, '/usr/local/lib/node_modules/npm')
         .replaceAll(dir, '/home/rifty')
-        .replaceAll(process.execPath, '/usr/local/bin/rifty')
         .replaceAll(dirname(dirname(process.execPath)), '/usr/local')
         .replace(`${process.platform} ${process.arch} workspaces/`, 'rifty wasm32 workspaces/');
       return { exit, row: JSON.parse(json) };

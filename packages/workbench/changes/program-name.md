@@ -1,0 +1,1 @@
+- A program's `process.execPath`, and with it npm's `NODE` and `npm_node_execpath`, is `/usr/local/bin/node`; `process.argv0` and `process.title` are `node` (were `/usr/local/bin/rifty`, `rifty`).
