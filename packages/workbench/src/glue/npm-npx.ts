@@ -5,7 +5,7 @@ import { npmSettings } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv } from './npm-lifecycle.ts';
 import { npmLog, validateLogLevel } from './npm-log.ts';
 import { quoteShellWord } from './npm-script-arguments.ts';
-import { checkSettings, nearestNpmPrefix, readManifest } from './npm-scripts.ts';
+import { checkSettings, nearestNpmPrefix, readManifestFile } from './npm-scripts.ts';
 
 // A broad inclusion does not undo an exclusion. A later pattern named by the exclusion does.
 function includesWorkspace(relative: string, patterns: readonly string[]): boolean {
@@ -31,16 +31,16 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   binDir,
   noInstall,
 ) => {
-  let workspace: string | undefined;
+  let workspace: { cwd: string; manifest: Readonly<Record<string, unknown>> } | undefined;
   const config = await npmSettings(vfs, {
     cwd: ctx.cwd,
     env: ctx.env,
     args: noInstall ? ['exec', '--no-yes'] : ['exec'],
     findPrefix: () =>
-      nearestNpmPrefix(vfs, ctx.cwd, (root, nearest, patterns) => {
+      nearestNpmPrefix(vfs, ctx.cwd, (root, nearest, { patterns, manifest }) => {
         const relative = nearest.slice(root === '/' ? 1 : root.length + 1);
         if (!includesWorkspace(relative, patterns)) return false;
-        workspace = nearest;
+        workspace = { cwd: nearest, manifest };
         return true;
       }),
   }).catch((error: unknown) => {
@@ -61,13 +61,14 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const cwd = workspace ?? ctx.cwd;
+  const cwd = workspace?.cwd ?? ctx.cwd;
   const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!workspace), {
     event: 'npx',
     command: quoteShellWord(bin, true),
     path: cwd,
     // npm 11.21.3 still starts a local bin with absent or malformed package.json.
-    manifest: await readManifest(vfs, config.localPrefix).catch(() => ({})),
+    manifest:
+      workspace?.manifest ?? (await readManifestFile(vfs, config.localPrefix).catch(() => ({}))),
     binDir,
   });
   // npm's sh drops environment entries it cannot import as variables.

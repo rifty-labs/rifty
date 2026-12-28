@@ -80,7 +80,7 @@ export async function readNpm(
     async findPrefix(named) {
       mapped = at(named ?? given.cwd);
       if (named !== undefined) {
-        if (await workspacePatterns(deps.vfs, mapped.cwd)) rejectNpmWorkspaces();
+        if (await workspaceAt(deps.vfs, mapped.cwd)) rejectNpmWorkspaces();
       } else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
       return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
     },
@@ -205,9 +205,13 @@ function printNpmHelp(ctx: CommandContext): void {
 
 type Manifest = Readonly<Record<string, unknown>>;
 
-export async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
-  const path = `${cwd}/package.json`;
-  if (!(await vfs.exists(path))) return {};
+async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
+  if (!(await vfs.exists(`${cwd}/package.json`))) return {};
+  return readManifestFile(vfs, cwd);
+}
+
+export async function readManifestFile(vfs: Vfs, cwd: string): Promise<Manifest> {
+  const path = `${cwd === '/' ? '' : cwd}/package.json`;
   const text = await vfs.readFileText(path);
   let parsed: unknown;
   try {
@@ -365,7 +369,7 @@ async function runPackageScript(
 export async function nearestNpmPrefix(
   vfs: Vfs,
   cwd: string,
-  workspace?: (root: string, nearest: string, patterns: readonly string[]) => boolean,
+  workspace?: (root: string, nearest: string, project: WorkspaceRoot) => boolean,
 ): Promise<string> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
@@ -375,10 +379,10 @@ export async function nearestNpmPrefix(
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
     // npm exec consults workspace declarations only above the nearest package.
     if (hasPackageJson && (!workspace || nearest !== null)) {
-      const patterns = await workspacePatterns(vfs, candidate);
-      if (patterns) {
+      const project = await workspaceAt(vfs, candidate);
+      if (project) {
         if (!workspace) rejectNpmWorkspaces();
-        if (nearest && workspace(candidate, nearest, patterns)) return candidate;
+        if (nearest && workspace(candidate, nearest, project)) return candidate;
       }
     }
     if (
@@ -393,20 +397,16 @@ export async function nearestNpmPrefix(
   }
 }
 
-async function workspacePatterns(vfs: Vfs, root: string): Promise<readonly string[] | undefined> {
-  const base = root === '/' ? '' : root;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await vfs.readFileText(`${base}/package.json`)) as unknown;
-  } catch {
-    // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
-    return;
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-  const workspaces = (parsed as Record<string, unknown>).workspaces;
-  if (!workspaces) return;
+interface WorkspaceRoot {
+  readonly manifest: Manifest;
+  readonly patterns: readonly string[];
+}
 
-  return npmWorkspaceDeclaration(workspaces);
+async function workspaceAt(vfs: Vfs, root: string): Promise<WorkspaceRoot | undefined> {
+  // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
+  const manifest = await readManifestFile(vfs, root).catch(() => undefined);
+  if (!manifest?.workspaces) return;
+  return { manifest, patterns: npmWorkspaceDeclaration(manifest.workspaces) };
 }
 
 function rejectNpmWorkspaces(): never {
