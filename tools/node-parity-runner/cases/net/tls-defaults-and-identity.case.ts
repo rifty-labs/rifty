@@ -36,7 +36,13 @@ for (const [host, cert] of [
   ['a.com', {}],
 ])
   console.log(host, check(host, cert));
-globalThis.URL = { createObjectURL() {} }; // as tests stub it
-console.log(check('::1', { subject: {}, subjectaltname: 'IP Address:0:0:0:0:0:0:0:1' }));
+// As tests stub it; the runner's process goes on with its own.
+const own = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+try {
+  globalThis.URL = { createObjectURL() {} };
+  console.log(check('::1', { subject: {}, subjectaltname: 'IP Address:0:0:0:0:0:0:0:1' }));
+} finally {
+  Object.defineProperty(globalThis, 'URL', own);
+}
 `,
 } satisfies ParityCase;
