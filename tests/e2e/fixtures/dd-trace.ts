@@ -2,9 +2,9 @@
  * dd-trace 6.32.0: starts with a program (it reads `process.config`), and finds a request's client among
  * the addresses proxies wrote (`net.BlockList`). hot-shots 19.0.0, a StatsD client, sends its metrics
  * where no agent listens (`node:dgram`); `ends.cjs` ends with a socket still open, `order.cjs` hears of the
- * refused datagram before its immediates. `sent.cjs`: an agent of the project, a process of its own, gets the
- * trace of a request to a server. `import.mjs`: `net` alone loads no `node-sockets.js`. What they
- * print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
+ * refused datagram before its immediates. `sent.cjs`: an agent it forks gets the one trace of
+ * a request, its client's span and its server's. `import.mjs`: `net` alone loads no `node-sockets.js`.
+ * What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
  */
 export const DD_TRACE_LOCK = 'e2e-dd-trace';
 
@@ -43,21 +43,26 @@ console.log(from('::ffff:172.16.0.1, 1.1.1.1'), from('169.254.10.1'));
 console.log(tracer.trace('work', (span) => { span.setTag('user', 5); return 'traced'; }));
 process.exit(0);
 `,
-  'agent.cjs': `require('http').createServer((req, res) => {
+  'agent.cjs': String.raw`let traces = '';
+require('http').createServer((req, res) => {
   const parts = [];
   req.on('data', (part) => parts.push(part)).on('end', () => {
-    const body = Buffer.concat(parts).toString('latin1');
-    const spans = ['web.request', 'http.request', '/hello'].filter((name) => body.includes(name));
-    if (req.url.endsWith('/traces')) process.send([req.method, req.url, req.headers['datadog-meta-lang'], ...spans].join(' '));
     res.setHeader('Content-Type', 'application/json');
     res.end('{"rate_by_service":{}}');
+    if (!req.url.endsWith('/traces')) return;
+    traces += Buffer.concat(parts).toString('latin1');
+    const spans = ['web.request', 'http.request'].filter((name) => traces.includes(name));
+    if (spans.length < 2) return;
+    const ids = new Set(traces.match(/trace_id\xcf[^]{8}/g));
+    const asked = ['GET', '/hello'].filter((text) => traces.includes(text));
+    process.send([req.method, req.url, req.headers['datadog-meta-lang'], ...asked, ...spans, ids.size].join(' '));
   });
 }).listen(0, function () { process.send(this.address().port); });
+process.on('disconnect', () => process.exit());
 `,
   'sent.cjs': `const agent = require('child_process').fork('./agent.cjs');
 agent.once('message', (port) => {
-  const none = { enabled: false };
-  require('dd-trace').init({ url: 'http://127.0.0.1:' + port, startupLogs: false, telemetry: none, remoteConfig: none });
+  require('dd-trace').init({ url: 'http://127.0.0.1:' + port, startupLogs: false });
   const http = require('http');
   const server = http.createServer((req, res) => res.end('hello')).listen(0, () => {
     http.get({ port: server.address().port, path: '/hello' }, (res) => {
@@ -74,8 +79,9 @@ export const DD_TRACE_RUNS: readonly (readonly [line: string, output: string])[]
   ['node import.mjs', '6 true true\n'],
   ['node ends.cjs', 'null 2 true\n'],
   ['node order.cjs', 'sent\nECONNREFUSED\nimmediate\nclose\n'],
-  // The first to load dd-trace: it keeps its tracer on `globalThis`, which no-COI commands share.
-  ['node sent.cjs', '200 hello\nPUT /v0.4/traces nodejs web.request http.request /hello\n'],
+  // The first to load dd-trace, which keeps its tracer, `url` too, on `globalThis`: no-COI commands share it
+  // (backlog distribution/no-coi-node-process-realm).
+  ['node sent.cjs', '200 hello\nPUT /v0.4/traces nodejs GET /hello web.request http.request 1\n'],
   ['node metrics.cjs', 'null undefined\nclosed undefined undefined\n'],
   ['node client.cjs', '8.8.8.8 2001:4860:4860::8888\n1.1.1.1 169.254.10.1\ntraced\n'],
 ];
