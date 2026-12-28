@@ -53,5 +53,19 @@ const error = new Error('later');
 console.log(hooked((e) => { kept = e; return 'returned'; }, () => error), kept.stack, typeof Object.getOwnPropertyDescriptor(error, 'stack').get);
 console.log(hooked((e) => e.stack.split('\n')[0], () => Object.freeze(new Error('frozen'))));
 console.log(hooked((e) => { throw new RangeError('hook'); }, () => { const e = new Error('x'); return { get stack() { try { return e.stack; } catch (x) { return x.message + typeof Object.getOwnPropertyDescriptor(e, 'stack').get; } } }; }));
+// The header is as of the first read in the hook, the hook's own calls as many as Node's.
+const inOffset = (hook, make) => String(offset(hook, make)).split('\n')[0];
+console.log(inOffset((e) => { e.name += ' [' + e.code + ']'; return e.stack; }, () => Object.assign(new Error('x'), { code: 'E1' })));
+console.log(inOffset((e) => { const text = e.stack; e.name = 'Late'; return text === e.stack && text; }, () => new Error('x')));
+let copy;
+console.log(inOffset((e) => { copy = Object.defineProperty({}, 'stack', Object.getOwnPropertyDescriptor(e, 'stack')); return [copy.stack, Object.create(e).stack === e.stack].join(); }, () => new Error('x')), copy.stack);
+let reads = 0;
+console.log(inOffset(() => reads, () => Object.defineProperty(new Error('x'), 'name', { get() { reads++; return 'N'; } })), reads);
+let calls = 0;
+const unread = new Error('unread');
+console.log(inOffset((e) => { calls++; throw new Error('no ' + calls); }, () => ({ get stack() { const seen = []; for (let i = 0; i < 2; i++) try { seen.push(unread.stack); } catch (e) { seen.push(e.message); } return seen.join(); } })));
+let made = 0;
+const byHand = new Error('by hand');
+console.log(inOffset(() => 'H' + ++made, () => ({ get stack() { return [Error.prepareStackTrace(byHand, []), byHand.stack].join(); } })));
 `,
 } satisfies ParityCase;

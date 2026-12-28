@@ -1,1 +1,1 @@
-- `vi.mock('./file')` in Vitest mocks the file: before, every pool ran the real module and said nothing. `error.stack` read inside `Error.prepareStackTrace` is Node's default text, with the source's file and places, not an internal `rifty-vm://` address.
+- `vi.mock('./file')` in Vitest mocks the file: before, the pools `forks` and `threads` ran the real module and said nothing. `error.stack` read inside `Error.prepareStackTrace` is Node's default text, with the source's file and places, not an internal `rifty-vm://` address.
