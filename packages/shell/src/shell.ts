@@ -20,6 +20,7 @@ import {
   isMissingBuiltin,
 } from './command-names.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
+import { syncVfs } from './commands/_sync-vfs.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { git } from './commands/git.ts';
@@ -52,7 +53,7 @@ import { type ShellCompletionResult, createShellCompleter } from './language-ser
 import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
-import { programDirName } from './program-dirs.ts';
+import { physicalCwd, programDirName } from './program-dirs.ts';
 import { Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -280,10 +281,11 @@ export class Shell {
         return npx(
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           () => this.activeFileSystem(),
+          () => syncVfs(this.activeFileSystem()),
           this.execBin,
           this.assertCommand,
           this.npxOptions,
-        )(args, ctx);
+        )(args, { ...ctx, cwd: physicalCwd(this.activeFileSystem(), ctx.cwd) });
       });
   }
 

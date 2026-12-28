@@ -33,6 +33,7 @@ export const cases = [
   'cd monorepo/packages/one/deep/src && npx probe',
   'cd monorepo/packages/excluded/src && npx probe',
   'cd monorepo/packages/except/src && npx probe',
+  'cd monorepo/packages/tree/src && npx probe',
   'cd monorepo/unrelated/src && npx probe',
   'node link.cjs && cd node_modules/linked && npx probe',
   'npx probe fail',
@@ -44,6 +45,7 @@ export const cases = [
   'node shell.cjs',
   'cd sub && npx probe',
   'cd own && npx probe',
+  'cd bash && npx probe',
   'cd mono/ws/a/sub && npx probe',
 ];
 export const files: Record<string, string> = {
@@ -55,6 +57,8 @@ export const files: Record<string, string> = {
   }),
   '.npmrc': 'ignore-scripts=true\n',
   'own/package.json': '{"name":"own","version":"2.0.0"}',
+  'bash/package.json': '{"name":"bash"}',
+  'bash/.npmrc': 'script-shell=/bin/bash\n',
   'sub/keep': '',
   'settings/package.json': '{"name":"settings"}',
   'settings/.npmrc': [
@@ -69,7 +73,9 @@ export const files: Record<string, string> = {
   'bad-array/sub/package.json': '{"name":"sub"}',
   'monorepo/package.json': JSON.stringify({
     name: 'monorepo',
-    workspaces: { packages: ['!packages/except', 'packages/**', '!packages/excluded'] },
+    workspaces: {
+      packages: ['!packages/except', 'packages/**', '!packages/excluded', '!packages/tree/**'],
+    },
   }),
   'monorepo/packages/one/package.json': '{"name":"one"}',
   'monorepo/packages/one/deep/package.json': '{"name":"deep"}',
@@ -78,6 +84,8 @@ export const files: Record<string, string> = {
   'monorepo/packages/excluded/src/keep': '',
   'monorepo/packages/except/package.json': '{"name":"except"}',
   'monorepo/packages/except/src/keep': '',
+  'monorepo/packages/tree/package.json': '{"name":"tree"}',
+  'monorepo/packages/tree/src/keep': '',
   'monorepo/unrelated/package.json': '{"name":"unrelated"}',
   'monorepo/unrelated/src/keep': '',
   'link.cjs': "require('node:fs').symlinkSync('../monorepo/packages/one','node_modules/linked')",
@@ -92,7 +100,7 @@ export const files: Record<string, string> = {
   'probe.cjs': `const env = process.env;
 const row = {cwd:process.cwd()};
 for(const key of Object.keys(env)){
-  if(/^(PATH$|npm_|INIT_CWD$|NODE$)/.test(key)) row[key]=env[key];
+  if(/^(PATH$|PWD$|npm_|INIT_CWD$|NODE$)/.test(key)) row[key]=env[key];
 }
 console.log(JSON.stringify(row));
 if(process.argv[2]==='fail')process.exitCode=23;`,
@@ -123,7 +131,7 @@ export function oracle(root: string) {
     return cases.map((line) => {
       const run = spawnSync('/bin/sh', ['-c', line], {
         cwd: app,
-        env: { PATH, HOME: dir },
+        env: { PATH, HOME: dir, PWD: app },
         encoding: 'utf8',
         timeout: 30000,
       });

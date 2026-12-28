@@ -19,7 +19,8 @@ function includesWorkspace(relative: string, patterns: readonly string[]): boole
       if (matchesGlob(relative, pattern)) member = true;
     }
   }
-  return member && !excluded.some((pattern) => matchesGlob(relative, pattern));
+  // As glob ignores: `dir/**` names `dir` itself too.
+  return member && !excluded.some((pattern) => matchesGlob(`${relative}/`, pattern));
 }
 
 /** npm exec runs in the caller's directory, or the member's root in a workspace.
@@ -58,8 +59,9 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   }
   const given = { ...ctx, config };
   checkSettings(given, npmLog(given));
+  // The bin runs without a shell: any of sh's kin would start the same program.
   const shell = config.get('script-shell');
-  if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:da)?sh$/.test(String(shell)))
+  if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
   const cwd = workspace?.cwd ?? ctx.cwd;
   const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!workspace), {
@@ -71,6 +73,8 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
       workspace?.manifest ?? (await readManifestFile(vfs, config.localPrefix).catch(() => ({}))),
     binDir,
   });
+  // sh corrects a `PWD` that names another directory; the caller's named `ctx.cwd`.
+  if (cwd !== ctx.cwd) env.PWD = cwd;
   // npm's sh drops environment entries it cannot import as variables.
   for (const key of Object.keys(env)) if (!/^[A-Za-z_]\w*$/.test(key)) delete env[key];
   return { cwd, env };

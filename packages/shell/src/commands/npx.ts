@@ -1,12 +1,10 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { normalizePackageBin } from '@riftydev/npm-client/installed';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
-import { physicalCwd } from '../program-dirs.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
-import { syncVfs } from './_sync-vfs.ts';
 
 export type NpxContext = (
   vfs: Vfs,
@@ -60,10 +58,14 @@ function packageBin(name: string, bins: Readonly<Record<string, string>>): strin
   return Object.hasOwn(bins, own) ? own : undefined;
 }
 
-/** Local npm exec subset; resolution and execution keep their existing owners. */
+/**
+ * Local npm exec subset; resolution and execution keep their existing owners. `ctx.cwd` is physical.
+ * Loaded by the first `npx`: an import of the shell's own modules here would split its first chunk.
+ */
 export function npx(
   resolveBin: (name: string, cwd: string) => CommandResolution,
   fileSystem: () => FsSync,
+  asyncFileSystem: () => Vfs,
   execute: BinExecutor | undefined,
   assertCommand: ShellOptions['assertCommand'],
   { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
@@ -81,14 +83,13 @@ export function npx(
     const name = args[index++];
     if (!name) return other('shell.npx.interactive', args, ctx);
     const argv = args.slice(index);
-    const cwd = physicalCwd(fileSystem(), ctx.cwd);
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
     let selected: CommandResolution = bare
-      ? resolveBin(name, cwd)
+      ? resolveBin(name, ctx.cwd)
       : { kind: 'miss', reason: 'bare' };
     if (selected.kind !== 'file') {
-      const found = installedPackage(fileSystem(), name, cwd);
+      const found = installedPackage(fileSystem(), name, ctx.cwd);
       if (found === undefined) {
         if (bare) assertCommand?.(name, argv);
         const spec = !bare && !PACKAGE_NAME.test(name);
@@ -105,7 +106,7 @@ export function npx(
         return 1;
       }
       bin = own;
-      selected = resolveBin(bin, cwd);
+      selected = resolveBin(bin, ctx.cwd);
     }
     // The program's name, whichever way it was asked for.
     assertCommand?.(bin, argv);
@@ -121,8 +122,8 @@ export function npx(
     // npm prepends the bin directory only on a direct hit, before package-name lookup.
     const binDir = name === bin ? dirname(selected.path) : undefined;
     const script = await npxContext(
-      syncVfs(fileSystem()),
-      { ...ctx, cwd },
+      asyncFileSystem(),
+      ctx,
       bin,
       binDir,
       args[0] === '--no-install',

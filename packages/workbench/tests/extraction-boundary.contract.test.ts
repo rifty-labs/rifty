@@ -448,7 +448,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 246 → 247 (ADR-0695): workers/owner-package-restore.ts, saved and deferred install recovery.
     // 247 → 248: workers/install-claim-time.ts, one place that keeps the time of node_modules around
     // the install stamp for both of its writers.
-    expect(packageProductionFiles).toHaveLength(248);
+    // 248 → 250: glue/npm-npx.ts, the environment of a local npx, loaded by its first call;
+    // glue/npm-commands.ts, what every start loads of it, out of npm-entry.ts (which npm-npx.ts reads).
+    expect(packageProductionFiles).toHaveLength(250);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

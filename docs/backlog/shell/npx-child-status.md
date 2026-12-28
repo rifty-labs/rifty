@@ -17,10 +17,23 @@ The Workbench terminal reports `{code:null,signal:'SIGTERM'}`. Without COI
 `project.run` reports 143. Distinguish cancellation of the whole command
 (`local-npx.spec.ts`).
 
-With `script-shell=/bin/bash` in .npmrc or `npm_config_script_shell=/bin/bash`,
-the same npm starts `probe` and a missing shell exits 254 (ENOENT). Local
-`npx` runs the bin directly. A shell other than sh or dash now stops it at
-`npm.exec.script-shell` (compat, Local npx).
+With `script-shell=/custom/sh` (missing) the same npm prints `npm error code
+ENOENT`, `syscall spawn /custom/sh` and exits 254, for `npx probe` and
+`npm run`. Local `npx` stops at `npm.exec.script-shell`; `npm run` runs the
+script by sh without a word, as before.
+
+Measured against the same npm at 6785da32db, local `npx` in both modes:
+
+- `workspaces=true` in the root's .npmrc: npm runs the program in every member,
+  rifty once in the root. In a member `workspaces=false`, and `global=true`
+  anywhere: npm exits 1, rifty runs the program.
+- Two members of one name: npm exits 1, rifty runs the program. A directory of
+  the pattern with `node_modules` and no package.json counts as a member.
+- `omit=dev`: npm sets `NODE_ENV=production`. A `user-agent` setting reaches
+  npm's child. In a terminal npm sets `COLOR=1`. rifty does none of these, nor
+  under `npm run`.
+- A member's own .npmrc: no `ignoring workspace config` warning. An invalid
+  `registry` or `_auth`: exit 1 as npm, in rifty's words (`npx: …`).
 
 Separate observation for the image route in both modes. With the unmodified
 probe, `npx -c probe` exports `npm_config_workspaces_update=""` from the
