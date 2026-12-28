@@ -227,6 +227,7 @@ const pw = (file: string, title: string) =>
   `  1 failed\n    [chromium] › ${file}:3:1 › ${title} \n\n  1) [chromium] › ${file}:3:1 › ${title} ───\n\n    Error: boom\n`;
 
 const X = 'packages/a/tests/x.test.ts > suite > flaky';
+const unit = (...ids: string[]) => ({ 'unit-and-conformance (run)': vitest(...ids) });
 const go = (w: ReturnType<typeof world>, runId: number, all = false) =>
   collect(w.source, { repo: REPO, to: TO, runId, all });
 
@@ -385,6 +386,43 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     expect(c.occurrences).toEqual([
       expect.objectContaining({ sig: `test:${X}`, run: r, event: 'merge_group', branch: QUEUE }),
     ]);
+  });
+
+  // A push to main runs the browser lanes its candidate left to a probe (ADR-0588 correction
+  // 2026-12-28): no PR is ejected by its red, so the first one is filed.
+  it('files the first red of a test on a push to main, whatever other tree shows it', async () => {
+    const w = world();
+    w.mainMoved('q1', 4, ['m0', 'p1']);
+    const r = w.run('q1', 'main', 5, { 'browser-unit-chromium (3)': vitest(X) }, { event: 'push' });
+    const c = await go(w, r);
+    expect(c.occurrences).toEqual([
+      expect.objectContaining({ sig: `test:${X}`, title: `main red: ${X}`, run: r, event: 'push' }),
+    ]);
+    expect(c.rows.map((x: { outcome: string }) => x.outcome)).toEqual([
+      expect.stringMatching(/^filed: red on main/),
+    ]);
+  });
+
+  it('one issue per test: a red on main joins the open one its queue red opened, and the reverse', async () => {
+    const w = world();
+    w.run('p2', 'b2', 1, unit(X));
+    const q = w.run('q1', QUEUE, 3, unit(X), mg);
+    const o = { repo: REPO, to: TO, all: true, dry: false, serverUrl: 'https://h' };
+    const { all, store } = issues();
+    await sentryRun(w.source, store, { ...o, runId: q });
+    const push = w.run('m0', 'main', 5, unit(X), { event: 'push' });
+    await sentryRun(w.source, store, { ...o, runId: push });
+    expect(all.map((i) => i.title)).toEqual([`flake: ${X}`]);
+    expect(stateOf(all[0]?.body).seen).toHaveLength(3);
+
+    const w2 = world();
+    const first = w2.run('m0', 'main', 1, unit(X), { event: 'push' });
+    const second = issues();
+    await sentryRun(w2.source, second.store, { ...o, runId: first });
+    const later = w2.run('q1', QUEUE, 5, unit(X), mg);
+    await sentryRun(w2.source, second.store, { ...o, runId: later });
+    expect(second.all.map((i) => i.title)).toEqual([`main red: ${X}`]);
+    expect(stateOf(second.all[0]?.body).seen).toHaveLength(2);
   });
 
   it("never files a merge-queue red seen only on its own PR's runs (PR-caused, the PR's tree)", async () => {
@@ -554,7 +592,6 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
 // from two PRs renaming one class, 2026-12-24. A test id is filed once a queue candidate or a push
 // reds it, or while its issue is open.
 describe('flake-sentry: a test id red on PR runs only', () => {
-  const unit = (...ids: string[]) => ({ 'unit-and-conformance (run)': vitest(...ids) });
   const outcome = (c: { rows: Array<{ run: number; outcome: string }> }, run: number) =>
     c.rows.find((x) => x.run === run)?.outcome;
 

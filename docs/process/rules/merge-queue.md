@@ -6,12 +6,18 @@ Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0
 
 - PR run, on every push: static + build + node. Its green `CI gate` admits to
   the queue.
-- Browser probe, on your command: build + every browser lane on the head (§Browser probe).
-  Browser lanes locally: the spec files being edited.
-- Queue candidate, on enqueue: every lane on `main` + the PRs ahead + the PR (branch
-  `gh-readonly-queue/main/pr-<N>-<the head it is built on>`). One PR per candidate, up to 3
+- Browser probe, on your command: build + packed + every browser lane on the head (§Browser
+  probe). Browser lanes locally: the spec files being edited.
+- Queue candidate, on enqueue: static + build + node + packed on `main` + the PRs ahead + the
+  PR; the browser lanes too unless a green probe of the PR's head stands for them — `Change
+  scope`'s log and the `CI gate` line name the probe, or why none counts (none, red, re-run,
+  cancelled, another head, API unreadable). Its branch:
+  `gh-readonly-queue/main/pr-<N>-<the head it is built on>`. One PR per candidate, up to 3
   built at once, each on the one ahead of it: a red names its PR only once the candidates
   ahead of it landed. The queue merges on the candidate's green `CI gate`.
+- `main`, after the merge: the browser lanes its candidate skipped. One run at a time; the
+  newest waits and replaces an older waiting one, so one run may cover several merges. It is no
+  one's gate: a red → `flake-incidents.md` §A red on `main`.
 - Read the run instead of rebuilding the head. `CI gate` is read by state
   (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
 - The branch merges `main` only on a conflict (a red static stage on the merge with current
@@ -19,7 +25,7 @@ Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0
 
 ## Browser probe
 
-A whole browser lane on your head is CI's: 22 parallel jobs, ≈ 20–25 min, no local core.
+A whole browser lane on your head is CI's: 23 parallel jobs, ≈ 20–25 min, no local core.
 
 ```sh
 gh workflow run ci.yml --ref <branch>
@@ -29,13 +35,15 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
 - Runs on the branch head as pushed (not merged with `main`); static and node are the
   head's PR run's.
 - Verdict: the job `CI probe gate`. The run has no `CI gate`: it neither admits to the queue
-  nor blocks it, and flake-sentry files nothing from it.
+  nor blocks it, and flake-sentry files nothing from it. Green, it saves the candidate its
+  browser lanes; without it the candidate runs them (≈ 20 more jobs).
 - Required: on the head you are about to mark ready (§Ready). None for a diff the PR run's
   `Change scope` reads `code=false`.
 - On demand: where you would otherwise replay a whole lane locally — before the review,
   after a fix to what a browser lane reads. Not on every push.
 - One verdict per head: a head with a `CI probe gate` verdict is not probed again, red
-  included (a red stays red). No verdict (the run was cancelled before `CI probe gate`
+  included (a red stays red: a green second probe beside it, or a re-run one, does not count,
+  the candidate runs the browser lanes). No verdict (the run was cancelled before `CI probe gate`
   concluded) → probe again; a timed-out lane the gate reads red is a red (traps
   ci-cancelled-vs-timeout).
 - A new probe of a branch cancels its unfinished one; a push does not — `gh run cancel` the

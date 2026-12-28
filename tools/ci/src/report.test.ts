@@ -621,6 +621,41 @@ describe('merge queue (ADR-0588)', () => {
     expect(inv(await report(w), 'I3').value).toBe('p50 42 min, p90 42 min (n = 1)');
   });
 
+  // ADR-0588 correction 2026-12-28: a green probe of the PR head stands for the browser lanes
+  const probed = (start: number, o: Record<string, string> = {}) => [
+    ...ciJobs(start, { 'lint-and-typecheck': 'skipped', ...o }).filter(
+      (j) => !j.name.startsWith('browser-unit'),
+    ),
+    job('browser-unit-chromium', start + 1, 0, 'skipped', 1, false),
+    job('packed-consumer', start + 1, 18, o['packed-consumer'] ?? 'success'),
+  ];
+
+  it('a candidate that rested on a probe ran no browser lane: no full run, its wall named apart (I3), not in I2', async () => {
+    const w = world();
+    w.add({ ...Q(1), head_sha: 'm1' }, probed(10));
+    const only = await report(w);
+    expect(inv(only, 'I3').verdict).toBe('not computed');
+    expect(inv(only, 'I2').value).toContain('(0 / 0 heavy runs)');
+    expect(only.incomplete).toEqual([]);
+    expect(only.queue.passed).toHaveLength(1);
+    w.add({ ...Q(2), head_sha: 'p2' }, ciJobs(10));
+    const i3 = inv(await report(w), 'I3') as { value: string; caveats: string[] };
+    expect(i3.value).toBe('p50 42 min, p90 42 min (n = 1)');
+    expect(i3.caveats.join('\n')).toContain(
+      'Candidates resting on a browser probe, not counted: 1 (p50 42 min, p90 42 min)',
+    );
+  });
+
+  it('a red packed job of a candidate is a red test job: the ejection is read, never lost', async () => {
+    const w = world();
+    const red = w.add(
+      { ...Q(1), head_sha: 'p3', conclusion: 'failure' },
+      probed(10, { 'packed-consumer': 'failure', 'CI gate': 'failure' }),
+    );
+    // no test id in its log: fail-closed, non-PR
+    expect((await report(w)).queue.nonPr).toEqual([red.id]);
+  });
+
   it("I4 reads a queue merge by its merge_group gate on the landed commit, not the PR head's", async () => {
     const w = world();
     w.pushes[1].type = 'merge_queue_merge';

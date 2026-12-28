@@ -2,7 +2,8 @@
 // rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
 // tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
 // A test id is filed only once a queue candidate or a push reds it too, or its issue is open
-// (`FILED_ON`): two PRs breaking one test are each other's other tree, never a flake.
+// (`FILED_ON`): two PRs breaking one test are each other's other tree, never a flake. A red on a push
+// to main is filed at its first sighting: no PR's run or ejection answers for it.
 // Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
@@ -139,7 +140,8 @@ export async function collect(source, { repo, to, runId, all, open = () => false
       branch: run.head_branch,
       created: run.created_at,
     };
-    if (v.kind === 'no-reexec') {
+    const onMain = run.event === 'push';
+    if (v.kind === 'no-reexec' && !onMain) {
       rows.push({
         ...base(run, job),
         what: /** @type {string} */ (id),
@@ -155,10 +157,13 @@ export async function collect(source, { repo, to, runId, all, open = () => false
       });
       continue;
     }
-    if (v.kind === 'other-tree' && id !== null) {
+    if ((v.kind === 'other-tree' || v.kind === 'no-reexec') && id !== null) {
+      // one issue per test id: the title is only what it was when first filed
       const sig = `test:${id}`;
-      occurrences.push({ ...occ, sig, title: `flake: ${id}`, assertion: await assertion(job, id) });
-      rows.push({ ...base(run, job), what: id, outcome: `filed: ${v.why}` });
+      const title = `${onMain ? 'main red' : 'flake'}: ${id}`;
+      occurrences.push({ ...occ, sig, title, assertion: await assertion(job, id) });
+      const why = v.kind === 'no-reexec' ? 'red on main, its first sighting' : v.why;
+      rows.push({ ...base(run, job), what: id, outcome: `filed: ${why}` });
       continue;
     }
     const kind = /** @type {keyof typeof UNCLASSIFIED} */ (v.kind);

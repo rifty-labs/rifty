@@ -15,9 +15,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NODE_CLI_EVAL_ORACLE_VERSION } from '../node-parity-runner/src/node-cli-eval.ts';
 import {
+  browserProof,
+  candidateHead,
   changedPathsBetween,
   isDocumentationOnlyPath,
   isProcessPath,
+  probeProof,
   processOnly,
   queueProof,
   requiresHeavyCi,
@@ -180,27 +183,27 @@ describe('CI change scope', () => {
         writeFileSync(join(root, 'docs/adr/README.md'), 'adr 2\n');
         writeFileSync(join(root, '.agents/skills/a/SKILL.md'), 'skill\n');
       });
-      expect(out(base, process)).toBe('code=false\nproof=\nprocess=true\n');
+      expect(out(base, process)).toBe('code=false\nproof=\nprocess=true\nbrowser_proof=\n');
       const deleted = step('delete a process file', () =>
         rmSync(join(root, 'docs/process/traps.md')),
       );
-      expect(out(process, deleted)).toBe('code=false\nproof=\nprocess=true\n');
+      expect(out(process, deleted)).toBe('code=false\nproof=\nprocess=true\nbrowser_proof=\n');
       const docs = step('process + README', () => {
         writeFileSync(join(root, 'docs/adr/README.md'), 'adr 3\n');
         writeFileSync(join(root, 'README.md'), 'readme 2\n');
       });
-      expect(out(deleted, docs)).toBe('code=false\nproof=\nprocess=false\n');
+      expect(out(deleted, docs)).toBe('code=false\nproof=\nprocess=false\nbrowser_proof=\n');
       const mixed = step('process + code', () => {
         writeFileSync(join(root, 'docs/adr/README.md'), 'adr 4\n');
         writeFileSync(join(root, 'packages/vfs/src/index.ts'), 'export const x = 1;\n');
       });
-      expect(out(docs, mixed)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(out(docs, mixed)).toBe('code=true\nproof=\nprocess=false\nbrowser_proof=\n');
       const unknown = step('unknown path', () => writeFileSync(join(root, 'notes.txt'), 'n\n'));
-      expect(out(mixed, unknown)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(out(mixed, unknown)).toBe('code=true\nproof=\nprocess=false\nbrowser_proof=\n');
       const deletedCode = step('delete code', () =>
         rmSync(join(root, 'packages/vfs/src/index.ts')),
       );
-      expect(out(unknown, deletedCode)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(out(unknown, deletedCode)).toBe('code=true\nproof=\nprocess=false\nbrowser_proof=\n');
       // --no-renames: both sides of a move count
       const intoProcess = step('code into a process dir', () =>
         renameSync(join(root, 'notes.txt'), join(root, 'docs/process/notes.md')),
@@ -209,20 +212,32 @@ describe('CI change scope', () => {
         'docs/process/notes.md',
         'notes.txt',
       ]);
-      expect(out(deletedCode, intoProcess)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(out(deletedCode, intoProcess)).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
       const outOfProcess = step('process file out to code', () =>
         renameSync(join(root, 'docs/process/notes.md'), join(root, 'packages/vfs/src/notes.md')),
       );
-      expect(out(intoProcess, outOfProcess)).toBe('code=true\nproof=\nprocess=false\n');
-      // empty diff, an unreadable base, a candidate without a base: the full gate
-      expect(out(outOfProcess, outOfProcess)).toBe('code=true\nproof=\nprocess=false\n');
-      expect(out('f'.repeat(40), process)).toBe('code=true\nproof=\nprocess=false\n');
-      expect(scope(root, ['merge_group', base, process])).toBe(
-        'code=false\nproof=\nprocess=true\n',
+      expect(out(intoProcess, outOfProcess)).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
       );
-      expect(scope(root, ['merge_group', '', process])).toBe('code=true\nproof=\nprocess=false\n');
+      // empty diff, an unreadable base, a candidate without a base: the full gate
+      expect(out(outOfProcess, outOfProcess)).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
+      expect(out('f'.repeat(40), process)).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
+      expect(scope(root, ['merge_group', base, process])).toBe(
+        'code=false\nproof=\nprocess=true\nbrowser_proof=\n',
+      );
+      expect(scope(root, ['merge_group', '', process])).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
       // a push is never process-scoped: its full gate or the queue's proof
-      expect(scope(root, ['push', '', process])).toBe('code=true\nproof=\nprocess=false\n');
+      expect(scope(root, ['push', '', process])).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -358,6 +373,7 @@ describe('CI change scope', () => {
     expect(workflow).toMatch(/\n {2}workflow_dispatch:\n\npermissions:/u);
     expect(scope).toContain('permissions:\n      contents: read\n      actions: read');
     expect(scope).toContain('proof: ${{ steps.classify.outputs.proof }}');
+    expect(scope).toContain('browser_proof: ${{ steps.classify.outputs.browser_proof }}');
     expect(scope).toContain(
       'BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}',
     );
@@ -380,7 +396,19 @@ describe('CI change scope', () => {
     const common = `if: \${{ !cancelled() && ${waited} && needs.change-scope.outputs.code != 'false'`;
     const commonBrowser = `if: \${{ !cancelled() && ${waitedOrProbe} && needs.change-scope.outputs.code != 'false'`;
     const browser =
-      "github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}";
+      "github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}";
+    // the packed size and consumer proofs: as the browser lanes, but a probe never stands in for
+    // them — a queue candidate always runs them (size is what two green PRs break together)
+    expect(jobBlock(workflow, 'packed-consumer')).toContain(
+      'needs: [change-scope, lint-and-typecheck]',
+    );
+    expect(jobBlock(workflow, 'packed-consumer')).toContain(
+      `${commonBrowser} && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}`,
+    );
+    expect(jobBlock(workflow, 'packed-consumer')).toContain(
+      'run: node tests/integration/workbench-packed-consumer.mjs --with-budgets',
+    );
+    expect(jobBlock(workflow, 'e2e-chromium')).not.toContain('lane: packed');
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       `${common} && needs.change-scope.outputs.proof == '' }}`,
     );
@@ -393,7 +421,10 @@ describe('CI change scope', () => {
       const block = jobBlock(workflow, job);
       expect(block, job).toContain('needs: [change-scope, lint-and-typecheck]');
       expect(block, job).toContain(`${commonBrowser} && ${browser}`);
+      // main's runs go one at a time: a hung job may not hold the next one for GitHub's 6 h
+      expect(block, job).toMatch(/\n {4}timeout-minutes: 90\b/u);
     }
+    expect(jobBlock(workflow, 'e2e-deploy')).toMatch(/\n {4}timeout-minutes: 90\b/u);
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
     );
@@ -423,13 +454,16 @@ describe('CI change scope', () => {
       "name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}",
     );
     expect(gate).toContain('if: ${{ !cancelled() }}');
-    // Cancel group only for PRs; push/merge_group runs get their own group.
+    // A PR's newer push and a branch's newer probe cancel the older run; a candidate has its own
+    // group; pushes to main share one, never cancelled mid-run: one runs, the newest waits.
     expect(workflow).toContain(
-      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || format('run-{0}', github.run_id) }}\n  cancel-in-progress: true",
+      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || github.event_name == 'push' && 'main' || format('run-{0}', github.run_id) }}\n  cancel-in-progress: ${{ github.event_name != 'push' }}\n",
     );
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('EVENT: ${{ github.event_name }}');
     expect(gate).toContain('PROOF: ${{ needs.change-scope.outputs.proof }}');
+    expect(gate).toContain('BROWSER_PROOF: ${{ needs.change-scope.outputs.browser_proof }}');
+    expect(gate).toContain('PACKED_RESULT: ${{ needs.packed-consumer.result }}');
     expect(jobBlock(workflow, 'change-scope')).not.toMatch(/^ {4}(if|needs):/mu);
     expect(scope).toContain('process: ${{ steps.classify.outputs.process }}');
     expect(gate).toContain('PROCESS: ${{ needs.change-scope.outputs.process }}');
@@ -442,6 +476,7 @@ describe('CI change scope', () => {
       'static-queue',
       'build',
       'unit-and-conformance',
+      'packed-consumer',
       'e2e-chromium',
       'e2e-deploy',
       'browser-unit-chromium',
@@ -457,7 +492,8 @@ describe('CI change scope', () => {
         ...QUEUE_PROOF_JOBS.light,
         ...QUEUE_PROOF_JOBS.build,
         ...QUEUE_PROOF_JOBS.skipped,
-        ...QUEUE_PROOF_JOBS.heavy,
+        ...QUEUE_PROOF_JOBS.always,
+        ...QUEUE_PROOF_JOBS.browser,
       ].sort(),
     ).toEqual([...needs.filter((n) => n !== 'change-scope'), 'CI gate'].sort());
   });
@@ -488,11 +524,17 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       writeFileSync(join(root, 'packages/vfs/src/index.ts'), 'export const x = 1;\n');
       const code = commit(root, 'code candidate');
 
-      expect(scope(root, ['merge_group', base, docs])).toBe('code=false\nproof=\nprocess=false\n');
-      expect(scope(root, ['merge_group', docs, code])).toBe('code=true\nproof=\nprocess=false\n');
-      expect(scope(root, ['merge_group', '', code])).toBe('code=true\nproof=\nprocess=false\n');
+      expect(scope(root, ['merge_group', base, docs])).toBe(
+        'code=false\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
+      expect(scope(root, ['merge_group', docs, code])).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
+      expect(scope(root, ['merge_group', '', code])).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+      );
       expect(scope(root, ['merge_group', 'f'.repeat(40), docs])).toBe(
-        'code=true\nproof=\nprocess=false\n',
+        'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -501,7 +543,9 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
 
   it('gives a push the full gate when its proof cannot be read', () => {
     const sha = 'a'.repeat(40);
-    expect(scope(process.cwd(), ['push', '', sha])).toBe('code=true\nproof=\nprocess=false\n');
+    expect(scope(process.cwd(), ['push', '', sha])).toBe(
+      'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+    );
     // an API that answers nothing (closed port): unreadable, full gate
     expect(
       scope(process.cwd(), ['push', '', sha], {
@@ -510,7 +554,7 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
         GITHUB_TOKEN: 't',
         GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/ci.yml@refs/heads/main',
       }),
-    ).toBe('code=true\nproof=\nprocess=false\n');
+    ).toBe('code=true\nproof=\nprocess=false\nbrowser_proof=\n');
   });
 
   const SHA = 'c'.repeat(40);
@@ -524,14 +568,19 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
     { name: 'unit-and-conformance (run, 1, 2)', conclusion: 'success' },
     { name: 'unit-and-conformance (parity)', conclusion: 'success' },
     { name: 'e2e-chromium (heavy, 1, 2)', conclusion: 'success' },
-    { name: 'e2e-chromium (packed)', conclusion: 'success' },
+    { name: 'e2e-chromium (light, 1, 4)', conclusion: 'success' },
+    { name: 'packed-consumer', conclusion: 'success' },
     { name: 'e2e-deploy', conclusion: 'success' },
     { name: 'browser-unit-chromium (1)', conclusion: 'success' },
     { name: 'no-coi-chromium (1)', conclusion: 'success' },
     { name: 'browser-floor-chromium', conclusion: 'success' },
     { name: 'CI gate', conclusion: 'success' },
   ];
-  const heavy = (j: Job) => (QUEUE_PROOF_JOBS.heavy as string[]).some((h) => j.name.startsWith(h));
+  const isBrowser = (j: Job) =>
+    (QUEUE_PROOF_JOBS.browser as string[]).some((h) => j.name.startsWith(h));
+  const heavy = (j: Job) =>
+    isBrowser(j) || (QUEUE_PROOF_JOBS.always as string[]).some((h) => j.name.startsWith(h));
+  const probed = green.map((j) => (isBrowser(j) ? { ...j, conclusion: 'skipped' } : j));
   const run = { id: 7, event: 'merge_group', head_sha: SHA, path: PATH };
   const prove = (runs: unknown[], jobs: Job[]) =>
     queueProof(runs, async () => jobs, SHA, PATH) as Promise<{ run: number | null; why: string[] }>;
@@ -543,6 +592,15 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
   it('proves a push by a green docs-only candidate: every node and browser lane skipped', async () => {
     const docs = green.map((j) => (heavy(j) ? { ...j, conclusion: 'skipped' } : j));
     expect((await prove([run], docs)).run).toBe(7);
+  });
+
+  it('proves a push by a green candidate that rested on a probe: its browser lanes skipped', async () => {
+    expect((await prove([run], probed)).run).toBe(7);
+    // the lanes a probe never stands in for, skipped beside it: no proof
+    for (const name of ['packed-consumer', 'unit-and-conformance (run, 1, 2)']) {
+      const jobs = probed.map((j) => (j.name === name ? { ...j, conclusion: 'skipped' } : j));
+      expect((await prove([run], jobs)).run, name).toBeNull();
+    }
   });
 
   it('proves a push by a green process-only candidate: build skipped beside skipped lanes only', async () => {
@@ -593,7 +651,11 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
 
   // The live path: `main` reads the runs API (a local HTTP server stands in for GitHub, the
   // external boundary) and prints the proof the gate rests on.
-  async function pushScope(api: (path: string) => unknown): Promise<string> {
+  async function liveScope(
+    args: string[],
+    api: (path: string) => unknown,
+    cwd = process.cwd(),
+  ): Promise<string> {
     const server = createServer((req, res) => {
       const body = api(req.url ?? '');
       res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
@@ -605,8 +667,9 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       return await new Promise((ok, fail) =>
         execFile(
           'node',
-          [SCRIPT, 'push', '', SHA],
+          [SCRIPT, ...args],
           {
+            cwd,
             encoding: 'utf8',
             env: {
               PATH: process.env.PATH ?? '',
@@ -623,28 +686,47 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       server.close();
     }
   }
-  const runsApi =
-    (runs: unknown[], jobs: Job[], total = runs.length) =>
-    (path: string) =>
-      path === `/repos/o/r/actions/runs?event=merge_group&head_sha=${SHA}&per_page=100`
-        ? { total_count: total, workflow_runs: runs }
-        : path === '/repos/o/r/actions/runs/7/jobs?per_page=100'
-          ? { total_count: jobs.length, jobs }
-          : undefined;
+  const pushScope = (api: (path: string) => unknown) => liveScope(['push', '', SHA], api);
+  type Run = { id: number; event: string; head_sha: string; path: string; run_attempt?: number };
+  /** GitHub's answers: a workflow's runs by head SHA, a run's jobs by its id; else 404. */
+  const github =
+    (runs: Run[], jobsOf: Record<number, Job[]>, total?: number) =>
+    (url: string): unknown => {
+      const sha =
+        /^\/repos\/o\/r\/actions\/workflows\/ci\.yml\/runs\?head_sha=(\w+)&per_page=100$/u.exec(
+          url,
+        )?.[1];
+      if (sha) {
+        const at = runs.filter((r) => r.head_sha === sha);
+        return { total_count: total ?? at.length, workflow_runs: at };
+      }
+      const id = /^\/repos\/o\/r\/actions\/runs\/(\d+)\/jobs\?per_page=100$/u.exec(url)?.[1];
+      const jobs = id === undefined ? undefined : jobsOf[Number(id)];
+      return jobs && { total_count: jobs.length, jobs };
+    };
+  const runsApi = (runs: Run[], jobs: Job[], total?: number) => github(runs, { 7: jobs }, total);
 
   it('prints the proving run id on a push the queue proved (live API path)', async () => {
-    expect(await pushScope(runsApi([run], green))).toBe('code=true\nproof=7\nprocess=false\n');
+    expect(await pushScope(runsApi([run], green))).toBe(
+      'code=true\nproof=7\nprocess=false\nbrowser_proof=7\n',
+    );
   });
 
   it('prints no proof when the live API shows none, a red gate or a short page', async () => {
-    expect(await pushScope(runsApi([], green))).toBe('code=true\nproof=\nprocess=false\n');
+    expect(await pushScope(runsApi([], green))).toBe(
+      'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+    );
     const red = green.map((j) => (j.name === 'CI gate' ? { ...j, conclusion: 'failure' } : j));
-    expect(await pushScope(runsApi([run], red))).toBe('code=true\nproof=\nprocess=false\n');
+    expect(await pushScope(runsApi([run], red))).toBe(
+      'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+    );
     expect(await pushScope(runsApi([{ ...run, path: `${PATH}@refs/heads/main` }], green))).toBe(
-      'code=true\nproof=\nprocess=false\n',
+      'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
     );
     // more runs than one page served: unreadable, full gate
-    expect(await pushScope(runsApi([run], green, 101))).toBe('code=true\nproof=\nprocess=false\n');
+    expect(await pushScope(runsApi([run], green, 101))).toBe(
+      'code=true\nproof=\nprocess=false\nbrowser_proof=\n',
+    );
   });
 
   it('takes the first proving run among several (a red attempt beside a green one)', async () => {
@@ -657,6 +739,218 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
     expect(out.run).toBe(7);
     expect(out.why).toEqual(['merge_group run 6: CI gate']);
   });
+
+  // A candidate whose PR head has a green browser probe does not repeat the browser lanes
+  // (ADR-0588 correction 2026-12-28); main's push runs them.
+  const probe = { id: 5, event: 'workflow_dispatch', head_sha: SHA, path: PATH, run_attempt: 1 };
+  const probeJobs: Job[] = green.map((j) =>
+    j.name === 'CI gate'
+      ? { name: 'CI probe gate', conclusion: 'success' }
+      : j.name === 'static-queue' || j.name.startsWith('unit-')
+        ? { ...j, conclusion: 'skipped' }
+        : j,
+  );
+  const probing = (runs: unknown[], jobsOf: Record<number, Job[]> = { 5: probeJobs }) =>
+    probeProof(runs, async (id: number) => jobsOf[id] ?? [], SHA, PATH) as Promise<{
+      run: number | null;
+      why: string[];
+    }>;
+  const but = (jobs: Job[], name: string, conclusion: string | null) =>
+    jobs.map((j) => (j.name === name ? { ...j, conclusion } : j));
+
+  it("takes a green probe of the PR's own head", async () => {
+    expect(await probing([probe])).toEqual({ run: 5, why: [] });
+    // a branch cut before `packed-consumer` was a job of its own ran it as an e2e-chromium lane
+    const old = probeJobs.map((j) =>
+      j.name === 'packed-consumer' ? { ...j, name: 'e2e-chromium (packed)' } : j,
+    );
+    expect((await probing([probe], { 5: old })).run).toBe(5);
+  });
+
+  it('takes no probe of another head, workflow or event, no red, cancelled, unfinished or re-run one', async () => {
+    expect((await probing([])).why).toEqual([`no browser probe of ${SHA}`]);
+    for (const other of [
+      { ...probe, head_sha: 'd'.repeat(40) },
+      { ...probe, path: '.github/workflows/nightly.yml' },
+      { ...probe, event: 'pull_request' },
+      { ...probe, event: 'push' },
+    ])
+      expect((await probing([other])).why, JSON.stringify(other)).toEqual([
+        `no browser probe of ${SHA}`,
+      ]);
+    // the verdict, and every browser job: not a success → no proof
+    for (const j of probeJobs) {
+      if (!isBrowser(j) && j.name !== 'CI probe gate') continue;
+      for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out', null])
+        expect(
+          (await probing([probe], { 5: but(probeJobs, j.name, conclusion) })).run,
+          `${j.name} ${conclusion}`,
+        ).toBeNull();
+    }
+    for (const lane of QUEUE_PROOF_JOBS.browser as string[])
+      expect(
+        (await probing([probe], { 5: probeJobs.filter((j) => !j.name.startsWith(lane)) })).run,
+        `${lane} missing`,
+      ).toBeNull();
+    // cancelled before its gate started: listed under the name's raw expression
+    expect(
+      (await probing([probe], { 5: probeJobs.filter((j) => j.name !== 'CI probe gate') })).run,
+    ).toBeNull();
+    expect((await probing([{ ...probe, run_attempt: 2 }])).run).toBeNull();
+  });
+
+  it('a red probe of the head is not outvoted by a green one; a cancelled one has no vote', async () => {
+    const second = { ...probe, id: 6 };
+    const red = but(probeJobs, 'CI probe gate', 'failure');
+    for (const runs of [
+      [probe, second],
+      [second, probe],
+    ])
+      expect((await probing(runs, { 5: red, 6: probeJobs })).run).toBeNull();
+    const cut = probeJobs.filter((j) => j.name !== 'CI probe gate');
+    expect((await probing([probe, second], { 5: cut, 6: probeJobs })).run).toBe(6);
+  });
+
+  /**
+   * main M; a PR branch cut from it (H = its head); `candidate` = the queue's merge of H on M.
+   * `land` merges a branch of one commit into main as the queue does.
+   */
+  async function queueRepo(use: (r: ReturnType<typeof build>) => Promise<void>) {
+    const root = mkdtempSync(join(tmpdir(), 'rifty-ci-queue-'));
+    try {
+      await use(build(root));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  function build(root: string) {
+    git(root, 'init', '-b', 'main');
+    git(root, 'config', 'user.name', 'Rifty');
+    git(root, 'config', 'user.email', 'rifty@example.test');
+    writeFileSync(join(root, 'code.ts'), 'export {};\n');
+    const main = commit(root, 'base');
+    let n = 0;
+    const land = (path: string) => {
+      const base = git(root, 'rev-parse', 'main');
+      git(root, 'switch', '--quiet', '-c', `pr-${++n}`, main);
+      writeFileSync(join(root, path), `${n}\n`);
+      const head = commit(root, `change ${n}`);
+      git(root, 'switch', '--quiet', 'main');
+      git(root, 'merge', '--quiet', '--no-ff', '-m', `Merge pull request #${n}`, head);
+      return { base, head, candidate: git(root, 'rev-parse', 'HEAD') };
+    };
+    return { root, main, land };
+  }
+
+  it("reads the PR's head off the candidate: the second parent of a merge on the queue's base", () =>
+    queueRepo(async ({ root, main, land }) => {
+      const a = land('a.ts');
+      expect(candidateHead(a.base, a.candidate, root)).toBe(a.head);
+      const b = land('b.ts');
+      expect(candidateHead(b.base, b.candidate, root)).toBe(b.head);
+      // two PRs in one group, a squash or rebase merge, an unknown commit: no head, no guess
+      expect(candidateHead(a.base, b.candidate, root)).toBeNull();
+      expect(candidateHead(main, a.head, root)).toBeNull();
+      expect(candidateHead(a.base, 'f'.repeat(40), root)).toBeNull();
+    }));
+
+  it('candidate, live: a green probe of its PR head skips the browser lanes; anything else runs them', () =>
+    queueRepo(async ({ root, land }) => {
+      const { base, head, candidate } = land('a.ts');
+      const args = ['merge_group', base, candidate];
+      const at = { ...probe, head_sha: head };
+      const full = 'code=true\nproof=\nprocess=false\nbrowser_proof=\n';
+      expect(await liveScope(args, github([at], { 5: probeJobs }), root)).toBe(
+        'code=true\nproof=\nprocess=false\nbrowser_proof=5\n',
+      );
+      for (const [name, api] of [
+        ['none', github([], {})],
+        ['red', github([at], { 5: but(probeJobs, 'CI probe gate', 'failure') })],
+        ['another head', github([{ ...at, head_sha: base }], { 5: probeJobs })],
+        ['the candidate itself', github([{ ...at, head_sha: candidate }], { 5: probeJobs })],
+        ['a server that ignores the filter', () => ({ total_count: 1, workflow_runs: [probe] })],
+        ['a short page', github([at], { 5: probeJobs }, 101)],
+        ['jobs unreadable', github([at], {})],
+        ['API down', () => undefined],
+      ] as const)
+        expect(await liveScope(args, api, root), name).toBe(full);
+      // no token (the static job classifies too): no lookup
+      expect(scope(root, args)).toBe(full);
+    }));
+
+  it('candidate, live: a documentation-only one reads no probe', () =>
+    queueRepo(async ({ root, land }) => {
+      const { base, candidate } = land('README.md');
+      const asked: string[] = [];
+      const out = await liveScope(
+        ['merge_group', base, candidate],
+        (u) => void asked.push(u),
+        root,
+      );
+      expect(out).toBe('code=false\nproof=\nprocess=false\nbrowser_proof=\n');
+      expect(asked).toEqual([]);
+    }));
+
+  // Main's runs replace one another while waiting: a documentation push may stand for a code push
+  // whose run was replaced. It owes the browser lanes unless main's code at it already passed them.
+  it('push, live: the browser lanes run unless they passed on this tree or one only documentation away', () =>
+    queueRepo(async ({ root, land }) => {
+      const code = land('a.ts').candidate;
+      const docs = land('README.md').candidate;
+      const more = land('CHANGELOG.md').candidate;
+      const mg = (id: number, sha: string) => ({ ...run, id, head_sha: sha });
+      const push = (id: number, sha: string) => ({ ...mg(id, sha), event: 'push' });
+      const docsJobs = green.map((j) => (heavy(j) ? { ...j, conclusion: 'skipped' } : j));
+      const pushJobs = green.map((j) =>
+        heavy(j) && !isBrowser(j) ? { ...j, conclusion: 'skipped' } : j,
+      );
+      const queue = [mg(11, code), mg(12, docs), mg(13, more)];
+      const queueJobs = { 11: probed, 12: docsJobs, 13: docsJobs };
+      const at = (sha: string, runs: Run[], jobs: Record<number, Job[]>) =>
+        liveScope(['push', '', sha], github([...queue, ...runs], { ...queueJobs, ...jobs }), root);
+      const out = (proof: number, browser: number | '') =>
+        `code=true\nproof=${proof}\nprocess=false\nbrowser_proof=${browser}\n`;
+
+      // the candidate rested on a probe: main owes the browser lanes, node and packed are proven
+      expect(await at(code, [], {})).toBe(out(11, ''));
+      // the candidate ran them itself: nothing owed, also by the documentation pushes after it
+      expect(await at(code, [], { 11: green })).toBe(out(11, 11));
+      expect(await at(more, [], { 11: green })).toBe(out(13, 11));
+      // the code push's own run passed them
+      const passed = [push(21, code)];
+      expect(await at(docs, passed, { 21: pushJobs })).toBe(out(12, 21));
+      expect(await at(more, passed, { 21: pushJobs })).toBe(out(13, 21));
+      // that run was replaced while waiting (no job), failed, or is a probe of main: still owed
+      expect(await at(docs, passed, { 21: [] })).toBe(out(12, ''));
+      expect(await at(docs, passed, { 21: but(pushJobs, 'no-coi-chromium (1)', 'failure') })).toBe(
+        out(12, ''),
+      );
+      expect(await at(docs, passed, { 21: but(pushJobs, 'CI gate', 'failure') })).toBe(out(12, ''));
+      expect(
+        await at(docs, [{ ...push(21, code), event: 'workflow_dispatch' }], { 21: pushJobs }),
+      ).toBe(out(12, ''));
+      // unreadable further back: the queue's proof stands, the browser lanes run
+      expect(await at(docs, passed, {})).toBe(out(12, ''));
+    }));
+
+  it('push: the look-back ends at a code change and at a bound', async () => {
+    const none = async () => [];
+    const walk = (parentOf: (sha: string) => string | null) => {
+      const seen: string[] = [];
+      return browserProof(
+        SHA,
+        async (sha: string) => {
+          seen.push(sha);
+          return [];
+        },
+        none,
+        PATH,
+        parentOf,
+      ).then((found: number | null) => ({ found, seen: seen.length }));
+    };
+    expect(await walk(() => null)).toEqual({ found: null, seen: 1 });
+    expect(await walk((sha) => `${sha}0`)).toEqual({ found: null, seen: 20 });
+  });
 });
 
 describe('CI Node CLI eval oracle', () => {
@@ -665,7 +959,13 @@ describe('CI Node CLI eval oracle', () => {
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     const crossBrowser = readFileSync('.github/workflows/ci-cross-browser.yml', 'utf8');
 
-    for (const job of ['unit-and-conformance', 'e2e-chromium', 'e2e-deploy', 'build']) {
+    for (const job of [
+      'unit-and-conformance',
+      'packed-consumer',
+      'e2e-chromium',
+      'e2e-deploy',
+      'build',
+    ]) {
       expect(nodeVersions(jobBlock(ci, job)), job).toEqual([version]);
     }
     expect(nodeVersions(jobBlock(crossBrowser, 'e2e'))).toEqual([version]);
