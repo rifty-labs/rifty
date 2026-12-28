@@ -771,12 +771,8 @@ export class Socket extends ClientSocket {
       return askPort(port, address, asked, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
-    const headers = request.headers as [string, string][];
-    const response = await fetchHttp(
-      url.origin + path,
-      { method, headers, body, signal },
-      'socket',
-    );
+    const init = { method, headers: request.headers as [string, string][], body, signal };
+    const response = await fetchHttp(url.origin + path, init, 'socket');
     certificateTaken(this);
     return response;
   }
