@@ -225,7 +225,15 @@ export function createResolver(
 
     if (specifier.startsWith('#')) {
       const order = orderFor(opts.esm);
-      const filePath = resolveImportsSpecifier(tree, pkgCache, specifier, fromDir, opts.esm, order);
+      const filePath = resolveImportsSpecifier(
+        tree,
+        pkgCache,
+        specifier,
+        fromDir,
+        opts.esm,
+        order,
+        opts.fromFile,
+      );
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
@@ -754,12 +762,14 @@ function resolveExported(
   const targetPath = joinPath(pkgDir, target);
   const exactTarget = resolveExactPackageTarget(vfs, targetPath);
   if (exactTarget !== null) return exactTarget;
-  if (importedFrom !== null) throw new ERR_MODULE_NOT_FOUND(targetPath, importedFrom, true);
-  throw new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    specifier,
-    `Cannot find module '${targetPath}' exported by ${pkgJsonPath}`,
-  );
+  throw targetNotFound(targetPath, specifier, importedFrom);
+}
+
+/** `importedFrom`: `null` for `require`. */
+function targetNotFound(path: string, specifier: string, importedFrom: string | null): Error {
+  return importedFrom === null
+    ? new ModuleLoadError('MODULE_NOT_FOUND', specifier, `Cannot find module '${path}'`)
+    : new ERR_MODULE_NOT_FOUND(path, importedFrom, true);
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
@@ -780,6 +790,7 @@ function resolveImportsSpecifier(
   fromDir: string,
   esm: boolean,
   order: FileDirResolutionOrder,
+  fromFile: string,
 ): string | null {
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
@@ -792,10 +803,13 @@ function resolveImportsSpecifier(
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
-  if (resolved.startsWith('./') || resolved.startsWith('../')) {
-    return resolveExactPackageTarget(vfs, joinPath(dir, resolved));
+  const beside = resolved.startsWith('./') || resolved.startsWith('../');
+  if (beside || isAbsolute(resolved)) {
+    const path = beside ? joinPath(dir, resolved) : normalizePath(resolved);
+    const target = resolveExactPackageTarget(vfs, path);
+    if (target === null) throw targetNotFound(path, specifier, esm ? fromFile : null);
+    return target;
   }
-  if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
   // Bare specifier — recurse through the normal bare resolver.
   return resolveBareSpecifier(
     vfs,

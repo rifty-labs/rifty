@@ -77,7 +77,7 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   /** What Node's `Module._findPath` tells: each place that has no such file, up to the one that has. */
   const tellTried = (request: string, directory: string, resolved: boolean) => {
     const key = `${directory}\0${request}`;
-    if (!missing || request.startsWith('#') || found[key]) return;
+    if (!missing || found[key]) return;
     const beside = /^(?:\/|\.\.?(?:\/|$))/.test(request);
     if (beside && resolved) return;
     const tried: string[][] = [];
@@ -127,7 +127,8 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   };
 
   resolver.resolvePath = (specifier, opts) => {
-    if (opts.esm) return resolvePath(specifier, opts);
+    // Node's `require` of `#name` looks in no place.
+    if (opts.esm || /^(?:#|$)/.test(specifier)) return resolvePath(specifier, opts);
     const directory = loader.dirname(opts.fromFile);
     try {
       const path = resolvePath(specifier, opts);
@@ -180,7 +181,9 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
 
   return {
     requested(directory, request) {
-      asked = `${directory}\0${String(request)}`;
+      // Node's `require` refuses it first.
+      if (typeof request !== 'string' || request === '') return;
+      asked = `${directory}\0${request}`;
       const record = known[asked];
       // Node forgets a request whose module threw.
       if (record?.state === 'errored') known[asked] = undefined;

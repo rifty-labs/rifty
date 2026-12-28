@@ -3,6 +3,9 @@ import type { ParityCase } from '../../src/types.ts';
 // What a program hears of its own `fork` under `node --watch`: the child has the watcher's
 // `WATCH_REPORT_DEPENDENCIES` and names every module it asks for, to whoever is its parent.
 const FILES = {
+  '/project/package.json': '{"name":"z","imports":{"#gone":"./zip.js","#ok":"./one.js"}}',
+  '/project/imports.cjs': 'for(const x of ["#gone","#nope","#ok",1,""])try{require(x)}catch{}',
+  '/project/imports.mjs': 'for(const x of ["#gone","#nope","#ok"])await import(x).catch(()=>{})',
   '/project/one.js': 'exports.n=1',
   '/project/two.js': 'require("./one")',
   '/project/lib/three.js': 'require("../one");require("../one")',
@@ -68,6 +71,8 @@ const FILES = {
     "process.env.WATCH_REPORT_DEPENDENCIES='';import('./b.mjs').then(()=>require('./one.js'))",
 };
 const ENTRIES = [
+  'imports.cjs',
+  'imports.mjs',
   'req.cjs',
   'esm.mjs',
   'cjsfromesm.mjs',

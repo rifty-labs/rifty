@@ -90,8 +90,9 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
       : undefined,
   );
   startSourceMaps(nodeStartupOptions().sourceMaps);
-  // A Worker's own were told where it was made, its parent's by the parent.
-  tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
+  // A Worker's own were told where it was made, its parent's by the parent, a watcher's by its child.
+  if (program === undefined)
+    tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
   if (process === undefined) return undefined;
   for (const [option, given, name] of PROCESS_ALIASES) {
     if (values.get(option) !== given) continue;

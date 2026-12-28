@@ -1,6 +1,7 @@
 /**
  * Node v24.16.0 `lib/internal/watch_mode/files_watcher.js` (MIT) as `--watch` uses it on Linux: a
- * watcher per file. Left out: owners of files (`--test`) and an abort signal.
+ * watcher per file. Left out: owners of files (`--test`), an abort signal, one
+ * watcher for a path inside another.
  */
 import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
@@ -10,10 +11,7 @@ import type { WatchHost } from './watch-program.ts';
 type Message = Record<string, unknown> | null;
 
 export class FilesWatcher {
-  readonly #watchers = new Map<
-    string,
-    { readonly handle: FSWatcher; readonly recursive: boolean }
-  >();
+  readonly #watchers = new Map<string, FSWatcher>();
   readonly #filteredFiles = new Set<string>();
   readonly #passthroughIPC: boolean;
   #debounceTimer: NodeJS.Timeout | undefined;
@@ -25,27 +23,6 @@ export class FilesWatcher {
     private readonly onChanged: () => void,
   ) {
     this.#passthroughIPC = Boolean(host.process.send);
-  }
-
-  #isPathWatched(path: string): boolean {
-    if (this.#watchers.has(path)) return true;
-    for (const [watched, { recursive }] of this.#watchers)
-      if (recursive && this.#isParentPath(watched, path)) return true;
-    return false;
-  }
-
-  #isParentPath(parentCandidate: string, childCandidate: string): boolean {
-    const { resolve } = this.host.path;
-    const parent = resolve(parentCandidate);
-    return resolve(childCandidate).startsWith(parent.endsWith('/') ? parent : `${parent}/`);
-  }
-
-  #removeWatchedChildren(path: string): void {
-    for (const [watched, { handle }] of this.#watchers) {
-      if (path === watched || !this.#isParentPath(path, watched)) continue;
-      this.#unwatch(handle);
-      this.#watchers.delete(watched);
-    }
   }
 
   #unwatch(handle: FSWatcher): void {
@@ -61,14 +38,13 @@ export class FilesWatcher {
   }
 
   watchPath(path: string, recursive = true, throwIfNoEntry = true): void {
-    if (this.#isPathWatched(path)) return;
+    if (this.#watchers.has(path)) return;
     const { fs, path: paths } = this.host;
     const handle = fs.watch(path, { recursive, throwIfNoEntry } as { recursive: boolean });
     handle.on('change', (_event, name) =>
       this.#onChange(recursive ? paths.resolve(path, `${name ?? ''}`) : path),
     );
-    this.#watchers.set(path, { handle, recursive });
-    if (recursive) this.#removeWatchedChildren(path);
+    this.#watchers.set(path, handle);
   }
 
   filterFile(file: unknown, throwIfNoEntry = true): void {
@@ -115,7 +91,7 @@ export class FilesWatcher {
   }
 
   clear(): void {
-    for (const { handle } of this.#watchers.values()) this.#unwatch(handle);
+    for (const handle of this.#watchers.values()) this.#unwatch(handle);
     this.#watchers.clear();
     this.#filteredFiles.clear();
   }

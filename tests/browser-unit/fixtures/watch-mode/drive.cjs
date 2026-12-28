@@ -39,9 +39,12 @@ const edit = async (file, text, then) => {
 };
 const watch = (args, options = {}) => {
   out = '';
-  watcher = spawn(process.execPath, args, { stdio: 'pipe', ...options });
-  watcher.stdout.on('data', take);
-  watcher.stderr.on('data', take);
+  const own = spawn(process.execPath, args, { stdio: 'pipe', ...options });
+  watcher = own;
+  for (const stream of [own.stdout, own.stderr])
+    stream.on('data', (text) => {
+      if (own === watcher) take(text);
+    });
 };
 const stop = async (signal) => {
   await wait(200);
@@ -136,6 +139,20 @@ setInterval(() => {}, 1e3); console.log('> up');`;
       await until('Completed');
       console.log(`${args}\n${said()}`, await stop('SIGTERM'));
     }
+    // Saves while the old process ends are one restart.
+    fs.mkdirSync('many');
+    fs.writeFileSync('slow.cjs', program(2000));
+    watch(['--watch-path=many', 'slow.cjs']);
+    await until('> up');
+    for (let i = 0; i < 5; i++) {
+      await wait(300);
+      fs.writeFileSync('many/x', `${i}`);
+    }
+    await until('> up', 2);
+    await wait(700);
+    console.log(`many\n${said()}`);
+    watcher.kill('SIGTERM');
+    await new Promise((done) => watcher.once('exit', done));
     fs.writeFileSync(
       'own.cjs',
       "process.on('SIGINT', () => process.exit(7)); setInterval(() => {}, 1e3); console.log('> up');",
@@ -169,6 +186,9 @@ setInterval(() => {}, 1e3); console.log('> up');`;
 
     watch(['--watch-path=absent', 'path.cjs']);
     console.log(`absent ${await until('Completed')}`);
+    watcher.kill('SIGKILL');
+    watch(['--watch', '--env-file-if-exists=absent', 'path.cjs']);
+    console.log(`absent env file ${await until('Completed')}`);
     watcher.kill('SIGKILL');
     watch(['--watch', 'path.cjs', '--env-file=absent']);
     const [code] = await new Promise((done) => watcher.once('close', (...how) => done(how)));
@@ -215,6 +235,13 @@ setInterval(() => {}, 1e3); console.log('> up');`;
     await until('> up');
     watcher.send('hi');
     await until('re hi');
+    await edit(
+      'talk.cjs',
+      "process.on('message', (text) => process.send('new ' + text)); console.log('> up');",
+      '> up',
+    );
+    watcher.send('hi');
+    await until('new hi');
     console.log(`fork\n${said().split('\n').sort().join('\n')}`, await stop('SIGTERM'));
   },
   /** Which files restart it: a preload's, JSON, `import()`, a thread's; not one the program reads. */
@@ -240,7 +267,14 @@ ${threads ? "new (require('node:worker_threads').Worker)('./body.cjs');" : ''}`,
     await until('Completed');
     for (const [file, text] of Object.entries(files))
       if (file !== 'read.txt') console.log(`${file} ${await edit(file, `${text} `, 'Completed')}`);
+    // Nor one it loads no more.
+    fs.writeFileSync('gone.cjs', '');
+    const text = fs.readFileSync('all.cjs', 'utf8');
+    await edit('all.cjs', `${text}require('./gone.cjs');`, 'Completed');
+    await edit('all.cjs', text, 'Completed');
+    await wait(300);
     const times = out.split('Restarting').length;
+    fs.writeFileSync('gone.cjs', ' ');
     fs.writeFileSync('read.txt', '2');
     await wait(1500);
     console.log(`read.txt ${out.split('Restarting').length > times}`);
