@@ -139,6 +139,30 @@ export const fsIoTurnPrograms = [
     argv: ['main.js'],
   },
   {
+    // Not a row of `fs/dir-read-turns`: the in-process runner's `uncaughtException` comes after the ticks.
+    // At the end of the directory: a throw before it goes back to the callback (`fs-dir-read-callback-throw`).
+    name: 'fs-dir-throwing-callback',
+    files: {
+      'main.js': `
+const fs = require('node:fs');
+fs.mkdirSync('empty', { recursive: true });
+const dir = fs.opendirSync('empty');
+process.once('uncaughtException', (e) => {
+  console.log('heard', e.message);
+  try { dir.closeSync(); } catch (error) { console.log(error.code); }
+  dir.read((error, entry) => { console.log('read2', error, entry); dir.close(); });
+  process.nextTick(() => console.log('tick of the listener'));
+});
+dir.read((error, entry) => {
+  console.log('read1', error, entry);
+  process.nextTick(() => console.log('tick'));
+  throw new Error('thrown');
+});
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     name: 'fs-dir-read-turns',
     files: { 'main.js': dirReadTurnsCase.code },
     argv: ['main.js'],
