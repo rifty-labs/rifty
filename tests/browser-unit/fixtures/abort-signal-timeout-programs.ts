@@ -167,4 +167,34 @@ process.on('uncaughtException', (e, origin) => { console.log(e.message, origin);
 AbortSignal.timeout(20).addEventListener('abort', () => { throw new Error('first'); });
 `,
   ),
+  // Its reason is an error to the program's last handlers, as every one with a `stack`.
+  row(
+    '-uncaught',
+    `const hold = setInterval(() => {}, 1000);
+const signal = AbortSignal.timeout(20);
+let again = false;
+process.on('uncaughtException', (e, origin) => {
+  console.log(origin, e === signal.reason, e.name, e.code, String(e.stack).split('\\n')[0]);
+  if (again) clearInterval(hold);
+  else setTimeout(() => { throw signal.reason; });
+  again = true;
+});
+signal.onabort = () => { Promise.reject(signal.reason); };
+`,
+  ),
+  row(
+    '-unhandled',
+    `setInterval(() => {}, 1000);
+const signal = AbortSignal.timeout(20);
+signal.onabort = () => { Promise.reject(signal.reason); };
+`,
+  ),
+  // The isolate has no HTTP server.
+  row(
+    '-unhandled-fetch',
+    `const server = require('http').createServer(() => {}).listen(0, () => {
+  fetch('http://localhost:' + server.address().port, { signal: AbortSignal.timeout(50) });
+});
+`,
+  ),
 ];

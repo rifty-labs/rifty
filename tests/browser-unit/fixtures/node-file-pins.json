@@ -24,6 +24,13 @@
     "global-classes-of-modules": "node",
     "event-target-through-proxy": "node",
     "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": "node",
+    "abort-signal-timeout-unhandled": "node",
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "DOMException [TimeoutError]: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "abort-signal-timeout-worker": {
       "exitCode": null,
       "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:2:16) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
@@ -1076,6 +1083,13 @@
     "global-classes-of-modules": "node",
     "event-target-through-proxy": "node",
     "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": "node",
+    "abort-signal-timeout-unhandled": "node",
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "DOMException [TimeoutError]: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "abort-signal-timeout-worker": "node",
     "abort-signal-timeout-warning": "node",
     "abort-signal-timeout-holds-nothing": "node",
@@ -2212,6 +2226,21 @@
   },
   "isolate": {
     "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": {
+      "stdout": "unhandledRejection false Error undefined TimeoutError: The operation was aborted due to timeout\nuncaughtException true TimeoutError 23 TimeoutError: The operation was aborted due to timeout\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-timeout-unhandled": {
+      "stdout": "",
+      "stderr": "TimeoutError: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:1:32)\n    at [eval]:1:341 {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "abort-signal-timeout-worker": {
       "stdout": "",
       "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:2:16)\n    at [eval]:1:1977 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
