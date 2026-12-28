@@ -290,7 +290,8 @@ it.each([
   ['rm --cached gone-here', 'rm --cached gone-there'],
   ['rm new d/e f a'],
   ['rm f b', 'rm b f'],
-])('git rm settles a conflict: %s', async (...commands) => {
+  ['restore --staged d/ f gone-there'],
+])('git settles a conflict: %s', async (...commands) => {
   const repo = await pair();
   const { cwd, disk, both, rifty, oracle, write, remove, files, hostFiles } = repo;
   for (const name of ['f', 'gone-here', 'gone-there']) write(name, 'base\n');
@@ -324,6 +325,19 @@ it.each([
     // Of every stage: the other conflicts stay.
     expect(indexOf(repo), command).toBe(oracle('ls-files', '-s').stdout);
   }
+});
+
+it('restore --staged with a slash names submodules in either HEAD or the index', async () => {
+  const repo = await pair();
+  const { oracle, both, takeOver } = repo;
+  const id = oracle('rev-parse', 'HEAD').stdout.trim();
+  expect(oracle('update-index', '--add', '--cacheinfo', `160000,${id},old`).status).toBe(0);
+  expect(oracle('commit', '-m', 'submodule').status).toBe(0);
+  expect(oracle('update-index', '--force-remove', 'old').status).toBe(0);
+  expect(oracle('update-index', '--add', '--cacheinfo', `160000,${id},new`).status).toBe(0);
+  takeOver();
+  await both('restore', '--staged', 'old/', 'new/');
+  expect(indexOf(repo)).toBe(oracle('ls-files', '-s').stdout);
 });
 
 it('git rm keeps a file in the place of a submodule', async () => {

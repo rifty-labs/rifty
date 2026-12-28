@@ -52,6 +52,9 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - Two adds at once in a repository without an index yet: the entries of one are lost.
 - `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.
 - `a` is a file in HEAD and a submodule in the index: `git restore --staged a/`, `git reset -- a/` and `git restore -S -W a/` take the entry out of the index, the builtin puts HEAD's file there. The files on the disk stay in both.
+- A modify/delete conflict, deleted in HEAD: in the conflict table of `packages/shell/tests/git-work-kept.test.ts`
+  add `['restore --staged gone-here d/ f']`. Git 2.53.0 exits 1 (`error: path 'gone-here' is unmerged`),
+  conflicts intact. The builtin at `6de7527b8` exits 0, drops `gone-here` and resolves `d/e` and `f` to HEAD.
 - `s/t` is in conflict and HEAD has a submodule `s`: after `git restore -S -W s` git's index has `s` and the stages of `s/t`, the builtin's `s` alone. The files stay in both. `git checkout <commit> -- s` does the same.
 - `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
 - `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
