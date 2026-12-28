@@ -1,0 +1,1 @@
+- An uncaught `process.nextTick` error in a no-COI project command now prints its stack and exits with status 1. The next command keeps the same Worker and files.

@@ -287,8 +287,8 @@
     },
     "throw-from-next-tick": {
       "stdout": "",
-      "stderr": "",
-      "exitCode": null
+      "stderr": "Error: tick\n    at <root>/main.js:2:9\n    at Object.drainNextTicks [as drain] (<runtime>/packages/runtime-js/src/builtins/next-tick.ts)\n    at drain (<runtime>/packages/io/src/util/turn.ts)\n    at closeTurn (<runtime>/packages/io/src/util/turn.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at importNodeMain (<runtime>/packages/runtime-js/src/builtins/node-entry-main.ts)\n    at runNodeEntry (<runtime>/packages/runtime-js/src/builtins/node-entry.ts)\n    at evaluate (<runtime>/packages/workbench/src/workers/no-coi-project-command.ts)\n    at executionFailed (<runtime>/packages/workbench/src/workers/no-coi-project-command.ts)\n    at new Promise (<anonymous>)\n",
+      "exitCode": 1
     },
     "throw-from-queue-microtask": {
       "stdout": "",

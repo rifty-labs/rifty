@@ -156,8 +156,7 @@ const exitListenerTickAppend = program(
 );
 
 // Declared (draft distribution/no-coi-command-unhandled-rejection-exit): a no-listener throw from
-// a job an 'exit' listener queued crashes the toolchain Worker, as every no-listener async throw
-// there; the job's output is Node's.
+// a job an 'exit' listener queued crashes the toolchain Worker, the job's output is Node's.
 const JOB_THROWS = 'job-throws';
 const exitListenerJobs = exitListenerJobSingleCases.map((testCase) => ({
   ...testCase,
@@ -635,8 +634,7 @@ test('project command keeps its status when an exited process leaves a listening
   });
 });
 
-// distribution/no-coi-command-unhandled-rejection-exit: a no-listener callback
-// throw crashes the worker. A handled throw must drain and retain it.
+// The zlib callback runs on the stream's end tick.
 test('zlib callback throws with and without an uncaughtException listener', async ({ page }) => {
   const oracle = callbackOracle();
   const handled = program(
@@ -668,22 +666,21 @@ test('zlib callback throws with and without an uncaughtException listener', asyn
         await sandbox.fs.writeFile('/exit-status/fatal.cjs', fatal);
         await sandbox.fs.writeFile('/exit-status/handled.cjs', handled);
         const project = sandbox.project({ root: '/exit-status' });
-        const crashed = await project.run('node fatal.cjs').completion;
+        const failed = await project.run('node fatal.cjs').completion;
         const next = await project.run('node handled.cjs').completion;
-        return { crashed, next };
+        return { failed, next };
       } finally {
         sandbox.dispose();
       }
     },
     { root, fatal: callbackThrow, handled: handled.files['handled.cjs'] },
   );
-  expect(runs.crashed).toMatchObject({
-    status: 'failed',
-    exitCode: null,
-    worker: 'replaced',
-    stderr: '',
+  expect(runs.failed).toMatchObject({
+    status: 'exited',
+    exitCode: oracle.exitCode,
+    worker: 'retained',
+    stderr: expect.stringContaining(oracle.diagnostic),
     stdout: oracle.stdout,
-    error: { code: 'WORKER_CRASHED', message: expect.stringContaining(oracle.diagnostic) },
   });
   expect(runs.next).toMatchObject({
     status: 'exited',
@@ -692,4 +689,50 @@ test('zlib callback throws with and without an uncaughtException listener', asyn
     stdout: node.stdout,
     stderr: node.stderr,
   });
+});
+
+test('uncaught ticks and missing programs end just the invoking process', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const outcomes = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/owner' });
+        await project.fs.writeFile('keep', 'survived');
+        const results = [];
+        for (const source of [
+          "process.nextTick(()=>{throw Error('tick failed')})",
+          "require('child_process').spawn('missing-program-487215')",
+          "process.on('uncaughtException',e=>console.log(e.message));process.nextTick(()=>{throw Error('caught')})",
+        ]) {
+          await project.fs.writeFile('entry.cjs', source);
+          results.push(await project.run('node entry.cjs').completion);
+        }
+        results.push(await project.run('cat keep').completion);
+        return results;
+      } finally {
+        await sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(outcomes[0]).toMatchObject({
+    worker: 'retained',
+    exitCode: 1,
+    stderr: expect.stringMatching(/Error: tick failed[\s\S]*at .*entry.cjs/),
+  });
+  expect(outcomes[1]).toMatchObject({
+    worker: 'retained',
+    exitCode: 1,
+    stderr: expect.stringContaining('ENOENT'),
+  });
+  expect(outcomes[2]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'caught\n' });
+  expect(outcomes[3]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'survived' });
 });

@@ -7,12 +7,14 @@ import {
 } from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import {
   dispatchUncaughtException,
   readNodeProcessTerminal,
   rethrowUndispatched,
+  terminateFatal,
 } from './process-lifecycle-events.ts';
 
 type Callback = (...args: unknown[]) => void;
@@ -56,6 +58,13 @@ function drainNextTicks(): void {
         // request; a fatal error goes to the realm terminal path without a second dispatch.
         nextTickQueue.length = 0;
         drainHead = 0;
+        // A shared toolchain Worker also owns the next command. End only this process.
+        if (
+          outcome.kind === 'unhandled' &&
+          isSandboxToolchainRealm() &&
+          terminateFatal(err, target)
+        )
+          return;
         if (outcome.kind !== 'exited') rethrowUndispatched(err);
       }
     }
