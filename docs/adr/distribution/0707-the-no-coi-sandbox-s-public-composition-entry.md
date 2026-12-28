@@ -92,11 +92,10 @@ Constraints found:
   request, `import()` or await.
 - Proof first: `tests/integration/packed/no-coi-frontend-build.spec.ts`, run by the `packed` step
   over `tests/integration/fixtures/no-coi-frontend-build-consumer` (Vite, packed tarballs, no
-  COOP/COEP): compose, apply the published producer's snapshot of the vendored Vite 7 lock, write
-  sources, `runBin vite build`, `dist/` byte-equal to Node's, `install` refused naming
-  'npm-install'. Committed red, `test.fail()` set only when the host build cannot resolve
-  `@riftydev/sdk/no-coi/*`; the PR publishing the ready set removes it. Its project is the set
-  spec's `vite7-npm`, not yet the scenario's (goal I1, map item 3).
+  COOP/COEP): compose, apply the published producer's snapshot of the scenario's project (the
+  bench's, its lock's registry vendored), write its files, `runBin vite build`, `dist/` byte-equal
+  to Node's, `install` refused naming 'npm-install'. Committed red, `test.fail()` set only when the
+  host build cannot resolve `@riftydev/sdk/no-coi/*`; the PR publishing the ready set removes it.
 - sdk gains a `@riftydev/workbench` dependency (rifty is workbench's upper tier); a stock no-COI
   host already installs it.
 - shell's own `./exec-commands` entry: a host loading shell's `dist` unbundled gets 2 more files at

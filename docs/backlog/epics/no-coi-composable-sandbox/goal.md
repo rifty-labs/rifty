@@ -1,6 +1,6 @@
 ---
 kind: epic
-status: draft
+status: ready
 title: Composable no-COI sandbox — take only the capabilities the program needs
 created: 2026-12-17
 value: A page without cross-origin isolation builds a real Vite project in a sandbox holding only what that build uses
@@ -45,11 +45,14 @@ registry, `dist/` byte-equal to Node's: `tests/no-coi/no-coi-frontend-build-set.
 builds a Vite project from its snapshot as Node does; its owner requests no left-out capability" (PR #944; set cut
 down by #963, #964, #967, #968, #969, #983, #998, #1071, #1619). Its baker's registry answers the packages rifty never
 downloads metadata only (`@napi-rs/lzma-linux-x64-gnu` among them), anything else 404 (`frontend-build-snapshot.ts`).
-Not shown on the set: the scenario's project (React, TypeScript, `@gravity-ui/uikit` and its libraries: the set spec
-and the e2e below build `vite-trees/vite7-npm`, whose one dependency is `vite` 7.3.8, four sources, no React; the
-scenario's is the bench's, `tools/perf/no-coi-build/project`), composition through the public SDK, published packages
-and the page's own bundler, OPFS, the install route. Composition, packages and bundler are in the e2e added with this note: `tests/integration/packed/no-coi-frontend-build.spec.ts`,
-`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707). Stock on the
+Not shown on the set: the scenario's project in its spec (that spec builds `vite-trees/vite7-npm`, whose one dependency
+is `vite` 7.3.8, four sources, no React), composition through the public SDK, published packages and the page's own
+bundler, OPFS, the install route. The scenario's project, composition, packages and bundler are in the e2e added with
+this note: `tests/integration/packed/no-coi-frontend-build.spec.ts` builds the bench's project
+(`tools/perf/no-coi-build/project`: React, TypeScript, `@gravity-ui/uikit`, Vite 7.3.6; its lock vendored in
+`registry/no-coi-build`, Node's `dist` recorded against the same registry, `frontend-build-bench-node-dist.mts`),
+`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707). Its three import
+lines pointed at the set's fixtures from sources (throwaway, PR #1874): passes, `dist/` byte-equal. Stock on the
 bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (a commit of #1706, in main; its later code emits the same bytes), both routes, memory
 and OPFS, built, `dist/` byte-equal to Node's, npm requests 0 / 167 (ADR-0622 2026-12-26); 1d68cb235's producer
 refusal no longer stops it.
@@ -106,13 +109,12 @@ bytes (the set spec and `no-coi-set-artifacts.test.ts` list source paths; the be
 reading, before ready: map item 2, S3 (PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the
 set's 161850 (method and commit not recorded in S3); later rows (ADR-0622, map items 5–7) record each PR's delta and
 files per stage only.
-status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
+status ready: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
 expected-failure (map item 3's condition): `tests/integration/packed/no-coi-frontend-build.spec.ts`, added with this
-note, run by CI's `packed` step, holds for composition, packages, bundler and `dist`, not for the project: it builds
-`vite7-npm`, not the scenario's (I1); the carrier's project is open (map item 3). §FIT 6: `## Challenge` (2026-12-17)
-reused, outcome and route unchanged; the 2026-12-28 decisions choose among item 7's forks. §FIT 7: `## Challenge` ›
-final check 2026-12-28, 8 problems, the first (the carrier's project) open. The user's confirmation of what the
-manager took (Decisions) is given: 2026-12-26, «ок».
+note, run by CI's `packed` step, the scenario's project (the bench's), composition, packages, bundler and `dist`
+(I1). §FIT 6: `## Challenge` (2026-12-17) reused, outcome and route unchanged; the 2026-12-28 decisions choose among
+item 7's forks. §FIT 7: `## Challenge` › final check 2026-12-28, 8 problems, none open. The user's confirmation of
+what the manager took (Decisions) is given: 2026-12-26, «ок».
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
 (raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
 reading on 1051f1db3, load not recorded (raw:
@@ -189,8 +191,8 @@ ADR-0707 and the evidence they cite, with the user's words as recorded here; eac
 evidence)
 
 1. agent — the acceptance carrier builds `vite7-npm` (only `vite`), not the scenario's project (React, TypeScript,
-   `@gravity-ui/uikit`, …: the bench's); I1's "not shown" omitted it. Open: the carrier's project (map item 3); I1
-   and the status paragraph say so.
+   `@gravity-ui/uikit`, …: the bench's); I1's "not shown" omitted it. Resolved by moving the carrier (c0b809ab56): it builds
+   `tools/perf/no-coi-build/project` from a vendored registry of its lock; I1 and map item 3 say so.
 2. agent — I4: the set's Worker entry lacks stock's `SharedArrayBuffer` (ADR-0694). Recorded in I4; left in map item 7.
 3. agent — ADR-0707 §6 named no row for wasi, git, opfs, and a `child_process.spawn` sh row that does not exist. Fixed
    there.
