@@ -21,6 +21,12 @@ terminates the Worker in the same turn, once the listener returns, and only the 
 review round 4). Moving `ready = false` ahead of the emits in `host.ts` would fix it, but changes what
 every crash listener reads from `isReady()`.
 
+Declared with it (manager 2026-12-28, PR 1 of quiesce-before-flush, round-3 review of PR 1827): a
+`runBin` that ends by itself in the flush wait rejects `WorkerTerminated`, its writes on disk, report
+`false`; on main with slow storage it resolved `{ exitCode: 0 }` (the sweep's "as on main" holds for a
+`runBin` still running when the wait ends). Kill condition: a row of a `runBin` ending in the wait sees
+it resolve with its own exit, as on main.
+
 ## Challenge
 
 challenge: 2026-12-27 — not run (split of a declared gap; README §Challenge).

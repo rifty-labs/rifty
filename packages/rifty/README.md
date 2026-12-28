@@ -743,16 +743,18 @@ the bounds, unless refused as busy when it arrived (then it never applied); past
 Code still running at the call (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
 ends included) holds the Worker only for the fs calls it has made: once its Worker takes the stop (at
-once if idle; after fs calls sent before it; within the 1 s liveness bound) it stops serving
-other realms of the origin, frees its ports, ends its open connections (a request it accepted, its
-own upload) and prints nothing more; before the flush it ends in place, as a process killed by a
+once if idle; after fs calls sent before it; within the 1 s liveness bound) what it had open then
+closes: it stops serving other realms of the origin on those ports and frees them, ends its open
+connections (a request it accepted, its own upload); it prints nothing more; before the flush it ends in place, as a process killed by a
 signal, once a check (each host turn) finds no fs call of its own unanswered (a write in progress lands, and so
 does a chain of them it began: a stream, a pipeline, writes in a row; meanwhile it runs on, as on
-main for the whole flush: its timers fire, its requests go out, a new `listen` binds (told in
-`ports`) till its death, a child it spawns starts (one that asks the fs waits unanswered), its own
-exit or throw ends it as Node's, `'exit'` listeners run),
-within the 30 s total (one that never pauses is ended at it: `unflushedWrites` is `true`; the
-call stays pending meanwhile, and nothing tells of the wait but `ports`). From then
+main for the whole flush: its timers fire, its requests go out, a port it opens itself lives till
+its death and is served and told in `ports` (backlog `flush-wait-serves-sibling-realms`), a child it
+spawns starts (one that asks the fs waits unanswered), its own exit or throw ends it as Node's,
+`'exit'` listeners run; a `runBin` that ends in the wait rejects `WorkerTerminated` all the same,
+its writes saved), within the 30 s total (one that never pauses is ended at it: `unflushedWrites` is
+`true`). The call stays pending meanwhile: no event tells of the wait, no progress, nothing but
+`ports`. From then
 on it writes nothing (a later call does not return), binds and sends nothing; its child
 processes hear its end as a killed parent's (their input ends, one IPC `disconnect`); a call still pending rejects with `WorkerTerminated`, never with a result its
 end made. Its child processes are not ended until the Worker is: during the wait a child still

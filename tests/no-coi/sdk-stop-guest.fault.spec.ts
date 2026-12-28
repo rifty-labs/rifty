@@ -1141,7 +1141,8 @@ const inWait = (exit: 'ran' | 'not run') => ({
     '/res/beforeExit.txt': 'ENOENT',
   },
   printed: '',
-  // Its ports go at the stop; one it binds in the wait is told, and goes at its death.
+  // Its ports go at the stop; one it binds in the wait is served and told till its death: declared,
+  // closed in PR 2 (backlog `flush-wait-serves-sibling-realms`).
   ports: [[], [SIDE], []],
 });
 const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
@@ -1451,6 +1452,55 @@ for (const caller of callers)
       late: false,
     });
   });
+
+test("stopResident(): a server an eval binds in the wait goes at the death, not at the Worker's end", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // Not a run's: the death's own end of the net is all that closes it (a run's port also goes with
+  // the run, the wait row). Its chain keeps it alive till the bind, then it dies; each held flush write
+  // (3 s) keeps the Worker past that. Without the death's end the port goes at terminate, a request
+  // to it hanging till then.
+  const observed = await inPage<{
+    unflushed: boolean;
+    ports: number[][];
+    after: unknown;
+    inWait: boolean;
+    heldPast: boolean;
+  }>(
+    page,
+    'kit-stop-eval-port',
+    `require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
+    `
+    await start();
+    ${client('kit-stop-eval-port-client')}
+    await hold(3000);
+    const ports = [];
+    sandbox.runtime.on((event) => { if (event.type === 'ports') ports.push(event.ports.map(({ port }) => port)); });
+    void sandbox.runtime
+      .eval("const fs = require('node:fs'); (function chain() { if (!globalThis.bound) fs.writeFile('/res/e.txt', 'e', chain); })(); console.log('EVAL'); await new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 600 })); await new Promise((r) => require('node:http').createServer((q, s) => s.end('eval')).listen(${SIDE}, r)); globalThis.bound = true;")
+      .catch(() => {});
+    while (!out.includes('EVAL')) await new Promise((resolve) => setTimeout(resolve, 10));
+    let settledAt = null;
+    const waiting = sandbox.stopResident().finally(() => { settledAt = performance.now(); });
+    while (ports.length < 3) await new Promise((resolve) => setTimeout(resolve, 10));
+    const emptiedAt = performance.now();
+    const after = await client.ask(\`${probe(SIDE)}\`);
+    const inWait = settledAt === null;
+    const report = await waiting;
+    void client.dispose();
+    return { unflushed: report.unflushedWrites, ports, after, inWait, heldPast: settledAt - emptiedAt >= 3000 };
+    `,
+  );
+  expect(observed).toEqual({
+    unflushed: false,
+    ports: [[], [SIDE], []],
+    after: { fetched: 'failed', bound: 'bound' },
+    inWait: true,
+    heldPast: true,
+  });
+});
 
 for (const caller of callers)
   test(`${caller}(): an install in flight ends as on main, its stamp too`, async ({ page }) => {

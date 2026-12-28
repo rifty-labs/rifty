@@ -25,11 +25,20 @@ flight (ADR-0697 §2); a child's requests are in the child's pool and get no ans
 began is cut at the stop. Nor are they only the children of before the stop: one the program spawns in
 the wait starts, and one that asks the fs nothing serves another sandbox and binds until terminate
 (round-3 review of PR 1827: `ports [5198]` told 0.9 s in, `[]` only at terminate).
+Nor only the children: a port the owner's program itself opens in the wait lives until its death and is
+served and told, as on main for the whole flush (declared, manager 2026-12-28, PR 1 of
+quiesce-before-flush). Measured (round 3, a resident's `listen` in the wait): `ports [] → [5198]` and a
+`previewUrl` 310 ms in, a client in another sandbox answered, its write on disk, `[]` at the death
+(1829 ms). Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): in the wait before its death (ways) …"
+(`ports: [[], [SIDE], []]`).
 
-What would close it: the owner ends its children at the stop, before the barrier, with ADR-0548's
-retention of nested Workers measured by a `page.workers()` row. Kill condition: that row's `during` flips
-to `{ fetched: 'failed', bound: 'bound' }`, and a row of a child's requests and `listen` past the stop
-sees none leave and none bind; a chain a child began before the call lands whole.
+What would close it: one state "past the stop no serving", the children's and the owner's. The owner ends
+its children at the stop, before the barrier, with ADR-0548's retention of nested Workers measured by a
+`page.workers()` row; past the stop a port's registration takes no Web Lock, serves no sibling, is not
+told to the page, a request to it is refused. Kill condition: that row's `during` flips to
+`{ fetched: 'failed', bound: 'bound' }`, a row of a child's requests and `listen` past the stop sees none
+leave and none bind, a chain a child began before the call lands whole, and the wait row's `ports` flips
+to `[[], []]` with the client refused.
 
 ## Challenge
 

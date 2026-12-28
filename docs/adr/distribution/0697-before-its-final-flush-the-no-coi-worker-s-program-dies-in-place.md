@@ -34,12 +34,14 @@ Within the wait the old resident answered other realms and held its port (backlo
    - only `fs-result` reaches the page: a result the death settles would lie (a run reads the exit signal
      as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops. And the ports it
      has open (ADR-0706, posted through the page's post bound before the filter): they are true, and so
-     the page hears `[]` (bar a child process's) within the wait, not at its end;
+     the page hears `[]` (bar a child process's) within the wait, not at its end, and a port the program
+     opens in the wait, then `[]` again at its death;
    - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
      it until the realm ends (nested Workers end with it, ADR-0548), or, a page busy past the 30 s total
      bound, gets the Service Worker relay's failure 30 s into it (`child filesystem transport failed
      (504); mutation outcome unknown`);
-   - the net ends every port, claim, path and connection of the realm and lets the realm's lock go
+   - the net ends every port, claim, path and connection the realm has open then (what the program opens
+     in the wait itself lives until its death: below) and lets the realm's lock go
      (`leaveRealm()`, called, not a hook): without a table of ports a peer tells the end of a connection by
      that lock alone;
    - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
@@ -76,10 +78,14 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 ## Consequences
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
+- The inputs open at the stop close at once; what the program opens in the wait itself (a port) lives until
+  its death and is served, as on main for the whole flush (backlog `flush-wait-serves-sibling-realms`: one
+  state "past the stop no serving", with the children's).
 - Within the wait the program is alive, as on main for the whole flush: its timers run, it may send or
-  `listen` (told in `ports`, ended again at the death), spawn (the child starts); its own exit or throw ends it as
+  `listen` (served, told in `ports`, ended at the death), spawn (the child starts); its own exit or throw ends it as
   Node's (`'exit'` runs). Unheard: its output never reaches the page, and a child that asks the fs waits
-  unanswered (main: both go on). The wait is its fs
+  unanswered (main: both go on). A `runBin` that ends in the wait rejects `WorkerTerminated` (its result is
+  filtered as any; its writes are saved; main, slow storage: `{ exitCode: 0 }`). The wait is its fs
   chain's length; a resident at rest (stdin, `fs.watch`, a poll, a logger) is not waited for.
 - Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
   send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
