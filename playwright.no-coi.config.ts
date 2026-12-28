@@ -57,6 +57,7 @@ export default defineConfig({
       env: {
         ...(process.env as Record<string, string>),
         RIFTY_NO_COI_PORT: String(noCoiPort),
+        RIFTY_PUBLISHED_WORKERS: '1',
       },
     },
     {
@@ -79,6 +80,7 @@ export default defineConfig({
       env: {
         ...(process.env as Record<string, string>),
         RIFTY_PLAYGROUND_PORT: String(coiPort),
+        RIFTY_PUBLISHED_WORKERS: '1',
       },
     },
   ],

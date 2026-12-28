@@ -7,7 +7,7 @@ Same code in real Node and rifty, diff stdout. External reference — agent can'
 
 ## Pyramid
 - Unit — package-local logic (Vitest). Framework-free Workbench contracts prove state, ordering, failure, and close behavior; Playground adapter tests prove only product/presentation policy over public semantic handles (ADR-0292)
-- Browser-unit — worker-side playground modules against the REAL owner worker under COI, no App boot (ADR-0196): `pnpm test:browser-unit`, `tests/browser-unit/`, harness `apps/playground/unit-harness.html`. Its Workers are the published graph built from this tree; a test about separate modules takes `sourceWorkerAssets(page)`, with the reason in a comment: "no request for X" is green for nothing on a bundle. Belongs here: owner boot/bridge/worker-realm contracts. Does NOT belong: UI scenarios (e2e), pure logic (unit)
+- Browser-unit — worker-side playground modules against the REAL owner worker under COI, no App boot (ADR-0196): `pnpm test:browser-unit`, `tests/browser-unit/`, harness `apps/playground/unit-harness.html`. Its Workers are the published graph built from this tree; a test about separate modules takes `sourceWorkerAssets(page)`, with the reason in a comment: "no request for X" is green for nothing on a bundle. The no-COI lane (`tests/no-coi/`) the same: its toolchain Worker's URL plus `?source` runs it from sources. Belongs here: owner boot/bridge/worker-realm contracts. Does NOT belong: UI scenarios (e2e), pure logic (unit)
 - Parity — vs real Node API (parity-runner + Vitest)
 - Conformance — documented Node semantics out of parity reach (event-loop order, async timers, errors)
 - Integration — real npm tarballs, tiers `tier-0-utility`…`tier-4-tooling`; each green package pinned by regression test
