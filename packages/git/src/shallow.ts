@@ -5,9 +5,21 @@ import { gitdirOf } from './repo-config.ts';
 type Repo = { fs: GitFs; dir: string };
 
 /** Commits whose parents were not fetched, one a line. */
-export async function shallowText({ fs, dir }: Repo): Promise<string> {
+async function readShallow({ fs, dir }: Repo) {
   const path = `${await gitdirOf(fs, dir)}/shallow`;
-  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+  return fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
+}
+
+export async function shallowText(repo: Repo): Promise<string> {
+  return String((await readShallow(repo)) || '');
+}
+
+export async function isShallow(repo: Repo): Promise<boolean> {
+  const text = await readShallow(repo);
+  if (text === false) return false;
+  for (const line of String(text).match(/[^\n]*\n|[^\n]+$/g) ?? [])
+    if (!/^[a-f0-9]{40}/i.test(line)) throw new Error(`bad shallow line: ${line}`);
+  return true;
 }
 
 /** git reads them as having no parents, also where one is here. */

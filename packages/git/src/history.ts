@@ -5,8 +5,9 @@ import { LostHistoryError, LostTipError, NotCommitError, isGitNotFound } from '.
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
 import { shallowCommits } from './shallow.ts';
+import type { logChanges } from './staged-names.ts';
 import { type StoredCommit, readStoredCommit } from './stored-commit.ts';
-import type { BracketPath } from './types.ts';
+import type { BracketPath, ChangedName } from './types.ts';
 
 export interface HistoryEntry {
   readonly oid: string;
@@ -15,6 +16,7 @@ export interface HistoryEntry {
   readonly unfetched?: string[];
   /** The history came to it from the left of `a...b`. */
   readonly left?: boolean;
+  readonly changes?: ChangedName[];
 }
 /** Where the history starts, in the order typed. */
 export interface Tip {
@@ -35,6 +37,7 @@ export interface HistoryInput {
   readonly firstParent?: boolean | undefined;
   /** Merges only, or none. */
   readonly merges?: boolean | undefined;
+  readonly select?: ReturnType<typeof logChanges> | undefined;
 }
 
 /** The tips in git's words: `main`, `v1..main`, `side...main`, `^v1`. */
@@ -125,7 +128,8 @@ export async function history(
     const { names, directory } = path;
     if (tree === EMPTY_TREE) return undefined;
     if (level === names.length) return tree;
-    const key = `${paths.indexOf(path)} ${level} ${tree}`;
+    // --follow probes a changing path outside the static pathspecs.
+    const key = `${level} ${tree} ${paths.length ? paths.indexOf(path) : names.join('/')}`;
     if (found.has(key)) return found.get(key);
     const entries = (await git.readTree({ ...at, oid: tree })).tree;
     const entry = entries.find((each) => each.path === names[level]);
@@ -163,6 +167,20 @@ export async function history(
   };
 
   const listed: HistoryEntry[] = [];
+  const select = async (entry: HistoryEntry, into: HistoryEntry[]) => {
+    if (!input.select || into.length < skip) {
+      into.push(entry);
+      return;
+    }
+    const [parent] = entry.commit.parent;
+    if (parent && commits.get(parent)?.tree === entry.commit.tree) return;
+    const changes = await input.select(entry.oid, entry.commit.parent, async (filepath) => {
+      const path = pathOf(filepath);
+      const old = parent ? (await read(parent)).tree : EMPTY_TREE;
+      return [await lookUp(old, path), await lookUp(entry.commit.tree, path)];
+    });
+    if (changes.length) into.push({ ...entry, changes });
+  };
   const asked = (entries: HistoryEntry[]) => entries.slice(skip, skip + depth);
   const readParent = async (oid: string, child: string): Promise<void> => {
     await read(oid).catch((error: unknown) => {
@@ -223,8 +241,11 @@ export async function history(
     const { oid } = next;
     const isOut = leftOut.has(oid);
     const [changes, through] = isOut ? [false, parentsOf(oid)] : await simplify(oid);
-    if (changes && (merges ?? parentsOf(oid).length > 1) === parentsOf(oid).length > 1)
-      listed.push({ oid, commit: await read(oid), unfetched: unfetched.get(oid) });
+    if (changes && (merges ?? parentsOf(oid).length > 1) === parentsOf(oid).length > 1) {
+      const entry = { oid, commit: await read(oid), unfetched: unfetched.get(oid) };
+      if (nots.size) listed.push(entry);
+      else await select(entry, listed);
+    }
     for (const parent of through) {
       if (left.has(oid)) left.add(parent);
       if (isOut) await read(parent).catch(passOverMissing);
@@ -237,7 +258,13 @@ export async function history(
     await read(oid).catch(passOverMissing);
     for (const parent of parentsOf(oid)) leftOut.add(parent);
   }
-  const kept = asked(listed.filter(({ oid }) => !leftOut.has(oid)));
+  const kept: HistoryEntry[] = nots.size ? [] : listed;
+  if (nots.size)
+    for (const entry of listed) {
+      if (kept.length >= skip + depth) break;
+      if (leftOut.has(entry.oid)) continue;
+      await select(entry, kept);
+    }
   // Known only now: with dates that run backwards a commit comes before its child.
-  return kept.map((entry) => ({ ...entry, left: left.has(entry.oid) }));
+  return asked(kept).map((entry) => ({ ...entry, left: left.has(entry.oid) }));
 }

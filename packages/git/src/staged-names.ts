@@ -3,13 +3,8 @@ import { byBytes } from './branch.ts';
 import { diffEntry } from './diff-entry.ts';
 import { isBinary } from './line-count.ts';
 import { pathspecMatch } from './pathspec.ts';
+import type { BracketPath, ChangedName, LogOptions } from './types.ts';
 import type { BlobRef } from './worktree-entry.ts';
-
-export interface StagedName {
-  filepath: string;
-  status: string;
-  oldPath?: string;
-}
 
 export function blobPairs(from: BlobRef[], to: BlobRef[], paths: string[] = []) {
   const old = new Map(from.map((b) => [b.filepath, b]));
@@ -58,7 +53,7 @@ const regular = (b: BlobRef) => (b.mode & 0o170000) === 0o100000;
 const sameName = (a: BlobRef, b: BlobRef) => basename(a.filepath) === basename(b.filepath);
 
 export interface StagedNames {
-  files: StagedName[];
+  files: ChangedName[];
   /** A larger diff.renameLimit would have let git compare all pairs. */
   skipped: number;
 }
@@ -67,14 +62,18 @@ export async function stagedNames(
   pairs: ReturnType<typeof blobPairs>,
   read: (oid: string) => Promise<Uint8Array>,
   limit: number | false,
+  renameEmpty = true,
 ): Promise<StagedNames> {
   const deleted = new Set<BlobRef>();
   const added = new Set<BlobRef>();
-  const result: StagedName[] = [];
+  const result: ChangedName[] = [];
   for (const { filepath, before, after } of pairs) {
     if (!before && after) added.add(after);
-    else if (before && !after) deleted.add(before);
-    else if (before && after)
+    else if (before && !after) {
+      if (!renameEmpty && before.oid === 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391')
+        result.push({ filepath, status: 'D' });
+      else deleted.add(before);
+    } else if (before && after)
       result.push({ filepath, status: before.mode >> 12 === after.mode >> 12 ? 'M' : 'T' });
   }
   function finish(skipped: number) {
@@ -167,4 +166,52 @@ export async function stagedNames(
     if (deleted.has(src) && added.has(dst)) rename(src, dst, score);
   }
   return finish(0);
+}
+
+/** --follow changes the path for the next diff even if the rename itself is filtered out. */
+export function logChanges(
+  { follow, renames, renameEmpty, mergeDiff, select }: NonNullable<LogOptions['changes']>,
+  paths: (string | BracketPath)[],
+  tree: (oid: string) => Promise<BlobRef[]>,
+  read: (oid: string) => Promise<Uint8Array>,
+) {
+  const specs = paths.map((p) => (typeof p === 'string' ? p : p.path));
+  return async (
+    oid: string,
+    parents: string[],
+    probe: (filepath: string) => Promise<[string | undefined, string | undefined]>,
+  ) => {
+    if (parents.length > 1 && !mergeDiff) return [];
+    const filepath = specs[0];
+    if (follow && filepath !== undefined) {
+      const [before, after] = await probe(filepath);
+      if (before === after) return [];
+      // A file is mode + id, a tree just its id. Only an addition or a directory needs the whole diff.
+      if (before?.includes(' ') && (!after || after.includes(' '))) {
+        const status = !after ? 'D' : before.slice(0, 3) === after.slice(0, 3) ? 'M' : 'T';
+        return select([{ filepath, status }], 0);
+      }
+    }
+    const from = parents[0] ? await tree(parents[0]) : [];
+    const to = await tree(oid);
+    const pairs = blobPairs(from, to, specs);
+    // An addition at the one path: also look for its source among files that stayed.
+    const added = pairs[0]?.after;
+    if (follow && pairs.length === 1 && added && added.filepath === specs[0] && !pairs[0]?.before) {
+      const { files, skipped } = await stagedNames(
+        blobPairs(from, [added]),
+        read,
+        renames === false ? 1000 : renames,
+      );
+      const match = files.find((f) => f.filepath === added.filepath)!;
+      if (match.oldPath) {
+        specs[0] = match.oldPath;
+        if (to.some((b) => b.filepath === match.oldPath))
+          match.status = `C${match.status.slice(1)}`;
+      }
+      return select([match], skipped);
+    }
+    const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);
+    return select(files, skipped);
+  };
 }

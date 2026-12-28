@@ -25,6 +25,12 @@ export interface UnsupportedStatusEntry {
 /** One ordered `status()` path: classified, or an explicit path-local gap. */
 export type StatusEntry = SupportedStatusEntry | UnsupportedStatusEntry;
 
+export interface ChangedName {
+  filepath: string;
+  status: string;
+  oldPath?: string;
+}
+
 /** One commit from `log()` (newest-first). */
 export interface LogEntry {
   oid: string;
@@ -33,6 +39,8 @@ export interface LogEntry {
   committer: GitIdentity;
   tree: string;
   parents: string[];
+  /** Matching names when log selected by change. */
+  changes?: ChangedName[];
   /** Those the commit names, where the fetch ended: `parents` is empty there. */
   unfetched?: string[];
   /** Listed for the left of `a...b`. */
@@ -62,6 +70,14 @@ export interface LogOptions {
   firstParent?: boolean;
   /** Merges only, or none. */
   merges?: boolean;
+  /** Select commits by their diff after skip, before depth. */
+  changes?: {
+    follow: boolean;
+    renames: number | false;
+    renameEmpty: boolean;
+    mergeDiff: boolean;
+    select: (files: ChangedName[], skipped: number) => ChangedName[];
+  };
 }
 
 /** A ref, and the commit it leads to if there is one. */
@@ -119,6 +135,8 @@ export interface FetchArgs {
   remoteRef?: string;
   singleBranch?: boolean;
   depth?: number;
+  /** Add depth to the existing shallow boundary. */
+  relative?: boolean;
   tags?: boolean;
   prune?: boolean;
   pruneTags?: boolean;

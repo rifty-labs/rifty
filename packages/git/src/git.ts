@@ -64,8 +64,9 @@ import {
 } from './repo-config.ts';
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
+import { isShallow } from './shallow.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
-import { type StagedNames, blobPairs, diffPairs, stagedNames } from './staged-names.ts';
+import { type StagedNames, blobPairs, diffPairs, logChanges, stagedNames } from './staged-names.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -152,6 +153,7 @@ export interface Git {
   refs(): Promise<GitRef[]>;
   /** Shortens names as the repository's size and `core.abbrev` say. */
   shortIds(): Promise<ShortId>;
+  isShallow(): Promise<boolean>;
   /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
   getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
@@ -599,7 +601,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     refs,
     shortIds: () => shortIds(repo),
-    async log({ ref, filepath, ...rest } = {}) {
+    isShallow: () => isShallow(repo),
+    async log({ ref, filepath, changes, ...rest } = {}) {
       const repo = { fs: carrier.fs, dir, cache: bound.cache };
       const commitOf = async (rev: string) => {
         const oid = await resolveObjectRevision(rev);
@@ -609,22 +612,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       };
       const tips = await parseTips(repo, [ref || 'HEAD'].flat(), commitOf);
       const paths = [filepath ?? []].flat();
-      const found = await history(repo, { tips, paths, ...rest }).catch((error: unknown) => {
+      const select =
+        changes && logChanges(changes, paths, (oid) => allTreeBlobs(oid, ENTRIES), readBlob);
+      const input = { tips, paths: changes?.follow ? [] : paths, select, ...rest };
+      const found = await history(repo, input).catch((error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
         const { lost, child, why, listed } = error as LostHistoryError<HistoryEntry>;
         throw new LostHistoryError(lost, child, why, listed.map(toLogEntry));
       });
       return found.map(toLogEntry);
     },
-    currentBranch() {
-      return curBranch();
-    },
-    listBranches() {
-      return git.listBranches({ fs, dir });
-    },
-    resolveRef(ref) {
-      return git.resolveRef({ fs, dir, ref });
-    },
+    currentBranch: curBranch,
+    listBranches: () => git.listBranches({ fs, dir }),
+    resolveRef: (ref) => git.resolveRef({ fs, dir, ref }),
     resolveRevision,
     resolveObjectRevision,
     async hashBlob(object) {

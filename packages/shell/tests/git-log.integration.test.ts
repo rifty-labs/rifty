@@ -106,6 +106,72 @@ const EVERY = [
 ].join('|');
 
 const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?: string]> = {
+  'diff-filter selects commits and names before max-count': [
+    (r) => {
+      commit(r.write('memo', 'first\n').write('b', 'two\n'), 'added');
+      commit(r.rm('memo'), 'removed');
+      commit(r.write('memo', 'different\n'), 'back');
+      commit(r.write('memo', 'new\n'), 'edited');
+    },
+    [
+      log('--diff-filter=A', '--max-count=1', '--pretty=format:%h', '--', 'memo'),
+      log('--diff-filter=AC', '--follow', '--max-count=1', '--pretty=format:%H:%p', 'memo'),
+      s('--diff-filter', 'D', '--name-only', '--', 'memo'),
+      s('--diff-filter=AM', '--name-status'),
+      s('--diff-filter=m', '--name-status'),
+      s('--diff-filter=d', '--diff-filter=a', '--name-only', '-z'),
+      s('--diff-filter=M*', '--name-status'),
+      s('--diff-filter=A', '--first-parent', '--name-status'),
+      s('--diff-filter=A', '--merges'),
+      s('--diff-filter=A', '--skip=1', '--max-count=2', '--name-status'),
+      s('--diff-filter=A', '--max-count=2', '--name-only', 'v1..HEAD'),
+      s('--diff-filter=A', '--first-parent', '--no-diff-merges'),
+      s('--diff-filter=A', '--name-status', '--', 's'),
+      s('--diff-filter=Aa', '--name-status'),
+      s('--diff-filter=acdmrtuxb'),
+      s('--diff-filter=M', '--stat'),
+      s('--diff-filter=AM', '--oneline', '--name-status'),
+      s('--follow=1', '--', 'a'),
+      s('--diff-filter=Z'),
+      s('--diff-filter'),
+      s('--follow'),
+      s('--follow', '--', 'a', 'b'),
+      ['rev-parse', '--is-shallow-repository'],
+    ],
+  ],
+  'diff-filter and empty files': [
+    (r) => {
+      commit(r.write('zero', ''), 'empty file');
+      commit(r.move('zero', 'nothing'), 'move empty');
+    },
+    [
+      s('--diff-filter=R', '--name-status'),
+      s('--diff-filter=AD', '--no-rename-empty', '--name-status'),
+      s('--follow', '--no-rename-empty', '--name-status', '--', 'nothing'),
+    ],
+  ],
+  'diff-filter and follow across renames and copies': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\nlast line\n';
+      commit(r.write('old', text), 'create');
+      commit(r.move('old', 'new').write('b', '2\n'), 'move');
+      commit(r.move('new', 'later').write('later', `${text}more\n`), 'edit and move');
+      commit(r.write('copy', `${text}more\n`), 'copy');
+    },
+    [
+      ...['copy', 'later'].map((path) =>
+        log('--diff-filter=AC', '--follow', '--max-count=1', '--pretty=format:%H:%p', path),
+      ),
+      s('--follow', '--name-status', '--', 'copy'),
+      s('--follow', '--diff-filter=A', '--name-only', '--', 'later'),
+      s('--diff-filter=R', '--name-status'),
+      s('--diff-filter=R', '--name-only', '-z'),
+      s('--diff-filter=A', '--name-status', '--', 'later'),
+      s('--diff-filter=AD', '--name-status', '--no-renames'),
+      s('--diff-filter=AD', '--name-status', '--', 'old', 'new'),
+      s('--follow', '--diff-filter=A', '--', 's'),
+    ],
+  ],
   'the whole of it': [same, [log(), log('--oneline'), log('--all', '--oneline', '--decorate')]],
   'the named styles': [
     same,
@@ -873,6 +939,30 @@ describe('git log beside git', () => {
       expect(rifty.said).toEqual(git.said);
     });
   }
+
+  it('names unsupported combinations instead of listing unfiltered changes', async () => {
+    const { rifty } = await session(
+      (r) => {
+        commit(r.move('b', 'renamed'), 'rename');
+      },
+      [
+        s('--diff-filter=R', '--stat'),
+        s('--follow', '--reverse', '--', 'renamed'),
+        s('--follow', '--', '[id]'),
+        ['-c', 'diff.renames=copies', ...s('--diff-filter=C')],
+        ['stash', 'list', '--diff-filter=A'],
+      ],
+    );
+    expect(rifty.said).toMatchObject(
+      [
+        'log.rename-stat',
+        'log.reverse-filter',
+        'log.follow-glob',
+        'log.copies',
+        'stash.list.diff-filter',
+      ].map((name) => ({ code: 128, err: expect.stringContaining(`git.${name}`) })),
+    );
+  });
 
   it('a byte of a character is refused by name', async () => {
     const { rifty } = await session(same, [log('--format=%xc3%xa9')]);
