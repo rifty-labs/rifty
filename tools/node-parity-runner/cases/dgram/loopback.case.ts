@@ -3,7 +3,6 @@ import type { ParityCase } from '../../src/types.ts';
 /** Datagrams to this machine with nobody there to have them: what a metrics or tracing client sees. */
 const c: ParityCase = {
   stdin: [],
-  timeoutMs: 20_000,
   code: `
     const dgram = require('node:dgram');
     const { promisify } = require('node:util');
