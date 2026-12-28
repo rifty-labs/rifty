@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { redirectIntoPreview } from '../src/preview-redirect.ts';
+import { askedRedirect, redirectIntoPreview } from '../src/preview-redirect.ts';
 
 /** The page of 5173 shows no prefix; the project listens on 3000 and 80 too. */
 const location = async (value: string, status = 302): Promise<string | null> => {
@@ -68,5 +68,36 @@ describe('where a redirect of the project leads in the preview', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('what a page asks for with its own navigation to a localhost address', () => {
+  const asked = (url: string, path = '/') => {
+    const answer = askedRedirect(new URL(url, 'http://x/preview/5173/'), path);
+    return answer && [answer.status, answer.headers.get('location')];
+  };
+  const to = (target: string) => `?rifty-localhost=${encodeURIComponent(target)}`;
+
+  it('a redirect there that keeps the method and the body', () => {
+    expect(asked(to('http://localhost:3000/a?b=1&c#d'))).toEqual([
+      307,
+      'http://localhost:3000/a?b=1&c#d',
+    ]);
+  });
+
+  it.each([
+    to('https://localhost:3000/'),
+    to('http://other.test/'),
+    to('http://localhost.other.test/'),
+    to('javascript:alert(1)'),
+    '?rifty-localhost=%E0%A4%A',
+    '?rifty-localhost=',
+    '?q&rifty-localhost=http://localhost:3000/',
+  ])("%s is the program's own", (url) => {
+    expect(asked(url)).toBeNull();
+  });
+
+  it('nor on another path', () => {
+    expect(asked(to('http://localhost:3000/'), '/x')).toBeNull();
   });
 });

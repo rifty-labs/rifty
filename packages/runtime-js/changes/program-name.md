@@ -1,0 +1,2 @@
+- **Breaking:** `process.execPath` is `/usr/local/bin/node`, `process.argv0` and `process.title` are `node`, as Node's (were `/usr/local/bin/rifty`, `rifty`): a warning's hint names a command that exists, and the path also runs typed, in a `#!` line and after `exec` in a sh file. `process.platform`, `process.arch` and `process.versions.rifty` are unchanged.
+- Without cross-origin isolation `spawnSync(process.execPath)` is refused as every synchronous launch there (`NotImplementedError`); it reported `ENOENT`.

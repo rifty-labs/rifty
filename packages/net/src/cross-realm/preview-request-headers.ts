@@ -12,6 +12,7 @@ export interface PreviewRequestFacts {
   readonly from?: number | undefined;
   readonly referrer?: string | undefined;
   readonly policy?: string | undefined;
+  readonly credentials?: string | undefined;
 }
 
 const FULL_ACROSS = ['unsafe-url', 'no-referrer-when-downgrade'];
