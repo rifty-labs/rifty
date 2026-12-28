@@ -59,6 +59,12 @@ const early = net.connect(refuses.address().port);
 early.write(handshake);
 early.write(Buffer.from([0x81, 0x81, 1, 2, 3, 4, 64]));
 await failed('before a refusal', early.resume());
+// Its program leaves while it waits: Node wrote it at once.
+const waits = net.connect(refuses.address().port);
+waits.write(handshake);
+const told = new Promise((resolve) => waits.write('frame', resolve));
+refuses.once('upgrade', () => waits.destroy());
+console.log('left', (await told).code);
 console.log(`asked ${asked}`); // A terminal colours a bare number.
 refuses.close();
 

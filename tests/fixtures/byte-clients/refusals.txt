@@ -8,6 +8,7 @@ dot path NotImplementedError Not implemented: net.Socket.write.target (a browser
 half NotImplementedError Not implemented: net.Socket.write.incomplete (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 after a refusal NotImplementedError Not implemented: net.Socket.write.upgrade (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 before a refusal NotImplementedError Not implemented: net.Socket.write.upgrade (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
+left ECANCELED
 asked 0
 ca NotImplementedError Not implemented: tls.connect.ca (the page fetch performs its own validated TLS)
 cert NotImplementedError Not implemented: tls.connect.cert (the page fetch performs its own validated TLS)

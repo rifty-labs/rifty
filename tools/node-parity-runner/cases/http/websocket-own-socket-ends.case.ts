@@ -47,6 +47,30 @@ const c: ParityCase = {
         server: async (k, there) => { await nap(20); open(k); await said(k, there, 'AAA'); k.end(message); },
         client: (c) => { c.write(head); for (let i = 0; i < 3; i++) c.write(frame); },
       },
+      'more than there is room for, before the 101': {
+        server: async (k, there) => {
+          await nap(20);
+          open(k);
+          await new Promise((done) => {
+            const look = () => Buffer.concat(there).length === 80 * 1008 && done();
+            k.on('data', look);
+            look();
+          });
+          const all = Buffer.concat(there.splice(0));
+          const sorted = Array.from({ length: 80 }, (_, i) => all[i * 1008 + 8] ^ all[i * 1008 + 4]).every((n, i) => n === i);
+          k.end(sorted ? message : Buffer.from([0x81, 1, 66]));
+        },
+        client: (c, first, seen) => {
+          c.write(head);
+          c.on('drain', () => seen.push('drain'));
+          const room = Array.from({ length: 80 }, (_, i) => {
+            const long = Buffer.alloc(1008, i);
+            long.set([0x82, 0xfe, 3, 0xe8, 0, 0, 0, 0]);
+            return c.write(long);
+          });
+          seen.push('room for ' + room.indexOf(false));
+        },
+      },
       'a frame after the 101': {
         server: async (k, there) => { open(k); await said(k, there, 'A'); k.end(message); },
         client: (c, first) => { c.write(head); first.then(() => c.write(frame)); },
