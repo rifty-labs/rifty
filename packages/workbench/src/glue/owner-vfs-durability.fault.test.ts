@@ -14,6 +14,11 @@ import { VfsCommitAppliedError, VfsPersistenceFailureError } from './owner-vfs-p
 import { type VfsCommitOwner, createVfsCommitCoordinator } from './vfs-commit-coordinator.ts';
 import { collectSnapshot } from './vfs-snapshot-port.ts';
 
+const loaded = await vi.hoisted(async () =>
+  (await import('./faked-realm-timers.test-fixture.ts')).followFakedTimers(),
+);
+loaded();
+
 const OPFS_PERSIST_WATCHDOG_MS = 30_000;
 const encoder = new TextEncoder();
 
