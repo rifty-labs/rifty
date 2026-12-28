@@ -23,17 +23,21 @@ export async function inWorkbench<T>(
     origin,
     url,
     unpack,
-    registryUrl,
-  }: Awaited<ReturnType<typeof setup>> & Pick<BootOwnerOptions, 'registryUrl'>,
+    ...boot
+  }: Awaited<ReturnType<typeof setup>> &
+    Pick<
+      BootOwnerOptions,
+      'registryUrl' | 'npmImageUrl' | 'npmImageMode' | 'persistence' | 'namespace'
+    >,
   run: (node: (args: string, expectedExit?: number) => Promise<Output>) => Promise<T>,
 ) {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'npm-express',
-    registryUrl,
     registryOrigin: origin,
     template: 'hidden-empty',
     persistence: 'ephemeral',
+    ...boot,
   });
   try {
     await page.evaluate(
