@@ -30,7 +30,6 @@ import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 export type {
   LinkedExports,
   LinkedImportBinding,
-  LinkedImportRequirement,
   LinkedLocalExport,
   LinkedNamedReexport,
   LinkedNamespaceReexport,

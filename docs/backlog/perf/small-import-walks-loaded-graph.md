@@ -29,6 +29,8 @@ With the names linked once the link takes under 1 ms of it. CPU profile of the q
 
 Each visits every ES module below the new one, on every call (`graphHasTopLevelAwait` stops at the first top-level `await`).
 
+Another cost of the link, first load only: a barrel whose every leaf has `export *` of the barrel back takes 0.18 / 0.69 / 3.05 s for 250 / 500 / 1 000 leaves (review, 2026-12-28), four times for twice the leaves. No package seen does it.
+
 ## Question
 
-Which of these walks are needed over modules already `loaded`, and is a real program slowed by them? Lazy routes of an application that uses such a package are the candidate; not measured in the browser. Any change has to keep three things: a new module over a loaded importer whose dependency was dropped by `loader.invalidate(id)` still links by `import()` (the walk prepares the dropped file again, from the text held, and does not run it; `require()` does not prepare it and fails with a SyntaxError); an importer whose cycle failed gives that error; `require()` of a graph with top-level `await` refuses.
+Which of these walks are needed over modules already `loaded`, and is a real program slowed by them? Lazy routes of an application that uses such a package are the candidate; not measured in the browser. Any change has to keep three things: a new module over a loaded importer whose dependency was dropped by `loader.invalidate(id)` still links by `import()` (the walk prepares the dropped file again, from the text held, and does not run it; `require()` does not prepare it: a name asked of it is a SyntaxError, `export *` of it gives nothing, where the names of the time before would do); an importer whose cycle failed gives that error; `require()` of a graph with top-level `await` refuses.

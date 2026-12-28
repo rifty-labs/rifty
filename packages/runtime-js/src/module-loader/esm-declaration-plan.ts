@@ -55,12 +55,9 @@ export interface LinkedLocalExport {
   readonly exported: string;
 }
 
-export interface LinkedImportRequirement {
+export interface LinkedImportBinding {
   readonly specifier: string;
   readonly imported: string;
-}
-
-export interface LinkedImportBinding extends LinkedImportRequirement {
   readonly local: string;
 }
 
@@ -73,7 +70,6 @@ export interface LinkedExports {
   readonly explicitNames: ReadonlySet<string>;
   readonly localExports: readonly LinkedLocalExport[];
   readonly importBindings: readonly LinkedImportBinding[];
-  readonly importRequirements: readonly LinkedImportRequirement[];
   readonly namedReexports: readonly LinkedNamedReexport[];
   readonly namespaceReexports: readonly LinkedNamespaceReexport[];
   readonly starSpecifiers: readonly string[];
@@ -113,7 +109,6 @@ export function planEsmDeclarations(
   const staticImports = new Set<string>();
   const explicitExportNames = new Set<string>();
   const localExports: LinkedLocalExport[] = [];
-  const importRequirements: LinkedImportRequirement[] = [];
   const linkedImportBindings: LinkedImportBinding[] = [];
   const namedReexports: LinkedNamedReexport[] = [];
   const namespaceReexports: LinkedNamespaceReexport[] = [];
@@ -138,7 +133,7 @@ export function planEsmDeclarations(
           `const ${ns} = () => ${helpers.importStatic}(${stringLiteral(sourceLit)});`,
         );
         staticImports.add(sourceLit);
-        collectImportLinks(node, sourceLit, importRequirements, linkedImportBindings);
+        collectImportLinks(node, sourceLit, linkedImportBindings);
       }
       continue;
     }
@@ -205,7 +200,6 @@ export function planEsmDeclarations(
       explicitNames: explicitExportNames,
       localExports,
       importBindings: linkedImportBindings,
-      importRequirements,
       namedReexports,
       namespaceReexports,
       starSpecifiers,
@@ -249,7 +243,6 @@ function collectHoistedDeclaration(node: Program['body'][number], names: Set<str
 function collectImportLinks(
   node: ImportDeclaration,
   sourceLit: string,
-  requirements: LinkedImportRequirement[],
   bindings: LinkedImportBinding[],
 ): void {
   for (const specifier of node.specifiers) {
@@ -267,7 +260,6 @@ function collectImportLinks(
         : specifier.imported.type === 'Identifier'
           ? specifier.imported.name
           : String(specifier.imported.value ?? '');
-    requirements.push({ specifier: sourceLit, imported });
     bindings.push({ specifier: sourceLit, imported, local: specifier.local.name });
   }
 }

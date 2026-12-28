@@ -24,12 +24,26 @@ export default {
       'two-children.mjs': "import './child-a.mjs'; import './child-b.mjs';",
       'child-a.mjs': "import { a } from './b.mjs';",
       'child-b.mjs': "import { b } from './b.mjs';",
+      'by-local.mjs': "import { b2 as zz, a1 as b, a2 as aa } from './b.mjs';",
+      'circle.mjs': "import './circle-user.mjs'; export { gone } from './b.mjs';",
+      'circle-user.mjs': "import { gone } from './circle.mjs';",
+      'circle-far.mjs': "import './far-user.mjs'; export { gone as mid } from './far-mid.mjs';",
+      'far-user.mjs': "import { mid } from './circle-far.mjs';",
+      'far-mid.mjs': "import './circle-far.mjs'; export { last as gone } from './b.mjs';",
+      'ns-a.mjs': "export * as z from './b.mjs';",
+      'ns-b.mjs': "import * as z from './b.mjs'; export { z };",
+      'ns-c.mjs': "export * as c from './b.cjs';",
+      'ns-d.mjs': "export * as c from './b.cjs';",
+      'ns-all.mjs':
+        "export * from './ns-a.mjs'; export * from './ns-b.mjs'; export * from './ns-c.mjs'; export * from './ns-d.mjs'; export const own = 1;",
+      'ns-esm.mjs': "import { z } from './ns-all.mjs';",
+      'ns-cjs.mjs': "import { c } from './ns-all.mjs';",
       'good.mjs': "import { x } from './star-mid.mjs'; export default x;",
     },
   },
   code: `
 (async () => {
-  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'good']) {
+  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'by-local', 'circle', 'circle-far', 'ns-all', 'ns-esm', 'ns-cjs', 'good']) {
     try { console.log(file, Object.keys(await import('./' + file + '.mjs')).join()); }
     catch (error) {
       const [, asked] = /module '(?:.*[/])?([^'/]+)'/.exec(error.message) ?? [];

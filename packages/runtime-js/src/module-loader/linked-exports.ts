@@ -9,7 +9,7 @@ import {
 import { moduleKey } from './resolved-module-read.ts';
 
 /** A name as one module asks another for it. */
-interface Request {
+export interface Request {
   readonly specifier: string;
   readonly imported: string;
 }
@@ -72,18 +72,36 @@ export class LinkedExportGraph {
   ): ExportResolution {
     const dependency = this.dependency(job, specifier);
     if (!dependency) return null;
+    // V8 holds it in a variable of `job`: the same namespace by way of two modules is two bindings.
+    const whole = `namespace:${job.record.id}:${specifier}`;
     if (dependency.job) {
       return imported === WHOLE_NAMESPACE
-        ? { key: `namespace:${dependency.job.record.id}`, job: dependency.job, name: imported }
+        ? { key: whole, job: dependency.job, name: imported }
         : this.#resolve(dependency.job, imported, asked);
     }
     const { resolved } = dependency;
     if (resolved.kind === 'esm') return null;
     const binding = (key: string): ExportBinding => ({ key, job, name: imported, specifier });
-    if (imported === WHOLE_NAMESPACE) return binding(`namespace:${moduleKey(resolved)}`);
+    if (imported === WHOLE_NAMESPACE) return binding(whole);
     if (imported !== 'default' && !this.#deps.staticImportNames(resolved).has(imported))
       return null;
     return binding(`non-esm:${moduleKey(resolved)}:${imported}`);
+  }
+
+  /** Where V8 throws for a missing name: past every module that only hands it on by name. */
+  originOf(from: EsmJob, first: Request): [EsmJob, Request] {
+    const seen = new Set<Request>();
+    let job = from;
+    let asked = first;
+    while (!seen.has(asked)) {
+      seen.add(asked);
+      const child = this.dependency(job, asked.specifier)?.job;
+      const next = child && this.#index(child).exports.get(asked.imported);
+      if (!next || !('specifier' in next)) return [job, asked];
+      job = child;
+      asked = next;
+    }
+    return [from, first];
   }
 
   /** Spec ResolveExport: what `import { name }` gets. */

@@ -1,4 +1,4 @@
-import { WHOLE_NAMESPACE } from './esm-declaration-plan.ts';
+import { type LinkedImportBinding, WHOLE_NAMESPACE } from './esm-declaration-plan.ts';
 import { currentJob, rebuildExports } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
@@ -6,7 +6,7 @@ import {
   type EsmLoaderDeps,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
-import { type ExportBinding, LinkedExportGraph } from './linked-exports.ts';
+import { type ExportBinding, LinkedExportGraph, type Request } from './linked-exports.ts';
 import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
@@ -63,13 +63,22 @@ function checkNames(job: EsmJob, graph: LinkedExportGraph, unchecked: Set<EsmJob
     const child = graph.dependency(job, specifier)?.job;
     if (child) checkNames(child, graph, unchecked);
   }
-  const { importRequirements, namedReexports } = prepared.transformed.linkedExports;
-  for (const request of [...importRequirements, ...namedReexports]) {
+  const { importBindings, namedReexports } = prepared.transformed.linkedExports;
+  const missing = (request: Request): boolean => {
     const resolution = graph.resolveRequest(job, request);
-    if (resolution !== null && resolution !== AMBIGUOUS_EXPORT) continue;
-    const source = graph.dependency(job, request.specifier);
-    throw linkedExportSyntaxError(job, request.imported, source?.resolved.id ?? request.specifier);
+    return resolution === null || resolution === AMBIGUOUS_EXPORT;
+  };
+  let first: LinkedImportBinding | undefined;
+  // V8 keeps a module's imports by their local names.
+  for (const each of importBindings) {
+    if (each.imported === WHOLE_NAMESPACE || !missing(each)) continue;
+    if (first === undefined || each.local < first.local) first = each;
   }
+  const refused = first ?? namedReexports.find(missing);
+  if (!refused) return;
+  const [origin, { specifier, imported }] = graph.originOf(job, refused);
+  const source = graph.dependency(origin, specifier);
+  throw linkedExportSyntaxError(origin, imported, source?.resolved.id ?? specifier);
 }
 
 /** How an export reads what its name stands for; none: nothing is loaded there. */
