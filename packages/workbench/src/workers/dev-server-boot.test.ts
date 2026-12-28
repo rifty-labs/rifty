@@ -139,6 +139,24 @@ describe('node-server boot', () => {
     expect(sinks.logs.join('')).toContain('bu-entry-console-routed');
   });
 
+  it('waits for the server where the entry first tries the port and closes it', async () => {
+    const root = '/bu-devboot/search';
+    const cfg = nodeServerConfig(
+      root,
+      4475,
+      [
+        "import net from 'node:net';",
+        'const port = Number(process.env.PORT);',
+        'const search = net.createServer();',
+        "const serve = () => net.createServer().listen(port, () => console.log('stays'));",
+        'search.listen(port, () => search.close(() => setTimeout(serve, 50)));',
+      ].join('\n'),
+    );
+    const sinks = makeSinks();
+    await bootDevServer({ cfg, publishSnapshot: sinks.publishSnapshot, log: sinks.log });
+    expect(sinks.logs.join('')).toMatch(/stays\n.*server is listening on internal port 4475/s);
+  });
+
   it('fails loudly when the entry never starts listening on the routed port', async () => {
     const root = '/bu-devboot/silent';
     const cfg = nodeServerConfig(root, 4472, 'export const neverListens = true;\n');
