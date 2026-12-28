@@ -88,9 +88,11 @@ export class LinkedExportGraph {
 
   /** Spec ResolveExport: what `import { name }` gets. */
   #resolve(job: EsmJob, name: string, asked: Map<EsmJob, Set<string>>): ExportResolution {
+    const named = this.#tables.get(job)?.names.get(name);
+    if (named && named !== AMBIGUOUS_EXPORT) return named;
     const index = this.#index(job);
-    const settled = this.#tables.get(job)?.names.get(name) ?? index.settled.get(name);
-    if (settled && settled !== AMBIGUOUS_EXPORT) return settled;
+    const settled = index.settled.get(name);
+    if (settled) return settled;
     const names = asked.get(job) ?? new Set();
     if (names.has(name)) return null;
     asked.set(job, names.add(name));
