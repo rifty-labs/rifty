@@ -1,1 +1,0 @@
-- A program no longer sees the kernel's channels (`__riftyKernelSyncCall`, `__riftyProcessSpec__`, …) on `globalThis` (ADR-0675).

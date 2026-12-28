@@ -1,1 +1,0 @@
-- `net.BlockList`, `net.SocketAddress` and `process.config` in the guest bundle.

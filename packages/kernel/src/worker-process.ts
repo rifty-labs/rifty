@@ -79,7 +79,6 @@ export function startWorkerProcess(
     published,
     upstreamAuthority: federation !== null,
     physicalRoute: spawnResult.callerContext,
-    remoteListening: false,
     command,
     hostOwned: launch.hostOwned,
     cwd: spec.cwd,

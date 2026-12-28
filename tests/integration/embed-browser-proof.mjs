@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
 import {
-  expectMissingTerminal,
+  checkInstallScrollback,
+  checkTerminalViews,
+  expectMissingEditor,
   hasWorkbenchClaim,
   trackProjectWorkers,
 } from './embed-dev-loop.mjs';
@@ -50,11 +52,234 @@ async function failedInstall(browser, url) {
   await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
   assert.equal(await hasWorkbenchClaim(page), true);
   await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('.xterm-rows')).toContainText('npm: installing all from package.json', {
+    timeout: 30_000,
+  });
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
   release.resolve();
-  await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(/exited/i, { timeout: 60_000 });
+  await expect(alert.locator('pre')).toContainText(/vite.*404/iu);
+  await expect(alert.locator('p')).not.toContainText('npm:');
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expectWorkersClosed();
+  await page.close();
+}
+
+async function interruptFromSibling(browser, url) {
+  const page = await browser.newPage();
+  let loading;
+  await page.context().route(
+    '**/assets/terminal-view-*.js',
+    (route) => {
+      loading = route;
+    },
+    { times: 1 },
+  );
+  await page.goto(url);
+  await expect(page.frameLocator(frame).locator('#app')).toHaveText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await button(page, 'Split terminal').click();
+  await button(page, 'Close terminal').click();
+  const sibling = page.getByRole('region', { name: 'Second terminal' });
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  assert.ok(loading, 'lazy terminal module still in flight');
+  await loading.continue();
+  await checkInstallScrollback(page, sibling);
+  assert.equal(await hasWorkbenchClaim(page), true);
+  await sibling.locator('.xterm-rows').click();
+  await page.keyboard.press('Control+c');
+  await expect(page.getByRole('alert')).toContainText('Preview process exited', {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.xterm,iframe')).toHaveCount(0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await page.close();
+}
+
+async function checkSelectedText(page, view) {
+  await view.getByText('readable', { exact: true }).dblclick();
+  const selected = view.locator('.xterm-decoration-top');
+  await expect(selected).toHaveText('readable');
+  // The selection overlay can completely cover correctly colored glyphs.
+  const png = await selected.screenshot();
+  const contrast = await page.evaluate(
+    async (bytes) => {
+      const image = await createImageBitmap(
+        new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+      );
+      const { width, height } = image;
+      const context = new OffscreenCanvas(width, height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(1, 1, width - 2, height - 2).data;
+      const red = pixels.filter((_, i) => i % 4 === 0);
+      return Math.max(...red) - Math.min(...red);
+    },
+    [...png],
+  );
+  assert.ok(contrast > 128, `Selected text contrast: ${contrast}`);
+}
+
+async function checkComposition(page, primary, split) {
+  const cdp = await page.context().newCDPSession(page);
+  const text = 'にほん';
+  let input = '61091b62';
+  for (const [view, foreground, background] of [
+    [primary, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)'],
+    [split, 'rgb(17, 17, 17)', 'rgb(255, 255, 255)'],
+  ]) {
+    await view.locator('.xterm-rows').click();
+    await cdp.send('Input.imeSetComposition', {
+      text,
+      selectionStart: 0,
+      selectionEnd: text.length,
+    });
+    const composing = view.locator('.composition-view.active');
+    await expect(composing).toBeVisible();
+    await expect(composing).toHaveText(text);
+    await expect(composing).toHaveCSS('color', foreground);
+    await expect(composing).toHaveCSS('background-color', background);
+    await cdp.send('Input.insertText', { text });
+    input += Buffer.from(text).toString('hex');
+    await expect(primary.locator('.xterm-rows')).toContainText(`stdin=${input}.`);
+  }
+  await cdp.detach();
+}
+
+async function checkSplitLayout(page, primary, split) {
+  const panels = page.locator('#panels');
+  const sibling = panels.getByText('Host panel');
+  const mounted = await primary.locator('.xterm').elementHandle();
+  const peer = await split.locator('.xterm').elementHandle();
+  const rows = primary.locator('.xterm-rows > div');
+  const lineHeight = await rows.first().evaluate((row) => row.getBoundingClientRect().height);
+  const cellWidth = await primary.locator('.xterm-rows').evaluate((line) => {
+    const css = getComputedStyle(line);
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.font = `${css.fontSize} ${css.fontFamily}`;
+    return context.measureText('W').width;
+  });
+  const lastSize = split
+    .locator('.xterm-rows > div')
+    .filter({ hasText: /^rows=/u })
+    .last();
+  for (const [display, height] of [
+    ['grid', 600],
+    ['flex', 500],
+  ]) {
+    await panels.evaluate((node, display) => {
+      node.style.display = display;
+      node.style.flexDirection = 'column';
+    }, display);
+    for (const [step, pixels] of [height, 1200, height].entries()) {
+      await panels.evaluate((node, pixels) => {
+        node.style.height = `${pixels}px`;
+      }, pixels);
+      await expect(sibling).toHaveCSS('height', `${pixels / 2}px`);
+      await expect(primary).toHaveCSS('height', `${pixels / 2}px`);
+      const expected = Math.floor(pixels / 2 / lineHeight);
+      await expect(rows).toHaveCount(expected);
+      if (step > 0) await expect(lastSize).toContainText(`rows=${expected}.`);
+    }
+  }
+
+  async function expectColumns(width) {
+    await expect(primary).toHaveCSS('width', `${width}px`);
+    const screen = primary.locator('.xterm-screen');
+    await expect
+      .poll(() => screen.evaluate((node) => node.offsetWidth))
+      .toBeGreaterThan(width * 0.75);
+    await expect.poll(() => screen.evaluate((node) => node.offsetWidth)).toBeLessThanOrEqual(width);
+    const columns = Math.round((await screen.evaluate((node) => node.offsetWidth)) / cellWidth);
+    await expect(lastSize).toHaveText(`rows=${await rows.count()}. cols=${columns}.`);
+  }
+  for (const display of ['grid', 'flex']) {
+    await panels.evaluate((node, display) => {
+      node.style.cssText = `display:${display}; grid-template-columns:1fr 1fr; height:340px`;
+    }, display);
+    for (const width of [800, 1200, 800]) {
+      await panels.evaluate((node, width) => {
+        node.style.width = `${width}px`;
+      }, width);
+      await expect(sibling).toHaveCSS('width', `${width / 2}px`);
+      await expectColumns(width / 2);
+    }
+  }
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.flex = 'initial';
+  });
+  const intrinsic = await primary.evaluate((node) => node.offsetWidth);
+  assert.ok(intrinsic >= 100, `Auto width ${intrinsic}px`);
+  await expectColumns(intrinsic);
+  await panels.evaluate((node) => {
+    node.style.display = 'none';
+  });
+  await expect(primary).toBeHidden();
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.width = '96px';
+    node.lastElementChild.style.height = '170px';
+    node.style.cssText = '';
+  });
+  await expect(rows).toHaveCount(Math.floor(170 / lineHeight));
+  await expectColumns(96);
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.height = '';
+  });
+  await expect(primary).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  assert.ok(await mounted.evaluate((node) => node.isConnected));
+  assert.ok(await peer.evaluate((node) => node.isConnected));
+}
+
+async function terminalIo(browser, url) {
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.terminalErrors = [];
+    window.addEventListener('error', (event) => window.terminalErrors.push(event.message));
+  });
+  await page.goto(new URL('terminal-io.html', url).href);
+  await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
+  const primary = page.getByRole('region', { name: 'Terminal' });
+  const split = page.getByRole('region', { name: 'Split' });
+  await expect(split).toHaveCSS('height', '256px');
+  await checkSelectedText(page, primary);
+  await checkSelectedText(page, split);
+  for (const [word, decoration] of [
+    ['under', 'underline'],
+    ['over', 'overline'],
+    ['strike', 'line-through'],
+  ]) {
+    await expect(primary.getByText(word, { exact: true })).toHaveCSS(
+      'text-decoration-line',
+      decoration,
+    );
+  }
+  await primary.locator('.xterm-rows').click();
+  await page.keyboard.press('a');
+  await page.keyboard.press('Tab');
+  await expect(split.locator('.xterm-rows')).toContainText('stdin=6109.');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(split.locator('textarea')).toBeFocused();
+  await page.keyboard.press('b');
+  await expect(primary.locator('.xterm-rows')).toContainText('stdin=61091b62.');
+  const rows = split.locator('.xterm-rows > div');
+  const before = await rows.count();
+  await split.evaluate((node) => {
+    node.style.height = '420px';
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
+  await checkComposition(page, primary, split);
+  await checkSplitLayout(page, primary, split);
+  assert.deepEqual(await page.evaluate(() => window.terminalErrors), []);
+  await page.evaluate(() => window.closeProject());
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();
 }
 
@@ -142,6 +367,8 @@ async function strictMode(browser, url) {
   await page.goto(url);
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
   await expect(button(page, 'Wide preview')).toBeVisible();
+  await expect(button(page, 'Close terminal')).toBeVisible();
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -151,6 +378,7 @@ async function strictMode(browser, url) {
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  await checkTerminalViews(page, app);
   const guest = await app.elementHandle();
   const theme = await page.addStyleTag({
     content: 'main { --rifty-preview-background: green } .preview { border-top-width: 6px }',
@@ -176,6 +404,15 @@ async function strictMode(browser, url) {
   await expect(app).toHaveText('Hello from rifty');
   await other.close();
 
+  const layout = await button(page, 'Wide preview').elementHandle();
+  const terminal = await page.locator('.xterm').elementHandle();
+  await button(page, 'Restart project').click();
+  await expect.poll(() => terminal.evaluate((node) => node.isConnected)).toBe(false);
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator('.xterm-rows')).toContainText(/ready in/iu);
+  await expect(page.locator('.xterm-rows')).not.toContainText('npm:');
+  assert.ok(await layout.evaluate((node) => node.isConnected));
+
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
@@ -192,19 +429,21 @@ export async function proveEmbed(url, dev, hmr) {
   try {
     if (dev) {
       await strictMode(browser, url);
+      await terminalIo(browser, url);
       await previewStyles(browser, url);
       return await invalidGate(browser, url);
     }
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
+    await interruptFromSibling(browser, url);
     const page = await browser.newPage();
     const tarballs = [];
     page.context().on('response', (response) => {
       if (response.status() === 200 && response.url().endsWith('.tgz'))
         tarballs.push(response.url());
     });
-    await expectMissingTerminal(page, url, hmr);
+    await expectMissingEditor(page, url, hmr);
     const proxy = new URL('/npm-registry/', url).href;
     assert.ok(
       tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),

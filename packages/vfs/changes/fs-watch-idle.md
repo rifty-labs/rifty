@@ -1,1 +1,0 @@
-- `countWrites`, `setWriteCount`, `writeCount` in `@riftydev/vfs/internal`: how often a store was written, whoever wrote (ADR-0701).

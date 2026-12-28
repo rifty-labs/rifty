@@ -11,7 +11,10 @@ import {
   type PreviewReadiness,
   createPreviewReadiness,
 } from './preview-readiness.ts';
-import { createUnusedProjectContent } from './project-content.test-fixture.ts';
+import {
+  createUnusedProjectContent,
+  createUnusedProjectPreviews,
+} from './project-content.test-fixture.ts';
 import { createProjectSession } from './project-session.ts';
 import { type ProjectTerminalExecOptions, createProjectTerminal } from './project-terminal.ts';
 
@@ -214,6 +217,7 @@ function createServerHarness(cwd = '/') {
   let extraTerminalSequence = 0;
   const session = createProjectSession({
     content: createUnusedProjectContent('node-server-runtime-test'),
+    previews: createUnusedProjectPreviews('node-server-runtime-test'),
     runtime,
     terminal,
     createTerminal: () =>
@@ -233,6 +237,7 @@ function createCliHarness(cwd = '/') {
   let extraTerminalSequence = 0;
   const session = createProjectSession({
     content: createUnusedProjectContent('node-cli-runtime-test'),
+    previews: createUnusedProjectPreviews('node-cli-runtime-test'),
     runtime,
     terminal,
     createTerminal: () =>
@@ -252,6 +257,7 @@ function createNpmDevServerHarness(cwd = '/') {
   });
   const session = createProjectSession({
     content: createUnusedProjectContent('npm-dev-server-runtime-test'),
+    previews: createUnusedProjectPreviews('npm-dev-server-runtime-test'),
     runtime,
     terminal,
     createTerminal: () => createProjectTerminal({ id: 'terminal-extra-npm-dev-server', port: pty }),
