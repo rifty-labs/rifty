@@ -882,6 +882,40 @@ describe('whose request it is', () => {
     expect(from[3]).toBe(5173);
   });
 
+  it('takes no `same-origin` cookies once another port led it on, to its own one too', async () => {
+    const leads: Record<string, string> = {
+      '5173 /go': 'http://localhost:4000/back',
+      '4000 /back': 'http://localhost:5173/on',
+      '5173 /on': '/echo',
+    };
+    const credentials: unknown[] = [];
+    const shell: FakeClient = {
+      ...host(),
+      postMessage(message, transfer) {
+        const { port, url, browser } = (message as { request: SerializedRequest }).request;
+        const { pathname } = new URL(url);
+        credentials.push([port, pathname, browser?.credentials]);
+        host('host', leads[`${port} ${pathname}`]).postMessage(message, transfer);
+      },
+    };
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [4000, 5173]);
+    const asks = { clientId: 'guest', referrer: 'http://x/preview/5173/' };
+    let next: string | null = '/go';
+    while (next) {
+      const answer: Response | undefined = await sw.fetchEvent(next, asks);
+      next = answer?.headers.get('location')?.slice('http://x'.length) ?? null;
+    }
+    await sw.fetchEvent('/echo', asks);
+    expect(credentials).toEqual([
+      [5173, '/go', 'same-origin'],
+      [4000, '/back', 'same-origin'],
+      [5173, '/on', 'omit'],
+      [5173, '/echo', 'omit'],
+      [5173, '/echo', 'same-origin'],
+    ]);
+  });
+
   const at =
     (address: string): Asked =>
     (ask, port) =>

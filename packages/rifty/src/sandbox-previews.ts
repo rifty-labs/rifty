@@ -37,7 +37,8 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
   const mount = (port: number): ToolchainPreview => {
     const mounted = mounts.get(port);
     if (mounted !== undefined) return mounted;
-    const preview = mountToolchainPreview(port, ownerToken);
+    // `mounts` is the sandbox's own, whatever Worker it runs.
+    const preview = mountToolchainPreview(port, ownerToken, mounts);
     mounts.set(port, preview);
     void preview.routed.then(() => {
       if (mounts.get(port) !== preview) return;
