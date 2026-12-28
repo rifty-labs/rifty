@@ -30,13 +30,18 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  mapArray,
   onCleanup,
+  untrack,
 } from 'solid-js';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import { Icon } from './icons.tsx';
 import {
+  type PreviewAsker,
   openPreviewTab,
+  previewCandidates,
   previewPrefixFromUrl,
+  runPreviewAsk,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
 
@@ -99,9 +104,29 @@ export function PreviewPanel(props: {
   let frame: HTMLIFrameElement | undefined;
 
   const entries = createMemo<readonly PreviewPanelEntry[]>(() => props.ports?.() ?? []);
+  // The same entry of a later snapshot is no change: the frame stays.
   const selectedEntry = createMemo<PreviewPanelEntry | undefined>(
     () => entries().find((entry) => entry.port === port()) ?? entries().at(-1),
+    undefined,
+    {
+      equals: (a, b) =>
+        a === b ||
+        (a?.port === b?.port &&
+          a?.url === b?.url &&
+          a?.label === b?.label &&
+          a?.source === b?.source),
+    },
   );
+  /** By URL, what a live port answered at `/`: a page (HTML, 2xx or 3xx) or not. */
+  const [answers, setAnswers] = createSignal<ReadonlyMap<string, boolean>>(new Map());
+  createEffect(() => {
+    const live = new Set(entries().map((entry) => entry.url));
+    setAnswers((all) =>
+      [...all.keys()].every((url) => live.has(url))
+        ? all
+        : new Map([...all].filter(([url]) => live.has(url))),
+    );
+  });
   const previewUrl = (): string | undefined => selectedEntry()?.url;
   const frameKey = createMemo(() => ({ epoch: frameEpoch() }));
   createEffect(() => {
@@ -110,18 +135,19 @@ export function PreviewPanel(props: {
   });
   onCleanup(() => props.onPreviewChange?.(undefined));
 
-  // Keep the selected port valid against the live set. Any newly published
-  // server auto-selects; a hand-picked switcher choice survives until its port
-  // leaves the live set (then normal rules resume). A removed selection falls
-  // back to the last entry. `knownPorts` is the set seen by the previous
-  // reconcile. `initialPort` is a default, never a manual pick.
+  // Keep the selected port valid against the live set. A page displaces a port without one, whenever it
+  // opened, and none of those displaces a page; among equals any newly published server auto-selects. A
+  // hand-picked switcher choice survives until its port leaves the live set (then normal rules resume). A
+  // removed selection falls back to the last entry. `knownPorts` is the set the previous reconcile chose
+  // from. `initialPort` is a default, never a manual pick.
   let knownPorts: ReadonlySet<number> = new Set<number>();
   let manualPort: number | null = null;
   createEffect(() => {
     const live = entries();
     if (manualPort !== null && !live.some((e) => e.port === manualPort)) manualPort = null;
-    const next = reconcileSelectedPort(live, port(), knownPorts, manualPort);
-    knownPorts = new Set(live.map((e) => e.port));
+    const candidates = previewCandidates(live, answers());
+    const next = manualPort ?? reconcileSelectedPort(candidates, port(), knownPorts);
+    knownPorts = new Set(candidates.map((e) => e.port));
     if (next !== port()) setPort(next);
   });
 
@@ -133,7 +159,9 @@ export function PreviewPanel(props: {
     });
   }
 
+  let asksAgain = false;
   function reload(): void {
+    asksAgain = true;
     setRetry((n) => n + 1); // Reload doubles as retry before we're live.
   }
 
@@ -177,6 +205,39 @@ export function PreviewPanel(props: {
     wakeWarmup?.();
   });
 
+  const asker = (entry: { readonly url: string; readonly port: number }) =>
+    ({
+      fetchImpl: (input, init) => fetch(input, init),
+      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
+      previewPrefix: previewPrefixFromUrl(entry.url, entry.port),
+      onAnswer: (page) => setAnswers((all) => new Map(all).set(entry.url, page)),
+    }) satisfies Partial<PreviewAsker>;
+
+  // The ports not shown are asked too, each on its own: one that compiles for long holds up no other.
+  const asked = mapArray(
+    () =>
+      entries()
+        .filter(({ port, url }) => port !== selectedEntry()?.port && !answers().has(url))
+        .map(({ port }) => port),
+    (port) => {
+      const entry = untrack(entries).find((candidate) => candidate.port === port);
+      let alive = entry !== undefined;
+      onCleanup(() => {
+        alive = false;
+      });
+      // Later: the port may be the one shown as this turn ends.
+      queueMicrotask(() => {
+        if (!alive || entry === undefined) return;
+        void runPreviewAsk(entry.url, {
+          ...asker(entry),
+          armWake: () => new Promise(() => {}),
+          isAlive: () => alive,
+        });
+      });
+    },
+  );
+  createEffect(asked);
+
   // (Re)run warm-up on port change or Reload retry. `alive` guards against a
   // stale loop writing state after unmount / a later run. Probe/navigate hook
   // semantics live in preview-panel-core.ts; this effect only binds them.
@@ -191,8 +252,11 @@ export function PreviewPanel(props: {
       return;
     }
     let alive = true;
+    const answered = !asksAgain && untrack(answers).has(url);
+    asksAgain = false;
     void runPreviewFrameWarmup(url, {
-      fetchImpl: (input, init) => fetch(input, init),
+      ...asker(entry),
+      answered,
       currentFrame: () => frame,
       remountFrame,
       committed,
@@ -202,8 +266,6 @@ export function PreviewPanel(props: {
         }),
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
-      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
-      previewPrefix: previewPrefixFromUrl(url, entry.port),
     }).then((result) => {
       if (result !== 'cancelled') setPhase(result);
     });

@@ -889,6 +889,7 @@ export function startBrowserWorkspaceOwner(
       }),
       terminal,
       createTerminal: openTerminal,
+      previews: transport.previews.registry,
       closeOwner,
     }) as ProjectSession<TReady>;
   };

@@ -12,7 +12,9 @@ import {
   type PreviewFrameHost,
   type PreviewFrameLike,
   openPreviewTab,
+  previewCandidates,
   previewPrefixFromUrl,
+  runPreviewAsk,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
 
@@ -95,6 +97,64 @@ describe('preview-panel-core', () => {
     expect(inits[0]).toMatchObject({ method: 'GET', cache: 'no-store' });
     expect(inits[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(cancelled).toBe(true); // body drained — no h2 stream left dangling
+  });
+
+  it('chooses from the pages, and from every port while there is no page', () => {
+    const api = { url: '/preview/3001/' };
+    const page = { url: '/preview/5173/' };
+    const both = [api, page];
+    expect(previewCandidates(both, new Map())).toBe(both);
+    expect(previewCandidates(both, new Map([[api.url, false]]))).toBe(both);
+    expect(previewCandidates(both, new Map([[page.url, true]]))).toEqual([page]);
+  });
+
+  it.each([
+    [200, 'text/html', true],
+    [200, 'TEXT/HTML; charset=utf-8', true],
+    [404, 'text/html', false],
+    [200, 'application/json', false],
+    [200, 'text/html-fragment', false],
+    [200, null, false],
+  ])('an answer %i with type %s is a page: %s', async (status, type, page) => {
+    const onAnswer = vi.fn();
+    const headers = new Headers(type === null ? [] : [['content-type', type]]);
+    const { host } = makeHost({
+      fetchImpl: async () => new Response(new Uint8Array(1), { status, headers }),
+      onAnswer,
+    });
+    await runPreviewAsk('/preview/5173/', host);
+    expect(onAnswer.mock.calls).toEqual([[page]]);
+  });
+
+  it('asks again after an answer that took too long, and reports only the one that came', async () => {
+    const onAnswer = vi.fn();
+    let asked = 0;
+    const { host } = makeHost({
+      fetchImpl: (_input, init) =>
+        ++asked < 3
+          ? new Promise((_, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+          : Promise.resolve(new Response('', { headers: { 'content-type': 'text/html' } })),
+      onAnswer,
+    });
+    await runPreviewAsk('/preview/5173/', host, {
+      warmupTimeoutMs: 5_000,
+      warmupIntervalMs: 1,
+      probeTimeoutMs: 5,
+      commitTimeoutMs: 1,
+      commitIntervalMs: 1,
+    });
+    expect(asked).toBe(3);
+    expect(onAnswer.mock.calls).toEqual([[true]]);
+  });
+
+  it('does not ask a port that has answered, and shows it', async () => {
+    const fetchImpl = vi.fn();
+    const { host, frames } = makeHost({ fetchImpl, answered: true });
+    expect(await runPreviewFrameWarmup('/preview/5173/', host)).toBe('live');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(frames.at(-1)?.src).toBe('/preview/5173/');
   });
 
   it('recreates the iframe BEFORE navigation and navigates only the fresh frame', async () => {

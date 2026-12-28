@@ -120,7 +120,7 @@ export function createBrowserPlaygroundPreviewAuthority(
 
   const assertLive = (): void => {
     if (failure !== null) throw failure;
-    if (state !== 'live') throw new ClosedHandleError('Playground preview registry');
+    if (state !== 'live') throw new ClosedHandleError('Preview registry');
   };
 
   const publishPublic = (snapshot: readonly BrowserPlaygroundPreview[]): void => {
@@ -226,7 +226,7 @@ export function createBrowserPlaygroundPreviewAuthority(
 
   const failInvariant = (reason: unknown): Error => {
     if (failure !== null) return failure;
-    if (state === 'closed') return new ClosedHandleError('Playground preview registry');
+    if (state === 'closed') return new ClosedHandleError('Preview registry');
     state = 'failed';
     const primary = errorFrom(reason);
     const errors = [primary];
@@ -438,7 +438,7 @@ export function createBrowserPlaygroundPreviewAuthority(
           await closing;
           return;
         }
-        if (state !== 'live') throw new ClosedHandleError('Playground preview registry');
+        if (state !== 'live') throw new ClosedHandleError('Preview registry');
         const pending = operationTail;
         await pending;
         if (pending !== operationTail || state !== 'live') continue;
@@ -450,7 +450,7 @@ export function createBrowserPlaygroundPreviewAuthority(
     recover() {
       if (failure !== null) return Promise.reject(failure);
       if (state !== 'live') {
-        return Promise.reject(new ClosedHandleError('Playground preview registry'));
+        return Promise.reject(new ClosedHandleError('Preview registry'));
       }
       if (recoveryPromise !== null) return recoveryPromise;
       const recovery = (async (): Promise<void> => {
@@ -479,7 +479,7 @@ export function createBrowserPlaygroundPreviewAuthority(
       if (closePromise !== null) return closePromise;
       if (state === 'closed') return Promise.resolve();
       state = 'closing';
-      abortGeneration(latestGeneration, new ClosedHandleError('Playground preview registry'));
+      abortGeneration(latestGeneration, new ClosedHandleError('Preview registry'));
       closePromise = operationTail.then(async () => {
         const errors: Error[] = [];
         if (publicSnapshot.length > 0 || routedSnapshot.length > 0) {

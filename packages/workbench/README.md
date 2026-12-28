@@ -115,6 +115,24 @@ scope deployments that do not open preview. Initial iframe navigation must be
 inside SW scope; this option does not rewrite new out-of-scope document
 navigations. See ADR-0409 and the packed consumer's `sandbox/` entry.
 
+## Several servers in one project
+
+`run().ready` resolves with the first port proved to answer, whatever it answers: of a page and an API opened
+by one `npm run dev`, usually the API's, as it opens first; of two opened at once, the lower port. It does
+not wait for a page: a project of an API alone would wait for nothing. (A `node-server` Playground plan is
+ready at its own `port` alone.) The host that shows a page chooses it from `session.previews`, every open port as `ready` gives one (`{ port, url }`):
+
+```js
+const stop = session.previews.subscribe((previews) => {
+  const page = previews.find(({ port }) => port === 5173);
+  if (page) frame.src = page.url;
+});
+```
+
+The listener gets the list at once and at each change; `snapshot()` reads it. A host that does not know the
+port asks each `url`: a page answers 2xx or 3xx with `text/html`. A page's first answer may take long (Next
+compiles it then), so no answer yet is not "no page".
+
 ## Operation budgets
 
 Both entrypoints accept these `deployment` options, in milliseconds:
