@@ -538,7 +538,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
 | 0706 | The page hears every port its no-COI programs have open |
-| 0707 | The no-COI sandbox's public composition entry |
+| 0720 | The no-COI sandbox's public composition entry |
 
 ## Superseded (removed)
 

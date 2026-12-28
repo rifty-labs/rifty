@@ -1,4 +1,4 @@
-# ADR 0707: The no-COI sandbox's public composition entry
+# ADR 0720: The no-COI sandbox's public composition entry
 
 Status: Accepted
 Date: 2026-12-28

@@ -51,7 +51,7 @@ bundler, OPFS, the install route. The scenario's project, composition, packages 
 this note: `tests/integration/packed/no-coi-frontend-build.spec.ts` builds the bench's project
 (`tools/perf/no-coi-build/project`: React, TypeScript, `@gravity-ui/uikit`, Vite 7.3.6; its lock vendored in
 `registry/no-coi-build`, Node's `dist` recorded against the same registry, `frontend-build-bench-node-dist.mts`),
-`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707); the snapshot, made
+`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0720); the snapshot, made
 by the packed producer from that registry, is made before that build, so it holds in CI. Throwaway (PR #1874, run
 twice, by its author and its reviewer): the worker and the service worker imported from the set's fixtures, sources,
 and the page on the packed root `createSandbox` with `requireCrossOriginIsolation: false`: every step passes, `dist/`
@@ -191,31 +191,31 @@ evidence, not the user's full conversation; the facts below were checked against
 7. agent — the I2 figure for vm + QuickJS left out two groups: fixed above.
 
 final check: 2026-12-28 — 8 problems (README §FIT 7: one fresh read-only reviewer, Claude Opus 5.6, over goal, map,
-ADR-0707 and the evidence they cite, with the user's words as recorded here; each finding checked against its
+ADR-0720 and the evidence they cite, with the user's words as recorded here; each finding checked against its
 evidence)
 
 1. agent — the acceptance carrier builds `vite7-npm` (only `vite`), not the scenario's project (React, TypeScript,
    `@gravity-ui/uikit`, …: the bench's); I1's "not shown" omitted it. Resolved by moving the carrier (c0b809ab56): it builds
    `tools/perf/no-coi-build/project` from a vendored registry of its lock; I1 and map item 3 say so.
 2. agent — I4: the set's Worker entry lacks stock's `SharedArrayBuffer` (ADR-0694). Recorded in I4; left in map item 7.
-3. agent — ADR-0707 §6 named no row for wasi, git, opfs, and a `child_process.spawn` sh row that does not exist. Fixed
+3. agent — ADR-0720 §6 named no row for wasi, git, opfs, and a `child_process.spawn` sh row that does not exist. Fixed
    there.
-4. agent — map item 7's bullets on net↔fetch, web streams' lists and the absences' home predate ADR-0707. Fixed
+4. agent — map item 7's bullets on net↔fetch, web streams' lists and the absences' home predate ADR-0720. Fixed
    there; the open question on shell's core in the start set is outside this edit's items (left for its owner).
 5. agent — I3's evidence read "not measured", not false. Fixed above.
 6. agent — the rejected cheaper route (load on first use, Challenge 1) had no `rejected route` line. Added
    (Decisions).
 7. agent — I1 called dc553468d0 #1706's head (it is e5977173ca). Fixed above.
-8. agent — "about 20 new subpaths" told the user; ADR-0707 §3–4 named 28 (29 since PR #1874's review). Noted beside
-   the weak spot and in ADR-0707.
+8. agent — "about 20 new subpaths" told the user; ADR-0720 §3–4 named 28 (29 since PR #1874's review). Noted beside
+   the weak spot and in ADR-0720.
 
-second pass: 2026-12-28 — the carrier moved to the bench's project and the evidence, ADR-0707 and the map changed after
+second pass: 2026-12-28 — the carrier moved to the bench's project and the evidence, ADR-0720 and the map changed after
 the final check, so two fresh read-only reviewers (Claude Opus 5.6, GPT Astra 6.3; PR #1874's review) read all three
 again at b85761bae9. The 8 above: closed. New, all agent's, each checked against its evidence and fixed where it stood:
 
 1. I2 counted zlib's row as the scenario's: it builds `vite7-npm`. Map item 7 now owes all three capabilities a row on
    the scenario's project.
-2. ADR-0707: a child realm started with another module than the owner's is not caught; `no-coi/git` has no code of its
+2. ADR-0720: a child realm started with another module than the owner's is not caught; `no-coi/git` has no code of its
    own until the shell composes without git; the rows of absent child processes were not named.
 3. map: item 3 said the snapshot is proven (it is made; `dist` proves it) and "nothing refused" (the install probe is);
    item 7's requests for `createExecChildCommands` and its service worker's preview routing predated the
@@ -267,8 +267,8 @@ again at b85761bae9. The 8 above: closed. New, all agent's, each checked against
   «По цели - ок»).
 - The public composition entry lives at `@riftydev/sdk/no-coi/*`; capability ids stay as they are
   (`child-process`, `worker-threads`, `readline`, `web-streams`, `vm`, `wasi`, `zlib`, `net`, `fetch`, `shell`,
-  `git`, `npm-install`, `native-twins`, `opfs`); the set is `frontend-build` (ADR-0707). Weak spots: about 20 new
-  subpaths in the SDK (ADR-0707 names 29); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
+  `git`, `npm-install`, `native-twins`, `opfs`); the set is `frontend-build` (ADR-0720). Weak spots: about 20 new
+  subpaths in the SDK (ADR-0720 names 29); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
 - The ready set: one published worker entry the host imports in one line, as for stock, plus the building blocks
   for any other composition; zlib in by default; storage memory by default. Weak spots: any other composition means
   writing four files; a host with `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the

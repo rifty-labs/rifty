@@ -1,6 +1,6 @@
 /**
  * A host on published packages composing the frontend-build set (epic no-coi-composable-sandbox,
- * ADR-0707): its page, `worker.ts` and `sw.ts`, nothing else of rifty's. The scenario's steps are the
+ * ADR-0720): its page, `worker.ts` and `sw.ts`, nothing else of rifty's. The scenario's steps are the
  * host's; the spec hands it the snapshot's id and the project (path → base64), and reads what it saw.
  */
 import { createNoCoiSandbox } from '@riftydev/sdk/no-coi/page';

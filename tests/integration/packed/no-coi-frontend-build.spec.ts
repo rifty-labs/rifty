@@ -11,7 +11,7 @@ import { benchFiles, benchInputs } from '../../no-coi/fixtures/frontend-build-pr
 
 /**
  * The goal's scenario on the public composition (epic no-coi-composable-sandbox, README §FIT 5,
- * ADR-0707): a host on published packages (`fixtures/no-coi-frontend-build-consumer`, installed from
+ * ADR-0720): a host on published packages (`fixtures/no-coi-frontend-build-consumer`, installed from
  * the packed tarballs by `workbench-packed-consumer.mjs`), bundled by its own Vite, served without
  * COOP/COEP, composes the frontend-build set, applies the snapshot the published producer makes of the
  * scenario's project (the bench's, `tools/perf/no-coi-build/project`: React, TypeScript,
