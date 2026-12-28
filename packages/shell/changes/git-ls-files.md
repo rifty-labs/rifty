@@ -8,3 +8,5 @@
 
 - Text patches for additions and deletions include Git mode and index headers, hunk ranges and the missing final newline marker.
 - `git diff <path>` without `--` refuses a path that is not on the disk, as git does.
+- `git apply` creates and deletes empty files and keeps the execute bit of a new file.
+- `git diff` lists a file that became a link to the same bytes.

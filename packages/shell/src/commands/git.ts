@@ -992,6 +992,7 @@ interface PatchFile {
   oldPath: string | null;
   newPath: string | null;
   hunks: PatchHunk[];
+  exec?: boolean;
 }
 
 class ApplyPatchFailure extends Error {
@@ -1039,6 +1040,7 @@ function parseUnifiedPatch(text: string): PatchFile[] {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const files: PatchFile[] = [];
   let current: PatchFile | null = null;
+  let head = '';
   let i = 0;
 
   const ensureFile = (): PatchFile => {
@@ -1058,6 +1060,7 @@ function parseUnifiedPatch(text: string): PatchFile[] {
     if (line.startsWith('diff --git ')) {
       current = { oldPath: null, newPath: null, hunks: [] };
       files.push(current);
+      head = line.slice('diff --git '.length);
       i += 1;
       continue;
     }
@@ -1073,6 +1076,17 @@ function parseUnifiedPatch(text: string): PatchFile[] {
     }
     if (line.startsWith('old mode ') || line.startsWith('new mode ')) {
       throw new NotImplementedError('git.apply.mode');
+    }
+    const sole = /^(new|deleted) file mode (\d+)$/.exec(line);
+    if (sole) {
+      // An empty file has no more than this: its name is in the first line, twice.
+      const f = ensureFile();
+      const path = patchPath(head.slice(0, (head.length - 1) / 2));
+      if (sole[1] === 'new') f.newPath = path;
+      else f.oldPath = path;
+      if (sole[1] === 'new' && sole[2] === '100755') f.exec = true;
+      i += 1;
+      continue;
     }
     if (line.startsWith('--- ')) {
       const f = ensureFile();
@@ -1118,9 +1132,7 @@ function parseUnifiedPatch(text: string): PatchFile[] {
     if (
       line.startsWith('index ') ||
       line.startsWith('similarity index ') ||
-      line.startsWith('dissimilarity index ') ||
-      line.startsWith('new file mode ') ||
-      line.startsWith('deleted file mode ')
+      line.startsWith('dissimilarity index ')
     ) {
       i += 1;
       continue;
@@ -1183,13 +1195,14 @@ function applyHunks(text: string, hunks: PatchHunk[], filepath: string): string 
 
 type ApplyAction =
   | { kind: 'delete'; filepath: string }
-  | { kind: 'write'; filepath: string; content: string };
+  | { kind: 'write'; filepath: string; content: string; exec: boolean };
 
 async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<ApplyAction[]> {
   const seen = new Set<string>();
   const actions: ApplyAction[] = [];
   for (const file of files) {
-    if (file.hunks.length === 0) throw new NotImplementedError('git.apply.mode');
+    if (file.hunks.length === 0 && file.oldPath !== null && file.newPath !== null)
+      throw new NotImplementedError('git.apply.mode');
     const target = file.newPath ?? file.oldPath;
     if (target === null) throw new NotImplementedError('git.apply.format');
     if (file.oldPath !== null && file.newPath !== null && file.oldPath !== file.newPath) {
@@ -1212,7 +1225,7 @@ async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<Ap
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
     } else {
-      actions.push({ kind: 'write', filepath: target, content: next });
+      actions.push({ kind: 'write', filepath: target, content: next, exec: file.exec === true });
     }
   }
   return actions;
@@ -1327,6 +1340,7 @@ async function doApply(
         await removeRepoFile(vfs, root, action.filepath);
       } else {
         await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
+        if (action.exec) await vfs.chmod(joinPath(root, action.filepath), 0o755);
       }
     }
     return 0;

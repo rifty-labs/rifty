@@ -2,7 +2,7 @@
  * One command line run by the host's git and by rifty's shell on the same repository, and git's
  * reading of both results. `base` is the repository each case starts from; the test file builds it.
  */
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -41,8 +41,8 @@ export const ENV = {
 /** A variable that is `undefined` is unset. */
 type Env = Record<string, string | undefined>;
 
-export function native(cwd: string, args: string[], env: Env = {}) {
-  const run = spawnSync('git', args, {
+const hosted = (cwd: string, env: Env) =>
+  ({
     cwd,
     encoding: 'utf8',
     env: {
@@ -59,8 +59,26 @@ export function native(cwd: string, args: string[], env: Env = {}) {
       GIT_CEILING_DIRECTORIES: root,
       ...env,
     },
-  });
+  }) as const;
+export function native(cwd: string, args: string[], env: Env = {}) {
+  const run = spawnSync('git', args, hosted(cwd, env));
   return { code: run.status, out: run.stdout, err: run.stderr };
+}
+/** Lines that only read, four at a time in one repository. */
+export async function nativeReads(cwd: string, lines: readonly string[][]) {
+  const said: { code: number; out: string; err: string }[] = [];
+  const left = lines.entries();
+  const lane = async () => {
+    for (const [at, line] of left)
+      await new Promise<void>((done) => {
+        execFile('git', line, hosted(cwd, { GIT_OPTIONAL_LOCKS: '0' }), (error, out, err) => {
+          said[at] = { code: error ? Number(error.code) : 0, out, err };
+          done();
+        });
+      });
+  };
+  await Promise.all([lane(), lane(), lane(), lane()]);
+  return said;
 }
 
 const [, major, minor] = /(\d+)\.(\d+)/.exec(native('/', ['--version']).out) ?? [];
@@ -195,9 +213,7 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   return pair;
 }
 
-/** In a line of `session`: the repository's own absolute path. */
-export const ROOT = '<root>';
-const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
+export const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
 /**
  * Each line on the same repository, by the host's git and by rifty. `cols`: rifty's terminal; git
  * answers `COLUMNS` as it does a terminal of that width.
@@ -221,8 +237,7 @@ export async function session(
   });
   const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
   for (const line of lines) {
-    const there = line.map((word) => word.replaceAll(ROOT, host));
-    const run = native(join(host, cwd), there, cols ? { ...env, COLUMNS: `${cols}` } : env);
+    const run = native(join(host, cwd), line, cols ? { ...env, COLUMNS: `${cols}` } : env);
     // The usage under an error went to stdout before git 2.56.
     const late = run.code === 129 && run.err !== '' && run.out.startsWith('usage: ');
     const { code } = run;
@@ -236,7 +251,7 @@ export async function session(
       err: err.replace(table, none).replaceAll(host, '/r'),
     });
     const mine = await shell.run(
-      `git ${line.map((word) => quote(word.replaceAll(ROOT, '/r'))).join(' ')}`,
+      `git ${line.map(quote).join(' ')}`,
       cols ? { isTTY: true, cols } : {},
     );
     said.rifty.push({ line, code: mine.exitCode, out: mine.stdout, err: mine.stderr });

@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { vi } from 'vitest';
 import { beforeAll, expect, it } from 'vitest';
@@ -354,19 +355,39 @@ it('show --name-only of anything but a commit is refused by name, never names al
   );
 });
 
-it('modified sees an edit of the same size right after the index was written', async () => {
+it('an edit of the same size right after git add is seen, in the same millisecond too', async () => {
   const fs = new MemoryFsSync();
   const write = (text: string) => fs.writeFileSync('/r/file', Buffer.from(text));
   fs.mkdirSync('/r', { recursive: true });
   const shell = new Shell({ cwd: '/r', fileSystem: fs });
-  write('one');
-  expect((await shell.run('git init -q && git add file')).exitCode).toBe(0);
-  const reads = vi.spyOn(fs, 'readFileBytesSync');
-  expect(await shell.run('git ls-files -m')).toMatchObject({ exitCode: 0, stdout: '' });
-  // As in status, an unchanged stat needs no content.
-  expect(reads.mock.calls.filter(([path]) => path === '/r/file')).toEqual([]);
-  write('two');
-  expect(await shell.run('git ls-files -m')).toMatchObject({ exitCode: 0, stdout: 'file\n' });
+  const says = async (line: string) => (await shell.run(`git ${line}`)).stdout;
+  await says('init -q');
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    write('one');
+    await says('add file');
+    write('two');
+    expect(await says('ls-files -m')).toBe('file\n');
+    expect(await says('status --porcelain')).toBe('AM file\n');
+    expect(await says('diff --name-only')).toBe('file\n');
+    // A new file under the name starts with the time of the old one.
+    clock.mockReturnValue(now + 10);
+    fs.rmSync('/r/file', {});
+    write('one');
+    await says('add file');
+    fs.rmSync('/r/file', {});
+    write('two');
+    expect(await says('ls-files -m')).toBe('file\n');
+    // Once the index is later than the file, an unchanged stat needs no content.
+    clock.mockReturnValue(now + 20);
+    await says('add file');
+    const reads = vi.spyOn(fs, 'readFileBytesSync');
+    expect(await says('ls-files -m')).toBe('');
+    expect(reads.mock.calls.filter(([path]) => path === '/r/file')).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('a patch of names with a space applies in both', async () => {
@@ -401,4 +422,105 @@ it('commands that write refuse every pattern before they write', async () => {
     expect([line, code !== 0, err]).toEqual([line, true, expect.stringContaining('pathspec')]);
   const before = (await session(work, [])).git;
   expect({ ...rifty, said: [] }).toEqual({ ...before, said: [] });
+});
+
+it('a submodule answers to its name with a slash', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('init', '-q', 'sub').write('sub/f', 'x');
+      new Repo(join(r.dir, 'sub')).git('add', 'f').git('commit', '-qm', 'sub');
+      r.git('-c', 'advice.addEmbeddedRepo=false', 'add', 'sub').git('commit', '-qm', 'sub');
+    },
+    [
+      ['ls-files', '--', 'sub/'],
+      ['ls-files', '--', 'sub'],
+      ['ls-files', '--', ':!sub/', ':!pkg'],
+      ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', 'sub/'],
+      ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', ':!sub/'],
+      ['show', '--name-only', '--pretty=format:', 'HEAD', '--', 'sub/'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('new files in a tracked directory that became a repository are listed', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('init', '-q', 'pkg/src').write('pkg/src/inside.js', 'new'),
+    [['ls-files', '-o', '--exclude-standard', '--', '*.js']],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('a file that became a link to the same bytes is a change', async () => {
+  const same = (r: Repo) =>
+    r.write('kind.js', 'target').git('add', 'kind.js').git('commit', '-qm', 'kind').rm('kind.js');
+  const names = ['--name-only', '--', '*.js'];
+  const staged = await session(
+    (r) => same(r).link('target', 'kind.js').git('add', '-A'),
+    [
+      ['diff', '--cached', ...names],
+      ['diff', 'HEAD', ...names],
+    ],
+  );
+  expect(staged.rifty.said).toEqual(staged.git.said);
+  const loose = await session(
+    (r) => same(r).link('target', 'kind.js'),
+    [
+      ['diff', ...names],
+      ['diff', '--', '*.js'],
+    ],
+  );
+  expect(loose.rifty.said[0]).toEqual(loose.git.said[0]);
+  // Its patch is a deletion and an addition, which rifty has no text for.
+  expect(loose.rifty.said[1]).toMatchObject({
+    code: 128,
+    out: '',
+    err: expect.stringContaining('git.diff.typechange'),
+  });
+});
+
+it('show of a commit that touches none of the paths prints nothing', async () => {
+  const { git, rifty } = await session(
+    (r) => r.write('root.js', 'tip').git('commit', '-qam', 'tip'),
+    [
+      ['show', '--name-only', '--format=%s', 'HEAD', '--', 'pkg'],
+      ['show', '--name-only', '--format=%s', 'HEAD', '--', 'root.js'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('git apply takes empty and executable files from the patch of rifty', async () => {
+  const prepare = (r: Repo) =>
+    r.write('empty gone', '').git('add', '-A').git('commit', '-qm', 'empty');
+  const { rifty } = await session(
+    (r) =>
+      prepare(r)
+        .git('rm', '-q', 'empty gone')
+        .write('empty new', '')
+        .write('run.sh', 'echo\n')
+        .chmod('run.sh', 0o755)
+        .git('add', '-A'),
+    [['diff', '--cached']],
+  );
+  const patch = (rifty.said[0] as { out: string }).out;
+  const applied = await session((r) => prepare(r).write('p', patch), [['apply', 'p']]);
+  expect(applied.git.files).toEqual(expect.arrayContaining(['empty new ', 'run.sh* echo\n']));
+  expect(applied.rifty).toEqual(applied.git);
+});
+
+it('a patch quotes a name with a tab, so that no other file is taken for it', async () => {
+  const twins = (r: Repo) => r.write('file\ttab', 'initial\n').git('add', '-A');
+  const { git, rifty } = await session(
+    (r) => twins(r).git('commit', '-qm', 'twins').git('rm', '-q', 'file\ttab'),
+    [['diff', '--cached']],
+  );
+  expect(rifty.said).toEqual(git.said);
+  const patch = (rifty.said[0] as { out: string }).out;
+  const applied = await session((r) => twins(r).write('p', patch), [['apply', 'p']]);
+  expect(applied.git.said).toMatchObject([{ code: 0 }]);
+  expect(applied.rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.apply.path') },
+  ]);
+  expect(applied.rifty.files).toContain('file initial\n');
 });

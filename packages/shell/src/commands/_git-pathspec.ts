@@ -121,8 +121,10 @@ export function readPaths(
         if (raw.startsWith(':(')) throw new NotImplementedError(`git.${verb}.pathspec.magic`);
         raw = raw.slice(short?.[0].length);
       }
-      raw ||= '.';
     }
+    // Git takes nothing away for `:!/.`, all of it for `:!/`.
+    const nothing = negative && top && raw === '.';
+    if (operand) raw ||= '.';
     const path = top ? raw : map(raw);
     paths.push(path);
     const suffix = normalizePath(raw)
@@ -133,7 +135,7 @@ export function readPaths(
         ? ''
         : path.slice(0, Math.max(0, path.replace(/\/$/, '').length - suffix.length));
     const takes = readPathPattern(path, prefix, glob, trees);
-    (negative ? exclude : include).push(takes);
+    if (!nothing) (negative ? exclude : include).push(takes);
     if (negative) continue;
     const wild = path.search(/[*?[\\]/);
     const start = wild < 0 ? path : path.slice(0, wild);
@@ -146,8 +148,12 @@ export function readPaths(
   }
   const scope = verb === 'ls-files' ? map('.') : '.';
   const excludes = (file: string) => exclude.some((t) => t(file));
-  const matches = (file: string) =>
-    (include.length ? include.some((t) => t(file)) : pathspecMatch(file, scope)) && !excludes(file);
+  /** A submodule answers to `sub/` too. */
+  const matches = (file: string, submodule = false): boolean => {
+    const any = (tests: typeof include) =>
+      tests.some((t) => t(file) || (submodule && t(`${file}/`)));
+    return (include.length ? any(include) : pathspecMatch(file, scope)) && !any(exclude);
+  };
   /** Untracked `dir/` is listed file by file: some path may name only a part of it. */
   const enters = (dir: string) => !whole.some((t) => t(dir)) && leading.some((t) => t(dir));
   return { matches, excludes, enters, paths };

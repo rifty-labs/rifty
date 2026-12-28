@@ -1,7 +1,13 @@
 /** An empty or short list with code 0 lets a hook pass: every form of a path beside git, per command and directory. */
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
-import { ROOT, Repo, base, session } from './_host-git.ts';
+import { Shell } from '../src/index.ts';
+import { ENV, Repo, base, load, nativeReads, quote } from './_host-git.ts';
+
+/** The repository's own absolute path. */
+const ROOT = '<root>';
 
 const COMMITTED = [
   'root.js',
@@ -51,6 +57,7 @@ const SPECS: string[][] = [
     'sp*b.js',
   ],
   ...[':(glob)*.js', ':(glob)**/*.js', ':(glob)src/*', ':(glob)src/**', ':(glob)[x]/**'],
+  ...[':(glob)src**', ':(glob)sr**.js', ':(glob)[x]/i**', ':(glob)s**/c.js', ':!/.', ':!.'],
   ...[':(top)*.js', ':(top)src', ':(top,glob)*.js', ':(top)[x]/*.js', ':(top)./src//a.js'],
   ...[':/', ':/*.js', ':/src/', ':', ':!*.js', ':!src', ':!src/', ':^src/deep', ':!/*.js'],
   ...[
@@ -98,30 +105,42 @@ const COMMANDS: string[][] = [
   ['diff', '--name-only'],
   ['diff', '--name-only', '--'],
   ['diff', '--cached', '--name-only', '--'],
-  ['diff', '--name-only', 'HEAD~1', '--'],
   ['diff', '--name-only', 'HEAD~1', 'HEAD', '--'],
   ['ls-files', '-tcomd', '--exclude-standard', '--'],
   ['status', '--porcelain', '--'],
+];
+/** The same selection as a command above: from the root only. */
+const ALIKE: string[][] = [
+  ['diff', '--name-only', 'HEAD~1', '--'],
   ['status', '--porcelain', '-uall', '--'],
 ];
 
-interface Said {
-  code: number;
-  out: string;
-  err: string;
-}
+// Of a failure the code: which path git names first depends on the form.
+const row = (line: string[], code: number, out: string, err: string) => ({
+  line,
+  code,
+  out,
+  failed: code !== 0 && err !== '',
+});
 for (const cwd of ['', 'src', '[x]'])
-  for (const command of COMMANDS)
+  for (const command of cwd ? COMMANDS : [...COMMANDS, ...ALIKE])
     it(`git ${command.join(' ')} in ${cwd || 'the root'}`, async () => {
       const lines = SPECS.map((spec) => [...command, ...spec]);
-      const { git, rifty } = await session(() => {}, lines, cwd);
-      const rows = ({ said }: { said: unknown[] }) =>
-        // Of a failure the code: which path git names first depends on the form.
-        (said as Said[]).map(({ code, out, err }, at) => ({
-          line: lines[at],
-          code,
-          out,
-          failed: code !== 0 && err !== '',
-        }));
-      expect(rows(rifty)).toEqual(rows(git));
+      const at = (line: string[], dir: string) => line.map((word) => word.replaceAll(ROOT, dir));
+      const git = nativeReads(
+        join(base, cwd),
+        lines.map((line) => at(line, base)),
+      );
+      installMemoryFs();
+      load(base, '/r');
+      const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
+      const mine: ReturnType<typeof row>[] = [];
+      for (const line of lines) {
+        const said = await shell.run(`git ${at(line, '/r').map(quote).join(' ')}`);
+        mine.push(row(line, said.exitCode, said.stdout, said.stderr));
+      }
+      const theirs = (await git).map(({ code, out, err }, n) =>
+        row(lines[n] ?? [], code, out, err),
+      );
+      expect(mine).toEqual(theirs);
     });

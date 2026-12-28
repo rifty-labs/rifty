@@ -28,19 +28,28 @@ export function readPathPattern(
   glob: boolean,
   trees: boolean,
 ): (file: string) => boolean {
-  const suffix = path.slice(prefix.length);
-  const pieces = /[*?[\\]/.test(suffix) ? readPattern(byteText(suffix), false, glob) : undefined;
+  const whole = readSuffix(path.slice(prefix.length), glob);
   const inNamed = (file: string): boolean => {
     const at = file.lastIndexOf('/') + 1;
-    if (at <= prefix.length || !path.startsWith(file.slice(0, at))) return false;
-    const rest = readPattern(byteText(path.slice(at)), false, glob);
-    return !!rest && take(rest, byteText(file.slice(at)), 0);
+    return (
+      at > prefix.length &&
+      path.startsWith(file.slice(0, at)) &&
+      readSuffix(path.slice(at), glob)(file.slice(at))
+    );
   };
   return (file) =>
     pathspecMatch(file, path) ||
-    (!!pieces &&
-      ((file.startsWith(prefix) && take(pieces, byteText(file.slice(prefix.length)), 0)) ||
-        (trees && inNamed(file))));
+    (file.startsWith(prefix) && whole(file.slice(prefix.length))) ||
+    (trees && inNamed(file));
+}
+
+/** The text before the first wildcard is no part of the pattern: `:(glob)src**` goes below `src/`. */
+function readSuffix(suffix: string, glob: boolean): (text: string) => boolean {
+  const at = suffix.search(/[*?[\\]/);
+  const pieces = at < 0 ? undefined : readPattern(byteText(suffix.slice(at)), false, glob);
+  if (!pieces) return () => false;
+  return (text) =>
+    text.startsWith(suffix.slice(0, at)) && take(pieces, byteText(text.slice(at)), 0);
 }
 
 export const specMatches = (path: string, specs: string[]): boolean =>

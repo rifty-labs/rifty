@@ -260,11 +260,16 @@ export async function renderDiffEntries(
   entries: Awaited<ReturnType<Git['diff']>>,
   ctx: CommandContext,
 ): Promise<void> {
+  const kind = (mode?: string) => mode?.slice(0, 3);
+  const changed = entries.find((e) => !e.file && kind(e.oldMode) !== kind(e.newMode));
+  if (changed) throw new NotImplementedError('git.diff.typechange', changed.filepath);
   const shorten = entries.some((e) => e.file) ? await g.shortIds() : undefined;
   const range = (start: number, n: number) =>
     n === 0 ? '0,0' : n === 1 ? String(start) : `${start},${n}`;
   for (const e of entries) {
-    ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
+    // Unquoted, a tab would end the name for whoever applies the patch.
+    const [a, b] = ['a/', 'b/'].map((side) => quotePath(side + e.filepath, false));
+    ctx.stdout.write(`diff --git ${a} ${b}\n`);
     const added = e.change === 'add';
     if (e.file && shorten) {
       const id = shorten(e.file.oid);
@@ -273,8 +278,8 @@ export async function renderDiffEntries(
       ctx.stdout.write(`index ${added ? empty : id}..${added ? id : empty}\n`);
       if (!e.binary && !e.hunks.length) continue;
     }
-    const from = added ? '/dev/null' : `a/${e.filepath}`;
-    const to = e.change === 'delete' ? '/dev/null' : `b/${e.filepath}`;
+    const from = added ? '/dev/null' : a;
+    const to = e.change === 'delete' ? '/dev/null' : b;
     if (e.binary) {
       // git renders binary changes as a single marker line, never a text hunk.
       ctx.stdout.write(`Binary files ${from} and ${to} differ\n`);

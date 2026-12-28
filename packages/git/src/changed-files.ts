@@ -23,7 +23,7 @@ export async function changedFiles(
   { fs, dir, cache }: { fs: GitFs; dir: string; cache: object },
   from: string | undefined,
   to: string,
-  paths: readonly (string | BracketPath)[] | ((path: string) => boolean),
+  paths: readonly (string | BracketPath)[] | ((path: string, submodule?: boolean) => boolean),
   counted: boolean,
 ): Promise<FileStat[]> {
   // Wrapped once: isomorphic-git would do it for every object.
@@ -32,11 +32,15 @@ export async function changedFiles(
   const takes =
     typeof paths === 'function'
       ? paths
-      : (file: string): boolean =>
+      : (file: string, submodule?: boolean): boolean =>
           under.length === 0 ||
           under.some(({ names, directory }) => {
             const path = names.join('/');
-            return path === '' || (file === path && !directory) || file.startsWith(`${path}/`);
+            return (
+              path === '' ||
+              (file === path && (!directory || submodule)) ||
+              file.startsWith(`${path}/`)
+            );
           });
   const tree = async (at: string): Promise<string> =>
     (await git.readCommit({ ...repo, oid: at })).commit.tree;
@@ -63,7 +67,8 @@ export async function changedFiles(
         await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
     const [old, now] = [before, after].map((leaf) => (leaf?.type === 'tree' ? undefined : leaf));
-    if ((old === undefined && now === undefined) || !takes(path)) return;
+    if ((old === undefined && now === undefined) || !takes(path, (now ?? old)?.type === 'commit'))
+      return;
     stats.push({
       filepath: path,
       ...(old ? { oldMode: old.mode } : {}),

@@ -141,7 +141,7 @@ export interface Git {
   changedFiles(
     from: string | undefined,
     to: string,
-    paths?: readonly (string | BracketPath)[] | ((path: string) => boolean),
+    paths?: readonly (string | BracketPath)[] | ((path: string, submodule?: boolean) => boolean),
     counted?: boolean,
   ): Promise<FileStat[]>;
   /** Puts a commit together; index and refs stay as they are. */
@@ -339,6 +339,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     }
   };
 
+  /** A link and a file of the same bytes have one id. */
+  const sameKind = (a = 0, b = 0): boolean => a >> 12 === b >> 12;
   const blobMapDiff = async (
     oldBlobs: BlobRef[],
     newBlobs: BlobRef[],
@@ -356,7 +358,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     for (const filepath of allPaths) {
       if (!selects(pathspecs, filepath)) continue;
       const [before, after] = [oldMap.get(filepath), newMap.get(filepath)];
-      if (before?.oid === after?.oid) continue;
+      if (before?.oid === after?.oid && sameKind(before?.mode, after?.mode)) continue;
       entries.push(diffEntry(filepath, await side(before), await side(after)));
     }
     return entries;
@@ -403,7 +405,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         const before = oldBlob ? oldEntry : undefined;
         const after = newBlob ? newEntry : undefined;
         if (!before && !after) return undefined;
-        if (before && after && (await before.oid()) === (await after.oid())) return undefined;
+        if (
+          before &&
+          after &&
+          (await before.oid()) === (await after.oid()) &&
+          sameKind(await before.mode(), await after.mode())
+        )
+          return undefined;
         const side = async (entry?: WalkerEntry): Promise<DiffSide | undefined> =>
           entry && {
             oid: await entry.oid(),

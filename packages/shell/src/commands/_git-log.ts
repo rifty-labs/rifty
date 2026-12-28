@@ -457,6 +457,7 @@ export async function showNames(
       revisions: [commit.oid, ...commit.parents],
     });
     const files = await g.changedFiles(commit.parents[0], commit.oid, plan.files.map(map), false);
+    if (plan.files.length > 0 && files.length === 0) return 0;
     const names = changesText(files, plan.changes, await pageOf(g, ctx), plan.z);
     if (plan.style === 'format:' || plan.style === '') ctx.stdout.write(names);
     else await writeEntries([commit], await prettyFor(g, plan, ctx), ctx, () => names);

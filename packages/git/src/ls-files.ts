@@ -16,7 +16,7 @@ export interface ListInput {
   readonly modified: boolean;
   readonly deleted: boolean;
   readonly standard: boolean;
-  readonly matches: (path: string) => boolean;
+  readonly matches: (path: string, submodule?: boolean) => boolean;
   /** Whether an exclusion takes `dir/`. Nothing untracked is shown of it, unless it has tracked files. */
   readonly excludes: (dir: string) => boolean;
 }
@@ -48,13 +48,17 @@ interface Entry {
   size: number;
 }
 
-/** The file is as the index last saw it: status trusts the same, `ino` has the exact mtime (fs-adapter). */
-function unchanged(entry: Entry, stat: GitStat): boolean {
+/**
+ * The file is as the index last saw it, `ino` has the exact mtime (fs-adapter). One of the time the
+ * index was `written` or later may have changed since in the same millisecond.
+ */
+function unchanged(entry: Entry, stat: GitStat, written: number): boolean {
   const at = (ms: number, seconds: number, nanoseconds: number): boolean => {
     const whole = Math.floor(ms / 1000);
     return whole === seconds && Math.floor((ms - whole * 1000) * 1e6) === nanoseconds;
   };
   return (
+    stat.mtimeMs < written &&
     at(stat.mtimeMs, entry.mtimeSeconds, entry.mtimeNanoseconds) &&
     at(stat.ctimeMs, entry.ctimeSeconds, entry.ctimeNanoseconds) &&
     stat.ino % 2 ** 32 === entry.ino &&
@@ -91,7 +95,11 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
         if (!directory && tracked.has(path)) continue;
         if (await rules?.cover(path, directory)) continue;
         if (directory) {
-          if (!inIndex.has(path) && ask.excludes(`${path}/`)) continue;
+          if (inIndex.has(path)) {
+            await walk(path);
+            continue;
+          }
+          if (ask.excludes(`${path}/`)) continue;
           // A nested repository is one untracked entry, never its contents.
           const metadata = abs(`${path}/.git`);
           const at = await io.lstat(metadata).catch(absentOnProbe);
@@ -111,10 +119,12 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
   }
   const modes =
     ask.modified && configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const index = ask.modified && (await io.lstat(joinPath(gitdir, 'index')).catch(absentOnProbe));
+  const written = index ? index.mtimeMs : 0;
   const autocrlf = ask.modified ? await getSwitch(fs, dir, 'core.autocrlf') : undefined;
   for (const entry of entries) {
     const { path, mode, flags, oid } = entry;
-    if (!ask.matches(path)) continue;
+    if (!ask.matches(path, mode === GITLINK)) continue;
     if (ask.cached) rows.push({ tag: flags.stage ? 'M' : 'H', path });
     if (!ask.deleted && !ask.modified) continue;
     const { stat } = await entryAt(io, abs, path);
@@ -130,7 +140,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
       const changedMode =
         modes && !stat.isSymbolicLink() && !!(mode & 0o100) !== !!(stat.mode & 0o100);
       if (!changedMode) {
-        if (unchanged(entry, stat)) continue;
+        if (unchanged(entry, stat, written)) continue;
         const object = stat.isSymbolicLink()
           ? new TextEncoder().encode(await io.readlink(abs(path)))
           : ((await reader.read(abs(path), { autocrlf })) as Uint8Array | null);
