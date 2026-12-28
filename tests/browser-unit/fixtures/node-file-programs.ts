@@ -1158,7 +1158,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // The guest's Buffer names (isolate guest bundle; the browser carriers run the dev server).
+    // The guest's Buffer names (isolate guest bundle; browser-unit runs the published Workers).
     name: 'throw-in-buffer-method',
     files: {
       'main.js':

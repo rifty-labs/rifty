@@ -16,6 +16,7 @@ import {
   gotoHarness,
   readOwnerFile,
   removeOwnerPath,
+  sourceWorkerAssets,
   writeOwnerFile,
 } from './fixtures.ts';
 import { type WorkerWatch, freePort, watchWorkers } from './fixtures/worker-coverage.ts';
@@ -85,6 +86,8 @@ async function boot(page: Page, workspaceId: string) {
     template: 'hidden-empty',
     registryOrigin: new URL(registryUpstream({})).origin,
     npmImageUrl: '/assets/npm.bin',
+    // Coverage finds rifty's functions by module path and name.
+    workerAssets: await sourceWorkerAssets(page),
   });
 }
 
