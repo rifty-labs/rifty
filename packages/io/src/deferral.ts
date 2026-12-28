@@ -52,8 +52,10 @@ export function setPollEnd(run: () => void): void {
 }
 /** An event of the loop's poll phase is over: the immediates that wait come ahead of a due timer. */
 export const pollEnded = (): void => endPoll();
-/** Callbacks of rifty's whose timer stands for a turn of the loop: Node has none there, its timers phase neither. */
-export const loopTurns = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<object>();
+/** Callbacks of rifty's whose timer stands for a turn of the loop: Node has none there, its timers phase neither. Pure: a page carries none of it. */
+export const loopTurns = /* @__PURE__ */ new (
+  primordials.SafeWeakSet as unknown as WeakSetConstructor
+)<object>();
 
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
