@@ -6,45 +6,33 @@ import { Repo, base, session } from './_host-git.ts';
 const VALUES: Record<string, string[]> = {
   'user.name': ['Zed'],
   'user.email': ['z@example.invalid'],
-  'author.name': ['Au'],
-  'author.email': ['au@example.invalid'],
-  'committer.name': ['Co'],
-  'committer.email': ['co@example.invalid'],
   'core.abbrev': ['12', 'no'],
   'core.hookspath': ['/dev/null'],
   'core.quotepath': ['false'],
-  'core.warnambiguousrefs': ['false'],
   'init.defaultbranch': ['trunk'],
   'advice.detachedhead': ['false'],
   'advice.ignoredhook': ['false'],
-  'advice.nestedtag': ['false'],
-  'commit.cleanup': ['whitespace'],
-  'i18n.commitencoding': ['utf-8'],
+  'advice.nestedtag': ['false', '00', ''],
   'log.date': ['iso'],
   'log.decorate': ['short', 'full'],
   'log.abbrevcommit': ['true'],
   'diff.renames': ['false'],
   'diff.renamelimit': ['1'],
-  'status.showuntrackedfiles': ['no', 'all'],
   'checkout.guess': ['false'],
-  'checkout.defaultremote': ['origin'],
-  'extensions.worktreeconfig': ['true'],
-  'remote.pushdefault': ['origin'],
   'push.default': ['nothing'],
   'push.autosetupremote': ['true'],
-  'push.followtags': ['false'],
   'merge.ff': ['false', 'only'],
   'pull.ff': ['only'],
   'pull.rebase': ['false'],
-  'pull.autostash': ['false'],
-  'rebase.autostash': ['false'],
   'color.ui': ['never', 'auto'],
   'branch.autosetupmerge': ['false', 'true', 'simple'],
   'core.autocrlf': ['false'],
   'core.filemode': ['true'],
   'core.fsmonitor': ['false'],
   'core.ignorecase': ['false'],
+  'core.longpaths': ['true'],
   'core.pager': ['cat', ''],
+  'safe.directory': ['*'],
   'credential.helper': [''],
   'commit.gpgsign': ['false'],
   'gc.auto': ['0'],
@@ -79,7 +67,15 @@ const LINES = [
   ['branch', 'there', 'main'],
   ['checkout', '-b', 'tracks', 'origin/only-remote'],
   ['checkout', 'main'],
+  ['add', '.'],
+  ['commit', '-qm', 'all'],
+  ['cherry-pick', 'side'],
+  ['revert', 'HEAD'],
+  ['log', '-2', '--format=%H %an %cn %B'],
+  ['reset', '--hard', 'HEAD~2'],
   ['merge', 'side'],
+  ['branch', '-v'],
+  ['log', '-9', '--format=%H %an %cn %B'],
   ['init', '-q', 'new'],
   ['-C', 'new', 'branch', '--show-current'],
 ];
@@ -142,11 +138,14 @@ it('every accepted key has its values here', () => {
   expect(Object.keys(VALUES).sort()).toEqual([...ACCEPTED].sort());
 });
 
-/** Declared in compat git.md: 7 digits in these verbs; no `index` line and no quoted name in a patch; no hook of `commit -a`. */
+/** Declared in compat git.md: 7 digits in these verbs; no `index` line and no quoted name in a patch; no hook but of a plain
+ * `commit`. The words for a server that is not there are rifty's own. */
 const DECLARED: Record<string, RegExp> = {
-  'core.abbrev': /^(diff|show|checkout|switch|tag|merge)\b/,
+  'core.abbrev': /^(diff|show|checkout|switch|tag|merge|branch|revert|reset|cherry-pick)\b/,
   'core.quotepath': /^show$/,
-  'advice.ignoredhook': /^commit -a/,
+  'advice.ignoredhook': /^(commit -a|revert|cherry-pick)/,
+  'core.hookspath': /^(revert|cherry-pick)/,
+  'push.autosetupremote': /^push$/,
 };
 it(
   'a setting changes the answer of a verb where it changes that of git',
@@ -161,8 +160,10 @@ it(
           const line = words.join(' ');
           const changed = (who: 'git' | 'rifty') =>
             JSON.stringify(before[who][i]) !== JSON.stringify(after[who][i]);
-          const same = JSON.stringify(after.git[i]) === JSON.stringify(after.rifty[i]);
-          if (same || changed('git') === changed('rifty')) continue;
+          const same = (at: typeof after) =>
+            JSON.stringify(at.git[i]) === JSON.stringify(at.rifty[i]);
+          // Where the two differ anyway, both change or neither does.
+          if (same(after) || (!same(before) && changed('git') === changed('rifty'))) continue;
           if (DECLARED[key]?.test(line)) continue;
           wrong.push(
             `-c ${key}=${value} ${line}: ${JSON.stringify([after.git[i], after.rifty[i]])}`,

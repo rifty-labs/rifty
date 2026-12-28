@@ -121,7 +121,7 @@ async function create(
     ...(object === undefined ? {} : { object }),
     ...(message === undefined ? {} : { annotated: true, message, tagger: await tagger() }),
   });
-  if (nested && !/^(false|no|off|0)$/i.test((await g.getConfig('advice.nestedTag')) ?? ''))
+  if (nested && configBoolean((await g.getConfig('advice.nestedTag', 'true')) ?? 'true') !== false)
     stderr.write(
       [
         'You have created a nested tag. The object referred to by your new tag is',

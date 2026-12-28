@@ -45,20 +45,16 @@ function inherited(env: Record<string, string>): Entry[] {
   return entries;
 }
 
-/** Settings read by rifty. submodule.recurse stays out until stash recovery works. */
+/**
+ * Settings every verb here goes by as git does; one read by some verbs only is refused. submodule.recurse
+ * stays out until stash recovery works. core.abbrev acts in `log`, `rev-parse` and `commit`: simple-git commits with it.
+ */
 const READ = new Set(
-  `user.name user.email author.name author.email committer.name committer.email
-  core.abbrev core.hookspath core.quotepath core.warnambiguousrefs init.defaultbranch
-  advice.detachedhead advice.ignoredhook advice.nestedtag commit.cleanup i18n.commitencoding
-  log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit status.showuntrackedfiles
-  checkout.guess checkout.defaultremote extensions.worktreeconfig
-  remote.pushdefault push.default push.autosetupremote push.followtags
-  merge.ff pull.ff pull.rebase pull.autostash rebase.autostash`.split(/\s+/),
+  `user.name user.email core.abbrev core.hookspath core.quotepath init.defaultbranch
+  advice.detachedhead advice.ignoredhook advice.nestedtag
+  log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit
+  checkout.guess push.default push.autosetupremote merge.ff pull.ff pull.rebase`.split(/\s+/),
 );
-/** Not `remote.<name>.*` and what a branch follows: git adds those to the file's, and writes the file by the file alone. */
-const NAMED = /^(?:pretty\.[^.]+|branch\..+\.(?:pushremote|rebase))$/s;
-/** Any value of these changes nothing here: no other owner of files, no Windows paths. */
-const IDLE = /^(?:safe\.directory|core\.longpaths)$/;
 /** The value that asks for what rifty does anyway. */
 const ONLY: Readonly<Record<string, boolean | RegExp>> = {
   'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
@@ -67,6 +63,9 @@ const ONLY: Readonly<Record<string, boolean | RegExp>> = {
   'core.filemode': true,
   'core.fsmonitor': false,
   'core.ignorecase': false,
+  // No Windows paths here, and no other owner of files.
+  'core.longpaths': /^/,
+  'safe.directory': /^/,
   'core.pager': /^(?:cat|)$/,
   'credential.helper': /^$/,
   'commit.gpgsign': false,
@@ -78,13 +77,13 @@ const ONLY: Readonly<Record<string, boolean | RegExp>> = {
 
 /** git reads these for any command and stops at another word. */
 const BOOLEAN =
-  /^(?:core\.(?:filemode|ignorecase|quotepath|warnambiguousrefs)|advice\.(?:detachedhead|nestedtag|ignoredhook))$/;
+  /^(?:core\.(?:filemode|ignorecase|quotepath)|advice\.(?:detachedhead|nestedtag|ignoredhook))$/;
 
 /** A new one needs its row in `git-accepted-settings.integration.test.ts`. */
 export const ACCEPTED: readonly string[] = [...READ, ...Object.keys(ONLY)];
 
 function supported(key: string, value = 'true') {
-  if (READ.has(key) || NAMED.test(key) || IDLE.test(key)) return true;
+  if (READ.has(key)) return true;
   const only = Object.hasOwn(ONLY, key) ? ONLY[key] : undefined;
   return only instanceof RegExp ? only.test(value) : only === (configBoolean(value) ?? 'bad');
 }
@@ -108,10 +107,7 @@ export function commandSettings(env: Record<string, string>, options: string[], 
       throw new GitUsageError(`bad boolean config value '${value}' for '${key}'`, 128);
     if (!supported(key, value)) throw new NotImplementedError(`git.c.${key}`);
     if (verb !== 'config') {
-      if (
-        value === undefined &&
-        /^(core\.(abbrev|hookspath)|(user|author|committer)\.(name|email))$/.test(key)
-      )
+      if (value === undefined && /^(core\.(abbrev|hookspath)|user\.(name|email))$/.test(key))
         bad(`missing value for '${key}'`, key);
       if (key === 'core.abbrev') {
         try {
