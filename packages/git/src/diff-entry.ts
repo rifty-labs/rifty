@@ -8,6 +8,9 @@ export interface DiffSide {
 }
 const modeText = ({ mode }: DiffSide): string => mode.toString(8).padStart(6, '0');
 
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
+
 /** One file of a diff; undefined: the side has no such file. */
 export function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide): DiffEntry {
   const file = {
@@ -18,7 +21,12 @@ export function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide)
   } as const;
   const [was, is] = [before?.bytes ?? new Uint8Array(), after?.bytes ?? new Uint8Array()];
   if (isBinary(was) || isBinary(is))
-    return { ...file, hunks: [], binary: true, sizes: [was.length, is.length] };
+    return {
+      ...file,
+      hunks: [],
+      binary: true,
+      ...(sameBytes(was, is) ? {} : { sizes: [was.length, is.length] }),
+    };
   let hunks: DiffHunk[] | undefined;
   return {
     ...file,
