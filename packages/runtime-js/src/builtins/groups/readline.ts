@@ -7,6 +7,7 @@ import { nodeReadline } from '../readline.ts';
  * names the 'readline' capability.
  */
 export const readlineBuiltins: BuiltinGroup = {
+  capability: 'readline',
   builtins: {
     readline: () => nodeReadline('readline'),
     'readline/promises': () => nodeReadline('readline/promises'),

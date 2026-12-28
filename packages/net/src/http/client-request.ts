@@ -739,6 +739,7 @@ export class ClientRequest extends EventEmitter {
 
   async #dispatch(socket: ClientSocket): Promise<void> {
     // The exchange goes out once the socket has connected (`#connect`).
+    if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     let url: string;

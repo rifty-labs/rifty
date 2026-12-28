@@ -56,6 +56,8 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
+import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -72,18 +74,27 @@ import {
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
-import { REGISTER_HOOKS_FILES } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import {
+  MODULE_INTERCEPTION_CLEAN_FILES,
+  MODULE_INTERCEPTION_FILES,
+  MODULE_WRAPPER_FILES,
+  REGISTER_HOOKS_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
+import endThenCloseCase from '../../../tools/node-parity-runner/cases/net/end-then-close.case.ts';
+import endThenResetCase from '../../../tools/node-parity-runner/cases/net/end-then-reset.case.ts';
+import rawCloseOrderCase from '../../../tools/node-parity-runner/cases/net/raw-close-order.case.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -98,6 +109,7 @@ import {
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
+import { portLogPrograms } from './port-log-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
@@ -249,6 +261,33 @@ export const entryPrograms: readonly NodeFileProgram[] = [
     name: 'register-hooks',
     files: REGISTER_HOOKS_FILES,
     argv: ['main.mjs'],
+  },
+  {
+    name: 'module-interception',
+    files: MODULE_INTERCEPTION_FILES,
+    argv: ['app.js'],
+  },
+  { name: 'module-wrapper', files: MODULE_WRAPPER_FILES, argv: ['main.js'] },
+  // A main that a replaced `_load` starts, or none: its error, then ticks, then promise jobs.
+  ...['return _load.apply(this, arguments)', "throw new Error('refused')"].map((body, i) => ({
+    name: `module-interception-main-throws${i === 0 ? '' : '-in-load'}`,
+    files: {
+      'wrap.js': `const M = require('module'), { _load } = M;
+process.on('uncaughtException', (e) => console.log('heard', e.message));
+process.nextTick(() => console.log('preload tick'));
+M._load = function () { ${body}; };
+`,
+      'main.js': `process.nextTick(() => console.log('tick'));
+queueMicrotask(() => console.log('microtask'));
+throw new Error('failed');
+`,
+    },
+    argv: ['-r', './wrap.js', 'main.js'],
+  })),
+  {
+    name: 'module-interception-clean',
+    files: MODULE_INTERCEPTION_CLEAN_FILES,
+    argv: ['main.js'],
   },
   {
     name: 'entry-facts',
@@ -491,6 +530,27 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
         "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
     },
     argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  ...connectionCloseThenEndPrograms,
+  {
+    name: 'http-connection-close-beside-timers',
+    files: { 'main.js': connectionCloseBesideTimersCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-connection-close-order',
+    files: { 'main.js': connectionCloseOrderCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-raw-close-order',
+    files: { 'main.js': rawCloseOrderCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-end-then-close',
+    files: { 'main.js': endThenCloseCase.code },
+    argv: ['main.js'],
   },
   {
     name: 'event-loop-utilization',
@@ -897,12 +957,21 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': environmentDataProgram },
     argv: ['main.js'],
   },
+  {
+    name: 'net-end-then-reset',
+    files: {
+      'main.js': endThenResetCase.code,
+      'reset.cjs': endThenResetCase.setup?.files?.['project/reset.cjs'] as string,
+    },
+    argv: ['main.js'],
+  },
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
   ...portBetweenThreadsPrograms,
+  ...portLogPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,

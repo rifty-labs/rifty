@@ -31,6 +31,7 @@ for (const name of [
   'module-hooks.js',
   'parcel-watcher.js',
   'fs-cp.js',
+  'watch-mode.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

@@ -1,28 +1,27 @@
 name: CI
 
 on:
-  # Lanes by event (ADR-0588): a PR (draft or ready) runs static + build + node, its green
-  # `CI gate` admits it to the merge queue; the browser lanes run in a probe of the PR's head,
-  # once, before the ready mark; `merge_group` runs static + build + node + packed on the
-  # candidate, and the browser lanes too when no green probe of that head stands for them; a push
-  # to main the queue proved runs the browser lanes its candidate skipped. No `ready_for_review`:
-  # the ready mark would repeat the head's run with the same lanes.
+  # Lanes by event (ADR-0588): a PR's push runs static + build + node (`CI draft gate`); its ready
+  # mark runs every lane, and that run's green `CI gate` alone admits it to the merge queue.
+  # The event decides, not the draft state: a push to a ready PR reads ready until ready-push.yml
+  # returns it to draft. `merge_group` runs static + build + node + packed on the candidate (the
+  # browser lanes too when no green run of them on that head is found); a push to main the queue
+  # proved runs the browser lanes its candidate skipped.
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   push:
     branches: [main]
-  # Browser probe (ADR-0588 correction 2026-12-19): `gh workflow run ci.yml --ref <branch>` runs
-  # build + the browser lanes on that head. Its verdict is the job `CI probe gate`: a run with
-  # no `CI gate`, so it neither admits to the queue nor blocks it; green, it stands for the browser
-  # lanes of that head's queue candidate (correction 2026-12-28).
+  # Browser probe, optional (ADR-0588 correction 2026-12-19): `gh workflow run ci.yml --ref
+  # <branch>` runs build + the browser lanes on a draft's head. Its verdict is the job `CI probe
+  # gate`: a run with no `CI gate`, so it neither admits to the queue nor blocks it.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's unfinished run; a new probe of a branch cancels that
+# A new push to a PR, or its ready mark, cancels that PR's unfinished run; a new probe of a branch cancels that
 # branch's unfinished probe (17 runners for a head no one reads). A candidate gets a per-run
 # group: never cancelled, never queued behind another run. Pushes to main share one, not cancelled
 # mid-run: one runs, the newest waits and replaces an older waiting one (at 5+ merges an hour a
@@ -62,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     # actions: read — a push to main reads the `merge_group` run that proved its SHA, a candidate
-    # the probe of its PR head
+    # the browser lanes' run of its PR head
     permissions:
       contents: read
       actions: read
@@ -71,8 +70,8 @@ jobs:
       # push only: id of the green `merge_group` run at this SHA (ci-change-scope.mjs queueProof);
       # empty = the full gate (also when change-scope dies: the lanes fail open)
       proof: ${{ steps.classify.outputs.proof }}
-      # id of the run whose green browser lanes stand for this run's: a candidate — the probe of
-      # its PR head (probeProof); a proven push — a run on this tree (browserProof); empty = they run
+      # id of the run whose green browser lanes stand for this run's: a candidate — a run of its
+      # PR head (headProof); a proven push — a run on this tree (browserProof); empty = they run
       browser_proof: ${{ steps.classify.outputs.browser_proof }}
       # 'true': every changed path a process file (ci-change-scope.mjs processOnly) — build skips
       process: ${{ steps.classify.outputs.process }}
@@ -165,8 +164,8 @@ jobs:
           path: ~/.cache/rifty-zlib-wasm/dl
           key: ${{ runner.os }}-zlib-wasm-${{ hashFiles('packages/runtime-js/src/zlib-engine/generated/sources.json') }}
       - run: pnpm pr:check --stage build # build:playground among them; e2e-deploy serves this build
-      # One playground build per run: e2e-deploy downloads it. A PR runs no browser lane: none needed.
-      - if: ${{ github.event_name != 'pull_request' }}
+      # One playground build per run: e2e-deploy downloads it. A draft runs no browser lane: none needed.
+      - if: ${{ (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') }}
         uses: actions/upload-artifact@v4
         with:
           name: playground-dist
@@ -257,12 +256,12 @@ jobs:
           overwrite: true
 
   # The packed Workbench consumer + the packed client budgets, one build + pack for both. Not a
-  # browser lane though it drives Chromium: a probe never stands in for it — sizes add up, two
+  # browser lane though it drives Chromium: no run of the head stands in for it — sizes add up, two
   # green PRs break a budget together (#1024, #1040, #1723), so every candidate runs it (ADR-0588
-  # correction 2026-12-28). A probe runs it too; a push the queue proved skips it.
+  # correction 2026-12-28). A ready PR and a probe run it too; a push the queue proved skips it.
   packed-consumer:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # as change-scope
     steps:
@@ -315,9 +314,9 @@ jobs:
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
     # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
-    # Browser lane: never on a PR — the probe of its head runs it, else the queue's candidate; the
-    # push to main when the candidate rested on the probe (`browser_proof`, ADR-0588).
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
+    # Browser lane: on a PR's ready mark, never on a draft's push; on a candidate only when no green
+    # run of its head has it (`browser_proof`), then on the push to main (ADR-0588).
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # as change-scope
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
@@ -407,7 +406,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # as change-scope
     steps:
@@ -511,9 +510,9 @@ jobs:
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
     # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
-    # Browser lane: never on a PR — the probe of its head runs it, else the queue's candidate; the
-    # push to main when the candidate rested on the probe (`browser_proof`, ADR-0588).
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
+    # Browser lane: on a PR's ready mark, never on a draft's push; on a candidate only when no green
+    # run of its head has it (`browser_proof`), then on the push to main (ADR-0588).
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.browser_proof == '' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -570,7 +569,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # as change-scope
     # Sharded as browser-unit-chromium: 78.3 test-min on 2026-12-27 → 4 × ≈ 19.6 (2: 39.2, the
@@ -621,7 +620,7 @@ jobs:
   browser-floor-chromium:
     needs: [change-scope, lint-and-typecheck]
     # Real Chromium 108 worker-realm ES2022 floor lane (ADR-0469; manager decision on PR #767).
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.action == 'ready_for_review') && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90 # as change-scope
     steps:
@@ -659,16 +658,16 @@ jobs:
           overwrite: true
 
   ci-gate:
-    # A probe's verdict carries another name: a second `CI gate` check on the PR's head would
-    # stand in for the PR run's (the ruleset's required check, ci:report I4). A gate that never
-    # starts (cancelled run) is listed under this expression's raw text: `tools/ci/src/lanes.mjs`.
-    name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}
+    # `CI gate` is the ruleset's required check: only a run of every lane carries that name. A
+    # draft's gate and a probe's carry others, so neither admits the PR to the queue. A gate that
+    # never starts (cancelled run) is listed under this expression's raw text: `tools/ci/src/lanes.mjs`.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || github.event_name == 'pull_request' && github.event.action != 'ready_for_review' && 'CI draft gate' || 'CI gate' }}
     # !cancelled() is false only for a cancelled run (superseded push): the gate
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —
     # a skipped required check would count as passed). A failed or individually
     # cancelled (timed-out) dependency in a live run still reaches the reducer
     # and turns it red (ADR-0323 §4). It prints which lanes its event expects (ADR-0588):
-    # on a PR it admits to the merge queue; on `merge_group` it is the merge verdict.
+    # on a ready PR it admits to the merge queue; on `merge_group` it is the merge verdict.
     if: ${{ !cancelled() }}
     needs:
       - change-scope
@@ -712,6 +711,7 @@ jobs:
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
           BROWSER_FLOOR_RESULT: ${{ needs.browser-floor-chromium.result }}
           EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
           PROOF: ${{ needs.change-scope.outputs.proof }}
           BROWSER_PROOF: ${{ needs.change-scope.outputs.browser_proof }}
           PROCESS: ${{ needs.change-scope.outputs.process }}

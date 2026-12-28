@@ -145,6 +145,10 @@ export class ModuleHookChains {
   #resolve: Registered[] = [];
   #load: Registered[] = [];
 
+  get resolves(): boolean {
+    return this.#resolve.length > 0;
+  }
+
   /** Whether a `load` hook is registered now. */
   get loads(): boolean {
     return this.#load.length > 0;

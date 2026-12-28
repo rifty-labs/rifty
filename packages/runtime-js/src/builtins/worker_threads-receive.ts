@@ -4,47 +4,45 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import type { MovedPort } from '../internal/message-port-link.ts';
 import { messagePortSync, portLinks } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
-import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
 import { Deserializer } from './v8-serdes/deserializer.ts';
-import { Serializer } from './v8-serdes/serializer.ts';
+import { NOT_PLAIN, Serializer, writeMessage } from './v8-serdes/serializer.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { readPostTransferList } from './worker_threads-transfer-list.ts';
 
 const MessagePortClass = globalThis.MessagePort;
 const DOMExceptionClass = globalThis.DOMException;
+const RangeErrorClass = globalThis.RangeError;
 
 class MessageSerializer extends Serializer {
-  readonly _refusesPlatformObjects = true;
   _getDataCloneError(message: string): Error {
     return new DOMExceptionClass(message, 'DataCloneError');
   }
 }
 
-/** A structured clone's bytes; `null` = it holds what bytes cannot carry. */
-function encodeMessage(clone: unknown): Uint8Array | null {
-  const serializer = new MessageSerializer();
+function encode(value: unknown, plainOnly: boolean): readonly (Uint8Array | null)[] | undefined {
   try {
-    serializer.writeHeader();
-    serializer.writeValue(clone);
-  } catch {
-    return null;
+    return writeMessage(new MessageSerializer(), value, plainOnly);
+  } catch (error) {
+    // Too deep a value goes to the port as it is: its clone would be one level deeper.
+    return error === NOT_PLAIN || (plainOnly && !(error instanceof RangeErrorClass))
+      ? undefined
+      : [null];
   }
-  return serializer.releaseBuffer();
 }
 
-const codec: PortMessageCodec = {
-  encode: encodeMessage,
+export const portMessageCodec: PortMessageCodec = {
+  encode,
   transferList: (argument, port) => readPostTransferList(argument, 'MessagePort.postMessage', port),
   refusal: (error) => nodeCloneError(error, 'MessagePort.postMessage'),
 };
 
 /** In a thread, before its program gets `workerData`: its posts on these ports are readable there. */
-export function adoptThreadPorts(ports: readonly NodeEntryThreadPort[]): void {
-  portLinks()?.adopt(ports);
-  for (const { port, log } of ports) if (log !== null) messagePortSync()?.write(port, log, codec);
+export function adoptThreadPorts(ports: readonly MovedPort[]): void {
+  portLinks()?.adopt(ports, portMessageCodec);
 }
 
 function decodeMessage(bytes: Uint8Array): unknown {

@@ -1,0 +1,1 @@
+- Programs that send StatsD metrics (hot-shots) run: `node:dgram`. No UDP between the programs of a project.

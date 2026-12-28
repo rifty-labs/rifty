@@ -26,6 +26,12 @@ run 2, cwd `/b`, has its own `data.txt`. Vitest (`runNoCoiProjectCommand`, Memor
 this does not show the browser safe. As read: `exitNodeProcessAfterJobs` waits for the listeners' jobs only, and the
 drop of an ended program's `fs` requests (#1566) sees those made by its end, not one made later.
 
+2026-12-28: an error of such a callback (or its `exit()`) while no program runs is reported and ends
+nothing, as in Node's REPL; before, every timer of the line then stopped and `sleep` never ended
+(`tests/no-coi/no-coi-fatal-end.spec.ts`). While the next `node` runs, the error still ends that one:
+`node a.cjs; node b.cjs; echo $?`, `a.cjs` = `AbortSignal.timeout(200).onabort = () => { throw … }`:
+Node `b`, 0; no-COI the report of `late` and 1.
+
 Open: the CommonJS case above (any native async callback — `AbortSignal.timeout`,
 `Atomics.waitAsync`, `crypto.subtle` — outliving its run). Related class:
 `no-coi-toolchain-run-builtin-state-leak` (module state shared between runs); a realm per run

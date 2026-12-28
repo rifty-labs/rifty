@@ -1,18 +1,21 @@
-// Loading under `module.registerHooks()` as the file a program's first registration reads (ADR-0640) →
-// runtime-js `module-loader/generated/module-hooks.js`: `module-loader/hooked-loading.ts` and
-// `module-hooks.ts`. What it shares with the bundle comes as `host`.
+// Node's own loading path as the file a program's first `module.registerHooks()`, replaced member of
+// `Module` or call of one reads (ADR-0640, ADR-0708) →
+// runtime-js `module-loader/generated/module-hooks.js`: `module-loader/hooked-loading.ts`,
+// `cjs-resolution.ts`, `wrapped-body.ts` and `module-hooks.ts`. What it shares with the bundle comes as `host`.
 //   --write | --check
 import { generateHostScript } from './generate-host-script.mjs';
 
 /** Names `hooked-loading-file.ts` hands over, by the module they are imported from. */
 const HOST = {
-  '@riftydev/io': ['Buffer'],
+  '@riftydev/io': ['Buffer', 'NotImplementedError'],
   '@riftydev/vfs/internal': ['isAbsolute', 'joinPath'],
-  '../builtins/module.ts': ['isLoaderBuiltin'],
+  '../builtins/module.ts': ['WRAPPER', 'isLoaderBuiltin'],
+  '../builtins/path.ts': ['dirname', 'resolve'],
   '../builtins/process.ts': ['getProcessCwd'],
+  '../internal/host-function.ts': ['HostFunction'],
   '../internal/node-received.ts': ['invalidArgValue'],
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
-  '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError'],
+  '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
   '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath'],
   './cjs-cache.ts': ['CJS_CACHE_MISS', 'visibleModule'],
   './cjs.ts': ['compileCjsSource', 'registeredExtension'],
@@ -21,7 +24,8 @@ const HOST = {
   './import-url.ts': ['fileUrlToVfsPath'],
   './json-module.ts': ['parseJsonModule'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
+  './not-found-errors.ts': ['cannotFind', 'requireStackOf'],
+  './resolved-module-read.ts': ['isTextFile', 'isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
   './resolver-profile.ts': ['withConditions'],
 };
 

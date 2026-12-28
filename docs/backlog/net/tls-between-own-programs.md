@@ -15,15 +15,12 @@ the browser gives a page no TLS of its own. Node 24.16.0 and rifty (COI and no-C
 
 | program | Node | rifty |
 |---|---|---|
-| `smtp-server` 3 and `nodemailer` 11, no options | `ESOCKET certificate has expired`: the server's built-in certificate | `tls.createSecureContext is not a function` as the server is made |
+| `smtp-server` 3 and `nodemailer` 11, no options | `ESOCKET certificate has expired`: the server's built-in certificate | both ends hear at STARTTLS that there is no TLS, and which option goes without: `ETLS` … `ignoreTLS: true`, `disabledCommands: ['STARTTLS']` |
 | the same, `tls: { rejectUnauthorized: false }` | the mail goes, over STARTTLS | the same |
 | the same, `ignoreTLS: true` | the mail goes, no TLS | the same |
 | `https.createServer({ key, cert }).listen()` and `https.get` to it | answers | `NotImplementedError` `node:https.createServer` |
 | `tls.createServer().listen()` | listens | `NotImplementedError` `tls.createServer` |
 | a dev server with a self-signed certificate (`vite` with `server.https`, `next dev --experimental-https`) | serves | the refusal of `https.createServer`; not run |
-
-Without TLS the first program needs `tls.createSecureContext` that makes no connection and a refusal at STARTTLS that
-names `ignoreTLS`/`disabledCommands`: not this item.
 
 ## Question
 

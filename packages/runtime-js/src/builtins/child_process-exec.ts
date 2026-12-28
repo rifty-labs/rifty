@@ -534,6 +534,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         submitted,
         timers,
         retired,
+        holdsLoop,
         run: withChildProcess,
       },
     );

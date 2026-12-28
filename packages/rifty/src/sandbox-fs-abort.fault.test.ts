@@ -35,6 +35,7 @@ class BoundaryWorker {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: [],
     });
   }
   /** The last data request's correlation id. */

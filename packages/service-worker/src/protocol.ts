@@ -164,6 +164,8 @@ export interface SerializedRequest {
     readonly from?: number | undefined;
     readonly referrer?: string;
     readonly policy?: ReferrerPolicy;
+    /** Whether it takes the project's cookies, and keeps those of its answer; none: it does not. */
+    readonly credentials?: RequestCredentials;
   };
 }
 

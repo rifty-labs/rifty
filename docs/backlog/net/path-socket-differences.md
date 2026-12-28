@@ -17,7 +17,8 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `createServer({ pauseOnConnect: true })`, `connect({ path, onread })` | work | `NotImplementedError` |
 | `connect` to the entry of a server that called `process.exit()` | `ECONNREFUSED` at once | the same after 2.1 s: the parked thread's Web Lock goes when Chromium ends it (COI) |
 | `connect` to a server whose thread is busy | connects at once (the backlog) | once the thread is free; a server that waits synchronously for that client waits for ever |
-| `end(reply)`, then `destroy()` with the request unread | the reply, `ECONNRESET` | the reply, the end |
+| `end(reply)`, then `destroy()` once the reply is out (`'finish'`, an immediate), the request unread | the reply, `ECONNRESET` | the reply, the end |
+| `end()` in an immediate or a timer, one more waits behind it | that one, then `'finish'` | `'finish'` first |
 | `pause()` in each `'data'`, then a reset | 131,072 of 190,000 bytes | all |
 | `write` of 215,000 bytes to a peer that does not read | its callback; exits after `unref()` | waits for room and holds the process: the window is 212,992 |
 | 180 writes of 1,024 bytes to such a peer | the last waits: Linux counts each packet's overhead | all are taken |
@@ -26,6 +27,13 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `setTimeout` replaced (fake timers), then `socket.setTimeout(ms)` | `'timeout'` by the real clock | by the fake one; one without `refresh()` (Jest's legacy) is not restarted by a write |
 | `resume()` while `timers.setImmediate` is replaced (fake timers) | the bytes that waited, the end | they wait for the real one, as every `'close'` of `net` does |
 | `connect({ path, signal })`, the signal aborted before | `connect`, `ready`, then `error` `ABORT_ERR`, `close`; the server gets a connection | `error`, `close` |
+| `end()` or `destroy()`, both ends in one process that is busy; an immediate, a due timer | the other end's `'end'` and `'finish'`, the immediate, its `'close'`, the timer | in Chromium the immediate and the timer, then all of the other end's: its frame is a message |
+| both ends `destroy()`ed in one turn | the last one's `'close'` is first | the first one's |
+| `destroy()`, then `setImmediate(f)` in that turn | `f`, `'close'` | `'close'`, `f` |
+| `connect(path)`, then `process.exit()` or `destroy()` before `'connect'`, another process serves | the server lets it in: the end at once; after an immediate its bytes too | the server hears nothing; at a port too, from the next tick on |
+| `connect()`, `end(bytes)`, then `destroy()` in an immediate | the bytes, the end | the end |
+| at a port, the peer's reset, then in that turn this side's `write` that fits its window, or `end(bytes)` | the callback gets `ECONNRESET`, or `EPIPE` past the peer's end; `'error'` | the callback hears no error, `end` tells `'finish'`; then the same `'error'` |
+| at a port, the peer's `write`, then its reset, then a write of a side that reads, in one turn | the peer's bytes are lost | they come, then the same `'error'` |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
@@ -53,6 +61,10 @@ At a port (ADR-0707), 2026-12-27, the rows above on errors, order and fake timer
 | no-COI: `http.get({ createConnection: () => net.connect(port) })` to a bare `net.Server` of another process that keeps the connection | the response | waits for the connection's end (`net/net-framed-reply-framing`); over a connected socket as in Node |
 | `net.connect(port)`, then `server.close()` in a timer of 0 to 2 ms, one process | the client is let in and served | `connect ECONNRESET`: letting it in takes a few turns |
 | a client that writes on after its server's process was killed | the end mostly, `read ECONNRESET` at times | `read ECONNRESET`: a death carries no time, so what went out after it counts as unread |
+| `connect` to `::1` where a server listens on `127.0.0.1`, or the other way round | `ECONNREFUSED` | connects: a port has one server, whatever its address |
+| a `lookup` that gives several addresses where nobody listens | `AggregateError` `ECONNREFUSED` of all | `connect ECONNREFUSED` of the first IPv4 one |
+| a `lookup` that gives an IPv4 address as family 6 | `connect EINVAL` | connects |
+| `'lookup'` of a socket without a `lookup` of its own; `'connectionAttempt'` of any | come | do not |
 | a second `connect()` on one `net.Socket` | connects anew | `NotImplementedError` `net.Socket.connect` |
 
 ## Next

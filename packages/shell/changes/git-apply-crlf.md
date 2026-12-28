@@ -1,0 +1,1 @@
+- Preserve carriage returns in `git apply` hunks, including patches saved with CRLF throughout. Deleting the last file removes empty directories up to the working directory.

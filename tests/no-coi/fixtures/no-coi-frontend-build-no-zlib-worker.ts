@@ -8,4 +8,5 @@ import { startFrontendBuildSet } from './no-coi-frontend-build-start.ts';
 
 await startFrontendBuildSet(
   async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent,
+  [],
 );

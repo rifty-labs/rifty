@@ -15,6 +15,7 @@
 const ST = "const stream = require('stream');";
 const C = "require('crypto')";
 const DNS = "require('dns')";
+const UDP = "require('dgram').createSocket('udp4')";
 const RL = "require('readline')";
 const FS = "require('fs')";
 const OTHER_HOSTS = 'the module is a declared gap on the isolate host; browser hosts only';
@@ -87,12 +88,15 @@ export const SITES = [
   {
     file: 'packages/runtime-js/src/builtins/fs-watch.ts',
     site: "FSWatcher 'close'",
-    node: 'process.nextTick(emitCloseNT)',
-    gates: 1,
+    node: 'process.nextTick(emitCloseNT); recursive: inside close(), or a tick after a call with an aborted signal',
+    gates: 2,
     cells: {
       watchClose: `${FS}.watch('.').on('close', cb).close()`,
       watchCloseTwice: `{ const w = ${FS}.watch('.').on('close', cb); w.close(); w.close(); }`,
       watchMissing: `attempt(() => ${FS}.watch('/nope').close())`,
+      watchCloseRecursive: `${FS}.watch('.', { recursive: true }).on('close', cb).close()`,
+      watchAborted: `${FS}.watch('.', { signal: AbortSignal.abort() }).on('close', cb)`,
+      watchAbortedRecursive: `${FS}.watch('.', { recursive: true, signal: AbortSignal.abort() }).on('close', cb)`,
       watchOptionsGetter: `attempt(() => ${FS}.watch('.', { get persistent() { console.log('get'); return false } }).close())`,
     },
   },
@@ -100,7 +104,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
     site: 'dns.lookup, dns.promises.lookup',
     node: 'an address answers on a tick (callback) or at once (promise); a name asks the pool',
-    gates: 3,
+    gates: 2,
     cells: {
       lookupName: `${DNS}.lookup('localhost', cb)`,
       lookupAddress4: `${DNS}.lookup('127.0.0.1', cb)`,
@@ -115,6 +119,51 @@ export const SITES = [
       promiseAddress4: `settled(${DNS}.promises.lookup('127.0.0.1'))`,
       promiseAddress6: `settled(${DNS}.promises.lookup('::1'))`,
     },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
+    site: 'dns.lookupService, dns.reverse and their promises',
+    node: 'the pool, the resolver’s sockets; arguments and a bad address are refused in the call',
+    gates: 1,
+    cells: {
+      service: `${DNS}.lookupService('127.0.0.1', 80, cb)`,
+      serviceBadAddress: `attempt(() => ${DNS}.lookupService('localhost', 80, cb))`,
+      servicePromise: `settled(${DNS}.promises.lookupService('127.0.0.1', 80))`,
+      reverseLoopback: `${DNS}.reverse('127.0.0.1', cb)`,
+      reverseBadName: `attempt(() => ${DNS}.reverse('localhost', cb))`,
+      reversePromise: `settled(${DNS}.promises.reverse('127.0.0.1'))`,
+      reversePromiseBadName: `settled(${DNS}.promises.reverse('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-sockets/udp.ts',
+    site: 'a datagram and what comes of it (Node’s lib/dgram.js over the poll phase)',
+    node: 'the bind on a tick, the send and the refusal from the socket',
+    gates: 0,
+    cells: {
+      send: `${UDP}.send('x', 8125, cb)`,
+      sendBadPort: `attempt(() => ${UDP}.send('x', 0, cb))`,
+      connect: `${UDP}.connect(8125, cb)`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
+    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost',
+    node: 'c-ares, a request of the loop',
+    gates: 1,
+    cells: {
+      resolve4: `${DNS}.resolve4('localhost', cb)`,
+      resolve6Options: `${DNS}.resolve6('localhost', { ttl: true }, cb)`,
+      resolveBadCallback: `attempt(() => ${DNS}.resolve4('localhost', {}, 5))`,
+      promiseResolve4: `settled(${DNS}.promises.resolve4('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-members/tls-classes.ts',
+    site: "a server's TLSSocket: the refusal of its handshake",
+    node: 'the handshake, an event of the loop',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
   },
   {
     file: 'packages/runtime-js/src/builtins/readline.ts',
