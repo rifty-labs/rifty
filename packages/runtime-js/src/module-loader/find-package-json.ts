@@ -31,11 +31,13 @@ export function createFindPackageJSON(
 ): (...args: unknown[]) => string | undefined {
   const pathOf = (url: string): string =>
     (loadBuiltin('node:url') as { fileURLToPath(url: string): string }).fileURLToPath(url);
-  /** Its own `package.json` is a directory's nearest. */
-  const nearest = (path: string): string | undefined => {
-    const scope = resolver.scopeOf(path.endsWith('/') ? `${path}.` : path);
+  /** A directory's URL ends in `/`: what stands for it is a file inside. */
+  const fileOf = (path: string): string => (path.endsWith('/') ? `${path}_` : path);
+  /** With none above it Node gives the path itself. */
+  const nearest = (path: string): string => {
+    const scope = resolver.scopeOf(fileOf(path));
     if (scope?.broken) throw scope.broken;
-    return scope ? joinPath(scope.dir, 'package.json') : undefined;
+    return scope ? joinPath(scope.dir, 'package.json') : path;
   };
 
   function ofPackage(request: string, parent: URL): string {
@@ -47,11 +49,11 @@ export function createFindPackageJSON(
         refuseUrl(`./node_modules/${name}/package.json`);
     }
     const from = pathOf(parent.href);
-    const scope = resolver.scopeOf(from);
+    const scope = resolver.scopeOf(fileOf(from));
     if (scope?.broken) throw scope.broken;
     if (scope?.pkg.exports != null && scope.pkg.name === name)
       return joinPath(scope.dir, 'package.json');
-    for (let dir = dirname(from); ; dir = dirname(dir)) {
+    for (let dir = dirname(fileOf(from)); ; dir = dirname(dir)) {
       const found = joinPath(dir, 'node_modules', name);
       if (vfs.statSyncOrNull(found)?.isDirectory) return joinPath(found, 'package.json');
       if (dir === '/') throw new ERR_PACKAGE_NOT_FOUND(name, from, false);

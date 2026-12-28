@@ -17,7 +17,7 @@ import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
 import tls from './generated/tls.js';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
-import { processMembers, report } from './process-members.ts';
+import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -247,7 +247,6 @@ export const members = {
       return util1 ? share(idle - util1.idle, active - util1.active) : share(idle, active);
     },
   },
-  report,
   process: {
     ...processMembers,
     getActiveResourcesInfo(): string[] {

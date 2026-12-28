@@ -325,7 +325,7 @@ function factoryArguments(
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
   const resolveMeta = (specifier: string, parent: readonly unknown[]): string => {
-    if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
+    if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
@@ -334,7 +334,7 @@ function factoryArguments(
   };
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
     try {
-      return resolveMeta(specifier, parent);
+      return resolveMeta(`${specifier}`, parent);
     } catch (error) {
       // Node's answer for what is not there.
       const { code, url } = Object(error);

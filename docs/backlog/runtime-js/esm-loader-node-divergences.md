@@ -46,6 +46,9 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   Node the first's (`require.cache` still has it).
 - `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
 - a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
+- `import.meta.resolve('./x')` gives `./x.js` or `./x/index.js` where that file is, Node `./x` (a path is never looked up);
+  `findPackageJSON('./x', base)` finds a manifest there, Node throws `ERR_MODULE_NOT_FOUND`. The URL of a missing path is
+  made of the path: `./a%2Bb.js` gives `a+b.js`, `./a//b.js` `a/b.js`, `./a.js?` `a.js` (2026-12-28, review of PR #1962).
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.

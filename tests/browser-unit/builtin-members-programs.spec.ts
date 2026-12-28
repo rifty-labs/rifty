@@ -58,7 +58,10 @@ worker.postMessage(2);
 function named() { return getCallSites(1)[0]; }
 const { functionName, scriptName, lineNumber, column } = named();
 console.log(functionName, basename(scriptName), lineNumber, column);
-console.log(process.versions.openssl, process.report.compact, basename(require('node:module').findPackageJSON('./process.cjs', __filename)));
+console.log(process.versions.openssl, basename(require('node:module').findPackageJSON('./process.cjs', __filename)));
+// A bundler that renames a function renames it for the program.
+for (const [of, names] of [[process, 'abort ref unref constrainedMemory availableMemory resourceUsage threadCpuUsage'], [require('node:crypto'), 'X509Certificate'], [require('node:util'), 'getCallSites'], [require('node:module'), 'findPackageJSON']])
+  console.log(names.split(' ').map((name) => of[name].name + '/' + of[name].length).join(' '));
 new (require('node:worker_threads').Worker)("try { process.abort(); } catch (e) { console.log(e.name, e.code, e.message); }", { eval: true })
   .on('exit', (code) => {
     console.log('thread', code);

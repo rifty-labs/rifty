@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * `process` members few programs call: shape, arguments and what the honest ones do. What throws by
- * name instead (`resourceUsage`, a report) is `builtins/loud-members.test.ts`; `abort` ends a child:
+ * name instead (`resourceUsage`) is `builtins/loud-members.test.ts`; `abort` ends a child:
  * `process/abort-child`.
  */
 const c: ParityCase = {
@@ -42,28 +42,6 @@ const c: ParityCase = {
         threadCpuUsage(value);
       } catch (error) {
         console.log(error.name, error.code, error.message);
-      }
-
-    const { report } = process;
-    const own = Object.getOwnPropertyDescriptor(process, 'report');
-    console.log(typeof own.get, typeof own.set, own.enumerable, own.configurable);
-    console.log(report);
-    for (const key of Object.keys(report)) console.log(key, typeof report[key] === 'function' ? report[key].length : report[key]);
-    report.directory = '/tmp';
-    report.filename = 'r.json';
-    report.compact = report.excludeNetwork = report.excludeEnv = true;
-    report.signal = 'SIGQUIT';
-    report.reportOnFatalError = report.reportOnSignal = report.reportOnUncaughtException = false;
-    console.log(JSON.stringify(report));
-    for (const [key, value] of [
-      ['directory', 1], ['filename', null], ['compact', 1], ['excludeNetwork', 'a'], ['excludeEnv', 0],
-      ['signal', 'SIGNOPE'], ['signal', 1], ['reportOnFatalError', 1], ['reportOnSignal', 'a'],
-      ['reportOnUncaughtException', 1],
-    ])
-      try {
-        report[key] = value;
-      } catch (error) {
-        console.log(key, error.name, error.code, error.message);
       }
   `,
 };

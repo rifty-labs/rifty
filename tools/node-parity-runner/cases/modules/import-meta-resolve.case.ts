@@ -15,6 +15,10 @@ const c: ParityCase = {
       'node_modules/lodashy/package.json': JSON.stringify({ name: 'lodashy', main: 'index.js' }),
       'node_modules/lodashy/index.js': 'export default 1;\n',
       'other.mjs': 'export const x = 1;\n',
+      'node_modules/built/package.json': JSON.stringify({
+        name: 'built',
+        exports: { '.': './dist/no.js', './*': './dist/*.js' },
+      }),
     },
   },
   code: `
@@ -31,14 +35,15 @@ const c: ParityCase = {
     for (const specifier of [
       './nope.mjs', '../nope.mjs', './nope/', './node_modules', './node_modules/', './no pe.mjs',
       './nope.mjs?a=1#b', './other.mjs?a', '/none/x.js', 'file:///none/y.mjs?q', here + 'z.mjs',
-      'lodashy/nope.js', 'nope', 'nope/x.js',
+      'lodashy/nope.js', 'nope', 'nope/x.js', 'built', 'built/x', new URL('./nope.mjs', here), new URL('./other.mjs', here),
     ])
       try {
         const url = import.meta.resolve(specifier);
-        console.log(specifier.replace(here, ''), specifier.startsWith('..') ? url === new URL(specifier, here).href : url.replace(here, '<here>/'));
+        console.log(String(specifier).replace(here, ''), String(specifier).startsWith('..') ? url === new URL(specifier, here).href : url.replace(here, '<here>/'));
       } catch (error) {
         console.log(specifier, error.code, 'url' in error);
       }
+    await import('built').catch((error) => console.log(error.code, error.message.split(' imported')[0].replace(new URL(here).pathname, '<here>/')));
   `,
 };
 

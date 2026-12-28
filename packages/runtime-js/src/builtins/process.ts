@@ -71,7 +71,7 @@ import {
   defineNodeProcessIdentity,
   defineNodeProcessRelease,
 } from './process-own-identity.ts';
-import { defineRareMembers } from './process-rare-members.ts';
+import { rareMembers } from './process-rare-members.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { defineSourceMaps } from './process-source-maps.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
@@ -344,7 +344,7 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
-    defineRareMembers(this);
+    Object.assign(this, rareMembers);
     defineSourceMaps(this);
     defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
       this.#applyTerminalBootstrap(terminal),

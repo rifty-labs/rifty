@@ -15,6 +15,9 @@ const c: ParityCase = {
       'w/package.json': '{"name":"w","exports":"./x/a.js"}',
       'w/x/a.js': '1;',
       'w/x/deep/b.js': '1;',
+      'own/package.json': '{}',
+      'own/sub/a.js': '1;',
+      'own/node_modules/p/package.json': '{}',
     },
   },
   code: `
@@ -39,6 +42,12 @@ const c: ParityCase = {
       './w/x/nope.js', './w/x', './w/x/', '/none/a.js', 'node:fs', 'fs', 'https://x.y/z', 'data:text/javascript,1',
     ])
       ask(specifier, base);
+    for (const specifier of ['.', './', './own', './own/', at('./own/'), root + '/own/'])
+      ask(specifier, base);
+    for (const specifier of ['.', './', '..', '../', '../..', '../../', '../../w', '../../w/', '../../w/x/', 'p', 'none'])
+      ask(specifier, at('./own/sub/a.js'));
+    ask('p', at('./own/'));
+    ask('none', at('./own/'));
     ask('p', at('./node_modules/p/sub/i.js'));
     ask('p', new URL(base));
     ask('w/any', at('./w/x/a.js'));
