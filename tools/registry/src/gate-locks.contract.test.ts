@@ -125,10 +125,13 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
     '%s: already the projection of its lane’s tier (replay rewrites nothing)',
     (file, lock) => {
       const scenario = file.split('/')[2]!;
-      const { replacements } = reprojectShadowLockfile(lock, lockTier(scenario));
+      const regenerate = `regenerate: pnpm exec tsx tests/registry-locks/write-locks.ts ${scenario}`;
+      // Throws on a trace of another shadow catalog.
+      const project = () => reprojectShadowLockfile(lock, lockTier(scenario)).replacements;
+      expect(project, regenerate).not.toThrow();
       expect(
-        replacements.map((replacement) => replacement.installPath),
-        `regenerate: pnpm exec tsx tests/registry-locks/write-locks.ts ${scenario}`,
+        project().map((replacement) => replacement.installPath),
+        regenerate,
       ).toEqual([]);
     },
   );

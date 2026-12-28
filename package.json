@@ -139,6 +139,8 @@
     "check:vm-engine-drift": "node tools/publishing/generate-vm-engine.mjs --check",
     "module-hooks:generate": "node tools/publishing/generate-module-hooks.mjs --write",
     "check:module-hooks-drift": "node tools/publishing/generate-module-hooks.mjs --check",
+    "parcel-watcher:generate": "node tools/publishing/generate-parcel-watcher.mjs --write",
+    "check:parcel-watcher-drift": "node tools/publishing/generate-parcel-watcher.mjs --check",
     "fs-cp:generate": "node tools/publishing/generate-fs-cp.mjs --write",
     "check:fs-cp-drift": "node tools/publishing/generate-fs-cp.mjs --check",
     "zlib-wasm:generate": "node tools/publishing/generate-zlib-wasm.mjs --write",

@@ -6,6 +6,7 @@
  */
 import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
+import type { PreviewRequestFacts } from './preview-request-headers.ts';
 import { plainPreviewResponse } from './preview-transport-error.ts';
 
 /** How often a request asks who holds its port. */
@@ -18,7 +19,7 @@ export interface PreviewDispatchStruct {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Uint8Array | null;
   /** What the browser asks for; a file to save is a navigation to `''`. */
-  readonly browser?: { readonly mode: string; readonly destination: string } | undefined;
+  readonly browser?: PreviewRequestFacts | undefined;
 }
 
 export interface CrossRealmPortHandler extends PortHandler {
@@ -48,6 +49,7 @@ export function bridgeCrossRealmPreview(
     import('./loopback.ts'),
     import('./preview-coding.ts'),
     import('./preview-html.ts'),
+    import('./preview-request-headers.ts'),
   ]);
   loaded.catch(() => {});
 
@@ -60,16 +62,23 @@ export function bridgeCrossRealmPreview(
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
     let response: Response | undefined;
     try {
-      const [{ requestSiblingRealm }, { withoutCoding }, { withPageScript }] = await loaded;
+      const [{ requestSiblingRealm }, { withoutCoding }, { withPageScript }, { browserHeaders }] =
+        await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
+      const sent = new Map(headers);
+      if (browser) {
+        const added = browserHeaders(port, method, sent.get('origin'), browser, prefix);
+        for (const [name, value] of Object.entries(added)) sent.set(name, value);
+      }
+      // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
+      sent.delete('accept-encoding');
       response = await requestSiblingRealm(
         port,
         {
           url,
           method,
-          // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
-          headers: [...headers].filter(([name]) => name !== 'accept-encoding'),
+          headers: [...sent],
           body: bytes && new Response(bytes as BodyInit).body,
           signal,
         },
@@ -79,11 +88,10 @@ export function bridgeCrossRealmPreview(
       );
       const type = mediaType(response.headers);
       // The page's own `httpGet` decodes for itself, as in Node.
-      if (toWorker || type === 'text/html') response = withoutCoding(response);
-      const navigates = browser?.mode === 'navigate';
-      // A file is saved without the script.
-      if (!response.body || (navigates && browser.destination === '')) return response;
-      return withPageScript(response, type, navigates, port, prefix);
+      if (toWorker) response = withoutCoding(response);
+      // A page or a frame has the script. A program that asks, and a file that is saved, have the answer as it is.
+      if (!response.body || browser?.mode !== 'navigate' || !browser.destination) return response;
+      return withPageScript(response, type, port, prefix);
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});

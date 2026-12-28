@@ -90,8 +90,6 @@ it.each(['upgrade', 'unhandled', 'no-listeners', 'reject', 'disconnect'])(
   'releases one slot at WebSocket %s',
   async (mode) => {
     const outcome = mode === 'reject' ? '403' : 'ECONNRESET';
-    // The bridge carries no refusal's status (ADR-0189).
-    const failure = mode === 'reject' ? 'invalid websocket upgrade response' : outcome;
     const ignored = mode === 'unhandled' || mode === 'no-listeners';
     const success = ignored
       ? 'socket 1\npending 1\nclose 0\nnext 1 0\n200 done'
@@ -135,9 +133,6 @@ it.each(['upgrade', 'unhandled', 'no-listeners', 'reject', 'disconnect'])(
       mode === 'upgrade' || ignored
         ? success
         : `socket 1\npending 1\n${outcome}\nclose\nnext 1 0\n200 done`,
-      mode === 'upgrade' || ignored
-        ? success
-        : `socket 1\npending 1\n${failure}\nclose\nnext 1 0\n200 done`,
     );
   },
   15000,

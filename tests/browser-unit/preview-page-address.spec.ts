@@ -19,7 +19,9 @@ import {
   proveBlockedScript,
   proveFirstRequest,
   proveForgeryFails,
+  proveForms,
   proveFramesAndWorkers,
+  proveFramesAtOnce,
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
@@ -32,6 +34,7 @@ import {
   proveRestartedWorkerWaits,
   proveReturn,
   proveRouters,
+  proveSavedFileClaimsNothing,
 } from './fixtures/page-address.ts';
 
 /** Runs `line` in a terminal until the test ends; its preview URL once `port` listens. */
@@ -89,6 +92,8 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url, otherUrl));
+    await test.step('frames at once', () => proveFramesAtOnce(page, url));
+    await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('redirects', () => proveRedirects(page, url, otherUrl));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
@@ -158,9 +163,13 @@ test('a React Router framework app hydrates at it, in dev and built', async ({ p
   test.setTimeout(240_000);
   await openProject(page, 'bu-page-address', pageAddressFiles('framework/'), '/vite.config.js');
   try {
-    await proveFramework(page, await serve(page, 'npm run dev', 5173), REACT_ROUTER);
+    const dev = await serve(page, 'npm run dev', 5173);
+    await proveFramework(page, dev, REACT_ROUTER);
+    await proveForms(page, `${dev}word`, ['submit', 'click']);
     await run(page, 'npm run build');
-    await proveFramework(page, await serve(page, 'npm start', 3000), REACT_ROUTER);
+    const built = await serve(page, 'npm start', 3000);
+    await proveFramework(page, built, REACT_ROUTER);
+    await proveForms(page, `${built}word`, ['submit', 'click']);
   } finally {
     await closeOwner(page);
   }
@@ -180,6 +189,19 @@ test('usePathname() of Next has no prefix', async ({ page }) => {
     // `Location: http://localhost:3000/about`, as Next sends it.
     await openFrame(page, `${url}go`, 'program');
     await expect(page.frameLocator('[name=program]').locator('h1')).toHaveText(NEXT.about);
+    // The click is a guard: `fetch` had no `Origin`, which Next lets pass; the form as sent was refused.
+    await proveForms(page, `${url}action`, ['click', 'submit']);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a SvelteKit form is taken from its own page', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openProject(page, 'bu-sveltekit', pageAddressFiles('sveltekit/'), '/vite.config.js');
+  try {
+    await run(page, 'npm run build');
+    await proveForms(page, await serve(page, 'npm run preview', 4173), ['submit', 'click']);
   } finally {
     await closeOwner(page);
   }

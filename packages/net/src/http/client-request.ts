@@ -143,7 +143,6 @@ export class ClientRequest extends EventEmitter {
   #needDrain = false;
   /** Written while corked. */
   readonly #held = new HeldWrites();
-  #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
   constructor(
     init: ClientRequestInit,
@@ -577,8 +576,6 @@ export class ClientRequest extends EventEmitter {
     this.res?._dump();
     this[kError] = err;
     this.socket?.destroy(err);
-    this.#upgrade?.cleanup();
-    this.#upgrade?.socket.destroy();
     return this;
   }
 
@@ -776,14 +773,6 @@ export class ClientRequest extends EventEmitter {
   }
 
   #receive(socket: ClientSocket, result: TransportResult): void {
-    if ('upgrade' in result) {
-      this.#upgrade = result.upgrade;
-      if (this.destroyed) {
-        result.upgrade.cleanup();
-        result.upgrade.socket.destroy();
-      }
-      return;
-    }
     if (socket.destroyed) return;
     const res = new IncomingMessageFromFetch(result.response, {
       req: this,

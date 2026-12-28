@@ -110,8 +110,8 @@ function invalidEncoding(value: string): TypeError {
 type ReadEntry = (path: string) => FileSnapshot;
 type WatchReport = readonly [event: WatchEvent, filename: string];
 interface Watched {
-  /** The events since the last call. */
-  take(entry: ReadEntry): WatchReport[];
+  /** What to emit since the last call, a listener's arguments each. */
+  take(entry: ReadEntry): (readonly unknown[])[];
   /** A watched file's own state differs from the one last reported. */
   changed?(entry: ReadEntry): boolean;
 }
@@ -226,7 +226,7 @@ class WatchPoll {
    * As inotify's, a callback for each watcher: its microtasks and its throw come before the next
    * one's. One watcher's own events stay together, as a poll cannot tell their order.
    */
-  private deliver(watcher: FSWatcher, reports: WatchReport[]): void {
+  private deliver(watcher: FSWatcher, reports: (readonly unknown[])[]): void {
     if (reports.length === 0) return;
     const emit = () => {
       // What a throw leaves is due before anything the listener queued.

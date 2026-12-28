@@ -21,20 +21,22 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
  * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
- * into every HTML answer.
+ * into every page.
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
  * unless the page cancelled it or stayed; `went`, its last navigation to another document; a frame
- * that names the address and is still blank; `left`, a blank frame or window of its own that is
- * leaving: only its `beforeunload` tells. `watch` covers `about:` children too, they have no script
- * of their own; a frame's `load` never reaches the window, so that one is on the document;
- * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
+ * that names the address and is still blank, or left its blank window for it; `left`, any other blank
+ * frame or window of its own that is leaving: only its `beforeunload` tells, without the address, so
+ * it is asked last. `watch` covers `about:` children too, they have no script of their own; a frame's
+ * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
+ * tells of (`open`, a click on a detached link, `form.submit`).
  * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's
  * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
  * the page that comes, which has none either if `navigator.serviceWorker` was read before.
- * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
- * costs the program nothing.
+ * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no
+ * evidence, and no error in the program. `object` and `embed` are not looked at: their requests go past
+ * the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -133,15 +135,15 @@ url = bare(url);
 if (url === went) { went = 0; return true; }
 const did = seen.find((it) => fresh(it) && (it.url === url || it.form && it.url?.split('?')[0] === url.split('?')[0]));
 if (did) { did.at = 0; return true; }
-left = left.filter(isBlank);
-const gone = left.findIndex((win) => (win === win.parent) === newWindow);
-if (gone >= 0) return left.splice(gone, 1).length;
-if (newWindow) return false;
+const names = (node) => { const to = node.getAttribute('src')?.trim(); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
-if (!/^(i?frame|embed|object)$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
-return resolve(node.src || node.data, node) === url && (!node.contentWindow || isBlank(node.contentWindow));
+if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
+return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
-return [window, ...children(window)].some((win) => holds(win.document));
+const take = (at) => at >= 0 && !!left.splice(at, 1);
+left = left.filter(isBlank);
+if (!newWindow && (take(left.findIndex((win) => attempt(() => names(win.frameElement)))) || attempt(() => [window, ...children(window)].some((win) => holds(win.document))))) return true;
+return take(left.findIndex((win) => (win === win.parent) === newWindow));
 };
 watch(window);
 if (window !== window.parent) {
@@ -150,7 +152,7 @@ addEventListener('beforeunload', () => { leaving = 1; });
 addEventListener('pagehide', () => { if (leaving) tell('${PREVIEW_PAGE_LEFT}'); });
 }
 sw.addEventListener('message', (event) => {
-const { type, token, nameless, navigation } = event.data ?? {};
+const { type, token, nameless, navigation, at } = event.data ?? {};
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
 Promise.all(children(window).filter((child) => attempt(() => bare(child.location.href) === bare(nameless))).map((child) => new Promise((claimed) => {
@@ -158,7 +160,7 @@ const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceW
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
+}))).then(() => event.ports[0].postMessage(!!attempt(() => at ? at === bare(location.href) : navigation ? mine(navigation) : bare(nameless) in window.__riftyBlobWorkers)));
 });
 sw.startMessages();
 tell('${PREVIEW_PAGE_LISTENS}');

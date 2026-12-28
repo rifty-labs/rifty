@@ -55,6 +55,7 @@
       "packages/runtime-js/src/builtins/node-members/generated/**",
       "packages/runtime-js/src/builtins/node-sockets/generated/**",
       "packages/runtime-js/src/builtins/vm/generated/**",
+      "packages/runtime-js/src/builtins/parcel-watcher/generated/**",
       "packages/runtime-js/src/module-loader/generated/module-hooks.js",
       "packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js",
       "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.js",

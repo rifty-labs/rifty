@@ -19,6 +19,16 @@ afterEach(() => {
   for (const teardown of teardowns.splice(0).reverse()) teardown();
 });
 
+/** As the service worker asks for a page of the preview. */
+const asPage = (port: number) =>
+  bridgeCrossRealmPreview(port).dispatchStruct({
+    url: 'http://preview.local/',
+    method: 'GET',
+    headers: {},
+    body: null,
+    browser: { mode: 'navigate', destination: 'iframe' },
+  });
+
 describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () => {
   it('injects the marker-guarded bridge script into text/html responses ', async () => {
     const html = '<!doctype html><html><head></head><body>app</body></html>';
@@ -34,10 +44,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
         });
       }),
     );
-    const handler = bridgeCrossRealmPreview(5111);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
+    const response = await asPage(5111);
     const body = await response.text();
     expect(response.status).toBe(200);
     expect(body).toContain('<script data-rifty-ws-bridge>');
@@ -78,10 +85,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
         });
       }),
     );
-    const handler = bridgeCrossRealmPreview(5114);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
+    const response = await asPage(5114);
     const body = await response.text();
     expect(response.status).toBe(200);
     expect(body).toContain('<script data-rifty-ws-bridge>');
@@ -90,21 +94,12 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(response.headers.get('content-length')).toBeNull();
   });
 
-  /** As the service worker asks for a page of the preview: `handler(Request)` is the page's own `httpGet`. */
-  const asPage = (port: number) =>
-    bridgeCrossRealmPreview(port).dispatchStruct({
-      url: 'http://preview.local/',
-      method: 'GET',
-      headers: {},
-      body: null,
-    });
-
   /** The page's answer to a server's bytes, without the script. */
   const shown = async (port: number, body: Uint8Array, headers: Record<string, string>) => {
     cleanup.add(
       serveSiblingRealms(port, async () => new Response(new Uint8Array(body), { headers })),
     );
-    const response = await bridgeCrossRealmPreview(port)(new Request('http://preview.local/'));
+    const response = await asPage(port);
     expect(response.status).toBe(200);
     const page = Buffer.from(await response.arrayBuffer());
     const from = page.indexOf('<script data-rifty-ws-bridge>');
@@ -141,7 +136,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     });
     const headers = { 'content-type': 'text/html', ...(coding && { 'content-encoding': coding }) };
     cleanup.add(serveSiblingRealms(5124, async () => new Response(body, { headers })));
-    const response = await bridgeCrossRealmPreview(5124)(new Request('http://preview.local/'));
+    const response = await asPage(5124);
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     const { value } = await reader.read();
     expect(value?.byteLength).toBeGreaterThan(100_000);
@@ -214,10 +209,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
           });
         }),
       );
-      const handler = bridgeCrossRealmPreview(5120);
-      cleanup.add(handler.dispose);
-
-      const response = await handler(new Request('http://preview.local/'));
+      const response = await asPage(5120);
       const body = await response.text();
       expect(body).toContain('<script data-rifty-ws-bridge>');
       expect(errors.mock.calls.some((call) => String(call[0]).includes('CSP'))).toBe(true);
@@ -271,12 +263,22 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
   );
 
   // A client decodes for itself what it asks for, as beside Node.
-  it.each(['gzip', 'br'])("leaves %s to the page's own httpGet", async (coding) => {
+  it.each([
+    ['text/plain', 'gzip'],
+    ['text/plain', 'br'],
+    ['text/html', 'gzip'],
+    ['text/html', 'br'],
+  ])("leaves %s in %s to the page's own httpGet, as it was sent", async (type, coding) => {
     const coded = gzipSync('one');
-    const headers = { 'content-type': 'text/plain', 'content-encoding': coding };
+    const headers = {
+      'content-type': type,
+      'content-encoding': coding,
+      'content-length': String(coded.byteLength),
+    };
     cleanup.add(serveSiblingRealms(5127, async () => new Response(coded, { headers })));
     const response = await bridgeCrossRealmPreview(5127)(new Request('http://preview.local/'));
     expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject(headers);
     expect(Buffer.from(await response.arrayBuffer())).toEqual(coded);
   });
 
@@ -290,10 +292,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
         });
       }),
     );
-    const handler = bridgeCrossRealmPreview(5113);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
+    const response = await asPage(5113);
     expect(await response.text()).toBe(html);
   });
 });
@@ -485,8 +484,14 @@ describe('cross-realm preview port — a body in parts', () => {
 
   // The exchange and the HTML part are files of their own.
   describe('while they load', () => {
+    const PARTS = [
+      './loopback.ts',
+      './preview-coding.ts',
+      './preview-html.ts',
+      './preview-request-headers.ts',
+    ];
     afterEach(() => {
-      vi.doUnmock('./preview-html.ts');
+      for (const part of PARTS) vi.doUnmock(part);
       vi.resetModules();
     });
 
@@ -503,18 +508,30 @@ describe('cross-realm preview port — a body in parts', () => {
       expect(asked).not.toHaveBeenCalled();
     });
 
-    it('a part that does not load is a 502 with the reason, and asks no server', async () => {
-      vi.resetModules();
-      vi.doMock('./preview-html.ts', () => {
-        throw new Error('404');
-      });
-      const fresh = await import('./preview-port.ts');
-      const asked = vi.fn(async () => new Response('x'));
-      cleanup.add(serveSiblingRealms(5205, asked));
-      const bridge = fresh.bridgeCrossRealmPreview(5205);
-      expect((await bridge(new Request('http://preview.local/'))).status).toBe(502);
-      expect(asked).not.toHaveBeenCalled();
-    });
+    it.each(PARTS)(
+      'without %s a request is a 502 with the reason, and asks no server',
+      async (part) => {
+        vi.resetModules();
+        vi.doMock(part, () => {
+          throw new Error('404');
+        });
+        const fresh = await import('./preview-port.ts');
+        const asked = vi.fn(async () => new Response('x'));
+        cleanup.add(serveSiblingRealms(5205, asked));
+        const answer = await fresh.bridgeCrossRealmPreview(5205).dispatchStruct({
+          url: 'http://preview.local/',
+          method: 'GET',
+          headers: {},
+          body: null,
+          browser: { mode: 'navigate', destination: 'iframe' },
+        });
+        expect([answer.status, await answer.text()]).toEqual([
+          502,
+          expect.stringMatching(/module/),
+        ]);
+        expect(asked).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('a request its page aborted ends at the server', async () => {

@@ -6,6 +6,7 @@ export const sealedWorkbenchFixtureUrl = `/@fs${workspacePath}/tests/browser-uni
 
 export interface BootOwnerOptions {
   readonly workspaceId: string;
+  readonly initialTerminalState?: { cwd: string; env: Record<string, string> };
   readonly template?: 'hidden-empty' | 'typescript' | 'vite' | 'vite8';
   readonly root?: string;
   readonly slug?: string;

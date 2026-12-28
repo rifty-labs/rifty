@@ -152,6 +152,11 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
       onUpgrade: handoffUpgrade.bind(null, req),
       onFailure: (err: Error) => req.socket?.destroy(err),
     };
+    let onResponse!: (response?: Response) => void;
+    // Never, once upgraded or failed.
+    const refused = new Promise<Response | undefined>((resolve) => {
+      onResponse = resolve;
+    });
     const opened =
       route.kind === 'fetch'
         ? openNativeWebSocketClientUpgrade(opts)
@@ -160,13 +165,17 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
             address: '127.0.0.1',
             ...route,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,
+            method: out.method,
+            sent: out.headers,
+            onResponse,
           });
     // The request's socket was destroyed.
     out.signal.addEventListener('abort', () => {
       opened.socket.destroy();
       opened.cleanup();
     });
-    return { upgrade: opened };
+    const response = await refused;
+    if (response) return { response };
   }
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {
     throw new TypeError(`Request with ${out.method} method cannot have a body`);

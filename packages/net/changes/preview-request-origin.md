@@ -1,0 +1,1 @@
+- **Changed:** a server in the project is told `Origin`, `Referer` and `Sec-Fetch-Site`/`-Mode`/`-Dest` of a preview page as of one on `http://localhost:<port>`: form actions of SvelteKit, React Router and Next accept their own page (ADR-0702).
