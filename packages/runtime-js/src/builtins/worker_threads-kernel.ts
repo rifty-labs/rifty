@@ -274,12 +274,10 @@ function sendKernelMessage(
 ): boolean {
   const envelope: Envelope = ports.length === 0 ? [message] : [message, ports];
   try {
-    if (channel.send(envelope, transfer)) return true;
+    return channel.send(envelope, transfer);
   } catch (error) {
     throw nodeCloneError(error, surface);
   }
-  assertCloneable(message);
-  return false;
 }
 
 /**

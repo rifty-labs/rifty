@@ -45,6 +45,11 @@ it('an ordinary object pays the two brands its walk needs: Map and Set', async (
   expect(calls('branded')).toBe(3 * 2);
 });
 
+it('a String object is one value, not its characters', async () => {
+  const calls = await callsIn(() => assertCloneable(new String('x'.repeat(1000))));
+  expect(calls('walk')).toBe(1);
+});
+
 it("a thread's message is checked once", async () => {
   publishKernelEntryBootstrap({
     protocol: NODE_ENTRY_BOOTSTRAP_PROTOCOL,
@@ -54,8 +59,8 @@ it("a thread's message is checked once", async () => {
     },
   });
   const ipc = new MessageChannel();
-  const output = { write: () => {} };
   const stdin = new MessageChannel();
+  const output = { write: () => {} };
   const process = new NodeProcess({
     pid: 3,
     ppid: 2,

@@ -93,6 +93,8 @@ const weakAdd = WeakSet.prototype.add;
 const ownKeys = Reflect.ownKeys;
 const getDescriptor = Object.getOwnPropertyDescriptor;
 const hasOwn = Object.prototype.hasOwnProperty;
+const getPrototypeOf = Object.getPrototypeOf;
+const TypeErrorPrototype = TypeError.prototype;
 const DOMExceptionCtor = DOMException;
 const isArray = Array.isArray;
 const isView = ArrayBuffer.isView;
@@ -109,6 +111,7 @@ const getter = (proto: object, key: string): NativeMethod => {
 };
 const mapBrand = Map.prototype.has as NativeMethod;
 const setBrand = Set.prototype.has as NativeMethod;
+const stringBrand = String.prototype.valueOf as NativeMethod;
 /** Intrinsic brands (internal-slot checks): the mark is ignored, the native clone types them. */
 const intrinsicBrands: readonly NativeMethod[] = [
   Date.prototype.getTime as NativeMethod,
@@ -116,7 +119,7 @@ const intrinsicBrands: readonly NativeMethod[] = [
   getter(ArrayBuffer.prototype, 'byteLength'),
   Boolean.prototype.valueOf as NativeMethod,
   Number.prototype.valueOf as NativeMethod,
-  String.prototype.valueOf as NativeMethod,
+  stringBrand,
   BigInt.prototype.valueOf as NativeMethod,
   Symbol.prototype.valueOf as NativeMethod,
   ...(typeof SharedArrayBuffer === 'function'
@@ -150,7 +153,9 @@ function branded(method: NativeMethod, value: object): boolean {
   try {
     apply(method, value, [undefined]);
     return true;
-  } catch {
+  } catch (error) {
+    // No stack left is no answer.
+    if (getPrototypeOf(error) !== TypeErrorPrototype) throw error;
     return false;
   }
 }
@@ -212,6 +217,8 @@ function walk(value: unknown, by: Walk): void {
     return;
   }
   if (by.exact && isIntrinsic(value)) return;
+  // A `String` object has a property for each character.
+  if (apply(hasOwn, value, ['length']) && branded(stringBrand, value)) return;
   refuseTagged(value);
   if (errorBrand(value)) {
     const cause = getDescriptor(value, 'cause');

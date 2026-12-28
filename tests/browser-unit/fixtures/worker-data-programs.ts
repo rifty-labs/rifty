@@ -289,6 +289,7 @@ const rows = {
   response: () => [new Response('x')],
   headers: () => new Map([['h', new Headers()]]),
   'form data': () => new FormData(),
+  'stream, not listed': () => ({ s: new ReadableStream() }),
 };
 for (const [name, make] of Object.entries(rows)) for (const [way, send] of Object.entries(ways)) {
   try { send(make()); console.log(name, way, 'ok'); }
@@ -306,15 +307,34 @@ for (const [way, send] of Object.entries(ways)) {
   try { send({ kept, tagged }, [kept]); } catch (e) { console.log('refused with a list', way, e.name, kept.byteLength); }
 }
 port1.close();
-thread.on('message', (count) => console.log('the thread got', count));
-thread.postMessage('end');
+const stopped = new Worker('setInterval(() => {}, 1000)', { eval: true });
+stopped.on('online', () => {
+  void stopped.terminate();
+  for (const [name, value] of Object.entries({ tagged: { tagged }, plain: { a: 1 } })) {
+    const listed = new ArrayBuffer(8);
+    try { stopped.postMessage(value, [listed]); console.log('stopped thread', name, 'ok', listed.byteLength); }
+    catch (e) { console.log('stopped thread', name, e.name, e.message, listed.byteLength); }
+  }
+  let told;
+  thread.on('message', (message) => { told = message; });
+  // Its own output came before its end.
+  thread.on('exit', () => console.log('the thread', told));
+  thread.postMessage('end');
+});
 `,
-      'thread.js': `const { parentPort } = require('node:worker_threads');
+      'thread.js': `const { parentPort, markAsUncloneable } = require('node:worker_threads');
 let count = 0;
 parentPort.on('message', (message) => {
   if (message !== 'end') { count++; return; }
-  parentPort.postMessage(count);
+  const tagged = {};
+  markAsUncloneable(tagged);
+  const kept = new ArrayBuffer(8);
+  const refused = () => {
+    try { parentPort.postMessage({ tagged }, [kept]); return 'ok'; } catch (e) { return e.name + ' ' + e.message + ' ' + kept.byteLength; }
+  };
+  parentPort.postMessage('got ' + count + ', ' + refused());
   parentPort.close();
+  process.stdout.write('its closed port ' + refused() + '\\n');
 });
 `,
     },

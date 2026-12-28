@@ -2,7 +2,12 @@ import { runInNewContext } from 'node:vm';
 import { realmRecord } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { installCloneAdmission } from './clone-admission.ts';
-import { assertCloneable, isMarkedAsUncloneable, markAsUncloneable } from './clone-marks.ts';
+import {
+  assertCloneable,
+  isMarkedAsUncloneable,
+  markAsUncloneable,
+  markGuestStream,
+} from './clone-marks.ts';
 
 const refused = (fn: () => unknown) =>
   expect(fn).toThrowError(
@@ -59,6 +64,14 @@ describe('assertCloneable', () => {
     refused(() => assertCloneable(new Error('x', { cause: { deep: [tagged] } })));
     refused(() => assertCloneable(tag(new Error('tagged'))));
     expect(() => assertCloneable(tagged)).toThrowError(DOMException);
+  });
+
+  it('a listed stream goes beside a tag that Node does not read', () => {
+    const stream = {};
+    markGuestStream(stream);
+    const message = { date: Object.assign(new Date(5), { tagged: tag({}) }), stream };
+    expect(() => assertCloneable(message, [stream])).not.toThrow();
+    expect(() => assertCloneable(message)).toThrowError(/^Object that needs transfer was found/);
   });
 
   it('spoofed prototypes and tags are ordinary objects (V8 JS_OBJECT_TYPE)', () => {
