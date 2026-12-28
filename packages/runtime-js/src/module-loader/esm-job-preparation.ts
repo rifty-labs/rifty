@@ -126,7 +126,6 @@ function compileEsmBody(
     helper.importStatic,
     helper.slots,
     '__resolveStatic',
-    helper.rebuildExports,
     helper.importMetaUrl,
     helper.metaDirname,
     helper.metaFilename,
@@ -143,7 +142,7 @@ function compileEsmBody(
   const names = scope ? 'with(arguments[arguments.length-1])' : '';
   const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
   const [holds, held] = HOLDS_COMPILATION;
-  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
+  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} `;
   const url = urlOf(resolved);
   const name = ownScriptURL(sourceURLOf(url));
   const compilation: Compilation = { text: resolved.source };

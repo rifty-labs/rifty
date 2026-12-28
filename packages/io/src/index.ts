@@ -98,11 +98,15 @@ export {
   admitTask,
   admitTick,
   callProgram,
+  deferPending,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
+  loopTurns,
+  pollEnded,
   setCallbackRunner,
+  setPollEnd,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {
@@ -111,6 +115,10 @@ export {
   createHttpBuiltins,
   registerHttpBuiltinFactory,
   registerHttpTls,
+  registerNetHandles,
+  netHandles,
+  tlsDefaults,
+  forgetBuiltin,
   connectHttpTls,
   registerNetAddresses,
   netAddresses,
@@ -118,6 +126,8 @@ export {
   type NetAddresses,
   registerReadLines,
   readLinesInterface,
+  registerHttpParser,
+  loadHttpParser,
   registerWebStreams,
   webStreams,
   type WebStreamsPart,
@@ -130,6 +140,13 @@ export {
   type BuiltinFactory,
   type BuiltinGroup,
 } from './builtin-registry.ts';
+export type {
+  CarriedCall,
+  CarriedRequest,
+  HttpParserFile,
+  HttpParserHost,
+  OwnSocketExchange,
+} from './http-parser-file.ts';
 export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {

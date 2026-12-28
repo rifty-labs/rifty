@@ -935,7 +935,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
           transition.mode === 'revoke' ? transition.root : transition.project.root,
         );
         if (transition.mode === 'revoke') {
-          await this.#stamps.revoke({ root: transition.root }, this.#stampTransition);
+          await this.#stamps.revoke(transition, this.#stampTransition);
         } else {
           const options = { ...this.#stampTransition, treeStays: edits };
           await this.#stamps.demote(transition.project, options);

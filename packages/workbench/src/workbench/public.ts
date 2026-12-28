@@ -73,7 +73,7 @@ export type {
   ProjectRenameOptions,
   ProjectWriteFileOptions,
 } from './project-files.ts';
-export type { ProjectRun, ProjectSession } from './project-session.ts';
+export type { ProjectPreviews, ProjectRun, ProjectSession } from './project-session.ts';
 export type {
   ProjectTerminal,
   ProjectTerminalRun,

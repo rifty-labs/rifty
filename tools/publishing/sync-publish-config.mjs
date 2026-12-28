@@ -43,6 +43,8 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 const SPEC = {
   '@riftydev/react': {
     dir: 'packages/react',
+    build: 'tsup && node ../../tools/publishing/build-react-terminal.mjs',
+    external: ['#xterm-styles'],
     sideEffects: false,
     keywords: ['react', 'workbench', 'live-preview'],
   },
@@ -136,15 +138,18 @@ const SPEC = {
       './zlib-engine',
       './amaro.wasm',
       './node-crypto.wasm',
+      './http-parser.wasm',
       './zlib.wasm',
       './brotli.wasm',
       './node-assert.js',
       './node-comparisons.js',
       './node-domain.js',
+      './node-members.js',
       './node-sockets.js',
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
+      './parcel-watcher.js',
       './fs-cp.js',
       './node-source-map.js',
     ],
@@ -162,6 +167,10 @@ const SPEC = {
         dev: './src/module-loader/generated/module-hooks.js',
         published: './dist/module-hooks.js',
       },
+      './parcel-watcher.js': {
+        dev: './src/builtins/parcel-watcher/generated/parcel-watcher.js',
+        published: './dist/parcel-watcher.js',
+      },
       './fs-cp.js': {
         dev: './src/builtins/fs-cp/generated/fs-cp.js',
         published: './dist/fs-cp.js',
@@ -169,6 +178,10 @@ const SPEC = {
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',
+      },
+      './http-parser.wasm': {
+        dev: './src/node-http-parser/generated/http-parser.wasm',
+        published: './dist/http-parser.wasm',
       },
       './node-source-map.js': {
         dev: './src/source-maps/generated/node-source-map.js',
@@ -193,6 +206,10 @@ const SPEC = {
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',
         published: './dist/node-domain.js',
+      },
+      './node-members.js': {
+        dev: './src/builtins/node-members/generated/node-members.js',
+        published: './dist/node-members.js',
       },
       './node-sockets.js': {
         dev: './src/builtins/node-sockets/generated/node-sockets.js',
@@ -489,7 +506,7 @@ ${entryBody(entries)}
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: [/^@riftydev\\//],${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
+  external: [/^@riftydev\\//${(spec.external ?? []).map((id) => `, '${id}'`).join('')}],${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
 });
 `;
 }

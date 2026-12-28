@@ -44,8 +44,9 @@ keeps the unsaved files and the realm for these new cases. The next command
 or `runBin` still sees the lock and retires the Worker on successful flush.
 ADR-0581 and ADR-0601 losses still retire.
 A file locking `__dirname` no longer breaks the next command's eval.
-A shared `Object.prototype.value` still breaks the next CommonJS namespace
-getter after the entry prints (`module-loader/interop.ts`, as on main).
+A shared `Object.prototype.value` still breaks the namespace of the next CommonJS
+file an `import` names (`module-loader/interop.ts` `defineGetter`: `TypeError: Invalid property
+descriptor`); a CommonJS entry has none since #1820.
 
 As on main, an async exit listener with three consecutive `await 0`s can
 change `process.cwd` and lock a global after restoration. The next command
@@ -64,6 +65,8 @@ a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above
 (PR #408 outside finding 6).
 
+(Since ADR-0703 a program here has no `addEventListener` on its global, as in Node: the next
+paragraph's program is a `TypeError`.)
 2026-11-23, PR #421 external review round 4 (observed by the review, not
 reproduced here): a guest listener on the Worker global
 (`globalThis.addEventListener('error', …)` in one `project.run` command)

@@ -91,6 +91,8 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
  *    mutation plan. It must throw before Git writes the first worktree byte.
  */
 export interface MakeGitOptions {
+  /** Appended to configuration reads only, never a source for writes. */
+  commandConfig?: string;
   fs: import('./fs-adapter.ts').GitFs;
   dir: string;
   http?: import('./http-plugin.ts').GitHttp;
@@ -267,7 +269,7 @@ export interface DiffEntry {
   binary?: boolean;
   /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */
   lines?: { added: number; deleted: number };
-  /** Bytes before and after, of binary content. */
+  /** Bytes before and after, of binary content; none where only the mode changed. */
   sizes?: [before: number, after: number];
 }
 
@@ -347,7 +349,7 @@ export interface CherryPickInput {
   cwd?: string;
 }
 
-export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';
+export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create' | 'store';
 
 export interface StashEntry {
   index: number;

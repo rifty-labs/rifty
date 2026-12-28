@@ -1,13 +1,17 @@
-import { NotImplementedError } from '@riftydev/io';
-import { dirname } from '@riftydev/vfs/internal';
-import { isLoaderBuiltin, nodeModulePaths } from '../builtins/module.ts';
-import pathModule from '../builtins/path.ts';
-import { invalidArgValue } from '../internal/node-received.ts';
-import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
+import { primordials } from '@riftydev/io';
+import {
+  type ModuleInstance,
+  type ModuleTables,
+  type NodeModule,
+  isLoaderBuiltin,
+  nodeModulePaths,
+} from '../builtins/module.ts';
+import { validators } from '../internal/node-validators.ts';
+import type { LoaderHooks } from './hooked-loading-file.ts';
 import type { CjsModule } from './registry.ts';
-import { type Resolver, isRelativeSpecifier } from './resolver.ts';
+import type { Resolver } from './resolver.ts';
 
-const ArrayIsArray = Array.isArray;
+const { SafeMap } = primordials;
 
 /** `require.resolve`, as Node's `makeRequireFunction` builds it. */
 export interface RequireResolve {
@@ -15,94 +19,71 @@ export interface RequireResolve {
   paths(request: string): string[] | null;
 }
 
-/** `require.resolve` while `module.registerHooks()` hooks are registered. */
-export interface RequireResolveHooks {
-  readonly active: boolean;
-  resolveFilename(
-    request: string,
-    parent: CjsModule | undefined,
-    from: string,
-    options: unknown,
-  ): string;
-}
-
-/** `require.resolve` of the module in file `from`. */
-export function createRequireResolve(
-  resolver: Resolver,
-  from: string,
-  parent: CjsModule | undefined,
-  hooked: RequireResolveHooks,
-): RequireResolve {
-  function resolve(request: string, options?: unknown): string {
-    validators.validateString(request, 'request');
-    if (hooked.active) return hooked.resolveFilename(request, parent, from, options);
-    if (isLoaderBuiltin(request)) return request;
-    return resolvedId(resolver, request, from, lookupOf(request, options));
-  }
-  function paths(request: string): string[] | null {
-    validators.validateString(request, 'request');
-    if (isLoaderBuiltin(request)) return null;
-    if (isLookedUpBesideParent(request)) return [dirname(from)];
-    // Node appends its global directories; rifty searches none (backlog cjs-node-path).
-    const own: unknown = parent?.paths;
-    return ArrayIsArray(own) && own.length > 0 ? [...own] : null;
-  }
-  resolve.paths = paths;
-  return resolve;
-}
-
-/** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */
-export function resolvedId(
-  resolver: Resolver,
-  request: string,
-  fromFile: string,
-  lookup?: Iterable<string>,
-): string {
-  const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
-  if (target.kind === 'builtin') return target.id;
-  return target.canonical ? target.path : resolver.readResolved(target.path).id;
-}
-
-/** Node `Module._resolveLookupPaths`: `.`, `..`, `./…`, `..…` are looked up beside the parent. */
-export function isLookedUpBesideParent(request: string): boolean {
-  return request[0] === '.' && (request.length === 1 || request[1] === '.' || request[1] === '/');
+/** What `require.resolve` needs past the loader's short way. */
+export interface RequireResolveSeams {
+  readonly resolver: Resolver;
+  readonly Module: ModuleTables;
+  readonly asked: ReturnType<typeof createAsked>;
+  readonly hooks: LoaderHooks;
 }
 
 /**
- * The `options` of `require.resolve` / `Module._resolveFilename`: the directories to search
- * instead of the parent's (`ResolveOptions.lookup`), or undefined for the parent's own.
- * `options.paths` is read as often as Node reads it.
+ * Whether a request of `parent`, in the text named `from`, takes Node's way (`hooked-loading.ts`) and
+ * not the loader's short one: hooks, a replaced member of `Module`, a `module.paths` of the
+ * program's, a request such a member answered before.
  */
-export function lookupOf(request: string, options: unknown): Iterable<string> | undefined {
-  const given = options as { readonly paths?: unknown; readonly conditions?: unknown } | null;
-  if (given?.conditions) {
-    throw new NotImplementedError(
-      'module._resolveFilename.options',
-      'options.conditions is not read: rifty resolves with its own conditions',
-    );
+export function createAsked(nodeModule: NodeModule, hooks: LoaderHooks) {
+  const searched = new SafeMap<string, readonly string[]>();
+  function hasOwnPaths({ path, paths }: CjsModule, request: string): boolean {
+    // Node's rule of `_resolveLookupPaths`: `.prisma/client` is a package.
+    const second = request[0] === '.' ? (request[1] ?? '/') : request[0];
+    if (second === '/' || (second === '.' && request[0] === '.')) return false;
+    let known = searched.get(path);
+    if (known === undefined) {
+      known = nodeModulePaths(path);
+      searched.set(path, known);
+    }
+    if (paths?.length !== known.length) return true;
+    for (let i = 0; i < known.length; i++) if (paths[i] !== known[i]) return true;
+    return false;
   }
-  if (typeof given !== 'object' || given === null) return undefined;
-  if (!ArrayIsArray(given.paths)) {
-    const { paths } = given;
-    if (paths === undefined) return undefined;
-    throw invalidArgValue('options.paths', paths, 'is invalid');
-  }
-  if (isRelativeSpecifier(request)) return baseDirectories(given.paths);
-  const lookup: string[] = [];
-  for (let i = 0; i < (given.paths as unknown[]).length; i++) {
-    const chain = nodeModulePaths((given.paths as string[])[i] as string);
-    // Node looks `..x` up in the cwd here: its stand-in parent has no filename.
-    const dirs = isLookedUpBesideParent(request) ? [pathModule.resolve('.')] : chain;
-    for (const dir of dirs) if (!lookup.includes(dir)) lookup.push(dir);
-  }
-  return lookup;
+  return (parent: CjsModule, from: string, request: string): boolean =>
+    hooks.active ||
+    nodeModule.asked(parent as unknown as ModuleInstance) ||
+    parent.filename !== from ||
+    from[0] !== '/' ||
+    hasOwnPaths(parent, request) ||
+    hooks.remembers(parent as unknown as ModuleInstance, request);
 }
 
-/** Taken from the cwd and checked as they are searched: Node never reaches an entry behind the first hit. */
-export function* baseDirectories(paths: readonly unknown[]): Iterable<string> {
-  for (let i = 0; i < paths.length; i++) {
-    const dir = paths[i];
-    if (typeof dir !== 'string') throw new ERR_INVALID_ARG_TYPE('paths', 'array of strings', paths);
-    yield pathModule.resolve(dir);
+/** `require.resolve` of `parent`, the module of file `from`. */
+export function createRequireResolve(
+  seams: RequireResolveSeams,
+  from: string,
+  parent: CjsModule,
+): RequireResolve {
+  function resolve(request: string, options?: unknown): string {
+    validators.validateString(request, 'request');
+    if (options != null || seams.asked(parent, from, request))
+      return seams.hooks.loading.requireResolve(request, parent, options);
+    if (isLoaderBuiltin(request)) return request;
+    const { resolver } = seams;
+    const target = resolver.resolvePath(request, {
+      fromFile: from,
+      esm: false,
+      byModule: true,
+      requiredBy: parent,
+    });
+    // An embedder's own module is loaded by its bare name only.
+    if (target.kind === 'builtin')
+      return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
+    // A file already loaded under it is not read again (Node's cache wins).
+    return target.canonical ? target.path : resolver.readResolved(target.path).id;
   }
+  function paths(request: string): string[] | null {
+    validators.validateString(request, 'request');
+    return seams.Module._resolveLookupPaths(request, parent);
+  }
+  resolve.paths = paths;
+  return resolve;
 }

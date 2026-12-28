@@ -11,7 +11,6 @@ type Url = {
   format(u: unknown, o?: unknown): string;
   domainToASCII(d: string): string;
   domainToUnicode(d: string): string;
-  urlToHttpOptions(u: unknown): unknown;
 };
 const guestUrl = (): Url => {
   const vfs = new MemoryFsSync();
@@ -33,11 +32,11 @@ const gap = (feature: string) => ({
 });
 
 describe('node:url named gaps (Acceptance 9)', () => {
-  it('domainToASCII, domainToUnicode, urlToHttpOptions are functions that throw their name', () => {
+  it('domainToASCII, domainToUnicode are functions that throw their name', () => {
     const url = guestUrl();
-    for (const name of ['domainToASCII', 'domainToUnicode', 'urlToHttpOptions'] as const) {
+    for (const name of ['domainToASCII', 'domainToUnicode'] as const) {
       expect(typeof url[name]).toBe('function');
-      // Node: 'a.com', 'a.com', { protocol: 'http:', … }
+      // Node: 'a.com', 'a.com'
       expect(thrown(() => url[name]('a.com' as never))).toEqual(gap(`url.${name}`));
     }
   });

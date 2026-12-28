@@ -6,11 +6,21 @@ import {
   type WorkbenchOptions,
   openWorkbench,
 } from '@riftydev/workbench';
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 export interface RiftyProviderProps {
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
+  /** Optional local display of untrusted terminal output when startup fails. */
+  onStartupFailureOutput?: (output: string) => void;
   children: ReactNode;
 }
 
@@ -18,6 +28,7 @@ interface Project {
   session: ProjectSession<PreviewHandle>;
   run: ProjectRun<PreviewHandle>;
   preview: PreviewHandle | null;
+  output: () => string;
 }
 
 const Context = createContext<Project | null | undefined>(undefined);
@@ -35,12 +46,22 @@ let closing = Promise.resolve();
 type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
   ({ value: Project } | { error: unknown });
 
-export function RiftyProvider({ options, project, children }: RiftyProviderProps) {
+export function RiftyProvider({
+  options,
+  project,
+  onStartupFailureOutput,
+  children,
+}: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  const reportOutput = useRef(onStartupFailureOutput);
+  useLayoutEffect(() => {
+    reportOutput.current = onStartupFailureOutput;
+  }, [onStartupFailureOutput]);
   useEffect(() => {
     let disposed = false;
+    let detach: (() => void) | undefined;
     setResult(undefined);
     const opening = closing.then(() => (disposed ? undefined : openWorkbench(options)));
     async function start() {
@@ -49,10 +70,31 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
       const session = await workbench.openProject(project);
       if (disposed) return;
       const run = session.run();
-      setResult({ options, project, value: { session, run, preview: null } });
-      const preview = await run.ready;
+      // attach() is live only. Capture from run claim, before React commits
+      // or a view imports xterm. Retain a bounded tail for later views.
+      const limit = 1_000_000;
+      let history = '';
+      detach = run.terminal.attach((chunk) => {
+        history += chunk;
+        if (history.length > limit) {
+          history = `[earlier output omitted]\n${history.slice(-limit / 2)}`;
+        }
+      });
+      const value = { session, run, output: () => history };
+      setResult({ options, project, value: { ...value, preview: null } });
+      const preview = await run.ready.catch((error: unknown) => {
+        // Keep guest data separate from exceptions sent to error reporting.
+        if (!disposed && history) {
+          try {
+            reportOutput.current?.(history.slice(-2048));
+          } catch {
+            console.error('onStartupFailureOutput failed');
+          }
+        }
+        throw error;
+      });
       if (disposed) return;
-      setResult({ options, project, value: { session, run, preview } });
+      setResult({ options, project, value: { ...value, preview } });
       const exit = await run.exited;
       throw new Error(`Preview process exited (code ${exit.code})`);
     }
@@ -61,6 +103,7 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
     });
     return () => {
       disposed = true;
+      detach?.();
       // close() drains even an opening project and cancels install/readiness.
       const release = opening.then(
         (workbench) => workbench?.close(),

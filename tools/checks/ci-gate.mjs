@@ -3,15 +3,17 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 // Reduce applicable CI job results into the one `CI gate` verdict (ADR-0323 §4; merge queue:
 // ADR-0588). Lanes by event: a PR (draft or ready) runs static + build + node — its green gate
-// lets it into the merge queue, it is no merge verdict; `merge_group` runs every lane on the
-// candidate (the PR merged with the queue's base) — the merge verdict; a push to main whose SHA a
-// green `merge_group` run proved (change-scope `proof`) skips the node and browser lanes, any other
-// push runs them all. Heavy jobs carry `!cancelled() && code != 'false'`, so when change-scope dies
-// they fail open and run; the gate still names the dead dependency. A non-green static stage
-// withholds the heavy lanes: red, never a cancelled or absent gate (correction 2026-12-06). The
-// deploy lane serves the build's playground-dist and waits on it: a non-green build is red here
-// and withholds that lane. When a lane had to run, its shards (tools/ci/run-shard.mjs,
-// run-vitest-shard.mjs) must together execute its full list, each test once.
+// lets it into the merge queue, it is no merge verdict; `merge_group` runs static, build, node and
+// packed on the candidate (the PR merged with the queue's base), and the browser lanes too unless a
+// green browser probe of the PR's head stands for them (change-scope `browser_proof`) — the merge
+// verdict; a push to main whose SHA a green `merge_group` run proved (`proof`) skips the node and
+// packed lanes, and the browser lanes when a run it names passed them on this tree
+// (`browser_proof`), any other push runs them all. Heavy jobs carry `!cancelled() && code !=
+// 'false'`, so when change-scope dies they fail open and run; the gate still names the dead
+// dependency. A non-green static stage withholds the heavy lanes: red, never a cancelled or absent
+// gate (correction 2026-12-06). The deploy lane serves the build's playground-dist and waits on it:
+// a non-green build is red here and withholds that lane. When a lane had to run, its shards
+// (tools/ci/run-shard.mjs, run-vitest-shard.mjs) must together execute its full list, each test once.
 import { fileURLToPath } from 'node:url';
 
 /** The node job's lanes (ci.yml `unit-and-conformance`): a PR run reports them too. */
@@ -19,6 +21,8 @@ export const NODE_TEST_ID_LANES = ['node-run', 'node-host-load', 'isolate-host']
 
 /** The event of a browser probe: `gh workflow run ci.yml --ref <branch>` (ADR-0588 correction 2026-12-19). */
 export const PROBE_EVENT = 'workflow_dispatch';
+/** The job carrying a probe's verdict (ci.yml `ci-gate` name). */
+export const PROBE_GATE = 'CI probe gate';
 
 /** Lanes whose shards report test ids (ci.yml artifacts `test-ids-*`); any other lane is red. */
 export const TEST_ID_LANES = [
@@ -183,17 +187,19 @@ export function loopGapNotes(reports) {
 
 /**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
- * `queueProof`): `light` success; `skipped` skipped; `heavy` all success, or all skipped (a
- * docs-only candidate); `build` success, or skipped beside skipped `heavy` (a process-only one).
- * The gate job's `needs` minus change-scope (ci-change-scope.test.ts pins it).
+ * `queueProof`): `light` success; `skipped` skipped; `always` success with `browser` all success or
+ * all skipped (a green probe stood for them), or both skipped (a docs-only candidate); `build`
+ * success, or skipped beside a docs-only one's lanes (a process-only one). `browser` = what a probe
+ * stands for, and must itself have passed. The gate job's `needs` minus change-scope
+ * (ci-change-scope.test.ts pins it).
  */
 export const QUEUE_PROOF_JOBS = {
   light: ['static-queue', 'CI gate'],
   build: ['build'],
   // the PR-run static job: a candidate runs `static-queue` instead (ADR-0323 correction 2026-12-07)
   skipped: ['lint-and-typecheck'],
-  heavy: [
-    'unit-and-conformance',
+  always: ['unit-and-conformance', 'packed-consumer'],
+  browser: [
     'e2e-chromium',
     'e2e-deploy',
     'browser-unit-chromium',
@@ -203,18 +209,22 @@ export const QUEUE_PROOF_JOBS = {
 };
 
 /** What this event's gate expects: printed on every run, green or red. */
-export function expectation(event, proof, code, processScope = '') {
+export function expectation(event, proof, code, processScope = '', browserProof = '') {
   if (event === 'push' && proof)
-    return `push: tree proven by merge_group run ${proof} (same SHA, its CI gate green there) — node and browser lanes skipped`;
+    return `push: tree proven by merge_group run ${proof} (same SHA, its CI gate green there) — node and packed lanes skipped; ${browserProof ? `browser lanes passed in run ${browserProof} (this tree, or one only documentation away) — skipped` : 'its browser lanes rested on a probe of the PR head, or an older landing still owes them — browser lanes run here'}`;
   if (code === 'false' && processScope === 'true')
     return `${event || 'unknown event'}: process-only — the static job runs the lanes that read process files (pr:check --process); build, node and browser lanes skipped`;
   if (code === 'false')
     return `${event || 'unknown event'}: documentation-only — static + build; node and browser lanes skipped`;
   if (event === 'pull_request')
-    return 'pull_request: static + build + node; browser lanes run in the merge queue (merge_group) and, on demand, in a probe of this head (gh workflow run ci.yml --ref <branch>) — this gate admits the PR to the queue, it is not the merge verdict';
+    return 'pull_request: static + build + node; browser lanes run in a probe of this head (gh workflow run ci.yml --ref <branch>), once, before the ready mark; without a green one they run in the merge queue (merge_group) — this gate admits the PR to the queue, it is not the merge verdict';
   if (event === PROBE_EVENT)
-    return `${PROBE_EVENT}: browser probe — build + browser lanes on this head; static and node are its PR run's; no \`CI gate\`: it neither admits to the queue nor blocks it`;
-  return `${event || 'unknown event'}: every lane on this tree (static, build, node, browser)`;
+    return `${PROBE_EVENT}: browser probe — build + browser lanes on this head; static and node are its PR run's; no \`CI gate\`: it neither admits to the queue nor blocks it; green, it stands for the browser lanes of this head's queue candidate`;
+  if (event === 'merge_group')
+    return browserProof
+      ? `merge_group: static, build, node and packed on this tree; browser lanes skipped — browser probe run ${browserProof} passed them on the PR's head, the push to main runs them on the landed tree`
+      : "merge_group: every lane on this tree (static, build, node, packed, browser): no green browser probe of the PR's head stands for the browser lanes (the reason: `Change scope` log)";
+  return `${event || 'unknown event'}: every lane on this tree (static, build, node, packed, browser)`;
 }
 
 export function evaluateGate({
@@ -225,12 +235,14 @@ export function evaluateGate({
   staticQueue,
   build,
   unit,
+  packed,
   e2e,
   deploy,
   browserUnit,
   noCoi,
   browserFloor,
   proof,
+  browserProof,
   testIds,
   process: processScope = '',
   staticProcess = '',
@@ -282,50 +294,52 @@ export function evaluateGate({
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 
-  // a proof rests only on a push the classifier read (a dead change-scope emits none), and names
+  // a proof rests only on what the classifier read (a dead change-scope emits none), and names
   // a run id: any other text (`null`, `undefined`) is a broken classifier, not a proof
-  if (
-    proof &&
-    (!/^\d+$/.test(proof) || event !== 'push' || changeScope !== 'success' || code !== 'true')
-  )
+  const names = (/** @type {string} */ p) =>
+    /^\d+$/.test(p) && changeScope === 'success' && code === 'true';
+  const proven = Boolean(proof) && names(proof) && event === 'push';
+  if (proof && !proven)
     errors.push(
       `queue proof '${proof}' on a ${event || 'unknown'} run (code='${code}'): only a classified push to main may rest on one, naming a merge_group run id`,
     );
-  else if (proof) heavyExpected = 'skipped';
+  // the browser lanes' stand-in: a probe of a candidate's head, or for a proven push the run
+  // that passed them on this tree
+  const browserProven =
+    Boolean(browserProof) && names(browserProof) && (proven || (queue && !proof));
+  if (browserProof && !browserProven)
+    errors.push(
+      `browser proof '${browserProof}' on a ${event || 'unknown'} run (code='${code}', queue proof '${proof}'): only a classified candidate or a push the queue proved may rest on one, naming a run id`,
+    );
 
-  if (waited !== 'success' && heavyExpected === 'success') {
+  if (waited !== 'success' && heavyExpected === 'success' && !(proven && browserProven)) {
     heavyExpected = 'skipped';
     errors.push(
       'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
     );
   }
-  // a PR never runs the browser lanes: the merge queue's candidate does
-  const browserExpected = pr ? 'skipped' : heavyExpected;
+  // a PR never runs the packed or browser lanes: its probe, the queue's candidate and main do
+  const nodeExpected = proven || probe ? 'skipped' : heavyExpected;
+  const packedExpected = proven || pr ? 'skipped' : heavyExpected;
+  const browserExpected = browserProven || pr ? 'skipped' : heavyExpected;
   let deployExpected = browserExpected;
   if (deployExpected === 'success' && build !== 'success') {
     deployExpected = 'skipped';
     errors.push('e2e-deploy withheld behind non-green build (its playground-dist) — fix and push');
   }
-  const nodeExpected = probe ? 'skipped' : heavyExpected;
   require('unit-and-conformance', unit, nodeExpected);
+  require('packed-consumer', packed, packedExpected);
   require('e2e-chromium', e2e, browserExpected);
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
   require('browser-floor-chromium', browserFloor, browserExpected);
-  // every lane that had to run ran its full list: a PR's node lanes, a probe's browser lanes,
-  // or every lane
-  if (heavyExpected === 'success')
-    errors.push(
-      ...checkTestIds(
-        testIds,
-        probe
-          ? BROWSER_TEST_ID_LANES
-          : browserExpected === 'success'
-            ? TEST_ID_LANES
-            : NODE_TEST_ID_LANES,
-      ),
-    );
+  // every lane that had to run ran its full list
+  const ran = [
+    ...(nodeExpected === 'success' ? NODE_TEST_ID_LANES : []),
+    ...(browserExpected === 'success' ? BROWSER_TEST_ID_LANES : []),
+  ];
+  if (ran.length > 0) errors.push(...checkTestIds(testIds, ran));
   return errors;
 }
 
@@ -339,8 +353,9 @@ function readTestIds(dir) {
 function main() {
   const event = process.env.EVENT ?? '';
   const proof = process.env.PROOF ?? '';
+  const browserProof = process.env.BROWSER_PROOF ?? '';
   process.stdout.write(
-    `${expectation(event, proof, process.env.CODE ?? '', process.env.PROCESS ?? '')}\n`,
+    `${expectation(event, proof, process.env.CODE ?? '', process.env.PROCESS ?? '', browserProof)}\n`,
   );
   const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
   const readRecord = () =>
@@ -353,12 +368,14 @@ function main() {
     staticQueue: process.env.STATIC_QUEUE_RESULT ?? '',
     build: process.env.BUILD_RESULT ?? '',
     unit: process.env.UNIT_RESULT ?? '',
+    packed: process.env.PACKED_RESULT ?? '',
     e2e: process.env.E2E_RESULT ?? '',
     deploy: process.env.DEPLOY_RESULT ?? '',
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     browserFloor: process.env.BROWSER_FLOOR_RESULT ?? '',
     proof,
+    browserProof,
     testIds,
     process: process.env.PROCESS ?? '',
     staticProcess: process.env.STATIC_PROCESS ?? '',

@@ -41,8 +41,9 @@ interface Row {
   // still runs in that realm, or fails during stdio setup on a frozen process.
   residue?: string | 'frozen';
   seed?: string;
-  sharedIntrinsic?: true;
   runBinStdin?: string;
+  /** The second program of a line is refused by name (`no-coi.nodeAfterLiveExit`). */
+  refusedInLine?: true;
 }
 
 const rows: Row[] = [
@@ -52,13 +53,27 @@ const rows: Row[] = [
     read: "console.log(process.cwd().split('/').pop(), Object.getPrototypeOf(process.chdir) === Function.prototype)",
   },
   {
+    name: 'environment data and a cluster of the program before',
+    change:
+      "require('worker_threads').setEnvironmentData('a', 2); const cluster = require('cluster'); cluster.on('message', () => {}); cluster.setupPrimary({ silent: true });",
+    read: "const cluster = require('cluster'); console.log(require('worker_threads').getEnvironmentData('a'), cluster.listenerCount('message'), cluster.settings.silent)",
+  },
+  {
+    // Only an exit leaves one: the program waits for its requests, and the realm that has one goes with it.
+    name: 'a request of the program before, left open',
+    change:
+      "const server = require('http').createServer(() => process.exit()).listen(0, () => require('http').get({ port: server.address().port }));",
+    read: 'console.log(process.getActiveResourcesInfo().join())',
+    residue: '',
+    refusedInLine: true,
+  },
+  {
     name: 'removeAllListeners replaces the event table',
     change: "process.once('exit', () => process.exitCode = 42); process.removeAllListeners();",
     read: "console.log(process.listenerCount('exit'))",
   },
   {
-    name: 'descriptor fields inherited at exit (declared CJS namespace failure)',
-    sharedIntrinsic: true,
+    name: 'descriptor fields inherited at exit',
     change: "process.on('exit', () => { Object.prototype.value = 1; delete process._exiting });",
     read: 'console.log(process._exiting)',
   },
@@ -265,24 +280,14 @@ for (const row of rows) {
         },
       );
       const label = JSON.stringify({ node: process.version, native, observed });
-      const worker = row.residue ? 'replaced' : 'retained';
-      if (row.sharedIntrinsic) {
-        // As on main, Object.prototype.value breaks the CJS namespace getter after
-        // the next entry prints. Its _exiting value and the first exit must match Node.
-        expect(native[1]!.exitCode).toBe(0);
-        const message = expect.stringContaining('Invalid property descriptor');
-        const last = {
-          stdout: native[1]!.stdout,
-          worker,
-          ...(mode === 'runBin' ? { rejection: message } : { exitCode: 1, stderr: message }),
-        };
-        expect(observed, label).toMatchObject(
-          mode === 'line' ? [last] : [{ ...native[0], worker }, last],
-        );
-      } else if (mode === 'line') {
+      const worker = row.residue !== undefined ? 'replaced' : 'retained';
+      if (mode === 'line') {
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
+        } else if (row.refusedInLine) {
+          expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
+          expect(observed[0].stderr).toContain('no-coi.nodeAfterLiveExit');
         } else {
           if (row.residue) expect(row.residue).not.toBe(native[1]!.stdout);
           expect(observed, label).toMatchObject([

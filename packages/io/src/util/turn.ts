@@ -11,7 +11,14 @@
 import { browserGlobals } from '../browser-globals.ts';
 import { realmRecord } from '../realm-record.ts';
 import { enqueueMicrotask } from './async-context.ts';
-import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
+import {
+  type CpuReading,
+  type LoopReading,
+  cpuAsked,
+  cpuStretch,
+  readCpuTime,
+  readLoopTime,
+} from './cpu-time.ts';
 
 type Run = () => void;
 type PostTask = (run: Run, options: { priority: 'user-blocking' }) => unknown;
@@ -47,7 +54,12 @@ interface Turns {
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
 const KEY = Symbol.for('rifty.io.turns.v1');
 const realm = realmRecord as { [KEY]?: Turns };
-const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
+const host = browserGlobals() as {
+  scheduler?: { postTask?: PostTask };
+  process?: { nextTick(run: Run): void };
+};
+/** A Node host's, read before a program's `process` is there: it runs once no microtask is left. */
+const hostTick = host.process?.nextTick;
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
@@ -90,6 +102,16 @@ export function queueTurn(run: Run): void {
   else enqueueMicrotask(() => enterTurn(run));
 }
 
+/**
+ * What libuv keeps for the end of its poll phase: behind every tick and promise job of the callback
+ * that runs, however deep, ahead of immediates and timers. A Node host: behind two rounds of ticks.
+ */
+export function queuePending(run: Run): void {
+  if (installed()) hop(() => enterTurn(run));
+  else if (hostTick) enqueueMicrotask(() => hostTick(() => enqueueMicrotask(() => hostTick(run))));
+  else enqueueMicrotask(run);
+}
+
 function hop(run: Run): void {
   const release = turns.queues[0]!.hold();
   turns.postTask!(
@@ -123,6 +145,11 @@ export function cpuResumes(): void {
 /** Undefined: this realm has no hop, so no turns to sum. */
 export function cpuTime(): CpuReading | undefined {
   return installed() ? readCpuTime(afterJobs) : undefined;
+}
+
+/** `null`: no turns to sum, as `cpuTime`. */
+export function loopTime(): LoopReading | null | undefined {
+  return installed() ? readLoopTime(afterJobs) : null;
 }
 
 function drain(): void {

@@ -1,1 +1,0 @@
-- `fs.watch` and `fs.watchFile` report no removal of a file that is there when the owner of the project's files was too busy to answer a read (over 30 s): they look again at the next poll. chokidar, and so Vite, told of a `change` of files nobody touched.

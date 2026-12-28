@@ -22,6 +22,7 @@ import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/real
 import {
   Server as NetServer,
   type ServerOptions,
+  acceptBytes,
   emitConnection,
   inheritServer,
   openConnection,
@@ -36,8 +37,9 @@ import {
   servedRequests,
 } from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import { invalidArgType, outOfRange } from './client-headers.ts';
+import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
+import { maxHeaderSize } from './methods.ts';
 import {
   IncomingMessage,
   type OutgoingMessage,
@@ -55,6 +57,9 @@ import {
   WebSocketUpgradeSocket,
   createWebSocketKey,
   createWebSocketUpgradeHeaders,
+  headerOf,
+  headerOverflow,
+  headerOverflowError,
 } from './upgrade-socket.ts';
 
 export type RequestListener = (
@@ -77,17 +82,6 @@ const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: s
     ['joinDuplicateHeaders', assertBoolean],
     ['rejectNonStandardBodyWrites', assertBoolean],
   ];
-
-function assertCount(value: unknown, name: string): void {
-  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
-  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
-  if (value < 0 || value > Number.MAX_SAFE_INTEGER)
-    throw outOfRange(name, `>= 0 && <= ${Number.MAX_SAFE_INTEGER}`, value);
-}
-
-function assertBoolean(value: unknown, name: string): void {
-  if (typeof value !== 'boolean') throw invalidArgType(`options.${name}`, 'of type boolean', value);
-}
 
 const kMessages = Symbol('messages');
 const kConnections = Symbol('connections');
@@ -187,6 +181,7 @@ function checkConnections(this: HttpServer): void {
 function defineHttpServer(): HttpServerConstructor {
   const requestStart = lateChannel('http.server.request.start');
   const responseFinish = lateChannel('http.server.response.finish');
+  Object.defineProperty(ServerSocket, 'name', { value: 'Socket', configurable: true });
   function Server(
     this: HttpServer,
     options?: ServerOptions | RequestListener | null,
@@ -249,8 +244,11 @@ function defineHttpServer(): HttpServerConstructor {
     } else this[kStopUpgrades]?.();
   };
 
+  // It answers requests: a client's bytes come as those.
+  proto[acceptBytes] = undefined;
+
   proto[serveRequest] = function serveHttp(request) {
-    if (isWebSocketUpgradeRequest(request)) {
+    if (this.listenerCount('upgrade') > 0 && isWebSocketUpgradeRequest(request)) {
       return new Response('WebSocket upgrade requires the rifty WebSocket bridge transport', {
         status: 400,
         statusText: 'Bad Request',
@@ -412,7 +410,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const receiveFrame = (frame: WebSocketBridgeFrame): void => {
     const open = sockets.get(frame.cid);
     if (frame.type === 'open') {
-      if (!stopped) accept(frame);
+      if (!stopped && !open) accept(frame);
     } else if (frame.type === 'probe') {
       // Its `open` came first: nothing here serves it.
       if (!stopped && !open) refuse(frame.cid, 'socket hang up');
@@ -439,9 +437,15 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   };
 
   const accept = (frame: WebSocketBridgeFrame): void => {
-    if (server.listenerCount('upgrade') === 0) return;
-    if (frame.url === undefined) return;
     const { cid } = frame;
+    const own = frame.headers ?? [];
+    const sent = headerOf(own, 'sec-websocket-key');
+    if (server.listenerCount('upgrade') === 0) {
+      // A page has no other way to ask: it hears nobody at its `probe`.
+      if (sent) channel.postMessage({ type: 'plain', cid } satisfies WebSocketBridgeFrame);
+      return;
+    }
+    if (frame.url === undefined) return;
     let url: URL;
     try {
       url = new URL(frame.url);
@@ -453,8 +457,11 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
       return;
     }
-    const key = isValidWebSocketKey(frame.key) ? frame.key : createWebSocketKey();
+    const key = isValidWebSocketKey(sent) ? sent : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
+    const target = url.pathname + url.search;
+    const rawHeaders =
+      key === sent ? own : createWebSocketUpgradeHeaders({ host: url.host, own, key, protocols });
     let connection: ReturnType<typeof openConnection>;
     try {
       connection = openConnection(server, port);
@@ -490,23 +497,25 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       gone();
       connection.close();
     });
-    Object.assign(socket, { server });
+    const owned = Object.assign(socket, { server });
     emitConnection(server, socket, () => {
       if (socket.destroyed) return;
+      if (headerOverflow(target, rawHeaders, server.maxHeaderSize || maxHeaderSize)) {
+        socketOnError.call(owned, headerOverflowError());
+        return;
+      }
       const req = new server[kMessages].IncomingMessage(socket);
+      req.joinDuplicateHeaders = server.joinDuplicateHeaders ?? false;
       receive(req, {
-        method: 'GET',
-        url: `http://${url.host}${url.pathname}${url.search}`,
-        headers: createWebSocketUpgradeHeaders({
-          host: url.host,
-          ...(typeof frame.origin === 'string' ? { origin: frame.origin } : {}),
-          key,
-          protocols,
-        }),
+        method: frame.method ?? 'GET',
+        url: `http://${url.host}${target}`,
+        rawHeaders,
         body: null,
         upgrade: true,
       });
-      server.emit('upgrade', req, socket, Buffer.alloc(0));
+      req.complete = true;
+      // Its last listener left at 'connection'.
+      if (!server.emit('upgrade', req, socket, Buffer.alloc(0))) socket.destroy();
     });
   };
 

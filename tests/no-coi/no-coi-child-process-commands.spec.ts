@@ -3,8 +3,10 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { CHMOD_PROGRAM } from '../fixtures/chmod-program.ts';
 import { FSTAT_STDIO_FILES } from '../fixtures/fstat-stdio/program.ts';
 import { GIT_PROGRAM, GIT_PROGRAM_OUTPUT } from '../fixtures/git-program.ts';
+import { REFUSED_SH_FILES, refusedShFile } from '../fixtures/refused-sh-file.ts';
 import {
   SCRIPT_RUNNER_FILES,
   nodeScriptRunnerOutput,
@@ -53,6 +55,7 @@ test('no-COI: a script runner guest runs sh -c with PATH bins as Node does', asy
 
 // No Worker takes a sh file here: the shell of the starting realm runs it, its programs its children.
 const SH_FILES: Readonly<Record<string, string>> = {
+  'activate.cjs': CHMOD_PROGRAM,
   'cleanup.sh': "file=lock.$$; echo busy > $file; trap 'echo clean:$?; rm $file' EXIT; exit 7",
   'tool.sh': `#!/bin/sh -e
 name() { basename "$0"; }
@@ -82,11 +85,14 @@ const run = (file, args, input) => new Promise((resolve) => {
 `,
 };
 const SH_LINES = [
+  "node activate.cjs && test -x 'built tool.sh' && './built tool.sh'",
   'sh cleanup.sh; echo status:$?; echo lock.*',
   './tool.sh a "b c"',
   'printf "x\\ny\\n" | sh count.sh',
   'node main.cjs',
 ];
+
+const REFUSED_LINES = ['./refused.sh', 'sh refused.sh', 'exec ./refused.sh'];
 
 test('no-COI: sh files run typed and from a program as under dash', async ({ page }) => {
   test.setTimeout(120_000);
@@ -130,9 +136,23 @@ test('no-COI: sh files run typed and from a program as under dash', async ({ pag
         sandbox.dispose();
       }
     },
-    { root, files: SH_FILES, lines: SH_LINES },
+    {
+      root,
+      files: { ...SH_FILES, ...REFUSED_SH_FILES },
+      lines: [...SH_LINES, 'node refused.cjs', ...REFUSED_LINES],
+    },
   );
-  expect(observed).toEqual(expected);
+  expect(observed.slice(0, expected.length)).toEqual(expected);
+  const [refused, ...typed] = observed.slice(expected.length) as [number, string, string][];
+  expect(JSON.parse(refused![1] || 'null'), JSON.stringify(refused)).toEqual(
+    refusedShFile('/sh-files', false),
+  );
+  for (const [index, line] of REFUSED_LINES.entries()) {
+    expect(typed[index]![1], line).not.toContain('early');
+    expect(typed[index]![2], line).toContain(
+      'shell.builtin (/sh-files/refused.sh: line 4: `umask`',
+    );
+  }
 });
 
 test('no-COI: a program runs git and cat as programs, as Node does', async ({ page }) => {

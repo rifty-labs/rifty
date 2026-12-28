@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { OpfsFsSync } from '../../../packages/vfs/src/index.ts';
 declare const self: DedicatedWorkerGlobalScope;
+// Taken before the program's names are set (ADR-0703).
+const post = self.postMessage.bind(self);
 const nativeFlush = OpfsFsSync.prototype.flush;
 OpfsFsSync.prototype.flush = async function (options) {
   const counts: { persisted: number; total: number }[] = [];
@@ -11,7 +13,9 @@ OpfsFsSync.prototype.flush = async function (options) {
       options?.onProgress?.(count);
     },
   });
-  self.postMessage({ type: 'native-flush-receipt', counts, failed: report.total });
+  post({ type: 'native-flush-receipt', counts, failed: report.total });
   return report;
 };
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+// `?source`: the class patched above is the sources' one, a built Worker has its own.
+const worker = '../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts?source';
+await import(/* @vite-ignore */ worker);

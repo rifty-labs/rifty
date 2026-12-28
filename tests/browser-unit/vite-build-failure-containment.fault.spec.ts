@@ -8,6 +8,7 @@ import {
   execLineOutcome,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
   writeOwnerFile,
 } from './fixtures.ts';
 import { trackPageActivity, withHangSnapshot } from './fixtures/hang-snapshot.ts';
@@ -91,6 +92,8 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
   await bootOwner(page, {
     workspaceId: 'bu-vite8-build-failure-containment',
     persistence: 'ephemeral',
+    // `withHangSnapshot` reads the running kernel through its module's URL.
+    workerAssets: await sourceWorkerAssets(page),
     plan: {
       kind: 'vite',
       id: 'scratch',

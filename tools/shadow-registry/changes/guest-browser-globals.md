@@ -1,1 +1,0 @@
-- Internal: `self` in the `esbuild` stand-in is its own name for the global (ADR-0675).

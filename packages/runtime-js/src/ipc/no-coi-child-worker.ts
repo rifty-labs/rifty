@@ -71,25 +71,32 @@ export interface NoCoiChildInit {
   readonly vmEngine: string;
 }
 
+/** A part a composition may hand as its absence instead (ADR-0622): the absence says so. */
+type OrAbsence<F> = F & { readonly absent?: true };
+
 /**
  * The no-COI child realm's composition (ADR-0622): what its entry lists, every part a value. Each
  * part but `enterProgram` is stated, `undefined` included, so a part left out is a compile error, as
- * with positional parameters. Net's parts or `undefined` (an entry without net); `fetch`, Node's
+ * with positional parameters. The owner checks it against its capabilities before any program: a
+ * group carries its capability, an absence `absent`, every other part is its field's capability (net:
+ * `installRegistry`, `portsHoldLoop`, `watchPorts`, `undefined` its absence). `fetch`, Node's
  * (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export interface NoCoiChildComposition {
   /** The realm's builtin groups or their absences, in `module.builtinModules`' order (ADR-0616). */
   readonly builtins: readonly BuiltinGroup[];
-  /** This realm's child-process commands: `#!`/PATH exec, with `sh` where the entry has the shell. */
-  readonly installShell: () => void;
+  /** `shell`: this realm's child-process commands, `#!`/PATH exec, with `sh` where the entry has it. */
+  readonly installShell: OrAbsence<() => void>;
   readonly installRegistry: ((config: string) => void) | undefined;
   readonly fetch: NodeFetch;
   readonly portsHoldLoop: (() => boolean) | undefined;
   /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
   readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
-  /** Each launch's twin substitution: twin preparation's or its absence; `undefined`: none. */
+  /** `native-twins`: each launch's twin substitution, twin preparation's or its absence; `undefined`: none, for a realm no owner checks. */
   readonly prepareTwins:
-    | ((call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>)
+    | OrAbsence<
+        (call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>
+      >
     | undefined;
   /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
   readonly enterProgram?: (

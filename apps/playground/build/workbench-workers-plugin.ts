@@ -39,7 +39,7 @@ const URL_QUERY_RE = /[?&]url(?:&|$)/u;
 const INLINE_QUERY_RE = /[?&]inline(?:&|$)/u;
 
 /** Resolved source paths (repo-relative) mapped to their entry name in the shared graph. */
-const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
+export const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
   'packages/workbench/src/workers/workbench-owner-bootstrap.ts': 'owner-worker',
   'apps/playground/src/workers/quickjs-kernel-worker-host.ts': 'kernel-worker',
   'packages/workbench/src/workers/node-entry-bootstrap.ts': 'node-worker',
@@ -138,15 +138,18 @@ export function workbenchWorkersPlugin(
         'quickjs.wasm',
         'amaro.wasm',
         'node-crypto.wasm',
+        'http-parser.wasm',
         'zlib.wasm',
         'brotli.wasm',
         'node-assert.js',
         'node-comparisons.js',
         'node-domain.js',
+        'node-members.js',
         'node-sockets.js',
         'node-glob.js',
         'vm-engine.js',
         'module-hooks.js',
+        'parcel-watcher.js',
         'fs-cp.js',
         'node-source-map.js',
       ] as const) {

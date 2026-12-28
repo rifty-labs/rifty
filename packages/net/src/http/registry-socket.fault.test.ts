@@ -125,7 +125,8 @@ it('exposes transport readiness without claiming a peer or TLS handshake', async
   for (const name of ['connect', 'ready', 'secureConnect']) s.on(name, () => events.push(name));
   await new Promise((resolve) => s.once('secureConnect', resolve));
   expect(events).toEqual(['connect', 'ready', 'secureConnect']);
-  expect(s).not.toHaveProperty('remoteAddress');
+  expect([s.remoteAddress, s.remotePort, s.localPort]).toEqual([undefined, undefined, undefined]);
+  expect(() => s.address()).toThrow(/address/);
   expect(s).not.toHaveProperty('alpnProtocol');
   expect(() => Reflect.get(s, 'authorized')).toThrow(/authorized/);
   expect(() => Reflect.get(s, 'getPeerCertificate').call(s)).toThrow(/getPeerCertificate/);
@@ -162,13 +163,13 @@ it('the end of an incomplete request cannot dispatch', async () => {
   expect(hits).toHaveLength(before);
 });
 
-it('a ClientRequest cannot adopt a standalone socket', async () => {
+it('a ClientRequest over a standalone socket needs the parser file', async () => {
   const before = hits.length;
   const socket = open();
   const closed = new Promise((resolve) => socket.once('close', resolve));
   const request = https.get({ host, port: 443, createConnection: () => socket });
   const refused = new Promise((resolve) => request.once('error', resolve));
-  expect(await refused).toMatchObject({ feature: 'tls.connect' });
+  expect(await refused).toMatchObject({ feature: 'http.HTTPParser' });
   expect(await closed).toBe(false);
   expect(hits).toHaveLength(before);
 });

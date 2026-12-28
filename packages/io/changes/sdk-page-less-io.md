@@ -1,1 +1,0 @@
-- A bundle that takes only a part of the package (the SDK's page entry, the Service Worker) no longer carries, or runs at its import, the search for the longest string of `buffer.constants` and the tables of `transcode`: 0.4 KB less in a page.

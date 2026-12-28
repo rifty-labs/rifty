@@ -1,0 +1,2 @@
+- `node:net`: a connection at a port or a path tells `'finish'` ahead of the immediates and due timers that wait beside an `end()`, and `'close'` ahead of a due timer, as in Node. In a busy program they ran first, so a time limit set in `'end'` could fire on a connection that had ended.
+- `node:net`: `end(reply)`, then `destroy()` at once with bytes of the peer unread, gives it `ECONNRESET`, as in Node.

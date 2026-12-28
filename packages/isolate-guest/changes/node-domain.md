@@ -1,1 +1,0 @@
-- `require('domain')` works in the guest bundle: Node v24.16.0's own `lib/domain.js`.

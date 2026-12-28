@@ -12,12 +12,15 @@ import {
   Duplex,
   type EventEmitter,
   NotImplementedError,
+  deferPending,
   deferTask,
   loadBuiltin,
+  pollEnded,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
+import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -94,9 +97,12 @@ export function peerEOF(socket: Duplex): void {
   socket.read(0);
 }
 
+/** Sockets whose `'connect'` is out, until the writes that waited for it are told. */
+export const connected = new WeakSet<object>();
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  setTimeout(() => deferTask(run), 0);
+  loopTurn(() => deferTask(run));
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
@@ -106,6 +112,7 @@ export function handleCompletion(run: () => void): void {
     | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
+  pollEnded();
 }
 
 /** HTTP owns the wire. Only the message can write through fetch. */
@@ -147,10 +154,6 @@ export class ClientSocket extends HttpSocketStream {
       return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
-  declare readonly remoteAddress?: string;
-  declare readonly remotePort?: number;
-  declare readonly localAddress?: string;
-  declare readonly localPort?: number;
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
@@ -161,7 +164,7 @@ export class ClientSocket extends HttpSocketStream {
   timeout = 0;
   readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #expire = (): void => {};
+  readonly #open = { timed: false };
   /** Its handle calls back in the store of the request it carries, not of who destroys it. */
   #frame = asyncContext.c;
   #error: Error | null = null;
@@ -179,16 +182,15 @@ export class ClientSocket extends HttpSocketStream {
 
   /** `net.Socket.setTimeout`: `'timeout'` after `msecs` without activity; 0 disables. */
   setTimeout(msecs: unknown, callback?: () => void): this {
+    if (this.destroyed) return this;
     this.timeout = timerDuration(msecs, 'msecs');
+    this.stopIdle();
+    this.activity();
+    // Behind the timer: a call out of a `'newListener'` sets its own.
     if (callback) {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    this.#expire = bindFrame(() => {
-      this.#timer = undefined;
-      this.emit('timeout');
-    });
-    this.activity();
     return this;
   }
 
@@ -208,13 +210,29 @@ export class ClientSocket extends HttpSocketStream {
    */
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     this.connecting = false;
-    this.#clear();
+    clientConnections.delete(this.#open);
+    this.stopIdle();
     this.#exchange.abort();
     this.#error = err;
     cb(err);
     if (this.retired) return;
     const closed = () => responseTick(() => this.retired || this.emit('close', !!err));
-    runInFrame(this.#frame, handleCompletion, undefined, [closed]);
+    const over = () => {
+      // As one whose callback throws: it closes all the same.
+      let cancelled = true;
+      try {
+        cancelled = this.cancel();
+      } finally {
+        if (cancelled) handleCompletion(closed);
+        else closed();
+      }
+    };
+    runInFrame(this.#frame, handleCompletion, undefined, [over]);
+  }
+
+  /** Tells a write under way that the handle is closed; `false`: there is none. */
+  protected cancel(): boolean {
+    return false;
   }
 
   /** Its process is over: it closes, and tells nobody. */
@@ -222,17 +240,19 @@ export class ClientSocket extends HttpSocketStream {
     return false;
   }
 
-  // The socket shutdown completes after the response's close tick.
+  // The shutdown completes in this turn of the loop: with a turn of its own, a due timer runs before
+  // the socket's 'close' (#1735). Behind its jobs: they still find the connection open.
   override _final(cb: (err?: Error) => void): void {
-    runInFrame(this.#frame, handleCompletion, undefined, [cb]);
+    runInFrame(this.#frame, deferPending, undefined, [cb]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      (Duplex.prototype.end as () => void).call(this);
+      // First: what the request holds still goes out.
       this.#onWritableEnd?.();
+      (Duplex.prototype.end as () => void).call(this);
     }
     if (this.writableFinished) this.destroy();
     else this.once('finish', () => this.destroy());
@@ -247,6 +267,12 @@ export class ClientSocket extends HttpSocketStream {
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
     this.#timer?.ref?.();
+    clientConnections.add(this.#open);
+  }
+
+  /** Its request is over: Node's goes to the next request, to the pool, where it holds nothing, or to an upgrade. */
+  idle(): void {
+    clientConnections.delete(this.#open);
   }
 
   /**
@@ -272,16 +298,27 @@ export class ClientSocket extends HttpSocketStream {
 
   /** Bytes moved for the request: restart the idle timer. */
   activity(): void {
-    this.#clear();
     if (this.timeout === 0 || this.destroyed) return;
-    this.#timer = setTimeout(this.#expire, this.timeout);
+    // As Node: one timer, in the async context of `setTimeout()`, whoever moves the bytes.
+    if (this.#timer?.refresh) {
+      this.#timer.refresh();
+      this.#open.timed = true;
+      return;
+    }
+    this.stopIdle(); // A page's timers have none, a program's fakes may not.
+    this.#timer = setTimeout(() => {
+      this.#open.timed = false;
+      this.emit('timeout');
+    }, this.timeout);
     // Node's timer never holds the process; a request's does here, for its transport.
     if (!this.used) this.#timer.unref?.();
+    this.#open.timed = true;
   }
 
-  #clear(): void {
+  protected stopIdle(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#open.timed = false;
   }
 }
 

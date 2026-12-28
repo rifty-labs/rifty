@@ -47,7 +47,7 @@ Three children at a time. One at a time, the empty file: 750 in total, kernel bu
 
 No-COI SDK, 2026-12-28 (PR #1868), an empty `.cjs`, eight starts in turn, `spawn()` → `'close'`, ms, load 7–9 on 32 CPUs, under
 `/tmp/rifty-heavy.lock`, one run: 147–171 from the published Worker, Node 24.16.0 11–15 (about twelve times). 465–552 with the Worker
-from source (`tests/no-coi`, some 550 modules a child): the tests' cost only. A loaded machine, one run: 216–289, 19–47 and 895–1204.
+from source (some 550 modules a child; `tests/no-coi` until #1946). A loaded machine, one run: 216–289, 19–47 and 895–1204.
 
 Not measured: which modules of the kernel bundle take its 300–400 ms (compile or evaluate), no-COI's segments,
 an idle box.

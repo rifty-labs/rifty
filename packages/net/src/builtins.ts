@@ -8,22 +8,27 @@ import {
   registerHttpBuiltinFactory,
   registerHttpExchange,
   registerHttpTls,
+  registerNetHandles,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
+import { clientRequestClass } from './http/client-request-class.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
-import { Socket, connectOptions } from './http/socket.ts';
+import { httpParser } from './http/own-socket.ts';
+import { connectOptions } from './http/socket-peer.ts';
+import { Socket } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { registrations } from './port-registrations.ts';
+import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
   openHandles,
   portsHoldLoop,
+  refusePorts,
   unregisterPort,
 } from './registry.ts';
 
@@ -35,6 +40,7 @@ import {
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
+  capability: 'net',
   builtins: {
     net: () => net,
     http: () => http,
@@ -42,11 +48,13 @@ export const netBuiltins: BuiltinGroup = {
     // TLS server/socket surface (`createServer`/TLS opts) still throws —
     // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
+    _http_common: () => httpParser().common,
   },
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(exchangeHttp);
+    registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
@@ -106,7 +114,7 @@ function guestHttpBuiltins(readEnv: () => Record<string, string | undefined>) {
     // https.js accepts a variadic request, HTTP and both get functions take three arguments.
     const methods = secure
       ? { request: (...args: Args) => request(...args), get }
-      : { request, get };
+      : { request, get, ClientRequest: clientRequestClass(defaultHttp, readEnv) };
     return Object.assign(ns, methods);
   }
   let plain: Namespace | undefined;
@@ -174,8 +182,9 @@ export function createNetBuiltinOverrides(
  * The servers and connections one program opens in a realm that runs several, one after another.
  * What the realm had open or was binding before it is not the program's.
  */
-export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
+  startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
@@ -189,5 +198,6 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
       }
       return asked || openHandles().some((handle) => !before.has(handle));
     },
+    die: refusePorts,
   };
 }

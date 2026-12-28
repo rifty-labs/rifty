@@ -1,0 +1,32 @@
+server killed: end, close false | hey
+killed over unread bytes: error read ECONNRESET, close true |  write ECANCELED
+written before the server closed: error read ECONNRESET, close true | 
+written after the server closed: end, close false | 
+written twice after the server closed: error write EPIPE, close true | 
+ports of 300 clients: 300
+a greeting before a computation:  | hello true
+server exits: end, close false | last words
+idle: [ 0, null ]
+server resets: error read ECONNRESET, close true | 
+both close, then one: end, close false | 
+nobody: error connect ECONNREFUSED, close true | 
+client, flood: end, close false true null
+client, leave: end, close false 1 0
+client, crash: end, close false 1 1
+client, end, exit: end, close false 5 0
+client, end, tick, exit: end, close false 5 0
+client, end, crash: end, close false 0 1
+client, note: end, close false 100001 0
+client, last: end, close false 8000000 0
+client, reset: error read ECONNRESET, close true 0 0
+client, close: end, close false 0 0
+client let go: end, close false | note 0
+client let go: end, close false | note 0
+client let go: end, close false | note 0
+client let go: end, close false | note 0
+client let go: end, close false | note 0
+impatient: close false |  timeout expired
+it saw them come and go: 2 0
+client of a closed server: end, close false 100001 0
+careless: ECANCELED close false | 
+closed

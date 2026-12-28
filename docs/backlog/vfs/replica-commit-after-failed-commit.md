@@ -26,6 +26,7 @@ its own sync points; now it rests on the prefix. Closed for those: the ledger pa
 lost, when a sync request covered one of its ops, are captured again with each next batch until one
 lands (ADR-0682 §4, `sqlite-replica-refused-batch.fault.test.ts`: a SQLite transaction reopened half
 applied without it; `opfs-replica-carry.fault.test.ts`).
+Outside stash, git objects and refs still need the same `syncFile` calls before dependent writes.
 Left: ops no sync covered — a git object whose batch failed, its ref in a later one; write-file-atomic
 without `fsync` — as before ADR-0682. The epic's `goal.md` has no row for this case.
 

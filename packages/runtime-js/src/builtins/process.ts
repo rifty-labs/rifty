@@ -18,6 +18,7 @@ import {
 } from '@riftydev/kernel';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
+import { portLinks } from '../internal/message-port-ref.ts';
 import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import {
   type NodeIpcChannel,
@@ -46,6 +47,7 @@ import {
   readNodeEntryBootstrapIfPresent,
   snapshotNodeEntryTerminalBootstrap,
 } from './node-entry-runtime-config.ts';
+import { lateMembers } from './node-members/index.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   readActiveNodeProcessBootstrap,
@@ -197,6 +199,13 @@ function emptyEnv(): Record<string, string | undefined> {
   return Object.create(prototype) as Record<string, string | undefined>;
 }
 
+const { binding, getActiveResourcesInfo } = lateMembers(
+  'process',
+  'binding getActiveResourcesInfo',
+);
+/** Node's answer where nothing limits the process: no page can read a limit. */
+const constrainedMemory = (): number => 2 ** 64;
+
 /**
  * The unified Node `process`. `instanceof EventEmitter` holds so user code doing
  * `process instanceof require('events')` keeps working.
@@ -292,6 +301,9 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
+  constrainedMemory = constrainedMemory;
+  getActiveResourcesInfo = getActiveResourcesInfo;
+  binding = binding;
   loadEnvFile = envFileLoader(this);
   allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
@@ -319,7 +331,7 @@ export class NodeProcess extends EventEmitter {
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
-  readonly #ipcReference = new WorkerReference();
+  readonly #ipcReference = new WorkerReference('PipeWrap');
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
   #workerThread = false;
@@ -607,6 +619,7 @@ export class NodeProcess extends EventEmitter {
       throw error;
     }
     if (explicit) this.#sealOutput?.();
+    portLinks()?.end();
     this.#hostWorker?.(null);
   }
 

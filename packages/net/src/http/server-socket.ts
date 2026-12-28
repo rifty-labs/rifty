@@ -95,11 +95,13 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const { signal } = socket.#request;
     const left = (): void => {
       const reply = socket.#reply;
-      // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
+      // It has all it wanted. Node hears of it later than of an `end()` that is on its way: of one
+      // called up to three turns after the answer's last byte (measured), and the client leaves in one.
       if (reply.bodyWhole && socket._httpMessage?.finished === false)
-        afterLeaving(() => socket.destroy());
-      // A parked upload observes the reset at its next read or reply.
-      else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
+        afterLeaving(() => handleCompletion(() => socket.destroy()));
+      // A parked upload observes the reset at its next read or reply; past the reply, behind what came.
+      else if (socket[demand] && (!reply.started || socket.#released))
+        req.once('close', () => socket.destroy());
       else socket.destroy();
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
@@ -292,13 +294,21 @@ export class ServerSocket extends Duplex implements MessageSocket {
 }
 
 /** `_http_server.js` `socketOnError`: the program's to answer, or answered and closed here. */
-export function socketOnError(this: ServerSocket, err: unknown): void {
+export function socketOnError(
+  this: Duplex & Pick<ServerSocket, 'server'> & Partial<Pick<ServerSocket, '_httpMessage'>>,
+  err: unknown,
+): void {
   this.removeListener('error', socketOnError);
   if (this.listenerCount('error') === 0) this.on('error', () => {});
   if (this.server.emit('clientError', err, this)) return;
   if (this.writable && !this._httpMessage?._headerSent) {
-    const timedOut = (err as { code?: string }).code === 'ERR_HTTP_REQUEST_TIMEOUT';
-    const status = timedOut ? '408 Request Timeout' : '400 Bad Request';
+    const { code } = err as { code?: string };
+    const status =
+      code === 'ERR_HTTP_REQUEST_TIMEOUT'
+        ? '408 Request Timeout'
+        : code === 'HPE_HEADER_OVERFLOW'
+          ? '431 Request Header Fields Too Large'
+          : '400 Bad Request';
     this.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
   }
   this.destroy(err as Error);
