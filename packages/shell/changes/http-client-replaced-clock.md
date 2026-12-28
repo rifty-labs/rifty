@@ -1,1 +1,2 @@
 - `sleep`, `timeout`, `find`, `xargs`, a wait for the repository and a command's abort go on while the program that ran the line has a fake clock in place of its timers.
+- `touch`, `find -mtime`, `git commit`, git's relative dates, `$SECONDS` and `$EPOCHSECONDS` go by the machine's time then: `touch` left an old file old, and a commit was of 1970.

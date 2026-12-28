@@ -192,7 +192,8 @@
         "packages/runtime-js/src/internal/**",
         "packages/runtime-js/src/ipc/**",
         "packages/kernel/src/**",
-        "packages/shell/src/**"
+        "packages/shell/src/**",
+        "packages/vfs/src/**"
       ],
       "ignore": ["**/*.test.ts", "**/*.test-helper.ts", "**/*.fixture.mjs"],
       "linter": {

@@ -16,7 +16,7 @@ import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
-import { setTimes } from './fs-times.ts';
+import { setTimes, timeOf } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
@@ -143,7 +143,7 @@ export function _toUnixTimestamp(time: unknown, name = 'time'): number {
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
   if (typeof time === 'string' && +time == (time as unknown as number)) return +time;
   if (typeof time === 'number' && Number.isFinite(time)) return time < 0 ? now() / 1000 : time;
-  if (isDate(time)) return time.getTime() / 1000;
+  if (isDate(time)) return timeOf(time) / 1000;
   throw invalidArgType(`"${name}" argument`, 'an instance of Date or an Time in seconds', time);
 }
 

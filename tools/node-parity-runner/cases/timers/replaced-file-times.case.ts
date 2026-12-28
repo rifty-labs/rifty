@@ -33,6 +33,9 @@ export default {
     globalThis.Date = class extends HostDate { constructor() { super(0); } };
     tell('dates of before', () => { fs.utimesSync('new.txt', date, date); return fs.statSync('new.txt').mtimeMs + ' ' + fs._toUnixTimestamp(date); });
     tell('dates of a stat', () => { const s = fs.statSync('file.txt'); return [s.mtime.getTime() === Math.round(s.mtimeMs), s.mtime instanceof HostDate, s.mtime instanceof Date].join(); });
+    globalThis.Date = class extends HostDate { getTime() { return 0; } };
+    const later = new Date(7000);
+    tell('a date with a getTime of its own', () => { fs.utimesSync('new.txt', later, later); return fs.statSync('new.txt').mtimeMs + ' ' + fs._toUnixTimestamp(later); });
     globalThis.Date = HostDate;
     performance.now = real.performance;
     Date.now = real.Date;

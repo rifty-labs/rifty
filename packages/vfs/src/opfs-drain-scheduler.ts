@@ -103,8 +103,8 @@ const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 /** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
-  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
+  readonly clearTimeout: (id: ReturnType<typeof globalThis.setTimeout>) => void;
 }
 
 /**
@@ -118,6 +118,7 @@ const REALM_TIMERS: DrainTimers = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
   clearTimeout: globalThis.clearTimeout.bind(globalThis),
 };
+const queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
 /** Measured saturation of the per-origin OPFS backend (ADR-0358 Context). */
 const MAX_ACTIVE_PERSIST_LANES = 16;

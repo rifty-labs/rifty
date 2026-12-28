@@ -151,3 +151,16 @@ it('a hold outlasts the spacing of saves and its caps: what is held is a list of
   release();
   expect(batches).toEqual([1, 4097]);
 });
+
+it("a write is saved while a program's fake clock has the global queueMicrotask", async () => {
+  const { batches, write } = saves();
+  const real = globalThis.queueMicrotask;
+  globalThis.queueMicrotask = () => {};
+  try {
+    write('/a');
+  } finally {
+    globalThis.queueMicrotask = real;
+  }
+  await turn();
+  expect(batches).toEqual([['/a']]);
+});
