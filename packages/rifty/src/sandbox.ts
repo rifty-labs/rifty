@@ -1,4 +1,5 @@
 import {
+  type NoCoiCapability,
   type RuntimeController,
   type RuntimeFs,
   type RuntimeOptions,
@@ -394,6 +395,8 @@ async function bootToolchainSandbox(
     }
   };
   let vfs: VfsBootInfo;
+  // As `vfs`: the last opened Worker's, while a replacement still starts.
+  let composed: readonly NoCoiCapability[];
   let sw: Awaited<typeof options.serviceWorker>;
   const detachStartup = logToolchainStartup(current, logger);
   const detachOpening = current.on(events.emit);
@@ -403,6 +406,7 @@ async function bootToolchainSandbox(
     if (sw.active) await connectChildren();
     if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
+    composed = current.toolchainCapabilities;
     current.installProgram();
   } catch (error) {
     current.dispose();
@@ -630,6 +634,7 @@ async function bootToolchainSandbox(
         live();
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
+        composed = current.toolchainCapabilities;
         current.installProgram();
       } finally {
         detachStartup();
@@ -709,12 +714,7 @@ async function bootToolchainSandbox(
     capabilities: options.capabilities,
     toolchain,
     get capabilityReport() {
-      return toolchainCapabilityReport(
-        sw,
-        childBridge,
-        options.vmEngine,
-        current.toolchainCapabilities,
-      );
+      return toolchainCapabilityReport(sw, childBridge, options.vmEngine, composed);
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart: (restart) => replaceWorker({ restart, flush: true }),

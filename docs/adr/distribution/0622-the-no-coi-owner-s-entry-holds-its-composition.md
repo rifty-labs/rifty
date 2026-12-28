@@ -362,22 +362,26 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `no-coi-capability-report.spec.ts`). `capabilityReport` reads one table, capability → row: an
   existing row whose capability is absent turns `throwing` (`node:vm` whatever `vmEngine`,
   `toolchain.dev-hmr` without `net`, `npm.install` without `npm-install`, `child_process.spawn` and
-  `.stdio` without `child-process`), each absent capability with no row gets one after stock's
-  (`fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` without `shell` —
+  `.stdio` without `child-process`), a row stock has `throwing` anyway gains the capability its call
+  then names (`child_process.execSync`: `child-process`, else `shell`, whose command line it takes;
+  `worker_threads.Worker`, `toolchain.threaded-wasm`: `worker-threads`), each absent capability with no row gets one after stock's
+  (`node:worker_threads`, `fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` without `shell` —
   `child_process.spawn` stays `working`, a file runs —, `git`, `npm.native-twins`, `storage.opfs`).
   Each `error` is the call's: `name`, `feature` (a module's: what each member's starts with, ADR-0621
   §3; `twin-catalogue` for a package's twin), `capability` the one that error names, read from the
   real error of each way in (`git`'s names `shell`: without the shell `git` is a command of sh;
+  `sh`'s and `git`'s name `child-process` where that is absent too, `spawn` refuses first;
   OPFS's is `StorageCapabilityError`, no feature). Order as the calls': a program's absent module
   before the children's bridge; for `startBin`, the page's preview refusal before the owner's (the
-  SW-scope refusal stays as it was, it comes first). Stock lists all 14: its report is unchanged.
+  SW-scope refusal stays as it was, it comes first). While a restart opens the next Worker the report is the last opened one's, as
+  `sandbox.vfs`. Stock lists all 14: its report is unchanged.
   `checkSandboxSupport({ capabilities })` (workbench; before any Worker, so the host states it):
   without `vm` `nonCoiVmEngine: 'quickjs'` adds no `wasm` (`wasm: true`, e.g. esbuild-wasm, still
   does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` throws
   the owner's refusal of that storage, `StorageCapabilityError` (same code and text); omitted: as before. Not done here: #1657's
   seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
   open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
-  `sandbox-capability-report.test.ts` (child processes: no fixture leaves them out).
+  `sandbox-capability-report.test.ts`, `check-sandbox-support.test.ts` (its refusal is the storage owner's).
   Bytes (#1877 → this, clean trees, stock bench `--runs 0` and the set's, #1877's method): file
   names same at every stage and in each entry's static closure, npm requests and `dist` as before;
   page +1,176 min / +372 gzip (report table +1,008, host decoder +141, `sandbox.ts` +26), toolchain

@@ -76,6 +76,12 @@ type AbsentRow = readonly [NoCoiCapability, string, string, NoCoiCapability?];
 const ABSENT_ROWS: readonly AbsentRow[] = [
   ['child-process', 'child_process.spawn.stdio', 'child_process.spawn'],
   ['child-process', 'child_process.spawn', 'child_process.spawn'],
+  ['child-process', 'child_process.execSync', 'child_process.execSync'],
+  // Its command line is sh's.
+  ['shell', 'child_process.execSync', 'sh'],
+  ['worker-threads', 'worker_threads.Worker', 'worker_threads.Worker'],
+  ['worker-threads', 'toolchain.threaded-wasm', 'worker_threads.Worker'],
+  ['worker-threads', 'node:worker_threads', 'worker_threads'],
   ['npm-install', 'npm.install', 'sandbox.toolchain.install'],
   ['net', 'toolchain.dev-hmr', 'sandbox.toolchain.startBin'],
   ['vm', 'node:vm', 'vm'],
@@ -138,12 +144,19 @@ export function toolchainCapabilityReport(
           }
         : previewCapability(sw, row, childBridge?.routesPreview);
     return entry &&
-      (shown.status !== 'throwing' ||
+      (shown === row ||
+        shown.status !== 'throwing' ||
         ('feature' in shown.error && shown.error.feature === entry[2]))
       ? absentRow(entry)
       : shown;
   });
-  for (const entry of absent)
-    if (!rows.some(({ feature }) => feature === entry[1])) rows.push(absentRow(entry));
+  for (const entry of absent) {
+    const [, feature] = entry;
+    if (rows.some((row) => row.feature === feature)) continue;
+    // A program's `sh` and git are its children: without those `spawn` itself refuses.
+    const child =
+      (feature === 'sh' || feature === 'git') && !capabilities.includes('child-process');
+    rows.push(absentRow(child ? ['child-process', feature, 'child_process.spawn'] : entry));
+  }
   return freezeDeep({ ...TOOLCHAIN_CAPABILITY_REPORT, features: rows });
 }

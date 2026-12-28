@@ -79,9 +79,22 @@ const STREAMS = throwing('node:stream/web', 'stream/web', 'web-streams');
 const WASI = throwing('node:wasi', 'wasi', 'wasi');
 const ZLIB = throwing('node:zlib', 'zlib', 'zlib');
 const SH = throwing('sh', 'sh', 'shell');
+// `execSync` takes sh's command line.
+const EXEC_SYNC = throwing('child_process.execSync', 'sh', 'shell');
 // The shell composes git and git the shell (ADR-0622): without git, `git` is one of sh's commands, refused naming 'shell'.
 const GIT = throwing('git', 'child_process.spawn.shell-command', 'shell');
 const TWINS = throwing('npm.native-twins', 'twin-catalogue', 'native-twins');
+// Without child processes every way to a child is their absence's, `sh` and git too.
+const ALONE = [
+  throwing('node:worker_threads', 'worker_threads', 'worker-threads'),
+  ...['child_process.spawn.stdio', 'child_process.spawn', 'sh', 'git'].map((feature) =>
+    throwing(feature, 'child_process.spawn', 'child-process'),
+  ),
+  throwing('child_process.execSync', 'child_process.execSync', 'child-process'),
+  ...['worker_threads.Worker', 'toolchain.threaded-wasm'].map((feature) =>
+    throwing(feature, 'worker_threads.Worker', 'worker-threads'),
+  ),
+];
 const OPFS: Row = {
   feature: 'storage.opfs',
   status: 'throwing',
@@ -101,7 +114,15 @@ function report(...rows: readonly Row[]): readonly Row[] {
 const PROGRAM = `
 const fs = require('node:fs');
 const cp = require('node:child_process');
+const spawn = () => cp.spawn(process.execPath, ['-e', '']);
+const thread = () => new (require('node:worker_threads').Worker)('', { eval: true });
 const ways = {
+  'child_process.spawn': spawn,
+  'child_process.spawn.stdio': spawn,
+  'child_process.execSync': () => cp.execSync('true'),
+  'worker_threads.Worker': thread,
+  'toolchain.threaded-wasm': thread,
+  'node:worker_threads': () => new (require('node:worker_threads').MessageChannel)(),
   'node:vm': () => require('node:vm').runInNewContext('1'),
   'node:wasi': () => new (require('node:wasi').WASI)({ version: 'preview1' }),
   'node:zlib': () => require('node:zlib').gzipSync('x'),
@@ -165,6 +186,12 @@ async function readAndCall(page: Page, workerUrl: string) {
           "#!/usr/bin/env node\nimport('../rollup/dist/native.js');\n",
         );
         const inProgram = [
+          'child_process.spawn',
+          'child_process.spawn.stdio',
+          'child_process.execSync',
+          'worker_threads.Worker',
+          'toolchain.threaded-wasm',
+          'node:worker_threads',
           'node:vm',
           'node:wasi',
           'node:zlib',
@@ -238,14 +265,19 @@ for (const [name, workerUrl, expected] of [
   [
     'the frontend-build set (base, child processes, threads, zlib)',
     fixture('no-coi-frontend-build-worker.ts'),
-    report(NPM, HMR, VM, FETCH, READLINE, STREAMS, WASI, SH, GIT, TWINS, OPFS),
+    report(NPM, HMR, VM, FETCH, READLINE, STREAMS, WASI, EXEC_SYNC, SH, GIT, TWINS, OPFS),
   ],
   ['stock without net', fixture('no-coi-without-net-worker.ts'), report(HMR)],
   ['stock without zlib', fixture('no-coi-without-zlib-worker.ts'), report(ZLIB)],
   [
     'the base composition (no installer, shell, git, twins, OPFS)',
     fixture('no-coi-base-composition-worker.ts'),
-    report(NPM, SH, GIT, TWINS, OPFS),
+    report(NPM, EXEC_SYNC, SH, GIT, TWINS, OPFS),
+  ],
+  [
+    'the base composition without child processes and threads',
+    `${fixture('no-coi-base-composition-worker.ts')}?alone`,
+    report(NPM, ...ALONE, TWINS, OPFS),
   ],
 ] as const)
   test(`${name}: each absent capability's row throws naming it, as its call does`, async ({

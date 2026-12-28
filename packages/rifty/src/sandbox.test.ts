@@ -657,7 +657,7 @@ describe('createSandbox', () => {
     sandbox.dispose();
   });
 
-  it('reports the last booted storage while a replacement Worker is still starting', async () => {
+  it('reports the last booted storage and composition while a replacement Worker is still starting', async () => {
     class StorageWorker {
       static instances: StorageWorker[] = [];
       private receive?: (event: MessageEvent<unknown>) => void;
@@ -690,18 +690,22 @@ describe('createSandbox', () => {
       type: 'toolchain-ready',
       protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
-      capabilities: [],
+      capabilities: ['zlib'],
       vfsReason: 'first boot fallback',
     });
     const sandbox = (await creating) as ToolchainSandbox;
     const booted = { backend: 'memory', reason: 'first boot fallback' };
     expect(sandbox.vfs).toEqual(booted);
+    const zlib = () =>
+      sandbox.capabilityReport.features.find(({ feature }) => feature === 'node:zlib')?.status;
+    expect(zlib()).toBeUndefined();
 
     const restarting = sandbox.restart({ preview: { src: '' } });
     const second = StorageWorker.instances[1];
     if (!second) throw new Error('replacement Worker missing');
     // The replacement has not reported storage yet; the last booted report stays readable.
     expect(sandbox.vfs).toEqual(booted);
+    expect(zlib()).toBeUndefined();
 
     second.emit({ type: 'ready' });
     second.emit({
@@ -712,6 +716,7 @@ describe('createSandbox', () => {
     });
     await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
+    expect(zlib()).toBe('throwing');
     sandbox.dispose();
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
   });

@@ -129,7 +129,8 @@ shared: the COI mode reads the same `opfs` row.
 
 On an opened sandbox, `capabilityReport` follows the same list, sent by the owner in its ready
 message: each absent capability's row is `throwing` and names it (`error.capability`); the `git`
-row names `shell`, as its call does: git is a command of the shell in this build. The rows:
+row names `shell`, as its call does: git is a command of the shell in this build (without
+`child-process`, `sh` and `git` name that: `spawn` refuses first). The rows:
 [`@riftydev/sdk` README](../../packages/rifty/README.md#capability-report-on-a-no-coi-composition).
 
 SW API presence, private classic/module registration + activation, and actual
