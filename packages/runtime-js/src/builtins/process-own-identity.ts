@@ -1,5 +1,11 @@
 import { createNodeProcessRelease } from './process-identity.ts';
 
+/** gyp built no part of rifty, so no build option is set: a reader finds each `undefined`, as one Node's build lacks. */
+const CONFIG = Object.freeze({
+  variables: Object.freeze({}),
+  target_defaults: Object.freeze({}),
+});
+
 /**
  * Node's own brand: own `Symbol.toStringTag` = 'process' (non-enumerable,
  * non-configurable) → `String(process) === '[object process]'`, read by
@@ -11,6 +17,11 @@ export function defineNodeProcessIdentity(process: { platform: string; arch: str
   Object.defineProperties(process, {
     platform: { writable: false },
     arch: { writable: false },
+  });
+  Object.defineProperty(process, 'config', {
+    value: CONFIG,
+    enumerable: true,
+    configurable: true,
   });
   Object.defineProperty(process, Symbol.toStringTag, {
     value: 'process',

@@ -458,9 +458,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 246 → 247 (ADR-0695): workers/owner-package-restore.ts, saved and deferred install recovery.
     // 247 → 248: workers/install-claim-time.ts, one place that keeps the time of node_modules around
     // the install stamp for both of its writers.
-    // 248 → 250 (ADR-0622): workers/no-coi-worker.ts, the no-COI dispatch out of the stock entry;
+    // 248 → 249: workers/no-coi-owner-close.ts, the Worker's close signal, out of no-coi-owner-core.ts (≤ 800).
+    // 249 → 251 (ADR-0622): workers/no-coi-worker.ts, the no-COI dispatch out of the stock entry;
     // workers/no-coi-twin-preparation-absent.ts, twin preparation's absence out of a test fixture.
-    expect(packageProductionFiles).toHaveLength(250);
+    expect(packageProductionFiles).toHaveLength(251);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

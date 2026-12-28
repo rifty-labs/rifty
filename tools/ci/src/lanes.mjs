@@ -1,7 +1,7 @@
 // Job → lane. Rules, not judgment:
 // an unknown job name in the gating workflow is reported, never guessed (goal I2 counts test jobs).
 
-/** @typedef {'change-scope' | 'static' | 'build' | 'node' | 'browser' | 'gate'} GatingLane */
+/** @typedef {'change-scope' | 'static' | 'build' | 'node' | 'packed' | 'browser' | 'gate'} GatingLane */
 
 /** Gating-workflow job name → lane. First match wins; matrix children carry `(…)`. */
 export const GATING_LANES = /** @type {const} */ ([
@@ -10,6 +10,10 @@ export const GATING_LANES = /** @type {const} */ ([
   [/^static-queue$/, 'static'], // a candidate's static stage (ADR-0323 correction 2026-12-07)
   [/^build$/, 'build'], // playground-dist for e2e-deploy: no test job
   [/^unit-and-conformance\b/, 'node'],
+  // Drives Chromium, yet no browser lane: a probe never stands in for it, so every queue candidate
+  // runs it, and a candidate that ran nothing more is no full (heavy) run. Until 2026-12-28 it was
+  // `e2e-chromium (packed)`, below: windows hold that name.
+  [/^packed-consumer$/, 'packed'],
   [
     /^(?:e2e-chromium|e2e-deploy|browser-unit-chromium|no-coi-chromium|browser-floor-chromium)\b/,
     'browser',
@@ -33,7 +37,7 @@ export function gatingLane(name) {
 }
 
 /** @param {GatingLane | null} lane */
-export const isTestLane = (lane) => lane === 'node' || lane === 'browser';
+export const isTestLane = (lane) => lane === 'node' || lane === 'packed' || lane === 'browser';
 
 /**
  * Report lane: browser lanes split by suite, node by matrix value; other workflows by name.

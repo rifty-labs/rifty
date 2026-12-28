@@ -14,7 +14,7 @@ import {
   createNodeEventsSet,
   nodeEventsSet,
 } from '../src/events/bindings.ts';
-import createNodeEvents, { BINDINGS, PRIMORDIALS } from '../src/events/generated/node-events.js';
+import createNodeEvents, { BINDINGS } from '../src/events/generated/node-events.js';
 import {
   INTERNALS_TABLE,
   createNodeInternals,
@@ -59,7 +59,6 @@ describe('node:events bindings', () => {
     expect(createNodeEventsSet().inputs.primordials).toBe(primordials);
     expect(Object.isFrozen(primordials)).toBe(true);
     expect(Object.getPrototypeOf(primordials)).toBeNull();
-    for (const name of PRIMORDIALS) expect(primordials[name], name).not.toBeUndefined();
   });
 
   it("primordials equal Node's own (built without the snapshot), key for key", () => {

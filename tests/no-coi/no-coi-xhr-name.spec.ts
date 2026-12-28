@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 
-// ADR-0675 §7: `runtime.eval`, a project command and `runBin` run programs in the embedder's Worker,
-// whose global keeps the browser's names. A module that asks for `XMLHttpRequest` by its bare name
-// gets Node's answer there: axios took its browser adapter, past the project's own server.
+// ADR-0703: `runtime.eval`, a project command and `runBin` run programs in the toolchain Worker, which
+// has no browser names once it runs programs: axios took its browser adapter there, past the project's
+// own server. ADR-0675 §7: a page keeps its names, a module there that asks for `XMLHttpRequest` by its
+// bare name gets Node's answer.
 
 const detect = `const seen = () => typeof XMLHttpRequest;
 console.log(seen(), 'undefined' != typeof XMLHttpRequest, String(seen));
@@ -45,6 +46,15 @@ const AXIOS_IN_NODE = `http
 [ 'POST', '/p', '{"a":1}', 'axios/1.16.0' ]
 ERR_BAD_REQUEST 404
 `;
+/** A request by these classes carries the page's cookies: no text a program runs finds them. */
+const credentialed = `{
+  const read = 'typeof globalThis.XMLHttpRequest + typeof globalThis.EventSource + typeof XMLHttpRequest + typeof EventSource';
+  const vm = require('node:vm');
+  console.log(typeof globalThis.XMLHttpRequest, typeof globalThis.EventSource);
+  for (const run of [new Function('return ' + read), () => (0, eval)(read), () => vm.runInThisContext(read), () => new vm.Script(read).runInThisContext()])
+    console.log(run());
+}
+`;
 const files: Readonly<Record<string, string>> = {
   'axios.cjs': `const { createServer } = require('node:http');
 const axios = require('axios');
@@ -54,6 +64,7 @@ ${serve}})();
   'axios.mjs': `import { createServer } from 'node:http';
 import axios from 'axios';
 ${serve}`,
+  'credentialed.cjs': credentialed,
   // It takes the name from no module after it.
   'delete.cjs': `if (typeof XMLHttpRequest === 'undefined') console.log(delete XMLHttpRequest);
 ${detect}`,
@@ -82,13 +93,13 @@ console.log(XMLHttpRequest.name, globalThis.XMLHttpRequest.name, read());
 const programs = Object.keys(files).filter((name) => name !== 'read.cjs');
 const manifest = JSON.stringify({ name: 'nocoi-axios', dependencies: { axios: '1.16.0' } });
 
-test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which keeps its own; axios reaches the project's server", async ({
+test("a program without isolation has no XMLHttpRequest; axios reaches the project's server", async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
-    async ({ root, files, programs }) => {
+    async ({ root, files, programs, credentialed }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -110,10 +121,15 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
           const result = await run;
           return { result, text };
         };
-        // The host's own code in that Worker.
+        // The first `runtime.eval` waits for what runs programs, so it has Node's names too.
         const host = () =>
-          printed(sandbox.runtime.eval('console.log(typeof XMLHttpRequest, XMLHttpRequest.name)'));
+          printed(
+            sandbox.runtime.eval(
+              'console.log(typeof XMLHttpRequest, typeof self, typeof postMessage)',
+            ),
+          );
         const before = await host();
+        const names = await printed(sandbox.runtime.eval(`${credentialed}; void 0`));
         const evaluated = await printed(
           sandbox.runtime.eval("await require('/app/axios.cjs'); void 0"),
         );
@@ -128,7 +144,7 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
           const done = await project.run(`node ${name}`).completion;
           commands.push(done.stdout + done.stderr);
         }
-        return { before: before.text, after, evaluated, bin, commands };
+        return { before: before.text, after, names: names.text, evaluated, bin, commands };
       } finally {
         sandbox.dispose();
       }
@@ -141,6 +157,7 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
         ...registryLockFile('package-lock.json', 'nocoi-axios'),
       },
       programs,
+      credentialed,
     },
   );
 
@@ -167,7 +184,8 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
     commands: [AXIOS_IN_NODE, AXIOS_IN_NODE],
   });
   expect(commands).toEqual(native);
-  expect([seen.before, seen.after]).toEqual(Array(2).fill('function XMLHttpRequest\n'));
+  expect(seen.names).toBe(native[programs.indexOf('credentialed.cjs')]);
+  expect([seen.before, seen.after]).toEqual(Array(2).fill('undefined undefined undefined\n'));
 });
 
 test("a module's bare XMLHttpRequest is Node's on a page that runs programs by `createModuleLoader`", async ({

@@ -2,6 +2,8 @@
 
 import { observeNativeReplicaWrites } from '../../browser-unit/fixtures/native-replica-observer.ts';
 declare const self: DedicatedWorkerGlobalScope;
+// Taken before the program's names are set (ADR-0703).
+const post = self.postMessage.bind(self);
 let writable = 0;
 let mkdir = 0;
 let remove = 0;
@@ -35,6 +37,6 @@ FileSystemDirectoryHandle.prototype.removeEntry = function (...args) {
 self.addEventListener('message', (event: MessageEvent<{ type?: string; fault?: string }>) => {
   if (event.data.type !== 'warm-open-probe') return;
   if (event.data.fault !== undefined) fault = event.data.fault;
-  self.postMessage({ type: 'warm-open-counts', counts: { writable, mkdir, remove, failures } });
+  post({ type: 'warm-open-counts', counts: { writable, mkdir, remove, failures } });
 });
 await import('@riftydev/workbench/no-coi-toolchain-worker');

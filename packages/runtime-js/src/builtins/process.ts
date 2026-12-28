@@ -7,7 +7,7 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, browserGlobals, endSockets } from '@riftydev/io';
+import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -30,6 +30,7 @@ import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { underDispatch } from '../internal/throw-place.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
@@ -45,6 +46,7 @@ import {
   readNodeEntryBootstrapIfPresent,
   snapshotNodeEntryTerminalBootstrap,
 } from './node-entry-runtime-config.ts';
+import { lateMembers } from './node-members/index.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   readActiveNodeProcessBootstrap,
@@ -80,7 +82,14 @@ import {
 } from './process-stdio-writer.ts';
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
-import { type Outputs, PIPE, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
+import {
+  type Outputs,
+  PIPE,
+  PROCESS_FDS,
+  type ProcessFdSources,
+  captureProcessStdio,
+  nameOutputs,
+} from './stdio-fd-source.ts';
 import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
@@ -189,6 +198,13 @@ function emptyEnv(): Record<string, string | undefined> {
   return Object.create(prototype) as Record<string, string | undefined>;
 }
 
+const { binding, getActiveResourcesInfo } = lateMembers(
+  'process',
+  'binding getActiveResourcesInfo',
+);
+/** Node's answer where nothing limits the process: no page can read a limit. */
+const constrainedMemory = (): number => 2 ** 64;
+
 /**
  * The unified Node `process`. `instanceof EventEmitter` holds so user code doing
  * `process instanceof require('events')` keeps working.
@@ -197,6 +213,7 @@ export class NodeProcess extends EventEmitter {
   /** `lib/domain.js` redefines it. */
   domain: unknown = null;
   declare _exiting: boolean;
+  declare readonly [PROCESS_FDS]: ProcessFdSources;
   declare emitWarning: EmitWarning;
   pid: number;
   ppid: number;
@@ -226,12 +243,20 @@ export class NodeProcess extends EventEmitter {
       this.#exitCode = v === undefined || v === null ? undefined : coerceExitCode(v);
     },
     writeStderr: (text) => {
-      this.stderr.write(text);
+      // Node writes to fd 2, not through a stream the program may have replaced.
+      try {
+        this[PROCESS_FDS].stderr?.write(unpooledFromString(text, 'utf8'));
+      } catch {
+        // Closed.
+      }
     },
-    requestExit: (signal, explicit) => {
-      const park = explicit ? this.#awaitTermination : null;
+    requestExit: (signal, explicit, fatal) => {
+      // A thread's parent hears its `'error'` once the thread itself ended.
+      const ends = explicit || (fatal && !this.#workerThread && !underDispatch());
+      const park = ends ? this.#awaitTermination : null;
+      const last = explicit || park !== null;
       const request = (): void => {
-        this.#requestSelfExit(signal.exitCode, explicit);
+        this.#requestSelfExit(signal.exitCode, last);
       };
       // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
       // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
@@ -241,10 +266,10 @@ export class NodeProcess extends EventEmitter {
           request();
           return signal;
         },
-        explicit && this.#awaitTermination !== null,
+        park !== null,
       );
       if (!evalLifecycleOwned && this.#ipcPort !== null) request();
-      // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
+      // Node's process is gone here: the kernel ends this Worker on the frame, nothing queued runs.
       if (this.#selfExitRequested && park !== null) {
         // The thread's locks, which tell its peers, go seconds after a parked one.
         endSockets();
@@ -275,6 +300,9 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
+  constrainedMemory = constrainedMemory;
+  getActiveResourcesInfo = getActiveResourcesInfo;
+  binding = binding;
   loadEnvFile = envFileLoader(this);
   allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
@@ -302,7 +330,7 @@ export class NodeProcess extends EventEmitter {
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
-  readonly #ipcReference = new WorkerReference();
+  readonly #ipcReference = new WorkerReference('PipeWrap');
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
   #workerThread = false;

@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { observeNativeReplicaWrites } from '../../browser-unit/fixtures/native-replica-observer.ts';
 declare const self: DedicatedWorkerGlobalScope;
+// Taken before the program's names are set (ADR-0703).
+const post = self.postMessage.bind(self);
 
 const fault = new URL(import.meta.url).searchParams.get('fault');
 observeNativeReplicaWrites(async (records) => {
@@ -12,7 +14,7 @@ observeNativeReplicaWrites(async (records) => {
     if (fault === 'quota')
       throw new DOMException('snapshot native quota probe', 'QuotaExceededError');
     if (fault === 'hold') {
-      self.postMessage({ type: 'snapshot-native-held' });
+      post({ type: 'snapshot-native-held' });
       await new Promise<void>(() => {});
     }
   }

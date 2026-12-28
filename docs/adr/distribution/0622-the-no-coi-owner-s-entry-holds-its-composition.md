@@ -342,13 +342,13 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   Rows: `tests/no-coi/no-coi-composition-checks.spec.ts`, `no-coi-program-core.test.ts`. Not here:
   the list in the ready message, `capabilityReport` / `checkSandboxSupport` following it, any public
   name; an unknown id in a JS host's list is not refused.
-  Stock, bench `--runs 0` (0b3773ba01 → 7a140fb554, both routes, memory and OPFS): same files and
-  names at every stage (22 / 51, install 68 / child 21), npm requests 0 / 167, start set +1085 B min /
-  +422 gzip (the requires table and the owner-part check +806, the stock list +156, the owner's call
-  +123), until built +2039 / +869 (the landing check +750 in the runner chunk, the ids on the groups
-  and net +196), child +196 / +85; `dist` equal to Node's. Set (stand report's method, snapshot ·
-  memory, same pair): same files per stage (20 / 33 / 11; without zlib 20 / 32 / 11), before ready
-  +1059 / +426 (without zlib +1052 / +418), until built +2036 / +905 (+2021 / +894), 62 emitted files
+  Stock, bench `--runs 0` (c34cd53f16 → d04fe772c5, both routes, memory and OPFS): same files and
+  names at every stage (22 / 52, install 69 / child 21), npm requests 0 / 167, start set +1084 B min /
+  +418 gzip (the stock list +156, the rest the check before ready and the owner's call), until built
+  +2038 / +854 (the landing check +750 in the runner chunk, the ids on the groups, net and the child
+  entry +196), child +196 / +85; `dist` equal to Node's. Set (stand report's method, snapshot ·
+  memory, same pair): same files per stage (20 / 34 / 11; without zlib 20 / 33 / 11), before ready
+  +1058 / +427 (without zlib +1051 / +425), until built +2045 / +913 (+2020 / +904), 68 emitted files
   as base; `dist` equal to Node's.
 - 2026-12-28 — item 7, package homes: every no-COI part a composition imports has an entry, all
   internal (no public promise): workbench `internal/no-coi/{worker,owner,program,shell,project-command,

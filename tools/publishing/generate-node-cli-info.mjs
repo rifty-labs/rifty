@@ -9,6 +9,13 @@ import { NODE, cliMode, emit, loadsOf, nodeLicensePart } from './node-sources.mj
 const mode = cliMode(process.argv, 'generate-node-cli-info.mjs', 'ADR-0632');
 if (process.version !== NODE)
   throw new Error(`node-cli-info: run Node ${NODE}, not ${process.version}`);
+// The option table's order and V8's list are the build's: macOS and arm64 differ. CI checks on this one.
+const host = `${process.platform} ${process.arch}`;
+if (host !== 'linux x64') {
+  if (mode === '--write') throw new Error(`node-cli-info: write on linux x64, not ${host}`);
+  console.log(`node-cli-info: not checked, made on linux x64 and this is ${host}`);
+  process.exit(0);
+}
 
 const out = fileURLToPath(
   new URL('../../packages/runtime-js/src/node-cli-info/generated/', import.meta.url),

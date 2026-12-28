@@ -44,7 +44,6 @@ import {
   handleRealmUnhandledRejection,
   inspect,
   installEngineMemoryUsage,
-  installNodeFatalReport,
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
@@ -52,6 +51,7 @@ import {
   isNodeProcessExiting,
   isUnmodifiedIdleOpenFileHandle,
   maskSource,
+  ownErrors,
   proxyIdentity,
   readNodeProcessTerminal,
   ref,
@@ -218,7 +218,7 @@ function settle(caught: unknown): number {
     // A broken lifecycle read is a failed run, not an exit.
   }
   try {
-    return fatalStatusAfterReport(() => writeDiagnostic(esmGapOf(caught) ?? caught));
+    return fatalStatusAfterReport(() => writeDiagnostic(caught));
   } catch {
     return 1;
   }
@@ -410,6 +410,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
       cwd: CWD,
       source,
       print: false,
+      gapOf: esmGapOf,
       ...precomputed,
     });
   });
@@ -437,8 +438,6 @@ function resolvePosix(base: string, p: string): string {
 
 /** Installs the runtime for one run; before any guest code. */
 function setUp(): void {
-  // The isolate host prints Node's fatal report (ADR-0571).
-  installNodeFatalReport();
   installRealmStackHook();
   installProcessGlobals();
   installTimerGlobals();
@@ -465,6 +464,7 @@ function setUp(): void {
   });
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
+  ownErrors(() => false);
   setUncaughtHandler((error) => {
     // Work a natural exit's 'exit' listeners queued: Node's fatal ends the process there too
     // (`exitCode ?? 1`, no `[eval]:1` header here; backlog

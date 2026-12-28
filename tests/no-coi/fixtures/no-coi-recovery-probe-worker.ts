@@ -26,7 +26,7 @@ self.postMessage = (...args: Parameters<DedicatedWorkerGlobalScope['postMessage'
       });
     }
   }
-  return Reflect.apply(nativePost, self, args);
+  return Reflect.apply(nativePost, undefined, args);
 };
 
 await import('@riftydev/workbench/no-coi-toolchain-worker');

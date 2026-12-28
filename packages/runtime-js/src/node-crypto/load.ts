@@ -19,7 +19,7 @@ import { publicNodeProcess } from '../builtins/process-public.ts';
 import { queueIoCompletion } from '../builtins/timers.ts';
 import { types } from '../builtins/util-types.ts';
 import { format, inspect } from '../builtins/util.ts';
-import { type AssetFile, loadAsset } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset, wasmLibrary } from '../internal/asset-file.ts';
 import { viewBytes } from './bytes.ts';
 import { nodeCryptoAssetUrl } from './generated/asset-url.ts';
 import { type NodeCrypto, loadedNodeCrypto, setLoadedNodeCrypto } from './loaded.ts';
@@ -45,10 +45,7 @@ export interface NodeCryptoDeps {
   readonly gap: (feature: string) => never;
 }
 
-const { Module } = WebAssembly;
-const { customSections } = Module;
 const HostFunction = Function;
-const HostTextDecoder = TextDecoder;
 const platformCrypto = globalThis.crypto;
 const platformRandom = platformCrypto?.getRandomValues.bind(platformCrypto);
 
@@ -88,7 +85,7 @@ const deps: NodeCryptoDeps = {
 const FILE: AssetFile = {
   name: 'node-crypto.wasm',
   neededBy: 'node:crypto',
-  sibling: nodeCryptoAssetUrl,
+  sibling: atLoad(nodeCryptoAssetUrl),
 };
 
 /** Loads the asset on the first call; a failure is not kept (`loadAsset`). */
@@ -96,10 +93,8 @@ export function nodeCrypto(): NodeCrypto {
   const known = loadedNodeCrypto();
   if (known !== undefined) return known;
   const asset = loadAsset(FILE, (bytes) => {
-    const module = new Module(bytes);
-    const [lib] = customSections(module, 'rifty:lib');
-    if (lib === undefined) throw new Error('not the node-crypto module');
-    const create = new HostFunction('module', 'deps', new HostTextDecoder().decode(lib)) as (
+    const [module, js] = wasmLibrary(bytes);
+    const create = new HostFunction('module', 'deps', js) as (
       module: WebAssembly.Module,
       deps: NodeCryptoDeps,
     ) => NodeCrypto;

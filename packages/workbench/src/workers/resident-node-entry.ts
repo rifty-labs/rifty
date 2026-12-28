@@ -1,4 +1,3 @@
-import { browserGlobals } from '@riftydev/io';
 import {
   type PortRegistrationOwner,
   isPortRegisteredBy,
@@ -19,10 +18,8 @@ import {
   drainProgramEntry,
   exitNodeProcessAfterJobs,
   forgetSharedRealm,
-  isNodeProcessExiting,
   noCoiChildPorts,
   runNodeEntry,
-  terminateFatal,
 } from '@riftydev/runtime-js/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { NotImplementedError as VfsNotImplementedError } from '@riftydev/vfs/internal';
@@ -88,31 +85,11 @@ function residentEnd(end: unknown, port: number): unknown {
 async function rejectAtProcessEnd(
   completion: Promise<void>,
   portOpen: () => boolean,
-  stderrWrite: typeof riftyProcess.stderr.write,
 ): Promise<never> {
-  // Node prints and exits inside TriggerUncaughtException: to fd 2, not to a guest's `stderr.write`.
-  // An exit already taken stands.
-  const fatal = (error: unknown): unknown => {
-    Reflect.set(riftyProcess.stderr, 'write', stderrWrite);
-    return terminateFatal(error) ?? error;
-  };
-  // A callback's throw, once rifty's own listener found no process listener for it.
-  const onUncaught = (event: ErrorEvent) => {
-    if (event.defaultPrevented || !isNodeProcessExiting(riftyProcess)) return;
-    event.preventDefault();
-    fatal(event.error);
-  };
-  browserGlobals().addEventListener('error', onUncaught);
-  try {
-    await drainProgramEntry(completion, {
-      hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
-    });
-    return await exitNodeProcessAfterJobs(riftyProcess);
-  } catch (error) {
-    throw isNodeProcessExiting(riftyProcess) ? fatal(error) : error;
-  } finally {
-    browserGlobals().removeEventListener('error', onUncaught);
-  }
+  await drainProgramEntry(completion, {
+    hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
+  });
+  return await exitNodeProcessAfterJobs(riftyProcess);
 }
 
 async function waitForLivePort(
@@ -122,7 +99,6 @@ async function waitForLivePort(
   completion: Promise<void>,
   timeoutMs: number,
   saveWrites: ResidentNodeEntryInput['saveWrites'],
-  stderrWrite: typeof riftyProcess.stderr.write,
 ): Promise<StartedResidentNodeEntry> {
   let unsubscribe: () => void = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -145,7 +121,6 @@ async function waitForLivePort(
     completion,
     // Until it listens on the port asked for, the caller's limit ends the wait.
     () => !settled && ownPorts().length > 0,
-    stderrWrite,
   );
   try {
     await new Promise<void>((resolve, reject) => {
@@ -214,7 +189,6 @@ export async function startResidentNodeEntry(
   // No program follows this one: a start that fails closes the Worker, a live one keeps it.
   forgetSharedRealm();
   setProcessCwd(input.cwd);
-  const stderrWrite = riftyProcess.stderr.write;
   const children = noCoiChildPorts();
   const completion = runNodeEntry({
     vfs: input.vfs,
@@ -232,6 +206,5 @@ export async function startResidentNodeEntry(
     completion,
     input.timeoutMs ?? LISTEN_LIMIT_MS,
     input.saveWrites,
-    stderrWrite,
   );
 }
