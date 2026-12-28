@@ -13,8 +13,9 @@ import {
   padToBlock,
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
+// The event says whose runner started it: npm's `run`/`npx` set it, a shell's bin does not.
 const bin = (name: string) =>
-  `#!/usr/bin/env node\nconsole.log('${name}', process.argv.slice(2).join());\n`;
+  `#!/usr/bin/env node\nconsole.log('${name}', process.argv.slice(2).join(), process.env.npm_lifecycle_event);\n`;
 
 /** `name@version` → package.json fields and files (mode 0o644 in the archive: npm makes a command's 0o755). */
 const PACKAGES: Readonly<
@@ -112,7 +113,7 @@ export const PROJECT = {
 /**
  * `node steps.cjs <npm-cli.js> <rifty|npm|shell> <dir> <step> [+ <step>]…`: makes `<dir>` with
  * PROJECT, then each step, printing a `step {…}` line with what the command printed and the tree it
- * left. A step is `rifty <words>` (on rifty its own npm, on Node npm), `npm <words>` (npm's files) or
+ * left (no step: a `tree {…}` line). A step is `rifty <words>` (on rifty its own npm, on Node npm), `npm <words>` (npm's files) or
  * `npx <words>` (npm's npx); with `shell`, each is the shell's `npm`/`npx` command.
  */
 export const STEPS = `const cp = require('node:child_process');
@@ -155,6 +156,8 @@ const run = (line) => new Promise((resolve) => {
   else cp.execFile(process.execPath, [by === 'npx' ? npx : cli, ...words], done);
 });
 (async () => {
+  // No step: the tree alone (a reopened sandbox's, before it goes on).
+  if (rest.length === 0) return console.log('tree ' + JSON.stringify(tree()));
   for (const line of rest.join(' ').split(' + ')) console.log('step ' + JSON.stringify({ line, ...(await run(line)), tree: tree() }));
 })();
 `;

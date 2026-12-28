@@ -102,10 +102,6 @@ test("npm of the image wrote the tree; reopened in fallback, rifty's npm goes on
     writeFileSync(join(dir, 'steps.cjs'), STEPS);
     const [[, all]] = argsOf('../package/bin/npm-cli.js', 'npm', [name]);
     native = outcomesOf([[name, (await node(all!.split(' '))).stdout]]);
-    const KEPT = Object.keys(native[name]![0]!.tree)
-      .filter((path) => /^node_modules\/[^/]+$/.test(path))
-      .map((path) => path.slice('node_modules/'.length));
-    const DIR = 'rifty-over-npm-reopened';
     const input = await setup(page, dir);
     input.unpack += `fs.writeFileSync('steps.cjs',${JSON.stringify(STEPS)});\n`;
     await page.context().route('**/npm-registry/**', (route) => {
@@ -122,14 +118,15 @@ test("npm of the image wrote the tree; reopened in fallback, rifty's npm goes on
     } as const;
     const [[, first]] = argsOf(NPM_CLI, 'shell', [name], 0, 1);
     const [[, rest]] = argsOf(NPM_CLI, 'shell', [name], 1);
+    const [[, none]] = argsOf(NPM_CLI, 'shell', [name], 0, 0);
     const printed = [
       [name, await inWorkbench(page, durable, async (run) => (await run(first!)).stdout)],
       [
         name,
         await inWorkbench(page, { ...durable, npmImageMode: 'fallback' }, async (run) => {
-          // Reopened, not made again: npm's tree is there.
-          const kept = await run(`-p "require('fs').readdirSync('${DIR}/node_modules').join()"`);
-          expect(kept.stdout).toBe(`${KEPT.join()}\n`);
+          // Reopened, not made again: npm's whole tree is there, links and modes too.
+          const kept = (await run(none!.trimEnd())).stdout;
+          expect(JSON.parse(kept.replace(/^tree /, ''))).toEqual(native[name]![0]!.tree);
           return (await run(rest!)).stdout;
         }),
       ],
