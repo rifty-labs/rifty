@@ -297,6 +297,10 @@ describe('packed Workbench first-party package contract', () => {
       );
       writeFileSync(entry.js, 'export const there = 1;\n');
       expect(declaredValuesMissing([entry])).toEqual([`${entry.types}: run`]);
+      const gone = resolve(dir, 'gone.d.ts');
+      expect(declaredValuesMissing([{ ...entry, types: gone }])).toEqual([
+        `${gone}: no such module`,
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

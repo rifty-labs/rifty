@@ -14,6 +14,7 @@ export function declaredValuesMissing(entries) {
   const checker = program.getTypeChecker();
   return entries.flatMap(({ types, js }) => {
     const module = checker.getSymbolAtLocation(program.getSourceFile(types));
+    if (module === undefined) return [`${types}: no such module`];
     const { metafile } = buildSync({
       entryPoints: [js],
       outdir: '/out',
@@ -23,7 +24,8 @@ export function declaredValuesMissing(entries) {
       logLevel: 'error',
     });
     const exported = new Set(Object.values(metafile.outputs)[0].exports);
-    return (module === undefined ? [] : checker.getExportsOfModule(module))
+    return checker
+      .getExportsOfModule(module)
       .filter((symbol) => {
         const target =
           symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
