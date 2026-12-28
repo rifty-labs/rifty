@@ -19,16 +19,39 @@ const CHILD = `
     again: (c) => { how.all(c); c.ref(); },
     later: (c) => setTimeout(() => how.all(c), 1),
     'after an await': async (c) => { await null; how.all(c); },
+    // Nothing else is left then: the end is counted again at the call.
+    'from data': (c) => c.stdout.once('data', () => how.all(c)),
+    'after its data': async (c) => { await require('node:events').once(c.stdout, 'data'); how.all(c); },
+    'from spawn': (c) => c.on('spawn', () => how.all(c)),
+    'from fs': (c) => require('node:fs').stat('.', () => how.all(c)),
+    'from message': (c) => c.on('message', () => how.disconnected(c)),
+    'after its message': async (c) => { await require('node:events').once(c, 'message'); how.disconnected(c); },
     disconnected: (c) => { c.disconnect(); c.unref(); },
   };
   how[process.argv[3]](start[process.argv[2]]());
   process.on('exit', () => console.log(require('node:fs').existsSync(process.argv[4]) ? 'after its end' : 'before its end'));
 `;
-const PIPED = ['held', 'child', 'pipes', 'all', 'destroyed', 'again', 'later', 'after an await'];
+const PIPED = [
+  'held',
+  'child',
+  'pipes',
+  'all',
+  'destroyed',
+  'again',
+  'later',
+  'after an await',
+  'from data',
+  'after its data',
+  'from spawn',
+  'from fs',
+];
 const ROWS = [
   ...['spawn', 'exec', 'execFile'].flatMap((start) => PIPED.map((how) => [start, how])),
   ...['held', 'child'].map((how) => ['ignored', how]),
-  ...['held', 'child', 'disconnected'].map((how) => ['fork', how]),
+  ...['held', 'child', 'disconnected', 'from message', 'after its message'].map((how) => [
+    'fork',
+    how,
+  ]),
 ];
 const c: ParityCase = {
   patchesSharedRealm: true,
@@ -39,7 +62,7 @@ const c: ParityCase = {
     files: {
       'project/unref-child.js': CHILD,
       'project/unref-late.js':
-        "setTimeout(() => require('node:fs').writeFileSync(process.argv[2], ''), 300);",
+        "if (process.send) process.send('up'); else console.log('up'); setTimeout(() => require('node:fs').writeFileSync(process.argv[2], ''), 300);",
     },
   },
   code: `
