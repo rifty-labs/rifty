@@ -77,7 +77,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
 - Within the wait the program is alive, as on main for the whole flush: its timers run, it may send or
-  `listen` (ended again at the death). The wait is its fs
+  `listen` (ended again at the death); its own exit or throw ends it as Node's (`'exit'` runs). Unheard:
+  its output never reaches the page, a spawn never starts (main: both do). The wait is its fs
   chain's length; a resident at rest (stdin, `fs.watch`, a poll, a logger) is not waited for.
 - Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
   send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
