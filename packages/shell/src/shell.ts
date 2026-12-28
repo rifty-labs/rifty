@@ -23,7 +23,7 @@ import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { git } from './commands/git.ts';
-import { npx } from './commands/npx.ts';
+import type { NpxContext } from './commands/npx.ts';
 import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
@@ -133,6 +133,8 @@ export interface ShellOptions {
   externalNpx?: boolean;
   /** npm's own npx, for what the project has no program for; without it those forms are refused. */
   npxPackages?: ShellCommand;
+  /** npm's script environment and working directory for a locally resolved program. */
+  npxContext?: NpxContext;
 }
 
 export interface RunResult {
@@ -178,7 +180,7 @@ export class Shell {
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
-  private readonly npxPackages?: ShellCommand;
+  private readonly npxOptions: Pick<ShellOptions, 'npxPackages' | 'npxContext'>;
   private readonly allowBackground: boolean;
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
@@ -198,7 +200,7 @@ export class Shell {
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
-    this.npxPackages = options.npxPackages;
+    this.npxOptions = { npxPackages: options.npxPackages, npxContext: options.npxContext };
     this.allowBackground = options.allowBackground ?? true;
     this.processes = options.processes ?? ownProcesses();
     this.oneProcess = options.oneProcess ?? false;
@@ -273,16 +275,16 @@ export class Shell {
         shCmd(this.execSh, () => this.activeFileSystem(), runLine),
       );
     if (!options.externalNpx)
-      this.commands.set(
-        'npx',
-        npx(
+      this.commands.set('npx', async (args, ctx) => {
+        const { npx } = await import('./commands/npx.ts');
+        return npx(
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           () => this.activeFileSystem(),
           this.execBin,
           this.assertCommand,
-          this.npxPackages,
-        ),
-      );
+          this.npxOptions,
+        )(args, ctx);
+      });
   }
 
   get cwd(): string {
@@ -593,7 +595,7 @@ export class Shell {
       oneProcess: this.oneProcess,
       binSh: true,
       externalNpx: !this.commands.has('npx'),
-      npxPackages: this.npxPackages,
+      ...this.npxOptions,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;

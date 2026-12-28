@@ -79,8 +79,9 @@ export async function readNpm(
     },
     async findPrefix(named) {
       mapped = at(named ?? given.cwd);
-      if (named !== undefined) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-      else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+      if (named !== undefined) {
+        if (await workspacePatterns(deps.vfs, mapped.cwd)) rejectNpmWorkspaces();
+      } else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
       return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
     },
   });
@@ -204,7 +205,7 @@ function printNpmHelp(ctx: CommandContext): void {
 
 type Manifest = Readonly<Record<string, unknown>>;
 
-async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
+export async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
   const path = `${cwd}/package.json`;
   if (!(await vfs.exists(path))) return {};
   const text = await vfs.readFileText(path);
@@ -361,14 +362,24 @@ async function runPackageScript(
   return result;
 }
 
-async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
+export async function nearestNpmPrefix(
+  vfs: Vfs,
+  cwd: string,
+  workspace?: (root: string, nearest: string, patterns: readonly string[]) => boolean,
+): Promise<string> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
-    if (hasPackageJson) await rejectNpmWorkspacesAt(vfs, candidate);
+    if (hasPackageJson) {
+      const patterns = await workspacePatterns(vfs, candidate);
+      if (patterns) {
+        if (!workspace) rejectNpmWorkspaces();
+        if (nearest && workspace(candidate, nearest, patterns)) return candidate;
+      }
+    }
     if (
       nearest === null &&
       (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
@@ -381,7 +392,7 @@ async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
   }
 }
 
-async function rejectNpmWorkspacesAt(vfs: Vfs, root: string): Promise<void> {
+async function workspacePatterns(vfs: Vfs, root: string): Promise<readonly string[] | undefined> {
   const base = root === '/' ? '' : root;
   let parsed: unknown;
   try {
@@ -394,14 +405,17 @@ async function rejectNpmWorkspacesAt(vfs: Vfs, root: string): Promise<void> {
   const workspaces = (parsed as Record<string, unknown>).workspaces;
   if (!workspaces) return;
 
-  assertNpmWorkspaceDeclaration(workspaces);
+  return npmWorkspaceDeclaration(workspaces);
+}
+
+function rejectNpmWorkspaces(): never {
   throw new NotImplementedError(
     'npm.workspaces',
     'workspace-aware manifest, lockfile, and lifecycle routing is not implemented',
   );
 }
 
-function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
+function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
   const declaration =
     workspaces !== null &&
     typeof workspaces === 'object' &&
@@ -414,6 +428,7 @@ function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
       code: 'EWORKSPACESCONFIG' as const,
     });
   }
+  return declaration;
 }
 
 async function npmPrefixMarker(

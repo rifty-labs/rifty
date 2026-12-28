@@ -1,10 +1,19 @@
 import { NotImplementedError } from '@riftydev/io';
 import { normalizePackageBin } from '@riftydev/npm-client/installed';
-import type { FsSync } from '@riftydev/vfs';
-import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { FsSync, Vfs } from '@riftydev/vfs';
+import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
+import { syncVfs } from './_sync-vfs.ts';
+
+export type NpxContext = (
+  vfs: Vfs,
+  ctx: CommandContext,
+  bin: string,
+  binDir: string | undefined,
+  noInstall: boolean,
+) => Promise<Pick<CommandContext, 'cwd' | 'env'>>;
 
 /** A package's name alone: no version, no path, no URL. */
 const PACKAGE_NAME = /^(?:@[^/@:\\]+\/)?[^./@:\\][^/@:\\]*$/u;
@@ -56,7 +65,7 @@ export function npx(
   fileSystem: () => FsSync,
   execute: BinExecutor | undefined,
   assertCommand: ShellOptions['assertCommand'],
-  packages?: ShellCommand,
+  { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
 ): ShellCommand {
   /** What this project has no program for: npm's own npx where the host has it. */
   const other = (feature: string, args: string[], ctx: CommandContext) => {
@@ -106,6 +115,16 @@ export function npx(
       ctx.stderr.write(`${bin}: cannot execute ${selected.path}: no Node executor configured\n`);
       return 126;
     }
-    return execute(selected.path, argv, ctx);
+    if (!npxContext) return execute(selected.path, argv, ctx);
+    // npm prepends the bin directory only on a direct hit, before package-name lookup.
+    const binDir = name === bin ? dirname(selected.path) : undefined;
+    const script = await npxContext(
+      syncVfs(fileSystem()),
+      ctx,
+      bin,
+      binDir,
+      args[0] === '--no-install',
+    );
+    return execute(selected.path, argv, { ...ctx, ...script });
   };
 }

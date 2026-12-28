@@ -1,0 +1,1 @@
+- Local `npx` accepts the host's `npxContext` for the working directory and environment of an installed bin, including in `sh -c`.
