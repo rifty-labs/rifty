@@ -36,7 +36,7 @@ export async function checkIndex(repo: Repository, parent = main, write = true) 
 }
 
 /** Once per commit, inside a turn after checkIndex. The owner releases it before post-commit; an
- * abort does at once, for the hook may go on, and nothing is published after it. */
+ * abort does at once, for the hook may go on. A commit already being written holds the turn. */
 export async function reserveIndex(
   repo: Repository,
   parent: string,

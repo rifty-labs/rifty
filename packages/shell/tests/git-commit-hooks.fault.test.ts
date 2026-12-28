@@ -323,8 +323,8 @@ for (const phase of ['pre-commit', 'prepare-commit-msg', 'commit-msg']) {
   });
 }
 
-const temporary = (fs: MemoryFsSync) =>
-  fs.readdirSync('/r/.git').filter(({ name }) => name.startsWith('next-index-')).length;
+const temporary = (fs: MemoryFsSync, gitdir = '/r/.git') =>
+  fs.readdirSync(gitdir).filter(({ name }) => name.startsWith('next-index-')).length;
 
 for (const guarded of [false, true])
   it(`a cancelled commit frees the index while its hook goes on, guarded=${guarded} [fault: torn-state]`, async () => {
@@ -413,4 +413,46 @@ it('a link in place of the message file stops commit -a only where a hook reads 
     'Not implemented: git.commit.message-symlink\n',
   ]);
   expect((await shell.run('git log --format=%s; ls')).stdout).toBe('next\nbase\na\nd\n');
+});
+
+for (const guarded of [false, true])
+  for (const at of ['/refs/heads/', '/index.rifty-'])
+    it(`an add after a cancel at ${at} waits for the commit being written, guarded=${guarded} [fault: concurrent-same-key]`, async () => {
+      const { shell, outer, fs, hook } = await setup(guarded ? (_, apply) => apply() : undefined);
+      hook('true');
+      fs.writeFileSync('/r/a', encode('three\n'));
+      fs.writeFileSync('/r/n', encode('new\n'));
+      const stop = new AbortController();
+      let add: ReturnType<Shell['run']> | undefined;
+      const write = fs.writeFileSync.bind(fs);
+      fs.writeFileSync = (path, ...rest) => {
+        if (!add && path.includes(at)) {
+          stop.abort();
+          add = shell.run('git add n');
+        }
+        return write(path, ...rest);
+      };
+      const cancelled = await outer.run('git commit -qam cancelled', {
+        signal: stop.signal,
+        awaitAbortSettlement: true,
+      });
+      expect([cancelled.exitCode, (await add)?.exitCode]).toEqual([130, 0]);
+      expect(
+        (await shell.run('git show HEAD:a; git show :a; git show :n; git status --short')).stdout,
+      ).toBe('three\nthree\nnew\nA  n\n');
+      expect(temporary(fs)).toBe(0);
+    });
+
+it('commit -a goes on when a hook leaves a link in place of .git', async () => {
+  const { shell, outer, fs, hook } = await setup();
+  outer.registerCommand('relink', async () => {
+    fs.renameSync('/r/.git', '/r/store');
+    fs.symlinkSync('store', '/r/.git');
+    return 0;
+  });
+  hook('relink');
+  const made = await outer.run('git commit -qam next');
+  expect([made.exitCode, made.stderr]).toEqual([0, '']);
+  expect((await shell.run('git log --format=%s')).stdout).toBe('next\nbase\n');
+  expect(temporary(fs, '/r/store')).toBe(0);
 });

@@ -390,6 +390,7 @@ it('a linked .git directory passes its own index to the hook', async () => {
 for (const line of [
   'checkout -b topic',
   'switch -c topic',
+  'switch --create topic',
   'stash drop',
   'stash clear',
   'reset HEAD --soft',

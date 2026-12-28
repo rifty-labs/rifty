@@ -1766,7 +1766,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     return adds || removes ? { kind: 'metadata', path: 'refs' } : null;
   }
   // A new branch where HEAD is.
-  if (args.length === 3 && args[1] === (sub === 'checkout' ? '-b' : sub === 'switch' && '-c'))
+  if (args.length === 3 && /^(checkout -b|switch (-c|--create))$/.test(`${sub} ${args[1]}`))
     return { kind: 'metadata', path: 'refs' };
   if (sub === 'checkout') return args.length > 1 ? { kind: 'worktree' } : null;
   if (sub === 'restore') {

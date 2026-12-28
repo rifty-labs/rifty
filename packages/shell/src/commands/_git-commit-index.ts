@@ -15,7 +15,6 @@ export function commitIndex(ctx: CommandContext, root: string) {
   const gitdir = joinPath(root, '.git');
   let release: (() => Promise<void>) | undefined;
   let file: string | undefined;
-  let physical: string | undefined;
   return {
     get file() {
       return file;
@@ -26,7 +25,7 @@ export function commitIndex(ctx: CommandContext, root: string) {
     /** After a hook. A plain commit writes no index and asks no more, as in git. */
     check() {
       if (!file) return;
-      if (!lstatOrNull(fs, file)?.isFile || fs.realpathSync(file) !== physical)
+      if (!lstatOrNull(fs, file)?.isFile)
         throw new GitUsageError('temporary index lost while running a hook', 128);
     },
     async start(next: NextCommit) {
@@ -34,9 +33,7 @@ export function commitIndex(ctx: CommandContext, root: string) {
       const name = `next-index-${crypto.randomUUID()}.lock`;
       file = joinPath(gitdir, name);
       release = await reserveIndex(repo, parent, name, ctx.signal);
-      if (lstatOrNull(fs, file)) throw new GitUsageError('cannot create temporary index', 128);
       fs.writeFileSync(file, next.hookIndex);
-      physical = joinPath(fs.realpathSync(gitdir), name);
     },
     async staged(g: ReturnType<typeof makeGit>, amend: boolean) {
       const client = file
@@ -55,8 +52,7 @@ export function commitIndex(ctx: CommandContext, root: string) {
       release = undefined;
       file = undefined;
       const remove = () => {
-        if (physical && lstatOrNull(fs, path)?.isFile && fs.realpathSync(path) === physical)
-          fs.rmSync(path, {});
+        if (lstatOrNull(fs, path)?.isFile) fs.rmSync(path, {});
       };
       try {
         if (guarded) remove();
