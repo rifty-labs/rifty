@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 import {
   checkInstallScrollback,
   checkTerminalViews,
-  expectMissingFileTree,
+  expectEmbedDevLoop,
   hasWorkbenchClaim,
   trackProjectWorkers,
 } from './embed-dev-loop.mjs';
@@ -382,7 +382,16 @@ async function previewStyles(browser, url) {
   await compare(undefined, false);
   await compare({ border: 'none' }, false);
   await compare(undefined);
+  await compare({ borderWidth: 4, borderColor: 'red' });
+  await compare({ borderWidth: 4 });
+  await expect(page.locator(frame)).toHaveCSS('border-width', '4px');
+  await compare(undefined);
   for (const style of [
+    { all: 'unset' },
+    { all: 'unset', borderTop: '4px dotted red' },
+    { all: 'unset', backgroundColor: 'yellow' },
+    { borderWidth: 4, borderTop: 'var(--accent)' },
+    { borderWidth: 4, borderTop: 'inherit' },
     { border: 'none', background: 'none' },
     { border: 0, background: 'transparent' },
     { border: 'var(--accent)', backgroundColor: 'yellow' },
@@ -425,6 +434,8 @@ async function strictMode(browser, url) {
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
   await expect(button(page, 'Wide preview')).toBeVisible();
   await expect(button(page, 'Close terminal')).toBeVisible();
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files).toHaveCount(0);
   await expect(page.locator('.monaco-editor')).toHaveCount(0);
   await expect(page.locator('.xterm')).toHaveCount(0);
   await button(page, 'Close project').click();
@@ -466,7 +477,11 @@ async function strictMode(browser, url) {
   const layout = await button(page, 'Wide preview').elementHandle();
   const terminal = await page.locator('.xterm').elementHandle();
   const editor = await page.locator('.monaco-editor').elementHandle();
+  await button(files, 'Delete').click();
+  await expect(button(files, 'Confirm delete')).toBeVisible();
+  const oldFiles = await files.elementHandle();
   await button(page, 'Restart project').click();
+  await expect.poll(() => oldFiles.evaluate((node) => node.isConnected)).toBe(false);
   await expect.poll(() => terminal.evaluate((node) => node.isConnected)).toBe(false);
   await expect.poll(() => editor.evaluate((node) => node.isConnected)).toBe(false);
   await expect(page.locator('.monaco-editor .view-lines')).toContainText('Hello from rifty', {
@@ -475,6 +490,8 @@ async function strictMode(browser, url) {
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   await expect(page.locator('.xterm-rows')).toContainText(/ready in/iu);
   await expect(page.locator('.xterm-rows')).not.toContainText('npm:');
+  await expect(button(files, 'message.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(button(files, 'Confirm delete')).toHaveCount(0);
   assert.ok(await layout.evaluate((node) => node.isConnected));
 
   await button(page, 'Close project').click();
@@ -489,7 +506,7 @@ async function strictMode(browser, url) {
   await context.close();
 }
 
-export async function proveEmbed(url, dev, hmr) {
+export async function proveEmbed(url, dev, proof) {
   const browser = await chromium.launch();
   try {
     if (dev) {
@@ -509,7 +526,7 @@ export async function proveEmbed(url, dev, hmr) {
       if (response.status() === 200 && response.url().endsWith('.tgz'))
         tarballs.push(response.url());
     });
-    await expectMissingFileTree(page, url, hmr);
+    await expectEmbedDevLoop(page, url, proof);
     const proxy = new URL('/npm-registry/', url).href;
     assert.ok(
       tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),

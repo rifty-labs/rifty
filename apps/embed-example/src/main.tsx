@@ -1,6 +1,7 @@
 import {
   CapabilitiesGate,
   RiftyEditor,
+  RiftyFileTree,
   RiftyPreview,
   RiftyProvider,
   RiftyTerminal,
@@ -137,7 +138,10 @@ function App() {
                 Wide preview
               </button>
               <ConsoleViews />
-              <RiftyEditor className="source" />
+              <div className="project-source">
+                <RiftyFileTree className="files" />
+                <RiftyEditor className="source" />
+              </div>
               <RiftyPreview
                 title="Live preview"
                 className="preview"

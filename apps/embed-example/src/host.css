@@ -35,3 +35,32 @@
   --rifty-terminal-background: #141823;
   --rifty-terminal-foreground: #edf1ff;
 }
+
+.workspace .project-source {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+@media (max-width: 44rem) {
+  .workspace .project-source {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.workspace .files {
+  --rifty-files-color: #283264;
+  overflow: auto;
+  max-height: 20rem;
+}
+
+.workspace .files ul {
+  list-style: none;
+  padding-inline-start: 1rem;
+  margin-block: 0.25rem;
+}
+
+.workspace .files button[aria-current] {
+  color: white;
+  background: var(--rifty-files-color);
+}

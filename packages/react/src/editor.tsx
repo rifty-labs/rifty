@@ -95,13 +95,14 @@ function EditorView({
       const value = () => model.getValue(undefined, true);
       if (value() !== text) throw new Error('Monaco cannot preserve these line endings.');
       instance.onDidChangeModelContent(() => editor.edit(selection, value()));
-      editor.ready(selection);
+      editor.viewSettled(selection);
       setView({ selection, instance });
     }
     void start().catch((cause: unknown) => {
       if (abort.signal.aborted) return;
       dispose?.();
       dispose = undefined;
+      editor.viewSettled(selection);
       setView({ selection, error: String(cause) });
     });
     return () => {
@@ -117,7 +118,7 @@ function EditorView({
   const error = current?.error ?? editor.error;
   return (
     <section aria-label="Editor" className={className} style={style} ref={themeRef(theme, style)}>
-      <span>{path ?? 'Select a file'}</span>
+      <span style={{ whiteSpace: 'break-spaces' }}>{path ?? 'Select a file'}</span>
       {path && (
         <>
           <output>

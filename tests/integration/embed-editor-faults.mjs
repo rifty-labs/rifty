@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { hasWorkbenchClaim } from './embed-dev-loop.mjs';
+import { guestWriteDuringDelete, manageNonTextFiles, unmountDuringCreate } from './embed-files.mjs';
 
-async function closeDuringInstall(browser, url) {
+async function blockInstall(browser, url, query) {
   const page = await browser.newPage();
   let blocked;
   await page.context().route(
@@ -12,8 +13,15 @@ async function closeDuringInstall(browser, url) {
     },
     { times: 1 },
   );
-  await page.goto(new URL('editor.html?manifest', url).href);
+  await page.goto(new URL(`editor.html?${query}`, url).href);
   await expect.poll(() => Boolean(blocked), { timeout: 60_000 }).toBe(true);
+  assert.equal(await hasWorkbenchClaim(page), true);
+  assert.ok(page.workers().length > 0);
+  return page;
+}
+
+async function closeDuringInstall(browser, url) {
+  const page = await blockInstall(browser, url, 'manifest');
   await page.getByText('Toggle editor').click();
   const lines = page.locator('.code .view-lines');
   await expect(lines).toContainText('vite');
@@ -40,6 +48,51 @@ async function closeDuringInstall(browser, url) {
   await page.getByText('Toggle project').click();
   await expect(lines).toContainText('{"name":"saved",', { timeout: 60_000 });
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Ready', { timeout: 120_000 });
+  await page.close();
+}
+
+async function closeDuringRename(browser, url) {
+  const page = await blockInstall(browser, url, 'excluded');
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (entry) => {
+    if (/Workbench close failed|Run close failed/u.test(entry.text())) errors.push(entry.text());
+  });
+  await page.getByText('Workspace files', { exact: true }).press('Enter');
+  await page.getByText('Toggle editor').click();
+  const lines = page.locator('.code .view-lines');
+  const files = page.getByRole('region', { name: 'Project files' });
+  const button = (name) => files.getByRole('button', { name, exact: true });
+  const input = files.getByRole('textbox', { name: 'File name' });
+  await expect(lines).toContainText('generated output');
+  await expect(button('result.txt')).toHaveCount(0);
+  await button('New file').click();
+  await input.fill('index.html');
+  await input.press('Enter');
+  await expect(files.getByRole('alert')).toContainText('/index.html already exists');
+  await expect(lines).toContainText('generated output');
+
+  const names = files.locator('li button').filter({ hasText: /^a +b\.txt$/u });
+  assert.deepEqual((await names.allInnerTexts()).sort(), ['a  b.txt', 'a b.txt']);
+  await names.filter({ hasText: /^a {2}b\.txt$/u }).click();
+  await expect(lines).toContainText('two spaces');
+  assert.equal(await page.locator('.code > span').first().innerText(), '/a  b.txt');
+  await button('Delete').click();
+  assert.ok((await files.innerText()).includes('Delete /a  b.txt?'));
+  await button('Cancel').click();
+
+  await button('package.json').click();
+  await expect(lines).toContainText('vite');
+  await button('Rename').click();
+  await input.fill('saved.json');
+  await input.press('Enter');
+  await expect(files).toHaveAttribute('aria-busy', 'true');
+  await expect(files.getByRole('status')).toHaveText('Updating files…');
+  await expect(button('New file')).toBeDisabled();
+  await page.getByText('Toggle project').click();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  assert.deepEqual(errors, []);
   await page.close();
 }
 
@@ -111,6 +164,7 @@ async function checkHostOverlay(page, lines) {
 }
 
 export async function proveEditorFaults(browser, url) {
+  await closeDuringRename(browser, url);
   await closeDuringInstall(browser, url);
   // Exercise Monaco's Windows default alongside existing CRLF and BOM input.
   const page = await browser.newPage({
@@ -127,8 +181,9 @@ export async function proveEditorFaults(browser, url) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const lines = page.locator('.code .monaco-editor .view-lines');
   const preview = page.frameLocator('iframe[title="Probe"]').locator('h1');
-  const ready = async () => {
+  const ready = async (project) => {
     await expect(preview).toHaveText('Ready', { timeout: 120_000 });
+    await expect(preview).toHaveAttribute('data-project', project);
     assert.equal(await hasWorkbenchClaim(page), true);
   };
   const bytes = (method = 'GET') =>
@@ -137,18 +192,45 @@ export async function proveEditorFaults(browser, url) {
       return response.json();
     }, method);
   const saved = button('Save');
+  // Monaco receives input before React enables Save. A disabled button's
+  // click() is silent. Keep save, the next edit and any switch in one task.
+  async function saveThenEdit(text, switchProject) {
+    await expect(saved).toBeEnabled();
+    await saved.evaluate(
+      (button, { text, switchProject }) => {
+        let clicked = false;
+        button.addEventListener(
+          'click',
+          () => {
+            clicked = true;
+          },
+          { once: true },
+        );
+        button.click();
+        if (!clicked) throw new Error('Save did not dispatch a click');
+        if (!document.execCommand('insertText', false, text)) throw new Error('No focused input');
+        switchProject?.click();
+      },
+      { text, switchProject },
+    );
+  }
   const toggle = button('Toggle editor');
   const assets = [];
   page.on('request', (request) => {
     if (/\/monaco-[^/]+\.js$/u.test(request.url())) assets.push(request.url());
   });
   await page.goto(new URL('editor.html', url).href);
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(assets, []);
+  const panel = page.locator('details').filter({ hasText: 'Workspace files' });
+  await expect(panel).toHaveJSProperty('open', false);
+  await page.getByText('Workspace files', { exact: true }).press('Enter');
   await page.addStyleTag({
     content:
-      '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px; font-variant: small-caps; font-style: italic; text-shadow: 2px 2px red; direction: rtl }',
+      '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px; font-variant: small-caps; font-style: italic; text-shadow: 2px 2px red; direction: rtl } .project-files { color: #324567 }',
   });
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files).toHaveCSS('color', 'rgb(50, 69, 103)');
   await page.addStyleTag({
     content:
       '.underline-links #outside { text-decoration: underline } .enable-motion #outside { transition-duration: 1s }',
@@ -156,6 +238,12 @@ export async function proveEditorFaults(browser, url) {
   await expectHostStyles(page);
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
+  await button('New file').click();
+  const input = page.getByRole('textbox', { name: 'File name' });
+  await input.fill('pending.txt');
+  await input.press('Enter');
+  await expect(button('pending.txt')).toHaveAttribute('aria-current', 'true');
+  await button('Delete').click();
   await page.evaluate(() => {
     window.MonacoEnvironment = { globalAPI: true };
   });
@@ -163,6 +251,12 @@ export async function proveEditorFaults(browser, url) {
   await page.route('**/monaco-*.js', (route) => chunk.resolve(route), { times: 1 });
   await toggle.click();
   await expect.poll(() => assets.length).toBe(1);
+  assert.deepEqual(await bytes('PATCH'), [...Buffer.from('during load')]);
+  await expect(button('Confirm delete')).toBeDisabled();
+  await expect(button('Rename')).toBeDisabled();
+  await expect(button('Delete')).toBeDisabled();
+  await button('Cancel').click();
+  await button('file.txt').click();
   await toggle.click();
   await (await chunk.promise).continue();
   await expect(lines).toHaveCount(0);
@@ -196,6 +290,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCSS('text-shadow', 'none');
   await expect(lines).toHaveCSS('direction', 'ltr');
   assert.equal(await page.evaluate(() => 'monaco' in window), false);
+  await unmountDuringCreate(page);
   await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
@@ -242,18 +337,33 @@ export async function proveEditorFaults(browser, url) {
   await expect(token).toHaveCSS('color', color);
   await button('Toggle theme').click();
   await expect(surface).toHaveCSS('background-color', light);
-  await page.evaluate(() =>
-    document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor'),
-  );
+  const editorStatus = section.getByRole('status');
+  await page.evaluate(() => {
+    document.body.style.setProperty('--accent', '7px dotted red');
+    document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor');
+    document.body.style.setProperty('--rifty-files-color', '#127');
+  });
   await expect(section).toHaveCSS('border-top-width', '5px');
+  await expect(files).toHaveCSS('color', 'rgb(17, 34, 119)');
   await button('Toggle border override').click();
   await expect(section).toHaveCSS('border-top-width', '7px');
+  await expect(files).toHaveCSS('color', 'rgb(238, 0, 17)');
   await button('Toggle border override').click();
   await expect(section).toHaveCSS('border-top-width', '5px');
+  await expect(files).toHaveCSS('color', 'rgb(17, 34, 119)');
   await button('Toggle border removal').click();
   await expect(section).toHaveCSS('border-top-style', 'none');
   await button('Toggle border removal').click();
   await expect(section).toHaveCSS('border-top-width', '5px');
+  await button('Toggle reset').click();
+  await expect(section).toHaveCSS('border-top-style', 'none');
+  await button('Toggle reset').click();
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  await button('Toggle mixed border').click();
+  await expect(section).toHaveCSS('border-top-width', '7px');
+  await expect(section).toHaveCSS('border-right-width', '4px');
+  await button('Toggle mixed border').click();
+  await expect(section).toHaveCSS('border-right-width', '5px');
   assert.ok(await mounted.evaluate((element) => element.isConnected));
   await expect(lines).toContainText('Xα');
   await expect(saved).toBeEnabled();
@@ -266,16 +376,12 @@ export async function proveEditorFaults(browser, url) {
   await expect(section.locator('.reduce-motion .monaco-editor')).toHaveCount(1);
   await expect(section.locator('.monaco-aria-container')).toHaveCount(1);
   await expectHostStyles(page);
-  // One task. No owner ACK can arrive between the click and the next edit.
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
-  await saved.evaluate((button) => {
-    button.click();
-    if (!document.execCommand('insertText', false, 'Y')) throw new Error('No focused input');
-  });
+  await saveThenEdit('Y');
   await expect(lines).toContainText('YXα');
   await expect(saved).toBeEnabled();
-  await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+  await expect(editorStatus).toHaveText('Unsaved changes');
   assert.deepEqual(await bytes(), [...Buffer.from('\uFEFFXα\r\nβ\r\n')]);
 
   await checkHostOverlay(page, lines);
@@ -294,29 +400,35 @@ export async function proveEditorFaults(browser, url) {
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('more');
   await saved.click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(editorStatus).toHaveText('Saved');
   assert.deepEqual(await bytes(), [...Buffer.from('external\nmore')]);
 
+  await guestWriteDuringDelete(page, bytes);
+  await button('pending.txt').click();
+  await expect(lines).toContainText('during load');
+  await bytes('DELETE');
+  await expect(button('pending.txt')).toHaveCount(0);
+  await expect(lines).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
+  await button('file.txt').click();
+  await expect(lines).toContainText('guest update editor-first');
+  assert.deepEqual(await bytes(), [...Buffer.from('guest update editor-first')]);
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('recovery');
-  await saved.evaluate(
-    (button, switchProject) => {
-      button.click();
-      if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
-      switchProject.click();
-    },
-    await button('Switch project').elementHandle(),
-  );
+  await expect(editorStatus).toHaveText('Unsaved changes');
+  await expect(lines).toHaveText('recovery');
+  await saveThenEdit('!', await button('Switch project').elementHandle());
   await expect(page.getByLabel('Unsaved changes to /file.txt')).toHaveValue('recovery!');
   await expect(page.locator('.code > [role=alert]')).toContainText('UTF-8', { timeout: 60_000 });
   await expect(lines).toHaveCount(0);
-  await ready();
+  await ready('editor-second');
   assert.deepEqual(await bytes(), [255]);
   await expectHostStyles(page);
+  await manageNonTextFiles(page, bytes);
   await button('Switch project').click();
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
   await expectHostStyles(page);
 
@@ -332,30 +444,46 @@ export async function proveEditorFaults(browser, url) {
     await expect(alert).toHaveText(
       'Save could not be confirmed. The project may already show this edit. Your draft is still here. Try Save again.',
     );
-    await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+    await expect(editorStatus).toHaveText('Unsaved changes');
     await expect(lines).toHaveText('retained');
+    await expect(button('Delete')).toBeDisabled();
     await expect(saved).toBeEnabled();
   } finally {
     await cdp.send('Storage.overrideQuotaForOrigin', { origin });
   }
   await lines.click();
   await page.keyboard.press('ControlOrMeta+End');
-  await saved.evaluate((button) => {
-    button.click();
-    if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
-  });
+  await saveThenEdit('!');
   await expect(saved).toBeEnabled();
   await expect(lines).toHaveText('retained!');
   await expect(alert).toHaveCount(0);
   assert.deepEqual(await bytes(), [...Buffer.from('retained')]);
   await saved.click();
-  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(editorStatus).toHaveText('Saved');
+  await expect(button('Delete')).toBeEnabled();
   await expect(page.locator('#form')).toHaveText('Idle');
   await expect(alert).toHaveCount(0);
+  try {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+    await button('New file').click();
+    await input.fill('quota.txt');
+    await input.press('Enter');
+    await expect(files.getByRole('alert')).toContainText('/quota.txt failed (applied)');
+    await expect(button('quota.txt')).toBeVisible();
+    await expect(button('file.txt')).toHaveAttribute('aria-current', 'true');
+    await expect(lines).toHaveText('retained!');
+  } finally {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  }
+  await button('quota.txt').click();
+  await button('Delete').click();
+  await button('Confirm delete').click();
+  await expect(button('quota.txt')).toHaveCount(0);
+  await expect(files.getByRole('alert')).toHaveCount(0);
   await button('Toggle project').click();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await button('Toggle project').click();
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(await bytes(), [...Buffer.from('retained!')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);

@@ -92,7 +92,7 @@ const fixtureRoots = {
 };
 const packedRoots = (proof) =>
   proof === 'embed'
-    ? ['@riftydev/react']
+    ? ['@riftydev/sdk', '@riftydev/workbench', '@riftydev/react']
     : ['@riftydev/sdk', '@riftydev/workbench', ...(proof === 'journey' ? ['@riftydev/agent'] : [])];
 const workbenchRoot = resolve(repoRoot, 'packages/workbench');
 const keepTemp = process.argv.includes('--keep');
@@ -1265,7 +1265,14 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
+  // A second copy must drop old Workbench chunks and keep the host's other assets.
+  await run('node', ['copy-assets.mjs'], { cwd: consumerRoot });
+  const staged = resolve(consumerRoot, 'build/public');
+  await writeFile(resolve(staged, 'rifty/obsolete.js'), 'old chunk', { flag: 'wx' });
+  await writeFile(resolve(staged, 'host.txt'), 'host', { flag: 'wx' });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  await assert.rejects(stat(resolve(consumerRoot, 'dist/rifty/obsolete.js')), { code: 'ENOENT' });
+  assert.equal(await readFile(resolve(consumerRoot, 'dist/host.txt'), 'utf8'), 'host');
   await cp(resolve(repoRoot, 'tests/integration/fixtures/embed-editor'), consumerRoot, {
     recursive: true,
   });
@@ -1300,15 +1307,11 @@ async function proveEmbeddedApp(consumerRoot) {
       );
       try {
         await waitForHttp(url, server, 30_000);
-        await proveEmbed(url, dev, { waitForHmrBridge, assertHmrProof });
-        if (!dev)
-          assert.ok(
-            registry.responses.some(
-              ({ kind, packageName, status }) =>
-                kind === 'tarball' && packageName === 'vite' && status === 200,
-            ),
-            'built host installed Vite from registry',
-          );
+        await proveEmbed(url, dev, {
+          waitForHmrBridge,
+          assertHmrProof,
+          registryResponses: registry.responses,
+        });
       } finally {
         await server.stop();
       }

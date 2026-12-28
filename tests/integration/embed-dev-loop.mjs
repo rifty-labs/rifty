@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { browseFiles, nestedCreation, protectDirtyFile, rejectOverwrite } from './embed-files.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const preview = 'iframe[title="Live preview"]';
@@ -61,16 +62,16 @@ async function livePreview(page, open, message) {
   assert.equal(await iframe.evaluate((node) => node.src), response.url());
   assert.equal(await app.evaluate(() => location.href), new URL('/', page.url()).href);
   assert.ok(page.workers().length > 0, 'project workers started');
+  assert.equal(await hasWorkbenchClaim(page), true);
   return { app, url: response.url() };
 }
 
-async function closeProject(page, url) {
+async function closeProject(page, url, expectWorkersClosed) {
   await button(page, 'Close project').click();
   await expect(button(page, 'Open project')).toBeVisible();
   await expect(page.locator(preview)).toHaveCount(0);
-  await expect
-    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
-    .toEqual([]);
+  await expectWorkersClosed();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   const retired = await page.evaluate(async (path) => {
     const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     return {
@@ -247,6 +248,8 @@ async function save(page, source) {
   await expect(close).toBeDisabled();
   await close.evaluate((element) => element.click());
   await expect(page.locator(editor)).toContainText(source.trim());
+  await protectDirtyFile(page);
+  await page.locator(editor).click();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, 'Discard changes')).toBeFocused();
@@ -284,54 +287,61 @@ async function nameFile(page, action, name) {
   await expect(button(page, name)).toBeVisible();
 }
 
-class MissingFileTree extends Error {}
-
-// FIT expected failure. Remove this wrapper when the file tree lands.
-export async function expectMissingFileTree(page, url, hmr) {
-  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingFileTree);
-}
-
-/** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
-export async function expectEmbedDevLoop(page, url, hmr) {
+/** Fresh Chromium page on the packed app. */
+export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr }) {
+  const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (entry) => {
     if (entry.type() === 'error' && entry.text().includes('Workbench close failed'))
       errors.push(entry.text());
   });
+  // Other fixture pages also install Vite against the same registry.
+  const beforeInstall = registryResponses.length;
   const first = await livePreview(page, () => page.goto(url), initial);
+  assert.ok(
+    registryResponses
+      .slice(beforeInstall)
+      .some(
+        ({ kind, packageName, status }) =>
+          kind === 'tarball' && packageName === 'vite' && status === 200,
+      ),
+    'built host installed Vite from registry',
+  );
   await checkTerminalViews(page, first.app);
+  await expect(page.locator(editor)).toContainText(initial);
+  await browseFiles(page);
   const message = `saved-${Date.now()}`;
-  const missingTree =
-    (await button(page, 'message.ts').count()) === 0 &&
-    (await button(page, 'New file').count()) === 0 &&
-    (await page.getByRole('tree').count()) === 0;
-  if (!missingTree) await button(page, 'message.ts').click();
+  await button(page, 'message.ts').click();
   await editAndObserveHmr(page, first.app, message, hmr);
-  if (missingTree) {
-    await button(page, 'Close terminal').click();
-    await expect(page.locator('.xterm')).toHaveCount(0);
-    await expect(first.app).toHaveText(message);
-    await closeProject(page, first.url);
-    const reopened = await reopenProject(page, message);
-    await expect(page.locator(editor)).toContainText(message);
-    await closeProject(page, reopened.url);
-    assert.deepEqual(errors, []);
-    throw new MissingFileTree('Saved Monaco edit survived HMR and reopen, but no file tree');
-  }
 
+  await nestedCreation(page);
   await nameFile(page, 'New file', 'note.txt');
+  await expect(button(page, 'note.txt')).toHaveAttribute('aria-current', 'true');
   await button(page, 'note.txt').click();
   await expect(page.locator(editor)).toHaveText('');
   const note = `note-${message}`;
+  // A save between intent and confirmation must defeat the old remove CAS.
+  await button(page, 'Delete').click();
   await save(page, note);
+  await button(page, 'Confirm delete').click();
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files.getByRole('alert')).toContainText('/note.txt changed');
+  await expect(page.locator(editor)).toHaveText(note);
+  await rejectOverwrite(page, note);
   await nameFile(page, 'Rename', 'renamed.txt');
   await expect(button(page, 'note.txt')).toHaveCount(0);
+  await expect(button(page, 'renamed.txt')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator(editor)).toHaveText(note);
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
-  await closeProject(page, first.url);
+  await expect(first.app).toHaveText(message);
+  await closeProject(page, first.url, expectWorkersClosed);
 
+  const beforeReopen = registryResponses.length;
   const reopened = await reopenProject(page, message);
+  assert.equal(registryResponses.length, beforeReopen, 'trusted reopen reached the registry');
+  await expect(page.locator(editor)).toContainText(message);
   await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(message);
   await expect(button(page, 'note.txt')).toHaveCount(0);
@@ -340,6 +350,8 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await button(page, 'Delete').click();
   await button(page, 'Confirm delete').click();
   await expect(button(page, 'renamed.txt')).toHaveCount(0);
-  await closeProject(page, reopened.url);
+  await expect(page.locator(editor)).toHaveCount(0);
+  await expect(button(page, 'Rename')).toHaveCount(0);
+  await closeProject(page, reopened.url, expectWorkersClosed);
   assert.deepEqual(errors, []);
 }
