@@ -286,7 +286,8 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
-  // Whatever else one batch does at that root, its removal still finds the record there.
+  // Whatever else one batch does at that root, its removal still finds the record there. The
+  // executor gives one transition per root today: these rows hold the merge to it.
   it.each([
     ['a revoke', { mode: 'revoke', root: ROOT }],
     ['a demote', { mode: 'demote', project: project(ROOT) }],

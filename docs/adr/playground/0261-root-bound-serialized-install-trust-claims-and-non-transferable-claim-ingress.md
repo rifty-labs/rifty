@@ -80,11 +80,11 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   > mutation's FIFO slot rewrites it in place as a claim no install holds,
   > proves that, then the program's own removal takes it, so a command that
   > looks first still finds it; a call that never reaches the removal leaves it
-  > there, untrusted. no-COI: `InstallClaimFs`, ordered on the replica). The
+  > there as that untrusted claim, its bytes and time rewritten. no-COI: `InstallClaimFs`, ordered on the replica). The
   > tree's time is kept, as on Node where no claim was written. A missing claim
   > answers ENOENT, as Node. Its mode bits are a program's too (`chmod`,
   > `fchmod`; PR 1866). Everything else stays `EPERM`: create, overwrite, write
-  > (by path or by a file opened on it, truncate), copy to, rename to/from (a
+  > (by path or by a file opened on it, truncate), copy to/from, rename to/from (a
   > move to another mount too), a link or directory at it, utimes, a removal
   > resolved inside a contents scope (`git rm`), and page HostCommit removal.
 - The shared owner mutation seam owns one recursive ingress policy. It plans
