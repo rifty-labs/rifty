@@ -18,12 +18,11 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
-import { isIPv4 } from '../ip-address.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
 import type { Inflow, Pipe, PipeKnock, PipeLine } from '../pipe.ts';

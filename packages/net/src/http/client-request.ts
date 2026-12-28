@@ -545,6 +545,7 @@ export class ClientRequest extends EventEmitter {
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
+      this.#flushOutput();
       if (callback) this.#writes.add(callback);
       return;
     }
@@ -561,12 +562,15 @@ export class ClientRequest extends EventEmitter {
     }
     const socket = this.socket;
     if (!socket?.writable) return;
-    const output = this.outputData;
-    this.outputData = [];
-    this.#outputHeld = false;
-    for (const { callback } of output) if (callback) this.#writes.add(callback);
+    this.#flushOutput();
     this.#writes.connect(socket);
     this.#startDispatch();
+  }
+
+  #flushOutput(): void {
+    for (const { callback } of this.outputData) if (callback) this.#writes.add(callback);
+    this.outputData = [];
+    this.#outputHeld = false;
   }
 
   /** `_http_client.js:501` */
@@ -742,6 +746,8 @@ export class ClientRequest extends EventEmitter {
     const socket = this.socket;
     if (this.#dispatchStarted || socket === null || !this.#sent) return;
     this.#dispatchStarted = true;
+    // First: an answer must find the socket connected, also to a write of a `'socket'` listener.
+    runInFrame(this.#frame, () => this.#writes.connect(socket), undefined, []);
     void this.#dispatch(socket);
   }
 

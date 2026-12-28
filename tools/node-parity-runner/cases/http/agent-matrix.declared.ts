@@ -216,12 +216,6 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest._implicitHeader',
   },
   {
-    match: /^request\/egress\/package\/socks-proxy-agent$/,
-    verdict: 'refused',
-    why: "socks-proxy-agent's own connect runs, as in Node, and resolves the target first; rifty's dns.lookup is refused (backlog net/http-agent-connect-intent)",
-    feature: () => "dns.lookup('HOST')",
-  },
-  {
     match: /^request\/egress\/globalAgent\/https-proxy-agent$/,
     verdict: 'declared',
     why: 'The local proxy connection cannot carry CONNECT. Neither endpoint receives bytes.',

@@ -81,13 +81,9 @@ const PASSED = `
    Duration  #
 
 `;
-/**
- * Colours, times and the order of the two files (each runs in a process of its own); `eval` is the
- * frame name of code `vm` ran (compat modules.md, "Host-realm frame shape").
- */
+/** Colours, times and the order of the two files: each runs in a process of its own. */
 const masked = (text: string): string => {
   const lines = stripVTControlCharacters(text)
-    .replace(' ❯ eval src/', ' ❯ src/')
     .replace(/\b\d+ms$/gmu, '#ms')
     .replace(/^( {3}(?:Start at|Duration) {2}).*$/gmu, '$1#')
     .split('\n');

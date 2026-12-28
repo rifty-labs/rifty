@@ -1,4 +1,4 @@
-import { type GitIdentity, TagRefusal, type makeGit } from '@riftydev/git';
+import { type GitIdentity, TagRefusal, configBoolean, type makeGit } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutOrFatal } from './_git-checkout.ts';
 import { tidy } from './_git-message.ts';
@@ -108,7 +108,7 @@ async function create(
   tagger: () => Promise<GitIdentity>,
 ): Promise<number> {
   const signs = async (key: string) =>
-    /^(true|yes|on|-?[1-9]\d*)$/i.test((await g.getConfig(`tag.${key}`)) ?? '');
+    configBoolean((await g.getConfig(`tag.${key}`, 'true')) ?? 'false') !== false;
   if (sign && (await signs('gpgSign'))) throw lacking(TAG, 'gpgSign');
   // git: `-a` on the line overrules this one, `--no-sign` does not.
   if (message !== undefined && !annotate && (await signs('forceSignAnnotated')))
@@ -121,7 +121,7 @@ async function create(
     ...(object === undefined ? {} : { object }),
     ...(message === undefined ? {} : { annotated: true, message, tagger: await tagger() }),
   });
-  if (nested && !/^(false|no|off|0)$/i.test((await g.getConfig('advice.nestedTag')) ?? ''))
+  if (nested && configBoolean((await g.getConfig('advice.nestedTag', 'true')) ?? 'true') !== false)
     stderr.write(
       [
         'You have created a nested tag. The object referred to by your new tag is',

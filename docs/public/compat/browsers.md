@@ -108,7 +108,8 @@ Node's own readline on Chromium 108), the owned-worker global installer site in
   ([ceiling](../../backlog/runtime-js/quickjs-emscripten-symbol-dispose-chromium108.md)).
 - **Blocking Chromium 108 worker-realm lane:** `browser-floor-chromium` (`tests/browser-floor/`,
   run locally with `pnpm test:browser-floor`) runs on real Playwright 1.28.1 `chromium-1033`
-  (Chromium 108.0.5359.29) in `merge_group` and gates `CI gate`. It covers worker-realm runtime
+  (Chromium 108.0.5359.29) on every PR's head before it merges (else on its merge-queue candidate)
+  and on `main` after, and gates each of those runs. It covers worker-realm runtime
   bundles (`fs`, `events`, primordials, stream core, `installNodeRuntime`, `worker-entry`,
   `no-coi-toolchain-owner`, `no-coi-child-worker`) and verifies that loading `@riftydev/sdk` in the
   page realm leaves `Symbol.dispose` / `Symbol.asyncDispose` undefined.
