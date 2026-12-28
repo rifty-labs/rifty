@@ -883,49 +883,53 @@ Emitted 'error' event${ctorInfo} at:
       }
       __name(listenerCount, "listenerCount");
       async function once(emitter, name, options = kEmptyObject) {
-        validateObject(options, "options");
-        const { signal } = options;
-        validateAbortSignal(signal, "options.signal");
-        if (signal?.aborted)
-          throw new AbortError(void 0, { cause: signal.reason });
-        return new \u00AA.w(new Promise2((resolve, reject) => {
-          const errorListener = /* @__PURE__ */ __name((err) => {
-            emitter.removeListener(name, resolver);
+        try {
+          validateObject(options, "options");
+          const { signal } = options;
+          validateAbortSignal(signal, "options.signal");
+          if (signal?.aborted)
+            throw new AbortError(void 0, { cause: signal.reason });
+          return new \u00AA.q(new Promise2((resolve, reject) => {
+            const errorListener = /* @__PURE__ */ __name((err) => {
+              emitter.removeListener(name, resolver);
+              if (signal != null) {
+                eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              }
+              reject(err);
+            }, "errorListener");
+            const resolver = /* @__PURE__ */ __name((...args) => {
+              if (typeof emitter.removeListener === "function") {
+                emitter.removeListener("error", errorListener);
+              }
+              if (signal != null) {
+                eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              }
+              resolve(args);
+            }, "resolver");
+            kResistStopPropagation ??= require2("internal/event_target").kResistStopPropagation;
+            const opts = { __proto__: null, once: true, [kResistStopPropagation]: true };
+            eventTargetAgnosticAddListener(emitter, name, resolver, opts);
+            if (name !== "error" && typeof emitter.once === "function") {
+              emitter.once("error", errorListener);
+            }
+            function abortListener() {
+              eventTargetAgnosticRemoveListener(emitter, name, resolver);
+              eventTargetAgnosticRemoveListener(emitter, "error", errorListener);
+              reject(new AbortError(void 0, { cause: signal?.reason }));
+            }
+            __name(abortListener, "abortListener");
             if (signal != null) {
-              eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              eventTargetAgnosticAddListener(
+                signal,
+                "abort",
+                abortListener,
+                { __proto__: null, once: true, [kResistStopPropagation]: true }
+              );
             }
-            reject(err);
-          }, "errorListener");
-          const resolver = /* @__PURE__ */ __name((...args) => {
-            if (typeof emitter.removeListener === "function") {
-              emitter.removeListener("error", errorListener);
-            }
-            if (signal != null) {
-              eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
-            }
-            resolve(args);
-          }, "resolver");
-          kResistStopPropagation ??= require2("internal/event_target").kResistStopPropagation;
-          const opts = { __proto__: null, once: true, [kResistStopPropagation]: true };
-          eventTargetAgnosticAddListener(emitter, name, resolver, opts);
-          if (name !== "error" && typeof emitter.once === "function") {
-            emitter.once("error", errorListener);
-          }
-          function abortListener() {
-            eventTargetAgnosticRemoveListener(emitter, name, resolver);
-            eventTargetAgnosticRemoveListener(emitter, "error", errorListener);
-            reject(new AbortError(void 0, { cause: signal?.reason }));
-          }
-          __name(abortListener, "abortListener");
-          if (signal != null) {
-            eventTargetAgnosticAddListener(
-              signal,
-              "abort",
-              abortListener,
-              { __proto__: null, once: true, [kResistStopPropagation]: true }
-            );
-          }
-        })).\u00AA;
+          })).\u00AA;
+        } catch (\u00AAe) {
+          throw \u00AA.o(\u00AAe);
+        }
       }
       __name(once, "once");
       function createIterResult(value, done) {

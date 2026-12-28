@@ -37,6 +37,7 @@ createServer(async (request, response) => {
     if (url.pathname === '/held.js') return send(types['.js'], '');
     return send('text/html', page(seen), { 'referrer-policy': 'no-referrer' });
   }
+  if (url.pathname === '/arrived') await held.promise;
   if (url.pathname === '/release') {
     (await held.promise)();
     held = Promise.withResolvers();
