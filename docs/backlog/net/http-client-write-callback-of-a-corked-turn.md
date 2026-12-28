@@ -16,10 +16,13 @@ code: [packages/net/src/http/client-request.ts, packages/net/src/http/agent.ts]
   turn, one `writev` goes out in `end()`, and `cb` runs in the store of `end()`. rifty: in that of `write()`.
 - `write('x')`, then `setImmediate(() => S.run('ender', () => req.end()))` beside the request: Node has connected
   before that immediate, `'finish'` runs in `ender`. rifty connects a timer later: the request's store.
-- `write('a', cb)` before the connection, `req.destroy()` in a `'connect'` listener: Node calls `cb` with `ERR_SOCKET_CLOSED`
-  before the request's `'error'`. rifty: with `ERR_SOCKET_CLOSED_BEFORE_CONNECTION` after its `'close'`.
+- `write('a', cb)` on a connected socket, the request destroyed at once: Node calls `cb` with the destroy's error or
+  `ERR_STREAM_DESTROYED`, with `null` if the write had left (`end()`, `uncork()`). rifty: never calls it.
+- `write('a', cb)` in the `'socket'` listener of a connection already secure (an agent that answers from `tls.connect`'s
+  listener): Node's `cb` runs in the writer's store. rifty: in the request's, and with `EBADF` if it is destroyed at once.
 
 ## Question
 
-Whether one end of the cork (`_http_outgoing.js` `connectionCorkNT`) is worth having for the first; the second
+One model answers all but the second: the cork of a tick (`_http_outgoing.js` `connectionCorkNT`), written on the branch
+`t3/http-client-write-callbacks`; the second
 is the phase in which a local connection completes (`runtime-js/loop-phase-of-current-turn`).

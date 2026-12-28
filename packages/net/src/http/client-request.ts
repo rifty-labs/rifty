@@ -431,7 +431,14 @@ export class ClientRequest extends EventEmitter {
     }
     this.#calls?.push(['write', chunk, encodingOrCb, cb]);
     this.#renderHeaders();
-    const told = done && ((err?: Error) => done(err ?? null));
+    // A destroy before the socket's write completion drops the callback; a close
+    // before its connect fails it.
+    const told = done
+      ? (err?: Error) => {
+          if (err) done(err);
+          else if (!this.destroyed) done(null);
+        }
+      : undefined;
     return this.#held.hold(bytes, told, this.#sent) ?? this.#pass(bytes, told);
   }
 
@@ -525,8 +532,8 @@ export class ClientRequest extends EventEmitter {
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
-      this.#flushOutput(socket);
-      if (callback) this.#writes.add(callback, socket, this.#torn);
+      this.#flushOutput();
+      if (callback) this.#writes.add(callback);
       return;
     }
     this.outputData.push({ callback });
@@ -542,18 +549,13 @@ export class ClientRequest extends EventEmitter {
     }
     const socket = this.socket;
     if (!socket?.writable) return;
-    this.#flushOutput(socket);
+    this.#flushOutput();
     this.#writes.connect(socket);
     this.#startDispatch();
   }
 
-  /** Destroyed before what it wrote left: `end()` alone sends at once. */
-  readonly #torn = (): Error | undefined =>
-    this.destroyed && !this.finished ? streamDestroyedError('write') : undefined;
-
-  #flushOutput(socket: ClientSocket): void {
-    for (const { callback } of this.outputData)
-      if (callback) this.#writes.add(callback, socket, this.#torn);
+  #flushOutput(): void {
+    for (const { callback } of this.outputData) if (callback) this.#writes.add(callback);
     this.outputData = [];
     this.#outputHeld = false;
   }
