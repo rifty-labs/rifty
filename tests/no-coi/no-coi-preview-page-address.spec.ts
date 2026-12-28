@@ -8,6 +8,7 @@ import {
   proveFirstRequest,
   proveForgeryFails,
   proveFramesAndWorkers,
+  proveFramesAtOnce,
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
@@ -20,6 +21,7 @@ import {
   proveRestartedWorkerWaits,
   proveReturn,
   proveRouters,
+  proveSavedFileClaimsNothing,
 } from '../browser-unit/fixtures/page-address.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, test } from './fixtures/test.ts';
@@ -116,6 +118,8 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url));
+    await test.step('frames at once', () => proveFramesAtOnce(page, url));
+    await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
