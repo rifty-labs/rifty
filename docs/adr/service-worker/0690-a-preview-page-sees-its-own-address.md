@@ -99,6 +99,16 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   meanwhile (a page in a tab of its own is the host, and may not until the head is there).
   `SerializedRequest.browser` says it is no document, so no script goes into it. Rejected: a `fetch`
   into a `blob:` (a file held whole), a navigation of the page itself (`beforeunload`, one at a time).
+- **The page has no `navigator.serviceWorker`** (2026-12-28). It cannot have a second service worker beside ours: a scope of an
+  origin has one registration and a page one controller, both are the preview's, and the browser asks for the script
+  of `register()` past every service worker, at the host's server; `Service-Worker-Allowed` changes none of it. Left
+  there the property lied: `register('/sw.js')` gave the page rifty's own registration and `vite-plugin-pwa` said
+  "registered"; `ready.then((r) => r.unregister())`, a habit of Create React App, took the preview away; MSW's
+  documented page stayed blank. So the script takes the property off `Navigator.prototype` before the page's first, off
+  a blank child's too, and keeps the getter. That is a state browsers have, which tools look for: MSW then mocks in the
+  page. No warning in the console: such a browser gives none. No boundary: the host's window still has it. Rejected: a
+  container of ours whose `register()` refuses, as MSW and a PWA find it and stop there. An emulated one:
+  `docs/backlog/epics/preview-page-service-worker`.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected

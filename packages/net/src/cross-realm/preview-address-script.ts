@@ -43,6 +43,10 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * the program. The clock is taken before the program may put a fake one in its place. `object` and `embed` are not
  * looked at: their requests go past the Service Worker (Fetch standard).
  *
+ * `hide`: the page has no `navigator.serviceWorker`, as in a browser without service workers. There is one per scope,
+ * the preview's: `register()` would fail or hand the page that one, `unregister()` take the preview away. First of all,
+ * without the Navigation API too. A child's is asked for by our getter, and is back for the page that gets its window.
+ *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
  * neither sees it nor forbids it by a CSP, and may leave: then the next download removes the frame, as
@@ -72,8 +76,14 @@ export function previewAddressClientScript(port: number, previewPrefix?: string)
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
   return `(() => {
 'use strict';
-const nav = window.navigation, sw = navigator.serviceWorker;
-if (!nav || !sw) return;
+const hide = (win) => {
+const owner = win.Navigator.prototype, was = Object.getOwnPropertyDescriptor(owner, 'serviceWorker');
+delete owner.serviceWorker;
+return was;
+};
+const container = hide(window)?.get, nav = window.navigation;
+if (!nav || !container) return;
+const containerOf = (win) => container.call(win.navigator), sw = containerOf(window);
 const own = ${JSON.stringify(own)}, path = location.pathname;
 if ((path + '/').startsWith(own + '/') && performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) {
 const state = nav.currentEntry?.getState();
@@ -232,6 +242,10 @@ wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() 
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
+if (win !== window) {
+const was = hide(win);
+if (was) on('pagehide', (e) => { if (!e.persisted) Object.defineProperty(win.Navigator.prototype, 'serviceWorker', was); });
+}
 listenAll();
 };
 const mine = ({ url, newWindow }) => {
@@ -261,7 +275,7 @@ if (type === '${PREVIEW_RETURN_ASK}') { event.stopImmediatePropagation(); event.
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
 Promise.all(children(window).filter((child) => attempt(() => bare(child.location.href) === bare(nameless))).map((child) => new Promise((claimed) => {
-const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceWorker.controller;
+const { port1, port2 } = new MessageChannel(), worker = containerOf(child).controller;
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);

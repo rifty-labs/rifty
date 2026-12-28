@@ -53,6 +53,14 @@ const frameOf = (page: Page, name: string): Frame => {
   return frame;
 };
 
+/** The container a page of the preview does not have (`preview-page-sw.spec.ts`), by the host's getter. */
+const containerOf = (frame: Frame) =>
+  frame.evaluateHandle(() => {
+    const { prototype } = (top as typeof globalThis & Window).Navigator;
+    const { get } = Object.getOwnPropertyDescriptor(prototype, 'serviceWorker') ?? {};
+    return get?.call(navigator) as ServiceWorkerContainer;
+  });
+
 /** {@link seen} of a frame that may not be there yet, or be on its way elsewhere. */
 const shown = async (page: Page, name: string) => {
   const frame = page.frame({ name });
@@ -990,7 +998,9 @@ export async function proveLoadingFrames(page: Page, url: string): Promise<void>
     );
   const release = () => frame.evaluate(() => fetch('/release').then((response) => response.text()));
   const controlled = () =>
-    frameOf(page, 'held').evaluate(() => navigator.serviceWorker.controller !== null);
+    containerOf(frameOf(page, 'held')).then((its) =>
+      its.evaluate((its) => its.controller !== null),
+    );
   /** What the frame is before its page is asked for, and how that is done. */
   const ways: readonly [name: string, before: Record<string, string>, go: string][] = [
     ['src', { src: '/held' }, ''],
@@ -1260,9 +1270,9 @@ export async function proveHostKeepsItsOwn(page: Page, url: string): Promise<voi
 export async function proveForgeryFails(page: Page, url: string, otherUrl?: string): Promise<void> {
   const other = otherUrl === undefined ? null : await openFrame(page, otherUrl, 'other');
   const frame = await openFrame(page, `${url}frames`, 'program');
-  const forge = (target: Frame) =>
-    target.evaluate(() => {
-      const worker = navigator.serviceWorker.controller as ServiceWorker;
+  const forge = async (target: Frame) =>
+    (await containerOf(target)).evaluate((its) => {
+      const worker = its.controller as ServiceWorker;
       const versions = { frameVersion: '1', routingVersion: '9' };
       for (const message of [
         { type: 'rifty:preview:child/v1', token: 'forged', port: 3000 },
