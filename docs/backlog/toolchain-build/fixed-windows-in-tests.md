@@ -25,7 +25,6 @@ P = `tools/node-parity-runner/cases`, B = `tests/browser-unit`, N = `tests/no-co
 
 | row | window | measured |
 |---|---|---|
-| P/`http/client-async-context`:45 | 20 ms, a 5 ms reply inside | red at /10; green with blocks |
 | P/`crypto/password-hashing`:68 | 200 ms over scrypt's ~21 ms | Node red at /10; the case takes ~500 ms of the 1000 ms drain cap |
 | P/`http/client-pipeline-closed-response`:23 | | rifty red at /20 |
 | P/`http/server-socket-reply`:30 | | rifty red at /20 |

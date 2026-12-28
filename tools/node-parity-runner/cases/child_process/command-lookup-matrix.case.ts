@@ -178,14 +178,24 @@ const settle = (child) =>
   });
 // A \`#!\` form's cell carries env's stderr lines too: they name what env was given
 // (sh's own not-found wording is a declared difference, backlog shell/sh-not-found-diagnostic).
-const settleErr = (child) =>
+// GNU env is the reference. uutils 0.10.0 adds a hint even without whitespace
+// and a dollar sign before the quoted CRLF name. Adjust only the native oracle.
+const uutils = !process.versions.rifty &&
+  cp.execFileSync('/usr/bin/env', ['--version'], { encoding: 'utf8' }).includes('uutils');
+const settleErr = (form, child) =>
   new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', (c) => (stdout += c));
     child.stderr?.on('data', (c) => (stderr += c));
     child.on('error', (e) => resolve('error ' + e.code));
-    const envLines = () => stderr.split('\\n').filter((l) => l.startsWith('/usr/bin/env: ')).join('\\n');
+    const extraHint = uutils && ['ts-node', 'long-name', 'eof-empty-argument'].includes(form);
+    const envLines = () => stderr.split('\\n')
+      .map((line) => line.startsWith('/usr/bin/env: ') ? line.slice('/usr/bin/'.length) : line)
+      .filter((line) => line.startsWith('env: '))
+      .filter((line) => !(extraHint && line === 'env: use -[v]S to pass options in shebang lines'))
+      .map((line) => uutils && form === 'crlf-env' ? line.replace("$'node\\\\r'", "'node\\\\r'") : line)
+      .join('\\n');
     child.on('close', (code) => resolve('code=' + code + ' out=' + out(stdout) + ' err=' + out(envLines())));
   });
 // A refusal is a cell's value (Node never throws here).
@@ -221,7 +231,7 @@ const start = (route, line, env) => {
     for (const route of ${JSON.stringify(FORM_ROUTES)}) {
       let cell;
       try {
-        cell = await settleErr(route === 'sh-c' ? cp.spawn('/bin/sh', ['-c', 'tool ARG'], { env }) : cp.spawn('tool', ['ARG'], { env }));
+        cell = await settleErr(form, route === 'sh-c' ? cp.spawn('/bin/sh', ['-c', 'tool ARG'], { env }) : cp.spawn('tool', ['ARG'], { env }));
       } catch (error) {
         cell = 'throw ' + String(error.message).split(' (')[0];
       }

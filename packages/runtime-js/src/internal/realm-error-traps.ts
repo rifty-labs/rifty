@@ -4,7 +4,7 @@
  * The loop they report to: `event-loop-keepalive.ts`.
  */
 import { browserGlobals } from '@riftydev/io';
-import { closeTurn, openTurn, runReport } from '@riftydev/io/internal';
+import { closeTurn, openTurn, rejectionFrame, runInFrame, runReport } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -98,6 +98,14 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
  * browser report. An exit signal is never dispatched: the drain carries its code.
  */
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
+  // Its listeners run in the async context it was rejected in, as in Node.
+  const frame = rejectionFrame(promise, reason);
+  return frame === undefined
+    ? unhandled(reason, promise)
+    : (runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean);
+}
+
+function unhandled(reason: unknown, promise: unknown): boolean {
   countRejectionEvent();
   noteRejection(reason);
   // An exit signal requested its exit when thrown; one that is not this run's
