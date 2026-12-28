@@ -146,6 +146,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly #claimGuard: InstallClaimGuard;
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   readonly withRevokedClaimsNow: InstallClaimGuard['withRevokedNow'];
+  readonly #claims: InstallStampClaimIo;
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
   readonly #appliedJournal: OwnerVfsAppliedJournal;
@@ -177,12 +178,12 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         this.#assignSubtree(root, this.#treeRevision, assigned);
       }
     }
-    const installStampClaims = claimsKeepingTreeTime(this.#fs, {
+    const installStampClaims = (this.#claims = claimsKeepingTreeTime(this.#fs, {
       read: (root: string) => this.#readInstallStampClaim(root),
       write: (root: string, data: Uint8Array, claimOptions: { readonly mkdirTree: boolean }) =>
         this.#writeInstallStampClaim(root, data, claimOptions),
       remove: (root: string) => this.#removeInstallStampClaim(root),
-    });
+    }));
     receiveCompositionCapabilities?.(
       Object.freeze({
         installStampClaims,
@@ -305,8 +306,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     const normalized = normalizeOwnerPath(path);
+    if (this.#claimGuard.takeRevoked(normalized, options.recursive === true, this.#claims)) return;
     this.#claimGuard.assertRemoval(normalized, options.recursive === true);
-    if (this.#claimGuard.takeRevoked(normalized)) return; // Its revocation removed it.
     const tracked = this.#trackedSubtree(normalized);
     if (tracked.length > 0) this.#assertRevisionAvailable();
     this.#fs.rmSync(normalized, options);

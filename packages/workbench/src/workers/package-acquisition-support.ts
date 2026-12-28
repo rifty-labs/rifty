@@ -57,7 +57,7 @@ export function canonicalTransitions(
   const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
     const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
     return raw.mode === 'revoke'
-      ? { mode: 'revoke', root }
+      ? { ...raw, root }
       : { mode: 'demote', project: { ...raw.project, root } };
   });
   const byRoot = new Map<string, PackageMutationTransition>();

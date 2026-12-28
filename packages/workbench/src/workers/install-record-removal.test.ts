@@ -5,6 +5,7 @@
  * runtime-js' fs handlers call it. no-COI: the Worker's `InstallClaimFs`.
  */
 import type { FsSync, VfsMutationIntent } from '@riftydev/vfs';
+import { Shell } from '@riftydev/shell';
 import { guardVfsMutations } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
@@ -13,17 +14,19 @@ import {
   type InstallStampAuthority,
   createInstallStampAuthority,
 } from '../glue/install-stamp-authority.ts';
-import { installStampPath } from '../glue/install-stamp.ts';
+import { installStampPath, readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import {
   applyPackageAwareHostCommit,
   createPackageMutationExecutor,
 } from '../glue/package-mutation-executor.ts';
+import { createGuestLayout } from './guest-layout.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
   type PackageAcquisitionProject,
   createPackageAcquisitionAuthority,
 } from './package-acquisition-authority.ts';
+import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 
 const ROOT = '/workspace';
 const RECORD = installStampPath(ROOT);
@@ -103,9 +106,11 @@ describe('COI: a program removes the install record', () => {
     ['rmSync recursive force (npm ci, each entry)', { recursive: true, force: true }],
     ['rmSync force', { force: true }],
   ] as const)('%s revokes the claim first, then succeeds as on Node', async (_name, options) => {
+    // At its flush: is anything at the record still trusted?
     const flushes: boolean[] = [];
     const { owner, stamps, program } = await coi(async () => {
-      flushes.push(owner.existsSync(RECORD));
+      const stamp = readInstallStampSync(owner, ROOT);
+      flushes.push(stamp !== null && stampTrusted(stamp));
       return { failures: [], total: 0 };
     });
     let flushedBeforeApply: number | undefined;
@@ -162,17 +167,17 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('absent');
   });
 
+  // Node removes nothing a call never reached: the record stays, untrusted.
   it("a slot's revocation it did not use for a removal ends with the slot", async () => {
-    const { owner, program } = await coi();
+    const { owner, stamps, program } = await coi();
     await expect(
       program([{ kind: 'rm', path: RECORD }], () => {
         throw new Error('the caller ended first');
       }),
     ).rejects.toThrowError('the caller ended first');
-    expect(owner.existsSync(RECORD)).toBe(false);
-    expect(() => owner.rmSync(RECORD, {})).toThrowError(
-      expect.objectContaining({ code: 'ENOENT' }),
-    );
+    expect(owner.existsSync(RECORD)).toBe(true);
+    expect(() => owner.rmSync(RECORD, {})).toThrowError(/EPERM/);
+    await expect(trusted(stamps)).resolves.toBe('absent');
   });
 
   // As in Node's tree, where no claim was ever written: npm's hidden lockfile stays as fresh.
@@ -232,6 +237,24 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
+  // As `git rm` of a tracked record: its paths resolve in the slot, the record is no removal there.
+  it('a contents-scoped batch removing the record stays EPERM before anything applies', async () => {
+    const { owner, stamps, program } = await coi();
+    let applied = false;
+    const intents: VfsMutationIntent[] = [
+      { kind: 'replace-contents', path: ROOT },
+      { kind: 'rm', path: RECORD },
+    ];
+    await expect(
+      program(intents, () => {
+        applied = true;
+      }),
+    ).rejects.toThrowError(/EPERM/);
+    expect(applied).toBe(false);
+    expect(owner.existsSync(RECORD)).toBe(true);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
   it.each(BELOW_RECORD)(
     '%s below the record answers as Node and keeps the claim',
     async (_name, options) => {
@@ -268,6 +291,49 @@ describe('COI: a program removes the install record', () => {
     const record = installStampPath(inner);
     await program([{ kind: 'rm', path: record }], () => owner.rmSync(record, {}));
     await expect(trusted(stamps, inner)).resolves.toBe('absent');
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+});
+
+/** Typed in the project terminal over the owner, its guard the package FIFO. */
+async function terminal(line: string) {
+  const { owner, stamps, mutations } = await coi();
+  const namespace = createProjectTerminalNamespace({
+    layout: createGuestLayout('/home/project', ROOT),
+    fileSystem: owner,
+    mutationGuard: (batch, run) => mutations.guardedMutationNow(batch, run),
+  });
+  namespace.fileSystem.mkdirSync('/tmp', { recursive: true });
+  const shell = new Shell({
+    cwd: '/home/project',
+    fileSystem: namespace.fileSystem,
+    mutationGuard: namespace.mutationGuard,
+  });
+  const { exitCode, stderr } = await shell.run(line);
+  return { exitCode, stderr, owner, stamps, tmp: namespace.fileSystem.existsSync('/tmp/x') };
+}
+
+describe('COI: typed in the terminal', () => {
+  // bash 5 over the same files (scratch oracle, 2026-12-28): exit 0, what is listed left.
+  it.each([
+    ['rm node_modules/.rifty-install-stamp.json', ['.bin', 'pkg']],
+    ['rm -r node_modules/.[!.]* node_modules/*', []],
+  ])('%s: exit 0 as bash, the claim gone', async (line, left) => {
+    const { exitCode, stderr, owner, stamps } = await terminal(line);
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+    expect(owner.readdirSync(`${ROOT}/node_modules`).map(({ name }) => name)).toEqual(left);
+    await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  // A move to another mount is a rename of the record: EPERM as on main, nothing lost.
+  it('mv of the record to another mount stays EPERM and keeps the claim', async () => {
+    const { exitCode, stderr, owner, stamps, tmp } = await terminal(
+      'mv node_modules/.rifty-install-stamp.json /tmp/x',
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/EPERM/);
+    expect(owner.existsSync(RECORD)).toBe(true);
+    expect(tmp).toBe(false);
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 });

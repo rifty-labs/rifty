@@ -77,9 +77,14 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   > Corrected (2026-12-28): a program's removal of the claim (`unlink`/`rm` of
   > it, or a recursive `rm` of a tree holding it) is allowed: it is that root's
   > revocation, proven durable before the removal applies (COI: the guarded
-  > mutation's FIFO slot; no-COI: `InstallClaimFs`, ordered on the replica). A
-  > missing claim answers ENOENT, as Node. Create, overwrite, write, copy to,
-  > rename to/from stay `EPERM`. Page HostCommit removal stays `EPERM`.
+  > mutation's FIFO slot rewrites it in place as a claim no install holds,
+  > proves that, then the program's own removal takes it, so a command that
+  > looks first still finds it; a call that never reaches the removal leaves it
+  > there, untrusted. no-COI: `InstallClaimFs`, ordered on the replica). The
+  > tree's time is kept, as on Node where no claim was written. A missing claim
+  > answers ENOENT, as Node. Create, overwrite, write, copy to, rename to/from
+  > (a move to another mount too) stay `EPERM`, and so does a removal resolved
+  > inside a contents scope (`git rm`). Page HostCommit removal stays `EPERM`.
 - The shared owner mutation seam owns one recursive ingress policy. It plans
   the actual source-to-target mapping before mutation and covers Shell,
   runtime `fs.*`, page VFS/HostCommit, git worktree writes, project operations,

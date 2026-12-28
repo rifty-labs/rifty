@@ -114,6 +114,8 @@ export const WAYS = {
 export const LINES = {
   terminal: 'rm -rf node_modules',
   terminalEach: 'rm -rf node_modules/.[!.]* node_modules/*',
+  // No `-f`: rm looks at each operand before it removes it.
+  terminalEachLooks: 'rm -r node_modules/.[!.]* node_modules/*',
   // Its dot-entries stay, as on Node: `.bin`, `.package-lock.json` and (rifty) the claim (ADR-0307).
   terminalStar: 'rm -rf node_modules/*',
 } as const;

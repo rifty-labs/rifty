@@ -679,7 +679,7 @@ export function createInstallStampAuthority(options: {
   };
 
   const revoke = (
-    rawInput: { readonly root: string },
+    rawInput: { readonly root: string; readonly inPlace?: true },
     options: InstallStampTransitionOptions = {},
   ): Promise<void> => {
     const input = { root: canonicalAuthorityRoot(rawInput.root) };
@@ -693,7 +693,11 @@ export function createInstallStampAuthority(options: {
       const prior = await readStamp(io, input.root);
       const restorePrior = (): Promise<void> =>
         restoreStampForTransition(state, transitionId, input.root, prior);
-      await removeStamp(io, input.root);
+      // A claim of an epoch no install holds: none promotes it; the program's removal takes it.
+      const dead = `${authorityId}:${++epochSequence}`;
+      if (rawInput.inPlace && prior)
+        await writeRawStamp(io, input.root, pendingInstallStamp(prior, dead, 0, runtimeTier), false);
+      else await removeStamp(io, input.root);
       if (!options.flush) return;
       let report: PersistFailureReport | undefined;
       try {

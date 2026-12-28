@@ -1,5 +1,6 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, isInstallStampPath } from '../glue/install-stamp.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
@@ -100,15 +101,22 @@ export class InstallClaimGuard {
     if (this.#pending?.(path)) throw new Error(`contents write before preflight: ${path}`);
   }
 
-  /** During `run`, `claims` were revoked by this slot for their removal: each removal answers once. */
+  /** During `run`, `claims` were revoked in place by this slot for their removal. */
   withRevokedNow<T>(claims: readonly string[], run: () => MaybeSync<T>): MaybeSync<T> {
     for (const claim of claims) this.#revoked.add(claim);
     return always(run, () => this.#revoked.clear());
   }
 
-  /** Whether the removal of `claim` was this slot's revocation (then it is answered). */
-  takeRevoked(claim: string): boolean {
-    return this.#revoked.delete(claim);
+  /**
+   * The claims a removal of `path` takes that this slot revoked, each once, through `claims` (the
+   * tree's time kept); whether that removal was the claim itself.
+   */
+  takeRevoked(path: string, recursive: boolean, claims: Pick<InstallStampClaimIo, 'remove'>) {
+    const taken = this.revokedBy(path, recursive).filter((root) =>
+      this.#revoked.delete(installStampPath(root)),
+    );
+    for (const root of taken) claims.remove(root);
+    return taken.length > 0 && isInstallStampPath(path);
   }
 
   assertPaths(paths: readonly string[]): void {

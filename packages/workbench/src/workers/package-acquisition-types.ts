@@ -163,7 +163,8 @@ export interface PrepareFirstMaterializationPackagesCommand {
 
 export type PackageMutationTransition =
   | { readonly mode: 'demote'; readonly project: PackageAcquisitionProject }
-  | { readonly mode: 'revoke'; readonly root: string };
+  /** `inPlace`: the record stays, untrusted, for the program's own removal of it. */
+  | { readonly mode: 'revoke'; readonly root: string; readonly inPlace?: true };
 
 export interface GuardedPackageMutationCommand {
   readonly type: 'guarded-mutation';

@@ -83,9 +83,11 @@ export function createPackageMutationExecutor(
   const transitions = (
     intents: readonly VfsMutationIntent[],
     entries?: ReadonlySet<string>,
-    removed: readonly string[] = [],
+    /** Given, the batch's own removals of claims revoke them: no ingress (ADR-0261 correction). */
+    removed?: readonly string[],
   ): PackageMutationTransition[] => {
-    assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
+    const ingress = removed ? intents.filter((i) => !removesClaim(i)) : intents;
+    assertPortableVfsMutationIntents(options.assertPortablePaths, ingress);
     // A replaced parent already covers the claim. Never scan into its old link target.
     const reachable = entries
       ? intents.filter((i) => i.kind !== 'replace' || !replacedParent(options.fs, i.path, entries))
@@ -96,10 +98,11 @@ export function createPackageMutationExecutor(
       reachable,
     );
     // A claim removed itself is revoked, whatever else the batch does there.
-    const revoked = new Set(removed.map((claim) => dirname(dirname(claim))));
+    const revoked = new Set((removed ?? []).map((claim) => dirname(dirname(claim))));
     return sortTransitions([
       ...found.filter((transition) => !revoked.has(transitionRoot(transition))),
-      ...[...revoked].map((root): PackageMutationTransition => ({ mode: 'revoke', root })),
+      // In place: the program's own removal takes it, as a call that looks first expects.
+      ...[...revoked].map((root) => ({ mode: 'revoke' as const, root, inPlace: true as const })),
     ]);
   };
   const preflightNow = <T>(run: PackageEditPreflight<T>, settle: (value: T) => void) =>
@@ -382,13 +385,15 @@ export function vfsMutationIntentPaths(intent: VfsMutationIntent): readonly stri
   return [intent.sourcePath, intent.targetPath];
 }
 
-/** A claim's own removal is no ingress: it revokes (ADR-0261 correction 2026-12-28). */
+/** A claim's own removal; a move to another mount is a rename of it, not one. */
+const removesClaim = (intent: VfsMutationIntent): intent is VfsMutationIntent & { path: string } =>
+  intent.kind === 'rm' && !('crossMount' in intent) && isInstallStampPath(intent.path);
+
 export function assertPortableVfsMutationIntents(
   assertPaths: (paths: readonly string[]) => void,
   intents: readonly VfsMutationIntent[],
 ): void {
-  const ingress = intents.filter((i) => i.kind !== 'rm' || !isInstallStampPath(i.path));
-  assertPaths(ingress.flatMap(vfsMutationIntentPaths));
+  assertPaths(intents.flatMap(vfsMutationIntentPaths));
 }
 
 /** The claims `intents` remove themselves, where they are (links walked): the FIFO head revokes them. */
@@ -396,7 +401,7 @@ function removedClaims(fs: FsSync, intents: readonly VfsMutationIntent[]): strin
   const guard = new InstallClaimGuard(fs);
   return intents.flatMap((intent) => {
     const actual = intent.kind === 'rm' ? physicalIntent(fs, intent) : null;
-    if (!actual || !('path' in actual) || !isInstallStampPath(actual.path)) return [];
+    if (!actual || !removesClaim(actual)) return [];
     return guard.revokedBy(actual.path, false).length > 0 ? [actual.path] : [];
   });
 }
