@@ -4,7 +4,7 @@
  * `module.registerHooks()`, replaced member of `Module` or call of one (ADR-0708). This is the part
  * every loader carries.
  */
-import { Buffer } from '@riftydev/io';
+import { Buffer, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { type ModuleInstance, isLoaderBuiltin } from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
@@ -33,6 +33,8 @@ import {
   packageTypeOf,
 } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
+
+const { SafeMap } = primordials;
 
 /** The file's `sourceURL`. */
 const NODE_FILE = 'node:internal/modules/customization_hooks';
@@ -98,7 +100,7 @@ export interface LoaderHooks {
 
 export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
   let loading: HookedLoading | undefined;
-  const loadedBy = new Map<string, string>();
+  const loadedBy = new SafeMap<string, string>();
   const keyOf = (parent: CjsModule, request: string) => `${parent.path}\0${request}`;
   return {
     get active() {
