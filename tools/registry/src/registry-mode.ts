@@ -1,7 +1,7 @@
 /** Env → `/npm-registry` route config (ADR-0586). One explicit switch: `RIFTY_REGISTRY`. */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -48,7 +48,10 @@ export function registryMode(env: Env): RegistryMode {
 
 /** Verified copies of lock-named tarballs, one per machine: under a checkout each worktree refills it. */
 export function tarballCacheDir(env: Env): string {
-  return join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'rifty', 'registry-tarballs');
+  const xdg = env.XDG_CACHE_HOME ?? '';
+  // XDG: a relative value is invalid and ignored; here it would name a cache per checkout.
+  const base = isAbsolute(xdg) ? xdg : join(homedir(), '.cache');
+  return join(base, 'rifty', 'registry-tarballs');
 }
 
 /** Upstream from env, else the repo's npm config (`.npmrc` `registry=`); never a literal here (D-004). */

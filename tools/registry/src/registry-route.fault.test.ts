@@ -282,7 +282,7 @@ describe('lane start: tarballs of the committed locks', () => {
            process.stdout.write(Buffer.from(await res.arrayBuffer()).toString('hex'));
            await registry.close();`,
         ],
-        { env: { ...lockEnv(), PATH: process.env.PATH, ...env } },
+        { cwd: root, env: { ...lockEnv(), PATH: process.env.PATH, ...env } },
       );
       expect(stdout).toBe(Buffer.from(tarball).toString('hex'));
       expect(existsSync(join(root, 'node_modules'))).toBe(false);
@@ -290,6 +290,7 @@ describe('lane start: tarballs of the committed locks', () => {
     const home = { HOME: join(dir, 'home') };
     await lane('one', home);
     await lane('two', home);
+    await lane('relative-xdg', { ...home, XDG_CACHE_HOME: '.cache' });
     expect(hits).toHaveLength(1);
     expect(existsSync(join(home.HOME, '.cache/rifty/registry-tarballs'))).toBe(true);
     // XDG_CACHE_HOME moves it.
