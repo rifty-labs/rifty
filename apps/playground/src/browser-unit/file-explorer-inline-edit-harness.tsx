@@ -5,10 +5,17 @@ import type { FsOpsTarget } from '../glue/fs-ops.ts';
 
 type Entry = { readonly isDirectory: boolean; readonly data?: Uint8Array };
 
-export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
+export function mountFileExplorerInlineEditHarness(
+  root: HTMLElement,
+  options: {
+    readonly mutations?: Partial<FileExplorerMutations>;
+    readonly onNotify?: (message: string, tone: 'error' | 'success') => void;
+  } = {},
+): FileExplorerMutations {
   const enc = new TextEncoder();
   const entries = new Map<string, Entry>([
     ['/workspace', { isDirectory: true }],
+    ['/workspace/src', { isDirectory: true }],
     ['/workspace/main.ts', { isDirectory: false, data: enc.encode('console.log(1)\n') }],
   ]);
 
@@ -55,10 +62,16 @@ export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
     },
   };
 
-  const mutations: FileExplorerMutations = {
-    createFile: async () => {},
-    createDir: async () => {},
-    deletePath: async () => {},
+  const own: FileExplorerMutations = {
+    createFile: async (path) => {
+      entries.set(path, { isDirectory: false, data: enc.encode('') });
+    },
+    createDir: async (path) => {
+      entries.set(path, { isDirectory: true });
+    },
+    deletePath: async (path) => {
+      entries.delete(path);
+    },
     renameMany: async () => {},
     copyTree: async () => {},
     writeFile: async () => {},
@@ -77,10 +90,12 @@ export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
         root: '/workspace',
         visible: true,
         vfs,
-        mutations,
+        mutations: { ...own, ...options.mutations },
         onOpenFile: () => {},
         onOpenLater: () => () => {},
+        onNotify: options.onNotify,
       }),
     root,
   );
+  return own;
 }

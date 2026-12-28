@@ -158,9 +158,9 @@ export class PreviewFrames {
     await this.restoring;
     const client = clientId === '' ? undefined : await this.#scope.clients.get(clientId);
     let frame = client === undefined ? null : this.#frameOf(client);
-    const nameless = client !== undefined && isNameless(client);
+    const nameless = client && isNameless(client) ? client.url : null;
     const navigates = request.mode === 'navigate';
-    if (frame === null && (nameless || (client === undefined && navigates))) {
+    if (frame === null && (nameless !== null || (client === undefined && navigates))) {
       const opener = await this.#ask({
         navigation: navigates
           ? {

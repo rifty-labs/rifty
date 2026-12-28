@@ -17,6 +17,15 @@ const env = { ...process.env,
   await git('commit', '-m', 'release "1.0" $HOME');
   console.log('log', JSON.stringify(await git('log', '--format=%s')));
   console.log('sh', JSON.stringify((await promisify(exec)('git log --format=%s | cat')).stdout));
+  const fs = require('node:fs');
+  fs.mkdirSync('.git/hooks', {recursive:true});
+  const hook = '.git/hooks/pre-commit';
+  fs.writeFileSync(hook, '#!/bin/sh\\nexit 3\\n', {mode:0o755});
+  try { await git('commit', '--allow-empty', '-m', 'blocked'); }
+  catch (error) { console.log('rejected', String(error.code)); }
+  fs.writeFileSync(hook, '#!/bin/sh\\necho fixed >extra; git add extra\\n');
+  await git('commit', '--allow-empty', '-m', 'checked');
+  console.log('committed', JSON.stringify(await git('show', 'HEAD:extra')));
   const child = spawn('cat', ['note one.txt', '-']);
   child.stdout.on('data', (chunk) => console.log('cat', JSON.stringify(String(chunk))));
   child.on('close', (code) => console.log('close', String(code)));
@@ -27,6 +36,8 @@ const env = { ...process.env,
 export const GIT_PROGRAM_OUTPUT = String.raw`staged "note one.txt\n"
 log "release \"1.0\" $HOME\n"
 sh "release \"1.0\" $HOME\n"
+rejected 1
+committed "fixed\n"
 cat "note\n"
 close 0
 `;

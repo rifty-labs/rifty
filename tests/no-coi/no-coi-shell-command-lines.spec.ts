@@ -1,27 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { type BashCase, bashCases, expectation } from '../../packages/shell/tests/_bash-fixture.ts';
 
 // The agent's no-COI command path runs frozen bash 5 cases (packages/shell/fixtures/bash,
 // ADR-0093), those that start node and npm among them: output, status and files are bash's; what
 // the shell lacks fails by name with nothing applied.
 
 const root = process.cwd().replaceAll('\\', '/');
-const fixture = JSON.parse(
-  readFileSync(`${root}/packages/shell/fixtures/bash/command-lines-bash-5.json`, 'utf8'),
-) as {
-  readonly cases: ReadonlyArray<{
-    readonly id: string;
-    readonly command: string;
-    readonly setup: Readonly<Record<string, string>>;
-    readonly bash: {
-      readonly stdout: string;
-      readonly stderr: string;
-      readonly exit: number;
-      readonly files: Readonly<Record<string, string>>;
-    };
-  }>;
-};
-
 const LINES = [
   'newline-redirects',
   'assign-path-later-line',
@@ -45,15 +29,16 @@ const LINES = [
   'source-file',
   'xtrace',
   'command-exec',
-];
-const GAPS: ReadonlyArray<readonly [id: string, feature: string]> = [
-  ['gap-builtin-in-function', 'shell.builtin'],
-  ['gap-verbose', 'shell.builtin-option'],
-  ['compound-double-bracket', 'shell.compound-command'],
+  'gap-builtin-in-function',
+  'trap-missing-signal',
+  'trap-invalid-option',
+  'gap-umask-in-function',
+  'gap-verbose',
+  'compound-double-bracket',
 ];
 
-function pick(id: string): (typeof fixture.cases)[number] {
-  const found = fixture.cases.find((c) => c.id === id);
+function pick(id: string): BashCase {
+  const found = bashCases.find((c) => c.id === id);
   if (found === undefined) throw new Error(`missing fixture case ${id}`);
   return found;
 }
@@ -71,11 +56,7 @@ interface Observed {
 
 test('no-COI project commands vs bash 5', async ({ page }) => {
   test.setTimeout(300_000);
-  const cases = [
-    ...LINES.map(pick),
-    ...fixture.cases.filter(({ id }) => id.startsWith('program-')),
-    ...GAPS.map(([id]) => pick(id)),
-  ];
+  const cases = [...LINES.map(pick), ...bashCases.filter(({ id }) => id.startsWith('program-'))];
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(
     async ({ root, cases }): Promise<Observed[]> => {
@@ -129,15 +110,15 @@ test('no-COI project commands vs bash 5', async ({ page }) => {
     { root, cases },
   );
 
-  const gaps = new Map(GAPS);
-  for (const [index, { id, setup, bash }] of cases.entries()) {
+  for (const [index, entry] of cases.entries()) {
+    const { id, setup, bash } = entry;
     const { applied, ...row } = observed[index] as Observed;
-    const feature = gaps.get(id);
-    if (feature !== undefined) {
+    const feature = expectation(entry);
+    if (feature !== 'conform') {
       expect
-        .soft({ ...row, applied, files: Object.keys(row.files) }, id)
+        .soft({ ...row, applied }, id)
         .toMatchObject({ status: 'failed', stdout: '', feature, applied: 'no' });
-      expect.soft(row.files, id).toMatchObject(setup);
+      expect.soft(row.files, id).toEqual(setup);
       continue;
     }
     expect.soft(row, id).toEqual({ id, status: 'exited', feature: null, ...bash });

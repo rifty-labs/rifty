@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
-why: the start set + runner bundle nears its gzip cap (569 000 B, 619 000 since 2026-12-26); this is what can leave it, measured, so the next need does not measure again
+why: the start set + runner bundle nears its gzip cap (569 000 B, 608 000 since 2026-12-27); this is what can leave it, measured, so the next need does not measure again
 sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-js-text-that-answers-as-node-s-own.md]
 code: [packages/runtime-js/src/builtins/groups, packages/runtime-js/src/builtins/fetch, packages/net/src/http]
 ---
@@ -41,8 +41,8 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | deep equality | 5.1 | |
 | `wasi` | 4.8 | |
 | WebSocket preview script | 4.3 (minified 2026-12-26) | |
-| `http2` | 2.8 | |
-| `fs.cp` | 2.7 | |
+| `http2` | 2.8 (2.2 since 2026-12-27) | |
+| `fs.cp` | gone 2026-12-27 | |
 
 Together (upper bound): `readline`+`vm` 23.5; `readline`+`vm`+`wasi`+`http2`+deep equality+`fs.cp`+the preview
 script 43.1. Before ADR-0661: `net`+`http` 41.7, acorn 34.7, web streams 22.7, `child_process` 18.6
@@ -61,9 +61,9 @@ What each file brings:
 
 ### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
 
-Taken: a JS CommonJS lexer instead of the wasm one (ADR-0687), the WebSocket bridge's text minified (−1.8 KB,
-PR #1730); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
-by rule.
+Taken: a JS CommonJS lexer instead of the wasm one (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
+(ADR-0687); 2026-12-27 `fs.cp`, zlib's and Brotli's JS inside their wasm, HTTP/2 names by rule (ADR-0640). Built and taken out: the `v8`
+serializer (−4.6): its classes stay behind, and a wrapper's frame costs the program's own in a stack (ADR-0640).
 
 Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
 use), then Node's web streams (`node-webstreams.js`, 77 136 / 20 028; −20.3), which only leave after them. Built without

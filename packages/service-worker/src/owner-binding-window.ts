@@ -13,8 +13,7 @@
  *
  * Window now routes by `port` for falsy-clientId preview traffic (ADR-0160): a
  * unique ready window that advertised the port wins; multiple ready windows for
- * the same port -> 503 isolation (symmetric with the worker `(ownerToken, port)`
- * scoping). A window advertising NO ports keeps the legacy ready-window fallback
+ * the same port -> 503 isolation. A window advertising NO ports keeps the legacy ready-window fallback
  * — for no-clientId preview traffic (`''`/`null` sentinels) the binding prefers
  * an already-ready window over an unready first match (ADR-0031, ADR-0040,
  * ADR-0125).
@@ -86,6 +85,8 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   ): Promise<Client | null> {
     for (;;) {
       const owner = await this.#resolveNow(scope, request, clientId, port);
+      // A Worker of the host asks for itself: it serves no port (ADR-0123).
+      if (owner && 'type' in owner && owner.type !== 'window') return null;
       if (owner || !this.#isSettling?.()) return owner;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -239,7 +240,6 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     const readiness: ReadinessSignal = {
       isReady: (id): boolean => registry.isReady(id),
       isMismatched: (id): boolean => registry.isMismatched(id),
-      ownerToken: (id): string | undefined => registry.ownerToken(id),
       // Returns the registry promise directly — simplest form. The old
       // fixed-microtask-turn invariant is dropped (ADR-0125): handshake tests
       // flush a turn budget, not an exact count, so wrapper unwrap ticks are
@@ -249,7 +249,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       // arrives as a goodbye, which {@link createReadyClientsRegistry}
       // surfaces as `'timeout'` for backward compat. The contract reserves
       // `'gone'` for explicit owner-departed signals, which the window binding
-      // can never distinguish from a plain timeout. Worker bindings do emit it.
+      // can never distinguish from a plain timeout.
       waitForReady: (id, timeoutMs): Promise<'ready' | 'timeout' | 'mismatch' | 'gone'> =>
         registry.waitForReady(id, timeoutMs),
       nextRequestId: (): number => registry.nextRequestId(),

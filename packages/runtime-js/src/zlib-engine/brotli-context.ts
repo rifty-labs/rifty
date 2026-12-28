@@ -2,25 +2,27 @@
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
  * (generated/LICENSE): BrotliEncoderContext and BrotliDecoderContext over brotli.wasm (ADR-0692).
  */
-import { NotImplementedError } from '@riftydev/io/errors';
 import { byteLengthOf } from '@riftydev/io/internal';
+import type { BrotliEngine } from './brotli';
 import { CallerMemory, type CompressionContext } from './caller-memory';
-import { type CompressionError, type OutputMemory, check } from './context';
-import { type BrotliEngine, WasmMemoryError } from './engine';
+import { BROTLI_ENCODE, type CompressionError, type OutputMemory, UNSET } from './checks';
+import { realm } from './realm';
+import { WasmMemoryError } from './wasm-engine';
 
-const { max } = Math;
+const { max } = realm;
 
-/** node_zlib_mode */
-export const [BROTLI_DECODE, BROTLI_ENCODE] = [8, 9];
-export const BROTLI_OPERATION_FINISH = 2;
-const [PARAM_QUALITY, PARAM_LGWIN, PARAM_LARGE_WINDOW] = [1, 2, 6];
+const BROTLI_OPERATION_FINISH = 2;
 const MAX_QUALITY = 11;
-const UNSET = 0xffffffff;
-const [RESULT_ERROR, RESULT_NEEDS_MORE_INPUT] = [0, 2];
+const RESULT_ERROR = 0;
+const RESULT_NEEDS_MORE_INPUT = 2;
 const ERROR_ALLOC_RING_BUFFER_1 = -26;
 const Z_BUF_ERROR = -5;
 /** A call's `size_t` and pointers, one word each. */
-const [AVAIL_IN, NEXT_IN, AVAIL_OUT, NEXT_OUT, ARGS_SIZE] = [0, 4, 8, 12, 16];
+const AVAIL_IN = 0;
+const NEXT_IN = 4;
+const AVAIL_OUT = 8;
+const NEXT_OUT = 12;
+const ARGS_SIZE = 16;
 
 const failed = (message: string, code: string, err = -1): CompressionError => ({
   message,
@@ -35,17 +37,18 @@ const NO_INSTANCE = failed(
 );
 
 class Allocation {
-  engine?: BrotliEngine;
   state = 0;
   prepared = 0;
   dict = 0;
   args = 0;
   input = 0;
-  constructor(private readonly encodes: boolean) {}
+  constructor(
+    private readonly engine: BrotliEngine,
+    private readonly encodes: boolean,
+  ) {}
 
   release(): void {
     const e = this.engine;
-    if (!e) return;
     if (this.state)
       if (this.encodes) e.x.BrotliEncoderDestroyInstance(this.state);
       else e.x.BrotliDecoderDestroyInstance(this.state);
@@ -64,17 +67,12 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
   private error = 0;
 
   constructor(
-    private readonly engineOf: () => BrotliEngine,
+    readonly engine: BrotliEngine,
     private readonly mode: number,
   ) {
     super();
-    this.memory = new Allocation(mode === BROTLI_ENCODE);
+    this.memory = new Allocation(engine, mode === BROTLI_ENCODE);
     this.lastResult = mode === BROTLI_ENCODE ? 0 : 1;
-  }
-
-  get engine(): BrotliEngine {
-    this.memory.engine ??= this.engineOf();
-    return this.memory.engine;
   }
 
   private get encodes(): boolean {
@@ -83,7 +81,6 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
 
   /** Init, then SetParams of every parameter given (`params[key]`, UNSET where not). */
   init(dictionary: Uint8Array | undefined, params?: Uint32Array): CompressionError | null {
-    if (this.encodes && params) refuseWindow(params);
     const x = this.engine.x;
     this.memory.release();
     this.forgetInput();
@@ -170,7 +167,10 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
       e.setU32(args + NEXT_IN, inPtr);
       e.setU32(args + AVAIL_OUT, out.length);
       e.setU32(args + NEXT_OUT, outPtr);
-      const [a, b, c, d] = [args + AVAIL_IN, args + NEXT_IN, args + AVAIL_OUT, args + NEXT_OUT];
+      const a = args + AVAIL_IN;
+      const b = args + NEXT_IN;
+      const c = args + AVAIL_OUT;
+      const d = args + NEXT_OUT;
       this.lastResult = this.encodes
         ? e.x.BrotliEncoderCompressStream(state, flush, a, b, c, d, 0)
         : e.x.BrotliDecoderDecompressStream(state, a, b, c, d, 0);
@@ -202,21 +202,4 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
       return failed('unexpected end of file', 'Z_BUF_ERROR', Z_BUF_ERROR);
     return null;
   }
-}
-
-/**
- * Qualities 10 and 11 keep 8 bytes a window position: 2 GiB at 2^28, more than wasm32 gives in one
- * piece (at 2^29 the size wraps to 0 and the encoder writes over its own memory).
- */
-function refuseWindow(params: Uint32Array): void {
-  check(params.length > PARAM_LARGE_WINDOW, 'params');
-  const quality = params[PARAM_QUALITY] as number;
-  const window = params[PARAM_LGWIN] as number;
-  const large = params[PARAM_LARGE_WINDOW] as number;
-  if (large === UNSET || large === 0 || window === UNSET || (window | 0) < 28) return;
-  if (quality !== UNSET && (quality | 0) < 10) return;
-  throw new NotImplementedError(
-    'zlib.BrotliCompress.BROTLI_PARAM_LGWIN',
-    'a window of 2^28 bytes or more at quality 10 or 11 does not fit wasm32 memory; lower either',
-  );
 }

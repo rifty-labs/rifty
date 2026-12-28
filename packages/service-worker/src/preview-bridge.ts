@@ -2,22 +2,18 @@
  * Bridge between the Service Worker and the realm that owns the
  * `/preview/<port>/*` handler.
  *
- * Today (ADR-0046) the owner is selected by a
- * {@link PreviewOwnerBinding} — {@link FirstWindowOwnerBinding} for the
- * historical window path or {@link WorkerOwnerBinding} for the M11
- * A-023 SW→Worker direct routing. The interceptor stays
- * binding-agnostic: it asks the binding to resolve the owner and to
- * subscribe its readiness listener, then forwards each fetch over a
- * fresh `MessageChannel`.
+ * The owner is a window, selected by a {@link PreviewOwnerBinding}
+ * ({@link FirstWindowOwnerBinding} by default, ADR-0125). The interceptor
+ * asks the binding to resolve the owner and to subscribe its readiness
+ * listener, then forwards each fetch over a fresh `MessageChannel`.
  *
  * Wire format (ADR-0017 phase 1 streaming, plus the ADR-0031 receive-side
  * validation, refined by ADR-0040 into a frame+routing version split):
  *
  *   client→sw  : { type: 'rifty:preview:ready',   frameVersion, routingVersion,
  *                  ownerToken?: string,
- *                  ports?: number[] }            // ownerToken+ports scope
- *                                                // worker claims; additive
- *                                                // optional per ADR-0031.
+ *                  ports?: number[] }            // the ports the window serves, of which
+ *                                                // project; additive optional per ADR-0031.
  *   client→sw  : { type: 'rifty:preview:goodbye', frameVersion, routingVersion,
  *                  ownerToken?: string,
  *                  ports?: number[] }            // teardown
@@ -56,8 +52,9 @@ import {
   parsePreviewPath,
 } from '@riftydev/io';
 import { packSerializedResponse } from './body-transport.ts';
-import { PortAwareOwnerBinding } from './owner-binding-port-aware.ts';
+import { FirstWindowOwnerBinding } from './owner-binding-window.ts';
 import type { PreviewOwnerResolver } from './owner-resolver.ts';
+import { asDownload, downloadUrl } from './preview-download.ts';
 import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
 import {
@@ -77,14 +74,6 @@ import { forEventSource, routePreview } from './route-preview.ts';
 export { canTransferReadableStream, packSerializedResponse } from './body-transport.ts';
 export { FirstWindowOwnerBinding } from './owner-binding-window.ts';
 export type { FirstWindowOwnerBindingOptions } from './owner-binding-window.ts';
-export { PortAwareOwnerBinding } from './owner-binding-port-aware.ts';
-export type { PortAwareOwnerBindingOptions } from './owner-binding-port-aware.ts';
-export { WorkerOwnerBinding } from './owner-binding-worker.ts';
-export type {
-  WorkerOwnerBindingOptions,
-  WorkerOwnerBindingLogger,
-  WorkerPortOwnerResolution,
-} from './owner-binding-worker.ts';
 export { FirstWindowOwnerResolver } from './owner-resolver.ts';
 export type { PreviewOwnerResolver } from './owner-resolver.ts';
 export type {
@@ -187,9 +176,7 @@ export interface MessageHandlerHooks {
   /**
    * Override the {@link PreviewOwnerBinding} that the interceptor uses
    * to resolve owners and subscribe readiness. Defaults to
-   * {@link PortAwareOwnerBinding}: Worker owners that claim the controlling
-   * window's `ownerToken` plus `ports` win, historical window bridge remains the
-   * fallback.
+   * {@link FirstWindowOwnerBinding}.
    *
    * If both `binding` and `resolver` are supplied, `binding` wins and
    * `resolver` is ignored.
@@ -197,12 +184,11 @@ export interface MessageHandlerHooks {
   binding?: PreviewOwnerBinding;
   /**
    * Back-compat hook: override the {@link PreviewOwnerResolver} strategy
-   * used by the default port-aware binding's window fallback. Ignored when
-   * `binding` is supplied.
+   * used by the default binding. Ignored when `binding` is supplied.
    *
    * Deprecation: ADR-0046 collapses owner resolution and readiness
    * behind {@link PreviewOwnerBinding}; swap the resolver via the
-   * `binding` field instead, especially for custom non-window owners.
+   * `binding` field instead.
    */
   resolver?: PreviewOwnerResolver;
 }
@@ -235,19 +221,18 @@ export function createPreviewInterceptor(
   const settledAt = Date.now() + 2 * PREVIEW_READY_HEARTBEAT_MS;
   const binding =
     hooks.binding ??
-    new PortAwareOwnerBinding({
-      window: {
-        ...(hooks.resolver !== undefined ? { resolver: hooks.resolver } : {}),
-        isUntrustedSource: (id, url) => frames.isPreviewDocument(id, url),
-        isSettling: () => frames.restarted && Date.now() < settledAt,
-      },
+    new FirstWindowOwnerBinding({
+      ...(hooks.resolver !== undefined ? { resolver: hooks.resolver } : {}),
+      isUntrustedSource: (id, url) => frames.isPreviewDocument(id, url),
+      isSettling: () => frames.restarted && Date.now() < settledAt,
     });
   const subscription = binding.subscribeReadiness(scope);
 
   const fetchHandler = (event: FetchEvent): void => {
     const { clientId, request } = event;
     const resultingClientId = event.resultingClientId || '';
-    const url = new URL(request.url);
+    const file = downloadUrl(request);
+    const url = file ?? new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
     if (url.origin !== scopeOrigin) return;
     const direct = matchPreviewUrl(url.pathname, previewPrefix);
@@ -270,15 +255,18 @@ export function createPreviewInterceptor(
           transportErrorToken,
           (port, path, relative) => {
             const names = matchPreviewUrl(path, previewPrefix) !== null;
-            if (direct && relative && (names || (navigates && wholeOrigin))) return null;
+            if (!file && direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
             const bare =
+              !file &&
               port === match.port &&
               (relative || !names) &&
               (!direct || (navigates && wholeOrigin));
             return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
           },
-        ).then((response) => forEventSource(request, response, transportErrorToken));
+        ).then((response) =>
+          asDownload(request, forEventSource(request, response, transportErrorToken)),
+        );
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
     };
@@ -366,8 +354,8 @@ export function createPreviewInterceptor(
 /**
  * Install the SW-side fetch listener. Call inside a Service Worker after
  * `activate`. The listener intercepts `/preview/<port>/*` requests, resolves
- * their owner through the default port-aware binding, then forwards each request
- * to a ready Worker or window owner.
+ * their owner through the default binding, then forwards each request to a
+ * ready window.
  * Pass the captured script-URL prefix also used by the control PONG (ADR-0409).
  *
  * Returns a teardown function — useful in tests.
