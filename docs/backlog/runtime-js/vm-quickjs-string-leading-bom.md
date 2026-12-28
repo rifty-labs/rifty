@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: vm (QuickJS engine) keeps a leading U+FEFF in strings and keys marshalled to the host
+title: QuickJS should preserve leading U+FEFF in strings and keys, embedded NUL and lone surrogates in keys
 created: 2026-11-17
-why: values and property names crossing the QuickJS membrane lose a leading U+FEFF, so `vm.runInNewContext("'\ufeffA'")` returns "A"
+why: QuickJS loses a leading U+FEFF in strings and can corrupt property names, hiding entries from Object.keys
 sources: [docs/adr/runtime-js/0142-node-vm-dual-engine-quickjs-real-realm-default-hardened-rewrite-loud-opt-in.md]
 code: [packages/runtime-js/src/builtins/vm/membrane.ts, packages/runtime-js/src/builtins/vm/quickjs-engine.ts]
 ---
@@ -23,8 +23,39 @@ Fault: corrupt-input at the engine → host marshal boundary.
 Dedup: vm-* items (display errors, frame naming, options, pinning, unwired
 seams) cover none of string marshalling.
 
+### Property names returned from a guest
+
+A host enumerating a guest object sees `a\0b` truncated to `a` and a lone
+surrogate replaced by three U+FFFD characters. `Object.keys` omits both.
+The first output line is native Node, the second is rifty’s QuickJS engine.
+
+Node v24.16.0 against QuickJS, 2026-12-26, both `8a476f43f1` and `9867f152c5`
+(PR #1694). Run from the root.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import vm from 'node:vm'
+import {ensureVmEngineReady} from './packages/runtime-js/src/builtins/vm/quickjs-loader.ts'
+import {quickjsEngine as q} from './packages/runtime-js/src/builtins/vm/quickjs-realm.ts'
+await ensureVmEngineReady()
+const ctx = {}
+q.initContext(ctx)
+try {
+  const code = String.raw`({ ['a\0b']: 1, ['\ud801']: 2, [Symbol('s')]: 3, ['λ']: 4 })`
+  for (const o of [vm.runInNewContext(code), q.run({code}, ctx)]) {
+    console.log(JSON.stringify(Reflect.ownKeys(o).map(String)), JSON.stringify(Object.keys(o)))
+  }
+} finally { q.disposeContext(ctx) }
+JS
+```
+
+```text
+["a\u0000b","\ud801","λ","Symbol(s)"] ["a\u0000b","\ud801","λ"]
+["a","���","λ","Symbol(s)"] ["λ"]
+```
+
 ## Next
 
-Owner runtime-js; trigger: a claimed program evaluating BOM-led strings or
-keys in `vm` contexts (template engines, CSV in sandboxes). RED first: the two
-probe lines as a `vm/string-leading-bom` parity case.
+Owner runtime-js. Revisit when a program uses BOM-led strings or enumerates
+keys containing these code units in a `vm` context. Add failing parity cases
+for the two probes before changing string conversion.

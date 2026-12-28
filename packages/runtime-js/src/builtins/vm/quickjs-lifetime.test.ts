@@ -507,3 +507,34 @@ it('a context made before the engine memory grew reads keys and lengths after it
     quickjsEngine.disposeContext(before);
   }
 });
+
+it('enumerates after a descriptor trap throws while disposal is pending', () => {
+  const ctx = freshContext();
+  const membrane = new Membrane(ctx, membraneHost);
+  const handle = ctx.unwrapResult(
+    ctx.evalCode(`
+      let fail = true;
+      new Proxy({ a: 1, b: 2, [Symbol('s')]: 3 }, {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'b' && fail) {
+            fail = false;
+            throw 'interrupted';
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        }
+      })
+    `),
+  );
+  const wrapper = membrane.wrapGuestToHost(handle) as object;
+  handle.dispose();
+  membrane.lifetime.markPending();
+  try {
+    expect(() => Object.keys(wrapper)).toThrow('interrupted');
+    expect(Object.keys(wrapper)).toEqual(['a', 'b']);
+    expect(Object.getOwnPropertyDescriptors(wrapper).b?.value).toBe(2);
+    expect(membrane.lifetime.liveWrapperCount).toBe(1);
+  } finally {
+    membrane.lifetime.releaseWrapper(wrapper);
+  }
+  expect(membrane.lifetime.disposed).toBe(true);
+});

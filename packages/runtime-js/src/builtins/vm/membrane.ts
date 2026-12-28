@@ -132,7 +132,6 @@ import {
   EXOTIC_REBRAND_BOOTSTRAP,
   GENERIC_REBRAND_BOOTSTRAP,
   ID_REGISTRY_BOOTSTRAP,
-  OWN_KEYS_BOOTSTRAP,
   REFLECT_BOOTSTRAP,
 } from './membrane-bootstraps.ts';
 import type { MembraneHost } from './membrane-host.ts';
@@ -293,9 +292,7 @@ export class Membrane {
    * array/object the kind's full method chain on a cross-realm flat proto.
    */
   #genericRebrandHandle: QuickJSHandle | undefined;
-  /** Lazily-installed guest reflection closure (`REFLECT_BOOTSTRAP`, T12), infra-tracked. */
-  #reflectHandle: QuickJSHandle | undefined;
-  readonly #ownKeysHandle: QuickJSHandle;
+  readonly #reflectHandle: QuickJSHandle;
   readonly #isProxy: (value: QuickJSHandle) => boolean;
   // A running script needs the seeded keys for delete reflection. Between calls
   // retain only its distinct disposable roots, never the context object.
@@ -313,8 +310,9 @@ export class Membrane {
       if (current === undefined || current === wrapper) this.#wrappers.delete(id);
     });
     this.#isProxy = guestProxyIdentity(ctx, this.#lifetime);
-    this.#ownKeysHandle = ctx.unwrapResult(ctx.evalCode(OWN_KEYS_BOOTSTRAP));
-    this.#lifetime.trackInfra(this.#ownKeysHandle);
+    // Capture the enumeration intrinsics before guest code can replace them.
+    this.#reflectHandle = ctx.unwrapResult(ctx.evalCode(REFLECT_BOOTSTRAP));
+    this.#lifetime.trackInfra(this.#reflectHandle);
     // QuickJS lacks both keys. Seed before the first run via the same symbol origins as objects.
     Scope.withScope((scope) => {
       const ctor = scope.manage(ctx.getProp(ctx.global, 'Symbol'));
@@ -839,21 +837,18 @@ export class Membrane {
   }
 
   /**
-   * A guest object's own keys: `Object.keys`, `.getOwnPropertyNames` or `.getOwnPropertySymbols`.
+   * A guest object's own keys: `Object.keys` for the sweep, `Reflect.ownKeys` for wrappers.
    * Not `ctx.getOwnPropertyNames` or `ctx.getLength`: they read the answer through a view of the
    * engine's memory taken before the call, which that memory's growth detaches.
    */
   #ownKeys<K>(
     handle: QuickJSHandle,
-    kind: 'keys' | 'names' | 'symbols',
+    kind: 'keys' | 'ownKeys',
     read: (key: QuickJSHandle) => K,
   ): K[] {
     const ctx = this.#ctx;
     return Scope.withScope((scope) => {
-      const kindH = scope.manage(ctx.newString(kind));
-      const list = scope.manage(
-        ctx.unwrapResult(ctx.callFunction(this.#ownKeysHandle, ctx.undefined, handle, kindH)),
-      );
+      const list = scope.manage(this.#callReflect(kind, handle));
       const keys: K[] = [];
       for (let i = 0, length = this.#lengthOf(list); i < length; i++) {
         const key = ctx.getProp(list, i);
@@ -1004,11 +999,19 @@ export class Membrane {
     // biome-ignore lint/style/useConst: late-bound across the trap closure — see above.
     let guest!: QuickJSHandle;
 
-    const ownStringKeys = () => this.#ownKeys(guest, 'names', ctx.getString);
-    // Own SYMBOL keys marshalled OUT to host symbols (for `ownKeys` /
-    // `getOwnPropertySymbols`). Each guest symbol-key handle is wrapped via the
-    // identity-cached symbol path so the same guest symbol → the same host symbol.
-    const ownSymbolKeys = () => this.#ownKeys(guest, 'symbols', (key) => this.#wrapSymbol(key));
+    const ownKeys = () => {
+      const keys = this.#ownKeys(guest, 'ownKeys', (key) =>
+        ctx.typeof(key) === 'symbol' ? this.#wrapSymbol(key) : ctx.getString(key),
+      );
+      // A non-extensible guest can still lose configurable keys between calls.
+      if (!Reflect.isExtensible(target)) {
+        const live = new Set(keys);
+        for (const key of Reflect.ownKeys(target)) {
+          if (!live.has(key)) Reflect.deleteProperty(target, key);
+        }
+      }
+      return keys;
+    };
     // Read a guest prop by a host KEY (string or symbol) → host value. Symbol keys
     // convert back to a transient guest symbol handle.
     const readProp = (key: string | symbol): unknown => {
@@ -1024,53 +1027,62 @@ export class Membrane {
         keyH?.dispose();
       }
     };
-    const hasSymbolKey = (key: symbol): boolean => ownSymbolKeys().includes(key);
-    const hasOwn = (key: string | symbol): boolean =>
-      typeof key === 'symbol' ? hasSymbolKey(key) : ownStringKeys().includes(key);
 
-    // Bring the target into agreement with the guest BEFORE a structural trap
-    // result (descriptor/isExtensible/preventExtensions) so the Proxy invariants
-    // hold: non-configurable guest props become matching non-configurable own props
-    // on the target, and a non-extensible guest object makes the target
-    // non-extensible (with a matching wrapped proto). Lazy + idempotent.
-    const syncTarget = (key?: string | symbol): void => {
-      this.#syncTargetWith(target, guest, () => this.#wrappedGuestProto(guest), key);
+    // A descriptor trap must not invoke ownKeys or isExtensible. Mirror only the
+    // invariant it reports, from the same (potentially stateful) guest lookup.
+    const descriptor = (key: string | symbol) => {
+      const desc = this.#reflectDescriptor(guest, key);
+      if (!desc) Reflect.deleteProperty(target, key);
+      else if (!desc.configurable) Object.defineProperty(target, key, desc);
+      return desc;
+    };
+    const syncTarget = () => {
+      if (Reflect.isExtensible(target) && !this.#reflectIsExtensible(guest)) {
+        // A closed target needs every key, including symbols. Leave descriptors
+        // configurable until observed so closing it runs no guest descriptor traps.
+        for (const key of ownKeys()) {
+          if (!Object.hasOwn(target, key)) {
+            Object.defineProperty(target, key, { configurable: true });
+          }
+        }
+        Object.setPrototypeOf(target, this.#wrappedGuestProto(guest));
+        Object.preventExtensions(target);
+      }
     };
 
     const wrapper = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      get(_t, key) {
-        if (typeof key === 'symbol' && !hasSymbolKey(key)) return undefined;
-        return readProp(key);
+      get: (_t, key) => readProp(key),
+      has: (_t, key) => {
+        const found = this.#reflectHas(guest, key);
+        if (!found) Reflect.deleteProperty(target, key);
+        return found;
       },
-      has: (_t, key) => this.#reflectHas(guest, key),
-      ownKeys() {
-        return [...ownStringKeys(), ...ownSymbolKeys()];
-      },
-      getOwnPropertyDescriptor: (_t, key) => {
-        if (!hasOwn(key)) return undefined;
-        syncTarget(key);
-        return this.#reflectDescriptor(guest, key);
-      },
+      ownKeys,
+      getOwnPropertyDescriptor: (_t, key) => descriptor(key),
       isExtensible: (_t) => {
         syncTarget();
         return Reflect.isExtensible(_t);
       },
       preventExtensions: (_t) => {
-        // Write through to the guest, then realign the target to the now-frozen
-        // guest so `Reflect.isExtensible(target)` is false (invariant: the trap
-        // must report the target's real extensibility).
         this.#reflectPreventExtensions(guest);
         syncTarget();
         return !Reflect.isExtensible(_t);
       },
       set: (_t, key, value) => this.#reflectSet(guest, key, value),
-      deleteProperty: (_t, key) => this.#reflectDelete(guest, key),
+      deleteProperty: (_t, key) =>
+        this.#reflectDelete(guest, key) && Reflect.deleteProperty(target, key),
       defineProperty: (_t, key, desc) => {
         const ok = this.#reflectDefine(guest, key, desc);
-        // A non-configurable define must be mirrored onto the target so a later
-        // `getOwnPropertyDescriptor`/`isExtensible` report stays invariant-consistent.
-        if (ok && desc.configurable === false) syncTarget(key);
+        // A sealed property already mirrored by enumeration can lose writable.
+        if (
+          ok &&
+          (desc.configurable === false ||
+            (desc.writable === false &&
+              Reflect.getOwnPropertyDescriptor(target, key)?.configurable === false))
+        ) {
+          descriptor(key);
+        }
         return ok;
       },
     });
@@ -1088,8 +1100,7 @@ export class Membrane {
   /**
    * Call the unreachable guest reflect closure (`REFLECT_BOOTSTRAP`) and return the
    * RESULT handle (caller owns + disposes). `op` selects the operation; `key`/`arg`
-   * are optional guest handles. The closure is lazily installed + infra-tracked (it
-   * is NEVER exposed on the guest global, preserving the no-forgery discipline).
+   * are optional guest handles.
    */
   #callReflect(
     op: string,
@@ -1098,17 +1109,19 @@ export class Membrane {
     arg?: QuickJSHandle,
   ): QuickJSHandle {
     const ctx = this.#ctx;
-    if (!this.#reflectHandle) {
-      this.#reflectHandle = ctx.unwrapResult(ctx.evalCode(REFLECT_BOOTSTRAP));
-      this.#lifetime.trackInfra(this.#reflectHandle);
-    }
     return Scope.withScope((scope) => {
       const opH = scope.manage(ctx.newString(op));
-      const args: QuickJSHandle[] = [opH, target, key ?? ctx.undefined, arg ?? ctx.undefined];
-      // The returned handle must OUTLIVE the scope — do NOT manage it here.
-      return ctx.unwrapResult(
-        ctx.callFunction(this.#reflectHandle as QuickJSHandle, ctx.undefined, ...args),
+      const result = ctx.callFunction(
+        this.#reflectHandle,
+        ctx.undefined,
+        opH,
+        target,
+        key ?? ctx.undefined,
+        arg ?? ctx.undefined,
       );
+      // unwrapResult would replace a trap's thrown value with QuickJSUnwrapError.
+      if (result.error) throw this.wrapGuestError(scope.manage(result.error));
+      return result.value;
     });
   }
 
@@ -1160,8 +1173,7 @@ export class Membrane {
    * Reconstruct a guest own-property descriptor as a host descriptor (T12). Data
    * props carry the real writable/enumerable/configurable + marshalled value;
    * accessor props carry the marshalled get/set fns. Returns undefined if the key
-   * is not an own prop. The caller has already mirrored a non-configurable prop onto
-   * the target (`syncTarget`) so the Proxy invariant holds.
+   * is not an own prop.
    */
   #reflectDescriptor(guest: QuickJSHandle, key: string | symbol): PropertyDescriptor | undefined {
     const keyH = this.#guestKeyHandle(key);
@@ -1262,41 +1274,6 @@ export class Membrane {
       throw err;
     }
     return g;
-  }
-
-  /**
-   * Mirror the guest object's invariant-relevant state onto the wrapper's target so
-   * the Proxy invariants hold (T12): any NON-CONFIGURABLE own prop becomes a
-   * matching own prop on the target, and if the guest is NON-EXTENSIBLE the target's
-   * proto is aligned to the wrapped guest proto and the target is sealed
-   * non-extensible. Lazy + idempotent (skips props already on the target). `key`
-   * scopes the prop sync to one key (descriptor/define path); omitted = all own
-   * string keys (isExtensible/preventExtensions path).
-   */
-  #syncTargetWith(
-    target: Record<PropertyKey, unknown>,
-    guest: QuickJSHandle,
-    protoFor: () => object | null,
-    key?: string | symbol,
-  ): void {
-    const keys: (string | symbol)[] =
-      key !== undefined ? [key] : this.#ownKeys(guest, 'names', this.#ctx.getString);
-    for (const k of keys) {
-      if (Object.prototype.hasOwnProperty.call(target, k)) continue;
-      const desc = this.#reflectDescriptor(guest, k);
-      if (desc === undefined || desc.configurable !== false) continue;
-      // A non-configurable guest prop MUST exist on the target with a compatible
-      // descriptor (Proxy invariant). Mirror it exactly (the marshalled value is
-      // identity-cached, so the `get` trap returns the SAME reference — the
-      // non-config/non-writable `get` invariant holds).
-      Object.defineProperty(target, k, desc);
-    }
-    // Non-extensible guest → make the target non-extensible too (after aligning its
-    // proto, so the `getPrototypeOf` invariant on a non-extensible target holds).
-    if (Reflect.isExtensible(target) && !this.#reflectIsExtensible(guest)) {
-      Object.setPrototypeOf(target, protoFor());
-      Object.preventExtensions(target);
-    }
   }
 
   /** Guest-side `Object.isExtensible(guest)`. */
