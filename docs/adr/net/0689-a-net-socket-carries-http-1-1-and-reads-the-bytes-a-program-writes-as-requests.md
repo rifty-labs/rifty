@@ -28,7 +28,8 @@ alias (ADR-0017). A browser opens no TCP: bytes a server does not read as HTTP c
    request before the first is answered (`pipelining`: no client's default, and it took a write queue of its own), CONNECT,
    upgrade, HTTP/2, `Expect`, trailers, a body on GET, outside another `Host` (`net.Socket.write.<feature>`), certificates and other TLS choices
    (`tls.connect.<option>`): the browser verifies TLS and tells nobody how.
-5. **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s
+5. *(Inside the project superseded by ADR-0707: there bytes of any protocol pass. What follows holds outside.)*
+   **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s
    (`net.Socket.read`). Not where HTTP is known: an `http.Server` of the same process, the default port outside
    (80, 443). The cost: elsewhere an HTTP client silent that long before its first request is refused too (undici
    8 with a streamed body whose first part is late). Clients wait 10 s and more for a greeting; without the rule
@@ -43,10 +44,10 @@ package, copied its pool's rules, and was wrong where they differ between majors
 
 ## Consequences
 
-- `undici` 6, 7, 8, their `MockAgent`, discord.js run unchanged; `ioredis`, `pg` fail at once with the reason.
+- `undici` 6, 7, 8, their `MockAgent`, discord.js run unchanged; `ioredis`, `pg` to a host outside fail at once with the reason.
 - Response names come in lower case and `1xx` heads are not seen: both already so in `node:http` here.
 - `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
-- Raw TCP between two programs of the project stays open: `net/raw-tcp-between-processes`.
+- Raw TCP between two programs of the project: ADR-0707.
 
 ## Corrections
 

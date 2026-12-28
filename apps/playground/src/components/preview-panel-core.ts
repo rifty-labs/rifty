@@ -13,13 +13,14 @@ import {
   verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
 import {
+  type PreviewLatePhase,
   type PreviewWarmupConfig,
   type PreviewWarmupResult,
   runPreviewWarmup,
 } from './preview-warmup.ts';
 
 // Warm-up budget spans a Real Vite npm install + boot (ADR-0076/0077); a down
-// dev server resolves to `unreachable`, just later. Per-probe cap keeps a 30 s
+// dev server is `unreachable` after it, still probed. Per-probe cap keeps a 30 s
 // cross-realm preview-bridge timeout (worker not serving yet) from blocking
 // the poll loop — abort and re-probe instead.
 export const PREVIEW_WARMUP_CONFIG: PreviewWarmupConfig = {
@@ -58,6 +59,8 @@ export interface PreviewFrameHost {
   readonly remountFrame: () => void;
   /** Did the iframe commit a document at the preview URL? */
   readonly committed: () => boolean;
+  /** The server or its document is later than the limit; the run goes on. */
+  readonly late: (phase: PreviewLatePhase) => void;
   /** Arm a one-shot readiness wake (dev-server announce / frame load). */
   readonly armWake: () => Promise<void>;
   readonly fireWake: () => void;
@@ -128,17 +131,20 @@ export function runPreviewFrameWarmup(
       },
       // Route reachable — remount so the SW controls the document, then load.
       // The fresh frame's load event wakes the commit check (cross-browser:
-      // fast where the nav commits, falls through to `error` where it aborts).
+      // fast where the nav commits, `late` where it aborts or the server is slow).
+      // Of this run only: the frame stays while the next run probes, and a wake there
+      // aborts the probe.
       navigate: async () => {
         if (!host.currentFrame()) return;
         host.remountFrame();
         await new Promise((r) => setTimeout(r, 0));
         const nextFrame = host.currentFrame();
         if (!host.isAlive() || !nextFrame) return;
-        nextFrame.addEventListener('load', () => host.fireWake(), { once: true });
+        nextFrame.addEventListener('load', () => host.isAlive() && host.fireWake(), { once: true });
         nextFrame.src = url;
       },
       committed: host.committed,
+      late: host.late,
       wake: host.armWake,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       now: Date.now,
