@@ -13,6 +13,7 @@ import {
   resetKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from './install-process.ts';
+import { read, sent } from './test-fixtures/process-channel.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
@@ -45,8 +46,6 @@ afterEach(() => {
     configurable: true,
   });
 });
-
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
 describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
   it('flushes a registered eval result before a delayed process.exit control', async () => {
@@ -145,16 +144,12 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       ...spec(),
       stdio: { ...spec().stdio, ipc: ipc.port1 },
     });
-    const frames: unknown[] = [];
-    ipc.port2.onmessage = (event) => frames.push(event.data);
-    ipc.port2.start();
     const circular: { self?: unknown } = {};
     circular.self = circular;
 
     expect(() => process.send?.(circular)).toThrow(/circular/i);
     expect(process.send?.({ after: true })).toBe(true);
-    await tick();
-    expect(frames).toEqual([{ kind: 'ipc:message', payload: { after: true } }]);
+    expect(await sent(ipc)).toEqual([{ kind: 'ipc:message', payload: { after: true } }]);
   });
 
   it("throws a raw-clone send's guest getter error without closing the channel", async () => {
@@ -163,9 +158,6 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       ...spec(),
       stdio: { ...spec().stdio, ipc: ipc.port1 },
     });
-    const frames: unknown[] = [];
-    ipc.port2.onmessage = (event) => frames.push(event.data);
-    ipc.port2.start();
     const boom = new Error('getter boom');
     const hostile = {
       get a(): never {
@@ -176,8 +168,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     expect(() => process.send?.(hostile)).toThrow(boom);
     expect(process.send?.({ after: true })).toBe(true);
     expect(() => process.exit(3)).toThrow(expect.objectContaining({ exitCode: 3 }));
-    await tick();
-    expect(frames).toEqual([
+    expect(await sent(ipc)).toEqual([
       { kind: 'ipc:message', payload: { after: true } },
       { kind: 'control:self-exit', code: 3 },
     ]);
@@ -249,7 +240,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
 
     ipc.port2.postMessage({ kind: 'ipc:message', payload: { early: true } });
     // Force port delivery (shim onmessage fires) BEFORE any listener exists.
-    await tick();
+    await read(ipc);
 
     const received = new Promise((resolve) => process.on('message', resolve));
     await expect(received).resolves.toEqual({ early: true });
@@ -265,7 +256,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     ipc.port2.postMessage({ kind: 'ipc:message', payload: 1 });
     ipc.port2.postMessage({ kind: 'ipc:message', payload: 2 });
     ipc.port2.postMessage({ kind: 'ipc:message', payload: 3 });
-    await tick();
+    await read(ipc, 3);
 
     const seen: unknown[] = [];
     const drained = new Promise<void>((resolve) => {
@@ -298,11 +289,9 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
 
     ipc.port2.postMessage({ kind: 'ipc:disconnect' });
     await disconnected;
-    await tick();
-    expect(close).not.toHaveBeenCalled();
-
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
+    expect(close).not.toHaveBeenCalled();
     expect(process.stdout).toMatchObject({ columns: 120, rows: 40 });
     expect(process.stderr).toMatchObject({ columns: 120, rows: 40 });
   });
@@ -321,21 +310,17 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       cols: 80,
       rows: 24,
     });
-    const frames: unknown[] = [];
-    ipc.port2.onmessage = (event) => frames.push(event.data);
-    ipc.port2.start();
 
     process.disconnect?.();
     postNodeProcessListeningControl(process, [3000], 'scope-a');
-    await tick();
-    expect(frames).toEqual([
+    expect(await sent(ipc)).toEqual([
       { kind: 'ipc:disconnect' },
       { kind: 'control:listening', ports: [3000], previewScope: 'scope-a' },
     ]);
     expect(close).not.toHaveBeenCalled();
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 100, rows: 30 });
-    await tick();
+    await read(ipc);
     expect(process.stdout).toMatchObject({ columns: 100, rows: 30 });
   });
 
@@ -370,7 +355,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     expect(stderr.getWindowSize()).toEqual([80, 24]);
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
 
     expect(stdout).toMatchObject({ columns: 120, rows: 40 });
     expect(stderr).toMatchObject({ columns: 120, rows: 40 });
@@ -379,7 +364,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
   });
 
@@ -392,7 +377,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     });
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
 
     expect(process.stdout).toMatchObject({ isTTY: false, fd: 1 });
     expect(process.stderr).toMatchObject({ isTTY: false, fd: 2 });
@@ -417,7 +402,8 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
       signal: 'SIGTERM',
     });
 
-    await expect(tick()).resolves.toBeUndefined();
+    await read(ipc);
+    expect(await sent(ipc)).toEqual([]);
   });
 
   it('routes teardown kill through the node-entry bundle process authority', async () => {
@@ -436,7 +422,7 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
 
     ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 41, signal: 'SIGTERM' });
     ipc.port2.postMessage({ kind: 'control:kill-tree', pid: 42, signal: 'SIGINT' });
-    await tick();
+    await read(ipc, 2);
 
     expect(authority.kill.mock.calls).toEqual([
       [41, 'SIGTERM'],
