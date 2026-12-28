@@ -72,6 +72,13 @@ for (const [name, start, log, next, port, text] of [
           const ready = await run.ready;
           if (next) await fetch(`/preview/${app}/next`);
           await logged;
+          // Another port is told as the program's turn ends, after what it printed.
+          if (port !== app)
+            await new Promise<void>((resolve) =>
+              previews.subscribe((entries: readonly { readonly port: number }[]) => {
+                if (entries.some((entry) => entry.port === port)) resolve();
+              }),
+            );
           // Through the owner and the program: what they told of the ports came before.
           const shown = await (await fetch(`/preview/${port}/`)).text();
           const list = previews.snapshot().map((entry: { port: number }) => entry.port);
