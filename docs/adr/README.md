@@ -210,6 +210,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0703 | A main program without isolation has Node's global names only |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
+| 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 
 ### service-worker
