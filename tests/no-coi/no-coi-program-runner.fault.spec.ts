@@ -7,6 +7,7 @@ import { type Page, expect, test } from './fixtures/test.ts';
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000;
 const root = process.cwd().replaceAll('\\', '/');
 const ROUTE_ONLY_CHROMIUM = 'Playwright does not route Worker module requests in Firefox';
+// `?source`: the Worker from sources, where what runs a program is a file of this name.
 const PROGRAM = '**/workers/no-coi-owner-program.ts*';
 const BIN = '/program-runner/node_modules/.bin/tool';
 // The linker's launcher shim: runs its import() target, resolved from the shim.
@@ -24,7 +25,7 @@ function failedCalls(page: Page) {
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         },
       });
       // A deadline counted from the opening's end would come after this.
@@ -203,7 +204,7 @@ test('what reaches the owner before its program runner keeps its order', async (
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         },
       });
       let stdout = '';
@@ -268,7 +269,7 @@ test('a program waiting for its runner holds nothing that came before it', async
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         },
         // Held until both writes settle: one that waited for it would settle only at this
         // deadline, and the program after it would fail.

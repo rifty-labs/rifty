@@ -65,6 +65,8 @@ export type { Capabilities, CapabilityCheck } from './capabilities.ts';
 export type {
   EvalOptions,
   EvalResult,
+  // A `capabilityReport` row's absent capability.
+  NoCoiCapability,
   RuntimeController,
   RuntimeEvent,
   RuntimeProgressEvent,

@@ -1,0 +1,1 @@
+- `push` can run a pre-push check after remote discovery. A local ref moved by the hook is checked again before sending.

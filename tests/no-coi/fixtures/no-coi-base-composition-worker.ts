@@ -4,7 +4,8 @@
  * no project command, no OPFS storage, twin preparation's absence; and so no shell (nor its git): the
  * stock program and child with the shell's absence, the child with twin preparation's absence
  * (`no-coi-base-composition-program.ts`, `-child.ts`). `?command` in the Worker URL composes the
- * shell, its git and the project command, still without the installer.
+ * shell, its git and the project command, still without the installer; `?alone` leaves child processes
+ * and threads out too.
  */
 import type { NoCoiCapability } from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';
 
@@ -32,10 +33,10 @@ else {
   const { startNoCoiOwner } = await import(
     '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
   );
-  const command = new URL(self.location.href).searchParams.has('command');
+  const { searchParams } = new URL(self.location.href);
+  const command = searchParams.has('command');
   const capabilities: NoCoiCapability[] = [
-    'child-process',
-    'worker-threads',
+    ...(searchParams.has('alone') ? [] : (['child-process', 'worker-threads'] as const)),
     'readline',
     'web-streams',
     'vm',

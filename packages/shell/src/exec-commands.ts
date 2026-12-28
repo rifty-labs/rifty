@@ -113,8 +113,8 @@ export type LookupAt = Parameters<ChildCommandExecutor['lookup']>[2];
 export interface ShellPart {
   /** `/bin/sh` or `/usr/bin/sh` with `args`; `name` is its `$0`. */
   sh(name: string, fs: FsSync, args: readonly string[], at: LookupAt): ChildCommandLookup;
-  /** A file started as `sh <argv>` (`#!/bin/sh`, no `#!`, `#!/usr/bin/env sh`), read at `path`. */
-  shFile(path: string, bytes: Uint8Array, argv: readonly string[]): ChildCommandLookup;
+  /** A file started as `sh <argv>` (`#!/bin/sh`, no `#!`, `#!/usr/bin/env sh`). */
+  shFile(argv: readonly string[]): ChildCommandLookup;
   /** `ls`, `git`, `env` … in a program dir, or as env's program: a command of sh, no file. */
   command(name: string, args: readonly string[]): ChildCommandLookup;
 }
@@ -155,7 +155,7 @@ function fileLookup(
     case 'refusal':
       return started;
     case 'sh':
-      return shell.shFile(started.path, started.bytes, started.argv);
+      return shell.shFile(started.argv);
     case 'sh-words':
       return shell.sh(started.name, fs, started.argv, at);
     case 'node':
