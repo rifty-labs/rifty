@@ -737,55 +737,90 @@ test('uncaught ticks and missing programs end just the invoking process', async 
   expect(outcomes[3]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'newsurvived' });
 });
 
-test('an uncaught tick ends a program suspended at a top-level await', async ({ page }) => {
-  await page.goto('/no-coi-harness.html');
-  const outcomes = await page.evaluate(
-    async (root) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
-        toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        },
-      });
-      try {
-        const project = sandbox.project({ root: '/suspended' });
-        const results = [];
-        for (const command of ['missing-program-487215', 'node']) {
-          await project.fs.writeFile(
-            'entry.mjs',
-            `import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-writeFileSync('wrote', 'by it');
-const child = spawn('${command}', ['child.cjs']);
-await new Promise((resolve) => child.on('close', resolve));
-console.log('resumed');`,
-          );
-          results.push(await project.run('node entry.mjs; cat wrote').completion);
-        }
-        results.push(await project.run('cat wrote').completion);
-        return results;
-      } finally {
-        await sandbox.dispose();
-      }
+const KEEP = "import { writeFileSync } from 'node:fs';\nwriteFileSync('wrote', 'by it');\n";
+const TICK = "process.nextTick(() => { throw Error('tick') });\n";
+const LATE =
+  "await new Promise((resolve) => { AbortSignal.timeout(200).onabort = resolve; });\nwriteFileSync('late', 'program');\n";
+const UNCAUGHT_TICK_MODULES = [
+  { name: 'in its first tick', files: { 'entry.mjs': KEEP + TICK } },
+  {
+    name: 'a missing program, no error listener',
+    files: {
+      'entry.mjs': `${KEEP}import { spawn } from 'node:child_process';\nspawn('missing-program-487215');`,
     },
-    process.cwd().replaceAll('\\', '/'),
-  );
-  expect(outcomes[0]).toMatchObject({
-    status: 'exited',
-    exitCode: 0,
-    stdout: 'by it',
-    stderr: expect.stringContaining('ENOENT'),
+    stderr: 'ENOENT',
+  },
+  {
+    name: 'after its finished top-level await',
+    files: {
+      'entry.mjs': `${KEEP}await new Promise((resolve) => setTimeout(resolve, 10));\n${TICK}`,
+    },
+  },
+  {
+    name: 'beside an import() that never settles',
+    files: {
+      'never.mjs': 'await new Promise(() => {});',
+      'entry.cjs': `require('fs').writeFileSync('wrote', 'by it');\nimport('./never.mjs');\n${TICK}`,
+    },
+  },
+  { name: 'suspended', files: { 'entry.mjs': KEEP + TICK + LATE }, suspended: true },
+  {
+    name: 'suspended in a dependency',
+    files: {
+      'late.mjs': `import { writeFileSync } from 'node:fs';\n${LATE}`,
+      'entry.mjs': `import './tick.mjs';\nimport './late.mjs';`,
+      'tick.mjs': KEEP + TICK,
+    },
+    suspended: true,
+  },
+];
+
+for (const { name, files, stderr = 'Error: tick', suspended = false } of UNCAUGHT_TICK_MODULES)
+  test(`an uncaught tick of a module: ${name}`, async ({ page }) => {
+    await page.goto('/no-coi-harness.html');
+    const [first, next] = await page.evaluate(
+      async ({ root, files }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/tick' });
+          for (const [path, source] of Object.entries(files))
+            await project.fs.writeFile(path, source as string);
+          const entry = 'entry.cjs' in files ? 'entry.cjs' : 'entry.mjs';
+          return [
+            await project.run(`node ${entry}`).completion,
+            await project.run('sleep 0.4; cat wrote late').completion,
+          ].map((run) => ({ ...run, message: run.error?.message ?? '' }));
+        } finally {
+          await sandbox.dispose();
+        }
+      },
+      { root: process.cwd().replaceAll('\\', '/'), files },
+    );
+    if (suspended) {
+      // It could resume after its end (ADR-0594 §7): the Worker ends with it, its writes in memory too.
+      expect(first).toMatchObject({
+        status: 'failed',
+        worker: 'replaced',
+        message: expect.stringContaining('tick'),
+      });
+      expect(next).toMatchObject({ status: 'exited', stdout: '' });
+    } else {
+      expect(first).toMatchObject({
+        status: 'exited',
+        exitCode: 1,
+        stderr: expect.stringContaining(stderr),
+      });
+      expect(next).toMatchObject({ status: 'exited', stdout: 'by it' });
+    }
   });
-  expect(outcomes[1]).toMatchObject({
-    status: 'failed',
-    worker: 'replaced',
-    stdout: '',
-    error: { feature: 'child_process.spawn.service-worker' },
-  });
-  expect(outcomes[2]).toMatchObject({ exitCode: 0, stdout: 'by it' });
-});
 
 test('an uncaught tick of runtime.eval ends the Worker, not silently its process', async ({
   page,
@@ -816,4 +851,44 @@ test('an uncaught tick of runtime.eval ends the Worker, not silently its process
     process.cwd().replaceAll('\\', '/'),
   );
   expect(next).toMatch(/not running|crashed|terminated/);
+});
+
+test("a tick left by runtime.eval ends the Worker while a command's shell waits, as on main", async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const outcome = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/leftover' });
+        await project.fs.writeFile('seed', '');
+        await sandbox.runtime.eval(`
+          const poll = setInterval(() => {
+            if (!require('fs').existsSync('/leftover/started')) return;
+            clearInterval(poll);
+            process.nextTick(() => { throw Error('left over') });
+          }, 0);
+        `);
+        const { status, worker, error } = await project.run('echo > started; sleep 1; echo done')
+          .completion;
+        return { status, worker, message: error?.message };
+      } finally {
+        await sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(outcome).toEqual({
+    status: 'failed',
+    worker: 'replaced',
+    message: expect.stringContaining('left over'),
+  });
 });

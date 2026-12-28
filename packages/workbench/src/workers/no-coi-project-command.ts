@@ -17,16 +17,15 @@ import {
   captureNodeProcessGlobals,
   classifyNodeInvocation,
   exitNodeProcessAfterJobs,
-  hostSetTimeout,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
   openCommandHttp,
   openCommandStdio,
-  readNodeProcessTerminal,
   runNodeEntry,
   setDefaultProcessOutputSink,
+  setTickProgram,
   takeUnhandledRejection,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
@@ -203,6 +202,7 @@ export async function runNoCoiProjectCommand(
       riftyProcess.execArgv = [...execArgv];
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
+      setTickProgram(() => evaluating);
       setProcessCwd(ctx.cwd);
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
@@ -221,16 +221,6 @@ export async function runNoCoiProjectCommand(
             }
           };
           void evaluate();
-          // An uncaught error ended it with its entry suspended: nothing of its own settles that wait.
-          // (`exit()` there: backlog runtime-js/no-coi-suspended-evaluation-holds.)
-          const watch = (): void => {
-            if (!evaluating) return;
-            const terminal = readNodeProcessTerminal(riftyProcess);
-            if (terminal === null || !('cause' in terminal)) return void hostSetTimeout(watch, 0);
-            cutShort = true;
-            resolve();
-          };
-          hostSetTimeout(watch, 0);
         });
       } catch (error) {
         executionFailed = true;
@@ -282,6 +272,7 @@ export async function runNoCoiProjectCommand(
       if (exitCode === null) throw naturalExit;
       return exitCode;
     } finally {
+      setTickProgram(null);
       endHttp?.();
       ctx.signal?.removeEventListener('abort', abort);
       leaveForeground?.(null);

@@ -6,8 +6,8 @@ import {
   tickQueued,
 } from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { invalidCallback } from '../internal/node-received.ts';
-import { isSandboxToolchainResidentTransitionActive } from '../internal/sandbox-toolchain-realm.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import {
@@ -28,6 +28,24 @@ let promisePatched = false;
 let rootProcess: object | undefined;
 export function setTickRootProcess(process: object): void {
   rootProcess = process;
+}
+
+/** A project command's program, in the toolchain Worker that outlives it: is its entry still evaluating? */
+let programEvaluating: (() => boolean) | null = null;
+export function setTickProgram(evaluating: typeof programEvaluating): void {
+  programEvaluating = evaluating;
+}
+
+/** Ends that program where it threw. */
+function endProgram(error: unknown, target: object | undefined): boolean {
+  const evaluating = programEvaluating;
+  if (evaluating === null || terminateFatal(error, target) === null) return false;
+  // Every job has run by then: an entry still evaluating is suspended at a top-level await and could
+  // resume after its end (ADR-0594 §7). The Worker ends with it.
+  hostSetTimeout(() => {
+    if (evaluating()) rethrowUndispatched(error);
+  }, 0);
+  return true;
 }
 
 const reflectApply = Reflect.apply;
@@ -58,14 +76,8 @@ function drainNextTicks(): void {
         // request; a fatal error goes to the realm terminal path without a second dispatch.
         nextTickQueue.length = 0;
         drainHead = 0;
-        // A command's process ends alone: its toolchain Worker runs the next one. An eval has no
-        // process of its own to end, so its error is the Worker's.
-        if (
-          outcome.kind === 'unhandled' &&
-          isSandboxToolchainResidentTransitionActive() &&
-          terminateFatal(err, target)
-        )
-          return;
+        // An eval has no process of its own to end: its error is the Worker's.
+        if (outcome.kind === 'unhandled' && endProgram(err, target)) return;
         if (outcome.kind !== 'exited') rethrowUndispatched(err);
       }
     }

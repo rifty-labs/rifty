@@ -45,16 +45,15 @@ all loud:
   `listener-rethrows-from-later-timer` pin the SDK's stderr '' and `exitCode` null.
   Closed for a project command 2026-12-28 (#1871): a throw on a `process.nextTick` tick, so also a
   missing executable without an `'error'` listener and a `zlib.gzip` callback (#828): stderr + 1, the
-  Worker and the writes stay. With the entry suspended at a top-level await the status and the files
-  stand and the Worker is replaced after the command. `runBin` and `runtime.eval` keep the crash.
+  Worker and the writes stay. With the entry suspended at a top-level await the Worker
+  still crashes, as main: ended in place, it could resume and write over the next command's files
+  (`runtime-js/no-coi-suspended-evaluation-holds`). `runBin` and `runtime.eval` keep the crash.
 - An unhandled rejection's or a tick's stack is not printed where the program replaced or corked
   `process.stderr.write`: status 1, empty stderr; Node prints it (measured 2026-12-28; a top-level
   throw's is printed past a replaced `write`, not past `cork()`).
 - A descriptor a dead program left open reads in the next command of the same Worker (Node: `EBADF`).
 - An unhandled rejection of `runtime.eval` leaves the process ended: later evals' ticks, timers and I/O
   never run until the next command (measured 2026-12-28, main and #1871).
-- Until #1871 a rejection nobody handled hung a command whose entry waits at a top-level await; it now ends
-  as a tick's. `exit(n)` there still hangs (`runtime-js/no-coi-suspended-evaluation-holds`).
 - `node -e` (and, since 2026-12-23, a script on stdin: `echo … | node`) fatal rejection or throw: the eval lifecycle rejects the drain
   with its projected error (not an exit signal) → `failed`, empty stderr,
   replaced. Node: stderr + 1.
@@ -116,6 +115,7 @@ command reads both. Lost = `No such file or directory` and the old bytes. The re
 | The program ends with | main, memory | main, OPFS | #1871, memory | #1871, OPFS |
 | --- | --- | --- | --- | --- |
 | a `nextTick` throw; a missing command without an `'error'` listener | lost | lost | kept | kept |
+| the same while the entry is suspended at a top-level await | lost | lost | lost | lost |
 | an unhandled rejection; a top-level throw | kept | kept | kept | kept |
 | a `setTimeout(0)` throw; an `fs.readFile` callback's; a `queueMicrotask` job's | lost | lost | lost | lost |
 | a `setTimeout` throw 700 ms after the writes | lost | kept | lost | kept |
@@ -128,12 +128,14 @@ Stop the program outlives) already flushes, snapshots and then replaces. A gap t
 at a terminal could take it, with effects as flushed. The `unknown` is ADR-0418 §5's: written for a
 Worker killed from the page after Stop, where nobody can answer; a gap took the same result. Not for
 a drain that failed otherwise: its program may still write.
+Possible next step, same decision: a tick's error at a suspended top-level await could take `retire`
+too, if the rest of the line does not run (flush, snapshot, replace).
 
 ## Options or Next
 
 - Timers and callbacks (2026-12-28, user asked; not to be fixed before the answer): #1871's way fits
   where rifty itself calls the guest (timers, `node-callback.ts`), a few lines at that call: dispatch,
-  then `terminateFatal` while a command owns the realm. The error never becomes a global one, so
+  then `terminateFatal` while a command's program runs. The error never becomes a global one, so
   ADR-0340 is not touched. Not for `queueMicrotask` and promise jobs: the browser calls those.
 - Throw: in the toolchain realm, run the fatal terminal for a no-listener
   throw (stderr + exit 1) instead of the default report, as a rejection does.

@@ -1,1 +1,1 @@
-- A no-COI project command whose ES module entry waits at a top-level `await` now ends when an uncaught `process.nextTick` error or unhandled rejection ends the program: status 1, the stack on stderr, its files kept. It used to crash the Worker or never finish.
+- An uncaught `process.nextTick` error in a no-COI project command now prints its stack and exits with status 1. Files the program wrote stay for the next command. A program suspended at a top-level `await` still loses its Worker, as before.

@@ -649,9 +649,16 @@ export function failedSpawn(
   tick(() => {
     child.exitCode = errno;
     child.emit('error', error);
-    if (child.connected) closeIpc((emit) => deferTask(emit));
-    if (pipes.length === 0) close();
-    else flush();
+    if (pipes.length > 0) flush();
+    // The channel is the last thing open: its end closes the child, then disconnects.
+    else if (!child.connected) close();
+    if (child.connected)
+      closeIpc((emit) =>
+        deferTask(() => {
+          if (pipes.length === 0) close();
+          emit();
+        }),
+      );
   });
   return child as unknown as ChildProcess;
 }

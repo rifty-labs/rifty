@@ -1,3 +1,2 @@
-- An uncaught `process.nextTick` error in a no-COI project command now prints its stack and exits with status 1. Files the program wrote stay for the next command.
 - In the no-COI SDK without a controlling Service Worker, `spawn` and `fork` now report a refused Node launch through the child's `error` event and close with −38. Listen for `error` instead of catching a synchronous throw: without a listener the Worker is replaced and the program's own writes can be lost, as before. `execFile` delivers the error to its callback or promise.
 - A `fork` that fails to start has `send`, `disconnect` and `channel`, as in Node: a message sent to it fails with `EPIPE`.

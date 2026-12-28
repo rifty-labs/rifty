@@ -194,6 +194,7 @@ describe('no-COI toolchain without a Service Worker', () => {
       const { feature, code } = e as { feature?: string; code?: string };
       events.push(feature ?? code);
     });
+    child.on('close', () => events.push('close'));
     child.on('disconnect', () => events.push(['disconnect', child.connected, child.channel]));
     expect([child.connected, typeof child.channel]).toEqual([true, 'object']);
     expect(child.send?.({ a: 1 })).toBe(true);
@@ -205,6 +206,7 @@ describe('no-COI toolchain without a Service Worker', () => {
       'child_process.spawn.service-worker',
       'EPIPE',
       'EPIPE',
+      'close',
       ['disconnect', false, null],
     ]);
     child.disconnect?.();

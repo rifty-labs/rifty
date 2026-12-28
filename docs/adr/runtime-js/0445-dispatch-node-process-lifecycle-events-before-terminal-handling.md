@@ -287,6 +287,7 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   `terminateFatal` runs in the tick drain (stderr, status 1), not the default Worker report, whose crash
   lost the status and the program's last writes. The error is never a global one, so ADR-0340 has nothing
   to cancel: an `error` listener inside the toolchain Worker does not hear it, as nothing does in Node.
-  Only while a command owns the realm: `runtime.eval`, `runBin`, pages and COI Workers keep rule 3. A
-  program suspended at a top-level await ends there too; its realm is retired after the command. Timers,
-  callbacks and jobs: draft `distribution/no-coi-command-unhandled-rejection-exit`.
+  Only while a command's program runs: `runtime.eval`, `runBin`, pages and COI Workers keep rule 3. A
+  program suspended at a top-level await still ends with its Worker, by the default report: ended in
+  place, it could resume later (ADR-0594 §7). Timers, callbacks and jobs: draft
+  `distribution/no-coi-command-unhandled-rejection-exit`.

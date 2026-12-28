@@ -40,6 +40,13 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   `late-entry.mjs` / `late-import.mjs`, the same-line row, `exit()` during the await (project
   command and `runBin`: the continuation runs before the run ends, status 7; Node 7, nothing after).
 
+Only a suspended evaluation is held. Measured 2026-12-28 (Chromium, 3 runs a cell, all equal): a file is
+written from `AbortSignal.timeout(300)`, the same line then writes it and reads it 0.8 s later. A CommonJS
+entry that ended by `process.exit(1)`, a throw or a rejection writes over the line's bytes, on main
+(6b65f4ab06) too; since #1871 also a program that ended by a `nextTick` throw (main: the Worker crashed).
+At a top-level await `exit(1)` and a rejection are held until it settles, a tick's throw crashes the
+Worker: nothing lands late (`no-coi-process-exit-status.spec.ts` «an uncaught tick of a module: suspended»).
+
 Why not end it as Node on no-COI (PR #735 review round 2, 2026-12-09): ending the run with the
 evaluation suspended lets it resume after the run's end. Same-line repro, `main.mjs` =
 `await new Promise((r) => { AbortSignal.timeout(200).onabort = r; }); fs.writeFileSync('late.txt',
