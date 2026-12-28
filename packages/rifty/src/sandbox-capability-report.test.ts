@@ -64,6 +64,14 @@ it.each(ids)('without %s the report differs from stock: a row of its own', (left
   );
 });
 
+it('names every absent capability, where several are absent at once too', () => {
+  const { features } = toolchainCapabilityReport({ active: true }, null, 'host', []);
+  const named = features.flatMap((row) =>
+    row.status === 'throwing' ? [row.error.capability].filter((id) => id !== undefined) : [],
+  );
+  expect([...new Set(named)].sort()).toEqual(ids.filter((id) => id !== 'git').sort());
+});
+
 describe('toolchainCapabilityReport: which refusal a row names', () => {
   afterEach(() => vi.unstubAllGlobals());
   const row = (feature: string, ...input: Parameters<typeof toolchainCapabilityReport>) =>

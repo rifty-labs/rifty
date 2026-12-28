@@ -90,6 +90,7 @@ const ABSENT_ROWS: readonly AbsentRow[] = [
   ['web-streams', 'node:stream/web', 'stream/web'],
   ['wasi', 'node:wasi', 'wasi'],
   ['zlib', 'node:zlib', 'zlib'],
+  ['shell', 'project.run', 'sandbox.project.run'],
   ['shell', 'sh', 'sh'],
   // Names 'shell', as its call does: git is a command of the shell in this build (until it composes without git, ADR-0622).
   ['git', 'git', 'child_process.spawn.shell-command', 'shell'],

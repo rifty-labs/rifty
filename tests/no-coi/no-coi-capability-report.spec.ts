@@ -79,6 +79,7 @@ const STREAMS = throwing('node:stream/web', 'stream/web', 'web-streams');
 const WASI = throwing('node:wasi', 'wasi', 'wasi');
 const ZLIB = throwing('node:zlib', 'zlib', 'zlib');
 const SH = throwing('sh', 'sh', 'shell');
+const PROJECT = throwing('project.run', 'sandbox.project.run', 'shell');
 // `execSync` takes sh's command line.
 const EXEC_SYNC = throwing('child_process.execSync', 'sh', 'shell');
 // The shell composes git and git the shell (ADR-0622): without git, `git` is one of sh's commands, refused naming 'shell'.
@@ -87,6 +88,7 @@ const TWINS = throwing('npm.native-twins', 'twin-catalogue', 'native-twins');
 // Without child processes every way to a child is their absence's, `sh` and git too.
 const ALONE = [
   throwing('node:worker_threads', 'worker_threads', 'worker-threads'),
+  PROJECT,
   ...['child_process.spawn.stdio', 'child_process.spawn', 'sh', 'git'].map((feature) =>
     throwing(feature, 'child_process.spawn', 'child-process'),
   ),
@@ -217,6 +219,16 @@ async function readAndCall(page: Page, workerUrl: string) {
           called['npm.install'] = await sandbox.toolchain
             .install({ cwd, registryUrl: 'http://127.0.0.1:1/npm-registry' })
             .then(() => 'ran', failure);
+        if (named.includes('project.run'))
+          called['project.run'] = await sandbox
+            .project({ root: cwd })
+            .run('true')
+            // A command's outcome carries the error's name and text, which holds the feature.
+            .completion.then(({ error }: { error?: Error }) =>
+              error
+                ? { ...failure(error), feature: /^Not implemented: (\S+)/.exec(error.message)?.[1] }
+                : 'ran',
+            );
         if (named.includes('toolchain.dev-hmr'))
           called['toolchain.dev-hmr'] = await sandbox.toolchain
             .startBin({ cwd, binPath: `${cwd}/node_modules/.bin/probe`, args: [], port: 5199 })
@@ -265,14 +277,14 @@ for (const [name, workerUrl, expected] of [
   [
     'the frontend-build set (base, child processes, threads, zlib)',
     fixture('no-coi-frontend-build-worker.ts'),
-    report(NPM, HMR, VM, FETCH, READLINE, STREAMS, WASI, EXEC_SYNC, SH, GIT, TWINS, OPFS),
+    report(NPM, HMR, VM, FETCH, READLINE, STREAMS, WASI, EXEC_SYNC, PROJECT, SH, GIT, TWINS, OPFS),
   ],
   ['stock without net', fixture('no-coi-without-net-worker.ts'), report(HMR)],
   ['stock without zlib', fixture('no-coi-without-zlib-worker.ts'), report(ZLIB)],
   [
     'the base composition (no installer, shell, git, twins, OPFS)',
     fixture('no-coi-base-composition-worker.ts'),
-    report(NPM, EXEC_SYNC, SH, GIT, TWINS, OPFS),
+    report(NPM, EXEC_SYNC, PROJECT, SH, GIT, TWINS, OPFS),
   ],
   [
     'the base composition without child processes and threads',

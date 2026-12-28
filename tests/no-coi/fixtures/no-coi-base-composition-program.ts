@@ -13,16 +13,14 @@ export { check, install } from '../../../packages/workbench/src/workers/no-coi-p
 const { searchParams } = new URL(self.location.href);
 const alone = [childProcessAbsent, workerThreadsAbsent];
 
-export const list: NoCoiOwnerProgramList = searchParams.has('command')
-  ? stock
-  : {
-      ...stock,
-      installShell: execOnly,
-      ...(searchParams.has('alone')
-        ? {
-            builtins: stock.builtins.map(
-              (group) => alone.find(({ capability }) => capability === group.capability) ?? group,
-            ),
-          }
-        : {}),
-    };
+export const list: NoCoiOwnerProgramList = {
+  ...stock,
+  ...(searchParams.has('command') ? {} : { installShell: execOnly }),
+  ...(searchParams.has('alone')
+    ? {
+        builtins: stock.builtins.map(
+          (group) => alone.find(({ capability }) => capability === group.capability) ?? group,
+        ),
+      }
+    : {}),
+};

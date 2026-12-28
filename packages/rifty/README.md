@@ -890,7 +890,7 @@ The generic runtime has the same default (ADR-0674).
 ### Capability report on a no-COI composition
 
 The owner's ready message carries its composition (`capabilities`, ADR-0622); `capabilityReport`
-follows it (while a restart opens the next Worker, the last opened one's). Stock lists all 14 capabilities: its report is unchanged. Each absent capability makes a
+follows it (while a restart opens the next Worker, the last opened one's list). Stock lists all 14 capabilities: its report is unchanged. Each absent capability makes a
 row `throwing`, its `error` the call's (`name`, `feature`: the call's, or for a module what each of
 its members' starts with) plus `capability`, the one that error names:
 
@@ -908,6 +908,7 @@ its members' starts with) plus `capability`, the one that error names:
 | `web-streams` | `node:stream/web` (new) | `stream/web` | `new ReadableStream()` |
 | `wasi` | `node:wasi` (new) | `wasi` | `new WASI()` |
 | `zlib` | `node:zlib` (new) | `zlib` | `zlib.gzipSync()` |
+| `shell` | `project.run` (new) | `sandbox.project.run` | `project().run()` |
 | `shell` | `sh` (new; `child_process.spawn` of a file stays `working`) | `sh` | `spawn('sh')`, `exec()` |
 | `shell` | `child_process.execSync` (as above; its command line is sh's) | `sh` | `execSync()` |
 | `git` | `git` (new; names `shell`: `git` is a command of sh) | `child_process.spawn.shell-command` | `spawn('git')` |
