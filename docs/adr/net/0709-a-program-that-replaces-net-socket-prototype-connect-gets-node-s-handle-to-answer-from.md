@@ -37,8 +37,8 @@ handle class (nothing else asks for one).
 
 ## Consequences
 
-- With a mock loaded, a request it lets through meets ADR-0689's refusals (`net.Socket.write.<feature>`): `Expect`, a body on GET,
-  CONNECT and a dotted path do not reach a server of the project, as they do not without a mock (`net/own-connection-to-own-server`).
+- With a mock loaded, a request it lets through meets ADR-0689's refusals (`net.Socket.write.<feature>`): CONNECT and trailers; to a
+  host outside also `Expect`, a body on GET and a dotted path (`net/own-connection-to-own-server`).
 - `fetch` to a port it blocks (`:9`) calls the program's `connect`, then fails with `bad port`; Node fails before.
 - `fetch` whose socket the program closed without an error, before the request, fails with `other side closed`; undici never ends.
 - `fetch`'s socket closes without undici's `UND_ERR_INFO`: undici closes a connection it used, this one carried nothing.
