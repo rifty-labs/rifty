@@ -5,7 +5,8 @@ name: Release
 # (ADR-0070, ADR-0071). There is NO NPM_TOKEN / NODE_AUTH_TOKEN secret anywhere.
 # @riftydev/isolate-host + isolate-guest are excluded (manual draft channel)
 # until the isolate goal is release-ready — docs/public/publishing.md §Isolate
-# packages. The filter is copied in several places;
+# packages. @riftydev/react is held until its npm name exists (§React is held):
+# 17 names until then. The filter is copied in several places;
 # tools/checks/release-set.test.ts fails on drift.
 #
 # One-time prerequisites (out of repo — see docs/public/publishing.md):
@@ -79,7 +80,7 @@ jobs:
 
       - name: Set package versions to the tag
         run: >-
-          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@riftydev/react' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           exec npm version "$RIFTY_VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build libraries
@@ -103,5 +104,5 @@ jobs:
       # build (needs this repo to be public).
       - name: Publish to npm (OIDC trusted publishing)
         run: >-
-          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@riftydev/react' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           publish --access public --no-git-checks --provenance
