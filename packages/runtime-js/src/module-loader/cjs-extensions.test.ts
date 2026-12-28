@@ -33,7 +33,7 @@ function extensionFixture(extension: string): Record<string, string> {
 }
 
 describe('CJS extension hooks', () => {
-  it('shares one hook table and compiles replacement source against its filename', () => {
+  it('shares one hook table; replacement source has its own filename and the module’s `require`', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/main.js': `
@@ -65,7 +65,8 @@ describe('CJS extension hooks', () => {
         }
       `,
       '/work/target.js': 'export default "original";\n',
-      '/work/generated/dep.js': 'module.exports = "nested-default";\n',
+      '/work/dep.js': 'module.exports = "beside the module";\n',
+      '/work/generated/dep.js': 'module.exports = "beside the compiled name";\n',
     });
 
     const loader = createModuleLoader(vfs, { cwd: '/work' });
@@ -73,9 +74,9 @@ describe('CJS extension hooks', () => {
     expect(loader.require('./main.js', '/work/entry.js')).toEqual({
       loaded: {
         filename: '/work/generated/bundle.cjs',
-        dep: 'nested-default',
+        dep: 'beside the module',
       },
-      seen: ['/work/target.js', '/work/generated/dep.js'],
+      seen: ['/work/target.js', '/work/dep.js'],
       sharedExtensions: true,
     });
   });

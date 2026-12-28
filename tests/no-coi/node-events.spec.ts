@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import {
   DECLARED,
   NOT_RUN,
+  PUBLISHED,
   ROW_PROGRAMS,
   RUN,
   STACK_HEADER_PROGRAM,
@@ -110,8 +111,14 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
   for (const [name, code] of programs) {
     const guest = observed[`row:${name}`];
     const node = inNodeProgram(name, code);
+    let { stdout } = node;
+    for (const [row, nodes, published] of PUBLISHED) {
+      if (row !== name) continue;
+      expect.soft(stdout, `${name}: Node`).toContain(nodes);
+      stdout = stdout.replace(nodes, published);
+    }
     expect.soft({ stdout: guest?.stdout, exitCode: guest?.exitCode }, name).toEqual({
-      stdout: node.stdout,
+      stdout,
       exitCode: node.exitCode,
     });
   }

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   DECLARED,
   NOT_RUN,
+  PUBLISHED,
   ROW_PROGRAMS,
   RUN,
   STACK_HEADER_PROGRAM,
@@ -100,8 +101,14 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
   for (const name of ROW_PROGRAMS) {
     const guest = observed[`row:${name}`] as SuiteOutcome;
     const node = inNodeProgram(name, await rowProgram(name));
+    let { stdout } = node;
+    for (const [row, nodes, published] of PUBLISHED) {
+      if (row !== name) continue;
+      expect.soft(stdout, `${name}: Node`).toContain(nodes);
+      stdout = stdout.replace(nodes, published);
+    }
     expect.soft({ stdout: guest.stdout, exitCode: guest.exitCode }, name).toEqual({
-      stdout: node.stdout,
+      stdout,
       exitCode: node.exitCode,
     });
   }

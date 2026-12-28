@@ -64,6 +64,31 @@ inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not
 A `fork` that cannot start: `error`, `disconnect`, `close` as in Node, but `connected` is already false in
 the `error` listener (Node: true).
 
+2026-12-28, Chromium COI Workbench, after the exit status change. Run
+`fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.
+Record `exitCode/signalCode` in stdin's `end()`, `_destroy()` and `'close'`, and in
+the child's `'exit'`. Worker `_signalEof()` calls `end()` before IPC delivers exit.
+All three stdin observations see null/null, then exit sees 0/null (20/20).
+`spawn('node', ['ok.cjs'])` sees null/null only at `end()` (20/20).
+Node v24.16.0 calls no `end()` and shows 0/null at destruction, exit and stdin close
+for both (20/20 each). Recheck execaNode when [spawn accepts IPC on fd 3](spawn-ipc-stdio-slot.md).
+Separate case on both hosts (20/20): child closes fd 0, writes a ready byte and
+waits for IPC. Parent writes one byte on ready and signals the child in the write
+callback. EPIPE and stdin close see null/null before the child exits.
+
+2026-12-28, Chromium SDK without COI, before and after the exit status change.
+`execa('node', ['-e', 'setInterval(()=>{},1000)'], {timeout: 200})` rejects with
+`signal: 'SIGTERM', timedOut: false` in 5.1.1 and 8.0.1. Node v24.16.0 and COI
+report the same signal with `timedOut: true`, as do 9.6.1 and 10.2.1 on both hosts.
+5 and 8 pass the timeout to `spawn`, then arm their own timer (`lib/kill.js`).
+Trace `child.kill` calls and `exit` (5/5 per version and host). Node and COI:
+spawn timer kills, execa timer kills and rejects, then exit. Without COI:
+spawn timer kills, returns, microtask, exit, rejection with `timedOut: false`.
+The no-COI Worker uses a same-realm process handle. Signal and exit delivery
+run as microtasks (`ChildProcess.kill`, `deferTask`), before the second timer.
+The exit promise's `finally` clears that timer. With only an external timer
+calling `kill()` then settling its promise, it beats exit on all three hosts (5/5).
+
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 
 - Abort a fork with no error listener or a throwing one inside an exit hook.
@@ -101,15 +126,6 @@ Dedup: `same-realm-child-async-throw-ownership` (throws), `same-realm-child-proc
 (members), `child-stdin-destroy-no-eof` (stdin destroy); `'spawn'` is emitted since PR #729.
 
 2026-12-12, in-process probes on `92efd5ea6` and `121a39b6d` against Node v24.16.0.
-After a Promise turn a child starts a grandchild that prints whether its `ppid`
-matches the child's pid after 15 ms. Nested `spawn` prints true on all three.
-With `execFile` or `util.promisify(execFile)` Node prints true. Both rifty builds
-exit 0 with empty stdout, or print false if a 40 ms child timer holds them open.
-The child neither owns the grandchild's lifetime nor supplies its parent pid.
-`execFile` needs no Promise turn for it (PR #1833, 2026-12-27, in-process): `execFile('node', ['late.js'], cb)` or
-`promisify(execFile)` in the child's first turn, `late.js` printing after 50 ms: Node runs `cb`, rifty's child
-exits 0 before it. `exec` waits: `bindChildProcessBuiltin` (`child_process-exec.ts`) binds it, not `execFile`.
-
 A CJS dependency loaded through `module.createRequire` schedules
 `setTimeout(() => process.stdout.write(process.arch), 15)`. Node prints its CPU.
 Both builds close the child with exit 0 and empty stdout. The free timer bypasses
@@ -190,6 +206,13 @@ Fix: one `timers/promises` object per child over its `createTimerScope`.
 After an `await` the warnings of `util.deprecate` and `util.promisify` (`DEP0174`), `util.debuglog` and
 `util.styleText`'s stream are the parent's too, and what a `callbackify` callback throws misses the child's `uncaughtException` (PR #1833 review; before one they are the child's,
 parity `child_process/same-realm-util`).
+A same-realm child waits for what it started whatever `unref()` it calls, on every form (Node 24.16.0: it ends at once, the program
+goes on), so the callback and `'close'` of an unref'd program run too. Letting it end at `unref()` was tried in PR #1868 and dropped:
+its end takes its descendants along (`terminateDescendants`, `process-manager.ts`), so `spawn(…, { detached: true, stdio: 'ignore' }).unref()`
+lost its program, and pending `stdin` writes and an `exec` `timeout` lost their callbacks. First a program has to outlive its parent.
+Scenario: a command starts a background program with `{ detached: true, stdio: 'ignore' }` and `unref()` and returns the prompt (a bundler's or
+a compiler's daemon, a CLI run by `npx` that leaves its server up); the next command finds it running. Here the command does not return while
+the program lives. Guard: parity `child_process/same-realm-unref-finishes`. `child_process.fork.length` is 3 (Node 1).
 A same-realm child's pending `setImmediate` also holds the parent (`holdLoop` counts both): after `spawn('node', …).unref()` of
 a child that queues immediates for 400 ms, the parent's unref'd 100 ms timer fires (Node: not; the child's `setTimeout` does not hold it).
 

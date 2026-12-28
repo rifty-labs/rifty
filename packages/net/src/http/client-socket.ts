@@ -12,8 +12,10 @@ import {
   Duplex,
   type EventEmitter,
   NotImplementedError,
+  deferPending,
   deferTask,
   loadBuiltin,
+  pollEnded,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import {
@@ -101,6 +103,9 @@ export function peerEOF(socket: Duplex): void {
   socket.read(0);
 }
 
+/** Sockets whose `'connect'` is out, until the writes that waited for it are told. */
+export const connected = new WeakSet<object>();
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   loopTurn(() => deferTask(run), setTimeout);
@@ -113,6 +118,7 @@ export function handleCompletion(run: () => void): void {
     globalThis.setImmediate) as ((fn: () => void) => unknown) | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
+  pollEnded();
 }
 
 /** HTTP owns the wire. Only the message can write through fetch. */
@@ -156,6 +162,8 @@ export class ClientSocket extends HttpSocketStream {
 
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
+  /** The program's own `lookup` has answered: the connection goes out. */
+  sought?: Promise<void>;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -240,9 +248,10 @@ export class ClientSocket extends HttpSocketStream {
     return false;
   }
 
-  // The socket shutdown completes after the response's close tick.
+  // The shutdown completes in this turn of the loop: with a turn of its own, a due timer runs before
+  // the socket's 'close' (#1735). Behind its jobs: they still find the connection open.
   override _final(cb: (err?: Error) => void): void {
-    runInFrame(this.#frame, handleCompletion, undefined, [cb]);
+    runInFrame(this.#frame, deferPending, undefined, [cb]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */

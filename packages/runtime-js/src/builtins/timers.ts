@@ -19,6 +19,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
+import { type Arming, immediatesFirst } from './timers-poll.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -186,6 +187,7 @@ export function onTimerScopeDispose(handle: unknown, dispose: () => void): () =>
 }
 
 let timeoutOf: (value: unknown) => Timeout | undefined;
+let arming: (timer: Timeout) => Arming;
 let fire: (timer: Timeout) => void;
 let destroy: (timer: Timeout, cleared?: boolean) => void;
 let disposeSince: (timer: Timeout, boundary: number) => void;
@@ -210,6 +212,7 @@ class Timeout {
   readonly #scope: Scope;
   #owner?: TimerBoundary;
   #raw: HostTimeout | undefined | null;
+  #arming: Arming | undefined;
   #held: boolean;
   #id: number;
   #coerced = false;
@@ -276,6 +279,7 @@ class Timeout {
     const delay = zero ? 0 : max(1, ms + stamp - time);
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
+    this.#arming = phases?.arm(stamp + ms, this._onTimeout);
     scope.armed.add(this);
     if (this.#held) this.#count(1);
     else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
@@ -301,6 +305,7 @@ class Timeout {
       }
       return current;
     };
+    arming = (timer) => timer.#arming!;
     nameTimer = (handle, kind) => {
       const timer = timeoutOf(handle);
       if (!timer) return;
@@ -359,8 +364,11 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
-        if (turnMustWait(() => scope.dispatch(timer))) return;
+        const raw = timer.#raw;
+        // Behind the ticks: unless it ran, was cleared or refreshed by then.
+        if (turnMustWait(() => timer.#raw === raw && scope.dispatch(timer))) return;
         dueReads.enter();
+        phases?.fires(timer);
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
@@ -469,7 +477,8 @@ Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
-const dueReads = createDueReads(root.armed, () => trunc(now()));
+const loopNow = () => trunc(now());
+const dueReads = createDueReads(root.armed, loopNow);
 /** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
 export const afterDueTimers = dueReads.after;
 
@@ -571,6 +580,8 @@ if (channel) {
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
 }
+const timersNow = () => sameRealmCallbacks()?.timers ?? root;
+const phases = channel && immediatesFirst(immediates, runImmediateTurn, timersNow, arming, loopNow);
 
 function queueImmediate(
   fn: Callback,

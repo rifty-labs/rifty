@@ -4,7 +4,7 @@ status: draft
 title: A new window or frame of the preview goes to the wrong page where the program's intent is not its navigation
 created: 2026-12-27
 why: a navigation without a client is put to the program's pages (ADR-0690), and they know what they meant to do, not what the browser did
-user_story: As a developer whose app opens a payment window with "Please wait" in it, I want the window to load my `/pay`, but today it shows the host's page
+user_story: As a developer whose app opens a payment window with "Please wait" in it, and whose first script sends it on, I want the window to load my `/pay`, but today it shows the host's page
 sources: [ADR-0690, PR-1731-review, PR-1819-review]
 code: [packages/net/src/cross-realm/preview-address-script.ts, packages/service-worker/src/preview-frames.ts]
 ---
@@ -13,23 +13,39 @@ code: [packages/net/src/cross-realm/preview-address-script.ts, packages/service-
 
 Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
 
-1. The program's navigation goes to the host (it did not before ADR-0690):
-   `const p = window.open(''); p.document.write('<p>wait</p>'); setTimeout(() => { p.location.href = '/pay'; }, 300)`.
-   The same with an `iframe` written into, and with a blank `iframe` in an open shadow root.
-   `document.write` takes the window's listeners off and gives it the opener's address, so the page
-   no longer sees its blank window leave.
+1. The program's navigation goes to the host (it did not before ADR-0690), from a window or frame it made blank
+   (`open('')`, an `iframe` without `src`; plain Chromium 108 and 148, a listener of the opener's on that window):
+
+   | What sends it on | Requests | `beforeunload` heard |
+   |---|---|---|
+   | `location`, `open(url, name)`, `target`, `src`, a form, a timer of a script in it | one each | one each: the program's |
+   | a script inside what is written, before the first `write` returns: `location`, `link.click()` | one | none: `write` took the listeners off |
+   | the same script, a click on a link with `target="_blank"` | one | no click heard |
+   | any, from a document without a `body`: `document.open()` alone, a `<script>` alone without `close()` | one | none, only `pagehide` |
+   | `mailto:` | none | one: evidence of nothing, item 2 |
+
+   A script's `submit()` and `requestSubmit()` there are the program's. Nor is a form or a blank `iframe` in a shadow
+   root: `submit` and `load` do not leave it.
    Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
    frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
    - a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
+   - a link just clicked, or its menu opened, or a form just sent: the address it had before its own handler
+     changed it, and the one the program gives it later: ten seconds;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
+   - a GET form just sent, whatever the query of the host's address: the browser writes the form's, so the path alone
+     counts: ten seconds.
+   - after a blank window of the program went to `mailto:`, at any address: ten seconds, while the window is open.
+   Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
+   other's form uses its evidence up, so one window shows the host's page (by reading). Two of one page are told apart
+   (run: four rounds, COI and no-COI).
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
    - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
      document: the host's, such a page tells no history;
    - two programs left the same address: the one that left last;
-   - the host sent the frame from port 5173 to port 3000: 3000 gets 5173's address.
+   - Firefox: a frame that went from port 5173 to port 3000: 3000 gets 5173's address;
    - two pages back at once to a page sent with `Referrer-Policy: no-referrer`: the host's, it was the
      program's before ADR-0690; the reviewer's guess is that `navigation.entries()` gives no `url` for it;
    - a page asked about a navigation that leaves without an answer: the 3 s timer writes its entry
@@ -37,8 +53,6 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    Firefox: a new frame of the host at the address of a page that left (to another site or a JSON page,
    or removed after a download) is the program's, half an hour.
 4. A blank window that leaves tells no address, so it stands for the first navigation asked about (review of PR 1819):
-   - a form or a link with a `target` of a hidden frame, answered by a file or a 204; a blank frame given
-     `src='about:blank'` again, which asks nobody: the host's next frame goes to the program;
    - `src='/file'` on one blank frame and another blank one sent to `/file` too: the same (not before PR 1819: there the
      frame with the `src` used the evidence up). With a page instead of a file, only until it loads;
    - a frame of the host, or of a second program, at the moment a blank frame of the program leaves;

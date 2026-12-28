@@ -78,6 +78,18 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   CSP blocks the script, could not take it off. A relative `Location` gets the prefix only where the
   browser would lose it: a host's `fetch` of a preview address, a narrow scope. In the SW, on the way
   to the browser: a client inside the project reads the server's own header.
+- **A page's own way to `http://localhost:<port>`** (a link, `location`, a form, `<meta http-equiv="refresh">`):
+  the script cancels it at `navigate`, after the program had its say, and goes itself. To its own port by
+  this origin; to another by `<prefix><own port>/?rifty-localhost=…`, which the SW answers with a 307 there:
+  one rule with a server's redirect, method and body kept, one entry of history. The program hears one
+  `navigate` of the two. It goes from the page and with the attributes of the link or form that started it (`rel`,
+  `referrerpolicy`, `target`, `enctype`): that page may be another window, so its script is asked (`Symbol.for(
+  'rifty.preview.source')`). A form goes again without fields and gets the data at `formdata`: fields would hide
+  its methods. Such an address leads to a loopback host only: anybody can write it.
+- **Back between ports**: the frame's history holds pages of both, no address says whose. A page tells its history
+  as it starts and leaves, with its own entries marked (`sameDocument`); the SW keeps the port of each with the
+  page and hands it to the frame's next one. On a history navigation, and only if two ports are there, it asks the
+  page that goes for the key. One without the script is not asked: the last page that left that address.
 - **A link with `download`**: the browser shows the SW no request of it, and the network has the host's
   page at that address. `navigate` tells of it (`downloadRequest`), so the script cancels it and the
   host's page asks for the same through a hidden frame. The frame's address ends in the link's name, the
@@ -87,6 +99,18 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   meanwhile (a page in a tab of its own is the host, and may not until the head is there).
   `SerializedRequest.browser` says it is no document, so no script goes into it. Rejected: a `fetch`
   into a `blob:` (a file held whole), a navigation of the page itself (`beforeunload`, one at a time).
+- **The page has no `navigator.serviceWorker`** (2026-12-28). It cannot have a second service worker beside ours: a scope of an
+  origin has one registration and a page one controller, both are the preview's, and the browser asks for the script
+  of `register()` past every service worker, at the host's server; `Service-Worker-Allowed` changes none of it. Left
+  there the property lied: `register('/sw.js')` gave the page rifty's own registration and `vite-plugin-pwa` said
+  "registered"; `ready.then((r) => r.unregister())`, a habit of Create React App, took the preview away; MSW's
+  documented page stayed blank. So the script takes the property off `Navigator.prototype` before the page's first, off
+  a blank child's it hears of too (compat has the rest), and keeps the getter. Not off a window opened at an address:
+  Chromium 148 keeps it for the page that comes, alone of 93 ways into a blank window or frame, and that page's script
+  needs the getter. Putting it back at `pagehide` failed where the opener had left by then. That is a state browsers have, which tools look for: MSW then mocks in the
+  page. No warning in the console: such a browser gives none. No boundary: the host's window still has it. Rejected: a
+  container of ours whose `register()` refuses, as MSW and a PWA find it and stop there. An emulated one:
+  `docs/backlog/epics/preview-page-service-worker`.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
@@ -107,7 +131,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
   host, `performance` names the prefixed URL in a frame's first document, a tab of its own, no CORS
-  between ports, a link or `location.href` with `http://localhost:<port>`.
+  between ports, a window opened at `http://localhost:<port>`.
 - Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is
   not measured. Without the Navigation API both stay as they were.
 - Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the

@@ -7,8 +7,10 @@ import {
 } from '../ws/browser-client-script.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { portName, serveSiblingRealms } from './loopback.ts';
+import { PreviewCookies } from './preview-cookies.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 import { bridgeCrossRealmPreview } from './preview-port.ts';
+import { passSockets } from './preview-socket-cookies.ts';
 
 // Preparation: pass the proposed additive options to the actual implementations.
 // No substitute renderer, transport, server or acknowledgement peer.
@@ -39,6 +41,8 @@ interface BrowserSocket extends EventTarget {
 interface BrowserWindow {
   WebSocket: new (url: string, protocols?: string | string[]) => BrowserSocket;
   location: URL;
+  /** Every browser has it; this one is without service workers. */
+  Navigator: new () => object;
   addEventListener: EventTarget['addEventListener'];
   removeEventListener: EventTarget['removeEventListener'];
   dispatchEvent: EventTarget['dispatchEvent'];
@@ -71,6 +75,7 @@ function installBrowser(href: string, script: string) {
   const win: BrowserWindow = {
     WebSocket: NativeSocket,
     location: new URL(href),
+    Navigator: class {},
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
@@ -113,7 +118,10 @@ async function assertGuestSocket(opts: {
   port: number;
   input: string;
   guestPath: string;
+  /** The port has its bridge already: the page's sockets pass there (ADR-0732). */
+  bridged?: boolean;
 }): Promise<void> {
+  if (!opts.bridged) cleanups.push(passSockets(opts.port, new PreviewCookies()));
   const expected = new URL(opts.guestPath, 'ws://guest.local');
   const httpServer = createServer();
   cleanups.push(() => httpServer.close());
@@ -151,7 +159,8 @@ async function assertGuestSocket(opts: {
   await vi.waitFor(() => expect(replies).toEqual(['echo:hmr-update']));
   expect(received).toEqual(['hmr-update']);
   expect(upgradePaths).toEqual([expected.pathname + expected.search]);
-  expect(opens).toHaveLength(1);
+  // The page's, and the same one passed on.
+  expect(opens.map(({ passed }) => passed)).toEqual([undefined, true]);
   const guestUrl = new URL(String(opens[0]?.url));
   expect(guestUrl.pathname + guestUrl.search).toBe(expected.pathname + expected.search);
 }
@@ -350,6 +359,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
         port,
         input: '/api/socket?token=unchanged',
         guestPath: '/api/socket?token=unchanged',
+        bridged: true,
       });
     },
   );

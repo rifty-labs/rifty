@@ -8,6 +8,7 @@ import streamWebModule from '../stream-web.ts';
  * absence (`webStreamsAbsent`) names the 'web-streams' capability.
  */
 export const webStreamsBuiltins: BuiltinGroup = {
+  capability: 'web-streams',
   builtins: { 'stream/web': () => streamWebModule },
   install() {
     registerWebStreams({ install: () => installWebStreams(streamWebModule) });

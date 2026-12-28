@@ -13,8 +13,8 @@ import {
   tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
 import { checkBlockList } from '../address-classes.ts';
-import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
 // A synchronous transport refusal after dequeue belongs to the waiter. Guest throws propagate.
@@ -88,11 +88,13 @@ const version = (v: unknown, which: string): void => {
     fail('ERR_TLS_INVALID_PROTOCOL_VERSION', message);
   }
 };
+/** `crypto_context.cc` `SecureContext::Init` */
+const TLS_METHOD = /^(SSLv23|TLS|TLSv1|TLSv1_1|TLSv1_2)(_server|_client)?_method$/;
 const hostOf = (o: { readonly host?: unknown }): string =>
   String(o.host || 'localhost').toLowerCase();
 /** `net.js:1415`: an IP-literal host skips the lookup and every key it reads. */
 const named = (o: Options): boolean => !isIP(hostOf(o));
-const dnsFamily = (v: unknown): unknown => (v === 'IPv4' ? 4 : v === 'IPv6' ? 6 : v);
+export const dnsFamily = (v: unknown): unknown => (v === 'IPv4' ? 4 : v === 'IPv6' ? 6 : v);
 const truthy = (v: unknown): boolean => !!v;
 const given = (v: unknown): boolean => v != null;
 const isFn = (v: unknown): boolean => typeof v === 'function';
@@ -141,6 +143,11 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     (v) => typeof v === 'string',
     (v, o) => {
       if (!v) return;
+      if (typeof v === 'string' && !TLS_METHOD.test(v)) {
+        const old = /^SSLv[23](?=(_server|_client)?_method$)/.exec(v);
+        const message = old ? `${old[0]} methods disabled` : `Unknown method: ${v}`;
+        fail('ERR_TLS_INVALID_PROTOCOL_METHOD', message);
+      }
       for (const other of [o.minVersion, o.maxVersion]) {
         if (other == null) continue;
         const message = `TLS protocol version ${JSON.stringify(other)} conflicts with secureProtocol ${JSON.stringify(v)}`;
@@ -490,12 +497,19 @@ export function classifiedConnectKeys(): ReadonlySet<string> {
   return new Set(CONNECT_OPTIONS.map((r) => r.key));
 }
 
+/** What `tls.createSecureContext` refuses of its options, short of OpenSSL's reading of a PEM or a list. */
+export function checkSecureContext(options: Options): void {
+  for (const { key, on, check } of CONNECT_OPTIONS)
+    if (on === 'ctx') check?.(options[key], options);
+}
+
 /**
  * Node's validation of the connect `options` (throws Node's error), then why the
  * transport cannot carry the connect, or `undefined` when it can: `target` is the
  * request's own host/port; `agentOptions` names whose option it is
  * (`http.Agent.x` / `http.request.x`). `socket`: the connect is no request's, but a
  * socket's of the program (`net.connect.x` / `tls.connect.x`), which applies some itself.
+ * `unread`: the key this call does not read.
  */
 export function connectRefusal(
   options: Options,
@@ -503,10 +517,11 @@ export function connectRefusal(
   tls: boolean,
   agentOptions?: Options,
   socket?: SocketPeer,
+  unread?: string,
 ): NotImplementedError | undefined {
   const rows = CONNECT_OPTIONS.filter((r) =>
-    r.on === 'both'
-      ? true
+    r.on === 'both' || r.key === unread
+      ? r.key !== unread
       : r.on === 'net'
         ? !tls
         : tls && (r.on === 'tls' || !options.secureContext),
@@ -524,7 +539,7 @@ export function connectRefusal(
     if (pipe) return r.key === 'path';
     if (socket && ['highWaterMark', 'signal', 'allowHalfOpen'].includes(r.key)) return false;
     // Loopback is one address here, whichever family is asked for.
-    if (socket === 'loopback' && /^(family|autoSelectFamily)/.test(r.key)) return false;
+    if (socket === 'loopback' && /^(family|autoSelectFamily|lookup$)/.test(r.key)) return false;
     if (socket && r.key === 'ALPNProtocols') {
       // The server may choose: the socket speaks HTTP/1.1, and says so by naming none.
       const list = options.ALPNProtocols;

@@ -14,6 +14,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { getSwitch, gitdirOf } from './repo-config.ts';
+import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
 import { parentsOf } from './worktree-entry.ts';
@@ -35,6 +36,8 @@ export interface NextCommitInput {
   /** Everything but `take` stays as HEAD has it, whatever is staged. */
   readonly only: boolean;
   readonly amend: boolean;
+  /** Give hooks a complete index, even on an unborn branch. */
+  readonly forHook?: boolean;
 }
 
 /** A commit put together; only objects are written, no ref and no index. */
@@ -45,6 +48,7 @@ export interface NextCommit {
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
   readonly index?: Uint8Array;
+  readonly hookIndex?: Uint8Array;
 }
 
 export interface CommitWords {
@@ -155,7 +159,7 @@ const EXEC = 0o100755;
 export async function nextCommit(
   fs: GitFs,
   dir: string,
-  { take, only, amend }: NextCommitInput,
+  { take, only, amend, forHook }: NextCommitInput,
 ): Promise<NextCommit> {
   const repo = { fs, dir };
   const io = fs.promises;
@@ -180,8 +184,10 @@ export async function nextCommit(
   const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
   const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
+  let initial: Uint8Array | undefined;
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {
+    if (forHook && !before) initial = await index.toObject();
     const conflicts = new Set(index.unmergedPaths);
     for (const { filepath, there, changed, by = '' } of take) {
       const old = index.entriesMap.get(filepath);
@@ -241,17 +247,33 @@ export async function nextCommit(
       ? EMPTY_TREE
       : (await git.readCommit({ ...repo, oid: parent })).commit.tree;
   const after = held();
+  // A partial commit leaves unrelated entries staged. Its hooks see only HEAD + take.
+  if (only && forHook) await resetIndex({ fs: apart, dir }, tree);
   return {
     tree,
     parents,
     empty: others.length === 0 && tree === from,
     ...(after ? { index: after } : {}),
+    ...(forHook ? { hookIndex: held() ?? (before || initial) } : {}),
   };
 }
 
 /** The branch has moved: the caller must not take the failure for one of the commit. */
 export const madeBut = (oid: string, error: unknown): Error =>
   new Error(`the commit ${oid} is made, what follows it failed: ${error}`, { cause: error });
+
+export class IndexPublicationError extends Error {
+  constructor(oid: string, file: string, cause: unknown) {
+    super(
+      `repository has been updated, but unable to write
+new index file. Check that disk is not full and quota is
+not exceeded, and then "git restore --staged :/" to recover.
+In rifty use "git restore --staged ." from the repository root to reset to HEAD.
+To keep staged changes outside commit ${oid}, recover the prepared index from '${file}'.`,
+      { cause },
+    );
+  }
+}
 
 /** What git takes away after a commit: the state of a revert or a merge that ended with it. */
 const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
@@ -263,14 +285,15 @@ const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MER
 export async function makeCommit(
   fs: GitFs,
   dir: string,
-  { tree, parents, index }: NextCommit,
+  { tree, parents, index, hookIndex }: NextCommit,
   words: CommitWords,
 ): Promise<string> {
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  // `index.rifty` is rifty's own name: whatever is there is overwritten.
-  const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.rifty')];
+  // An index prepared by hooks may contain work not in the commit. Keep it recoverable on rename failure.
+  const file = joinPath(gitdir, 'index');
+  const beside = joinPath(gitdir, hookIndex ? `index.rifty-${crypto.randomUUID()}` : 'index.rifty');
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
   try {
@@ -282,6 +305,11 @@ export async function makeCommit(
   }
   try {
     if (index) await io.rename(beside, file);
+  } catch (error) {
+    if (hookIndex) throw new IndexPublicationError(oid, beside, error);
+    throw madeBut(oid, error);
+  }
+  try {
     for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
   } catch (error) {
     throw madeBut(oid, error);

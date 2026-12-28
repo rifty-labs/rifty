@@ -11,10 +11,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type PreviewFrameHost,
   type PreviewFrameLike,
+  newestPreview,
   openPreviewTab,
   previewPrefixFromUrl,
+  runPreviewAsk,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
+import type { PreviewWarmupConfig } from './preview-warmup.ts';
 
 class FakeFrame implements PreviewFrameLike {
   onLoad: (() => void) | null = null;
@@ -32,6 +35,23 @@ class FakeFrame implements PreviewFrameLike {
   }
 }
 
+/** Runs until the first late phase, as a panel closed at that moment: the phase, or how it ended. */
+async function phaseOf(url: string, host: PreviewFrameHost, cfg: PreviewWarmupConfig) {
+  let told: string | undefined;
+  const ended = await runPreviewFrameWarmup(
+    url,
+    {
+      ...host,
+      isAlive: () => told === undefined,
+      late: (phase) => {
+        told = phase;
+      },
+    },
+    cfg,
+  );
+  return told ?? ended;
+}
+
 /** One-frame world: remount swaps in a fresh frame (what the keyed epoch bump
  * does client-side) and logs ordering. */
 function makeHost(overrides: Partial<PreviewFrameHost> = {}) {
@@ -46,6 +66,7 @@ function makeHost(overrides: Partial<PreviewFrameHost> = {}) {
       frames.push(new FakeFrame(log));
     },
     committed: vi.fn(() => true),
+    late: vi.fn(),
     armWake: () =>
       new Promise<void>((resolve) => {
         wake = resolve;
@@ -97,6 +118,69 @@ describe('preview-panel-core', () => {
     expect(cancelled).toBe(true); // body drained — no h2 stream left dangling
   });
 
+  it('chooses the newest port that serves a page, or the newest while none does', () => {
+    const [first, api, second] = [3000, 3001, 5173].map((port) => ({ url: `/preview/${port}/` }));
+    if (!first || !api || !second) throw new Error('unreachable');
+    const answers = new Map([[api.url, false]]);
+    expect(newestPreview([], answers)).toBeUndefined();
+    expect(newestPreview([first, second, api], answers)).toBe(api);
+    answers.set(first.url, true);
+    expect(newestPreview([first, second, api], answers)).toBe(first);
+    answers.set(second.url, true);
+    expect(newestPreview([first, second, api], answers)).toBe(second);
+    expect(newestPreview([second, first, api], answers)).toBe(first);
+  });
+
+  it.each([
+    [200, 'text/html', true],
+    [200, 'TEXT/HTML; charset=utf-8', true],
+    [300, 'text/html', true],
+    [404, 'text/html', false],
+    [200, 'application/json', false],
+    [200, 'text/html-fragment', false],
+    [200, null, false],
+  ])('an answer %i with type %s is a page: %s', async (status, type, page) => {
+    const onAnswer = vi.fn();
+    const headers = new Headers(type === null ? [] : [['content-type', type]]);
+    const { host } = makeHost({
+      fetchImpl: async () => new Response(new Uint8Array(1), { status, headers }),
+      onAnswer,
+    });
+    await runPreviewAsk('/preview/5173/', host);
+    expect(onAnswer.mock.calls).toEqual([[page]]);
+  });
+
+  it('asks again after an answer that took too long, and reports only the one that came', async () => {
+    const onAnswer = vi.fn();
+    let asked = 0;
+    const { host } = makeHost({
+      fetchImpl: (_input, init) =>
+        ++asked < 3
+          ? new Promise((_, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+          : Promise.resolve(new Response('', { headers: { 'content-type': 'text/html' } })),
+      onAnswer,
+    });
+    await runPreviewAsk('/preview/5173/', host, {
+      warmupTimeoutMs: 5_000,
+      warmupIntervalMs: 1,
+      probeTimeoutMs: 5,
+      commitTimeoutMs: 1,
+      commitIntervalMs: 1,
+    });
+    expect(asked).toBe(3);
+    expect(onAnswer.mock.calls).toEqual([[true]]);
+  });
+
+  it('does not ask a port that has answered, and shows it', async () => {
+    const fetchImpl = vi.fn();
+    const { host, frames } = makeHost({ fetchImpl, answered: true });
+    expect(await runPreviewFrameWarmup('/preview/5173/', host)).toBe('live');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(frames.at(-1)?.src).toBe('/preview/5173/');
+  });
+
   it('recreates the iframe BEFORE navigation and navigates only the fresh frame', async () => {
     const { host, log, frames } = makeHost();
     await expect(runPreviewFrameWarmup('/preview/5174/', host)).resolves.toBe('live');
@@ -114,6 +198,16 @@ describe('preview-panel-core', () => {
     expect(fresh?.onLoad).toBeTypeOf('function');
     fresh?.onLoad?.();
     expect(host.fireWake).toHaveBeenCalled();
+  });
+
+  it('a load of a frame whose run is over does not wake the next run', async () => {
+    let alive = true;
+    const { host, frames } = makeHost({ isAlive: () => alive });
+    await expect(runPreviewFrameWarmup('/preview/3000/', host)).resolves.toBe('live');
+    alive = false; // another port is chosen: the frame stays until that one answers
+    vi.mocked(host.fireWake).mockClear();
+    frames.at(-1)?.onLoad?.();
+    expect(host.fireWake).not.toHaveBeenCalled();
   });
 
   it('a run cancelled during remount never writes src into the fresh frame', async () => {
@@ -226,7 +320,7 @@ describe('preview-panel-core', () => {
         },
       });
       await expect(
-        runPreviewFrameWarmup('/preview/5174/', host, {
+        phaseOf('/preview/5174/', host, {
           warmupTimeoutMs: 80,
           warmupIntervalMs: 15,
           probeTimeoutMs: 50,
@@ -237,6 +331,28 @@ describe('preview-panel-core', () => {
       expect(probes).toBeGreaterThan(1);
       expect(frames.at(-1)?.srcWrites).toEqual([]);
     }
+  });
+
+  it('a server that first answers after the limit is shown, on real timers', async () => {
+    let answers = false;
+    const { host, frames } = makeHost({
+      fetchImpl: async () => (answers ? new Response('ok') : Response.error()),
+      late: vi.fn(() => {
+        expect(frames.at(-1)?.srcWrites).toEqual([]);
+        answers = true;
+      }),
+    });
+    await expect(
+      runPreviewFrameWarmup('/preview/5174/', host, {
+        warmupTimeoutMs: 80,
+        warmupIntervalMs: 15,
+        probeTimeoutMs: 50,
+        commitTimeoutMs: 50,
+        commitIntervalMs: 15,
+      }),
+    ).resolves.toBe('live');
+    expect(vi.mocked(host.late).mock.calls).toEqual([['unreachable'], ['error']]);
+    expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
   });
 
   it('[fault: provenance-lie] rejects controllers advertising a wrong previewPrefix (both cached and refreshed)', async () => {
@@ -285,7 +401,7 @@ describe('preview-panel-core', () => {
         },
       });
       await expect(
-        runPreviewFrameWarmup('/preview/5173/', host, {
+        phaseOf('/preview/5173/', host, {
           warmupTimeoutMs: 80,
           warmupIntervalMs: 15,
           probeTimeoutMs: 50,

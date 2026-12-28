@@ -1,11 +1,10 @@
 /** Env → `/npm-registry` route config (ADR-0586). One explicit switch: `RIFTY_REGISTRY`. */
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Local, never committed: verified copies of lock-named tarballs. */
-export const TARBALL_CACHE_DIR = join(REPO_ROOT, 'node_modules/.cache/rifty-registry/tarballs');
 export const ALLOWLIST_PATH = join(REPO_ROOT, 'tools/registry/metadata-allowlist.json');
 /**
  * Gate locks: every `package-lock.json` under these dirs, or the named lock file
@@ -45,6 +44,14 @@ export function registryMode(env: Env): RegistryMode {
   throw new Error(
     `RIFTY_REGISTRY must be lock | live${mode === undefined ? ' on CI' : `, got ${JSON.stringify(mode)}`}`,
   );
+}
+
+/** Verified copies of lock-named tarballs, one per machine: under a checkout each worktree refills it. */
+export function tarballCacheDir(env: Env): string {
+  const xdg = env.XDG_CACHE_HOME ?? '';
+  // XDG: a relative value is invalid and ignored; here it would name a cache per checkout.
+  const base = isAbsolute(xdg) ? xdg : join(homedir(), '.cache');
+  return join(base, 'rifty', 'registry-tarballs');
 }
 
 /** Upstream from env, else the repo's npm config (`.npmrc` `registry=`); never a literal here (D-004). */

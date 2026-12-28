@@ -36,6 +36,8 @@ function gitDirOf({ fileSystem, root }: Repository): string {
   return fs.existsSync(gitDir) ? fs.realpathSync(gitDir) : gitDir;
 }
 
+export const repositoryName = (repo: Repository) => lockName(gitDirOf(repo));
+
 export class RepositoryBusyError extends Error {
   constructor(gitDir: string) {
     super(
@@ -81,7 +83,7 @@ export async function freeRepositoryTurn<T, R>(
   write: () => Promise<T>,
   otherwise: R,
 ): Promise<T | R> {
-  const name = lockName(gitDirOf(repository));
+  const name = repositoryName(repository);
   return await navigator.locks.request(name, { ifAvailable: true }, async (lock) =>
     lock === null ? otherwise : await write(),
   );

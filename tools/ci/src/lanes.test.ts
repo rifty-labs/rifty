@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { gatingLane, reportLane } from './lanes.mjs';
+import { gatingLane, isTestLane, reportLane } from './lanes.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { LINE_MAX, linesOf, readLog } from './log-reader.mjs';
 
@@ -143,6 +143,11 @@ describe('lanes', () => {
     expect(gatingLane('browser-unit-chromium (suite)')).toBe('browser');
     expect(gatingLane('no-coi-chromium (streams)')).toBe('browser');
     expect(gatingLane('browser-floor-chromium')).toBe('browser');
+    // its own job since 2026-12-28; 14 days of windows hold the matrix child it was
+    expect(gatingLane('packed-consumer')).toBe('packed');
+    expect(gatingLane('e2e-chromium (packed)')).toBe('browser');
+    expect(reportLane('CI', 'packed-consumer', true)).toBe('packed');
+    expect((['packed', 'node', 'browser'] as const).every((l) => isTestLane(l))).toBe(true);
     expect(gatingLane('lint-and-typecheck')).toBe('static');
     expect(gatingLane('CI gate')).toBe('gate');
     expect(gatingLane('CI probe gate')).toBe('gate'); // a browser probe's verdict job

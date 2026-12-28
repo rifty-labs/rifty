@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PreviewCookies } from '../cross-realm/preview-cookies.ts';
+import { passSockets } from '../cross-realm/preview-socket-cookies.ts';
 import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import type { IncomingMessageFromFetch } from '../http/request.ts';
 import { createServer } from '../http/server.ts';
@@ -711,6 +713,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       (peer as WebSocketUpgradeSocket).write(`${head}\r\n\r\n`);
     });
     await new Promise<void>((resolve) => server.listen(port, resolve));
+    const stopHost = passSockets(port, new PreviewCookies());
     // The script names its realm by it: a name of its own for each page, which keeps the lock.
     const random = vi.spyOn(Math, 'random').mockReturnValue(port / 65_536);
     const lock = REALM_LOCK_PREFIX + Math.random().toString(36).slice(2);
@@ -731,6 +734,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       grant,
       close(): void {
         grant();
+        stopHost();
         server.close();
         restore();
       },
@@ -754,6 +758,48 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       page.close();
     }
   });
+
+  it.each([0, 1_500])(
+    'lets a socket in, with the cookies, once the host has mounted its port: %d ms after the page asked',
+    async (late) => {
+      const port = 9052 + Number(late > 0);
+      const { win, restore } = installWindow({
+        hostname: 'localhost',
+        pathname: `/preview/${port}/`,
+      });
+      const upgrades: unknown[] = [];
+      const server = createServer();
+      server.on('upgrade', (request, peer) => {
+        const { headers } = request as IncomingMessageFromFetch;
+        upgrades.push(headers.cookie);
+        const head = switchingHead(String(headers['sec-websocket-key']), undefined);
+        (peer as WebSocketUpgradeSocket).write(`${head}\r\n\r\n`);
+      });
+      await new Promise<void>((resolve) => server.listen(port, resolve));
+      const frames = new BroadcastChannel(portChannelNameForPort(port));
+      const asked = new Promise((resolve) => {
+        const last = late ? 'probe' : 'open';
+        frames.onmessage = ({ data }) => data.type === last && resolve(undefined);
+      });
+      const cookies = new PreviewCookies();
+      cookies.set('a=1; HttpOnly', '/');
+      let stopHost = (): void => {};
+      try {
+        new Function(webSocketBridgeClientScript({ previewPort: port }))();
+        const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+        const came = openOrClose(new BrowserWebSocket(`ws://localhost:${port}/`));
+        await asked;
+        stopHost = passSockets(port, cookies);
+        await expect(came).resolves.toBe('open');
+        expect(upgrades).toEqual(['a=1']);
+      } finally {
+        stopHost();
+        frames.close();
+        server.close();
+        restore();
+      }
+    },
+  );
 
   it('tells no server of a socket closed before the lock came', async () => {
     const page = await pageWithoutLock(9047);

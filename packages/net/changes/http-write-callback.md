@@ -1,2 +1,0 @@
-- What a `res.write()` callback or a `'drain'` listener throws once a slow client took the bytes is the process's uncaught error, as in Node. It was dropped, and the program went on.
-- A message whose pieces are longer than 64 KiB arrives in full when it is read with `resume()` or on `'readable'`, on both sides. After the first piece it stopped for good.

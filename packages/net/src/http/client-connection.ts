@@ -16,6 +16,7 @@ import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import {
   type ClientSocket,
+  connected,
   loopTask,
   responseTick,
   socketClosedBeforeConnectionError,
@@ -327,12 +328,15 @@ type WriteCallback = (err?: Error) => void;
 /** The write completions of a request's socket: held while it connects. */
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
+  #socket: ClientSocket | null = null;
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
   add(callback: WriteCallback): void {
+    // With nothing waiting, what a `'connect'` listener writes is its caller's own.
+    if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
     if (this.#held) this.#held.push(callback);
     else deferTask(callback);
   }
@@ -343,6 +347,8 @@ export class SocketWrites {
    * before it, after the request's own `'close'` handling.
    */
   connect(socket: ClientSocket): void {
+    if (this.#socket) return;
+    this.#socket = socket;
     const take = (): WriteCallback[] => {
       const writes = this.#held ?? [];
       this.#held = null;
@@ -352,11 +358,15 @@ export class SocketWrites {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
     socket.once('close', onClose);
-    loopTask(() => {
-      if (socket.destroyed) return;
-      socket.off('close', onClose);
-      for (const callback of take()) callback();
-    });
+    const go = (): void =>
+      loopTask(() => {
+        connected.delete(socket);
+        if (socket.destroyed) return;
+        socket.off('close', onClose);
+        for (const callback of take()) callback();
+      });
+    if (socket.sought) void socket.sought.then(go);
+    else go();
   }
 }
 

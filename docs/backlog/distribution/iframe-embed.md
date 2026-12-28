@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: iframe embed tier — hosted rifty in someone else's page
 created: 2026-07-10
-why: the lowest-effort distribution tier (StackBlitz-embed-style) — a tutorial-site author drops an <iframe> + gets a live Node example; recorded per user call 2026-07-10, deliberately NOT in the embeddable-dev-loop epic
+why: the lowest-effort distribution tier (StackBlitz-embed-style) — a tutorial-site author drops an <iframe> + gets a live Node example; recorded per user call 2026-07-10, separate from the React components
 ---
 
 ## Context

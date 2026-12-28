@@ -20,6 +20,29 @@ const locks: LockManager | undefined = globalThis.navigator?.locks;
 /** Whether this host has the locks a realm's life is told by. */
 export const REALM_LOCKS = locks !== undefined;
 
+// Now: a program may put a clock of its own in its place (a test's fake timers).
+const { setTimeout: hostTimeout } = globalThis;
+
+const PAUSED = /The provided callback is no longer runnable\.$/;
+/**
+ * Chromium refuses a lock it grants while a debugger has the page paused: at a breakpoint, and as
+ * Playwright does at each window a page opens. No timer runs in the pause, so the next one is after it.
+ * A wait that is over then ends with its `signal`.
+ */
+async function request<T>(
+  name: string,
+  options: LockOptions,
+  granted: (lock: Lock | null) => T | PromiseLike<T>,
+): Promise<T> {
+  for (;;)
+    try {
+      return (await locks?.request(name, options, granted)) as T;
+    } catch (error) {
+      if (!(error instanceof Error && PAUSED.test(error.message))) throw error;
+      await new Promise((over) => hostTimeout(over));
+    }
+}
+
 /** This realm's name in its first frames to another. */
 export const REALM: string = Math.random().toString(36).slice(2);
 
@@ -35,13 +58,14 @@ const left = new Promise<void>((resolve) => {
 export function holdRealm(): Promise<void> {
   held ??= new Promise((resolve, reject) => {
     if (locks === undefined) return resolve();
-    locks
-      .request(REALM_LOCK_PREFIX + REALM, () => {
-        realmIsHeld = true;
-        resolve();
-        return left;
-      })
-      .catch(reject);
+    request(REALM_LOCK_PREFIX + REALM, {}, () => {
+      realmIsHeld = true;
+      resolve();
+      return left;
+    }).catch((error) => {
+      held = undefined;
+      reject(error);
+    });
   });
   return held;
 }
@@ -53,13 +77,11 @@ export function leaveRealm(): void {
 
 /** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
 export function onRealmDeath(realm: string, over: AbortSignal, died: () => void): void {
-  locks
-    ?.request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
-      setTimeout(() => {
-        if (!over.aborted) died();
-      }, LAST_FRAMES_MS);
-    })
-    .catch(() => {}); // Over first: the wait is aborted.
+  request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
+    setTimeout(() => {
+      if (!over.aborted) died();
+    }, LAST_FRAMES_MS);
+  }).catch(() => {}); // Over first: the wait is aborted.
 }
 
 /**
@@ -71,7 +93,8 @@ export function holdChannel(name: string): () => void {
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const over = locks?.request(name, () => released).then(() => void (over && leaving.delete(over)));
+  const over =
+    locks && request(name, {}, () => released).then(() => void (over && leaving.delete(over)));
   return () => {
     release();
     if (over) leaving.add(over);
@@ -84,7 +107,7 @@ const leaving = new Set<Promise<void>>();
 export async function channelHeld(name: string): Promise<boolean> {
   const options = { mode: 'shared', ifAvailable: true } as const;
   if (locks === undefined) return false;
-  return locks.request(name, options, (lock) => lock === null);
+  return request(name, options, (lock) => lock === null);
 }
 
 const takenPorts = new Map<number, () => void>();
@@ -100,7 +123,7 @@ export function takePortLock(port: number, over: AbortSignal, taken: () => void)
   };
   if (locks === undefined) deferTask(() => over.aborted || take(() => {}));
   const options = { signal: over };
-  locks?.request(PORT_LOCK_PREFIX + port, options, () => new Promise<void>(take)).catch(() => {}); // Over first.
+  request(PORT_LOCK_PREFIX + port, options, () => new Promise<void>(take)).catch(() => {}); // Over first.
 }
 
 export function leavePortLock(port: number): void {

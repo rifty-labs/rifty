@@ -16,7 +16,8 @@ module exports and globals differ — 39 bundler suffixes, the rest rifty's
 implementation names where Node has its own (Node's are not always the export
 name: `wrappedFn`, `bound _format`, `''`). The constructors the fatal report
 prints are unit `runtime-js/guest-builtin-names`; this is the rest. Browser
-hosts not swept. Fault class `sibling-drift` (source name vs public name).
+hosts swept 2026-12-28 (published COI Worker): 43 bundler suffixes, `path.dirname`, `fs.open`,
+`stream.pipeline`, `http.createServer` among them. Fault class `sibling-drift` (source name vs public name).
 
 Stream prototype methods (PR #433 reviews, re-measured 2026-11-24, Node v24.16.0): Node's
 `Readable/Writable/Duplex/Transform/PassThrough.prototype` methods are mostly enumerable and
@@ -39,6 +40,13 @@ over a Transform instance misses the prototype `_write` (and `_transform` unless
 
 Minified builds (playground production, a consumer's minifier) rename on top of this, frames
 included: `runtime-js/minified-builds-rename-guest-visible-names`.
+
+Classes of objects a program is given (2026-12-28, COI Workbench, source Workers): a client's response is
+`IncomingMessageFromFetch` (Node `IncomingMessage`), its socket `ClientSocket` over `HttpSocketStream`
+(Node `Socket`), `process.stdout` `WriteStream` and `process.stdin` `Duplex` (Node `Socket` on a pipe),
+a `net.Server`'s connection that brings an HTTP request `HttpFramedSocket` (Node `Socket`). Read off the
+source, not run: an upgraded one `WebSocketUpgradeSocket` (Node `Socket`). `zlib.ZstdCompress.name` and
+`ZstdDecompress.name` are `''`.
 
 Owner: runtime-js with isolate-guest (bundle). Trigger: a package or agent
 reading a builtin's `name` (feature detection, logging), or the

@@ -43,6 +43,9 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 const SPEC = {
   '@riftydev/react': {
     dir: 'packages/react',
+    build:
+      'tsup && node ../../tools/publishing/build-react-terminal.mjs && node ../../tools/publishing/build-react-editor.mjs',
+    external: ['#xterm-styles', '#monaco'],
     sideEffects: false,
     keywords: ['react', 'workbench', 'live-preview'],
   },
@@ -151,6 +154,7 @@ const SPEC = {
       './module-hooks.js',
       './parcel-watcher.js',
       './fs-cp.js',
+      './watch-mode.js',
       './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
@@ -174,6 +178,10 @@ const SPEC = {
       './fs-cp.js': {
         dev: './src/builtins/fs-cp/generated/fs-cp.js',
         published: './dist/fs-cp.js',
+      },
+      './watch-mode.js': {
+        dev: './src/builtins/watch-mode/generated/watch-mode.js',
+        published: './dist/watch-mode.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
@@ -506,7 +514,7 @@ ${entryBody(entries)}
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: [/^@riftydev\\//],${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
+  external: [/^@riftydev\\//${(spec.external ?? []).map((id) => `, '${id}'`).join('')}],${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
 });
 `;
 }

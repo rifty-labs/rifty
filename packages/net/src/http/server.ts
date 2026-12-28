@@ -181,6 +181,7 @@ function checkConnections(this: HttpServer): void {
 function defineHttpServer(): HttpServerConstructor {
   const requestStart = lateChannel('http.server.request.start');
   const responseFinish = lateChannel('http.server.response.finish');
+  Object.defineProperty(ServerSocket, 'name', { value: 'Socket', configurable: true });
   function Server(
     this: HttpServer,
     options?: ServerOptions | RequestListener | null,
@@ -391,6 +392,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const release = holdChannel(channel.name);
   // Until the peer is gone.
   const sockets = new Map<string, Upgraded>();
+  /** The last ones that ended: each host of the port passes a page's `open` on, one maybe after the end. */
+  const ended = new Set<string>();
   let stopped = false;
   const closeIfDrained = (): void => {
     if (stopped && sockets.size === 0) channel.close();
@@ -409,10 +412,10 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const receiveFrame = (frame: WebSocketBridgeFrame): void => {
     const open = sockets.get(frame.cid);
     if (frame.type === 'open') {
-      if (!stopped && !open) accept(frame);
+      if (!stopped && !open && !ended.has(frame.cid)) accept(frame);
     } else if (frame.type === 'probe') {
-      // Its `open` came first: nothing here serves it.
-      if (!stopped && !open) refuse(frame.cid, 'socket hang up');
+      // Its `open` came first: nothing here serves it. A page's comes again from its host.
+      if (!stopped && !open && frame.passed) refuse(frame.cid, 'socket hang up');
     } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
       WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
@@ -438,6 +441,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const accept = (frame: WebSocketBridgeFrame): void => {
     const { cid } = frame;
     const own = frame.headers ?? [];
+    // Its host passes it on, with the cookies.
+    if (frame.headers && !frame.passed) return;
     const sent = headerOf(own, 'sec-websocket-key');
     if (server.listenerCount('upgrade') === 0) {
       // A page has no other way to ask: it hears nobody at its `probe`.
@@ -483,6 +488,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     const gone = (): void => {
       over.abort();
       sockets.delete(cid);
+      if (ended.size === 1_000) ended.delete(ended.values().next().value as string);
+      ended.add(cid);
       connection.handle.end();
       closeIfDrained();
     };

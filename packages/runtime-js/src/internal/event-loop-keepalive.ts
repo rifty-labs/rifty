@@ -17,7 +17,7 @@ import {
   beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   emitProcessBeforeExit,
-  hearNodeProcessFatal,
+  hearNodeProcessEnd,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   readNodeProcessTerminal,
@@ -649,12 +649,12 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
 }
 
 /**
- * `ended`: an error has ended `process`; its entry's evaluation, still unsettled, may never settle.
- * A host task after it: an entry the error came from has settled.
+ * `ended`: `process` has ended; its entry's evaluation, still unsettled, may never settle.
+ * A host task after it: an entry the end came from has settled.
  */
-export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+export function onNodeProcessEnd(process: unknown, ended: () => void): void {
   const { hostSetTimeout } = keepaliveState();
-  hearNodeProcessFatal(process, () => void hostSetTimeout(ended, 0));
+  hearNodeProcessEnd(process, () => void hostSetTimeout(ended, 0));
 }
 
 /**

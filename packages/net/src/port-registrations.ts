@@ -1,3 +1,4 @@
+import { loopTurns } from '@riftydev/io';
 import type { Inflow } from './pipe.ts';
 
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
@@ -144,10 +145,12 @@ let turns = new Set<unknown>();
 export function loopTurn(run: () => void, later: (run: () => void, ms: number) => unknown): void {
   const mine = turns;
   mine.add(run);
-  later(() => {
+  const turn = (): void => {
     mine.delete(run);
     run();
-  }, 0);
+  };
+  loopTurns.add(turn); // Not the timer: a clock the program put in may give one of its own.
+  later(turn, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */

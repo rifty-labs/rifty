@@ -30,6 +30,12 @@ import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
+const { ObjectDefineProperty, ReflectApply, ReflectConstruct, SafeSet, SafeWeakMap } = primordials;
+const { ObjectGetOwnPropertyDescriptor, ObjectSetPrototypeOf } = primordials as unknown as {
+  ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+  ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
+};
+
 export const inspect = inspectImpl;
 
 /** The running program's process: a same-realm child's own, a kernel child's spec-seeded one (ADR-0157). */
@@ -337,8 +343,8 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
 }
 
 type Deprecatable = (...args: unknown[]) => unknown;
-/** The codes a program has warned of: Node warns of each once. A started program has its own record. */
-const warnedCodes = new WeakMap<object, Set<string>>();
+/** What a program has warned of, by its code or itself: once each. A started program has its own record, a same-realm child too. */
+const warnedOf = new (SafeWeakMap as WeakMapConstructor)<object, Set<unknown>>();
 
 /** Node's `internal/util.deprecate`: the program's warning, as the command line's flags have it. */
 export function deprecate<T extends Deprecatable>(
@@ -348,32 +354,28 @@ export function deprecate<T extends Deprecatable>(
   { modifyPrototype = true }: { readonly modifyPrototype?: boolean } = {},
 ): T {
   if (code !== undefined && typeof code !== 'string') throw invalidArgType('code', 'string', code);
-  let warned = false;
   const warn = (process: NodeProcess): void => {
-    if (warned) return;
-    warned = true;
-    if (code === undefined || code === 'ExperimentalWarning') {
-      process.emitWarning(msg, code ?? 'DeprecationWarning', deprecated);
-      return;
-    }
-    const program = sameRealmCallbacks(process) ? process : nodeStartupOptions();
-    const codes = warnedCodes.get(program) ?? new Set();
-    warnedCodes.set(program, codes);
-    if (codes.has(code)) return;
-    process.emitWarning(msg, 'DeprecationWarning', code, deprecated);
-    codes.add(code);
+    const program = sameRealmCallbacks() ?? nodeStartupOptions();
+    const warned: Set<unknown> = warnedOf.get(program) ?? new (SafeSet as SetConstructor)();
+    warnedOf.set(program, warned);
+    const shared = code !== undefined && code !== 'ExperimentalWarning';
+    const what = shared ? code : deprecated;
+    if (warned.has(what)) return;
+    warned.add(what);
+    if (shared) process.emitWarning(msg, 'DeprecationWarning', code, deprecated);
+    else process.emitWarning(msg, code ?? 'DeprecationWarning', deprecated);
   };
   function deprecated(this: unknown, ...args: unknown[]): unknown {
-    const process = activeProcess();
+    const process = publicNodeProcess() as NodeProcess;
     if (!(process as { noDeprecation?: boolean }).noDeprecation) warn(process);
-    return new.target ? Reflect.construct(fn, args, new.target) : Reflect.apply(fn, this, args);
+    return new.target
+      ? ReflectConstruct(fn as never, args as never[], new.target)
+      : ReflectApply(fn, this, args);
   }
   if (modifyPrototype) {
-    Object.setPrototypeOf(deprecated, fn);
+    ObjectSetPrototypeOf(deprecated, fn);
     if (!prototypeRefused(fn) && fn.prototype) deprecated.prototype = fn.prototype;
-    Object.defineProperty(deprecated, 'length', {
-      ...Object.getOwnPropertyDescriptor(fn, 'length'),
-    });
+    ObjectDefineProperty(deprecated, 'length', { ...ObjectGetOwnPropertyDescriptor(fn, 'length') });
   }
   return deprecated as unknown as T;
 }

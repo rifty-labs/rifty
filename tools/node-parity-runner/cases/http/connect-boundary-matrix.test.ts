@@ -2,8 +2,8 @@
  * The connect-option boundary matrix (`connect-boundary-matrix.ts`) on Node and
  * on rifty. Node runs each batch twice; a cell whose Node log differs between
  * runs is listed, not judged. Every other cell is Node's answer exactly, or a
- * loud `NotImplementedError` naming the cell's key (`refused`), or a sample rifty
- * cannot build (`DECLARED`; one matching Node is stale); anything else is red. `RIFTY_MATRIX_REPORT=<file>` writes every cell's logs and verdict as JSON.
+ * loud `NotImplementedError` naming the cell's key (`refused`); anything else is red.
+ * `RIFTY_MATRIX_REPORT=<file>` writes every cell's logs and verdict as JSON.
  */
 import { writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import { type Cell, matrixProgram, parseCells, serverHandler } from './agent-matrix.ts';
-import { DECLARED, boundaryCells, cellKey, refusesKey } from './connect-boundary-matrix.ts';
+import { boundaryCells, cellKey, refusesKey } from './connect-boundary-matrix.ts';
 import { deadPort } from './dead-port.ts';
 import { makeCa } from './test-tls-ca.ts';
 
@@ -89,24 +89,13 @@ describe('connect-option boundary matrix: rifty against Node 24', () => {
       }
       const n = [...answers][0] as string;
       const r = rifty.get(id) ?? '(none)';
-      const declared = DECLARED[id];
-      const verdict = declared
-        ? r === n
-          ? 'stale'
-          : r === declared.rifty
-            ? 'declared'
-            : 'red'
-        : r === n
-          ? 'equal'
-          : refusesKey(r, cellKey(id))
-            ? 'refused'
-            : 'red';
+      const verdict = r === n ? 'equal' : refusesKey(r, cellKey(id)) ? 'refused' : 'red';
       rows.push({ id, node: n, rifty: r, verdict });
     }
-    const red = rows.filter((r) => r.verdict === 'red' || r.verdict === 'stale');
+    const red = rows.filter((r) => r.verdict === 'red');
     const count = (v: string): number => rows.filter((r) => r.verdict === v).length;
     console.info(
-      `boundary: ${cells.length} cells, equal ${count('equal')}, refused ${count('refused')}, declared ${count('declared')}, red ${red.length}, unstable ${unstable.length}`,
+      `boundary: ${cells.length} cells, equal ${count('equal')}, refused ${count('refused')}, red ${red.length}, unstable ${unstable.length}`,
     );
     if (process.env.RIFTY_MATRIX_REPORT)
       writeFileSync(

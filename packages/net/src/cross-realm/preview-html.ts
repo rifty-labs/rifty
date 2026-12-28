@@ -80,9 +80,17 @@ const UNTYPED = /^[^/]*$|^(?:(?:unknown|application)\/unknown|\*\/\*)$/;
  */
 const HTML_START =
   /^[\t-\r ]*<(?:!doctype html|!--|script|html|head|iframe|h1|div|font|table|style|title|[abp])/i;
-/** It can still become one. */
-const UNDECIDED = /^[\t-\r ]*(?:<[\s\S]{0,12})?$/;
+/** So far in it looks for that. */
 const LOOKED_AT = 512;
+/**
+ * Text as far as it goes: no byte that text has not, no start Chromium knows by itself. It waits for more of
+ * such a body, up to `TOLD_AT` bytes or the end, and shows nothing of one from the network that broke
+ * before. Of one from a service worker it shows what came, by chance (measured on 148: 42 of 200).
+ */
+const TEXT_SO_FAR =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the bytes of no text.
+  /^(?![\t-\r ]*<\?xml|%PDF-|%!PS-Adobe-|GIF8[79]a|BM|\xef\xbb\xbf|\xfe\xff|\xff\xfe)[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*$/;
+const TOLD_AT = 1024;
 
 /** Every `content-disposition` but `inline` and one that names no kind. */
 const SAVED = /^\s*(?!inline\s*(?:;|$))[\w-]+\s*(?:;|$)/i;
@@ -90,7 +98,8 @@ const SAVED = /^\s*(?!inline\s*(?:;|$))[\w-]+\s*(?:;|$)/i;
 /**
  * An answer as the preview's page gets it: with the page's script, if it is HTML. Without a type
  * (`type`) only a navigation shows it, and the start of its body tells what it is, as in the browser.
- * The head goes at once, HTML at its end, all else as it comes: the page can leave it before.
+ * The head goes at once, HTML at its end, text once it is told, all else as it comes: the page can leave
+ * it before.
  */
 export function withPageScript(response: Response, type: string, ...script: PageScript): Response {
   const { status, statusText } = response;
@@ -133,19 +142,16 @@ export function withPageScript(response: Response, type: string, ...script: Page
           if (done) break;
           parts.push(value as Uint8Array<ArrayBuffer>);
           if (!untyped) continue;
-          start = (start + new TextDecoder('latin1').decode(value.subarray(0, LOOKED_AT))).slice(
-            0,
-            LOOKED_AT,
-          );
-          if (HTML_START.test(start)) untyped = false;
-          else if (start.length === LOOKED_AT || !UNDECIDED.test(start)) {
+          start += new TextDecoder('latin1').decode(value.subarray(0, TOLD_AT));
+          if (HTML_START.test(start.slice(0, LOOKED_AT))) untyped = false;
+          else if (start.length >= TOLD_AT || !TEXT_SO_FAR.test(start)) {
             asItComes = true;
             break;
           }
         }
       } catch (err) {
         broken = { err };
-        if (parts.length === 0) throw err;
+        if (untyped || parts.length === 0) throw err;
       }
       const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
       if (untyped) controller.enqueue(bytes);

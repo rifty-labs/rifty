@@ -18,6 +18,7 @@ import {
 } from '@riftydev/kernel';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
+import { portLinks } from '../internal/message-port-ref.ts';
 import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import {
   type NodeIpcChannel,
@@ -609,6 +610,7 @@ export class NodeProcess extends EventEmitter {
       throw error;
     }
     if (explicit) this.#sealOutput?.();
+    portLinks()?.end();
     this.#hostWorker?.(null);
   }
 

@@ -92,5 +92,9 @@ export interface InstallStampAuthority {
     },
     options?: InstallStampTransitionOptions,
   ): Promise<ProjectSaveRebindResult>;
-  revoke(input: { readonly root: string }, options?: InstallStampTransitionOptions): Promise<void>;
+  /** `inPlace`: the record stays, as an untrusted claim, for the removal that follows. */
+  revoke(
+    input: { readonly root: string; readonly inPlace?: true },
+    options?: InstallStampTransitionOptions,
+  ): Promise<void>;
 }

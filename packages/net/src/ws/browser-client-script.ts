@@ -27,7 +27,8 @@ export interface WebSocketBridgeClientScriptOptions {
  *
  * The script is self-contained so hosts can inject it before framework dev
  * clients run. It preserves native WebSocket for URLs outside the configured
- * preview hosts.
+ * preview hosts. A `node:http` server hears its sockets through `bridgeCrossRealmPreview` on that port
+ * (ADR-0732).
  */
 export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOptions = {}): string {
   const bridgeHosts = [...new Set(opts.bridgeHosts ?? [])];
@@ -386,8 +387,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // The lock may come late: given up by then, the socket is nobody's.
       holdRealm().then(() => {
         if (this.readyState) return;
-        for (var j = 0; j < this.__channels.length; j++) {
-          this.__channels[j].postMessage({
+        this.__tell = () => {
+          for (var channel of this.__channels) channel.postMessage({
             type: 'open',
             cid: this.__cid,
             url: this.__frameUrl,
@@ -395,7 +396,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             protocols: this.__protocols,
             realm: realm
           });
-        }
+        };
+        this.__tell();
         // Not before: a server refuses a socket it is asked of and has not heard of.
         this.__ask(names[names.length - 1]);
       }, () => this.__lost());
@@ -435,6 +437,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     }
     __handleMessage(e) {
       var f = e.data;
+      // The host that passes sockets on came after the 'open'.
+      if (f && f.type === 'host' && this.__tell && !this.__accepted) this.__tell();
       if (!f || f.cid !== this.__cid) return;
       if (f.type === 'accept' && !this.__accepted) {
         this.__accepted = true;

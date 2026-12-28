@@ -237,12 +237,9 @@ export class ChildProcess extends EventEmitter {
       // A same-realm fork already queued exit behind its spawn tick. A refused
       // tick must not synthesize spawn after disconnect.
       if (!this.#spawned && (!receiver || ipc === null)) inline(() => this.#announceSpawn());
-      if (!receiver) streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
-      if (receiver) {
-        if (parentEnded()) destroyStdin.call(streams.stdin);
-        else streams.stdin.destroy();
-      }
+      if (receiver && parentEnded()) destroyStdin.call(streams.stdin);
+      else streams.stdin.destroy();
       // The parent has no end of a pipe it does not expose: nothing to wait for.
       if (orphans()) pipes.forEach((pipe, i) => !streams.expose[i + 1] && open.delete(pipe));
       // A throw interrupts Node's exit listener before maybeClose.
