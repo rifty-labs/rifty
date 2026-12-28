@@ -84,7 +84,7 @@ export const httpMatrix = {
     [
       '`http.Server.address()` / `net.Server.address()`',
       '⚠️',
-      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315). `listen(port, host)` has it as it returns, as `listen(port)` does in both; Node, which looks the host up first, from the next tick',
+      'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315). `listen(port, host)` has it as it returns, as `listen(port)` does in both; Node, which looks the host up first, from the next tick. Whatever its host, a server answers at every loopback address, `::1` and `[::1]` too (Node: `ECONNREFUSED` at one it does not listen on); `http.request` of the name `localhost` with `family: 4` or `6` throws `NotImplementedError` (`http.request.family`), of an address it does not; `net.connect` with it connects, to `127.0.0.1`',
     ],
     [
       '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
