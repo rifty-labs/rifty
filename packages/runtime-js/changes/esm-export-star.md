@@ -1,0 +1,2 @@
+- An ES module that re-exports many names loads in time linear in them: `import { AddFilled } from '@fluentui/react-icons'` 1.2 s instead of 24 s in the loader, 1 000 `export *` lines 0.09 s instead of 2.3 s.
+- `export *` in a circle no longer overflows the stack; a name two modules define goes as V8 gives it. `export { x }` above `import { x }` works, and so does a module whose only top-level wait is `await using`.

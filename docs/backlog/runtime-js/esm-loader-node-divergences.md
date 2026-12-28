@@ -78,12 +78,13 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
 - `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
 - a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
+- `Object.keys(ns)` while an export of `ns` has not run: its names; Node `ReferenceError: Cannot access 'b' before
+  initialization` (2026-12-28, live Node v24.16.0; `main` too).
+- `await using r = …; export { r }`: disposed when the module ends; V8 leaves an exported one undisposed (same day).
 - under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- a module whose only top-level wait is `await using`: `await is only valid in async functions…`
-  (`programHasTopLevelAwait`; review of ADR-0683).
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).
@@ -118,8 +119,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require` of an ES module `.ts` that imports a name from a CommonJS `.ts` with an `import type`: works; Node `SyntaxError`, the
   lexer refuses that text (PR #1208 review).
 - `import` of a dotfile named exactly `.ts`/`.mts`: stripped; Node: no extension, JavaScript (PR #1208 review).
-- `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
-  valid in async functions and the top level bodies of modules`; Node runs it.
 - a query, hash or `%` behind a package's name (`pkg/m.mjs?q`, `pkg/%6d.mjs`, `#own/m.mjs?q`) or in a target of `exports` or
   `imports` (`"#x": "./m.mjs?q"`): not found; Node loads it, one instance per URL (2026-12-26; left out of ADR-0686 for the
   loader's size, 500 bytes gzip).
