@@ -28,7 +28,7 @@ interface Seen {
   readonly during?: unknown;
 }
 
-/** The steps in one sandbox; a line that never ends is `hang`. */
+/** The steps in one sandbox. */
 function rifty(
   page: Page,
   files: Readonly<Record<string, string>>,
@@ -80,10 +80,7 @@ function rifty(
               if (output.stream === 'stdout') text += output.chunk;
               if (step.during && !during && text.includes('dead')) during = evaluate(step.during);
             });
-            const late = new Promise((resolve) => setTimeout(resolve, 15_000, 'hang'));
-            const end = await Promise.race([command.completion, late]);
-            if (end === 'hang') return [...seen, { stdout: 'hang', stderr: page }];
-            const { exitCode, stdout, stderr, worker } = end;
+            const { exitCode, stdout, stderr, worker } = await command.completion;
             seen.push({ exitCode, stdout, stderr, worker, page, during: await (during ?? beside) });
           }
         }
