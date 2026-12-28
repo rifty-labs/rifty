@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
+import { type Reading, shProcess } from './_sh-handoff.ts';
 
 const bin = '/p/node_modules/.bin/tool';
 
-/** `diagnostic` names the refusal; `null`: the file starts sh with `$0` as execvp spelled it. */
-function preflight(source: string | Uint8Array, diagnostic: string | null) {
+/** Every spelling starts sh; what rifty lacks sh itself names, before the file's first effect. */
+async function starts(source: string | Uint8Array, end?: Reading) {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/p/node_modules/.bin', { recursive: true });
   fs.writeFileSync(bin, typeof source === 'string' ? new TextEncoder().encode(source) : source);
@@ -25,19 +26,17 @@ function preflight(source: string | Uint8Array, diagnostic: string | null) {
       env: { PATH: '/p/node_modules/.bin:/bin' },
       programs: ['node'],
     });
-    if (diagnostic === null) expect(found, file).toMatchObject({ kind: 'sh', argv: [zero, 'a'] });
-    else expect(found.kind === 'refusal' && found.error.message, file).toContain(diagnostic);
+    expect(found, file).toMatchObject({ kind: 'sh', argv: [zero, 'a'] });
+    if (end) expect(await shProcess(fs, [zero, 'a'], { cwd: '/p', env: {} }), file).toEqual(end);
   }
 }
 
 it.each([
   ['echo "$1"', null],
-  // Its own words, status 2: the process runs and says them.
-  ['if true; then echo hi', null],
   ['if false; then umask 022; fi', 'shell.builtin'],
   ['v=$(echo ok; while true; do echo $-; done)', 'shell.special-parameter'],
   ['case x in y) sleep 1 &\n;; esac', 'shell.background'],
-])('preflights the entire executable before effects in %s', (tail, diagnostic) => {
+])('sh reads the whole file before its first effect: %s', async (tail, feature) => {
   for (const head of [
     '',
     '#!/bin/sh',
@@ -45,15 +44,21 @@ it.each([
     '#!/usr/bin/env sh',
     '#!/usr/bin/env -S sh',
   ])
-    preflight(`${head}\necho ran >/dev/null\n${tail}\n`, diagnostic);
+    await starts(
+      `${head}\necho ran\n${tail}\n`,
+      feature === null
+        ? [0, 'ran\na\n', '']
+        : [1, '', expect.stringContaining(`sh: Not implemented: ${feature} (${bin}: line `)],
+    );
 });
 
-it('a real pnpm launcher starts sh', () => {
-  preflight(readFileSync(new URL('../../../node_modules/.bin/vitest', import.meta.url)), null);
+it('a real pnpm launcher starts sh', async () => {
+  await starts(readFileSync(new URL('../../../node_modules/.bin/vitest', import.meta.url)));
 });
 
-it.each([0, 255])('refuses binary input with byte %d', (byte) => {
-  preflight(new Uint8Array([byte]), 'shell.script.encoding');
+it.each([0, 255])('refuses binary input with byte %d', async (byte) => {
+  const refused = `sh: Not implemented: shell.script.encoding (${bin})\n`;
+  await starts(new Uint8Array([byte]), [1, '', refused]);
 });
 
 // Linux: the interpreter gets its words, then the file.
