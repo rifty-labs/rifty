@@ -5,7 +5,7 @@ Date: 2026-12-27
 
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
 > in its turn nothing but fs answers reaches the page and the owner's program's ports end; the program dies,
-> as a dead child realm's does, at the end of its first turn with no fs request in flight (what it began
+> as a dead child realm's does, at the first check (each host turn) that finds no fs request in flight (what it began
 > lands), and the store takes no new write. Then the barrier, then the answer, then terminate.
 
 ## Context
@@ -45,7 +45,7 @@ Within the wait the old resident answered other realms and held its port (backlo
    - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
      `self.close()`): the page's flush may come late, the page terminates it after.
 
-   Then, at the end of the program's first turn (its microtasks and ticks done) with no fs request of its
+   Then, at the first check (a host timer turn, its microtasks and ticks done; one per turn) that finds no fs request of its
    own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
    stream's port held until it closes is a wait, not a request): a chain it began (a stream, a pipeline, a
    `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
@@ -77,8 +77,9 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
 - Within the wait the program is alive, as on main for the whole flush: its timers run, it may send or
-  `listen` (ended again at the death); its own exit or throw ends it as Node's (`'exit'` runs). Unheard:
-  its output never reaches the page, a spawn never starts (main: both do). The wait is its fs
+  `listen` (told in `ports`, ended again at the death), spawn (the child starts); its own exit or throw ends it as
+  Node's (`'exit'` runs). Unheard: its output never reaches the page, and a child that asks the fs waits
+  unanswered (main: both go on). The wait is its fs
   chain's length; a resident at rest (stdin, `fs.watch`, a poll, a logger) is not waited for.
 - Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
   send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
