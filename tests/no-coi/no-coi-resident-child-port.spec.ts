@@ -3,10 +3,10 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
-import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
-// `toolchain.startBin` of a program whose port a process of its own opens: `next dev`, `nuxt dev`.
+// `toolchain.startBin` of a program whose port a process of its own opens: `next dev`
+// (its own row: no-coi-ports-event.spec.ts, one install and build for both), `nuxt dev`.
 
 const PORT = 5195;
 const program = new URL('./fixtures/child-port.mjs', import.meta.url);
@@ -187,63 +187,4 @@ test('no-COI: a program that closes its server as it listens ends as in Node, no
     },
   );
   expect(error).toEqual({ name: 'SandboxResidentExitError', exitCode });
-});
-
-test('no-COI: startBin of real `next dev --webpack` shows its page', async ({ page }) => {
-  test.setTimeout(240_000);
-  const manifest = readFileSync(
-    new URL('../registry-locks/bu-next-image/package.json', import.meta.url),
-    'utf8',
-  );
-  await page.goto('/no-coi-harness.html');
-  const seen = await page.evaluate(
-    async ({ root, port, files }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = (await createSandbox({
-        requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
-        storage: { persistence: 'ephemeral' },
-        toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-          registryUrl: '/npm-registry',
-        },
-      })) as ToolchainSandbox;
-      try {
-        // Next keeps its cache in it; a sandbox does not open with one yet.
-        await sandbox.fs.mkdir('/tmp', { recursive: true });
-        for (const [path, body] of Object.entries(files))
-          await sandbox.fs.writeFile(`/app/${path}`, body);
-        const project = sandbox.project({ root: '/app' });
-        const { exitCode, stderr } = await project.run('npm install --ignore-scripts').completion;
-        if (exitCode !== 0) return `install: ${stderr}`;
-        const { previewUrl } = await sandbox.toolchain.startBin({
-          cwd: '/app',
-          binPath: '/app/node_modules/.bin/dev',
-          args: ['dev', '--webpack', '-p', String(port)],
-          port,
-        });
-        const response = await fetch(previewUrl);
-        return [response.status, /<p>[^<]*<\/p>/.exec(await response.text())?.[0]];
-      } finally {
-        sandbox.dispose();
-      }
-    },
-    {
-      root: process.cwd().replaceAll('\\', '/'),
-      port: PORT,
-      files: {
-        'package.json': manifest,
-        ...registryLockFile('package-lock.json', 'bu-next-image'),
-        'app/layout.js': 'export default ({ children }) => <html><body>{children}</body></html>;\n',
-        'app/page.js': 'export default () => <p>{`next ${process.version}`}</p>;\n',
-        'node_modules/.bin/dev': "#!/usr/bin/env node\nimport('../../next.cjs');\n",
-        // Next downloads this package itself, past `npm install`; the variable is its own tests'.
-        'next.cjs': `process.env.NEXT_TEST_WASM_DIR = 'node_modules/@next/swc-wasm-nodejs';
-process.env.NEXT_TELEMETRY_DISABLED = '1';
-require('./node_modules/next/dist/bin/next');
-`,
-      },
-    },
-  );
-  expect(seen).toEqual([200, '<p>next v24.16.0</p>']);
 });

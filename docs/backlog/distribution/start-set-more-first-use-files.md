@@ -82,6 +82,10 @@ inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, 
 | `v8` serializer | 5.5 | wrappers, a frame each (ADR-0640) |
 | `worker_threads` 4.1, `vm` 3.5, `http2`+`tls`+`dgram` 3.1 | | |
 
+Taken with PR #1729: the table of `http2.constants`, into `node-members.js`. So `import 'http2'` (axios, got) costs one
+synchronous request: 3–7 ms on localhost, the server's answer on a network. Nearly all of it is the request, so a file of
+its own gains nothing; back in the bundle the table is +2112 B gzip. To be looked at again when there is room.
+
 ## Question
 
 Which parts leave when room is short, and does an embedder accept a `.js` file beside the `.wasm` ones? Carrier at

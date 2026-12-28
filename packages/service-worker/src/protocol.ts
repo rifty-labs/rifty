@@ -158,7 +158,13 @@ export interface SerializedRequest {
    * What the browser asks for, as `Sec-Fetch-Mode` and `Sec-Fetch-Dest` say it on localhost: a file to
    * save is a navigation to nothing (`''`). Additive: an older SW sends none.
    */
-  browser?: { readonly mode: RequestMode; readonly destination: RequestDestination };
+  browser?: {
+    readonly mode: RequestMode;
+    readonly destination: RequestDestination;
+    readonly from?: number | undefined;
+    readonly referrer?: string;
+    readonly policy?: ReferrerPolicy;
+  };
 }
 
 /**

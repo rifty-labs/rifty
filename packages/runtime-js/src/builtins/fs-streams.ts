@@ -427,7 +427,7 @@ class FileReadStream extends EventEmitter {
 
     const vfs = asyncVfs();
     if (vfs) {
-      keepaliveRef(); // Node's open and reads are pool requests: held until the stream ends.
+      keepaliveRef('FSReqCallback'); // Node's open and reads are pool requests: held until the stream ends.
       vfs
         .openReadable(real, {
           chunkSize: hwm,
@@ -473,7 +473,7 @@ class FileReadStream extends EventEmitter {
           }
           this.emitError(err);
         })
-        .finally(keepaliveUnref);
+        .finally(() => keepaliveUnref('FSReqCallback'));
       return;
     }
     // No async surface: the sync mirror, chunked over microtasks (stream event order).
@@ -566,12 +566,12 @@ class FileWriteStream extends EventEmitter {
     // (per-write encoding still overrides; probed v24).
     this.defaultEncoding = opts.encoding ?? 'utf8';
     this.path = path;
-    keepaliveRef();
+    keepaliveRef('FSReqCallback');
     setTimeout(() => {
       try {
         this.open();
       } finally {
-        keepaliveUnref();
+        keepaliveUnref('FSReqCallback');
       }
     }, 0);
   }

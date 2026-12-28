@@ -19,6 +19,7 @@ import {
   captureNodeProcessIdentity,
   exitNodeProcessAfterJobs,
   installEventLoopKeepalive,
+  installGuestRealm,
   installHostAsyncKeepalive,
   installWebAssemblyStreamingCeilings,
   isFatalExitSignal,
@@ -72,10 +73,12 @@ export function install(list: NoCoiOwnerProgramList) {
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
   markSharedRealm();
   list.installShell();
-  const runtime = createRuntimeProgram();
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
+  // After what reads the browser's names, before the console's `require` (ADR-0703).
+  installGuestRealm(true);
+  const runtime = createRuntimeProgram();
   return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 

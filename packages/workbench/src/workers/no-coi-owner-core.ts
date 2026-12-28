@@ -1,5 +1,5 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
-import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import { dirname, linkView, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command-installs.ts';
@@ -52,6 +52,9 @@ import {
 } from './no-coi-recovery-tree.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
+
+/** Taken at load: a program's realm has no `postMessage` (ADR-0675). */
+const send: (message: unknown) => void = self.postMessage.bind(self);
 
 let composition: NoCoiOwnerComposition;
 
@@ -110,13 +113,15 @@ function fetchProgram(): void {
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    return module.install();
+    const ready = module.install();
+    ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
+    return ready;
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
     const engine = ready.vmEngine?.catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
-      self.postMessage({
+      send({
         type: 'stderr',
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
@@ -180,6 +185,9 @@ function projectFs() {
   return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
 }
 
+/** The page's own files calls go on beside a project command, until its Worker is given up. */
+const besideCommand = (): boolean => busy === 'command' && !mustTerminate;
+
 /** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
 let npmAnalysis: Uint8Array | undefined;
@@ -204,7 +212,7 @@ function installationSlug(registryUrl: string): string {
 }
 
 function post(message: ToolchainResult): void {
-  self.postMessage({ type: 'toolchain-result', result: message });
+  send({ type: 'toolchain-result', result: message });
 }
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
@@ -328,8 +336,7 @@ async function applySnapshot(
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
-    onProgress: (progress) =>
-      self.postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
+    onProgress: (progress) => send({ type: 'progress', operation: 'snapshot', id, ...progress }),
   });
   return activationSnapshot(input.cwd, bindings);
 }
@@ -396,11 +403,11 @@ async function startInstalledBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
       {
-        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        onOutput: (chunk, stream) => send({ type: stream, chunk }),
         // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
         saveWrites: (limit) =>
           Promise.race([flushMirror(), limit]).catch((failure: Error) =>
-            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+            send({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
           ),
       },
     );
@@ -504,23 +511,14 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
     await runtimeWorker.evalTurn();
-    const release = projectContext.activate(project);
-    if (!claimSandboxToolchainResidentTransition()) {
-      release();
-      throw new Error('toolchain realm is already owned');
-    }
-    try {
-      const fsResult = await handleWorkerFsRequest(request.input.request, {
-        fs: projectFs(),
-        invalidate: invalidateRuntimeWorkerModules,
-        flush: flushProject,
-        times: true,
-      });
-      return { fsResult };
-    } finally {
-      release();
-      releaseSandboxToolchainResidentTransition();
-    }
+    const fsResult = await handleWorkerFsRequest(request.input.request, {
+      fs: linkView(projectContext.host(project.readonlyPaths)),
+      // A running command's `require` keeps what it loaded, as in Node; its end drops the cache.
+      invalidate: () => besideCommand() || invalidateRuntimeWorkerModules(),
+      flush: flushProject,
+      changes: true,
+    });
+    return { fsResult };
   }
   if (request.op === 'command') {
     const loadCommand = composition.projectCommand;
@@ -539,7 +537,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
-    self.postMessage({ type: 'toolchain-command-started', id: request.id });
+    send({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let installs: NoCoiCommandInstalls | undefined;
     let unsettled = false;
@@ -588,7 +586,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         cancelTwins: async () => twins?.cancel(),
         onOutput(chunk, stream) {
-          self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
+          send({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
         flush,
         effects: projectContext.effects,
@@ -615,7 +613,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         mustTerminate = true;
         // A retired realm finished its command: its flushed state stands for the next realm.
         if (command.retire !== true) return { command };
-      } else invalidateRuntimeWorkerModules();
+      }
       const state =
         command.effects.persistence === 'failed'
           ? undefined
@@ -624,6 +622,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     } finally {
       await installs?.programs.close();
       if (!unsettled) {
+        invalidateRuntimeWorkerModules();
         activeCommand = null;
         if (release !== undefined) {
           release();
@@ -648,7 +647,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   return undefined;
 }
 
-let busy = false;
+let busy: ToolchainRequest['op'] | null = null;
 let mustTerminate = false;
 let closeToolchainWorker: ReturnType<typeof installToolchainCloseSignal>;
 function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unknown }>): void {
@@ -660,7 +659,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   if (event.data?.type === 'toolchain-command-stop') {
     const { id, force } = event.data as { id?: unknown; force?: unknown };
     if (activeCommand !== null && activeCommand.id === id) {
-      self.postMessage({ type: 'toolchain-command-stopping', id });
+      send({ type: 'toolchain-command-stopping', id });
       if (force === true) activeCommand.force();
       else activeCommand.controller.abort();
     }
@@ -668,13 +667,14 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   }
   if (event.data?.type !== 'toolchain') return;
   const request = event.data.request as ToolchainRequest;
-  if (busy) {
+  const beside = request.op === 'project-fs' && besideCommand();
+  if (busy !== null && !beside) {
     const error = new Error('another sandbox toolchain operation is already active');
     error.name = 'SandboxToolchainBusyError';
     post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
     return;
   }
-  busy = true;
+  if (!beside) busy = request.op;
   void dispatch(request)
     .then(
       (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
@@ -698,7 +698,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
       },
     )
     .finally(() => {
-      if (!mustTerminate) busy = false;
+      if (!beside && !mustTerminate) busy = null;
     });
 }
 
@@ -709,6 +709,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   runtimeWorker = bootRuntimeWorker(
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,
+    () => (besideCommand() ? linkView(projectContext.host()) : undefined),
   );
   installNoCoiChildFsOwner(
     self,
@@ -752,7 +753,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   self.addEventListener('message', onToolchainMessage);
   void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
-    self.postMessage({
+    send({
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend,
@@ -767,7 +768,7 @@ function installToolchainCloseSignal() {
   const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
     if (!signalled) {
       signalled = true;
-      self.postMessage({
+      send({
         type: 'toolchain-terminal',
         reason: 'closed',
         ...end,

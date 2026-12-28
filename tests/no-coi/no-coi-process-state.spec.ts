@@ -42,6 +42,8 @@ interface Row {
   residue?: string | 'frozen';
   seed?: string;
   runBinStdin?: string;
+  /** The second program of a line is refused by name (`no-coi.nodeAfterLiveExit`). */
+  refusedInLine?: true;
 }
 
 const rows: Row[] = [
@@ -49,6 +51,21 @@ const rows: Row[] = [
     name: 'graceful-fs cwd cache',
     change: graceful,
     read: "console.log(process.cwd().split('/').pop(), Object.getPrototypeOf(process.chdir) === Function.prototype)",
+  },
+  {
+    name: 'environment data and a cluster of the program before',
+    change:
+      "require('worker_threads').setEnvironmentData('a', 2); const cluster = require('cluster'); cluster.on('message', () => {}); cluster.setupPrimary({ silent: true });",
+    read: "const cluster = require('cluster'); console.log(require('worker_threads').getEnvironmentData('a'), cluster.listenerCount('message'), cluster.settings.silent)",
+  },
+  {
+    // Only an exit leaves one: the program waits for its requests, and the realm that has one goes with it.
+    name: 'a request of the program before, left open',
+    change:
+      "const server = require('http').createServer(() => process.exit()).listen(0, () => require('http').get({ port: server.address().port }));",
+    read: 'console.log(process.getActiveResourcesInfo().join())',
+    residue: '',
+    refusedInLine: true,
   },
   {
     name: 'removeAllListeners replaces the event table',
@@ -263,11 +280,14 @@ for (const row of rows) {
         },
       );
       const label = JSON.stringify({ node: process.version, native, observed });
-      const worker = row.residue ? 'replaced' : 'retained';
+      const worker = row.residue !== undefined ? 'replaced' : 'retained';
       if (mode === 'line') {
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
+        } else if (row.refusedInLine) {
+          expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
+          expect(observed[0].stderr).toContain('no-coi.nodeAfterLiveExit');
         } else {
           if (row.residue) expect(row.residue).not.toBe(native[1]!.stdout);
           expect(observed, label).toMatchObject([

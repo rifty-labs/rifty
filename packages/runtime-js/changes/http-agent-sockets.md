@@ -1,0 +1,2 @@
+- `require('_http_common')` is Node's module with `HTTPParser` over llhttp 9.4.1. It and requests over a program's own sockets read a new file beside the Worker's, `http-parser.wasm` (25 KB gzipped), at first use; a host that copies the runtime's files copies it too (ADR-0705).
+- `url.urlToHttpOptions` is Node's. It threw `NotImplementedError`.

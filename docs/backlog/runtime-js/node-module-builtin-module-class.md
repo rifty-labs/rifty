@@ -10,6 +10,10 @@ code: [packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/modul
 
 ## Context
 
+2026-12-27 — tracers stay silent for the same reason: `@opentelemetry/instrumentation-http` 0.303 and `dd-trace` 6.32 patch `http` from
+`Module.prototype.require` (`require-in-the-middle`, dd-trace's own `ritm.js`). A program with either sends its requests and gets no span, no
+`traceparent`, no word of it; Node: a span per request on both sides. (Parity host; main 90e2fe55bd.)
+
 PR #954 (decision 197) ships `Module` as callable defaults over the loader: an explicit
 `module.require`/`_load`/`_resolveFilename` call honours a patched peer, a file's `require` reads
 none of them (compat modules.md "node:module"; parity `modules/module-function-hooks` pins Node's
