@@ -5,11 +5,14 @@ import { expect, it } from 'vitest';
  * The no-COI compositions under `tests/no-coi/fixtures/` (worker, SW and page modules: `no-coi-*`,
  * `sdk-*`) compose from package specifiers only, as a host on published packages does (map item 7):
  * no relative import of a package's `src`. Allowed only stock's stage modules a fixture spreads to
- * change one part: they are stock's composition, not a part, and no entry exports them.
+ * change one part: they are stock's composition, not a part, and no entry exports them. And stock's
+ * Worker from sources (`?source`), for a fixture that patches a source class: its specifier answers
+ * with the built Worker, which has its own (#1904).
  */
 const ALLOWED = new Set([
   'packages/workbench/src/workers/no-coi-child-entry.ts',
   'packages/workbench/src/workers/no-coi-owner-program.ts',
+  'packages/workbench/src/workers/no-coi-toolchain-worker.ts?source',
 ]);
 const DIR = 'tests/no-coi/fixtures';
 /** Any quoted path, whatever takes it: `from`, `import()` with or without a comment, `new URL`. */

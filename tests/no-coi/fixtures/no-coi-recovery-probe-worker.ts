@@ -29,4 +29,6 @@ self.postMessage = (...args: Parameters<DedicatedWorkerGlobalScope['postMessage'
   return Reflect.apply(nativePost, undefined, args);
 };
 
-await import('@riftydev/workbench/no-coi-toolchain-worker');
+// `?source`: the class patched above is the sources' one, a built Worker has its own.
+const worker = '../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts?source';
+await import(/* @vite-ignore */ worker);

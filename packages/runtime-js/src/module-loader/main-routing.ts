@@ -1,4 +1,5 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
+import type { FsSync } from '@riftydev/vfs';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
@@ -37,8 +38,11 @@ export function esmMainOf(file: string, resolver: Resolver): ResolvedModule | un
   let main: ResolvedModule;
   try {
     main = resolver.resolve(file, { fromFile: file, esm: false, main: true });
-  } catch {
-    return importsEveryMain() ? mainAt(file) : undefined; // `_load` reports it.
+  } catch (error) {
+    if (importsEveryMain()) return mainAt(file);
+    // Node reads the package's `type` here; any other failure is `_load`'s to report.
+    if ((error as { code?: unknown }).code === 'ERR_INVALID_PACKAGE_CONFIG') throw error;
+    return undefined;
   }
   return isEsmMain(main) ? main : undefined;
 }
@@ -64,6 +68,12 @@ export function importedMain(main: ResolvedModule): ResolvedModule {
 
 export const readMain = (main: ResolvedModule, sources: TypeScriptSources): ResolvedModule =>
   sources.read(main, importsEveryMain() || main.kind === 'esm' ? 'import' : 'require');
+
+/** A file `import` would make an ES module of, by what it holds. */
+export const readsAsEsm = (file: string, vfs: FsSync, resolver: Resolver): boolean =>
+  file[0] === '/' &&
+  vfs.statSyncOrNull(file)?.isFile === true &&
+  /^(?:esm|typescript)$/.test(resolver.readResolved(file).kind);
 
 /** The CommonJS record being made is the main's. `imported`: by the ES module loader, after `--import`. */
 export interface MainClaim {

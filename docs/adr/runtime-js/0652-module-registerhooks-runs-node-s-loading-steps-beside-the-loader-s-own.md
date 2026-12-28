@@ -29,3 +29,4 @@ What a hook sees is Node's internal order: `import` reads a dependency before it
   changes go Node's way: `import` strips before it runs and asks no `require.extensions`, `require` strips in `_compile`.
 - 2026-12-26 (ADR-0686): §4 is over. An ES module is one per URL without hooks too, and a CommonJS file runs again where
   Node runs it again; `module-loader.url-instance` is gone.
+- 2026-12-27 (ADR-0708): the file is also the way a `require` takes while a member of `Module` is replaced, hooks or none; that way ends when the member is put back, §2 is about hooks only.
