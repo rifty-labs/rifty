@@ -80,9 +80,13 @@ const UNTYPED = /^[^/]*$|^(?:(?:unknown|application)\/unknown|\*\/\*)$/;
  */
 const HTML_START =
   /^[\t-\r ]*<(?:!doctype html|!--|script|html|head|iframe|h1|div|font|table|style|title|[abp])/i;
-/** It can still become one. */
-const UNDECIDED = /^[\t-\r ]*(?:<[\s\S]{0,12})?$/;
+/** So far in it looks for that. */
 const LOOKED_AT = 512;
+/**
+ * So much of a body, or all of it, tells Chromium that it is text. Broken before, one from the network
+ * shows nothing, one of a service worker what came of it, by chance (measured on 148: 42 of 200).
+ */
+const TOLD_AT = 1024;
 
 /** Every `content-disposition` but `inline` and one that names no kind. */
 const SAVED = /^\s*(?!inline\s*(?:;|$))[\w-]+\s*(?:;|$)/i;
@@ -132,19 +136,16 @@ export function withPageScript(response: Response, type: string, ...script: Page
           if (done) break;
           parts.push(value as Uint8Array<ArrayBuffer>);
           if (!untyped) continue;
-          start = (start + new TextDecoder('latin1').decode(value.subarray(0, LOOKED_AT))).slice(
-            0,
-            LOOKED_AT,
-          );
-          if (HTML_START.test(start)) untyped = false;
-          else if (start.length === LOOKED_AT || !UNDECIDED.test(start)) {
+          start += new TextDecoder('latin1').decode(value.subarray(0, TOLD_AT));
+          if (HTML_START.test(start.slice(0, LOOKED_AT))) untyped = false;
+          else if (start.length >= TOLD_AT) {
             asItComes = true;
             break;
           }
         }
       } catch (err) {
         broken = { err };
-        if (parts.length === 0) throw err;
+        if (untyped || parts.length === 0) throw err;
       }
       const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
       if (untyped) controller.enqueue(bytes);

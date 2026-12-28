@@ -671,7 +671,8 @@ describe('dispatchStruct (ADR-0086)', () => {
       new TextDecoder().decode((await reader.read()).value);
 
     it.each([
-      ['navigate', 'text in a frame'],
+      // Shorter, the browser itself waits (issue #1923).
+      ['navigate', 'text in a frame'.repeat(100)],
       ['cors', '<h1>of a fetch</h1>'],
     ])('comes as it is written: %s, %s', async (mode, sent) => {
       const { response, reader } = await open(5303, mode, sent);
@@ -680,10 +681,19 @@ describe('dispatchStruct (ADR-0086)', () => {
       await reader.cancel();
     });
 
-    it.each(['Report', ' <!doc'])(
-      '[fault: cut] %s of a server that broke ends broken',
-      async (sent) => {
-        const { reader, cut } = await open(5305, 'navigate', sent);
+    // Chromium shows a text without a type from its 1024th byte or its end, and nothing of one that broke
+    // before; given those bytes by a service worker, it shows them by chance (measured: issue #1923).
+    it.each([
+      ['a text', ['Report'], ''],
+      ['what can become HTML', [' <!doc'], ''],
+      ['1023 bytes', ['R'.repeat(1023)], ''],
+      ['1023 bytes in parts', ['R'.repeat(600), 'R'.repeat(423)], ''],
+      ['1024 bytes', ['R'.repeat(1024)], 'R'.repeat(1024)],
+      ['more, in parts', ['R'.repeat(600), 'R'.repeat(423), 'RR', 'S'], `${'R'.repeat(1025)}S`],
+    ])(
+      '[fault: cut] %s of a server that broke ends broken, nothing given before its type is told',
+      async (_, sent, given) => {
+        const { reader, cut } = await open(5305, 'navigate', ...sent);
         let got = '';
         const all = (async () => {
           for (let it = await reader.read(); !it.done; it = await reader.read())
@@ -691,9 +701,24 @@ describe('dispatchStruct (ADR-0086)', () => {
         })();
         cut();
         await expect(all).rejects.toThrow();
-        expect(got).toBe(sent);
+        expect(got).toBe(given);
       },
     );
+
+    it('a slow text comes from its 1024th byte on, as it is written', async () => {
+      const { reader } = await open(5306, 'navigate', 'R'.repeat(600), 'R'.repeat(424), 'S');
+      expect(await text(reader)).toBe('R'.repeat(1024));
+      expect(await text(reader)).toBe('S');
+      await reader.cancel();
+    });
+
+    it('[fault: cut] HTML that broke is shown with the page’s script, however short', async () => {
+      const { reader, cut } = await open(5307, 'navigate', '<h1>Report</h1>');
+      const first = text(reader);
+      cut();
+      expect(await first).toMatch(/<script data-rifty-ws-bridge>.*<h1>Report<\/h1>$/s);
+      await expect(reader.read()).rejects.toThrow('cut');
+    });
 
     it('[fault: cancel] a page that goes while nothing is decided is told to the server', async () => {
       const { reader, silent, next } = await open(5304, 'navigate', '  ', '<!doc');
