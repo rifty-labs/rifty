@@ -40,8 +40,10 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
   green, and lists it as `! missing`. Never a shorter list, never a zero.
 - A run is named by its workflow's `name:` (`GET /actions/workflows`), not its `run-name:`
   (flake-sentry's names the CI run it reads).
-- I3 counts the candidate's run only: `merge_group` (ADR-0588); green heavy `pull_request` runs
-  (full runs before the queue) are counted apart in a caveat.
+- I3 counts the candidate's full run only: `merge_group` with ≥ 1 browser lane (ADR-0588); green heavy
+  `pull_request` runs (full runs before the queue) and candidates whose browser lanes a probe stood
+  for (static, build, node, packed) are counted apart in caveats. `packed-consumer` is a test lane of
+  its own, no browser lane: it makes no run heavy.
 - I1's S: `--slots`, default the goal's recorded 20 (measured 2026-12-05/06, before the repo moved
   to the org); the org's cap, measured 2026-12-19: 180 jobs at once (saturation probe, map Route; by
   GitHub Support a newer account's limit rises over time, no rise seen yet)
@@ -84,7 +86,7 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 
 `.github/workflows/flake-sentry.yml` → `pnpm ci:sentry --run <id> [--all] [--dry-run]` (`src/sentry*.mjs`)
 after every CI run that is not green: every red test job of the 7-day window, classified per failing
-test id by `classifyReds` above, opens or bumps one public issue per non-PR signature (label
+test id by `classifyReds` above (a push to `main`'s red counts at its first sighting), opens or bumps one public issue per non-PR signature (label
 `flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). A test id is filed only
 once it is red on a `merge_group` or `push` run in the window too (any verdict), or its issue is
 open (`src/sentry.mjs` `FILED_ON`; one issue list per run, read first): PR runs alone prove each

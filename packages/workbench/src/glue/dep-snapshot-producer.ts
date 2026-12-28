@@ -173,6 +173,8 @@ export async function produceDependencySnapshot(
     vfs,
     cwd: ROOT,
     registry: createProxiedRegistryClient({ proxyPrefix: registryUrl }),
+    // Nothing here runs a script (ADR-0387 note 2026-12-28).
+    ignoreScripts: true,
   });
   assertCallerPins(original, result);
   await finalizePackageInstallFiles({ root: ROOT, fs: fsSync });

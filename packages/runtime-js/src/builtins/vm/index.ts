@@ -9,10 +9,9 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import {
-  installStackProjection,
-  ownScriptURL,
-  setColumnShifts,
+  endlessScriptURL,
   setEndlessText,
+  setScriptFrames,
 } from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
@@ -213,11 +212,11 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
-  const sourceURL = named && ownScriptURL(named, code);
-  if (sourceURL !== named) installStackProjection();
+  // Before the name is taken: a text it refuses is not kept.
   const { source, shifts } = rewriteScript(code);
+  const sourceURL = named && endlessScriptURL(named, code);
   if (sourceURL) {
-    setColumnShifts(sourceURL, shifts);
+    setScriptFrames(sourceURL, code, shifts);
     setEndlessText(sourceURL, code);
   }
   return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);

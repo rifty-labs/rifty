@@ -1,8 +1,8 @@
 /**
- * `node:net` over the port registry: no TCP in a browser. A `net.Server`'s connection is an
- * `HttpFramedSocket`: the request comes as HTTP/1.1 wire bytes, what is written back is read as
- * the response. A client's `net.Socket` (`http/socket.ts`, ADR-0689) carries HTTP/1.1 too; a path
- * is a pipe between programs (`path-socket.ts`).
+ * `node:net` between the programs of a project: no TCP leaves a browser. A `net.Server`'s connection
+ * is a `net.Socket` of bytes (`http/socket.ts`, ADR-0707), at a port or a path. What sends no bytes, a
+ * preview or an HTTP client of the platform, comes as an `HttpFramedSocket`: its request as HTTP/1.1
+ * wire bytes, what is written back is read as the response.
  */
 
 import {
@@ -41,19 +41,27 @@ import {
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
-import { handleCompletion, loopTask, peerEOF, responseTick } from './http/client-socket.ts';
-import { Socket, connectOptions } from './http/socket.ts';
-import { PathSocket, connectPath, listenPath } from './path-socket.ts';
-import { kHttpServer } from './port-registrations.ts';
+import {
+  type ClientSocket,
+  handleCompletion,
+  loopTask,
+  peerEOF,
+  responseTick,
+} from './http/client-socket.ts';
+import { connectOptions } from './http/socket-peer.ts';
+import { Socket, type SocketEnds } from './http/socket.ts';
+import { listenPath } from './path-socket.ts';
+import type { Inflow, Pipe } from './pipe.ts';
+import { type AcceptConnection, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
-  allocateEphemeralPort,
   bridgeHold,
   holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
+  takeFreePort,
   unregisterPort,
 } from './registry.ts';
 import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts';
@@ -121,6 +129,11 @@ export type ServerOptions = Record<string, unknown>;
 
 /** Answers one request of the port registry: `net.Server` frames it, `http.Server` runs an exchange. */
 export const serveRequest = Symbol('serveRequest');
+/**
+ * Lets a client in with bytes. A server without it answers requests alone: a client's bytes are read
+ * as those (`http/wire.ts`).
+ */
+export const acceptBytes = Symbol('acceptBytes');
 /** The server's port is routable (`true`) or was given up (`false`). */
 export const portChanged = Symbol('portChanged');
 
@@ -158,10 +171,18 @@ export interface Server extends ServerEmitter {
   unref(): this;
   _emitCloseIfDrained(): void;
   [serveRequest](request: Request): Promise<Response> | Response;
+  /** `ends`: of a connection at a port. */
+  [acceptBytes]?(
+    pipe: typeof Pipe,
+    connection: string,
+    realm: string,
+    ends: SocketEnds | undefined,
+    inflow: Inflow | undefined,
+  ): void;
   [portChanged]?(open: boolean): void;
 }
 
-export type ConnectionListener = (socket: HttpFramedSocket) => void;
+export type ConnectionListener = (socket: Socket | HttpFramedSocket) => void;
 
 export interface ServerConstructor {
   new (options?: ServerOptions | ConnectionListener | null, listener?: ConnectionListener): Server;
@@ -235,22 +256,14 @@ function bind(server: Server, requested: number): void {
     return;
   }
   const shared = hasPortTable();
-  const port =
-    requested === 0
-      ? // A closed port is not the next one: a client of the old server may still be on its way.
-        shared
-        ? allocateEphemeralPort((port) => !takePort(port), Math.floor(Math.random() * 65536))
-        : allocateEphemeralPort(isPortClaimed)
-      : shared && !takePort(requested)
-        ? 0
-        : requested;
+  const use = server[acceptBytes] ? 'bytes' : 'requests';
+  const port = requested === 0 ? takeFreePort(use) : takePort(requested, use) ? requested : 0;
   if (port === 0) return void deferTick(refuse);
   const handle = { port, bound: false };
   server._handle = handle;
   // In the async context `listen()` was called in, as Node's connection handles.
   const serve = bindFrame((request: Request) => server[serveRequest](request));
-  if (server[serveRequest] !== Server.prototype[serveRequest])
-    Object.assign(serve, { [kHttpServer]: true });
+  if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
   const open = (): void => {
     handle.bound = true;
     registerPort(
@@ -287,14 +300,9 @@ function bind(server: Server, requested: number): void {
 function bindPath(server: Server, path: string, options: ListenOptions): void {
   const access = { readable: !!options.readableAll, writable: !!options.writableAll };
   server._pipeName = path;
-  let pipe: () => void;
+  const handle: { port: number; bound: boolean; pipe?: () => void } = { port: 0, bound: true };
   try {
-    pipe = listenPath(
-      path,
-      access,
-      bindFrame((name: string, realm: string) => acceptPath(server, name, realm)),
-      () => !server._unref,
-    );
+    handle.pipe = listenPath(path, access, accepting(server, handle), () => !server._unref);
   } catch (error) {
     if (error instanceof NotImplementedError) {
       server._pipeName = undefined;
@@ -303,28 +311,32 @@ function bindPath(server: Server, path: string, options: ListenOptions): void {
     deferTick(() => server.emit('error', error as never));
     return;
   }
-  const handle = { port: 0, bound: true, pipe };
   server._handle = handle;
   deferTick(() => {
     if (server._handle) server.emit('listening');
   });
 }
 
-function acceptPath(server: Server, name: string, realm: string): void {
-  if (server.maxConnections != null && server._connections >= server.maxConnections) {
-    new PathSocket(name).accept(realm).destroySoon();
-    server.emit('drop');
-    return;
-  }
-  server._connections++;
-  server[kHolding]++;
-  const socket = new PathSocket(name, server, () => {
-    server._connections--;
-    server[kHolding]--;
-    server._emitCloseIfDrained();
-  }).accept(realm);
-  Object.assign(socket, { server, _server: server });
-  emitConnection(server, socket, () => {});
+/** In the async context of the `listen()`. The pipe is loaded by the first connection. */
+function accepting(server: Server, handle: Server['_handle']): AcceptConnection {
+  const accept = bindFrame(
+    (pipe: typeof Pipe, connection: string, realm: string, ends?: SocketEnds, inflow?: Inflow) =>
+      server[acceptBytes]?.(pipe, connection, realm, ends, inflow),
+  );
+  const loaded = import('./pipe.ts');
+  loaded.catch(() => {}); // The first connection tells.
+  return async (connection, realm, from, inflow) => {
+    const { Pipe } = await loaded;
+    const port = handle?.port ?? 0;
+    const ends = from && { local: { ...from, port }, remote: from };
+    return new Promise((told) =>
+      deferTask(() => {
+        const open = server._handle === handle;
+        told(open);
+        if (open) accept(Pipe, connection, realm, ends, inflow);
+      }),
+    );
+  };
 }
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
@@ -345,6 +357,9 @@ export function emitConnection(server: ServerEmitter, socket: Duplex, next: () =
   else deferTick(next);
 }
 
+const isFull = (server: Server): boolean =>
+  server.maxConnections != null && server._connections >= server.maxConnections;
+
 interface Connection {
   /** Ended when its peer is gone. */
   readonly handle: LoopHandle;
@@ -359,7 +374,7 @@ interface Connection {
  * in Node a socket that has read EOF and writes nothing no longer does.
  */
 export function openConnection(server: Server, localPort: number): Connection {
-  if (server.maxConnections != null && server._connections >= server.maxConnections) {
+  if (isFull(server)) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
     runTurn(() => server.emit('drop', { ...local, ...remote } as never));
@@ -414,7 +429,7 @@ function defineServer(): ServerConstructor {
       if (opts[key])
         throw new NotImplementedError(
           `net.createServer.options.${key}`,
-          'a connection is one HTTP-framed request from this browser, not a TCP peer',
+          "not supported: pause the socket in the 'connection' listener",
         );
     }
     const highWaterMark = opts.highWaterMark as number | undefined;
@@ -464,7 +479,7 @@ function defineServer(): ServerConstructor {
     } else if (typeof port === 'number' || typeof port === 'string') {
       bind(this, validatePort(port));
     } else if (isPipeName(path)) {
-      if (this[serveRequest] !== proto[serveRequest])
+      if (!this[acceptBytes])
         throw new NotImplementedError(
           'net.Server.listen.path',
           'http.Server answers requests to a port; a plain net.Server takes a path',
@@ -539,6 +554,29 @@ function defineServer(): ServerConstructor {
       });
     },
   });
+
+  // `net.js` `onconnection`
+  proto[acceptBytes] = function acceptPipe(this: Server, pipe, connection, realm, ends, inflow) {
+    if (isFull(this)) {
+      const dropped = Socket.accept(pipe, connection, realm, {}, ends, inflow, () => {});
+      const { localAddress, localPort, localFamily } = dropped;
+      const { remoteAddress, remotePort, remoteFamily } = dropped;
+      dropped.destroy();
+      const local = { localAddress, localPort, localFamily };
+      this.emit('drop', ends && ({ ...local, remoteAddress, remotePort, remoteFamily } as never));
+      return;
+    }
+    this._connections++;
+    this[kHolding]++;
+    const socket = Socket.accept(pipe, connection, realm, this, ends, inflow, () => {
+      this._connections--;
+      this[kHolding]--;
+      this._emitCloseIfDrained();
+    });
+    Object.assign(socket, { server: this, _server: this });
+    emitConnection(this, socket, () => {});
+    Socket.answer(socket);
+  };
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
     const connection = openConnection(this, this._handle?.port ?? 0);
@@ -632,20 +670,8 @@ export function createServer(
   return new Server(options, connectionListener);
 }
 
-export function connect(...args: unknown[]) {
+export function connect(...args: unknown[]): ClientSocket {
   const options = connectOptions(args, false);
-  // `net.js` `Socket.connect`: `pipe = !!path`. A request's own path is its agent's to drop.
-  if (options?.path && !hasIntent(options)) {
-    const { path, blockList } = options;
-    // A path has no address: Node checks and keeps the list, and never asks it.
-    if (blockList) checkBlockList(blockList);
-    if (typeof path !== 'string') throw invalidArgType('options.path', 'of type string', path);
-    const socket = connectPath(path, options);
-    if (blockList) Object.assign(socket, { blockList });
-    const listener = args.at(-1);
-    if (typeof listener === 'function') socket.once('connect', listener as never);
-    return socket;
-  }
   return hasIntent(options)
     ? connectHttp(options, false)
     : Socket.open(options, false, args.at(-1));

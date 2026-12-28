@@ -143,15 +143,29 @@ export function configValue(config: string, key: string, bare = ''): string | un
   return setting && (setting.value ?? bare);
 }
 
-/** git's reading of a yes or no; undefined for another word. */
-export function configBoolean(value: string): boolean | undefined {
+/** Of 32 bits; NaN: it does not fit; undefined: it is none. */
+function integer(value: string): number | undefined {
   const [, sign, octal, digits, unit] =
     /^\s*([-+]?)(?:(0[0-7]*)|(0x[\da-f]+|[1-9]\d*))([kmg]?)$/i.exec(value) ?? [];
-  if (unit !== undefined) {
-    const size = 1024 ** ' kmg'.indexOf(unit.toLowerCase() || ' ');
-    const number = (octal ? Number.parseInt(octal, 8) : Number(digits)) * size;
-    return number < 2 ** 31 + Number(sign === '-') ? number !== 0 : undefined;
-  }
+  if (unit === undefined) return undefined;
+  const size = 1024 ** ' kmg'.indexOf(unit.toLowerCase() || ' ');
+  const number = (octal ? Number.parseInt(octal, 8) : Number(digits)) * size;
+  if (number >= 2 ** 31 + Number(sign === '-')) return Number.NaN;
+  return sign === '-' ? -number : number;
+}
+
+/** The number git reads, else its words on it. */
+export function configNumber(value: string, key: string, where = ''): number {
+  const number = integer(value);
+  if (number !== undefined && !Number.isNaN(number)) return number;
+  const why = number === undefined ? 'invalid unit' : 'out of range';
+  throw new Error(`bad numeric config value '${value}' for '${key}'${where}: ${why}`);
+}
+
+/** git's reading of a yes or no; undefined for another word. */
+export function configBoolean(value: string): boolean | undefined {
+  const number = integer(value);
+  if (number !== undefined) return Number.isNaN(number) ? undefined : number !== 0;
   if (/^(true|yes|on)$/i.test(value)) return true;
   return /^(false|no|off|)$/i.test(value) ? false : undefined;
 }

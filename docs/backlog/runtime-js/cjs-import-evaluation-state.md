@@ -28,10 +28,7 @@ Each file starts with `exports.run = globalThis.n = (globalThis.n ?? 0) + 1`.
 3. Own `import()` still pending. `p.cjs`: `globalThis.P ??= import('./p.cjs')`. In one tick
    `require('./p.cjs')`, delete its key, `require('./p.mjs')` (`export { run } from './p.cjs'`). `run` of
    `p.mjs`, of `P`, number of runs: Node `1 1 1`, base `2 1 2`, rifty `2 2 2`.
-4. Reloaded CommonJS main. `main.cjs`, run 1, in a timer: delete its key, `require('./main.cjs')`,
-   `import('./n.mjs')` (`export { run } from './main.cjs'`): Node `2`, rifty `1`. The main's own run is an
-   import job here; in Node it is not. A direct `import('./main.cjs')` gives `1` on base too.
-5. Loading record put back (`stealthy-require` on itself). `s.cjs`, run 1: keep `require.cache[__filename]`,
+4. Loading record put back (`stealthy-require` on itself). `s.cjs`, run 1: keep `require.cache[__filename]`,
    delete it, `require(__filename)`, assign it back, `require('./s.mjs')` (`import s from './s.cjs'`): Node
    `ERR_REQUIRE_CYCLE_MODULE`, rifty the partial exports, and their names stay so.
 
@@ -51,7 +48,7 @@ importer gets the cycle error, only the owner fills the namespace) → loaded. R
 two states in scratch copies: 1 and 2 then match Node.
 
 After PR #1232: it already keys the ES view by URL (`moduleKey`), so the states belong to that entry, not
-to a second table beside it. 4 also needs `loader.ts`: the main's run must not be an import job.
+to a second table beside it.
 
 ## Challenge
 
