@@ -23,6 +23,8 @@ export interface BuiltinGroup {
   readonly install?: () => void;
   /** Stands for an uncomposed capability (`absentBuiltins`): never replaces a module a realm has. */
   readonly absent?: true;
+  /** The no-COI capability it is the part or the absence of (ADR-0622); base: none. */
+  readonly capability?: string;
 }
 
 // Its lookups run on the paths Node's generated `events` reaches (`events/bindings.ts`), after a

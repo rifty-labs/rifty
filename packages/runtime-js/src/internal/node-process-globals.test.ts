@@ -167,7 +167,8 @@ import { NodeProcess } from './src/builtins/process.ts';
 import { captureNodeProcessGlobals } from './src/internal/node-process-globals.ts';
 ${before}
 const generator = Object.getPrototypeOf(async function* () {}).prototype;
-const slots = () => [[globalThis, 'queueMicrotask'], [Promise.prototype, 'then'], [Promise, 'resolve'],
+const slots = () => [[globalThis, 'queueMicrotask'], [Promise.prototype, 'then'],
+  ...['resolve', 'reject', 'all', 'race', 'any', 'try'].map((name) => [Promise, name]),
   ...['next', 'return', 'throw'].map((name) => [generator, name])].map(([target, name]) => Object.getOwnPropertyDescriptor(target, name));
 const start = slots();
 void globalThis.FormData; // Node's own lazy getter locks a symbol of undici's

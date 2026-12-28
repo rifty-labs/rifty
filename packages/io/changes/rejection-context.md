@@ -1,0 +1,1 @@
+- The async context keeps the frame of a rejected promise, for the unhandled-rejection dispatch of `@riftydev/runtime-js` (internal: `rejectionFrame`).

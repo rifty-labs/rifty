@@ -10,6 +10,7 @@ import {
   ERR_MODULE_NOT_FOUND,
   ERR_PACKAGE_NOT_FOUND,
   ERR_UNSUPPORTED_DIR_IMPORT,
+  type Requirer,
   requireNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
@@ -59,15 +60,18 @@ export interface ResolveOptions {
   /** ESM (true) or CJS (false) mode — selects conditions and legacy suffix fallback. */
   readonly esm: boolean;
   /**
-   * `require.resolve(id, { paths })`: the directories to search instead of `fromFile`'s — base
-   * directories for a relative request, `node_modules` directories for a bare one. An absolute or
-   * `#` request ignores them, as Node.
+   * `require.resolve(id, { paths })`, in place of `fromFile`'s own: base directories for a relative
+   * request, `node_modules` ones for a bare one; an absolute or `#` request ignores them, as Node.
    */
   readonly lookup?: Iterable<string> | undefined;
+  /** A search Node has not: `node --watch` is not told of it. */
+  readonly ownSearch?: boolean;
   /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
   readonly main?: boolean;
   /** The file a `file:` URL names and no other, as Node's `import`: the main module's. */
   readonly exact?: boolean;
+  /** The module that asks: a miss names it and its parents. */
+  readonly requiredBy?: Requirer | undefined;
   /** A module's own `require`, as Node gave it: `fromFile` is its file. */
   readonly byModule?: boolean;
 }
@@ -116,8 +120,6 @@ export interface Resolver {
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
-  /** What `require` has resolved: `<directory>\0<request>` and the file. */
-  requiredFrom(): [string, string][];
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -274,11 +276,8 @@ export function createResolver(
       }
     }
 
-    // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-    // the full node_modules walk; cached CJS requires can then hit `require.cache`
-    // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
-    // a miss leaves the memo untouched so a later-created file resolves, and
-    // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
+    // Resolution memo (perf #15): a HIT skips the node_modules walk, and a cached CJS require hits
+    // `require.cache` without re-reading source bytes. Only successes: a later-created file resolves.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
     // A new URL of a deleted file is not found: a memo would answer for it.
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
@@ -310,7 +309,7 @@ export function createResolver(
         isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
       throw opts.esm && !entry
         ? importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir)
-        : requireNotFound(specifier, opts.fromFile, entry);
+        : requireNotFound(specifier, opts.fromFile, entry, opts.requiredBy);
     }
     // Node keeps no request a package's `exports` answered: a file found earlier may be gone by the next.
     const gone = answer.exported && !opts.esm && stats.kept && !vfs.statSyncOrNull(filePath);
@@ -358,8 +357,6 @@ export function createResolver(
     readResolved: finish,
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
-    requiredFrom: () =>
-      [...resolveCache].flatMap(([key, file]) => (key[0] === '0' ? [[key.slice(2), file]] : [])),
     resolve(specifier, opts) {
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {

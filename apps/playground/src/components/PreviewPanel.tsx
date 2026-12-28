@@ -9,7 +9,7 @@
  *   2. Point the iframe at the route and check the nav actually *committed*
  *      (frame left `about:blank`). A sub-frame nav can abort on commit even
  *      when the subresource fetch succeeds, so report `live` only on a real
- *      document load, `unavailable` otherwise.
+ *      document load; until one comes, however late, say it has not.
  *
  * ADR-0074: under cross-origin isolation (COEP credentialless) the SW routes
  * every request from inside the preview iframe — nav and subresources — to the
@@ -30,13 +30,18 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  mapArray,
   onCleanup,
+  untrack,
 } from 'solid-js';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import { Icon } from './icons.tsx';
 import {
+  type PreviewAsker,
+  newestPreview,
   openPreviewTab,
   previewPrefixFromUrl,
+  runPreviewAsk,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
 
@@ -47,41 +52,18 @@ export interface PreviewPanelEntry {
   readonly source: 'dev-server' | 'preview' | 'node';
 }
 
+const sameEntry = (a: PreviewPanelEntry, b: PreviewPanelEntry): boolean =>
+  a.port === b.port && a.url === b.url && a.label === b.label && a.source === b.source;
+
 export interface PreviewPanelTarget {
   readonly url: string;
   readonly frame: HTMLIFrameElement;
 }
 
-// `unreachable` = the route never got an upstream response (dev server down);
-// `error` = the route responded but the in-page frame didn't commit. Distinct so
+// `unreachable` = the route has not got an upstream response yet (dev server down or busy);
+// `error` = the route responded but the in-page frame has not committed yet. Distinct so
 // the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
-
-// Which port the switcher should show given the live set + current selection
-// (ADR-0155/0173). Empty set → keep current until the registry publishes. A
-// hand-picked selection (user clicked the switcher) is never displaced while
-// its port stays live. Else a port NEWLY published since the previous reconcile
-// auto-selects regardless of registry position or source — the registry orders
-// [dev-server, preview, node], so `npm run dev` inserts FIRST while a node
-// server is live and must still win (several new at once → last new in registry
-// order; backlog: playground/generic-dev-server-lifecycle). Else current-if-live,
-// then fallback last.
-export function reconcileSelectedPort(
-  entries: readonly PreviewPanelEntry[],
-  current: number,
-  knownPorts?: ReadonlySet<number>,
-  manualPort?: number | null,
-): number {
-  const last = entries.at(-1);
-  if (!last) return current;
-  if (manualPort != null && entries.some((e) => e.port === manualPort)) return manualPort;
-  const latestNew = knownPorts
-    ? [...entries].reverse().find((entry) => !knownPorts.has(entry.port))
-    : undefined;
-  if (latestNew) return latestNew.port;
-  if (entries.some((e) => e.port === current)) return current;
-  return last.port;
-}
 
 export function PreviewPanel(props: {
   initialPort?: number;
@@ -98,9 +80,31 @@ export function PreviewPanel(props: {
   const [frameEpoch, setFrameEpoch] = createSignal(0);
   let frame: HTMLIFrameElement | undefined;
 
-  const entries = createMemo<readonly PreviewPanelEntry[]>(() => props.ports?.() ?? []);
+  // An entry that a later snapshot repeats stays the same object: its option and the frame stay.
+  const entries = createMemo<readonly PreviewPanelEntry[]>(
+    (was) => (props.ports?.() ?? []).map((entry) => was.find((e) => sameEntry(e, entry)) ?? entry),
+    [],
+  );
+  /** The same, in the order they opened: the registry's order is by source, process and number. */
+  const opened = createMemo<readonly PreviewPanelEntry[]>((was) => {
+    const live = entries();
+    return [...was.filter((e) => live.includes(e)), ...live.filter((e) => !was.includes(e))];
+  }, []);
+  /** By URL, what a live port answered at `/`: a page (HTML, 2xx or 3xx) or not. */
+  const [answers, setAnswers] = createSignal<ReadonlyMap<string, boolean>>(new Map());
+  createEffect(() => {
+    const live = new Set(entries().map((entry) => entry.url));
+    setAnswers((all) =>
+      [...all.keys()].every((url) => live.has(url))
+        ? all
+        : new Map([...all].filter(([url]) => live.has(url))),
+    );
+  });
+  const newest = createMemo<PreviewPanelEntry | undefined>(() =>
+    newestPreview(opened(), answers()),
+  );
   const selectedEntry = createMemo<PreviewPanelEntry | undefined>(
-    () => entries().find((entry) => entry.port === port()) ?? entries().at(-1),
+    () => entries().find((entry) => entry.port === port()) ?? newest(),
   );
   const previewUrl = (): string | undefined => selectedEntry()?.url;
   const frameKey = createMemo(() => ({ epoch: frameEpoch() }));
@@ -110,19 +114,13 @@ export function PreviewPanel(props: {
   });
   onCleanup(() => props.onPreviewChange?.(undefined));
 
-  // Keep the selected port valid against the live set. Any newly published
-  // server auto-selects; a hand-picked switcher choice survives until its port
-  // leaves the live set (then normal rules resume). A removed selection falls
-  // back to the last entry. `knownPorts` is the set seen by the previous
-  // reconcile. `initialPort` is a default, never a manual pick.
-  let knownPorts: ReadonlySet<number> = new Set<number>();
+  // The port picked in the switcher stays until it closes; else the choice is the newest one's.
   let manualPort: number | null = null;
   createEffect(() => {
-    const live = entries();
-    if (manualPort !== null && !live.some((e) => e.port === manualPort)) manualPort = null;
-    const next = reconcileSelectedPort(live, port(), knownPorts, manualPort);
-    knownPorts = new Set(live.map((e) => e.port));
-    if (next !== port()) setPort(next);
+    const live = entries(); // Always read: the picked port may close while `newest` stays.
+    if (!live.some((e) => e.port === manualPort)) manualPort = null;
+    const next = manualPort ?? newest()?.port;
+    if (next !== undefined) setPort(next);
   });
 
   function openTab(): void {
@@ -133,7 +131,9 @@ export function PreviewPanel(props: {
     });
   }
 
+  let asksAgain = false;
   function reload(): void {
+    asksAgain = true;
     setRetry((n) => n + 1); // Reload doubles as retry before we're live.
   }
 
@@ -177,6 +177,46 @@ export function PreviewPanel(props: {
     wakeWarmup?.();
   });
 
+  const asker = (entry: { readonly url: string; readonly port: number }) =>
+    ({
+      fetchImpl: (input, init) => fetch(input, init),
+      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
+      previewPrefix: previewPrefixFromUrl(entry.url, entry.port),
+      // A page that fails later (a compile error, then Reload) is a page still.
+      onAnswer: (page) =>
+        setAnswers((all) => new Map(all).set(entry.url, page || all.get(entry.url) === true)),
+    }) satisfies Partial<PreviewAsker>;
+
+  // The ports not shown are asked too, each on its own: one that compiles for long holds up no other.
+  const asked = mapArray(
+    () =>
+      entries()
+        .filter(({ port, url }) => port !== selectedEntry()?.port && !answers().has(url))
+        .map(({ port }) => port),
+    (port) => {
+      const entry = untrack(entries).find((candidate) => candidate.port === port);
+      let alive = entry !== undefined;
+      let wake: (() => void) | undefined;
+      onCleanup(() => {
+        alive = false;
+        wake?.(); // a hung request ends with the run
+      });
+      // Later: the port may be the one shown as this turn ends.
+      queueMicrotask(() => {
+        if (!alive || entry === undefined) return;
+        void runPreviewAsk(entry.url, {
+          ...asker(entry),
+          armWake: () =>
+            new Promise((resolve) => {
+              wake = resolve;
+            }),
+          isAlive: () => alive,
+        });
+      });
+    },
+  );
+  createEffect(asked);
+
   // (Re)run warm-up on port change or Reload retry. `alive` guards against a
   // stale loop writing state after unmount / a later run. Probe/navigate hook
   // semantics live in preview-panel-core.ts; this effect only binds them.
@@ -191,21 +231,23 @@ export function PreviewPanel(props: {
       return;
     }
     let alive = true;
+    const answered = !asksAgain && untrack(answers).has(url);
+    asksAgain = false;
     void runPreviewFrameWarmup(url, {
-      fetchImpl: (input, init) => fetch(input, init),
+      ...asker(entry),
+      answered,
       currentFrame: () => frame,
       remountFrame,
       committed,
+      late: setPhase,
       armWake: () =>
         new Promise<void>((resolve) => {
           wakeWarmup = resolve;
         }),
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
-      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
-      previewPrefix: previewPrefixFromUrl(url, entry.port),
     }).then((result) => {
-      if (result !== 'cancelled') setPhase(result);
+      if (result === 'live') setPhase(result);
     });
     onCleanup(() => {
       alive = false;
@@ -306,10 +348,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'error' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Preview couldn't load in-frame</p>
+            <p class="rf-preview__overlay-title">The page has not loaded yet</p>
             <p class="rf-preview__overlay-body">
-              The dev server is running (the route responds), but the in-page preview frame didn't
-              commit. Try{' '}
+              The dev server answers, but this page has not loaded yet. It will appear here when it
+              does. You can also{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>{' '}
@@ -323,10 +365,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'unreachable' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Dev server didn't come up</p>
+            <p class="rf-preview__overlay-title">The dev server has not answered yet</p>
             <p class="rf-preview__overlay-body">
-              The preview route never answered OK on port {port()}. Check the terminal for errors,
-              then{' '}
+              Nothing has come from port {port()}. The page will appear here when it does. Check the
+              terminal for errors, or{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>
@@ -346,9 +388,9 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
     props.phase() === 'live'
       ? 'Preview is live'
       : props.phase() === 'error'
-        ? 'Preview unavailable — the frame did not commit'
+        ? 'The page has not loaded yet'
         : props.phase() === 'unreachable'
-          ? 'Preview unavailable — the dev server never answered OK'
+          ? 'The dev server has not answered yet'
           : 'Waiting for the dev server…';
   return (
     <span class="rf-preview__status" data-phase={props.phase()} title={title()}>

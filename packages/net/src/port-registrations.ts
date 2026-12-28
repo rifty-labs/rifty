@@ -1,3 +1,6 @@
+import { loopTurns } from '@riftydev/io';
+import type { Inflow } from './pipe.ts';
+
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;
@@ -17,8 +20,26 @@ export const registrations = new Map<number, PortRegistration>();
 
 // Preview bridges dispatch HTTP but cannot establish same-realm readiness.
 export const kPreviewBridge = Symbol('previewBridge');
-/** On the handler of an `http.Server`: it answers requests, and says nothing before one. */
-export const kHttpServer = Symbol('httpServer');
+/**
+ * Lets a client's connection in as a socket of bytes (`net.Server`). Settles once that is told to the
+ * client; `false`: that server closed.
+ */
+export type AcceptConnection = (
+  connection: string,
+  realm: string,
+  from?: ConnectionEnds,
+  inflow?: Inflow,
+) => Promise<boolean>;
+/** The addresses a client connects by, as it has them. */
+export interface ConnectionEnds {
+  readonly address: string;
+  readonly port: number;
+}
+/** On the handler of a port whose server takes bytes. Without it the server answers requests, one at a time. */
+export const kAccept = Symbol('accept');
+/** How `port`'s server in this realm lets connections in; `undefined`: it answers requests. */
+export const acceptOf = (handler: PortHandler): AcceptConnection | undefined =>
+  (handler as { [kAccept]?: AcceptConnection })[kAccept];
 
 /** The page's own calls of a port (`httpGet`, `dispatchToPort`) take its preview's bridge. */
 export function registerPreview(port: number, handler: PortHandler): () => void {
@@ -123,10 +144,12 @@ let turns = new Set<unknown>();
 export function loopTurn(run: () => void): void {
   const mine = turns;
   mine.add(run);
-  setTimeout(() => {
+  const turn = (): void => {
     mine.delete(run);
     run();
-  }, 0);
+  };
+  loopTurns.add(turn); // Not the timer: a clock the program put in may give one of its own.
+  setTimeout(turn, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */

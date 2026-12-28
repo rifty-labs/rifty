@@ -21,7 +21,7 @@ fresh process an edit, `WATCH_REPORT_DEPENDENCIES` in its environment and so in 
    (`backlog/runtime-js/spawn-ipc-stdio-slot`). The child is the same. `--watch-path` has no channel, as in Node.
 3. The reports wrap the loader's seams (`resolve`, `loadSync`, `published`) once, when the process starts with
    the variable. Without it a load pays one check of a field in CommonJS `require`, none in ES modules.
-4. Both halves are a first-use file (ADR-0640), 3 KB gzipped: the start set has the reader alone.
+4. Both halves are a first-use file (ADR-0640), 3.7 KB gzipped: the start set has the reader alone.
 5. The launcher hands the watcher its program as typed, behind `--` in `execArgv`: `argv[1]` is the resolved path
    and Node names, and starts, the typed one.
 6. `--watch` and `--watch-path` in `NODE_OPTIONS` are refused by name. Node 24.16 takes them, the child inherits

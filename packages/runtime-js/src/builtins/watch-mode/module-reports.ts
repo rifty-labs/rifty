@@ -163,7 +163,7 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
 
   resolver.resolvePath = (specifier, opts) => {
     // Node's `require` of `#name` looks in no place.
-    if (opts.esm || !/^[^#]/.test(specifier)) return resolvePath(specifier, opts);
+    if (opts.esm || opts.ownSearch || !/^[^#]/.test(specifier)) return resolvePath(specifier, opts);
     const search = opts.lookup && watchSearch(opts.lookup);
     try {
       const path = resolvePath(specifier, search ? { ...opts, lookup: search.places } : opts);

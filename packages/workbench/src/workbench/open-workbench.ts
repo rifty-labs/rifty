@@ -386,6 +386,7 @@ function createWorkbench(
       documents: session.documents,
       run: () => session.run(),
       terminals: session.terminals,
+      previews: session.previews,
       close: () => beginClose().promise,
     });
     rawSessions.set(trackedSession, session);

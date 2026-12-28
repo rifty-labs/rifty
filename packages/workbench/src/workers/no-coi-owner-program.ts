@@ -14,24 +14,25 @@ import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/wo
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { noCoiNet } from './no-coi-net.ts';
-import { install as installProgram } from './no-coi-program-core.ts';
+import { type NoCoiOwnerProgramList, check, install } from './no-coi-program-core.ts';
 import { installProjectShell } from './no-coi-project-shell.ts';
 
-export function install() {
-  return installProgram({
-    builtins: [
-      baseBuiltins,
-      childProcessBuiltins,
-      workerThreadsBuiltins,
-      readlineBuiltins,
-      webStreamsBuiltins,
-      vmBuiltins,
-      wasiBuiltins,
-      zlibBuiltins,
-      netBuiltins,
-    ],
-    installShell: installProjectShell,
-    net: noCoiNet,
-    fetch: nodeFetch,
-  });
-}
+// Not `export … from` here: the core would evaluate after the shell.
+export { check, install };
+
+export const list: NoCoiOwnerProgramList = {
+  builtins: [
+    baseBuiltins,
+    childProcessBuiltins,
+    workerThreadsBuiltins,
+    readlineBuiltins,
+    webStreamsBuiltins,
+    vmBuiltins,
+    wasiBuiltins,
+    zlibBuiltins,
+    netBuiltins,
+  ],
+  installShell: installProjectShell,
+  net: noCoiNet,
+  fetch: nodeFetch,
+};

@@ -1,11 +1,22 @@
 import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
+} from './fixtures.ts';
 
 test('Ctrl-C while a command loads leaves its redirect empty and the terminal usable', async ({
   page,
 }) => {
   await gotoHarness(page);
-  await bootOwner(page, { workspaceId: 'cancel-output', template: 'hidden-empty' });
+  await bootOwner(page, {
+    workspaceId: 'cancel-output',
+    template: 'hidden-empty',
+    // Holds the request of one command's module.
+    workerAssets: await sourceWorkerAssets(page),
+  });
   try {
     // The owner waits for physical settlement. Release the real module after the PTY took ^C.
     const term = await page.evaluateHandle(async (url) => {

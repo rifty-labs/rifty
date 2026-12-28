@@ -167,10 +167,11 @@ export interface Primordials {
   readonly ArrayBufferIsView: (value: unknown) => boolean;
   readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
-  readonly ArrayPrototypeSort: <T>(self: T[]) => T[];
+  readonly ArrayPrototypeSort: <T>(self: T[], order?: (a: T, b: T) => number) => T[];
   readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
   readonly FunctionPrototype: object;
+  readonly FunctionPrototypeToString: (fn: unknown) => string;
   readonly JSONStringify: (value: unknown) => string;
   readonly MathTrunc: (n: number) => number;
   readonly Number: (value: unknown) => number;

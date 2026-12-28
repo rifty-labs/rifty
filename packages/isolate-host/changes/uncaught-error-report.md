@@ -1,1 +1,0 @@
-- An uncaught error's report is Node's in more cases: own fields, `cause` and `throw {…}` print as `util.inspect` prints them, the frames are as many as Node's, a status set while the report is made counts. The source line stays absent for CommonJS files: isolated-vm does not tell it (compat isolate-host.md).

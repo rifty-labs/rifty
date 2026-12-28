@@ -1,1 +1,0 @@
-- `public/sw.js` is no longer in git: each Vite command builds it from `packages/service-worker/src/sw.ts` before the dev server lists `public/` (ADR-0016).

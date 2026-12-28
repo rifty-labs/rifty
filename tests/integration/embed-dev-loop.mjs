@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { browseFiles, nestedCreation, protectDirtyFile, rejectOverwrite } from './embed-files.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const preview = 'iframe[title="Live preview"]';
@@ -61,16 +62,16 @@ async function livePreview(page, open, message) {
   assert.equal(await iframe.evaluate((node) => node.src), response.url());
   assert.equal(await app.evaluate(() => location.href), new URL('/', page.url()).href);
   assert.ok(page.workers().length > 0, 'project workers started');
+  assert.equal(await hasWorkbenchClaim(page), true);
   return { app, url: response.url() };
 }
 
-async function closeProject(page, url) {
+async function closeProject(page, url, expectWorkersClosed) {
   await button(page, 'Close project').click();
   await expect(button(page, 'Open project')).toBeVisible();
   await expect(page.locator(preview)).toHaveCount(0);
-  await expect
-    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
-    .toEqual([]);
+  await expectWorkersClosed();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   const retired = await page.evaluate(async (path) => {
     const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     return {
@@ -88,19 +89,149 @@ async function closeProject(page, url) {
   );
 }
 
-async function checkInstallScrollback(page, terminal) {
+async function reopenProject(page, message) {
+  const packages = [];
+  const collect = (request) => {
+    if (new URL(request.url()).pathname.startsWith('/npm-registry/')) packages.push(request.url());
+  };
+  page.context().on('request', collect);
+  try {
+    const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+    const rows = page.locator('.xterm-rows');
+    await expect(rows).toContainText(/ready in/iu);
+    // A trusted reopen goes straight to Vite, with no install even from cache.
+    await expect(rows).not.toContainText('npm:');
+    await expect(page.locator('.xterm-viewport')).toHaveJSProperty('scrollTop', 0);
+    assert.deepEqual(packages, []);
+    return reopened;
+  } finally {
+    page.context().off('request', collect);
+  }
+}
+
+export async function checkInstallScrollback(page, terminal) {
   const rows = terminal.locator('.xterm .xterm-rows');
   const started = /npm:\s*installing\s+all\s+from\s+package\.json/u;
   const completed = /npm:\s*installed\s+[1-9]\d*\s+package\(s\)/u;
   await expect(rows).toBeVisible();
   await expect(rows).toContainText(completed);
+  await expect(rows).toContainText(/VITE\s+v.*ready in/iu);
   await expect(rows).not.toContainText(started);
   await rows.hover();
   await page.mouse.wheel(0, -10_000);
   await expect(rows).toContainText(started);
+  await expect(rows.locator(':scope > div').first()).toHaveText('$ npm install');
+  await expect(rows).toContainText(/npm: \+ \S+@/u);
   await expect(rows).not.toContainText(completed);
   await page.mouse.wheel(0, 10_000);
   await expect(rows).toContainText(completed);
+}
+
+async function checkTerminalFocus(page, terminal, sibling) {
+  const input = terminal.locator('textarea');
+  const second = sibling.locator('textarea');
+  await terminal.locator('.xterm-rows').click();
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('x');
+  await page.keyboard.press('Shift+Tab');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(input).toBeFocused();
+}
+
+export async function checkTerminalViews(page, app) {
+  const guest = await app.elementHandle();
+  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+  await expect(terminal).toHaveClass('console');
+  await expect(terminal).toHaveCSS('margin-top', '16px');
+  await expect(terminal.locator('.xterm-viewport')).toHaveCSS(
+    'background-color',
+    'rgb(20, 24, 35)',
+  );
+  await checkInstallScrollback(page, terminal);
+  const theme = await page.addStyleTag({
+    content: `
+      .workspace .console { text-align: center; text-transform: uppercase }
+      .workspace [aria-label="Second terminal"] {
+        --rifty-terminal-background: #fff;
+        --rifty-terminal-foreground: #111;
+      }`,
+  });
+  const rows = terminal.locator('.xterm-rows > div');
+  const line = rows.filter({ hasText: 'npm: installed' }).first();
+  await expect(line).toContainText('npm: installed', { useInnerText: true });
+  const offset = await line.evaluate(
+    (row) => row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left,
+  );
+  assert.ok(Math.abs(offset) < 1, `First terminal cell offset ${offset}`);
+  const mounted = await terminal.locator('.xterm-rows').elementHandle();
+  const wrapper = await terminal.elementHandle();
+  await wrapper.evaluate((node) => {
+    node.style.visibility = 'hidden';
+    node.style.pointerEvents = 'none';
+  });
+  assert.deepEqual(
+    await mounted.evaluate((node) => {
+      const css = getComputedStyle(node);
+      return [css.visibility, css.pointerEvents];
+    }),
+    ['hidden', 'none'],
+  );
+  await wrapper.evaluate((node) => {
+    node.style.visibility = '';
+    node.style.pointerEvents = '';
+  });
+  await expect(terminal.locator('.xterm-rows')).toBeVisible();
+  assert.ok(await mounted.evaluate((node) => node.isConnected));
+  const count = await rows.count();
+  await terminal.evaluate((element) => {
+    element.style.height = '320px';
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(count);
+  const outsidePosition = await page.evaluate(() => {
+    const outside = document.createElement('div');
+    outside.className = 'xterm';
+    document.body.append(outside);
+    const position = getComputedStyle(outside).position;
+    outside.remove();
+    return position;
+  });
+  assert.equal(outsidePosition, 'static');
+
+  await button(page, 'Split terminal').click();
+  const sibling = page.getByRole('region', { name: 'Second terminal' });
+  await expect(page.locator('.xterm')).toHaveCount(2);
+  const siblingView = await sibling.locator('.xterm').elementHandle();
+  await expect(sibling.locator('.xterm-rows')).toContainText(/ready in/iu);
+  await checkTerminalFocus(page, terminal, sibling);
+  await sibling.locator('.xterm-rows').dblclick();
+  await expect(sibling.locator('.xterm-viewport')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
+  for (const selector of ['.xterm-cursor', '.xterm-selection > div']) {
+    await expect(sibling.locator(selector).first()).toHaveCSS(
+      'background-color',
+      'rgb(17, 17, 17)',
+    );
+  }
+  await theme.evaluate((node) => node.remove());
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(1);
+  assert.ok(await siblingView.evaluate((node) => node.isConnected));
+  await checkInstallScrollback(page, sibling);
+  await button(page, 'Close split').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  await button(page, 'Open terminal').click();
+  await checkInstallScrollback(page, terminal);
+  assert.ok(await guest.evaluate((node) => node.isConnected));
+  await expect(app).toHaveText(initial);
 }
 
 async function save(page, source) {
@@ -110,12 +241,27 @@ async function save(page, source) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(source);
   await expect(save).toBeEnabled();
-  await save.click();
+  const close = button(page, 'Close project');
+  const restart = button(page, 'Restart project');
+  await expect(restart).toBeDisabled();
+  await restart.evaluate((element) => element.click());
+  await expect(close).toBeDisabled();
+  await close.evaluate((element) => element.click());
+  await expect(page.locator(editor)).toContainText(source.trim());
+  await protectDirtyFile(page);
+  await page.locator(editor).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(page, 'Discard changes')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(close).toBeEnabled();
+  await expect(restart).toBeEnabled();
   await expect(save).toBeDisabled();
 }
 
 async function editAndObserveHmr(page, app, message, { waitForHmrBridge, assertHmrProof }) {
-  await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(initial);
   await waitForHmrBridge(app, 30_000);
   const expectedSentinel = await app.evaluate(() => {
@@ -141,44 +287,61 @@ async function nameFile(page, action, name) {
   await expect(button(page, name)).toBeVisible();
 }
 
-class MissingTerminal extends Error {}
-
-// FIT expected failure. Remove this wrapper when the terminal lands.
-export async function expectMissingTerminal(page, url, hmr) {
-  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingTerminal);
-}
-
-/** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
-export async function expectEmbedDevLoop(page, url, hmr) {
+/** Fresh Chromium page on the packed app. */
+export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr }) {
+  const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (entry) => {
     if (entry.type() === 'error' && entry.text().includes('Workbench close failed'))
       errors.push(entry.text());
   });
+  // Other fixture pages also install Vite against the same registry.
+  const beforeInstall = registryResponses.length;
   const first = await livePreview(page, () => page.goto(url), initial);
-  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
-  if ((await terminal.count()) === 0 && (await page.locator('.xterm').count()) === 0) {
-    await closeProject(page, first.url);
-    assert.deepEqual(errors, []);
-    throw new MissingTerminal('Live Vite guest, but no Terminal region or xterm');
-  }
-  await checkInstallScrollback(page, terminal);
+  assert.ok(
+    registryResponses
+      .slice(beforeInstall)
+      .some(
+        ({ kind, packageName, status }) =>
+          kind === 'tarball' && packageName === 'vite' && status === 200,
+      ),
+    'built host installed Vite from registry',
+  );
+  await checkTerminalViews(page, first.app);
+  await expect(page.locator(editor)).toContainText(initial);
+  await browseFiles(page);
   const message = `saved-${Date.now()}`;
+  await button(page, 'message.ts').click();
   await editAndObserveHmr(page, first.app, message, hmr);
 
+  await nestedCreation(page);
   await nameFile(page, 'New file', 'note.txt');
+  await expect(button(page, 'note.txt')).toHaveAttribute('aria-current', 'true');
   await button(page, 'note.txt').click();
   await expect(page.locator(editor)).toHaveText('');
   const note = `note-${message}`;
+  // A save between intent and confirmation must defeat the old remove CAS.
+  await button(page, 'Delete').click();
   await save(page, note);
+  await button(page, 'Confirm delete').click();
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files.getByRole('alert')).toContainText('/note.txt changed');
+  await expect(page.locator(editor)).toHaveText(note);
+  await rejectOverwrite(page, note);
   await nameFile(page, 'Rename', 'renamed.txt');
   await expect(button(page, 'note.txt')).toHaveCount(0);
+  await expect(button(page, 'renamed.txt')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator(editor)).toHaveText(note);
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
-  await closeProject(page, first.url);
+  await expect(first.app).toHaveText(message);
+  await closeProject(page, first.url, expectWorkersClosed);
 
-  const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+  const beforeReopen = registryResponses.length;
+  const reopened = await reopenProject(page, message);
+  assert.equal(registryResponses.length, beforeReopen, 'trusted reopen reached the registry');
+  await expect(page.locator(editor)).toContainText(message);
   await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(message);
   await expect(button(page, 'note.txt')).toHaveCount(0);
@@ -187,6 +350,8 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await button(page, 'Delete').click();
   await button(page, 'Confirm delete').click();
   await expect(button(page, 'renamed.txt')).toHaveCount(0);
-  await closeProject(page, reopened.url);
+  await expect(page.locator(editor)).toHaveCount(0);
+  await expect(button(page, 'Rename')).toHaveCount(0);
+  await closeProject(page, reopened.url, expectWorkersClosed);
   assert.deepEqual(errors, []);
 }

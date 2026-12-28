@@ -1,9 +1,9 @@
 import type { FsSync } from '@riftydev/vfs';
 import { dirname } from '@riftydev/vfs/internal';
+import { nodeModulePaths } from '../builtins/module.ts';
 import { watchModeFromFile } from '../builtins/watch-mode/from-file.ts';
 import type { ModuleReports, ReportedLoader } from '../builtins/watch-mode/module-reports.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { moduleLookupPaths } from './cjs.ts';
 import { moduleUrl } from './module-url.ts';
 import { createPkgCache, readPackageJson } from './package-scope.ts';
 
@@ -38,7 +38,7 @@ export function moduleReports(
     urlOf: moduleUrl,
     dirname,
     isDirectory,
-    lookups: (directory) => moduleLookupPaths(`${directory}/_`).filter(isDirectory),
+    lookups: (directory) => nodeModulePaths(directory).filter(isDirectory),
     exporting: (directory) => (manifest(directory)?.exports ?? undefined) !== undefined,
     hasMain: (directory) => Boolean(manifest(directory)?.main),
   };

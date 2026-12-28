@@ -1,4 +1,5 @@
-import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
+import { NotImplementedError } from '@riftydev/io';
+import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
 import { callNoting, rethrow } from '../internal/throw-place.ts';
@@ -68,7 +69,7 @@ export interface CjsLoaderDeps {
   /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
   readonly defaultJsonExtension?: CjsExtensionHook;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
-  makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
+  makeRequire(fromFile: string, parent: CjsModule): CjsRequire;
   /**
    * Load any module synchronously by resolved id. ESM may return a namespace,
    * a synthetic default facade, or the exact `"module.exports"` binding.
@@ -84,10 +85,12 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
-  /** `cjsCache` got this module. */
-  published(resolved: ResolvedModule, module: CjsModule): void;
+  /** `cjsCache` got this module. True: `import` read its names before, and in Node made it then. */
+  published(resolved: ResolvedModule, module: CjsModule): boolean;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): MainClaim | undefined;
+  /** `Module._nodeModulePaths`; undefined where `prototype.load` asks it. */
+  nodeModulePaths(dir: string): string[] | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
   /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
@@ -245,17 +248,6 @@ export function compiledCjs(
 export const compileCjsSource = (...source: Parameters<typeof compiledCjs>): unknown =>
   callNoting(...compiledCjs(...source));
 
-// Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
-export function moduleLookupPaths(filename: string): string[] {
-  const paths: string[] = [];
-  let current = dirname(filename);
-  for (;;) {
-    if (basename(current) !== 'node_modules') paths.push(joinPath(current, 'node_modules'));
-    if (current === '/') return paths;
-    current = dirname(current);
-  }
-}
-
 function initialiseCjsRecord(
   record: ModuleRecord,
   deps: CjsLoaderDeps,
@@ -270,7 +262,7 @@ function initialiseCjsRecord(
 ): CjsModule {
   record.filename = identity.filename;
   record.path = identity.path;
-  record.paths = moduleLookupPaths(identity.filename);
+  record.paths = deps.nodeModulePaths(dirname(identity.filename)) as string[];
   // Node reaches `module.parent` through a deprecated accessor on
   // `Module.prototype`, so it is readable (nodemon walks it) but never an own
   // enumerable key.
@@ -365,6 +357,14 @@ export function registeredExtension(filename: string, { extensions }: CjsLoaderD
   return '.js';
 }
 
+/** The default `.node` handler. */
+export const refuseNativeAddon: CjsExtensionHook = (_module, filename) => {
+  throw new NotImplementedError(
+    'module-loader.native-addon',
+    `cannot load native addon ${filename} in the browser runtime`,
+  );
+};
+
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
     throw new TypeErrorConstructor(
@@ -395,7 +395,8 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
-  deps.published(resolved, moduleObject);
+  // Node: a module `import` made has no parent, whoever runs it.
+  if (deps.published(resolved, moduleObject)) record.parent = undefined;
   asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -425,6 +426,7 @@ export function executeCjs(
   } catch (error) {
     // Node: also a newer record, loaded after a guest deleted this one.
     delete cache[resolved.id];
+    detachFailedCjsChild(parent, moduleObject);
     failCjsRecord(registry, record, error, resolved.id, asMain?.onThrow);
   }
 
@@ -448,7 +450,6 @@ function failCjsRecord(
     enumerable: false,
     configurable: true,
   });
-  detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
   onThrow?.(error);
   return rethrow(error);
