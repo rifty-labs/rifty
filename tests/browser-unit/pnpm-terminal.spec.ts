@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -23,7 +23,6 @@ import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { t
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
-import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
 const files = {
@@ -230,7 +229,6 @@ function nativeTerminal(
 async function workbenchTerminal(
   page: Page,
   registry: Registry,
-  outdir: string,
   id: string,
   app: Record<string, string>,
 ) {
@@ -248,7 +246,6 @@ async function workbenchTerminal(
     npmImageUrl: '/assets/npm.bin',
     registryOrigin: registry.origin,
     registryUrl: registry.registryUrl,
-    workerAssets: await assets(outdir),
   } as const;
   await bootOwner(page, options);
   const open = (initial: boolean) =>
@@ -325,7 +322,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
   // ≥2× projected queue time: 156 s local alone × 1.06 CI/local for pnpm-express (PR #917).
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-terminal-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   try {
@@ -375,7 +371,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     });
     expect(expected.globalRequests).toEqual(['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz']);
     expect([before.stdout, after.stdout]).toEqual([NODE_CONSOLE_200, NODE_CONSOLE_200]);
-    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-terminal', files);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-terminal', files);
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
       await workbench.dispose();
@@ -387,7 +383,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -417,7 +412,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
 }) => {
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-session-env-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   const steps = async (run: Run, reopen?: () => Promise<void>) => {
@@ -492,13 +486,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     expect(unstyled(expected.listPiped.stdout)).toBe(unstyled(expected.list.stdout));
     expect(expected.style.stdout).toMatch(/^styled plain ⟦0:\S+ 6:⟧\n█$/u);
     expect(expected.styleForced).toEqual(expected.style);
-    const workbench = await workbenchTerminal(
-      page,
-      registry,
-      outdir,
-      'pnpm-session-env',
-      sessionFiles,
-    );
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-session-env', sessionFiles);
     try {
       const actual = await test.step('Workbench', () => steps(workbench.run, workbench.reopen));
       await workbench.dispose();
@@ -510,7 +498,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -520,7 +507,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
 test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async ({ page }) => {
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-latest-11-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const home = `/dev/shm/rifty-pnpm-latest-11-${randomUUID()}`;
   const mask = process.umask(0o022);
   const registry = await replay(dir);
@@ -567,7 +553,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     expect(expected.add.stdout).toContain('+ express 5.3.0');
     expect(expected.add.stdout).toContain('Done in <time> using pnpm v11.29.1');
     expect(expected.add.stdout).toContain('Packages are copied from the content-addressable store');
-    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-latest-11', app);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-latest-11', app);
     try {
       const actual = await test.step('Workbench', () => steps(workbench.run));
       await workbench.dispose();
@@ -579,7 +565,6 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }

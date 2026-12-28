@@ -37,7 +37,8 @@ import {
   utilBinding,
 } from '../internals/bindings.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { type DomainHook, asyncContext, enterFrame } from '../util/async-context.ts';
+import type { DomainHook } from '../util/async-context-domains.ts';
+import { asyncContext, enterFrame } from '../util/async-context.ts';
 import createNodeEvents from './generated/node-events.js';
 
 /** The `process` members called. */

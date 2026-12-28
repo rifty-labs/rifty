@@ -14,9 +14,17 @@ const PORTS = 65_536;
 /** Slots of runs that live at one time; a run's number is its slot and how often that was used. */
 const SLOTS = 4096;
 const HINT = SLOTS * 2;
-const OWNERS = HINT + 2;
+/** How many times a port was taken. */
+const BINDS = HINT + 1;
+/** A cell: its run, `CLIENT`, which take of a port it was, `BYTES`. A number holds it. */
+const OWNERS = SLOTS + 1;
 /** In place of the starter. No run has this number: the last slot is not used. */
 const DEAD = 0xffff_ffffn;
+/** On the cell of a port that a client connects from: nobody listens on it. No run's number has this bit. */
+const CLIENT = 0x8000_0000;
+const TAKES = 2 ** 20;
+/** On the cell of a port whose server reads a client's bytes; without it that one answers requests. */
+const BYTES = 2 ** 52;
 const LOW = 0xffff_ffffn;
 
 export interface PortTable {
@@ -31,6 +39,7 @@ interface Cells {
   /** Per slot: the starter's number (0: none) above the run's own. */
   readonly runs: BigUint64Array<SharedArrayBuffer>;
   readonly words: Uint32Array<SharedArrayBuffer>;
+  readonly ports: BigUint64Array<SharedArrayBuffer>;
 }
 
 // A Worker bootstrap and its entry can contain separate copies of io. A function: no walk of a
@@ -44,7 +53,8 @@ function own(): Own | undefined {
 }
 
 function cellsOf(memory: SharedArrayBuffer): Cells {
-  return { runs: new BigUint64Array(memory, 0, SLOTS), words: new Uint32Array(memory) };
+  const cells = new BigUint64Array(memory);
+  return { runs: cells, words: new Uint32Array(memory), ports: cells.subarray(OWNERS) };
 }
 
 function publish(table: PortTable): void {
@@ -54,7 +64,7 @@ function publish(table: PortTable): void {
 
 /** The Worker that owns a project, before it starts another one. */
 export function createPortTable(): void {
-  const memory = new SharedArrayBuffer((OWNERS + PORTS) * 4);
+  const memory = new SharedArrayBuffer((OWNERS + PORTS) * 8);
   publish({ memory, run: startRun(cellsOf(memory), 0) });
 }
 
@@ -76,7 +86,7 @@ function startRun(cells: Cells, starter: number): number {
     const was = load(cells.runs, slot);
     const last = Number(was & LOW);
     if (last !== 0 && lives(cells, last)) continue;
-    const next = (last === 0 ? slot + SLOTS : last + SLOTS) >>> 0;
+    const next = (last === 0 ? slot + SLOTS : last + SLOTS) % CLIENT;
     const run = next < SLOTS ? next + SLOTS : next;
     const now = (BigInt(starter) << 32n) | BigInt(run);
     if (compareExchange(cells.runs, slot, was, now) === was) return run;
@@ -111,12 +121,21 @@ export function hasPortTable(): boolean {
   return own() !== undefined;
 }
 
-/** The live run that has it; 0: none, or no table here. */
-export function portOwner(port: number): number {
+/** Which listener has it, another one after each `listen`; 0: none, or no table here. */
+export function portBind(port: number): number {
   const cells = own();
-  const owner = cells === undefined ? 0 : load(cells.words, OWNERS + port);
-  return owner !== 0 && lives(cells as Cells, owner) ? owner : 0;
+  const cell = cells === undefined ? 0 : Number(load(cells.ports, port));
+  return cell !== 0 && !isClient(cell) && lives(cells as Cells, runOf(cell)) ? cell : 0;
 }
+
+/** Whether that listener reads a client's bytes. */
+export const bindReadsBytes = (bind: number): boolean => bind >= BYTES;
+
+const runOf = (cell: number): number => cell % CLIENT;
+const isClient = (cell: number): boolean => cell % (2 * CLIENT) >= CLIENT;
+
+/** The live run that has it; 0: none, or no table here. */
+export const portOwner = (port: number): number => runOf(portBind(port));
 
 /** `false`: this run is dead, or another one has it. Without a table nobody can tell. */
 export function ownsPort(port: number): boolean {
@@ -124,19 +143,28 @@ export function ownsPort(port: number): boolean {
   return cells === undefined || portOwner(port) === cells.run;
 }
 
+/** What a port is taken for: to answer requests, to read bytes, to connect from. */
+export type PortUse = 'requests' | 'bytes' | 'client';
+
 /** `false`: a live run has it, this one included. */
-export function takePort(port: number): boolean {
+export function takePort(port: number, use: PortUse = 'requests'): boolean {
   const cells = own();
   if (cells === undefined) return true;
+  const take = add(cells.words, BINDS, 1) % TAKES;
+  const flag = use === 'client' ? CLIENT : use === 'bytes' ? BYTES : 0;
+  const cell = BigInt(cells.run + flag + take * 2 ** 32);
   for (;;) {
-    const owner = load(cells.words, OWNERS + port);
-    if (owner !== 0 && lives(cells, owner)) return false;
-    if (compareExchange(cells.words, OWNERS + port, owner, cells.run) === owner) return true;
+    const was = load(cells.ports, port);
+    if (was !== 0n && lives(cells, runOf(Number(was)))) return false;
+    if (compareExchange(cells.ports, port, was, cell) === was) return true;
   }
 }
 
 /** No-op if this run does not have it. */
-export function leavePort(port: number): void {
+export function leavePort(port: number, client = false): void {
   const cells = own();
-  if (cells !== undefined) compareExchange(cells.words, OWNERS + port, cells.run, 0);
+  if (cells === undefined) return;
+  const was = load(cells.ports, port);
+  if (runOf(Number(was)) === cells.run && isClient(Number(was)) === client)
+    compareExchange(cells.ports, port, was, 0n);
 }

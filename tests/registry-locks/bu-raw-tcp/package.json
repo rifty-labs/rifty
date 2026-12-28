@@ -1,0 +1,13 @@
+{
+  "name": "raw-tcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ioredis": "6.2.0",
+    "mysql2": "3.27.0",
+    "pg": "8.23.1",
+    "pg-gateway": "0.3.0-beta.4",
+    "redis": "6.4.0",
+    "redis-parser": "3.0.0"
+  }
+}

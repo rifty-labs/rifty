@@ -119,12 +119,40 @@ test('git, npm, husky and shelljs work from synchronous calls', async ({ page })
       'git -C work show HEAD:a.txt && git -C work log -3 --format=%s',
     );
     expect(lines(result.out)).toBe('fixed\nrelease checked\nfirst one\n');
-    // The hooks of `-a` do not run yet, and the commit says so.
-    const all = await execLine(page, 'echo edit >work/a.txt && git -C work commit -qam all');
-    expect(all.exit, all.out).toBe(0);
-    expect(lines(all.out)).toMatch(/^warning: git hooks do not run in rifty: skipped pre-commit, /);
-    const kept = await execLine(page, 'git -C work show HEAD:a.txt');
-    expect(lines(kept.out)).toBe('edit\n');
+    await hook('pre-commit', 'git diff --cached --name-only; exit 3\n');
+    const rejected = await execLine(
+      page,
+      'echo edit >work/a.txt && git -C work commit -qam rejected',
+    );
+    expect([rejected.exit, lines(rejected.out)]).toEqual([
+      1,
+      'a.txt\nhusky - pre-commit script failed (code 3)\n',
+    ]);
+    expect(lines((await execLine(page, 'git -C work show :a.txt && cat work/a.txt')).out)).toBe(
+      'fixed\nedit\n',
+    );
+    await hook('pre-commit', 'git diff --cached --name-only && npm run --silent format\n');
+    await hook('prepare-commit-msg', 'echo prepared >>"$1"\n');
+    await hook('post-commit', 'git show :a.txt\n');
+    await writeOwnerFile(page, '/scratch/work/.npmrc', 'update-notifier=false\n');
+    await writeOwnerFile(
+      page,
+      '/scratch/work/package.json',
+      JSON.stringify({ name: 'formatter', private: true, scripts: { format: 'node format.cjs' } }),
+    );
+    await writeOwnerFile(
+      page,
+      '/scratch/work/format.cjs',
+      `require('node:fs').writeFileSync('a.txt','formatted\\n');
+require('node:child_process').execFileSync('git',['add','a.txt']);`,
+    );
+    const all = await execLine(page, 'git -C work commit -qam all');
+    expect([all.exit, lines(all.out)]).toEqual([0, 'a.txt\nformatted\n']);
+    const kept = await execLine(
+      page,
+      'git -C work show HEAD:a.txt && git -C work log -1 --format=%s',
+    );
+    expect(lines(kept.out)).toBe('formatted\nall prepared checked\n');
   } finally {
     await closeOwner(page);
   }

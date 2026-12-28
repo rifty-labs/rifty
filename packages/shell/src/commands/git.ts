@@ -27,6 +27,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
+import { IndexLocked } from '../index-lock.ts';
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
@@ -64,7 +65,7 @@ import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
-import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
+import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -860,10 +861,6 @@ async function writeRepoFile(
   await vfs.writeFile(abs, bytes);
 }
 
-async function removeRepoFile(vfs: Vfs, root: string, filepath: string): Promise<void> {
-  await vfs.rm(normalizePath(joinPath(root, filepath)), { force: true });
-}
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
@@ -1012,7 +1009,7 @@ class ApplyPathFailure extends Error {
 }
 
 function patchPath(raw: string): string | null {
-  const token = raw.split('\t', 1)[0]?.trim() ?? '';
+  const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
   if (token === '/dev/null') return null;
   if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
   const stripped = token.startsWith('a/') || token.startsWith('b/') ? token.slice(2) : token;
@@ -1036,7 +1033,8 @@ function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
 }
 
 function parseUnifiedPatch(text: string): PatchFile[] {
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  // CR is data inside a hunk. Strip it only when reading a header.
+  const lines = text.split('\n');
   const files: PatchFile[] = [];
   let current: PatchFile | null = null;
   let i = 0;
@@ -1238,7 +1236,7 @@ function filterPatchFilesForCwd(files: PatchFile[], root: string, cwd: string): 
 }
 
 function diffGitPaths(line: string): string[] | null {
-  const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(line);
+  const match = /^diff --git\s+(\S+)\s+(\S+)\r?$/.exec(line);
   if (!match) return null;
   try {
     return [patchPath(match[1] as string), patchPath(match[2] as string)].filter(
@@ -1253,7 +1251,7 @@ function filterPatchTextForCwd(text: string, root: string, cwd: string): string 
   const prefix = repoRelativeCwd(root, cwd);
   if (prefix === '') return text;
 
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = text.split('\n');
   const kept: string[] = [];
   let current: string[] | null = null;
   let keepCurrent = true;
@@ -1324,7 +1322,9 @@ async function doApply(
     }
     for (const action of actions) {
       if (action.kind === 'delete') {
-        await removeRepoFile(vfs, root, action.filepath);
+        const files = { vfs, root, cwd: ctx.cwd, disk: commandFileSystem(ctx) };
+        const error = await unlinkTracked(files, action.filepath, false);
+        if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
         await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
       }
@@ -1706,7 +1706,8 @@ function mappedRepoPath(root: string, pathspec: string): string {
 }
 
 type RepoMutationDescriptor =
-  | { readonly kind: 'metadata'; readonly path: 'git' | 'config' }
+  /** `refs`: git takes no `index.lock` for these. */
+  | { readonly kind: 'metadata'; readonly path: 'git' | 'config' | 'refs' }
   | { readonly kind: 'worktree' }
   | { readonly kind: 'rm'; readonly cached: boolean; readonly rawSpecs: readonly string[] }
   | { readonly kind: 'mv'; readonly from: readonly string[]; readonly to: string };
@@ -1745,15 +1746,16 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
-  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
-  if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
+  if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
   if (sub === 'remote') {
-    if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
-    if ((args[1] === 'remove' || args[1] === 'rm') && args.length === 3) {
-      return { kind: 'metadata', path: 'git' };
-    }
-    return null;
+    const adds = args[1] === 'add' && args.length === 4;
+    const removes = (args[1] === 'remove' || args[1] === 'rm') && args.length === 3;
+    return adds || removes ? { kind: 'metadata', path: 'refs' } : null;
   }
+  // A new branch where HEAD is.
+  if (args.length === 3 && /^(checkout -b|switch (-c|--create))$/.test(`${sub} ${args[1]}`))
+    return { kind: 'metadata', path: 'refs' };
   if (sub === 'checkout') return args.length > 1 ? { kind: 'worktree' } : null;
   if (sub === 'restore') {
     const staged = args.some((arg) => arg === '--staged' || arg === '-S');
@@ -1764,7 +1766,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     if (args.slice(1).includes('')) return null;
     const flags = args.slice(1, args.includes('--') ? args.indexOf('--') : undefined);
     const mode = flags.filter((t) => t === '--hard' || t === '--soft' || t === '--mixed').at(-1);
-    return mode === '--hard' ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
+    if (mode === '--hard') return { kind: 'worktree' };
+    return { kind: 'metadata', path: mode === '--soft' ? 'refs' : 'git' };
   }
   if (sub === 'rm') {
     try {
@@ -1789,9 +1792,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
       return null;
     }
     if (operation === 'list') return null;
-    return ['drop', 'clear', 'create'].includes(operation)
-      ? { kind: 'metadata', path: 'git' }
-      : { kind: 'worktree' };
+    if (operation === 'drop' || operation === 'clear') return { kind: 'metadata', path: 'refs' };
+    return operation === 'create' ? { kind: 'metadata', path: 'git' } : { kind: 'worktree' };
   }
   if (sub === 'apply' && args.slice(1).includes('')) return null;
   return ['switch', 'merge', 'cherry-pick', 'revert', 'apply', 'pull'].includes(sub)
@@ -2000,8 +2002,16 @@ async function runGit(
       return 128;
     }
     try {
-      refuseOtherRepository(commandFileSystem(ctx), ctx.env, ctx.cwd, root);
+      const fs = commandFileSystem(ctx);
+      await refuseOtherRepository(fs, ctx.env, ctx.cwd, root, writesIndex(args));
     } catch (error) {
+      if (error instanceof IndexLocked) {
+        if (sub === 'stash') {
+          ctx.stderr.write(`error: ${error.message}\nerror: could not write index\n`);
+          return 1;
+        }
+        return renderCheckoutError(new GitUsageError(error.message, 128), ctx);
+      }
       return renderCheckoutError(error, ctx);
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
@@ -2114,6 +2124,10 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
 /** A verb that rewrites the index or the config; the others add objects and refs, or files only. */
 const writesAlone = (args: string[]): boolean =>
   !['fetch', 'push', 'apply'].includes(args[0]!) && describeRepoMutation(args) !== null;
+const writesIndex = (args: string[]): boolean => {
+  const change = describeRepoMutation(args);
+  return writesAlone(args) && (change?.kind !== 'metadata' || change.path === 'git');
+};
 
 export async function git(
   line: string[],
@@ -2158,7 +2172,7 @@ export async function git(
       ctx.stderr.write(`${error.message}\n`);
       return 128;
     }
-    if (!(error instanceof RepositoryBusyError)) throw error;
+    if (!(error instanceof RepositoryBusyError || error instanceof IndexLocked)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;
   }

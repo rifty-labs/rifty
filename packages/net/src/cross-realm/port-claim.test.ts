@@ -1,5 +1,9 @@
 /** `listen`'s claim of a port (ADR-0731). Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`. */
+import { once } from 'node:events';
+import { portBind } from '@riftydev/io';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import net from '../net.ts';
+import { kAccept } from '../port-registrations.ts';
 import { exchangeName, portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
 import {
   SILENT_OWNER_MS,
@@ -212,6 +216,157 @@ it.each([
   tell(id, { type: 'accept', realm: 'last' });
   tell(id, { type: 'head', status: 200, statusText: '', headers: [], body: false });
   expect(await answer).toBe(aborts ? 'timeout' : 200);
+});
+
+/** The connections asked for at the port, as its owner hears them. */
+const knocks = () => {
+  const channel = new BroadcastChannel(portName(PORT));
+  onTestFinished(() => channel.close());
+  const heard: string[] = [];
+  const first = new Promise<string>((resolve) => {
+    channel.onmessage = ({ data: { connection } }) => {
+      if (connection === undefined) return;
+      heard.push(connection);
+      resolve(connection);
+    };
+  });
+  return { heard, first };
+};
+
+/** `node:net` of another process. */
+const another = async (): Promise<typeof net> => {
+  vi.resetModules();
+  return (await import('../net.ts')).default;
+};
+/** Listens at the port, answers with its `name`; `said`: what each of its clients wrote. */
+const serve = (from: typeof net, name: string, port = PORT) => {
+  const said: string[] = [];
+  const server = from.createServer((socket) => {
+    const at = said.push('') - 1;
+    socket.on('data', (bytes) => {
+      said[at] += String(bytes);
+    });
+    socket.write(name);
+  });
+  onTestFinished(() => void server.close());
+  server.listen(port);
+  return { server, said };
+};
+
+it('a socket its last owner did not let in is let in by the next one, once, with what it wrote', async () => {
+  const letGo = holdPort(PORT);
+  const { heard, first } = knocks();
+  const { said } = serve(net, 'the new owner');
+  const socket = (await another()).connect(PORT, '127.0.0.1');
+  socket.write('all ');
+  socket.write('of it');
+  const answer = once(socket as never, 'data');
+  await first;
+  letGo();
+  expect(String(await answer)).toBe('the new owner');
+  await once(socket.end() as never, 'close');
+  expect(said).toEqual(['all of it']);
+  expect(heard).toHaveLength(2);
+});
+
+it('a socket stays with the owner that let it in as the port goes to the next one', async () => {
+  // The last owner computes: its lock is held here, what it does with a knock is done by hand.
+  const letGo = holdPort(PORT);
+  const last = serve(await another(), 'the last owner', PORT + 1);
+  const { acceptOf, localServer } = await import('../port-registrations.ts');
+  await (await import('./realm-life.ts')).holdRealm();
+  await once(last.server as never, 'listening');
+  const next = serve(net, 'the next owner'); // It hears the knock too, and waits.
+  const channel = new BroadcastChannel(portName(PORT));
+  onTestFinished(() => channel.close());
+  let knocked = 0;
+  let toldAgain!: () => void;
+  const again = new Promise<void>((resolve) => {
+    toldAgain = resolve;
+  });
+  channel.onmessage = ({ data: { connection, realm, from } }) => {
+    if (connection === undefined) return;
+    knocked++;
+    const frames = new BroadcastChannel(exchangeName(connection));
+    onTestFinished(() => frames.close());
+    frames.onmessage = ({ data }) => data.type === 'again' && toldAgain();
+    void acceptOf(localServer(PORT + 1)?.handler as never)?.(connection, realm, from, undefined);
+  };
+  const socket = (await another()).connect(PORT, '127.0.0.1');
+  const told: string[] = [];
+  socket.on('data', (bytes) => told.push(String(bytes)));
+  socket.write('one ');
+  await once(socket as never, 'data');
+  letGo();
+  await once(next.server as never, 'listening');
+  await again;
+  socket.write('two ');
+  await once(socket.end('three') as never, 'end');
+  expect({ last: last.said, next: next.said, told, knocked }).toEqual({
+    last: ['one two three'],
+    next: [],
+    told: ['the last owner'],
+    knocked: 1,
+  });
+});
+
+/** For a channel's delivery. */
+const turns = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+it('a server that closes as it lets a client in refuses no `listen` behind that one', async () => {
+  const answers = new BroadcastChannel(exchangeName('listen'));
+  onTestFinished(() => answers.close());
+  const answer = new Promise((resolve) => {
+    answers.onmessage = ({ data }) => resolve(data);
+  });
+  const channel = new BroadcastChannel(portName(PORT));
+  onTestFinished(() => channel.close());
+  const closed = new Promise<void>((resolve) => {
+    const accept = async () => {
+      channel.postMessage({ probe: 'listen', sent: 0 });
+      await turns();
+      close();
+      resolve();
+      return true;
+    };
+    const close = serveSiblingRealms(
+      PORT,
+      Object.assign(() => new Response(), { [kAccept]: accept }),
+    );
+  });
+  const from = { address: '127.0.0.1', port: 50_000 };
+  channel.postMessage({ connection: 'c', realm: 'r', from, early: false, bind: portBind(PORT) });
+  await closed;
+  await turns();
+  tell('listen', { type: 'none' });
+  expect(await answer).toEqual({ type: 'none' });
+});
+
+it('a socket its last owner let in knocks no more', async () => {
+  await realmWith('setTimeout', 'clearTimeout');
+  onTestFinished(holdPort(PORT));
+  const { heard, first } = knocks();
+  const other: typeof net = (await import('../net.ts')).default;
+  const socket = other.connect(PORT, '127.0.0.1');
+  onTestFinished(() => void socket.destroy());
+  const connected = once(socket as never, 'connect');
+  while (heard.length === 0) {
+    vi.advanceTimersByTime(1);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const id = await first;
+  tell(id, { type: 'again' }, { accept: 'last' });
+  let over = false;
+  void connected.then(() => {
+    over = true;
+  });
+  while (!over) await new Promise((resolve) => setImmediate(resolve));
+  vi.advanceTimersByTime(LAST_FRAMES_MS * 2);
+  tell(id, { type: 'unseen', sent: 1 });
+  await turns();
+  expect(heard).toHaveLength(1);
 });
 
 it('a claim of an ended program lets the port go, granted or not', async () => {

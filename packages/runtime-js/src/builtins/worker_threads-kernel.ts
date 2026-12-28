@@ -12,12 +12,15 @@ import {
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
+import { type MovedPort, PortEnds, postedBy } from '../internal/message-port-link.ts';
 import { createPortLog } from '../internal/message-port-log.ts';
 import {
-  type Leaving,
+  type ThreadEnds,
   cloneLeaving,
+  isDetachedMessagePort,
   keptPeer,
   messagePortSync,
+  portLinks,
 } from '../internal/message-port-ref.ts';
 import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
@@ -64,7 +67,8 @@ interface ThreadStart {
 /** What the thread's `Worker` does with each of its events. */
 interface ThreadEvents {
   online(): void;
-  message(msg: unknown): void;
+  /** `adopt`: before the program gets it. */
+  message(msg: unknown, adopt: () => void): void;
   error(wire: WorkerErrorWire): void;
   peerError(error: unknown): void;
   exit(code: number): void;
@@ -72,8 +76,8 @@ interface ThreadEvents {
 
 const POST = 'worker_threads.Worker.postMessage';
 
-/** Before a guest may replace `crypto`. */
-const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto);
+/** What goes between a thread and its creator: a message, and the ports of its list with their ends. */
+type Envelope = readonly [message: unknown, ports?: readonly MovedPort[]];
 
 export class KernelThread {
   /** ADR-0449 §1: Node's stdout/stderr streams. */
@@ -83,8 +87,9 @@ export class KernelThread {
   private ended = false;
   /** The structured clone taken at construction, carried to the thread as is. */
   private workerData: KernelMessage<ThreadData> | undefined;
-  /** Its ports whose kept ends this realm reads (`receiveMessageOnPort`). */
+  /** The ports it starts with. */
   private ports: readonly NodeEntryThreadPort[] = [];
+  private readonly ends: ThreadEnds = new PortEnds();
 
   constructor(owner: unknown, capture: { readonly stdout: boolean; readonly stderr: boolean }) {
     this.stdio = new WorkerStdio(owner as { stdout?: unknown }, capture);
@@ -113,24 +118,29 @@ export class KernelThread {
     )
       throw evalModuleGap();
     if (value === undefined && transfer.length === 0 && environment.size === 0) return;
-    this.workerData = cloneAtCall<ThreadData>(
-      {
-        ...(value === undefined ? {} : { workerData: value }),
-        ...(environment.size === 0 ? {} : { environmentData: environment }),
-      },
-      transfer,
-      'worker_threads.Worker.workerData',
-      'constructed',
-    );
-    this.ports = this.workerData.transfer.flatMap((port, i) => {
+    const peers = transfer.map((item) => keptPeer(item)?.port);
+    const { data, ports } = moving(transfer, (ports) => ({
+      data: cloneAtCall<ThreadData>(
+        {
+          ...(value === undefined ? {} : { workerData: value }),
+          ...(environment.size === 0 ? {} : { environmentData: environment }),
+        },
+        transfer,
+        'worker_threads.Worker.workerData',
+      ),
+      ports,
+    }));
+    this.workerData = data;
+    this.ports = ports.map((moved) => {
+      const at = transfer.indexOf(moved.port);
       // After the clone: a getter of the data may have posted on the port, or closed its peer.
-      const peer = keptPeer(transfer[i] as object);
-      if (peer === undefined) return [];
-      const log = peer.fresh ? createPortLog() : null;
-      const link = { log, closed: `rifty.port.closed.${randomUUID?.()}` };
-      messagePortSync()?.keep(peer.port, link);
-      return [{ port: port as MessagePort, ...link }];
+      const peer = peers[at];
+      const fresh = peer !== undefined && !isDetachedMessagePort(peer) && postedBy(moved) === 0;
+      const log = fresh ? createPortLog() : null;
+      if (fresh && log !== null) messagePortSync()?.keep(peer, log);
+      return { ...moved, port: data.transfer[at] as MessagePort, log };
     });
+    portLinks()?.sent(this.ends, ports);
   }
 
   start(thread: ThreadStart, events: ThreadEvents): void {
@@ -171,22 +181,37 @@ export class KernelThread {
     this.handle = handle;
     if (handle.kind === 'worker') {
       this.stdio.attach(handle.stdout(), handle.stderr());
-      handle.on('message', (msg) => events.message(msg));
+      handle.on('message', (envelope) => {
+        const [message, ports = []] = envelope as Envelope;
+        portLinks()?.received(this.ends, ports);
+        events.message(message, () => portLinks()?.adopt(ports));
+      });
       handle.on('ipc:error', (wire) => events.error(wire as WorkerErrorWire));
       events.online();
     }
     observeProcessTerminalOutcome(handle, (outcome) => {
       this.ended = true;
       if (outcome.kind === 'peererror') events.peerError(outcome.error);
-      else events.exit(typeof outcome.code === 'number' ? outcome.code : 1);
+      else this.endPorts(() => events.exit(typeof outcome.code === 'number' ? outcome.code : 1));
     });
+  }
+
+  /** The thread is gone, or never came: so are its ports. */
+  endPorts(then?: () => void): void {
+    if (this.ends.size > 0) portLinks()?.over(this.ends, then);
+    else then?.();
   }
 
   post(msg: unknown, transferList: unknown): void {
     const transfer = readPostTransferList(transferList, POST);
-    if (this.handle?.kind === 'worker') sendKernelMessage(this.handle, msg, transfer, POST);
-    // The start failed ('error' follows): Node clones and moves the list at the call all the same.
-    else cloneAtCall(msg, transfer, POST, 'posted');
+    const { handle } = this;
+    moving(transfer, (ports) => {
+      // The start failed ('error' follows), or the thread is over and 'exit' follows: Node clones and moves
+      // the list at the call all the same.
+      if (handle?.kind !== 'worker' || !sendKernelMessage(handle, msg, transfer, POST, ports))
+        cloneAtCall(msg, transfer, POST);
+      portLinks()?.sent(this.ends, ports);
+    });
   }
 
   kill(): void {
@@ -203,16 +228,20 @@ export function kernelThreadPort(
   const port = createWorkerPort((msg, transferList) => {
     const surface = 'worker_threads.parentPort.postMessage';
     const transfer = readPostTransferList(transferList, surface, port);
-    if (!sendKernelMessage(ipc, msg, transfer, surface)) {
+    if (!moving(transfer, (ports) => sendKernelMessage(ipc, msg, transfer, surface, ports))) {
       throw new NotImplementedError(surface, 'kernel worker_threads IPC is closed');
     }
   });
-  const waiting: unknown[] = [];
+  const waiting: Envelope[] = [];
   let closed = false;
   const heard = (): boolean =>
     port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
+  const give = ([message, ports = []]: Envelope): void => {
+    portLinks()?.adopt(ports);
+    deliver(port, message);
+  };
   const deliverWaiting = (): void => {
-    if (waiting.length > 0 && heard()) deliver(port, waiting.shift());
+    if (waiting.length > 0 && heard()) give(waiting.shift() as Envelope);
   };
   // A turn for each, as the ones that come later have.
   referenceParentPort(port, () => {
@@ -222,16 +251,23 @@ export function kernelThreadPort(
   const { close } = port;
   port.close = () => {
     closed = true;
+    for (const [, ports] of waiting) if (ports) portLinks()?.drop(ports);
     waiting.length = 0;
     close();
   };
-  ipc.onMessage((msg) => {
-    if (closed) return;
-    if (waiting.length === 0 && heard()) return deliver(port, msg);
-    waiting.push(msg);
+  ipc.onMessage((envelope) => {
+    if (closed) return portLinks()?.drop((envelope as Envelope)[1] ?? []);
+    if (waiting.length === 0 && heard()) return give(envelope as Envelope);
+    waiting.push(envelope as Envelope);
     if (heard()) hostSetTimeout(deliverWaiting, 0);
   });
   return port;
+}
+
+/** `send` with the ends of the listed ports. */
+function moving<T>(transfer: readonly Transferable[], send: (ports: readonly MovedPort[]) => T): T {
+  const links = transfer.length === 0 ? undefined : portLinks();
+  return links === undefined ? send([]) : links.move(transfer, send);
 }
 
 /** The list is read and checked first (its refusal is Node's first), then the value's clone. */
@@ -240,10 +276,12 @@ function sendKernelMessage(
   message: unknown,
   transfer: readonly Transferable[],
   surface: string,
+  ports: readonly MovedPort[],
 ): boolean {
   assertCloneable(message);
+  const envelope: Envelope = ports.length === 0 ? [message] : [message, ports];
   try {
-    return channel.send(message, transfer);
+    return channel.send(envelope, transfer);
   } catch (error) {
     throw nodeCloneError(error, surface);
   }
@@ -257,11 +295,10 @@ function cloneAtCall<T>(
   value: T,
   transfer: readonly Transferable[],
   surface: string,
-  how: Leaving,
 ): KernelMessage<T> {
   assertCloneable(value);
   try {
-    const moved = cloneLeaving({ value, transfer }, transfer, how) as {
+    const moved = cloneLeaving({ value, transfer }, transfer) as {
       value: T;
       transfer: Transferable[];
     };

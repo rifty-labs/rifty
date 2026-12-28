@@ -21,6 +21,8 @@ import {
   isPortRegisteredBy,
   listPorts,
   registerPort,
+  takeClientPort,
+  takeFreePort,
   unregisterPort,
 } from './registry.ts';
 import type { AddressInfo } from './server-address.ts';
@@ -157,4 +159,14 @@ describe('dispatchToPort — listener path is untouched', () => {
     expect(getPreviewTransportError(response)).toBeUndefined();
     expect(await response.text()).toBe('Blocked request.');
   });
+});
+
+it('clients of one realm have ports of their own, until they leave them', () => {
+  const all = Array.from({ length: 16_384 }, takeClientPort);
+  expect(new Set(all.map(({ port }) => port)).size).toBe(16_384);
+  expect([takeClientPort().port, takeFreePort('bytes')]).toEqual([0, 0]);
+  const [first, ...others] = all;
+  first?.leave();
+  expect(takeFreePort('bytes')).toBe(first?.port);
+  for (const { leave } of others) leave();
 });
