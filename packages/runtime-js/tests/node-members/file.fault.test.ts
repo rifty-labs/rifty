@@ -53,9 +53,15 @@ describe('node-members.js', () => {
       createPerfHooks(setImmediate, setInterval as never, process).builtin
         .eventLoopUtilization as object;
     const made = Array.from({ length: 20 }, () => new WeakRef(make()));
-    await new Promise((resolve) => setImmediate(resolve));
     setFlagsFromString('--expose-gc');
-    runInNewContext('gc')();
-    expect(made.filter((one) => one.deref() !== undefined)).toEqual([]);
+    const gc = runInNewContext('gc') as () => void;
+    const alive = () => made.filter((one) => one.deref() !== undefined);
+    // One collection promises nothing of one object. Each in a turn of its own: `deref()` holds what
+    // it gave to the end of the turn. What is kept for good ends in the test's timeout.
+    do {
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+    } while (alive().length > 0);
+    expect(alive()).toEqual([]);
   });
 });

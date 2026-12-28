@@ -116,7 +116,7 @@ export interface HookedLoadingSeams {
 type MainInstaller = (module: CjsModule) => void;
 
 /** The filename of a request, from wherever it is asked (`require`, `Module._load`). */
-export type LocateFile = (request: string) => string;
+export type LocateFile = (request: string, requiredBy?: CjsModule) => string;
 
 export interface HookedLoading {
   /** Whether any hook was ever registered. */
@@ -281,12 +281,13 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
 
   const locateFrom =
     (from: string, lookup?: () => Iterable<string> | undefined): LocateFile =>
-    (request) => {
+    (request, requiredBy) => {
       const target = resolver.resolvePath(request, {
         // Node's `path.resolve` of a filename that is no path.
         fromFile: isAbsolute(from) ? from : joinPath(getProcessCwd(), '[module]'),
         esm: false,
         lookup: lookup?.(),
+        requiredBy,
       });
       if (target.kind !== 'builtin') {
         const { path, canonical } = target;
@@ -313,7 +314,9 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
           resolver.resolvePath(specifier, { fromFile: '/', esm: false });
           return { __proto__: null, url: specifier, format: 'builtin' };
         }
-        const filename = underConditions(context.conditions, 'require', () => locate(specifier));
+        const filename = underConditions(context.conditions, 'require', () =>
+          locate(specifier, parent),
+        );
         return { __proto__: null, url: filenameToUrl(filename), format: undefined };
       },
     );

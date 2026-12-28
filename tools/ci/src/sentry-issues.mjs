@@ -45,6 +45,8 @@ export class FilingError extends Error {
 const MARK = /<!-- flake-sentry:(?:(2):)?([A-Za-z0-9_-]+) -->/g;
 const SHOWN = 20;
 const DAY_S = 86400;
+/** A merge closes the issue its PR fixes and starts main's run, in either order, seconds apart. */
+const CLOSE_LAG = 60_000;
 const BODY_MAX = 65536; // GitHub's issue body limit
 const WITHHELD = '(withheld: names an internal host, ADR-0583)';
 
@@ -179,7 +181,7 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
  * File occurrences: open an issue per new signature, record new jobs on an existing one (body
  * rewritten from state, one comment naming them). Duplicates (two racing runs both opened one)
  * fold into the lowest number and close. A closed issue reopens only on a red of a push to main or
- * a scheduled run (both main's tree) created after it closed; any other red is recorded (a PR run
+ * a scheduled run (both main's tree) created after it closed (CLOSE_LAG); any other red is recorded (a PR run
  * may test a stale merge ref, or be PR-caused with older evidence).
  * @param {Occurrence[]} occurrences
  * @param {IssueStore} store
@@ -297,7 +299,7 @@ export async function fileOccurrences(occurrences, store, o) {
         (x) =>
           (x.event === 'push' || x.event === 'schedule') &&
           x.branch === 'main' &&
-          x.created > /** @type {string} */ (closedAt),
+          Date.parse(x.created) > Date.parse(/** @type {string} */ (closedAt)) - CLOSE_LAG,
       );
     // state first: a comment lost after it costs a notification, never a recorded red
     await act({ kind: 'update', number: n, title: keep.issue.title, body }, () =>
@@ -312,7 +314,7 @@ export async function fileOccurrences(occurrences, store, o) {
     }
     if (fresh.length) {
       const text = [
-        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on main (a push or the nightly) created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
+        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? " Reopened: red on main (a push or the nightly) created after this closed, or up to 60 s before (fix incomplete, or that run's tree lacks it)." : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
         '',
         ...fresh
           .slice(-SHOWN)

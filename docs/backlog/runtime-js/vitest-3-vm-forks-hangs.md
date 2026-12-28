@@ -1,24 +1,32 @@
 ---
 area: runtime-js
 status: draft
-title: Vitest 3 hangs without COI, in its default pool and in `vmForks`
+title: Vitest 3 without COI hangs after its first file, for want of `process.memoryUsage()`
 created: 2026-12-27
-why: before #1716 it exited 1 on a `TypeError` as the pool was made; since then the pool starts, and the command never ends and prints no reason, where Vitest 5 passes in `forks` and ends by name in `vmForks` (`v8.setFlagsFromString`)
-user_story: As a developer with Vitest 3, I want `npm test` to work without cross-origin isolation or to end with a reason, but today it hangs and prints nothing
+why: without COI `process.memoryUsage()` throws (ADR-0639 §4); tinypool's child calls it in the answer for each file, so the answer is never sent and Vitest waits for it with no word of the reason
+user_story: As a developer with Vitest 3, I want `npm test` to end with its report, but today on a page without COI it stops after the first file and waits for ever
 sources: [docs/public/compat/vitest.md, docs/adr/runtime-js/0639-process-memoryusage-reads-measured-memory-the-tab-or-the-isolate.md]
-code: [packages/runtime-js/src/builtins/loud-members.ts]
+code: [packages/runtime-js/src/builtins/memory-usage.ts]
 ---
 
 ## Context
 
-Chromium, no COI, 2026-12-27, vitest 3.2.7 with `vite ^7`, `npx vitest run --pool=vmForks`:
+vitest 3.2.7, `vite ^7`, tinypool 1.1.1, Chromium without COI, #1726 with #1716 (`50804da14a`), 2026-12-27.
 
-- before #1716 (`a15f96105c`): exit 1 after 12.5 s, `Right-hand side of 'instanceof' is not an object`;
-- with #1716: stopped after 80 s. The cause was not examined.
+- `npm test`, `--pool=forks`: `RUN`, `✓` of the first file, then nothing (stopped after 40 s).
+- `--pool=vmForks`: `RUN` and the line on `--experimental-vm-modules`, then nothing.
 
-`npm test` (`forks`), the same day, with #1716: stopped after 70 s, both outputs, sent to files, empty.
+No error of the child is lost here. Node 24.16.0 with a preload whose `process.memoryUsage` throws the same
+does the same in `forks`, `threads` and `vmForks`: `RUN`, `✓`, no reason, no end. The path, the same in both
+(traced by `uncaughtExceptionMonitor` in the child): `tinypool/dist/entry/process.js` `onMessage` calls it in
+the `try` and again in the `catch`; the second throw goes to `throwInNextTick`; Vitest's own
+`uncaughtException` listener takes it and reports it to the parent, which prints such errors only at the end
+of the run. The end waits for the answer.
 
-Known on the same path: without COI `process.memoryUsage()` throws (ADR-0639 §4), and tinypool's child
-calls it in its answer for each file, so the default pool hangs after the first file as well. With that
-call bypassed `forks` and `singleFork` pass. Look at `vmForks` after both are settled, `v8.setFlagsFromString`
-being a named refusal since then.
+With `process.memoryUsage` giving `NaN` in the child `vmForks` ends by name, exit 1 in 4 s:
+`TypeError: SourceTextModule is not a constructor`. `forks` and `singleFork` then pass.
+
+## Next
+
+What `process.memoryUsage()` gives without COI is the user's to decide (asked 2026-12-27). After it: a no-COI
+acceptance row for Vitest 3.

@@ -6,6 +6,7 @@ export const CORE_COMMAND_NAMES = [
   'ls',
   'cat',
   'mkdir',
+  'chmod',
   'rm',
   'env',
   'find',

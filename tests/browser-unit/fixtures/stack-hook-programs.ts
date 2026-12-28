@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import hookCase from '../../../tools/node-parity-runner/cases/vm/script-assigns-hook.case.ts';
+import ownersCase from '../../../tools/node-parity-runner/cases/vm/script-frame-owners.case.ts';
+import framesCase from '../../../tools/node-parity-runner/cases/vm/this-context-frames.case.ts';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 // ADR-0581 (unit contract deleted on done, PR #487): what a
@@ -64,6 +67,13 @@ const stackback = Object.fromEntries(
 );
 
 export const stackHookPrograms: readonly NodeFileProgram[] = [
+  { name: 'stack-vm-script-frames', files: { 'main.js': framesCase.code }, argv: ['main.js'] },
+  { name: 'stack-vm-script-assigns-hook', files: { 'main.js': hookCase.code }, argv: ['main.js'] },
+  {
+    name: 'stack-vm-script-frame-owners',
+    files: { 'main.js': ownersCase.code },
+    argv: ['main.js'],
+  },
   program(
     'stack-default-hook',
     `row('desc', desc);
