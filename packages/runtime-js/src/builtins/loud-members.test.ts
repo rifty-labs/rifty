@@ -53,6 +53,22 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expect(thrownBy(heapSpaces)).toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
   });
 
+  // detect-libc, napi-rs loaders and Next read `process.report` before they call it.
+  it('process.resourceUsage, threadCpuUsage and a diagnostic report throw by name', () => {
+    const process = loadBuiltin('node:process') as Record<string, unknown>;
+    expectNamedThrow(member(process, 'resourceUsage'), 'process.resourceUsage');
+    expectNamedThrow(member(process, 'threadCpuUsage'), 'process.threadCpuUsage');
+    const report = process.report as Record<string, unknown>;
+    expectNamedThrow(member(report, 'getReport'), 'process.report.getReport');
+    expectNamedThrow(member(report, 'writeReport'), 'process.report.writeReport');
+    for (const key of ['reportOnFatalError', 'reportOnSignal', 'reportOnUncaughtException']) {
+      expectNamedThrow(() => {
+        report[key] = true;
+      }, `process.report.${key}`);
+      expect(report[key]).toBe(false);
+    }
+  });
+
   it('v8.setFlagsFromString throws by name for any flag', () => {
     const setFlags = member(loadBuiltin('node:v8'), 'setFlagsFromString');
     for (const flags of ['--expose_gc', '--no-opt', '--foo', ''])

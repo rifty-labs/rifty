@@ -107,7 +107,7 @@ describe('node:module', () => {
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          absent: ['_debug', 'findPackageJSON', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M),
+          absent: ['_debug', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
         };
       `,

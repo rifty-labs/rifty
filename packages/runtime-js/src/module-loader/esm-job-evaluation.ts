@@ -324,13 +324,23 @@ function factoryArguments(
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
-  const metaResolve = (specifier: string, ...parent: unknown[]): string => {
+  const resolveMeta = (specifier: string, parent: readonly unknown[]): string => {
     if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
     const dependency = locate(request.specifier, request.from);
     return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
+  };
+  const metaResolve = (specifier: string, ...parent: unknown[]): string => {
+    try {
+      return resolveMeta(specifier, parent);
+    } catch (error) {
+      // Node's answer for what is not there.
+      const { code, url } = Object(error);
+      if (url && /^ERR_(?:MODULE_NOT_FOUND|UNSUPPORTED_DIR_IMPORT)$/.test(code)) return url;
+      throw error;
+    }
   };
   return [
     dynamicImport,

@@ -32,6 +32,7 @@ import {
   registeredExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
+import { createFindPackageJSON } from './find-package-json.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
@@ -659,6 +660,19 @@ export function createHookedLoading(
     _findPath,
     _resolveLookupPaths,
     load: loadModule,
+    findPackageJSON: createFindPackageJSON(
+      seams,
+      parseUrl,
+      (text) => {
+        throw new ERR_INVALID_URL(text);
+      },
+      (specifier, parentURL) =>
+        importStep(specifier, {
+          parentURL,
+          importAttributes: NO_ATTRIBUTES,
+          conditions: defaultConditions('import'),
+        }).url,
+    ),
     requireResolve(request, parent, options) {
       const { url, filename } = resolveCjs(request, parent, false, options ?? {});
       return url === request && url.startsWith('node:') ? url : filename;

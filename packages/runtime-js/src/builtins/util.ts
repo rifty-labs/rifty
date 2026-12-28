@@ -432,7 +432,7 @@ const util = {
   TextDecoder: utilTextDecoder,
   ...lateMembers(
     'util',
-    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage diff MIMEType MIMEParams',
+    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage getCallSites diff MIMEType MIMEParams',
   ),
 };
 /** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */

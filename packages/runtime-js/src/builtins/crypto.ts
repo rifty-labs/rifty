@@ -268,6 +268,12 @@ const cryptoModule = {
   ...cryptoCiphers,
   Hash: DeprecatedHash,
   Hmac: DeprecatedHmac,
+  /** Named by its key; `node-crypto.wasm` has no C++ of it. */
+  X509Certificate: class {
+    constructor(_buffer: unknown) {
+      throw new NotImplementedError('crypto.X509Certificate');
+    }
+  },
 };
 
 const roGetter = (fn: () => unknown): PropertyDescriptor => ({

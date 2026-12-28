@@ -89,10 +89,11 @@ export interface LoadingMembers {
   ): string | false;
   _resolveLookupPaths(request: string, parent?: ModuleInstance | null): string[] | null;
   load(this: ModuleInstance, filename: string): void;
+  findPackageJSON(...args: unknown[]): string | undefined;
 }
 
 /** What {@link LoadingMembers} and the loader read of `Module`: a program may have replaced any. */
-export interface ModuleTables extends Omit<LoadingMembers, 'load'> {
+export interface ModuleTables extends Omit<LoadingMembers, 'load' | 'findPackageJSON'> {
   _cache: Record<string, ModuleInstance>;
   _pathCache: Record<string, string>;
   _extensions: Record<string, (module: ModuleInstance, filename: string) => void>;
@@ -258,12 +259,14 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   };
   /** Node's own, `length` included. */
   const late = <K extends keyof LoadingMembers>(name: K, length: number): LoadingMembers[K] =>
-    Object.defineProperty(
+    Object.defineProperties(
       function (this: unknown, ...args: unknown[]) {
         return reflectApply(binding.loading()[name], this, args);
       },
-      'length',
-      { __proto__: null, value: length } as PropertyDescriptor,
+      {
+        name: { __proto__: null, value: name } as PropertyDescriptor,
+        length: { __proto__: null, value: length } as PropertyDescriptor,
+      },
     ) as LoadingMembers[K];
   const _load = late('_load', 3);
   const _resolveFilename = late('_resolveFilename', 4);
@@ -362,6 +365,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     enableCompileCache,
     flushCompileCache,
     getCompileCacheDir,
+    findPackageJSON: late('findPackageJSON', 1),
     stripTypeScriptTypes: createStripTypeScriptTypes(),
     findSourceMap,
     SourceMap: sourceMapClass(),
@@ -442,6 +446,7 @@ export interface ModuleFunction {
   enableCompileCache: typeof enableCompileCache;
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;
+  findPackageJSON(specifier: string | URL, base?: string | URL): string | undefined;
   findSourceMap: typeof findSourceMap;
   SourceMap: ReturnType<typeof sourceMapClass>;
   getSourceMapsSupport: typeof getSourceMapsSupport;

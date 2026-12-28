@@ -26,6 +26,19 @@ const c: ParityCase = {
     console.log(lodashUrl.startsWith('file://'), lodashUrl.endsWith('/node_modules/lodashy/index.js'));
     const rel = import.meta.resolve('./other.mjs');
     console.log(rel.startsWith('file://'), rel.endsWith('/other.mjs'));
+    // A path is never looked up: the URL of a file or directory that is not there, its query kept.
+    const here = new URL('.', import.meta.url).href;
+    for (const specifier of [
+      './nope.mjs', '../nope.mjs', './nope/', './node_modules', './node_modules/', './no pe.mjs',
+      './nope.mjs?a=1#b', './other.mjs?a', '/none/x.js', 'file:///none/y.mjs?q', here + 'z.mjs',
+      'lodashy/nope.js', 'nope', 'nope/x.js',
+    ])
+      try {
+        const url = import.meta.resolve(specifier);
+        console.log(specifier.replace(here, ''), specifier.startsWith('..') ? url === new URL(specifier, here).href : url.replace(here, '<here>/'));
+      } catch (error) {
+        console.log(specifier, error.code, 'url' in error);
+      }
   `,
 };
 

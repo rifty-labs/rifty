@@ -79,12 +79,21 @@ return exports;
 
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
 const HOST = {
-  '@riftydev/io': ['NotImplementedError', 'loadBuiltin', 'netHandles', 'primordials'],
+  '@riftydev/io': [
+    'NotImplementedError',
+    'isSignalName',
+    'loadBuiltin',
+    'netHandles',
+    'primordials',
+  ],
   '@riftydev/io/internal': ['loopTime'],
+  '../../internal/error-stack-hook.ts': ['errorSites'],
   '../../internal/event-loop-keepalive.ts': ['loopHolds'],
   '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
   '../../repl/inspect.ts': ['inspect'],
+  '../cpu-usage.ts': ['cpuUsageAs'],
+  '../process-kill.ts': ['unknownSignal'],
   '../util.ts': ['deprecate'],
 };
 const { outputFiles, metafile } = await build({
@@ -117,7 +126,7 @@ const { outputFiles, metafile } = await build({
 const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
 if (
   inputs.sort().join() !==
-  'cluster.ts,http2-constants.ts,members.ts,system-errors.ts,tls-classes.ts'
+  'call-sites.ts,cluster.ts,http2-constants.ts,members.ts,process-members.ts,system-errors.ts,tls-classes.ts'
 )
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');

@@ -140,7 +140,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
-- `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
 - `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but

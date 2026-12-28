@@ -402,6 +402,7 @@
     "packages/runtime-js/src/node-cli-info/generated/v8-options.d.ts",
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
+    "packages/runtime-js/src/node-crypto/generated/openssl-version.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
     "packages/runtime-js/src/node-http-parser/generated/asset-url.ts",
     "packages/runtime-js/src/node-http-parser/generated/node-http-client.d.ts",

@@ -42,3 +42,5 @@ Meanwhile `packages/runtime-js/src/builtins/os.ts` hardcoded `'rifty'` and `'was
 
 - 2026-12-23 — §Decision 3: `process.version` / `process.versions.node` are `v24.16.0` / `24.16.0`, and the
   honesty question is closed (ADR-0345 correction 2026-12-23).
+- 2026-12-28 — §Decision 3: `process.report` is Node's object, a report refused by name. The programs named in
+  §Context ask it only where `process.platform` is `'linux'`, so nothing here moves with it.
