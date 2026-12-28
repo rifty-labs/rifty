@@ -24,8 +24,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   returns a plain object with getters, not the namespace (it prints as Node's since ADR-0663).
 - `Object.keys(namespace of a CommonJS module)`: `default,module.exports,b,a,__esModule`; Node sorts
   (`__esModule,a,b,default,module.exports`). Same constructor as `builtin-esm-namespace-key-order`.
-- `import` of a `.json` under a guest's `require.extensions['.json']` gives what the hook set; Node reads
-  the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
   `loader.ts` `importNodeEvalModule`, its comment says otherwise).
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
@@ -47,6 +45,9 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
+- `import()` of a module that did not link, again: a new error, and it loads once its file is mended; Node keeps the first error.
+- a CommonJS file an ES graph imports is in `require.cache` from its run on, after the graph's JSON; Node has it there from
+  linking, `loaded` false, in the graph's order (PR #1901 review, 2026-12-28, live Node v24.16.0; both).
 - a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
   caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).

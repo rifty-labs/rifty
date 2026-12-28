@@ -32,6 +32,7 @@ import {
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
+import { finishLinkError } from './esm-job-linker.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
@@ -393,6 +394,9 @@ function createModuleLoaderCore(
           attributes,
         )
       : resolveModuleUnhooked(specifier, fromFile, esm);
+  const jsonExtensions: typeof cjsExtensions = Object.assign(Object.create(null), {
+    '.json': defaultJsonExtension,
+  });
   const importedRun = (resolved: ResolvedModule) => (): unknown =>
     // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
     resolved.kind === 'json' && resolved.suffix !== undefined
@@ -402,6 +406,9 @@ function createModuleLoaderCore(
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
     const own = { ...deps, registry: target };
+    // Node's `import` parses JSON itself: no `require.extensions`.
+    if (resolved.hooked === undefined && resolved.kind === 'json')
+      return { ...own, extensions: jsonExtensions };
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
@@ -514,7 +521,15 @@ function createModuleLoaderCore(
       }
       refuseImportFormat(resolved);
       if (resolved.kind === 'esm') {
-        return executeEsm(resolved, { ...deps });
+        const loading = executeEsm(resolved, { ...deps });
+        // The turns `return loading` takes.
+        await undefined;
+        try {
+          return await loading;
+        } catch (error) {
+          finishLinkError(error);
+          throw error;
+        }
       }
       return cjsInterop.importCjs(resolved, importedRun(resolved));
     },

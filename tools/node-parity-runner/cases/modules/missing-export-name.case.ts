@@ -50,6 +50,12 @@ const importers = [
   "import './deep.mjs';\n",
   "import x from './file.cjs';\nimport './deep.mjs';\n",
   "import { zz } from './file.cts';\n",
+  "import './loaded.cts';\nimport { zz } from './loaded.cts';\n",
+  // In a cycle: the import or re-export where the name ends, not who asked through it.
+  "import './cycle-reexport.mjs';\n",
+  "import './cycle-import.mjs';\n",
+  "import './cycle-cjs.mjs';\nimport './file.cjs';\n",
+  "import './cycle-star.mjs';\n",
   // JSON is read before anything runs.
   "import './side.mjs';\nexport * from './bad.json' with { type: 'json' };\n",
   "import './side.mjs';\nimport { zz } from './bad.json' with { type: 'json' };\n",
@@ -68,6 +74,17 @@ export default {
       'inner.mjs': "import { deep } from './own.mjs';\n",
       'file.cjs': 'exports.a = 1;\n',
       'file.cts': 'exports.a = 1 as number;\n',
+      'loaded.cts': 'exports.a = 1 as number;\n',
+      'cycle-reexport.mjs':
+        "export { xx as zz } from './own.mjs';\nimport './asks-reexport.mjs';\n",
+      'asks-reexport.mjs': "import { zz } from './cycle-reexport.mjs';\n",
+      'cycle-import.mjs':
+        "import { xx as own } from './own.mjs';\nexport { own as zz };\nimport './asks-import.mjs';\n",
+      'asks-import.mjs': "export { zz as again } from './cycle-import.mjs';\n",
+      'cycle-cjs.mjs': "export { zz } from './file.cjs';\nimport './asks-cjs.mjs';\n",
+      'asks-cjs.mjs': "import { zz } from './cycle-cjs.mjs';\n",
+      'cycle-star.mjs': "export * from './own.mjs';\nimport './asks-star.mjs';\n",
+      'asks-star.mjs': "import { zz } from './cycle-star.mjs';\n",
       'star.mjs': "const five = 5;\nexport { five as '*' };\n",
       'star-again.mjs': "export { '*' as star } from './star.mjs';\n",
       'deep.mjs': "import { zz } from './file.cjs';\n",
@@ -92,6 +109,7 @@ const show = (text) => console.log(
     .replace(/ {60,}/g, (run) => '<' + run.length + '>'),
 );
 const head = (e) => e.stack.split('\\n    at ')[0];
+await import('./loaded.cts');
 for (let i = 0; i < ${importers.length}; i++) {
   try {
     await import('./t' + i + '.mjs');
@@ -110,7 +128,7 @@ try {
 setSourceMapsSupport(true);
 await import('./mapped.mjs').catch((e) => show('mapped ' + head(e)));
 setSourceMapsSupport(false);
-Error.prepareStackTrace = () => 'CUSTOM';
+Error.prepareStackTrace = () => 'CUSTOM\\n    at first\\n    at second';
 await import('./hooked.mjs').catch((e) => show('hooked ' + e.stack));
 await import('./hooked-own.mjs').catch((e) => show('hooked ' + e.stack));
 `,

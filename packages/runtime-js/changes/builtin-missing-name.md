@@ -1,5 +1,6 @@
 - An `import` of a name the module does not export fails in Node's words and shows its place: file, line, source and carets. A CommonJS module's gets Node's hint (`import pkg from './file.cjs'`), two `export *` that collide say so, and of several faults the one Node tells is told. Said `(imported by …)` and an absolute path.
 - `import { a } from './data.json' with { type: 'json' }` is the `SyntaxError` it is in Node, and a JSON module's namespace has `default` alone.
-- A builtin links only Node's names: `isWeakRef` of `node:util/types`, `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net` linked too.
+- A builtin links only Node's names: `isWeakRef` of `node:util/types`, `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net` linked too, and `send`, `disconnect`, `connected`, `channel` of `node:process` without IPC.
 - A broken JSON file fails its importer before anything runs; the modules beside it ran first.
 - `import { '*' as star }` reads the export named `'*'`, not the whole namespace.
+- `import` of a JSON file asks no `require.extensions['.json']`.

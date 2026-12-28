@@ -63,6 +63,12 @@ import './${one}-first.mjs';
 import ok from './${one}-ok.json' with { type: 'json' };
 import bad from './${one}-bad.json' with { type: 'json' };
 `;
+  // `import` asks no `require.extensions`.
+  files[`${one}-plain.json`] = '{"by":"plain"}';
+  files[`${one}-plain.mjs`] =
+    `import d from ${imported('plain')};\nconsole.log(d.by);\nexport { zz } from ${"'node:fs'"};\n`;
+  files[`${one}-hooked.json`] = '{"by":"hooked"}';
+  files[`${one}-hooked.mjs`] = `import d from ${imported('hooked')};\nconsole.log(d.by);\n`;
   files[`${one}-ok.json`] = '{"by":"ok"}';
   files[`${one}-bad.json`] = '{bad';
 };
@@ -82,5 +88,23 @@ console.log((await import('./imported.mjs')).done);
 try { require('./required-broken.mjs'); } catch (e) { console.log(e.name); }
 look('after a failed require()', require);
 console.log(require('./required.mjs').done);
+const json = require.extensions['.json'];
+require.extensions['.json'] = (module, file) => { console.log('hook'); json(module, file); };
+await import('./imported-plain.mjs').catch((e) => console.log(e.message));
+await import('./imported-hooked.mjs');
+try { require('./required-plain.mjs'); } catch (e) { console.log(e.message); }
+require('./required-hooked.mjs');
+look('hooks', require);
+require('./imported-hooked.json').by = 'required';
+delete require.cache[require.resolve('./imported-hooked.json')];
+console.log(require('./imported-hooked.json').by);
+// Imported while \`require\` still loads it: Node reads the file itself.
+let inside;
+require.extensions['.json'] = (module, file) => {
+  inside = import(file, { with: { type: 'json' } }).catch((e) => e);
+  throw new Error('hook failed');
+};
+try { require('./required-bad.json'); } catch (e) { console.log(e.message); }
+console.log((await inside).name);
 `,
 } satisfies ParityCase;

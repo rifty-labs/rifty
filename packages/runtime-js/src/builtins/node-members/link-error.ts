@@ -60,8 +60,16 @@ function placeOf(asked: Asked): string {
   return `${url}:${line}\n${text}\n${under}`;
 }
 
-/** V8's link error as Node gives it (`ModuleJob`, `ModuleJobSync`), and its place in the source. */
-export function missingExportError(asked: Asked): { error: SyntaxError; place: string } {
+interface Missing {
+  readonly error: SyntaxError;
+  /** Its place in the source. */
+  readonly place: string;
+  /** Under `import()`: takes the stack, callers of `above` alone, and writes the place into it. */
+  readonly finish?: (above: (error: unknown) => void) => void;
+}
+
+/** V8's link error as Node gives it (`ModuleJob`, `ModuleJobSync`). */
+export function missingExportError(asked: Asked): Missing {
   const { specifier, imported: name } = asked;
   const place = placeOf(asked);
   const error = new SyntaxError(
@@ -71,18 +79,20 @@ export function missingExportError(asked: Asked): { error: SyntaxError; place: s
         : `does not provide an export named '${name}'`
     }`,
   );
-  Error.captureStackTrace(error, missingExportError);
-  if (!asked.byImport) return { error, place };
-  // Node links behind an `await`: no frame of the program that called `import()` is left.
-  const [head, own] = String(error.stack).split('\n    at ');
-  error.stack = `${place}${head}${own === undefined ? '' : `\n    at ${own}`}`;
-  if (asked.advised && !asked.ambiguous) {
+  if (!asked.byImport) {
+    Error.captureStackTrace(error, missingExportError);
+    return { error, place };
+  }
+  const finish = (above: (error: unknown) => void): void => {
+    Error.captureStackTrace(error, above);
+    error.stack = place + String(error.stack);
+    if (!asked.advised || asked.ambiguous) return;
     // As Node does it: over the lines of the `stack`, the names off the second.
     const lines = error.stack.split('\n');
     const names = /{.*}/.exec(lines[1] ?? '')?.[0].replace(/\s+as\s+/g, ': ');
     error.message = `Named export '${name}' not found. The requested module '${specifier}' is a CommonJS module, which may not support all module.exports as named exports.\nCommonJS modules can always be imported via the default export, for example using:\n\nimport pkg from '${specifier}';\n${names ? `const ${names} = pkg;\n` : ''}`;
     lines[3] = `SyntaxError: ${error.message}`;
     error.stack = lines.join('\n');
-  }
-  return { error, place };
+  };
+  return { error, place, finish };
 }
