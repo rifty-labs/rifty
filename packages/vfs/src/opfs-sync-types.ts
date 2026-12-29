@@ -39,7 +39,7 @@ export interface PersistFailureReport {
    * the OpfsFsSync backend; absent on report literals / the memory backend
    * (there the sample IS the full set), where callers fall back to `failures`.
    */
-  readonly anyFailure?: (predicate: (path: string) => boolean) => boolean;
+  readonly anyFailure?: (predicate: (path: string, failure?: PersistFailure) => boolean) => boolean;
 }
 
 /** {@link OpfsFsSync.flush} options (ADR-0359): `onProgress` observes REAL

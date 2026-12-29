@@ -2,12 +2,14 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { type Flag, SET_LETTERS, SET_NAMES, setLetters } from './builtin-options.ts';
+import { reach, spellings } from './program-dirs.ts';
 import type { Source } from './script-tree.ts';
 import type { ShLine } from './sh-invocation.ts';
 import { shText } from './sh-open.ts';
 
 export interface BashStart {
   readonly path: string;
+  readonly file?: string;
   readonly login: boolean;
   readonly locale: 'utf8' | 'C';
 }
@@ -16,8 +18,9 @@ export function bashInvocation(
   argv: readonly string[],
   path: string,
   name: string,
-  env: Readonly<Record<string, string>>,
-): ShLine & { line: string | undefined } {
+  fs: FsSync,
+  { cwd, env }: { cwd: string; env: Readonly<Record<string, string>> },
+): (ShLine & { text: string }) | { code: number; message: string } {
   const flags = new Set<Flag>();
   let login = name.startsWith('-');
   let profiles = true;
@@ -46,24 +49,43 @@ export function bashInvocation(
     }
   }
   const offset = start + rest;
-  if (!command)
-    throw new NotImplementedError(
-      'child_process.bash.invocation',
-      argv[offset] === undefined ? 'stdin' : 'script file',
-    );
+
   if (env.BASH_ENV !== undefined) throw new NotImplementedError('shell.BASH_ENV');
-  const [line, zero = name, ...params] = argv.slice(offset + Number(argv[offset] === '-'));
-  return {
-    line,
-    zero,
-    params,
-    options: flags,
-    bash: {
-      path,
-      login: login && profiles,
-      locale: /utf-?8/iu.test(env.LC_ALL || env.LC_CTYPE || env.LANG || '') ? 'utf8' : 'C',
-    },
+  const bash: BashStart = {
+    path,
+    login: login && profiles,
+    locale: /utf-?8/iu.test(env.LC_ALL || env.LC_CTYPE || env.LANG || '') ? 'utf8' : 'C',
   };
+  const [input, ...args] = argv.slice(offset + Number(argv[offset] === '-'));
+  if (command) {
+    if (input === undefined)
+      return { code: 2, message: `${name}: -c: option requires an argument\n` };
+    return { text: input, zero: args[0] ?? name, params: args.slice(1), options: flags, bash };
+  }
+  if (input === undefined) throw new NotImplementedError('child_process.bash.invocation', 'stdin');
+  // bash opens the operand first, then searches PATH for a bare name. Only BASH_SOURCE follows it.
+  let file = input;
+  let found = reach(fs, cwd, file);
+  if (found.kind === 'missing' && found.code === 'ENOENT' && !file.includes('/')) {
+    for (const candidate of spellings(file, env.PATH ?? '')) {
+      const entry = reach(fs, cwd, candidate);
+      if (entry.kind !== 'file') continue;
+      file = candidate;
+      found = entry;
+      break;
+    }
+  }
+  if (found.kind === 'missing') {
+    const reason = {
+      ENOENT: 'No such file or directory',
+      ENOTDIR: 'Not a directory',
+      ELOOP: 'Too many levels of symbolic links',
+    }[found.code];
+    return { code: found.code === 'ENOENT' ? 127 : 126, message: `${name}: ${input}: ${reason}\n` };
+  }
+  if (found.kind !== 'file') return { code: 126, message: `${file}: ${file}: Is a directory\n` };
+  const text = shText(file, fs.readFileBytesSync(found.path));
+  return { text, zero: input, params: args, options: flags, bash: { ...bash, file } };
 }
 
 export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {
