@@ -32,6 +32,12 @@ quiesce-before-flush). Measured (round 3, a resident's `listen` in the wait): `p
 (1829 ms). Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): in the wait before its death (ways) …"
 (`ports: [[], [SIDE], []]`).
 
+Nor is a child's port free at once: one that waits for a file answer when the owner ends runs on (ADR-0737: up to
+2 s, its reply file unmarked), and past the stop every child that asks the fs waits. Measured 2026-12-29 (Chromium,
+one run each, a child that writes on a timer and serves a port, `stopResident()`): the port free 2.1 s after the
+call settled with the reply file, 0.5 s before it (Service Worker). Ended ahead of the owner's own end they would
+meet ADR-0548's retention: the same measurement as below.
+
 What would close it: one state "past the stop no serving", the children's and the owner's. The owner ends
 its children at the stop, before the barrier, with ADR-0548's retention of nested Workers measured by a
 `page.workers()` row; past the stop a port's registration takes no Web Lock, serves no sibling, is not
