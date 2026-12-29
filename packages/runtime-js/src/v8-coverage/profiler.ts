@@ -81,7 +81,7 @@ function edits(text: string, file: string, module: boolean, head = 0): CoverageE
     }
     scripts.set(key, script);
     // Imports or comments alone: no statement of it could count.
-    if (plan.silent) cell.k[script.base] = 1;
+    if (plan.silent && !head) cell.k[script.base] = 1;
   }
   if (source.length > 0) installMark(text, FIRST);
   if (!head) return script.edits;
@@ -92,11 +92,12 @@ function edits(text: string, file: string, module: boolean, head = 0): CoverageE
 
 /** `of`: the process it measures. */
 export function startPreciseCoverage(of?: object): void {
-  if (coverage.edits) return;
+  // As V8's: counted anew from here.
+  if (scripts.size > 0) for (const { ran } of scripts.values()) ran.clear();
+  if (coverage.edits) return void cell.k.fill(0);
   coverage.of = of;
   coverage.counted = true;
   // A script of an earlier measurement may still run, with the places it was compiled with.
-  if (scripts.size > 0) for (const { ran } of scripts.values()) ran.clear();
   cell.k = new Float64Array(Math.max(used * 2, 1 << 16));
   cell.j = class {
     ª: unknown;

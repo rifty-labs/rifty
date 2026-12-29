@@ -149,6 +149,17 @@ it("a program's own array methods are not asked", () => {
   expect(asked).toBe(0);
 });
 
+it('a second start counts anew', async () => {
+  await load({ '/first.cjs': 'exports.a = 1;' }, '/first.cjs');
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/a.cjs': 'exports.a = 1;', '/b.cjs': 'exports.b = 1;' });
+  const loader = createModuleLoader(vfs);
+  await loader.import('./a.cjs', '/entry.js');
+  startPreciseCoverage();
+  await loader.import('./b.cjs', '/entry.js');
+  expect(takePreciseCoverage().map(({ url }) => url)).toEqual(['file:///b.cjs']);
+});
+
 it('a text of imports or comments alone ran', async () => {
   for (const [entry, source] of [
     ['/only.mjs', 'import "node:path";'],
