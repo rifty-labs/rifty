@@ -83,6 +83,8 @@ joins it in a step of its own. No fourth carrier.
   (2 of 3, 3 of 3 in another run), by the file it goes on (3 of 3). A question still open after 30 s away is
   "outcome unknown", as with a blocked owner.
 - A private window (incognito) keeps this storage in memory: 0.6–0.9 ms a call, no gain over the Service Worker.
+- An owner that dies leaves no mark: a child waiting then has its Worker for 2.0 s more (by a synchronous XHR
+  5–11 ms; Chromium 148), and runs none of the program in them.
 - Both ways stay: nine child programs and the blocked owner run on both.
 
 ## Rejected
