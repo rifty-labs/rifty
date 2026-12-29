@@ -92,3 +92,20 @@ it('nothing of a module starts once its program has exited', async () => {
     expect([started(), await run('cat late', {})]).toEqual([0, 'kept0']);
   }
 });
+
+it('a body is read no further, nor cancelled, once its program has exited', async () => {
+  const program = (end: string) => `${OF}
+    globalThis.calls = [];
+    const body = new ReadableStream({
+      pull(c) { if (calls.push('pull') > 9) c.close(); else c.enqueue(Uint8Array.of(0)); },
+      cancel() { calls.push('cancel'); },
+    }, { highWaterMark: 0 });
+    WebAssembly.compileStreaming(of(body)).catch(() => {});
+    ${end}`;
+  const calls = () => (globalThis as { calls?: string[] }).calls;
+  await run('node runs.cjs', { '/project/runs.cjs': program('') });
+  expect(calls()).toHaveLength(10);
+  await run('node ends.cjs', { '/project/ends.cjs': program('process.exit(0);') });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(calls()).toEqual([]);
+});

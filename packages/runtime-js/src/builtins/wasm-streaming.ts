@@ -62,11 +62,18 @@ function ended(): () => boolean {
   return () =>
     owner ? owner.retired() : command?.retired === true || isNodeProcessExiting(process);
 }
-const never = new Promise<never>(() => {});
+const { Promise: HostPromise } = globalThis;
+/** One a call: a shared one would keep every call that waits on it. */
+const never = () => new HostPromise<never>(() => {});
 
-async function bytesOf(source: unknown, absent: Error): Promise<Uint8Array<ArrayBuffer>> {
+async function bytesOf(
+  source: unknown,
+  absent: Error,
+  gone: () => boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
   // `await`, not `Promise.resolve`/`then`: no replacement of the program's reaches it.
   const response = await source;
+  if (gone()) return never();
   if (!NodeResponse) throw absent;
   if (!(response instanceof NodeResponse))
     throw new ERR_INVALID_ARG_TYPE(
@@ -84,6 +91,8 @@ async function bytesOf(source: unknown, absent: Error): Promise<Uint8Array<Array
   const { body } = response;
   if (body)
     for await (const chunk of body as unknown as AsyncIterable<unknown>) {
+      // Not left: that would call the program's `cancel()`.
+      if (gone()) await never();
       // V8 has its own copy: the program may reuse the chunk.
       const copy = viewOf(chunk).slice();
       size += chunks[chunks.push(copy) - 1]?.byteLength ?? 0;
@@ -107,8 +116,8 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
   const calling = () => {
     const owner = sameRealmCallbacks();
     const gone = ended();
-    return async <T>(run: () => Promise<T>): Promise<T> => {
-      if (gone()) return never;
+    const call = async <T>(run: () => Promise<T>): Promise<T> => {
+      if (gone()) return never();
       let told: () => T;
       try {
         const value = await hold(run(), true, owner);
@@ -118,17 +127,18 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
           throw error;
         };
       }
-      return gone() ? never : told();
+      return gone() ? never() : told();
     };
+    return { call, gone };
   };
   const compile = async (
     api: string,
     source: unknown,
     options: object | undefined,
     absent: Error,
-    call: ReturnType<typeof calling>,
+    { call, gone }: ReturnType<typeof calling>,
   ) => {
-    const bytes = await bytesOf(source, absent);
+    const bytes = await bytesOf(source, absent, gone);
     try {
       return await call(() =>
         (hostCompile as (...given: unknown[]) => Promise<WebAssembly.Module>)(bytes, options),
@@ -147,10 +157,12 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
     instantiateStreaming: async ([source, imports, options]: unknown[], absent: Error) => {
       if (imports !== undefined && !isObject(imports))
         throw new TypeError('WebAssembly.instantiateStreaming(): Argument 1 must be an object');
-      const call = calling();
+      const caller = calling();
       const read = readOptions(options);
-      const module = await compile('instantiateStreaming', source, read, absent, call);
-      const instance = await call(() => hostInstantiate(module, imports as WebAssembly.Imports));
+      const module = await compile('instantiateStreaming', source, read, absent, caller);
+      const instance = await caller.call(() =>
+        hostInstantiate(module, imports as WebAssembly.Imports),
+      );
       return { module, instance };
     },
   };
