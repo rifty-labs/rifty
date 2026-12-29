@@ -52,9 +52,11 @@ export interface ParityCase {
    */
   readonly nodeFetch?: true;
   /**
-   * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
-   * work pending after its entry ran. A long generated matrix raises it; a hang
-   * still fails at the cap.
+   * Rifty-side keepalive drain cap (default 1 s): how long after its entry ran the program may be
+   * held without a moment nothing holds it. Awaits in a row restart it, however slow the machine; a
+   * watcher or a timer that stands beside them does not, and such a case raises it.
+   * A timer that arms itself again each time restarts it too (`setInterval` of `timers/promises` is
+   * one), and a listening server holds nothing here: the whole run's bound reds those beside awaits.
    */
   readonly drainCapMs?: number;
   /** Optional stdin chunks written to both runtimes after the entry attaches listeners. */
