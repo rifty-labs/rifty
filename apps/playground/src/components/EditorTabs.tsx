@@ -141,8 +141,8 @@ export function EditorTabs(props: {
             </For>
           </select>
           <span aria-hidden="true">
-            All {props.tabs.length}
-            <span class="rf-switcher__unit"> tabs</span>
+            <span class="rf-switcher__prefix">All </span>
+            {props.tabs.length} tabs
           </span>
           <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
         </span>

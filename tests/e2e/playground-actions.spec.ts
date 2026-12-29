@@ -226,6 +226,7 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect(picker).toBeInViewport();
   await expect(picker).toHaveAttribute('title', 'All 4 tabs');
+  expect(await picker.locator('[aria-hidden="true"]').first().innerText()).toContain('4 tabs');
   await expect(picker.locator('svg')).toBeVisible();
   for (const name of [/^main\.js/, /^project-summary\.js/, /^project\.json/]) {
     const tab = tabs.getByRole('tab', { name });
