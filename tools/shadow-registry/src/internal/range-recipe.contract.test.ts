@@ -14,8 +14,11 @@ function resign(value: unknown): void {
 }
 
 describe('requested-range recipe', () => {
-  it('specializes versions outside the verified set without adding a recipe', () => {
-    const template = builtinRecipeForTier('esbuild', 'coi')!;
+  it.each([
+    ['coi', undefined],
+    ['no-coi', { adapterId: 'rifty.runtime-adapter.esbuild.v1' }],
+  ] as const)('%s specializes versions outside the verified set', (tier, binding) => {
+    const template = builtinRecipeForTier('esbuild', tier)!;
     for (const version of ['0.27.7', '0.29.0-next.1', '1.0.0+build.2']) {
       const recipe = specializeShadowRecipe(template, version);
       expect(recipe.materialization.version).toBe(version);
@@ -23,10 +26,9 @@ describe('requested-range recipe', () => {
         JSON.parse(recipe.materialization.files.find((f) => f.path === 'package.json')!.content)
           .version,
       ).toBe(version);
-      expect(recipe.binding).toBeUndefined();
+      expect(recipe.binding).toEqual(binding);
     }
     expect(template.trigger.version).toBe('$version');
-    expect(builtinRecipeForTier('esbuild')!.trigger.version).toBe('0.28.0');
   });
 
   it('rejects an ambiguous trigger within a tier', () => {

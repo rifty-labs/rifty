@@ -6,14 +6,17 @@ import {
   type Downloads,
   type Dropped,
   type InstallPackages,
+  type Omissions,
   type PackagePolicy,
   aliasOf,
   askedOnlyBy,
   installPackages,
   isSubstituted,
   omissionOf,
+  recordIntegrity,
   refusedPackages,
   warnLeftOut,
+  warnThreaded,
 } from './install-packages.ts';
 import {
   type InstallTree,
@@ -31,13 +34,23 @@ import { assertNativeSupported } from './native-gate.ts';
 import { namesPackage, replacements, withNpmOverrides } from './overrides.ts';
 import { KeyNotSentError, type Packument, type VersionManifest } from './registry.ts';
 import { Semaphore } from './utils/semaphore.ts';
+import type { WasmBinding } from './wasm-bindings.ts';
 
 const PACKUMENT_CONCURRENCY = 8;
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
+interface PlacedBinding extends WasmBinding {
+  readonly of: string;
+  readonly location: string;
+}
+
 export interface ResolvedProject extends InstallPackages {
   /** Lock paths only rifty asks for: its own twins, and what only they and its picks need off disk. */
   readonly ownPaths: readonly string[];
+  /** The WebAssembly builds that are there, each with the `name@version` that runs on it. */
+  readonly bindings: readonly PlacedBinding[];
+  /** Those npm does not have, `name@version`. */
+  readonly absentBuilds: readonly string[];
   readonly tree: InstallTree;
   readonly npm: Npm;
   /** Whether the lock alone said everything. */
@@ -130,7 +143,8 @@ export function openProject({
           if (isAdmitted(name, spec)) void load(name);
         }
       };
-      readAhead(requests);
+      // One of them may be a member's name, which no registry is asked for.
+      if (!manifest.workspaces) readAhead(requests);
       const unread = new Map<string, unknown>();
       const npm = npmOver(
         (name) => {
@@ -159,14 +173,15 @@ export function openProject({
           ...(uninstall && { uninstall }),
         },
         async (root, leaveOut) => {
-          refused = refusedPackages(root, policy, npm);
-          if (refused.size > 0) leaveOut();
+          const now = refusedPackages(root, policy, npm);
+          refused = new Map([...refused, ...now]);
+          if (now.size > 0) leaveOut();
           const wanted = placedPackages(root).filter(
             (node) => !node.isLink && !isSubstituted(node, policy),
           );
           const files = new Map<string, Readonly<Record<string, Uint8Array>>>();
           for (const node of wanted) void downloads.start(node);
-          for (const node of wanted.filter(({ package: pkg }) => pkg.bundleDependencies)) {
+          for (const node of wanted) {
             // Its failure is told where the packages are settled.
             const got = await downloads.start(node).catch(() => undefined);
             if (got) files.set(node.location, got.files);
@@ -177,7 +192,8 @@ export function openProject({
       // Those a bundled package needs have not been asked about.
       refused = new Map([...refused, ...refusedPackages(tree.root, policy, npm)]);
       if (refused.size > 0) tree.leaveOut();
-      restoreRequests(tree.lockfile, manifest, forNpm);
+      for (const lock of new Set([tree.lockfile, tree.saved]))
+        restoreRequests(lock, manifest, forNpm);
       const packages = await installPackages(tree, refused, policy, npm, downloads, {
         ...{ signal: opts.signal, hasRegistry: opts.registry !== undefined },
         originOf({ location, integrity }) {
@@ -188,6 +204,7 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
+      copyIntegrity(tree);
       const omissions = { dropped: packages.dropped, unread };
       // npm with the key would have what the command names, and save it.
       for (const name of named) {
@@ -196,6 +213,10 @@ export function openProject({
         if (error instanceof KeyNotSentError) throw error;
       }
       warnLeftOut(tree, policy, omissions, opts.onWarning);
+      const { bindings, absentBuilds } = await placedBindings(
+        ...([tree, npm, omissions, opts.onWarning] as const),
+      );
+      warnThreaded(tree, policy, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {
@@ -204,7 +225,7 @@ export function openProject({
       });
       const twins = [...packages.ownTwins].flatMap((path) => inventory.get(path) ?? []);
       const ownPaths = [...packages.ownTwins, ...askedOnlyBy(tree.root, [...twins, ...picked])];
-      return { ...packages, ownPaths, tree, npm, resolution };
+      return { ...packages, ownPaths, bindings, absentBuilds, tree, npm, resolution };
     },
     async keeps(lock) {
       const { npm, asked } = alone();
@@ -230,6 +251,55 @@ export function openProject({
         .map(({ location }) => location);
     },
   };
+}
+
+/** Of a registry that gives none: both locks tell what the tarball had. */
+function copyIntegrity({ lockfile, saved }: InstallTree): void {
+  for (const path of Object.keys(saved.packages)) {
+    const integrity = lockfile.packages[path]?.integrity;
+    if (integrity) recordIntegrity(saved, path, integrity);
+  }
+}
+
+/** Those npm could give; the rest are told by name, as their packages will not load. */
+async function placedBindings(
+  { root, bindings, unbound, absent }: InstallTree,
+  npm: Npm,
+  omissions: Omissions,
+  onWarning: InstallOptions['onWarning'],
+): Promise<Pick<ResolvedProject, 'bindings' | 'absentBuilds'>> {
+  const there: PlacedBinding[] = [];
+  const absentBuilds = new Set<string>();
+  for (const [path, { name, version }] of bindings) {
+    const node = root.inventory.get(path);
+    if (!node || node.inert) continue;
+    const of = `${node.packageName}@${node.version}`;
+    const edge = node.edgesOut.get(name);
+    if (edge?.to && !edge.to.inert) {
+      there.push({ name, version: edge.to.version, of, location: edge.to.location });
+      continue;
+    }
+    const failure = unbound ?? (edge?.to && omissionOf(edge, omissions));
+    const id = `${name}@${version}`;
+    const unread = absent?.has(id)
+      ? undefined
+      : await npm.manifest(name, version).then(
+          () => undefined,
+          (error) => error,
+        );
+    // Without its key npm says 404 of what it has.
+    const isAbsent =
+      absent?.has(id) ||
+      unread?.code === 'ETARGET' ||
+      (!(unread instanceof KeyNotSentError) && /\b404\b/.test(String(unread ?? '')));
+    if (isAbsent) absentBuilds.add(id);
+    const cause = unread ?? failure ?? 'npm cannot give all it needs';
+    const why = `${id} could not be installed (${cause instanceof Error ? cause.message : cause})`;
+    onWarning?.(
+      `${of} declares a WebAssembly build, and ${isAbsent ? `npm has no ${id}` : why}: loading it fails here`,
+    );
+  }
+  return { bindings: there, absentBuilds: [...absentBuilds] };
 }
 
 /** What Arborist will ask the registry for once it places this version. */

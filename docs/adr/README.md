@@ -172,6 +172,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 | 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
+| 0738 | V8's coverage is counters in the module's text and V8's own rules for ranges |
 
 ### runtime-wasi
 
@@ -287,6 +288,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
 | 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
+| 0745 | npm install adds the WebAssembly build a napi-rs package declares and does not list |
 
 ### playground
 

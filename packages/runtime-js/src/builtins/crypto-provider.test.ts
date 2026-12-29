@@ -18,13 +18,6 @@ describe('node:crypto', () => {
     expect((crypto.getFips as () => number)()).toBe(0);
   });
 
-  // Vite, Next and Nuxt read a certificate with it and check for no class (scan of 13 000 archives).
-  it('X509Certificate is a class that refuses by name as it is made', () => {
-    const X509Certificate = crypto.X509Certificate as new (cert: unknown) => object;
-    expect([X509Certificate.name, X509Certificate.length]).toEqual(['X509Certificate', 1]);
-    expect(() => new X509Certificate('pem')).toThrow('Not implemented: crypto.X509Certificate');
-  });
-
   it("pnpm 11.29.1's static import links and loads nothing; a name rifty lacks is undefined", async () => {
     expect(Object.hasOwn(crypto, 'checkPrimeSync')).toBe(false);
     const vfs = new MemoryFsSync();

@@ -1,5 +1,5 @@
 /**
- * A request over a socket the program gave: Node's own client writes and reads it (ADR-0705). The
+ * HTTP over a socket the program gave: Node's own client and server write and read it (ADR-0705). The
  * file comes from runtime-js at first use.
  */
 import {

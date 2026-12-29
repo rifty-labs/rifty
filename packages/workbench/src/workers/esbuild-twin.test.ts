@@ -24,7 +24,7 @@ function fixture(version: string) {
   return fs;
 }
 
-it.each(['0.28.0', '0.28.2'])(
+it.each(['0.18.20', '0.19.10', '0.28.0', '0.28.2'])(
   'the esbuild@%s launcher asks for the exact twin before npm writes a lock',
   async (version) => {
     const fs = fixture(version);

@@ -53,6 +53,7 @@ export interface TwinSubstitutionOptions {
   readonly catalogue: readonly TwinRedirectRule[];
   readonly ensureTwin: EnsureTwinFn;
   readonly onRedirect?: (event: TwinRedirectEvent) => void;
+  readonly sourceFor?: TwinSubstitutionHook['sourceFor'];
 }
 
 interface PackageScope {
@@ -64,6 +65,8 @@ export interface TwinSubstitutionHook {
   matches(path: string, name: string | undefined): boolean;
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns?(scope: PackageScope): boolean;
+  /** What runs in place of a file that cannot run here; its path resolves as ever. */
+  sourceFor?(realPath: string, owner: PackageScope, text: string): string | undefined;
   clearCaches?(): void;
   mainSource?(id: string, dir: string | null, load: (id: string) => unknown): string | undefined;
 }
@@ -100,6 +103,7 @@ export function createTwinSubstitutionHook(
   return {
     matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
+    ...(options.sourceFor && { sourceFor: options.sourceFor }),
     ...(options.mainSource && {
       mainSource: (id, dir, load) => options.mainSource?.(vfs, id, dir, load),
     }),

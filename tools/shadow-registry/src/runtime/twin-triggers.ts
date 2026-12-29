@@ -11,6 +11,7 @@ const triggers = /* @__PURE__ */ new Map([
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
   ['typescript', ['lib/tsc.js']],
 ]);
+
 /** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}. */
 export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && triggers.has(name);
 
@@ -18,7 +19,7 @@ export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && t
 export const browserTwinLauncher = (fs: FsSync, path: string) =>
   esbuildLauncher(fs, path) ?? typescriptLauncher(fs, path);
 
-export function matchesBrowserTwin(path: string, name: string | undefined) {
+export function matchesBrowserTwin(path: string, name?: string) {
   for (const [key, paths] of triggers)
     if ((name === undefined || key === name) && paths.some((p) => path.endsWith(`/${p}`)))
       return true;

@@ -16,7 +16,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     console: 'context createTask profile profileEnd timeStamp',
     crypto:
       'Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify argon2 argon2Sync checkPrime checkPrimeSync createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify decapsulate diffieHellman encapsulate generateKey generateKeyPair generateKeyPairSync generateKeySync generatePrime generatePrimeSync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomUUIDv7 scrypt scryptSync secureHeapUsed setEngine setFips sign verify',
-    http: '_connectionListener setGlobalProxyFromEnv setMaxIdleHTTPParsers',
+    http: 'setGlobalProxyFromEnv setMaxIdleHTTPParsers',
     module: '_debug _initPaths',
     net: 'Stream _createServerHandle _normalizeArgs',
     path: '_makeLong',
@@ -32,7 +32,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     url: 'URLPattern fileURLToPathBuffer',
     util: '_errnoException _exceptionWithHostPort convertProcessSignalToExitCode setTraceSigInt',
     'util/types': 'isExternal isFloat16Array',
-    v8: 'GCProfiler cachedDataVersionTag getCppHeapStatistics getHeapCodeStatistics getHeapSnapshot isStringOneByteRepresentation promiseHooks queryObjects setHeapSnapshotNearHeapLimit startCpuProfile startupSnapshot stopCoverage takeCoverage writeHeapSnapshot',
+    v8: 'GCProfiler cachedDataVersionTag getCppHeapStatistics getHeapCodeStatistics getHeapSnapshot isStringOneByteRepresentation promiseHooks queryObjects setHeapSnapshotNearHeapLimit startCpuProfile startupSnapshot writeHeapSnapshot',
     vm: 'createScript measureMemory',
     worker_threads:
       'SHARE_ENV isInternalThread locks moveMessagePortToContext postMessageToThread resourceLimits threadName',

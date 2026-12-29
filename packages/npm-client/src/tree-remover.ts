@@ -17,6 +17,8 @@ export interface TreeRemover {
   move(from: string, to: string): Promise<void>;
   /** The project's whole `node_modules`, for `npm ci` and an install that has made it. */
   removeModules(): Promise<void>;
+  /** All that is in the `node_modules` of these members, for `npm ci`. */
+  emptyModules(members: readonly string[]): Promise<void>;
   /** Whether the project's `node_modules` is a link: npm puts a directory in its place. */
   isModulesLink(): Promise<boolean>;
   /** Whether a package of the project's can be there. */
@@ -104,6 +106,14 @@ export async function treeRemover(
       await host.rename(at(from), at(to));
     },
     removeModules: async () => void (await rm('node_modules')),
+    async emptyModules(members) {
+      const dirs = members.map((member) => `${member}/node_modules`);
+      // npm goes through it, wherever it leads.
+      for (const dir of dirs) if (await isLink(dir)) throw refusal(dir, 'it is a link');
+      for (const dir of dirs)
+        for (const { name } of await vfs.readdir(at(dir)).catch(() => []))
+          await rm(`${dir}/${name}`);
+    },
     isModulesLink: () => isLink('node_modules'),
   };
 }

@@ -1,0 +1,14 @@
+{
+  "name": "coverage-v8",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@vitest/coverage-v8": "4.1.11",
+    "jest": "30.5.2",
+    "vitest": "4.1.11"
+  },
+  "optionalDependencies": {
+    "@unrs/resolver-binding-wasm32-wasi": "1.13.0"
+  },
+  "overrides": { "vite": "8.4.1" }
+}

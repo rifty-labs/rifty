@@ -68,12 +68,6 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.Agent.lookup',
   },
   {
-    match: /^request\/loopback\/create-connection\/queued-tls$/,
-    verdict: 'declared',
-    why: 'No in-browser TLS server. Each queued refusal reaches its own request.',
-    rifty: (node) => node.replaceAll('ECONNREFUSED', 'node:https.loopback'),
-  },
-  {
     match: /^request\/loopback\/proxy-owner\/(wrapped|inherited|getter|noHeaders)$/,
     verdict: 'declared',
     why: 'The request exposes the same proxy state. Only the proxy connection is refused.',
@@ -85,25 +79,10 @@ const RULES: readonly Rule[] = [
       ),
   },
   {
-    match: /^request\/loopback\/(wrapped-tls\/(omitted|invalid)|tls-http-protocol)$/,
-    verdict: 'refused',
-    why: 'Neither wrapping a supplied stream with TLS nor connecting TLS to a loopback port is available.',
-    feature: (id) =>
-      id.endsWith('tls-http-protocol') ? 'node:https.loopback' : 'node:https.socket',
-  },
-  {
-    match:
-      /^request\/loopback\/(url-agent\/own|bracket-host\/lookup|connect-overload\/(ipc|tls-options))$/,
+    match: /^request\/loopback\/(url-agent\/own|bracket-host\/lookup)$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
-    feature: (id) =>
-      id.endsWith('/own')
-        ? 'http.Agent.proxyEnv'
-        : id.endsWith('/lookup')
-          ? 'http.Agent.lookup'
-          : id.endsWith('/ipc')
-            ? 'http.Agent.path'
-            : 'node:https.rejectUnauthorized',
+    feature: (id) => (id.endsWith('/own') ? 'http.Agent.proxyEnv' : 'http.Agent.lookup'),
   },
   {
     match:
@@ -117,13 +96,6 @@ const RULES: readonly Rule[] = [
         : 'http.Agent.localAddress (the transport owns the connection and cannot apply it)';
       return `created || ${assigned}error NotImplementedError:Not implemented: ${reason} || close || total=0`;
     },
-  },
-  {
-    match:
-      /^member\/https\/(createConnection\/call\/direct|createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
-    verdict: 'refused',
-    why: 'a TLS connection to a loopback host has no in-browser TLS server',
-    feature: () => 'node:https.loopback',
   },
   {
     match: /^member\/https\/_(get|cache|evict)Session\//,
@@ -147,7 +119,7 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /\/agent-option\/(host|port|socketPath|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
+      /\/agent-option\/(host|port|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
@@ -166,7 +138,7 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.Agent.port',
   },
   {
-    match: /\/(request-option\/socketPath|no-agent\/request-option\/(localAddress|lookup))$/,
+    match: /\/no-agent\/request-option\/(localAddress|lookup)$/,
     verdict: 'refused',
     why: `the request's own option reaches the connect (no agent: the default agent's); ${WHERE_NODE_CONNECTS}`,
     feature: (id) => `http.request.${last(id)}`,
@@ -187,8 +159,8 @@ const RULES: readonly Rule[] = [
   {
     match: /^request\/loopback\/protocol-mismatch\/https-agent-on-http$/,
     verdict: 'refused',
-    why: "an https.Agent connects with tls.connect whatever the request's protocol; a TLS connection to a loopback host has no in-browser TLS server, so it is refused, never sent as plaintext",
-    feature: () => 'node:https.loopback',
+    why: "an https.Agent connects with tls.connect whatever the request's protocol; an http.Server does not read the bytes of a TLS handshake",
+    feature: () => 'net.Socket.write',
   },
   {
     match: /\/agent-option\/proxyEnv$/,

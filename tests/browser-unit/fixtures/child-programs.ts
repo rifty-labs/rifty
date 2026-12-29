@@ -6,6 +6,7 @@ import delivery from '../../../tools/node-parity-runner/cases/child_process/ipc-
 import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
 import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
+import replacedSpawnFork from '../../../tools/node-parity-runner/cases/child_process/replaced-spawn-fork.case.ts';
 import execFile from '../../../tools/node-parity-runner/cases/child_process/same-realm-exec-file.case.ts';
 import spawnBin from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-bin.case.ts';
 import spawnEval from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-eval.case.ts';
@@ -69,6 +70,7 @@ const CASES: Record<string, ParityCase> = {
   'ipc-delivery-cjs-modes.cjs': deliveryCjsModes,
   'ipc-ends.cjs': ends,
   'fork-overloads.cjs': forkOverloads,
+  'replaced-spawn-fork.cjs': replacedSpawnFork,
   'exec-file.cjs': execFile,
   'unref-lets-go.cjs': unrefLetsGo,
   'exec-path-line.cjs': execPathLine,

@@ -27,7 +27,16 @@ Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637), an
 | `100`/`103` before the reply | passes | `fetch`: `RangeError`, the preview: 502 |
 | calls `socket.setTimeout(100, …)` on the socket of an `http.get` | the timeout | `TypeError: … is not a function` |
 
+Since `t3/http-server-reads-bytes` an `http.Server` reads a socket that a `net.Server` hands on (a port of two
+protocols), but only of a client that is bytes (`net.connect`, undici). Of `http.request`, `fetch` and a page the `net.Server`
+has this framed connection, and `emit('connection')` with it throws `http.Server.connection`: a kept connection never ends, so
+no answer would come.
+
 ## Next
+
+One client over the bytes for all of them: the request written into the `net.Server`'s socket and the reply read off it by
+Node's own client (`http-parser.wasm`, ADR-0705), as a page's request to a TLS server of the project needs too.
+
 
 The parser an `http.Server` connection has (`reply.ts`), with this table as its rows. PR #1027 wrote a check "is the reply whole by its head" and
 took it out again. It was wrong three times in review: it cut a body that held `0\r\n\r\n`, hung on a last

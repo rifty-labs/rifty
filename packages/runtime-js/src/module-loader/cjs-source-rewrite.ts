@@ -1,4 +1,5 @@
 import { primordials } from '@riftydev/io';
+import { coverage } from './coverage-edits.ts';
 import { type EsmEdit, type Undo, applyEdits } from './esm-edits.ts';
 
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
@@ -127,9 +128,15 @@ export interface CjsAnalysis {
 export function analyzedCjsSource(
   sourceText: string,
   analysis: CjsAnalysis,
+  /** Given where the text runs, not where it is analysed ahead. */
+  filename?: string,
 ): { source: string; shifts: readonly number[]; undo: Undo } {
-  if (!analysis.edits) return { source: sourceText, shifts: [], undo: [] };
-  const { body, columnShifts, undo } = applyEdits(sourceText, [analysis.edits]);
+  const counters =
+    filename === undefined ? undefined : coverage.edits?.(sourceText, filename, false);
+  if (!analysis.edits && !counters) return { source: sourceText, shifts: [], undo: [] };
+  const edits = analysis.edits ?? [];
+  const producers = counters ? [counters[0], edits, counters[1]] : [edits];
+  const { body, columnShifts, undo } = applyEdits(sourceText, producers);
   return { source: body, shifts: columnShifts, undo };
 }
 

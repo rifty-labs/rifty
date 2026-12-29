@@ -100,6 +100,7 @@ async function flushMicrotasks(turns = 32): Promise<void> {
 function esbuildShadowPlan() {
   return planAppliedShadowSubstitutions([
     attestBuiltinShadowSubstitution({
+      substitutionId: 'rifty.shadow-substitution.esbuild.v2',
       trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
       acquisition: {
         kind: 'registry',

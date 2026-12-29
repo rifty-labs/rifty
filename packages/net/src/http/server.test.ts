@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openProgramNet } from '../builtins.ts';
 import { PreviewCookies } from '../cross-realm/preview-cookies.ts';
 import { passSockets } from '../cross-realm/preview-socket-cookies.ts';
-import net from '../net.ts';
+import net, { HttpFramedSocket } from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
@@ -246,8 +246,10 @@ describe('createServer — options plus request listener', () => {
     expect(() => createServer().listen(target as never)).toThrow(`net.Server.listen.${name}`);
   });
 
-  it('refuses a socket the program supplies: there is no HTTP parser for it', () => {
-    expect(() => createServer().emit('connection', {})).toThrow('http.Server.connection');
+  it('refuses the connection a net.Server has of one request: it is no stream of bytes', () => {
+    expect(() => createServer().emit('connection', new HttpFramedSocket())).toThrow(
+      'http.Server.connection',
+    );
   });
 });
 
