@@ -97,15 +97,16 @@ export async function removeReplacedPackages(
         await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
+      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
       for (const nested of await packagesIn(modules, list))
-        if (!tree.has(nested) && !targets.has(nested)) await take(nested);
+        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
     }
   }
 }
 
 /**
- * A lock without the packages below a directory no link leads to any more: they are the directory's
- * own. The lock may be older than the disk.
+ * A lock without the packages below a directory that are the directory's own: no link leads there any
+ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
  */
 export async function withoutUnlinked(
   vfs: Vfs,
@@ -118,8 +119,11 @@ export async function withoutUnlinked(
     if (!link || !resolved) continue;
     const at = joinPath(cwd, path);
     const text = await vfs.readlink(at).catch(() => null);
-    if (text !== null && joinPath(at, '..', text) === joinPath(cwd, resolved))
-      linked.push(resolved);
+    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
+    const parts = resolved.split('/');
+    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
+    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
+    if (links.every((link) => link === null)) linked.push(resolved);
   }
   const packages = Object.fromEntries(
     Object.entries(lock.packages).filter(
@@ -167,6 +171,25 @@ export function treeReader(vfs: Vfs, cwd: string) {
       () => false,
     );
   return { listed, list, locate };
+}
+
+/**
+ * What to write of a package below a linked directory. The same one that is there is the user's to
+ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
+ */
+export async function lacking<T extends PlacedPackage>(
+  vfs: Vfs,
+  cwd: string,
+  { relativePath, package: pkg }: PreparedInstallPackage<T>,
+): Promise<Record<string, Uint8Array>> {
+  const manifest = pkg.files['package.json'];
+  const wanted = manifest && identity(new TextDecoder().decode(manifest));
+  const dir = joinPath(cwd, relativePath);
+  if (!(await holds(vfs, dir, wanted))) return pkg.files;
+  const isThere = await Promise.all(
+    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
+  );
+  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
 }
 
 /** Whether `dir` is a copy of the package `files` make up, by name and version. */

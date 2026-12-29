@@ -72,8 +72,11 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an
 optional edge too. Refused by name: a package whose tarball bundles its own twin
 (`npm-client.bundled-twin`), `npm-shrinkwrap.json`, `yarn.lock`, locks v1/v2. A link is put on disk
-as npm puts it (2026-12-29): what stands in its place goes, its target never; what the target needs
-alone is written below the target. From a lock npm looks for what is missing along the edges, and a
+as npm puts it (2026-12-29); what the target needs alone is written below the target. The project's
+`node_modules` is the installer's, a directory behind a link is the user's: there a package that is
+the same stays with every edit (but for `npm ci`), one of another version is replaced, one nobody needs
+goes only while a lock and a link on disk say it is ours and no link of the user's is on the way. All
+removal goes through `tree-remover.ts` (`check:npm-removals`), which refuses the rest by the path. From a lock npm looks for what is missing along the edges, and a
 link has none, so it would not see a twin below one: `showLinked` (`ideal-tree.ts`) gives it one for
 that look.
 

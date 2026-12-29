@@ -1,7 +1,9 @@
 /**
  * Whatever an install, `ci` or uninstall does over a random project, what is the user's stays byte for
- * byte: all outside the project's `node_modules`, and what links lead to. Of a `node_modules` below a
- * linked directory only the names a registry has can change.
+ * byte: all outside the project's `node_modules`, and what links lead to. Below a directory of the
+ * user's a package of the registry's can come, go or change its version, but the one that stays keeps
+ * every edit, but for `ci`; beside the project, and behind a link of the user's, none goes. No refusal
+ * to remove is ever met.
  */
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
@@ -71,7 +73,8 @@ async function run(seed: number): Promise<void> {
       if (next() < 0.35) wanted[name] = pick(Object.keys(PUBLISHED[name]!));
     return wanted;
   };
-  const failing = () => (next() < 0.2 ? { scripts: { prepare: 'fails' } } : {});
+  const scripted = () =>
+    next() < 0.35 ? { scripts: { prepare: pick(['fails', 'works', 'works']) } } : {};
   await write(
     'package.json',
     JSON.stringify({ name: 'above', version: '1.0.0', dependencies: requests() }),
@@ -79,14 +82,26 @@ async function run(seed: number): Promise<void> {
   for (const dir of DIRECTORIES) {
     if (next() < 0.25) continue;
     const name = pick(['a', 'b', 'leaf']);
-    const manifest = { name, version: '1.0.0', dependencies: requests(), ...failing() };
+    const manifest = { name, version: '1.0.0', dependencies: requests(), ...scripted() };
     await write(`${dir}/package.json`, JSON.stringify(manifest));
     await write(`${dir}/src.js`, `// ${dir}\n`);
     if (next() < 0.3) await write(`${dir}/node_modules/mine/note.txt`, dir);
     if (next() < 0.2) await write(`${dir}/node_modules/.cache/x`, dir);
+    if (next() < 0.4) {
+      const version = pick(['1.0.0', '2.0.0']);
+      await write(
+        `${dir}/node_modules/leaf/package.json`,
+        JSON.stringify({ name: 'leaf', version }),
+      );
+      await write(`${dir}/node_modules/leaf/index.js`, `// edited in ${dir}\n`);
+    }
   }
   // Links of the user's or of another installer: inside, outside, to each other, to nothing.
-  await vfs.mkdir('/w/app/node_modules', { recursive: true });
+  if (next() < 0.1) {
+    await vfs.rm('/w/app/node_modules', { recursive: true, force: true });
+    await write('shared/kept.txt', 'x');
+    await vfs.symlink('../shared', '/w/app/node_modules');
+  } else await vfs.mkdir('/w/app/node_modules', { recursive: true });
   const link = (text: string, path: string) => vfs.symlink(text, `/w/${path}`).catch(() => {}); // something is there
   if (next() < 0.3) await link('../../real/a', 'app/libs/r');
   if (next() < 0.5) await link('_leaf@1.0.0@leaf', 'app/node_modules/leaf');
@@ -127,7 +142,7 @@ async function run(seed: number): Promise<void> {
         if (!isTheirs(at, wiped)) continue;
         // A link in the project's `node_modules` is the installer's to change; its target is not.
         if (isSymbolicLink) {
-          if (!at.startsWith('app/node_modules/')) found[at] = await vfs.readlink(`/w/${at}`);
+          if (!/^app\/node_modules(\/|$)/.test(at)) found[at] = await vfs.readlink(`/w/${at}`);
         } else if (isDirectory) await walk(at);
         else found[at] = await vfs.readFileText(`/w/${at}`);
       }
@@ -136,8 +151,29 @@ async function run(seed: number): Promise<void> {
     return found;
   };
 
+  /** Edited copies of a package: the version and the text of each. */
+  const copies = async () => {
+    const found: Record<string, readonly [version: string, text: string]> = {};
+    for (const dir of DIRECTORIES) {
+      if (dir.startsWith('app/node_modules/')) continue;
+      const at = `/w/${dir}/node_modules/leaf`;
+      if (!(await vfs.exists(`${at}/package.json`))) continue;
+      const { version } = JSON.parse(await vfs.readFileText(`${at}/package.json`));
+      const text = await vfs.readFileText(`${at}/index.js`).catch(() => '');
+      found[dir] = [version, text];
+    }
+    return found;
+  };
+
+  const warned: string[] = [];
   const common: InstallOptions = {
-    ...{ vfs, cwd: '/w/app', registry, runtimeTier: 'coi', onWarning: () => {} },
+    ...{
+      vfs,
+      cwd: '/w/app',
+      registry,
+      runtimeTier: 'coi',
+      onWarning: (line) => void warned.push(line),
+    },
     scripts: {
       run: async ({ command }) => ({
         ...{ code: command === 'fails' ? 1 : 0, signal: null, stdout: '', stderr: '' },
@@ -151,6 +187,7 @@ async function run(seed: number): Promise<void> {
     const command = pick(['install', 'install', 'ci', 'uninstall', 'edit']);
     history.push(command);
     const before = await snapshot(command === 'ci');
+    const own = await copies();
     if (command === 'edit') await project();
     if (next() < 0.15) await vfs.rm('/w/app/package-lock.json', { force: true });
     const outcome = await install({
@@ -159,9 +196,16 @@ async function run(seed: number): Promise<void> {
       ...(command === 'uninstall' && { uninstall: [pick(['a', 'b', 'leaf', 'tool'])] }),
     }).then(() => 'installed', String);
     history.push(outcome.split('\n')[0]!);
-    expect(await snapshot(command === 'ci'), `seed ${seed}: ${history.join(' | ')}`).toMatchObject(
-      before,
-    );
+    const story = `seed ${seed}: ${history.join(' | ')}`;
+    expect([outcome, ...warned].join(), story).not.toContain('is left as it is');
+    const now = await copies();
+    for (const [dir, [version, text]] of Object.entries(own)) {
+      if (!text.includes('edited')) continue;
+      if (dir === 'lib') expect(now[dir], story).toEqual([version, text]);
+      if (dir === 'real/a') expect(now[dir], story).toBeDefined();
+      if (command !== 'ci' && now[dir]?.[0] === version) expect(now[dir][1], story).toBe(text);
+    }
+    expect(await snapshot(command === 'ci'), story).toMatchObject(before);
   }
 }
 

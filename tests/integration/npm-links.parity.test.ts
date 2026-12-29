@@ -35,6 +35,7 @@ const REGISTRY: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   leaf: { '1.0.0': {}, '2.0.0': { bin: { leaf: 'index.js' } } },
   tool: { '1.0.0': { dependencies: { leaf: '1.0.0' } } },
   a: { '3.0.0': { bin: { a: 'index.js' } } },
+  bad: { '1.0.0': { scripts: { postinstall: 'exit 7' } } },
   // npm closes the cycle through two versions of each with a link.
   ca: { '1.0.0': { dependencies: { cb: '1.0.0' } }, '2.0.0': { dependencies: { cb: '2.0.0' } } },
   cb: { '1.0.0': { dependencies: { ca: '2.0.0' } }, '2.0.0': { dependencies: { ca: '1.0.0' } } },
@@ -121,7 +122,7 @@ async function onNode(): Promise<Host> {
       if (text.startsWith('-> ')) await symlink(text.slice(3), join(root, path));
       else await writeFile(join(root, path), text);
     },
-    remove: (path) => rm(join(root, path), { recursive: true }),
+    remove: (path) => rm(join(root, path), { recursive: true, force: true }),
     npm: (command) =>
       new Promise((resolve) => {
         const args = [command, '--no-audit', '--no-fund', '--ignore-scripts'];
@@ -155,7 +156,7 @@ function onRifty(): Host {
       if (text.startsWith('-> ')) await vfs.symlink(text.slice(3), `/w/${path}`);
       else await vfs.writeFile(`/w/${path}`, text);
     },
-    remove: (path) => vfs.rm(`/w/${path}`, { recursive: true }),
+    remove: (path) => vfs.rm(`/w/${path}`, { recursive: true, force: true }),
     npm: (command) =>
       install({
         ...{ vfs, cwd: '/w/app', runtimeTier: 'coi', ignoreScripts: true },
@@ -307,6 +308,17 @@ describe('a directory as a dependency', () => {
       ],
     ],
     [
+      'the project has a link for its `node_modules`',
+      [
+        {
+          ...A,
+          'app/shared/kept.txt': 'x',
+          'app/node_modules': '-> shared',
+          ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }),
+        },
+      ],
+    ],
+    [
       'the one around the project',
       [
         {
@@ -327,6 +339,16 @@ describe('a directory as a dependency', () => {
           'app/node_modules/.pnpm/a@3.0.0/node_modules/a/index.js': 'edited',
           'app/node_modules/a': '-> .pnpm/a@3.0.0/node_modules/a',
           ...app({ dependencies: { a: '3.0.0' } }),
+        },
+      ],
+    ],
+    [
+      'an edited package below it, without a record',
+      [
+        { ...A, ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }) },
+        {
+          'app/libs/a/node_modules/leaf/index.js': 'edited',
+          'app/node_modules/.package-lock.json': null,
         },
       ],
     ],
@@ -479,6 +501,17 @@ describe('the npm command', () => {
       'a cycle closed with a link, scripts on',
       files({ dependencies: { ca: '1.0.0' } }),
       ['npm install', 'npm ci'],
+    ],
+    [
+      'a package in its place, beside one whose script fails',
+      {
+        'package.json': JSON.stringify({
+          ...{ name: 'app', version: '1.0.0' },
+          dependencies: { tool: 'file:libs/tool', leaf: '2.0.0' },
+        }),
+        'libs/tool/package.json': JSON.stringify({ name: 'tool', version: '1.5.0' }),
+      },
+      ['npm install', 'npm install tool@1.0.0 bad'],
     ],
     [
       "the user's files in its `node_modules`",

@@ -4,7 +4,7 @@ status: draft
 title: "`node --test` in the in-process parity runner counts a file as a test"
 created: 2026-12-29
 why: A parity case of `node --test` with a process per file prints another report than Node, though the browser prints Node's
-sources: ["PR #1999", docs/public/compat/test.md]
+sources: ["PR #1999"]
 code: [tools/node-parity-runner/src/run-in-rifty.ts]
 ---
 

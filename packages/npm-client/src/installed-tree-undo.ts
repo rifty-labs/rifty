@@ -101,10 +101,13 @@ export async function treeUndo(
     },
     async undo() {
       if (!hadTree) await remover.removeModules();
-      for (const [path, aside] of moves.reverse()) {
-        if (!hadTree && path.startsWith('node_modules/')) continue;
-        await remove(path);
-        if (aside !== null) await remover.move(aside, path);
+      const back = moves.reverse().filter(([path]) => hadTree || !path.startsWith('node_modules/'));
+      // First what is new: once a link is back in its place, a path below it is the directory's.
+      for (const [path, aside] of back) if (aside === null) await remove(path);
+      for (const [path, aside] of back) {
+        if (aside === null) continue;
+        await (remover.isModules(path) ? remover.removeModules(path) : remove(path));
+        await remover.move(aside, path);
       }
       for (const [dir, before] of emptied)
         for (const name of await names(dir)) if (!before.has(name)) await remove(`${dir}/${name}`);

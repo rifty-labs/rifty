@@ -15,8 +15,13 @@ export interface TreeRemover {
   removeFile(path: string): Promise<void>;
   /** Aside, and back. */
   move(from: string, to: string): Promise<void>;
-  /** `npm ci`, and an install that had no `node_modules`: the project's own goes whole. */
-  removeModules(): Promise<void>;
+  /** A whole `node_modules`, for `npm ci` and an install that has made it: the project's, or that of
+   * a linked directory. */
+  removeModules(path?: string): Promise<void>;
+  /** The project's `node_modules`, or that of a linked directory. */
+  isModules(path: string): boolean;
+  /** Those that are links: npm puts a directory in place of each. */
+  linkedModules(): Promise<readonly string[]>;
   /** Whether a package of the project's can be there. */
   isPlace(path: string): boolean;
   /** Paths links lead to that no registry gave: they are somebody's. */
@@ -25,6 +30,8 @@ export interface TreeRemover {
 
 /** Entries of `node_modules` that are the installer's own beside the packages. */
 const OWN_ENTRY = /^(?:\.bin|\.package-lock\.json|\..+-[a-z0-9]{8})$/;
+/** Where `treeUndo` keeps a `node_modules` that was a link. */
+const ASIDE_MODULES = /^(|.*\/)\.node_modules-[a-z0-9]{8}$/;
 
 export async function treeRemover(
   vfs: Vfs,
@@ -48,7 +55,12 @@ export async function treeRemover(
       () => true,
       () => false,
     );
+  const isModules = (path: string) => modules.includes(`${path}/`);
   const assertOurs = async (path: string): Promise<void> => {
+    const aside = ASIDE_MODULES.exec(path)?.[1];
+    if (aside !== undefined && isModules(`${aside}node_modules`)) return;
+    // A link where a `node_modules` belongs.
+    if (isModules(path) && (await isLink(path))) return;
     const parts = path.split('/');
     const first = parts.indexOf('node_modules');
     const isInside =
@@ -73,6 +85,7 @@ export async function treeRemover(
   };
   return {
     targets,
+    isModules,
     isPlace: placesBelow(linked),
     async remove(path) {
       await assertOurs(path);
@@ -87,8 +100,14 @@ export async function treeRemover(
       if (host === undefined) throw new TypeError('no host to move with');
       await host.rename(at(from), at(to));
     },
-    async removeModules() {
-      await rm('node_modules');
+    async removeModules(path = 'node_modules') {
+      if (!isModules(path)) throw refusal(path, 'it is not a node_modules of the project');
+      await rm(path);
+    },
+    async linkedModules() {
+      const found: string[] = [];
+      for (const dir of modules) if (await isLink(dir.slice(0, -1))) found.push(dir.slice(0, -1));
+      return found;
     },
   };
 }

@@ -21,6 +21,11 @@ Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None los
 | A lock names a package in another installer's store (`node_modules/.pnpm/…`), `npm ci` | the link is there, the package may not be | the same |
 | The directory is called as a package rifty substitutes (`"esbuild": "file:libs/a"`) | installs | refused, `shadow recipe requires a resolved version` |
 | `overrides` name a directory (`"leaf": "file:libs/l"`) | installs | refused, `npm-alias-target` |
+| The user has the directory behind a link of their own, and it is no longer asked for | the packages below it go, unless edited | they stay |
+| A dangling link in `node_modules` nobody asks for | goes | stays |
+| `node_modules/.bin` is a link | installs | refused by the path |
+| A file of the user's at a directory's command | stays where the command has no file, else a link takes its place | goes where the command has no file and a script ran, else stays |
+| A linked directory inside another one | its packages are in the lock, not on disk | on disk too |
 | Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
 
 Beside it, not of links: npm unpacks a tarball's `.gitignore` as `.npmignore` where the package has none.

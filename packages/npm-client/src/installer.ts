@@ -27,7 +27,7 @@ import {
   scriptedPackages,
 } from './install-scripts.ts';
 import { placedPackages } from './install-tree.ts';
-import { removeReplacedPackages, withoutUnlinked } from './installed-tree-cleanup.ts';
+import { lacking, removeReplacedPackages, withoutUnlinked } from './installed-tree-cleanup.ts';
 import {
   dropTreeRecord,
   finishedPackages,
@@ -508,7 +508,7 @@ export async function install(
   // Not of a tree that has been replaced.
   const proof =
     !replacesTree && isProof(opts.vfs, opts.cwd, record, opts.keptTree === true) ? record : null;
-  const { finished, anew } = await finishedPackages(
+  const { finished: proven, anew } = await finishedPackages(
     opts.vfs,
     opts.cwd,
     proof,
@@ -516,6 +516,15 @@ export async function install(
     lockfile,
     bins.links,
   );
+  const finished = new Set(proven);
+  const toFill = new Map<string, Readonly<Record<string, Uint8Array>>>();
+  for (const prepared of preparedPackages) {
+    const { relativePath, package: pkg } = prepared;
+    if (replacesTree || relativePath.startsWith('node_modules/') || pkg.isInstalled) continue;
+    const files = await lacking(opts.vfs, opts.cwd, prepared);
+    if (Object.keys(files).length === 0) finished.add(relativePath);
+    else toFill.set(relativePath, files);
+  }
   const toRun =
     opts.ignoreScripts === true
       ? []
@@ -528,7 +537,12 @@ export async function install(
     const { relativePath, package: pkg } = prepared;
     if (pkg.isInstalled) return [];
     const shim = twinPaths.has(relativePath) ? undefined : shimFilesOf(pkg);
-    if (!shim) return finished.has(relativePath) ? [] : [prepared];
+    const files = toFill.get(relativePath) ?? pkg.files;
+    const modes = Object.fromEntries(
+      Object.entries(pkg.modes ?? {}).filter(([file]) => file in files),
+    );
+    if (!shim)
+      return finished.has(relativePath) ? [] : [{ ...prepared, package: { ...pkg, files, modes } }];
     // An unchanged package gets the files of this rifty's shim alone.
     const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
     return [{ ...prepared, package: { ...pkg, files: { ...pkg.files, ...shim }, ...own } }];
@@ -550,6 +564,8 @@ export async function install(
     await dropTreeRecord(opts.vfs, opts.cwd, remover);
     if (toRun.length + linkedToRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, remover, [...toLink, ...links]);
+    for (const path of await remover.linkedModules())
+      await (changes?.vacate(path) ?? remover.removeFile(path));
     // A replaced tree has nothing but what links lead to: what goes there is placed anew.
     if (!replacesTree || paths.some((path) => !path.startsWith('node_modules/')))
       await removeReplacedPackages(
@@ -640,7 +656,7 @@ export async function install(
     checkpoint();
   } catch (error) {
     if (changes !== undefined) {
-      await changes.undo();
+      await changes.undo().catch((failed: Error) => opts.onWarning?.(failed.message));
       if (proof !== null) await restoreTreeRecord(opts.vfs, opts.cwd, proof);
     }
     throwIfAborted(opts.signal);
