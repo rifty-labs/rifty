@@ -1,0 +1,1 @@
+- A program that replaces `JSON.stringify` or `JSON.parse` (a test's stub) keeps its files: a child's calls to its owner were written with the replaced one, and each failed.

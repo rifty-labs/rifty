@@ -155,7 +155,8 @@ type HttpBuiltinFactory = (
 export const NO_OWN_TLS =
   "the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`)";
 
-export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
+/** `tls.connect` to a host outside, by the page's fetch; `undefined`: to a program of the project. */
+export let connectHttpTls: ((...args: unknown[]) => object | undefined) | undefined;
 /** Throws what Node's `tls.createSecureContext` does of its options. */
 export let checkSecureContext = (_options: Record<string, unknown>): void => {
   throw new NotImplementedError('tls.createSecureContext');

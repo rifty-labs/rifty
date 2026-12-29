@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -48,20 +49,26 @@ const files = {
   ),
 };
 
-// A pnpm tarball from the lane cache, verified against its lock (`tests/registry-locks/<scenario>`).
-async function pnpmTarball(entries: Map<string, Buffer>, scenario: string, version: string) {
+// A tarball from the lane cache, verified against its lock (`tests/registry-locks/<scenario>`).
+async function laneTarball(
+  entries: Map<string, Buffer>,
+  scenario: string,
+  name: string,
+  version: string,
+) {
   const upstream = registryUpstream({});
   const locks = collectLockTarballs([`tests/registry-locks/${scenario}`], upstream);
   await prefetchLockTarballs(locks, upstream, tarballCacheDir(process.env));
-  const pnpm = locks.get(`/pnpm/-/pnpm-${version}.tgz`);
-  if (!pnpm) throw Error('Missing pnpm fixture lock');
-  const bytes = readCached(tarballCacheDir(process.env), pnpm);
-  if (!bytes) throw Error('Missing verified pnpm tarball');
-  entries.set(`GET ${pnpm.path}`, Buffer.from(bytes));
+  const tarball = locks.get(`/${name}/-/${name}-${version}.tgz`);
+  if (!tarball) throw Error(`Missing ${name} fixture lock`);
+  const bytes = readCached(tarballCacheDir(process.env), tarball);
+  if (!bytes) throw Error(`Missing verified ${name} tarball`);
+  entries.set(`GET ${tarball.path}`, Buffer.from(bytes));
+  return tarball;
 }
 
 async function terminalRegistry(entries: Map<string, Buffer>) {
-  await pnpmTarball(entries, 'bu-pnpm', '11.5.2');
+  await laneTarball(entries, 'bu-pnpm', 'pnpm', '11.5.2');
   const dist = { tarball: semver.dist.upstreamTarball, integrity: semver.dist.upstreamIntegrity };
   entries.set(
     'GET /semver',
@@ -534,7 +541,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     return { install, globalRequests, version, add, requests, read };
   };
   try {
-    await pnpmTarball(registry.entries, 'bu-pnpm-latest-11', '11.29.1');
+    await laneTarball(registry.entries, 'bu-pnpm-latest-11', 'pnpm', '11.29.1');
     mkdirSync(home);
     // The store on another device, as rifty's: its project is the root of its own mount (pnpm keeps
     // the store in HOME); native needs the explicit dir to stay on `/dev/shm` (backlog/runtime-js/fs-hard-links).
@@ -567,5 +574,55 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     registry.close();
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Excalidraw's lock pins esbuild 0.19.10: its postinstall ended the install by `Unsupported platform`.
+test('pnpm installs esbuild 0.19.10 and 0.18.20, and both compile as in Node', async ({ page }) => {
+  test.setTimeout(240_000);
+  const dir = mkdtempSync(join(tmpdir(), 'pnpm-esbuild-'));
+  const registry = await replay(dir);
+  try {
+    const { entries } = registry;
+    await laneTarball(entries, 'bu-pnpm', 'pnpm', '11.5.2');
+    const versions: Record<string, object> = {};
+    for (const version of ['0.19.10', '0.18.20']) {
+      const wrapper = `esbuild-${version}.tgz`;
+      entries.set(
+        `GET /esbuild/-/${wrapper}`,
+        readFileSync(`tests/integration/fixtures/registry/twin-wrappers/${wrapper}`),
+      );
+      const twin = await laneTarball(entries, 'bu-pnpm-esbuild', 'esbuild-wasm', version);
+      const dist = { tarball: `${registry.origin}${twin.path}`, integrity: twin.integrity };
+      versions[version] = { name: 'esbuild-wasm', version, dist };
+    }
+    entries.set(
+      'GET /esbuild-wasm',
+      Buffer.from(JSON.stringify({ name: 'esbuild-wasm', versions })),
+    );
+    const app: Record<string, string> = {};
+    const fixtures = new URL('./fixtures/pnpm-esbuild/', import.meta.url);
+    for (const name of readdirSync(fixtures))
+      app[name] = readFileSync(new URL(name, fixtures), 'utf8');
+    await gotoHarness(page);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-esbuild', app);
+    try {
+      await workbench.run('npm install -g pnpm@11.5.2');
+      await workbench.run('pnpm install --frozen-lockfile');
+      const { stdout } = await workbench.run('node use.cjs');
+      // Node 24.16.0 with the native releases.
+      const code = 'var n=(e=>(e[e.x=1]="x",e))(n||{});export const a=1;\n';
+      const bundle =
+        '(() => {\n  // b.ts\n  var b = 2;\n\n  // <stdin>\n  console.log(b);\n})();\n';
+      expect(stdout.trim().split(/\r?\n/)).toEqual(
+        ['0.19.10', '0.18.20'].map((version) => JSON.stringify([version, code, bundle])),
+      );
+      await workbench.dispose();
+    } finally {
+      await closeOwner(page);
+    }
+  } finally {
+    registry.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

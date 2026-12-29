@@ -581,12 +581,35 @@ test("[fault: observable-order] a restart after a service worker without preview
             port: 5197,
           })
           .then(() => 'started', said);
+        const container = navigator.serviceWorker;
+        // #1909: hung here twice, and nothing told in which step.
+        const step = async <T>(name: string, done: Promise<T>): Promise<T> => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const late = new Promise<never>((_, reject) => {
+            timer = setTimeout(async () => {
+              const { installing, waiting, active } = (await container.getRegistration()) ?? {};
+              const workers = { installing, waiting, active, controller: container.controller };
+              const states = Object.entries(workers).map(
+                ([at, worker]) => `${at}: ${worker ? `${worker.scriptURL} ${worker.state}` : '-'}`,
+              );
+              reject(new Error(`${name} took over 30 s; ${states.join(', ')}`));
+            }, 30_000);
+          });
+          return await Promise.race([done, late]).finally(() => clearTimeout(timer));
+        };
         // The same scope's registration takes the other script: it skips waiting and claims the page.
-        await navigator.serviceWorker.register(sw);
-        while (!navigator.serviceWorker.controller?.scriptURL.endsWith(sw))
-          await new Promise((resolve) => setTimeout(resolve, 20));
+        const taken = new Promise<void>((resolve) =>
+          container.addEventListener('controllerchange', () => {
+            if (container.controller?.scriptURL.endsWith(sw)) resolve();
+          }),
+        );
+        await step('register()', container.register(sw));
+        await step('the change of the controller', taken);
         const preview = { src: 'kept' };
-        const restarted = await sandbox.restart({ preview }).then(() => 'relaunched', said);
+        const restarted = await step(
+          'restart()',
+          sandbox.restart({ preview }).then(() => 'relaunched', said),
+        );
         return {
           started,
           restarted,

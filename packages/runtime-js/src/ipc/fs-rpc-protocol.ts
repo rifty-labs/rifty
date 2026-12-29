@@ -15,6 +15,8 @@ export const FS_RPC_CHUNK = 256 * 1024;
 const READ_HEAD_HEADER_BYTES = 8;
 const READ_RANGE_HEADER_BYTES = 16;
 const WRITE_HEADER_BYTES = 12;
+/** Before a program's. */
+const { parse, stringify } = JSON;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -222,7 +224,7 @@ export function encodeFsWriteChunkRequest(
   first: boolean,
   mode: number | undefined,
 ): Uint8Array {
-  return encodeWrite(JSON.stringify(path), data, first ? (mode ?? Number.NaN) : -1);
+  return encodeWrite(stringify(path), data, first ? (mode ?? Number.NaN) : -1);
 }
 
 export function decodeFsWriteChunkRequest(payload: Uint8Array): FsWriteChunkRequest {
@@ -232,7 +234,7 @@ export function decodeFsWriteChunkRequest(payload: Uint8Array): FsWriteChunkRequ
   }
   let path: unknown;
   try {
-    path = JSON.parse(text);
+    path = parse(text);
   } catch {
     path = undefined;
   }

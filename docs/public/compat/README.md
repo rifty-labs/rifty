@@ -14,13 +14,13 @@ from test RESULTS is tracked in `docs/backlog/toolchain-build/compat-matrix-test
 - [fs.md](./fs.md) — `node:fs` runtime VFS subset
 - [streams.md](./streams.md) — `node:stream` subset
 - [http.md](./http.md) — `node:http` / browser-local port registry subset
-- [crypto.md](./crypto.md) — `node:crypto`: hashes, HMAC, random; keys, signatures, password hashing, ciphers, key generation, ECDH/DH, RSA encryption (Node's own, ADR-0630); X509Certificate refuses by name; primes, argon2 absent
+- [crypto.md](./crypto.md) — `node:crypto`: hashes, HMAC, random; keys, signatures, password hashing, ciphers, key generation, ECDH/DH, RSA encryption (Node's own, ADR-0630); X.509 certificates; primes, argon2 absent
 - [zlib.md](./zlib.md) — `node:zlib` deflate family and CRC-32 (ADR-0573)
 - [ts-language-service.md](./ts-language-service.md) — in-browser `ts.LanguageService` over the VFS (`@riftydev/ts-language-service`, ADR-0166)
 - [package-tooling.md](./package-tooling.md) — real package CLIs in the browser shell (Prettier, ESLint, typed `typescript-eslint`)
-- [esbuild-js-api.md](./esbuild-js-api.md) — direct CJS/ESM and Vite 7.3.6 share exact registry-owned esbuild 0.28.0 over guest VFS; CLI and D4 gaps stay loud (ADR-0226/0308/0311)
-- [lightningcss.md](./lightningcss.md) — COI range twin over upstream lightningcss-wasm (parity vs native Node 24; `projectRoot` hash ceiling), no-COI exact 1.32.0; node-entry/version/acquisition refusals, missing CLI/types (ADR-0543/0361/0371)
-- [sass-embedded.md](./sass-embedded.md) — exact sass-embedded 1.100.0 facade over the exact pure-JS Sass twin; direct construction, initialized-compiler reflection, CLI/watch/types gaps, and the sync-importer divergence stay visible (ADR-0344)
+- [esbuild-js-api.md](./esbuild-js-api.md) — the requested version of upstream esbuild-wasm with and without COI; what is left out without COI (ADR-0539, ADR-0543)
+- [lightningcss.md](./lightningcss.md) — the version asked for over upstream lightningcss-wasm, with and without COI (parity vs native Node 24; `projectRoot` hash ceiling); node-entry/version/acquisition refusals, missing CLI/types (ADR-0543/0361/0371)
+- [sass-embedded.md](./sass-embedded.md) — sass-embedded of the version asked for as a facade over the pure-JS sass of that version; direct construction, initialized-compiler reflection, CLI/watch/types gaps, and the sync-importer divergence stay visible (ADR-0344)
 - [git.md](./git.md) — git over the VFS (isomorphic-git, ADR-0167); offline-faithful porcelain + smart-HTTP network ceiling
 - [vite-command.md](./vite-command.md) — playground `vite` command through the installed `.bin` CLI (ADR-0174)
 - [vitest.md](./vitest.md) — `vitest run` for exactly vitest 4.1.11 on Vite 8.4.1 in the browser shell (COI), both pools; unclaimed modes and versions stay loud or ⚠️

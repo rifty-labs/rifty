@@ -162,7 +162,9 @@ export const ALLOWED = [
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 3,
-  'packages/net/src/http/client-upgrade.ts': 3,
+  // One text in two files: the names of its bindings count, its three calls are as before.
+  'packages/net/src/http/client-upgrade.ts': 2,
+  'packages/net/src/http/client-upgrade-file.ts': 4,
   'packages/net/src/ws/bridge.ts': 4,
   'packages/net/src/ws/in-process.ts': 11,
   'packages/kernel/src/process-manager.ts': 3,

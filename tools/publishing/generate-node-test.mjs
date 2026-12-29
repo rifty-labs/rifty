@@ -1,6 +1,6 @@
 // Node v24.16.0's `node:test` and `node --test` (vendored, pinned) → runtime-js
 // `builtins/node-test/generated/` as one on-demand file (ADR-0640; the conveyor of ADR-0574/0580). Whole:
-// `test`, `test/reporters`, `internal/test_runner/*` but coverage, snapshots and the rerun reporter,
+// `test`, `test/reporters`, `internal/test_runner/*` but coverage and the rerun reporter,
 // `internal/{error_serdes,priority_queue}`. Selected: `internal/{errors,util}` (`ERR_TEST_FAILURE` is no
 // start's to carry). Every other id is a binding, in `packages/runtime-js/src/builtins/node-test/node-test.ts`,
 // printed after them.
@@ -55,6 +55,8 @@ export const PINS = {
     '703c91cd034964dfb41deed5e79971fe061ab154220d8a8bb5adcc9af48b06bc',
   'lib/internal/test_runner/runner.js':
     '663a5da66ce78c74b7f8931ff37f3cda93bd5f7eb7c024a367b4d3a83ddd29f1',
+  'lib/internal/test_runner/snapshot.js':
+    '8dd698b2ef8b6f43aca31b2317dc4cb06b7853f0fdc0e88168ee75bbbfaf8c16',
   'lib/internal/test_runner/test.js':
     '602b17dbf3643a341850f6bdcd673f07efabab74163dfcc8f61c954976211740',
   'lib/internal/test_runner/tests_stream.js':
@@ -72,13 +74,13 @@ const OWN = (id) => `lib/${id}.js` in PINS;
 const EXPECTED = {
   bindings: {
     undefined: [],
-    assert: ['[computed]', 'fail', 'ok', 'throws'],
+    assert: ['[computed]', 'fail', 'ok', 'strictEqual', 'throws'],
     async_hooks: ['AsyncResource', 'createHook', 'executionAsyncId'],
     buffer: ['Buffer'],
     child_process: ['spawn'],
     diagnostics_channel: ['tracingChannel'],
     events: ['on', 'once'],
-    fs: ['createWriteStream', 'readFileSync'],
+    fs: ['createWriteStream', 'mkdirSync', 'readFileSync', 'writeFileSync'],
     'internal/abort_controller': ['AbortController', 'AbortSignal'],
     'internal/assert': [],
     'internal/assert/utils': ['innerOk'],
@@ -102,11 +104,6 @@ const EXPECTED = {
     'internal/streams/transform': [],
     'internal/test_runner/coverage': ['setupCoverage'],
     'internal/test_runner/reporter/rerun': ['reportReruns'],
-    'internal/test_runner/snapshot': [
-      'SnapshotManager',
-      'setDefaultSnapshotSerializers',
-      'setResolveSnapshotPath',
-    ],
     'internal/timers': ['TIMEOUT_MAX'],
     'internal/url': ['URL', 'URLParse', 'fileURLToPath', 'isURL', 'pathToFileURL'],
     'internal/util/colors': [
@@ -140,7 +137,7 @@ const EXPECTED = {
     ],
     'internal/watch_mode/files_watcher': ['FilesWatcher'],
     os: ['availableParallelism', 'hostname'],
-    path: ['isAbsolute', 'relative', 'resolve', 'sep'],
+    path: ['dirname', 'isAbsolute', 'relative', 'resolve', 'sep'],
     'rifty/io-errors': ['kIsNodeError'],
     stream: ['PassThrough', 'compose'],
     timers: [
@@ -154,7 +151,7 @@ const EXPECTED = {
     'timers/promises': ['scheduler', 'setImmediate', 'setInterval', 'setTimeout'],
     util: ['inspect'],
     v8: ['DefaultDeserializer', 'DefaultSerializer', 'deserialize', 'serialize'],
-    vm: ['runInNewContext'],
+    vm: ['createContext', 'runInContext', 'runInNewContext'],
   },
   internalBindings: ['errors', 'types', 'util', 'uv'],
   hostGlobals: ['Infinity', 'arguments', 'undefined'],

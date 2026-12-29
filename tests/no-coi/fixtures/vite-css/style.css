@@ -1,0 +1,6 @@
+.panel {
+  border: 1px solid oklch(0.72 0.11 178);
+  & > p {
+    color: color-mix(in oklab, teal, black 20%);
+  }
+}

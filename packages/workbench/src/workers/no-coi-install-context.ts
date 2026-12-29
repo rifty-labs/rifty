@@ -1,6 +1,6 @@
 import { bindHostFetch } from '@riftydev/io/internal/primitives';
 import { asyncVfs } from '@riftydev/vfs/internal';
-import { countWrites, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { countWrites, replicaRetry, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import type { NoCoiInstallClaims } from './no-coi-install-claims.ts';
@@ -19,6 +19,11 @@ export function createNoCoiInstallContext() {
     fs: guarded.fs,
     // Validated snapshot payloads may replace a whole target subtree, including old claims.
     applicationFs: raw,
+    /** What twin delivery asks of the disk; the views over the store do not carry its retry. */
+    twinDurability: {
+      fence: guarded.fs.fence?.bind(guarded.fs),
+      retryReplica: replicaRetry(raw),
+    },
     // Structured clone owns the snapshot copy; guest reads remain detached.
     readRecoveryFile: (path: string) => raw.readFileBytesSync(path),
     claims: guarded.claims,

@@ -79,9 +79,10 @@ function registry(urlInMetadata = tarball) {
     createTwinDelivery({
       fs,
       cachePrefix: `${root}/.twin+`,
+      refused: async () => {},
       flush: async (dir) => {
         await flush(dir);
-        return true;
+        return null;
       },
       registry: twinRegistry(origin, route, fetcher),
       registryKey: JSON.stringify([origin, route]),
@@ -274,7 +275,7 @@ it('heals failed OPFS publication and ignores unrelated ledger entries, even pas
     const close = open();
     for (let i = 0; i < 25; i++) authority.writeFileSync(`/other${i}`, new Uint8Array([1]));
     expect((await fs.flush()).total).toBe(25);
-    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed: ./);
     expect((await fs.flush()).total).toBe(25);
     full = false;
     const path = await load();
@@ -299,13 +300,14 @@ it('joins publication before permitting project removal', async () => {
   const session = createTwinDelivery({
     fs,
     cachePrefix: `${root}/.twin+`,
+    refused: async () => {},
     registry: twinRegistry(origin, base, fetcher),
     registryKey: base,
     async flush(dir) {
-      if (!fs.existsSync(`${dir}/.rifty-twin-ready.json`)) return true;
+      if (!fs.existsSync(`${dir}/.rifty-twin-ready.json`)) return null;
       started();
       await disk;
-      return true;
+      return null;
     },
   });
   const loading = expect(session.ensure(request)).rejects.toThrow(/abort|closed/i);
@@ -396,12 +398,12 @@ it.each(
     });
     let close = open();
     full = true;
-    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed: ./);
     if (mode === 'reopen') {
       await close();
       close = open();
     }
-    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed: ./);
     expect(hits).toEqual([]);
     await fs.syncFile(`${tree}/data.db`);
     expect(fs.isPersistenceClean(`${tree}/node_modules`)).toBe(true);
@@ -512,7 +514,7 @@ it.each(
       expectVersionPaths(batches, dirname(first));
       let finish = open();
       second = true;
-      await expect(load(other)).rejects.toThrow(/^twin cache persistence failed$/);
+      await expect(load(other)).rejects.toThrow(/^twin cache persistence failed: ./);
       expect(pending).toEqual([]);
       expect(await vfs.readFile(db)).toEqual(bytes);
       // fsync on the replica (ADR-0682): in the call with nothing unsaved, else after the drain before
@@ -571,7 +573,8 @@ it.each(['stall', 'metadata', 'tarball'] as const)(
     const session = createTwinDelivery({
       fs,
       cachePrefix: `${root}/.twin+`,
-      flush: async () => true,
+      refused: async () => {},
+      flush: async () => null,
       registryKey: base,
       registry: twinRegistry(origin, base, async (url, init) => {
         if (phase === 'tarball' && !url.endsWith('.tgz')) {

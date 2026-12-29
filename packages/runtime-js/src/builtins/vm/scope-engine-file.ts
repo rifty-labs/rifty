@@ -19,6 +19,7 @@ import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node
 import { URLConstructor, fileURLToPathPosix } from '../../internal/posix-file-url.ts';
 import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
+import { coverage } from '../../module-loader/coverage-edits.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
@@ -54,6 +55,7 @@ const host = {
   isModuleNamespaceObject,
   runtimeProxy,
   installedProxyIdentity,
+  coverage,
   rewriteScript,
   maskContextText,
   maskSource,

@@ -4,5 +4,8 @@
   "dependencies": {
     "dd-trace": "6.32.0",
     "hot-shots": "19.0.0"
+  },
+  "optionalDependencies": {
+    "@oxc-parser/binding-wasm32-wasi": "0.163.0"
   }
 }

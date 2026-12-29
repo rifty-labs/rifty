@@ -1,27 +1,10 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { matchesGlob } from '@riftydev/runtime-js/builtins/path';
 import type { ShellOptions } from '@riftydev/shell';
 import { npmSettings } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv } from './npm-lifecycle.ts';
 import { npmLog, validateLogLevel } from './npm-log.ts';
 import { quoteShellWord } from './npm-script-arguments.ts';
-import { checkSettings, nearestNpmPrefix, readManifestFile } from './npm-scripts.ts';
-
-// A broad inclusion does not undo an exclusion. A later pattern named by the exclusion does.
-function includesWorkspace(relative: string, patterns: readonly string[]): boolean {
-  let member = false;
-  let excluded: string[] = [];
-  for (const raw of patterns) {
-    const pattern = raw.replace(/^!?(?:\.\/|\/)?/, '').replace(/\/$/, '');
-    if (raw.startsWith('!')) excluded.push(pattern);
-    else {
-      excluded = excluded.filter((negative) => !matchesGlob(pattern, negative));
-      if (matchesGlob(relative, pattern)) member = true;
-    }
-  }
-  // As glob ignores: `dir/**` names `dir` itself too.
-  return member && !excluded.some((pattern) => matchesGlob(`${relative}/`, pattern));
-}
+import { type NpmProject, checkSettings, npmProject, readManifestFile } from './npm-scripts.ts';
 
 /** npm exec runs in the caller's directory, or the member's root in a workspace.
  * Package variables and .npmrc come from the local prefix in either case. */
@@ -32,18 +15,15 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   binDir,
   noInstall,
 ) => {
-  let workspace: { cwd: string; manifest: Readonly<Record<string, unknown>> } | undefined;
+  let project: NpmProject | undefined;
   const config = await npmSettings(vfs, {
     cwd: ctx.cwd,
     env: ctx.env,
     args: noInstall ? ['exec', '--no-yes'] : ['exec'],
-    findPrefix: () =>
-      nearestNpmPrefix(vfs, ctx.cwd, (root, nearest, { patterns, manifest }) => {
-        const relative = nearest.slice(root === '/' ? 1 : root.length + 1);
-        if (!includesWorkspace(relative, patterns)) return false;
-        workspace = { cwd: nearest, manifest };
-        return true;
-      }),
+    async findPrefix() {
+      project = await npmProject(vfs, ctx.cwd);
+      return project.prefix;
+    },
   }).catch((error: unknown) => {
     if (!(error instanceof Error && 'code' in error && error.code === 'EWORKSPACESCONFIG'))
       throw error;
@@ -63,14 +43,14 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const cwd = workspace?.cwd ?? ctx.cwd;
-  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!workspace), {
+  const cwd = project?.member ?? ctx.cwd;
+  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!project?.member), {
     event: 'npx',
     command: quoteShellWord(bin, true),
     path: cwd,
     // npm 11.21.3 still starts a local bin with absent or malformed package.json.
     manifest:
-      workspace?.manifest ?? (await readManifestFile(vfs, config.localPrefix).catch(() => ({}))),
+      project?.manifest ?? (await readManifestFile(vfs, config.localPrefix).catch(() => ({}))),
     binDir,
   });
   // dash drops environment entries it cannot import as variables, bash passes them on.

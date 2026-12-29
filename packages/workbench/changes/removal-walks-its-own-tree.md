@@ -1,0 +1,1 @@
+- Removing a directory costs the owner what it holds, not the size of the whole store: Yarn's own clean-up at the end of an install of Jest walked every path about two thousand times.

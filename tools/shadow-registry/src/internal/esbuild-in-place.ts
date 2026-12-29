@@ -122,6 +122,7 @@ function run(feature, args, { input, cwd }) {
   if (stderr.length > 0) process.stderr.write(stderr);
   if (status === undefined) throw refuse(feature, 'its run waits for something');
   if (status !== 0) throw new Error(\`Command failed: node bin/esbuild \${args.join(' ')}\\n\${stderr}\`);
+  if (output[1].length === 0) throw refuse(feature, 'its run gives no answer');
   return Buffer.concat(output[1]);
 }
 
@@ -153,7 +154,7 @@ function inPlace(name) {
 const facade = {};
 const own = { default: { value: facade, enumerable: true } };
 for (const name of ['transformSync', 'formatMessagesSync', 'analyzeMetafileSync'])
-  own[name] = { value: inPlace(name), enumerable: true };
+  if (name in esbuild) own[name] = { value: inPlace(name), enumerable: true };
 module.exports = Object.defineProperties(facade, {
   ...Object.getOwnPropertyDescriptors(esbuild),
   ...own,
