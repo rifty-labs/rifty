@@ -794,6 +794,7 @@ describe('shadow recipe v2 data authority', () => {
       omittedOptionalDependencies: {},
       peerDependencies: lightningRegistryGolden.peerDependencies,
       bundledDependencies: lightningRegistryGolden.bundleDependencies,
+      nodeEntry: ['import', 'require'],
       unsupportedFeature: 'lightningcss.acquisition',
     });
   });
@@ -1022,18 +1023,12 @@ describe('shadow recipe v2 data authority', () => {
         schema: 2,
         admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       },
-      // No-COI keeps the exact 1.32.0 twin; COI resolves the requested range (ADR-0543 shape).
-      {
-        id: 'rifty.shadow-substitution.lightningcss.v2',
-        schema: 2,
-        admission: { kind: 'semver-admits', unsupportedFeature: 'lightningcss.version' },
-      },
       {
         id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
         schema: 2,
         admission: {
           kind: 'requested-range',
-          provenRange: '^1.32.0',
+          provenRange: '^1.23.0',
           unsupportedFeature: 'lightningcss.version',
         },
       },

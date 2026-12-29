@@ -5,7 +5,7 @@ import {
   browserTwinHooks,
   needsBrowserTwin,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
-import { detectTwins } from './no-coi-twin-detection.ts';
+import { detectTwins, refuseThreads } from './no-coi-twin-detection.ts';
 
 export interface PreparedTwins {
   catalogue: TwinSubstitutionOptions['catalogue'];
@@ -29,6 +29,7 @@ export function twinOptions(
     catalogue,
     ...browserTwinHooks,
     onMissingRule(name, version, subpath, bytes) {
+      refuseThreads(name, version, subpath);
       if (!needsBrowserTwin(name, subpath, bytes)) return;
       if (typeof source === 'function') {
         const ready = source(name, version);

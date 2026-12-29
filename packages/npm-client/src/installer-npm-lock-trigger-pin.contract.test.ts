@@ -2,14 +2,14 @@
  * An npm-written lock's trigger pin (ADR-0361: at replay the version authority is the PIN).
  * Locks: real npm 11.17.0 / Node v24.16.0 output (`internal/shadow/fixtures/npm-11-trigger-pin/`,
  * 2026-12-08): `npm install --package-lock-only` of root `esbuild` `0.28.0` then `^0.28.0` (pin kept),
- * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, `lightningcss` `1.31.1` then `^1.30.0` (pin kept), and
+ * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, `lightningcss` `1.22.1` then `^1.22.0` (pin kept), and
  * no dependencies.
  * Oracle, same toolchain: `npm ci` of `esbuild-0.28.0-under-caret` installs esbuild 0.28.0 although
  * 0.28.2 is in range; `npm install` of the stale `esbuild-0.25.12-exact` lock under `^0.28.0`
  * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync) — output recorded in
  * `esbuild-0.25.12-exact/npm-oracle.json`, which the stale-pin row reads.
  * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2;
- * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs; 1.31.1 manifest-only where named (never fetched).
+ * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs; 1.22.1 manifest-only where named (never fetched).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -418,63 +418,53 @@ describe.each(['coi', 'no-coi'] as const)('%s: lightningcss through the range tw
   );
 });
 
-// npm 11.17.0 pins 1.31.1 under ^1.30.0. The twins COI runs are the lightningcss-wasm internals
-// shim's proven range ^1.32.0; before the range recipe this pin was installed as 1.32.0.
-describe('COI: an npm lock pin outside the proven twin range ^1.32.0', () => {
-  it('1.31.1 under ^1.30.0 is refused by name, nothing written, never moved to another version', async () => {
-    const vfs = await lightningcssProject('lightningcss-1.31.1-under-caret', '^1.30.0');
+// npm 11.17.0 keeps the pin 1.22.1 under ^1.22.0. Rifty runs lightningcss-wasm ^1.23.0.
+describe.each(['coi', 'no-coi'] as const)('%s: an npm lock pin below ^1.23.0', (runtimeTier) => {
+  it('1.22.1 under ^1.22.0 is refused by name, nothing written, never moved to another version', async () => {
+    const vfs = await lightningcssProject('lightningcss-1.22.1-under-caret', '^1.22.0');
     const outcome = await install({
       vfs,
       cwd: root,
-      registry: await lightningcssUpstream(['1.31.1']),
-      runtimeTier: 'coi',
+      registry: await lightningcssUpstream(['1.22.1']),
+      runtimeTier,
     }).then(
       () => 'installed',
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     expect(outcome).toBe(
-      'Not implemented: shadow-registry.lightningcss@1.31.1 (internals shim is proven for lightningcss-wasm@^1.32.0 only — see docs/public/compat/incompatible-packages.md)',
+      'Not implemented: shadow-registry.lightningcss@1.22.1 (internals shim is proven for lightningcss-wasm@^1.23.0 only — see docs/public/compat/incompatible-packages.md)',
     );
     expect(await vfs.exists(`${root}/node_modules`)).toBe(false);
     expect(await vfs.readFile(`${root}/package-lock.json`)).toEqual(
-      new TextEncoder().encode(npmLock('lightningcss-1.31.1-under-caret')),
+      new TextEncoder().encode(npmLock('lightningcss-1.22.1-under-caret')),
     );
   });
 
   it('the refused pin leaves with the dependency, as in npm', async () => {
-    const vfs = await lightningcssProject('lightningcss-1.31.1-under-caret', '^1.30.0', 'left');
+    const vfs = await lightningcssProject('lightningcss-1.22.1-under-caret', '^1.22.0', 'left');
     const registry = await lightningcssUpstream();
-    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
+    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier });
     expect(Object.keys(lockfile.packages)).toEqual(['']);
   });
 
-  it.each(['lightningcss-1.31.1-under-caret', null])(
+  it.each(['lightningcss-1.22.1-under-caret', null])(
     'optional, it is left out with a warning: lock %s',
     async (fixture) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const vfs = await lightningcssProject(fixture, '1.31.1', 'optionalDependencies');
-      const registry = await lightningcssUpstream(['1.31.1']);
-      const result = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
-      expect(result.lockfile.packages['node_modules/lightningcss']?.version).toBe('1.31.1');
+      const vfs = await lightningcssProject(fixture, '1.22.1', 'optionalDependencies');
+      const registry = await lightningcssUpstream(['1.22.1']);
+      const result = await install({ vfs, cwd: root, registry, runtimeTier });
+      expect(result.lockfile.packages['node_modules/lightningcss']?.version).toBe('1.22.1');
       expect(await vfs.exists(`${root}/node_modules/lightningcss`)).toBe(false);
-      expect(warn.mock.calls.flat().join('\n')).toContain('shadow-registry.lightningcss@1.31.1');
+      expect(warn.mock.calls.flat().join('\n')).toContain('shadow-registry.lightningcss@1.22.1');
     },
   );
 
   it('naming the trigger (`npm install lightningcss` passes it as updateNames) re-resolves the range past the pin: 1.33.0', async () => {
     expect(
-      await lightningcssReplay('lightningcss-1.31.1-under-caret', 'coi', '^1.30.0', [
+      await lightningcssReplay('lightningcss-1.22.1-under-caret', runtimeTier, '^1.22.0', [
         'lightningcss',
       ]),
     ).toEqual({ lightningcss: '1.33.0', 'lightningcss-wasm': '1.33.0' });
-  });
-});
-
-describe('no-COI: the fixed lightningcss recipe replaces an npm lock pin with 1.32.0 (declared ceiling, compat ⚠️)', () => {
-  it('npm pins 1.33.0 under ^1.32.0 (Vite 8.0.16) — installed as 1.32.0', async () => {
-    expect(await lightningcssReplay('lightningcss-1.33.0-under-caret', 'no-coi')).toEqual({
-      lightningcss: '1.32.0',
-      'lightningcss-wasm': '1.32.0',
-    });
   });
 });

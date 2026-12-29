@@ -2,10 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RegistryClient, install } from '@riftydev/npm-client';
 import { internalsShims } from '@riftydev/shadow-registry';
-import {
-  type ShadowRuntimeTier,
-  builtinShadowSubstitutionCatalog,
-} from '@riftydev/shadow-registry/internal';
+import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
@@ -116,15 +113,9 @@ const versions = (lock: string): Strings =>
 
 /** The others run at the version of their package. */
 const FIXED: Strings = { bcryptjs: '3.0.3' };
-/** The versions of the package rifty has no twin for (compat ⚠️): refused by name. */
-const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
-  tier === 'no-coi' && name === 'lightningcss' && !spec.endsWith(VERSIONS[name]![0]);
-
 interface Row {
   readonly title: string;
   readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: Strings }>[];
-  /** The version asked for, where that is the replaced package's. */
-  readonly wanted?: string;
 }
 
 function rowsOf(name: string, twin: string): readonly Row[] {
@@ -137,7 +128,6 @@ function rowsOf(name: string, twin: string): readonly Row[] {
           [askFor(name), askFor(name, twin)].map((dependencies) => ({
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
             steps: [{ dependencies, overrides: overrides as Strings }],
-            ...(of === name && { wanted: Object.values(overrides)[0]! }),
           })),
       ),
     ),
@@ -157,7 +147,6 @@ function rowsOf(name: string, twin: string): readonly Row[] {
   const fresh = [own, other].map((version) => ({
     title: `any ${twin} beside ${name} ${version}`,
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
-    wanted: version,
   }));
   return [...overridden, ...locked, ...fresh];
 }
@@ -175,7 +164,7 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
     },
     async (dir, address, node) => {
       origin = address;
-      const one = async ({ title, steps, wanted }: Row, index: number) => {
+      const one = async ({ title, steps }: Row, index: number) => {
         const manifests = steps.map((step) => JSON.stringify({ name: 'app', ...step }));
         const cwd = join(dir, `${index}`);
         await mkdir(cwd);
@@ -197,10 +186,6 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           for (const manifest of manifests) {
             await vfs.writeFile('/app/package.json', manifest);
             outcome = await again();
-          }
-          if (wanted && isRefused(name, wanted, runtimeTier)) {
-            expect(outcome, row).toContain(`Not implemented: ${name}.version`);
-            continue;
           }
           expect(outcome, row).toBe('installed');
           const lock = await vfs.readFileText('/app/package-lock.json');

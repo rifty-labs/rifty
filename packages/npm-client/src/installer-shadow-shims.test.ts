@@ -1,9 +1,3 @@
-/**
- * Install-time shadow shims (ADR-0188, backlog npm-client/install-time-shadow-shims):
- * internals shims written into the ACTUAL installed dirs (nested included),
- * companion lockstep pins, range gate, and the substitution provenance lines —
- * fresh install AND lockfile replay.
- */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -15,6 +9,13 @@ import {
   registryFixture,
   registryUrl,
 } from '../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
+/**
+ * Install-time shadow shims (ADR-0188, backlog npm-client/install-time-shadow-shims):
+ * internals shims written into the ACTUAL installed dirs (nested included),
+ * companion lockstep pins, range gate, and the substitution provenance lines —
+ * fresh install AND lockfile replay.
+ */
+import { nodeEntryOf } from './_test-fixtures/lightningcss-node-entry.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -91,9 +92,11 @@ async function makeEntry(
   manifestOptions: EntryManifestOptions = {},
 ): Promise<FakeRegistryEntry> {
   const chunks: Uint8Array[] = [];
+  const node = nodeEntryOf(name);
   const manifestFields = {
     name,
     version,
+    ...node.fields,
     dependencies,
     bin,
     optionalDependencies,
@@ -105,7 +108,11 @@ async function makeEntry(
       : { bundleDependencies: [...manifestOptions.bundleDependencies] }),
   };
   const packageJson = JSON.stringify(manifestFields);
-  for (const [entry, body] of Object.entries({ 'package.json': packageJson, ...files })) {
+  for (const [entry, body] of Object.entries({
+    'package.json': packageJson,
+    ...node.files,
+    ...files,
+  })) {
     const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
     chunks.push(buildHeader(`package/${entry}`, bytes.length), padToBlock(bytes));
   }
@@ -1163,10 +1170,38 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     expect(registry.tarballReads).toBe(2);
   });
 
+  it.each([
+    [
+      'no-coi',
+      [
+        'rolldown will not run on this page: @rolldown/binding-wasm32-wasi shares memory with its threads, and the page is not cross-origin isolated',
+      ],
+    ],
+    ['coi', []],
+  ] as const)('%s: says at install that rolldown needs isolation', async (runtimeTier, said) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const binding = '@rolldown/binding-wasm32-wasi';
+    const registry = new FakeRegistry(
+      db(
+        [
+          'rolldown',
+          await makeEntry('rolldown', '1.6.0', {}, {}, undefined, { [binding]: '1.6.0' }),
+        ],
+        [binding, await makeEntry(binding, '1.6.0')],
+      ),
+    );
+    const warnings: string[] = [];
+    const onWarning = (line: string) => void warnings.push(line);
+    const options = { vfs, cwd: '/proj', registry, runtimeTier, onWarning };
+    await install('root', '1.0.0', { rolldown: '1.6.0' }, options);
+    expect(warnings).toEqual(said);
+  });
+
   it('attests and replays the registry-backed lightningcss recipe', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const recipeId = 'rifty.shadow-substitution.lightningcss.v2';
+    const recipeId = 'rifty.shadow-substitution.lightningcss.wasm.v1';
     const materializeLine = `npm: lightningcss@^1.32.0 materialized from shadow registry (${recipeId})`;
     const registry = new FakeRegistry(
       db(

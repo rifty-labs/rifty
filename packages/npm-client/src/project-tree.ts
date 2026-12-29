@@ -14,6 +14,7 @@ import {
   omissionOf,
   refusedPackages,
   warnLeftOut,
+  warnThreaded,
 } from './install-packages.ts';
 import {
   type InstallTree,
@@ -194,6 +195,7 @@ export function openProject({
         if (error instanceof KeyNotSentError) throw error;
       }
       warnLeftOut(tree, policy, omissions, opts.onWarning);
+      warnThreaded(tree, policy, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {

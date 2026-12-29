@@ -122,23 +122,28 @@ describe('builtin shadow substitution catalog contract', () => {
     ).toContain("new NotImplementedError('esbuild.cli')");
     expect(lightningcss).toMatchObject({
       schema: 2,
-      id: 'rifty.shadow-substitution.lightningcss.v2',
-      trigger: { name: 'lightningcss', version: '1.32.0' },
-      admission: { kind: 'semver-admits', unsupportedFeature: 'lightningcss.version' },
+      id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
+      trigger: { name: 'lightningcss', version: '$version' },
+      admission: {
+        kind: 'requested-range',
+        provenRange: '^1.23.0',
+        unsupportedFeature: 'lightningcss.version',
+      },
       acquisition: {
         kind: 'registry',
         name: 'lightningcss-wasm',
-        version: '1.32.0',
+        version: '$version',
         dependencyProjection: {
           dependencies: { 'napi-wasm': '^1.0.1' },
           optionalDependencies: {},
           omittedOptionalDependencies: {},
           peerDependencies: {},
           bundledDependencies: ['napi-wasm'],
+          nodeEntry: ['import', 'require'],
           unsupportedFeature: 'lightningcss.acquisition',
         },
       },
-      materialization: { name: 'lightningcss', version: '1.32.0', bin: {} },
+      materialization: { name: 'lightningcss', version: '$version', bin: {} },
     });
     expect(lightningcss?.binding).toBeUndefined();
     expect(Object.hasOwn(builtinShadowSubstitutionCatalog, 'assets')).toBe(false);

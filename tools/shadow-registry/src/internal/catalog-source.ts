@@ -64,8 +64,6 @@ export const lightningcssAliasPackage = (version: string): string =>
     2,
   );
 
-export const LIGHTNINGCSS_ALIAS_PACKAGE = lightningcssAliasPackage('1.32.0');
-
 export const LIGHTNINGCSS_ALIAS_ESM = `export {
   Features,
   browserslistToTargets,
@@ -521,46 +519,12 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
     },
     {
       schema: 2,
-      id: 'rifty.shadow-substitution.lightningcss.v2',
-      runtimeTier: 'no-coi',
-      trigger: { name: 'lightningcss', version: '1.32.0' },
-      admission: {
-        kind: 'semver-admits',
-        unsupportedFeature: 'lightningcss.version',
-      },
-      acquisition: {
-        kind: 'registry',
-        name: 'lightningcss-wasm',
-        version: '1.32.0',
-        dependencyProjection: {
-          dependencies: { 'napi-wasm': '^1.0.1' },
-          optionalDependencies: {},
-          omittedOptionalDependencies: {},
-          peerDependencies: {},
-          bundledDependencies: ['napi-wasm'],
-          unsupportedFeature: 'lightningcss.acquisition',
-        },
-      },
-      materialization: {
-        name: 'lightningcss',
-        version: '1.32.0',
-        bin: {},
-        files: [
-          file('index.cjs', LIGHTNINGCSS_ALIAS_CJS),
-          file('index.mjs', LIGHTNINGCSS_ALIAS_ESM),
-          file('package.json', LIGHTNINGCSS_ALIAS_PACKAGE),
-        ],
-      },
-    },
-    {
-      schema: 2,
       id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
-      runtimeTier: 'coi',
       trigger: { name: 'lightningcss', version: '$version' },
       // An older twin's node entry lacks what the facade re-exports (`node-entry.contract.test.ts`).
       admission: {
         kind: 'requested-range',
-        provenRange: '^1.32.0',
+        provenRange: '^1.23.0',
         unsupportedFeature: 'lightningcss.version',
       },
       acquisition: {

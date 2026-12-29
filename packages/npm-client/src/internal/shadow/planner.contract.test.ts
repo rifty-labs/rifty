@@ -135,6 +135,7 @@ describe('shadow substitution planner contract', () => {
 
   it('materializes a registry recipe without a runtime binding', async () => {
     const applied = attestBuiltinShadowSubstitution({
+      substitutionId: 'rifty.shadow-substitution.lightningcss.wasm.v1',
       trigger: { name: 'lightningcss', requestedRange: '^1.32.0', version: '1.32.0' },
       installPath: 'node_modules/lightningcss',
       acquisition: {

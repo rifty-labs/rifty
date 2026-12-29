@@ -107,71 +107,14 @@
     },
     {
       "schema": 2,
-      "id": "rifty.shadow-substitution.lightningcss.v2",
-      "runtimeTier": "no-coi",
-      "trigger": {
-        "name": "lightningcss",
-        "version": "1.32.0"
-      },
-      "admission": {
-        "kind": "semver-admits",
-        "unsupportedFeature": "lightningcss.version"
-      },
-      "acquisition": {
-        "kind": "registry",
-        "name": "lightningcss-wasm",
-        "version": "1.32.0",
-        "dependencyProjection": {
-          "dependencies": {
-            "napi-wasm": "^1.0.1"
-          },
-          "optionalDependencies": {},
-          "omittedOptionalDependencies": {},
-          "peerDependencies": {},
-          "bundledDependencies": [
-            "napi-wasm"
-          ],
-          "unsupportedFeature": "lightningcss.acquisition"
-        }
-      },
-      "materialization": {
-        "name": "lightningcss",
-        "version": "1.32.0",
-        "bin": {},
-        "files": [
-          {
-            "path": "index.cjs",
-            "content": "module.exports = require('lightningcss-wasm');\n",
-            "sha256": "e862f01641a1b33713b5c205474ffb23379b4e66affdf08680fe4c00faf56e20",
-            "bytes": 47
-          },
-          {
-            "path": "index.mjs",
-            "content": "export {\n  Features,\n  browserslistToTargets,\n  bundle,\n  bundleAsync,\n  composeVisitors,\n  transform,\n  transformStyleAttribute,\n} from 'lightningcss-wasm';\n\nimport * as lightningcss from 'lightningcss-wasm';\nexport default lightningcss;\n",
-            "sha256": "1be16085d6c090f58b459e45b2531616bff8836c3f3d95e363fc36c7ebfdb9cd",
-            "bytes": 239
-          },
-          {
-            "path": "package.json",
-            "content": "{\n  \"name\": \"lightningcss\",\n  \"version\": \"1.32.0\",\n  \"main\": \"./index.cjs\",\n  \"module\": \"./index.mjs\",\n  \"type\": \"module\",\n  \"exports\": {\n    \".\": {\n      \"import\": \"./index.mjs\",\n      \"require\": \"./index.cjs\",\n      \"default\": \"./index.mjs\"\n    }\n  }\n}",
-            "sha256": "3ebddaa8830dd3bd37e01a4c798f73d5a493abb737fc24909e906b62fd8acfe1",
-            "bytes": 254
-          }
-        ]
-      },
-      "digest": "9f3d8c181450367e4d188101a47872e910ff70fe4a66d6595e6e42770dd2d626"
-    },
-    {
-      "schema": 2,
       "id": "rifty.shadow-substitution.lightningcss.wasm.v1",
-      "runtimeTier": "coi",
       "trigger": {
         "name": "lightningcss",
         "version": "$version"
       },
       "admission": {
         "kind": "requested-range",
-        "provenRange": "^1.32.0",
+        "provenRange": "^1.23.0",
         "unsupportedFeature": "lightningcss.version"
       },
       "acquisition": {
@@ -220,7 +163,7 @@
           }
         ]
       },
-      "digest": "00c542e0c6846e2052f17bd9bc16a937f9c626ffc9ea0fb1be4b825da26ec1d8"
+      "digest": "aa36d9d1c880f21b40dd36f3bff18d359b69c6a4570217652e349e6bc70bfe76"
     },
     {
       "schema": 2,
@@ -278,5 +221,5 @@
       "digest": "44b41702d17b5345407ca981e1177cfc3df601e7b925e5e24d4e4221da744ca5"
     }
   ],
-  "digest": "6309412fa018985a3386e0fd9042dc0d01dced39a37e70b3fff084e373793cee"
+  "digest": "d22230813ddc79f99098d97cce31660c536831ad9012e03d44db29c41b770b59"
 }

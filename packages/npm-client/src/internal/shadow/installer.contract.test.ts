@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { nodeEntryOf } from '../../_test-fixtures/lightningcss-node-entry.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -305,6 +306,7 @@ async function exactEsbuildProjectTree(): Promise<Record<string, Uint8Array | st
 }
 
 async function lightningRegistry(): Promise<LightningRegistry> {
+  const node = nodeEntryOf('lightningcss-wasm');
   const parentTarball = await fixtureTarball({
     'package.json': JSON.stringify({
       name: 'lightningcss-wasm',
@@ -313,7 +315,9 @@ async function lightningRegistry(): Promise<LightningRegistry> {
       optionalDependencies: {},
       peerDependencies: {},
       bundleDependencies: ['napi-wasm'],
+      ...node.fields,
     }),
+    ...node.files,
     'node_modules/napi-wasm/package.json': JSON.stringify({
       name: 'napi-wasm',
       version: '1.1.3',
