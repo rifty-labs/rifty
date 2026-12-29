@@ -129,15 +129,9 @@ const bindings: UpgradeBindings = {
 let loaded: ClientUpgrades | undefined;
 /** Their file comes over the network with the first handshake; one that did not is asked for again. */
 export async function loadUpgrades(): Promise<ClientUpgrades> {
-  // Nothing else holds the process yet.
-  const waiting = setTimeout(() => {}, 60_000);
-  try {
-    const { clientUpgrades } = await import('./client-upgrade-file.ts');
-    loaded ??= clientUpgrades(bindings);
-    return loaded;
-  } finally {
-    clearTimeout(waiting);
-  }
+  const { clientUpgrades } = await import('./client-upgrade-file.ts');
+  loaded ??= clientUpgrades(bindings);
+  return loaded;
 }
 /** Without a turn once it is here. */
 export const upgradesHere = (): ClientUpgrades | undefined => loaded;
