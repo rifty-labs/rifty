@@ -3,7 +3,8 @@ import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { PlacedPackage } from './install-packages.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
-import { isInTarball, isOwnPlace } from './lockfile-lookup.ts';
+import { isInTarball } from './lockfile-lookup.ts';
+import type { TreeRemover } from './tree-remover.ts';
 
 export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
@@ -33,15 +34,15 @@ export async function removeReplacedPackages(
   /** The commands of unchanged packages: they outlive a new version of the package around them. */
   commands: readonly string[],
   checkpoint: () => void | Promise<void>,
-  discard: (path: string) => Promise<void> = (path) =>
-    vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
+  { targets, isPlace }: TreeRemover,
+  discard: (path: string) => Promise<void>,
 ): Promise<void> {
   const after = next.packages;
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
   const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
-  for (const path of commands) kept.add(path);
+  for (const path of [...commands, ...targets]) kept.add(path);
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
   for (const path of kept)
@@ -59,18 +60,23 @@ export async function removeReplacedPackages(
   const clear = async (dir: string): Promise<void> => {
     for (const { name, isDirectory } of [...(await list(dir)).values()]) {
       const at = `${dir}/${name}`;
-      if (kept.has(at)) continue;
+      // A `.cache` of its own is no package.
+      if (kept.has(at) || (dir.endsWith('node_modules') && /^\.(?!bin$)/.test(name))) continue;
       if (isDirectory && above.has(at)) await clear(at);
       else await remove(at);
     }
   };
+
+  /** It, but not what a link leads to. */
+  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
 
   if (!(await vfs.exists(cwd))) return;
 
   // Sorted: a package comes before what is nested in it.
   for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
     // An entry outside `node_modules` is a directory of the user's own.
-    if (!isOwnPlace(path) || normalizePath(path) !== path) continue;
+    if (!isPlace(path) || normalizePath(path) !== path) continue;
+    if (targets.has(path) && !tree.has(path)) continue;
     await checkpoint();
     const found = await locate(path);
     if (found === undefined) continue;
@@ -85,14 +91,14 @@ export async function removeReplacedPackages(
     if (found.link) {
       if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
     } else if (!tree.has(path) || (goes && !found.directory)) {
-      await remove(path);
+      await take(path);
     } else if (goes) {
       if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
         await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
       for (const nested of await packagesIn(modules, list))
-        if (!tree.has(nested)) await remove(nested);
+        if (!tree.has(nested) && !targets.has(nested)) await take(nested);
     }
   }
 }
@@ -120,7 +126,7 @@ export async function withoutUnlinked(
       ([path]) =>
         path.startsWith('node_modules/') ||
         !path.includes('node_modules/') ||
-        linked.some((dir) => path.startsWith(`${dir}/`)),
+        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
     ),
   );
   return { ...lock, packages };

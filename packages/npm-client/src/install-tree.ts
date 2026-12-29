@@ -17,9 +17,9 @@ import { companionError } from './internal/shadow/substitution.ts';
 import type { Lockfile, LockfileEntry } from './linker.ts';
 import {
   isInTarball,
-  isOwnPlace,
   lockfilePathBareName,
   pinnedEntryForParent,
+  placesBelow,
 } from './lockfile-lookup.ts';
 import type { VersionManifest } from './registry.ts';
 import { companionRequestsFor } from './shadow-shims.ts';
@@ -65,11 +65,23 @@ export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
   return ownPlaces(root).filter((node) => node.resolved || !node.package.inBundle);
 }
 
-const ownPlaces = (root: ArboristNode): readonly ArboristNode[] =>
-  [...root.inventory.values()].filter(
-    ({ location, inert, inDepBundle, isLink, linksIn, resolved }) =>
-      isOwnPlace(location) && !inert && !inDepBundle && (isLink || resolved || linksIn.size === 0),
+const ownPlaces = (root: ArboristNode): readonly ArboristNode[] => {
+  const nodes = [...root.inventory.values()];
+  const links = nodes.filter(({ isLink }) => isLink);
+  const isPlace = placesBelow(links.map(({ target }) => target.location));
+  return nodes.filter(
+    (node) =>
+      isPlace(node.location) && !node.inert && !node.inDepBundle && !isDirectoryLinkedTo(node),
   );
+};
+
+/** A directory that was there: no registry gave it, and nobody asks for it but through a link. */
+const isDirectoryLinkedTo = (node: ArboristNode): boolean =>
+  !node.isLink &&
+  node.linksIn.size > 0 &&
+  !node.resolved &&
+  !node.integrity &&
+  !(node.location.startsWith('node_modules/') && node.edgesIn.size > 0);
 
 /**
  * The finished tree. `filesOf` is asked for the tarballs once every twin is placed: what is bundled

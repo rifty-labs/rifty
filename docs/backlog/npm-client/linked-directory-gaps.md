@@ -15,10 +15,12 @@ Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None los
 | Case | npm | rifty |
 |---|---|---|
 | The directory is not there, or has no `package.json` | exit 0, a link to nothing | `ENOENT`, exit 1 |
-| It is inside another `node_modules` (`file:vendor/node_modules/x`) | installs | refused |
 | Its `node_modules` has a package the lock does not have | the next `npm install` removes it, plain files too | it stays, and the directory may find another version than the lock's |
 | It has a command a package has too | the package's; the next `npm install` gives it to the directory, `npm ci` back | the package's |
 | `npm ci` whose script fails | `node_modules` stays with the links and commands made so far | gone |
+| A lock names a package in another installer's store (`node_modules/.pnpm/…`), `npm ci` | the link is there, the package may not be | the same |
+| The directory is called as a package rifty substitutes (`"esbuild": "file:libs/a"`) | installs | refused, `shadow recipe requires a resolved version` |
+| `overrides` name a directory (`"leaf": "file:libs/l"`) | installs | refused, `npm-alias-target` |
 | Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
 
 Beside it, not of links: npm unpacks a tarball's `.gitignore` as `.npmignore` where the package has none.

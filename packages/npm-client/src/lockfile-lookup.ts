@@ -42,3 +42,10 @@ export function isInTarball({ packages }: Pick<Lockfile, 'packages'>, path: stri
 /** Not a directory of the user's, nor beside the project, nor in the store of another installer. */
 export const isOwnPlace = (location: string): boolean =>
   /(^|\/)node_modules\//.test(location) && !/^\.\.\/|(^|\/)node_modules\/\./.test(location);
+
+/** Whether a package of the project's can be at a path: below its `node_modules`, or that of a
+ * directory a link leads to. */
+export function placesBelow(linked: Iterable<string>): (path: string) => boolean {
+  const modules = ['node_modules/', ...[...linked].map((dir) => `${dir}/node_modules/`)];
+  return (path) => isOwnPlace(path) && modules.some((dir) => path.startsWith(dir));
+}

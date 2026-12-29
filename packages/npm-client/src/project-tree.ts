@@ -156,7 +156,7 @@ export function openProject({
         prior,
         {
           ...(add && { add: named.map((name) => `${name}@${requests[name]}`) }),
-          ...(uninstall && { rm: uninstall }),
+          ...(uninstall && { uninstall }),
         },
         async (root, leaveOut) => {
           refused = refusedPackages(root, policy, npm);

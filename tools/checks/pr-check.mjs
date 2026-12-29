@@ -351,6 +351,7 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:maybe-sync', // ADR-0667
+    'check:npm-removals',
     'check:runtime-adapter-boundary', // ADR-0308
     'check:no-coi-start-io', // ADR-0620: sources only, in memory
     'check:browser-names', // ADR-0703: the same graphs
@@ -446,6 +447,7 @@ export const PROCESS_BLIND = new Set([
   'check:file-size',
   'check:install-stamp-writers',
   'check:maybe-sync',
+  'check:npm-removals',
   'check:runtime-adapter-boundary',
   'check:no-coi-start-io',
   'check:browser-names',

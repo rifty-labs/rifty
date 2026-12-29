@@ -18,7 +18,7 @@ import {
   packageBinShim,
   packageBinTarget,
 } from './linker.ts';
-import { isOwnPlace, lockfilePathBareName } from './lockfile-lookup.ts';
+import { lockfilePathBareName, placesBelow } from './lockfile-lookup.ts';
 
 /** Compute and contain the complete tarball target set before link mutates. */
 export function packageLinkTargets(
@@ -192,10 +192,13 @@ async function installedVersion(vfs: Vfs | null, packageRoot: string): Promise<u
 
 function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClaim[] {
   const packages = lockfile?.packages ?? {};
+  const isPlace = placesBelow(
+    Object.values(packages).flatMap(({ link, resolved }) => (link && resolved ? [resolved] : [])),
+  );
   return Object.entries(packages).flatMap(([installPath, { link, resolved = '', ...entry }]) => {
     const bin = link ? packages[resolved]?.bin : entry.bin;
     // What a link leads to is not under node_modules; a path that escapes it is not npm's.
-    const isInstalled = isOwnPlace(installPath) && normalizePath(installPath) === installPath;
+    const isInstalled = isPlace(installPath) && normalizePath(installPath) === installPath;
     if (!isInstalled || bin === undefined) return [];
     const name = lockfilePathBareName(installPath);
     return normalizePackageBinSource({

@@ -10,6 +10,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { holds, identity, treeReader } from './installed-tree-cleanup.ts';
 import type { Lockfile, LockfileEntry, PackageBinClaim, PreparedInstallPackage } from './linker.ts';
+import type { TreeRemover } from './tree-remover.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
 
@@ -26,9 +27,9 @@ export function isProof(vfs: Vfs, cwd: string, record: string | null, kept: bool
   return record !== null && (kept || written.get(vfs)?.get(recordPath(cwd)) === record);
 }
 
-export async function dropTreeRecord(vfs: Vfs, cwd: string): Promise<void> {
-  const path = recordPath(cwd);
-  if (await vfs.exists(path)) await vfs.rm(path);
+export async function dropTreeRecord(vfs: Vfs, cwd: string, remover: TreeRemover): Promise<void> {
+  if (await vfs.exists(recordPath(cwd)))
+    await remover.removeFile('node_modules/.package-lock.json');
 }
 
 export async function restoreTreeRecord(vfs: Vfs, cwd: string, text: string): Promise<void> {

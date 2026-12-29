@@ -1,0 +1,170 @@
+/**
+ * Whatever an install, `ci` or uninstall does over a random project, what is the user's stays byte for
+ * byte: all outside the project's `node_modules`, and what links lead to. Of a `node_modules` below a
+ * linked directory only the names a registry has can change.
+ */
+import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
+import { expect, it } from 'vitest';
+import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
+import { type InstallOptions, install } from './installer.ts';
+import type { PackageRegistry, Packument } from './registry.ts';
+import { computeIntegrity } from './tarball-integrity.ts';
+
+const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Record<string, string>>>>> = {
+  leaf: { '1.0.0': {}, '2.0.0': {} },
+  tool: { '1.0.0': { leaf: '1.0.0' }, '2.0.0': { leaf: '2.0.0' } },
+  // npm closes this one with a link.
+  ca: { '1.0.0': { cb: '1.0.0' }, '2.0.0': { cb: '2.0.0' } },
+  cb: { '1.0.0': { ca: '2.0.0' }, '2.0.0': { ca: '1.0.0' } },
+};
+const registry: PackageRegistry = {
+  async getPackument(name) {
+    const versions: Packument['versions'] = {};
+    for (const [version, dependencies] of Object.entries(PUBLISHED[name] ?? {})) {
+      const integrity = await computeIntegrity(await makePackageTarball(name, version));
+      const dist = { tarball: `https://registry.test/${name}/${version}`, integrity };
+      versions[version] = { name, version, dependencies, dist };
+    }
+    return { name, 'dist-tags': { latest: Object.keys(versions).at(-1)! }, versions };
+  },
+  async getTarball(url) {
+    const [, name, version] = /test\/(.+)\/(.+)$/.exec(url)!;
+    return makePackageTarball(name!, version!);
+  },
+};
+
+const random = (seed: number) => {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** Directories of the user's: in the project, below somebody's `node_modules`, beside and above it. */
+const DIRECTORIES = [
+  'app/libs/a',
+  'app/libs/b',
+  'app/vendor/node_modules/a',
+  'app/node_modules/_leaf@1.0.0@leaf',
+  'app/node_modules/.pnpm/leaf@1.0.0/node_modules/leaf',
+  'app/libs/a/node_modules/own',
+  'lib',
+  'real/a',
+];
+
+async function run(seed: number): Promise<void> {
+  const next = random(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!;
+  const { vfs: store, fsSync } = createMemoryFs();
+  const vfs = new LinkResolvingVfs(store, new LinkResolvingFsSync(fsSync));
+  const write = async (path: string, text: string) => {
+    await vfs.mkdir(`/w/${path.slice(0, path.lastIndexOf('/'))}`, { recursive: true });
+    await vfs.writeFile(`/w/${path}`, text);
+  };
+  const history: string[] = [];
+  const requests = () => {
+    const wanted: Record<string, string> = {};
+    for (const name of Object.keys(PUBLISHED))
+      if (next() < 0.35) wanted[name] = pick(Object.keys(PUBLISHED[name]!));
+    return wanted;
+  };
+  const failing = () => (next() < 0.2 ? { scripts: { prepare: 'fails' } } : {});
+  await write(
+    'package.json',
+    JSON.stringify({ name: 'above', version: '1.0.0', dependencies: requests() }),
+  );
+  for (const dir of DIRECTORIES) {
+    if (next() < 0.25) continue;
+    const name = pick(['a', 'b', 'leaf']);
+    const manifest = { name, version: '1.0.0', dependencies: requests(), ...failing() };
+    await write(`${dir}/package.json`, JSON.stringify(manifest));
+    await write(`${dir}/src.js`, `// ${dir}\n`);
+    if (next() < 0.3) await write(`${dir}/node_modules/mine/note.txt`, dir);
+    if (next() < 0.2) await write(`${dir}/node_modules/.cache/x`, dir);
+  }
+  // Links of the user's or of another installer: inside, outside, to each other, to nothing.
+  await vfs.mkdir('/w/app/node_modules', { recursive: true });
+  const link = (text: string, path: string) => vfs.symlink(text, `/w/${path}`).catch(() => {}); // something is there
+  if (next() < 0.3) await link('../../real/a', 'app/libs/r');
+  if (next() < 0.5) await link('_leaf@1.0.0@leaf', 'app/node_modules/leaf');
+  if (next() < 0.3) await link('.pnpm/leaf@1.0.0/node_modules/leaf', 'app/node_modules/leaf');
+  if (next() < 0.3) await link('../vendor/node_modules/a', 'app/node_modules/a');
+  if (next() < 0.2) await link('leaf', 'app/node_modules/other');
+  if (next() < 0.2) await link('../../lib', 'app/node_modules/b');
+  if (next() < 0.1) await link('nothing', 'app/node_modules/tool');
+
+  const project = async () => {
+    const dependencies = requests();
+    for (const name of ['a', 'b', 'other'])
+      if (next() < 0.45)
+        dependencies[name] = pick([
+          ...['file:libs/a', 'file:libs/b', 'file:libs/r', 'file:vendor/node_modules/a'],
+          ...['file:../lib', 'file:../real/a', 'file:..', 'npm:leaf@1.0.0'],
+        ]);
+    history.push(JSON.stringify(dependencies));
+    await write(
+      'app/package.json',
+      JSON.stringify({ name: 'app', version: '1.0.0', dependencies }),
+    );
+  };
+
+  /** `ci` takes the project's `node_modules` whole, npm's too. */
+  const isTheirs = (path: string, wiped: boolean) =>
+    !/^app\/(package|package-lock)\.json$/.test(path) &&
+    !/^app\/node_modules\/(a|b|other)(\/|$)/.test(path) &&
+    !/(^|\/)node_modules\/(?:\.bin|\.package-lock\.json|leaf|tool|ca|cb)(\/|$)/.test(
+      path.replace(/^app\/node_modules\/\.pnpm\/leaf@1\.0\.0\/node_modules\/leaf/, 'store'),
+    ) &&
+    !(wiped && path.startsWith('app/node_modules/'));
+  const snapshot = async (wiped: boolean) => {
+    const found: Record<string, string> = {};
+    const walk = async (dir: string): Promise<void> => {
+      for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(`/w/${dir}`)) {
+        const at = dir === '' ? name : `${dir}/${name}`;
+        if (!isTheirs(at, wiped)) continue;
+        // A link in the project's `node_modules` is the installer's to change; its target is not.
+        if (isSymbolicLink) {
+          if (!at.startsWith('app/node_modules/')) found[at] = await vfs.readlink(`/w/${at}`);
+        } else if (isDirectory) await walk(at);
+        else found[at] = await vfs.readFileText(`/w/${at}`);
+      }
+    };
+    await walk('');
+    return found;
+  };
+
+  const common: InstallOptions = {
+    ...{ vfs, cwd: '/w/app', registry, runtimeTier: 'coi', onWarning: () => {} },
+    scripts: {
+      run: async ({ command }) => ({
+        ...{ code: command === 'fails' ? 1 : 0, signal: null, stdout: '', stderr: '' },
+      }),
+      rename: async (from, to) => fsSync.renameSync(from, to),
+      remove: (path) => vfs.rm(path, { recursive: true, force: true }),
+    },
+  };
+  await project();
+  for (let step = 0; step < 5; step++) {
+    const command = pick(['install', 'install', 'ci', 'uninstall', 'edit']);
+    history.push(command);
+    const before = await snapshot(command === 'ci');
+    if (command === 'edit') await project();
+    if (next() < 0.15) await vfs.rm('/w/app/package-lock.json', { force: true });
+    const outcome = await install({
+      ...common,
+      ...(command === 'ci' && { frozenLockfile: true }),
+      ...(command === 'uninstall' && { uninstall: [pick(['a', 'b', 'leaf', 'tool'])] }),
+    }).then(() => 'installed', String);
+    history.push(outcome.split('\n')[0]!);
+    expect(await snapshot(command === 'ci'), `seed ${seed}: ${history.join(' | ')}`).toMatchObject(
+      before,
+    );
+  }
+}
+
+it.each([0, 1, 2, 3])('what is the user’s stays: part %i', { timeout: 60_000 }, async (part) => {
+  for (let seed = part * 100; seed < (part + 1) * 100; seed++) await run(seed);
+});

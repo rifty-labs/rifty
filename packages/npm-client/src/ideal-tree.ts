@@ -51,7 +51,7 @@ export interface LockTexts {
 
 export interface IdealTreeRequest {
   readonly add?: readonly string[];
-  readonly rm?: readonly string[];
+  readonly uninstall?: readonly string[];
   /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
   readonly held?: readonly string[];
 }
@@ -131,7 +131,7 @@ export function createNpm(host: NpmHost): Npm {
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, rm, held = [] } = {}) {
+    async idealTree({ lock, record }, { add, uninstall, held = [] } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
       const arborist = arboristOver(lock);
@@ -146,7 +146,7 @@ export function createNpm(host: NpmHost): Npm {
       try {
         return await arborist.buildIdealTree({
           ...(add && { add: [...add] }),
-          ...(rm && { rm: [...rm] }),
+          ...(uninstall && { rm: [...uninstall] }),
         });
       } catch (error) {
         throw explained(npm, error);
@@ -171,7 +171,7 @@ export function createNpm(host: NpmHost): Npm {
 function showLinked(tree: ArboristNode): void {
   // What a directory beside the project needs is nobody's here: npm leaves it alone.
   const links = [...tree.inventory.values()].filter(
-    ({ isLink, target }) => isLink && !target.location.startsWith('../'),
+    ({ isLink, target }) => isLink && !/^\.\.(?:\/|$)/.test(target.location),
   );
   if (links.length === 0) return;
   const { assertRootOverrides } = tree;

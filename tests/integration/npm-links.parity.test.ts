@@ -296,6 +296,27 @@ describe('a directory as a dependency', () => {
       ],
     ],
     [
+      'below the `node_modules` of another directory',
+      [
+        {
+          'app/vendor/node_modules/a/package.json': A['app/libs/a/package.json'],
+          'app/vendor/node_modules/a/cli.js': A['app/libs/a/cli.js'],
+          ...app({ dependencies: { a: 'file:vendor/node_modules/a' } }),
+        },
+        app({}),
+      ],
+    ],
+    [
+      'the one around the project',
+      [
+        {
+          'package.json': { name: 'lib', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+          'index.js': '',
+          ...app({ dependencies: { lib: 'file:..' } }),
+        },
+      ],
+    ],
+    [
       'of another installer, a store in `node_modules`',
       [
         {

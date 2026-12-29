@@ -58,8 +58,8 @@ import { createSubstitutionReporter } from './internal/shadow/substitution.ts';
 import {
   type Lockfile,
   type NormalizedResolvedPackage,
+  linkBinsWith,
   linkInstallLinks,
-  linkInstallPackageBins,
   linkInstallPackageFiles,
   packageBinPath,
   preflightPackageInstallPaths,
@@ -71,6 +71,7 @@ import type { ResolvedProject } from './project-tree.ts';
 import type { PackageRegistry, Packument } from './registry.ts';
 import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
+import { treeRemover } from './tree-remover.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
 // Parity-2 forwarding re-export: `packageLinkTargets` stays reachable through
@@ -487,8 +488,12 @@ export async function install(
     throw installScriptRefusal(linkedToRun[0].name, Object.keys(linkedToRun[0].scripts)[0]);
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
-  if (isFrozen)
-    await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
+  const remover = await treeRemover(
+    ...([opts.vfs, opts.cwd] as const),
+    [before, recorded, lockfile],
+    opts.scripts,
+  );
+  if (isFrozen) await remover.removeModules();
   const skipped = skippedOptionals(tree.root, optionalDependencies);
   const scripted = scripts
     ? scriptedPackages(
@@ -542,9 +547,9 @@ export async function install(
     checkpoint();
   };
   try {
-    await dropTreeRecord(opts.vfs, opts.cwd);
+    await dropTreeRecord(opts.vfs, opts.cwd, remover);
     if (toRun.length + linkedToRun.length > 0)
-      changes = await treeUndo(opts.vfs, opts.cwd, scripts!, [...toLink, ...links]);
+      changes = await treeUndo(opts.vfs, opts.cwd, remover, [...toLink, ...links]);
     // A replaced tree has nothing but what links lead to: what goes there is placed anew.
     if (!replacesTree || paths.some((path) => !path.startsWith('node_modules/')))
       await removeReplacedPackages(
@@ -570,7 +575,8 @@ export async function install(
           .filter(({ nodeModulesDir, owner }) => finished.has(`${nodeModulesDir}/${owner}`))
           .map(packageBinPath),
         step,
-        changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
+        remover,
+        changes?.discard ?? remover.remove,
       );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, toWrite, step);
     await linkInstallLinks(opts.vfs, opts.cwd, links, step);
@@ -588,7 +594,7 @@ export async function install(
           isLink === linked && isThere(`${nodeModulesDir}/${owner}`),
       );
       for (const claim of claims) await changes?.vacate(packageBinPath(claim));
-      await linkInstallPackageBins(opts.vfs, opts.cwd, claims, step);
+      await linkBinsWith(remover, opts.vfs, opts.cwd, claims, step);
       if (linked) return;
       reportInternalsShims(
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>
@@ -621,14 +627,14 @@ export async function install(
       await (scripts!.during ? scripts!.during(shadowPlan, work) : work());
       for (const { nodeModulesDir, owner, command } of bins.links)
         if (!isThere(`${nodeModulesDir}/${owner}`))
-          await opts.vfs.rm(joinPath(opts.cwd, nodeModulesDir, '.bin', command), { force: true });
+          await remover.removeFile(`${nodeModulesDir}/.bin/${command}`);
     }
     // Last: an install that fails above keeps every launcher it found.
     for (const path of bins.removed) {
       checkpoint();
-      await (changes?.vacate(path) ?? opts.vfs.rm(joinPath(opts.cwd, path), { force: true }));
+      await (changes?.vacate(path) ?? remover.removeFile(path));
     }
-    for (const path of removed) await scripts!.remove(joinPath(opts.cwd, path));
+    for (const path of removed) await remover.remove(path);
     // A cancel meanwhile is one during the scripts: where some ran, the tree goes back.
     await opts.beforeLock?.();
     checkpoint();

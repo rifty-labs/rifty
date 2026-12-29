@@ -10,6 +10,8 @@ import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionLockfileTrace } from './internal/shadow/planner.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
 
+import { type TreeRemover, treeRemover } from './tree-remover.ts';
+
 export { normalizePackageBin } from './package-bin.ts';
 
 export interface ResolvedPackage {
@@ -279,6 +281,16 @@ export async function linkInstallPackageBins(
   claims: readonly PackageBinClaim[],
   checkpoint: () => void | Promise<void>,
 ): Promise<void> {
+  await linkBinsWith(await treeRemover(vfs, root, [], undefined), vfs, root, claims, checkpoint);
+}
+
+export async function linkBinsWith(
+  remover: TreeRemover,
+  vfs: Vfs,
+  root: string,
+  claims: readonly PackageBinClaim[],
+  checkpoint: () => void | Promise<void>,
+): Promise<void> {
   for (const claim of claims) {
     await checkpoint();
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
@@ -294,7 +306,7 @@ export async function linkInstallPackageBins(
       if (isFile || !(await vfs.exists(from))) continue;
     }
     // Real npm leaves a link here: a write would go through it, into a package's own file.
-    await vfs.rm(binPath, { force: true });
+    await remover.removeFile(packageBinPath(claim));
     await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {

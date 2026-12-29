@@ -18,7 +18,7 @@ export const LINKED_PROJECT: Readonly<Record<string, string>> = {
   'main.mjs': `import { hello } from '@app/core';
 import { createRequire } from 'node:module';
 const file = createRequire(import.meta.url).resolve('@app/core');
-console.log(hello('main'), file.endsWith('packages/core/dist/index.js'));
+console.log(hello('main') + ' ' + file.endsWith('packages/core/dist/index.js'));
 `,
   'packages/core/package.json': json({
     name: '@app/core',
