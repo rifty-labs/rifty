@@ -21,6 +21,9 @@ built-in `dns.lookup` synchronously for the same host is accepted. Its callback
 result is ignored. A filter in that callback is not applied. Programs must
 not rely on it here. A lookup that does not delegate synchronously (e.g.
 cacheable-lookup returning a cached address) fails with `http.Agent.lookup`.
+npm's own agent (`@npmcli/agent` `dns.js`) keeps addresses for 5 minutes: its second new connection to the registry
+in one process is refused so, which npm tells as `FETCH_ERROR` (2026-12-29, `npx yarn@1` over a test's registry without
+COI; the live registry works, its connection is kept).
 A thrown error propagates.
 
 ## Resolver acceptance
