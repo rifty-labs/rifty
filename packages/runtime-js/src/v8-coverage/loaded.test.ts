@@ -116,6 +116,8 @@ it.each([
   "function* g() { 'use strict'; log((yield 1)()); } const i = g(); i.next(); i.next(function () { 'use strict'; return this === undefined; });",
   'let n = 0\nfunction* g() {\n  yield\n  [1].forEach(() => n++)\n}\n[...g()]\nlog(n)',
   'async function* g(n) { while (n--) { yield; } const a = yield; log([yield, yield], a); return (yield) }\nmodule.exports = async () => { const all = []; for await (const x of g(2)) all.push(x); log(all) }',
+  'async function* g(n) {yield\n[1].forEach(log)\nreturn n ? yield : 3}\nmodule.exports = async () => { for (const n of [0, 1]) { const all = g(n); log(await all.next(), await all.next(), await all.next(4)); } }',
+  'async function* g() {yield}\nasync function* h(f) { f?.(yield); for (const k in yield) log(k); (yield)?.a; return yield }\nmodule.exports = async () => { for await (const x of g()) log(x); const all = h(log); for (const x of [0, 1, { b: 1 }, 2, 3]) log(await all.next(x)) }',
   'const f = (...all) => all.length\nlog(f?.(), f?.(...[1, 2]), f?.(1))',
   "log(new (class A { [null] = () => 3 })()['null'].name)",
 ])('a counted program does what it did: %#', async (source) => {

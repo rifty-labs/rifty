@@ -251,6 +251,14 @@ describe('small', () => {
       `do { while (1) { if (n) continue; return } } while (n); ${F}`,
       `for (let i = 0; ; i++) { return () => i } ${rest}`,
       `for (let i = 0; ; i++) { return i } ${F}`,
+      `for (let i = 0; false; i++) { (() => i)() } ${rest}`,
+      `for (let i = 0; false; (() => i)()) { i } ${rest}`,
+      `if (1) for (let i = (() => 1)(); !1;) { i } ${rest}; ${F}`,
+      `for (let i = 0; 0, false; i++) { (() => i)() } ${rest}`,
+      `(() => { a: for (const v of []) continue a; })(); do { return } while (n); ${F}`,
+      `a: do { for (;;) { if (n) continue a; return } } while (n); ${rest}`,
+      `a: b: do { if (n) continue a; return } while (n); ${rest}`,
+      `a: do { do { continue a } while (n); ${F} } while (n); ${rest}`,
       `return 1; switch (n) { case 0: n++; } n ? ${F} : 0; for (;;) n;`,
     ]) {
       const source = `(function f(n) { const F = () => 0; ${code} })`;
