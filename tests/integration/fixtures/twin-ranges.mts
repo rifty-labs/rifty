@@ -26,6 +26,7 @@ const host = await twinHost();
 try {
   for (const rule of TWIN_CATALOGUE) {
     const pkg = rule.packageName as keyof typeof oracle.rangeBounds;
+    if (!oracle.rangeBounds[pkg]) continue; // typescript: `tsc` alone
     for (const [version, expected] of Object.entries(oracle.rangeBounds[pkg])) {
       const vfs = new MemoryFsSync();
       const twin = rule.twin.packageName;

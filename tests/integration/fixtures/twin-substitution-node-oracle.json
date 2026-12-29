@@ -183,6 +183,10 @@
   },
   "rangeBounds": {
     "esbuild": {
+      "0.17.0": {
+        "version": "0.17.0",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
       "0.17.11": {
         "version": "0.17.11",
         "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
