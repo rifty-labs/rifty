@@ -370,7 +370,11 @@ one run each). `Promise.prototype.then` put on the program's `setImmediate`, 50 
 30 107 ms, `true`, none on disk (the same patch in Node with the program alive: 31 ms, 5 of 5 written). A
 `MessagePort.prototype.onmessage` that does nothing (`vfs/src/turns.ts`), 3000 files: 30 145 ms, `true`; by the code the
 same with the program alive. zone.js 176 ms and bluebird 242 ms, both `false`. Not closed by `await` alone:
-`Promise.all`/`race`/`allSettled` and a promise returned from an async function call the live `then`. Read at the call, synchronous, the program alive or dead alike, as before that PR: a
+`Promise.all`/`race`/`allSettled` and a promise returned from an async function call the live `then`. Nor by
+putting the native `then` back at the death (tried 2026-12-29, Node, the real store and stop over native-handle stand-ins):
+what the batch under way and the stop registered while the program lived is already in its dead scheduler, no answer in
+2 s, stopped at once (0 of 50 on disk) or with the batch in flight (50 of 50); the same patch over a scheduler that
+lives on: 12 and 122 ms. Read at the call, synchronous, the program alive or dead alike, as before that PR: a
 throwing `JSON.stringify`, `Map` or `Uint8Array` fails the commit at once, `flush()` reports 1 failure; a throwing
 `Array.prototype.map` loses the write and `flush()` reports 0 failures (`admitBatch` settles the batch
 unrecorded, `opfs-drain-scheduler.ts`).
