@@ -10,8 +10,8 @@ Date: 2026-12
 ## Context
 
 `pnpm install` of the Vue repository in `app/` of a COI Workbench, cold, ephemeral storage (`@pnpm/wasm` 12.29.0,
-2026-12-29, one run on a loaded machine) took 539 s, 333 s of them in 88,380 publications. Of the
-first 16,639 (130 s) 7,149 sent all 813 entries of the project: a write to the store had come before the change.
+2026-12-29, one run on a loaded machine) took 585 s, 229 s of them in 87,721 publications. 27,511 of those sent all 813
+entries of the project, 22.4 million in all: a write to the store had come before the change.
 
 The pass that decides to send nothing (ADR-0599) had already told that those revisions change nothing the page has.
 ADR-0611 still wanted the change to begin at the page's own revision.
@@ -22,9 +22,9 @@ Supersedes ADR-0611's «the guard must start at the page revision and cover ever
 
 1. One pass over the journal's records tells which the page sees. An update is right where all of those are the
    admitted change's own. It is made of them; the others are passed over, read by the owner before the change or not.
-2. The full tree stays where nothing vouches: a recovered change, whose revisions the page is not told of, until the next full
-   frame; a change whose recording failed, behind the next one; an install claim; uncertain reach; a reset, which a move
-   over the project's border is; the excluded directory itself created, moved or removed.
+2. The full tree stays where nothing vouches: a recovered change, whose revisions the page is not told of, until the next
+   full frame; behind a change the page sees whose recording failed; an install claim in what the page has; uncertain reach;
+   a reset, which a move over the project's border is; the excluded directory itself created, moved or removed.
 3. A removal or a move inside an excluded directory at the root touches no ancestor below the root: `dir-versions` goes
    with its facts and no entries. With neither it is malformed.
 4. A `file-update`, as `dir-versions` already, may be more than one revision on. `fromTreeRevision` still has to be the page's own: a lost
@@ -34,10 +34,12 @@ What the page sees and when is as before: one state for each change it sees, bef
 
 ## Consequences
 
-- The same install: 162 s, 3.3 s of them in 87,721 publications: 26 full trees, 109,086 entries in all, 1.2 a publication.
-  From the store (`--offline`): 52.5 s before, 36 s now.
+- The same install with the same counter: 163 s, 2.3 s of them in as many publications: 26 full trees, 109,086 entries.
+  From the store (`--offline`) nothing changes: 11 full trees before, 10 now.
 - Rejected: one frame for several changes. The page would see a write later than the program's reply.
-- With `node_modules` at the root the writes were small updates already (170 s, 11.3 s in publications); its 841 moves,
-  about 9 s of those, were full trees and are facts now.
+- With `node_modules` at the root its plain writes were never sent. The moves and removals under it were, each as the full
+  tree (841 moves); they go as facts now: 11.3 s in publications before, 0.4 s and 23 full trees now.
+- The installed tree (22,092 paths) is the same before and after but for the times pnpm writes in two files of its own; the
+  page's tree equals full collection after it.
 - Proof: `workbench-project-vfs.test.ts`: the page's tree equals full collection after each of 400 random changes with hidden
   writes between them, moves over the border and `node_modules` made and removed.
