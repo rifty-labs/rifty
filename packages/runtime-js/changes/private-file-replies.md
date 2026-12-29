@@ -1,0 +1,1 @@
+- Without cross-origin isolation a child process gets its files by a file in the origin's private storage (Chromium 121 and later), not by a request through the Service Worker: a call takes about 0.03 ms, not 0.7. It goes on after the page was left and come back to. No such storage or no room: as before (ADR-0737).

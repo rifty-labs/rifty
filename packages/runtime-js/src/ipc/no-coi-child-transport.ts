@@ -14,6 +14,7 @@ import {
 import { syncMirror, writeCount } from '@riftydev/vfs/internal';
 import type { SerializedRuntimeError } from '../protocol.ts';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
+import type { AskByFile } from './child-reply-file.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 import { markOwnerUnanswered } from './owner-unanswered.ts';
 
@@ -87,7 +88,7 @@ function liveCaller(token: string): Caller {
   return caller;
 }
 
-function callerOf(endpoint: string): string {
+export function callerOf(endpoint: string): string {
   // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
   return new globalThis.URL(endpoint).searchParams.get('caller')!;
 }
@@ -178,6 +179,20 @@ export function noCoiSandboxId(): string {
   return unbridged;
 }
 
+/** One reading of a child's question, whichever way it came. */
+export async function answerNoCoiChild(bytes: unknown, caller: string): Promise<Uint8Array> {
+  try {
+    if (!(bytes instanceof Uint8Array)) throw new TypeError('child FS request must be bytes');
+    const { context } = liveCaller(caller);
+    const value = await getKernelHandlers().dispatch(decodeRequest(bytes), context);
+    return value instanceof Uint8Array
+      ? encodeBinaryReply(value)
+      : encodeReply({ ok: true, value });
+  } catch (error) {
+    return encodeReply({ ok: false, error: serializeRuntimeError(error) });
+  }
+}
+
 /** The owner serves its current policy-wrapped FS, never a snapshot. */
 export function installNoCoiChildFsOwner(
   target: EventTarget,
@@ -223,30 +238,31 @@ export function installNoCoiChildFsOwner(
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;
-      try {
-        if (!(request.data?.bytes instanceof Uint8Array))
-          throw new TypeError('child FS request must be bytes');
-        const { context } = liveCaller(request.data.caller);
-        const decoded = decodeRequest(request.data.bytes);
-        const value = await handlers.dispatch(decoded, context);
-        reply.postMessage(
-          value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
-        );
-      } catch (error) {
-        reply.postMessage(encodeReply({ ok: false, error: serializeRuntimeError(error) }));
-      } finally {
-        reply.close();
-      }
+      reply.postMessage(await answerNoCoiChild(request.data?.bytes, request.data?.caller));
+      reply.close();
     };
   }) as EventListener);
 }
 
-/** Native synchronous XHR blocks only this child Worker; the owner stays async. */
-export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
+/** As the Service Worker's `SYNC_FS_TIMEOUT_MS`. */
+export const REPLY_TIMEOUT_MS = 30_000;
+
+/**
+ * Blocks only this child Worker; the owner stays async. `byFile`: the way chosen at its start
+ * (`child-reply-file.ts`), else a synchronous XHR.
+ */
+export function createNoCoiChildSyncApi(endpoint: string, byFile?: AskByFile): KernelSyncApi {
   const NativeXHR = browserGlobals().XMLHttpRequest;
   // `globalThis.`: see `callerOf`.
   const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
-  const exchange = (method: string, bytes: Uint8Array): unknown => {
+  const askFile = (method: string, bytes: Uint8Array): Uint8Array => {
+    const answer = cpuWaits(isFileCall(method), () => byFile?.(bytes));
+    if (answer) return answer;
+    const error = new Error('child filesystem transport failed (504); mutation outcome unknown');
+    markOwnerUnanswered(error);
+    throw error;
+  };
+  const askServiceWorker = (method: string, bytes: Uint8Array): Uint8Array => {
     const xhr = new NativeXHR();
     xhr.open('POST', endpoint, false);
     xhr.responseType = 'arraybuffer';
@@ -266,7 +282,11 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
       if (marked && xhr.status === 504) markOwnerUnanswered(error);
       throw error;
     }
-    const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
+    return new Uint8Array(xhr.response as ArrayBuffer);
+  };
+  const ask = byFile ? askFile : askServiceWorker;
+  const exchange = (method: string, bytes: Uint8Array): unknown => {
+    const reply = decodeReply(ask(method, bytes));
     if (reply.ok) return reply.value;
     // Its stack is of the owner's realm.
     const { stack: _, ...fields } = (reply.error ?? {

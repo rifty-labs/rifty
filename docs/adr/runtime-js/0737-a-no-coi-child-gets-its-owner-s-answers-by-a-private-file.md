@@ -1,0 +1,75 @@
+# ADR 0737: A no-COI child gets its owner's answers by a private file
+
+Status: Accepted (the user's decision, 2026-12-29)
+Date: 2026-12-29
+
+## Context
+
+Without COI every synchronous question of a child process is an XHR through the Service Worker and the
+page (ADR-0539): 0.7–0.8 ms, 1.9–2.1 with a busy owner, and it waits for the page's thread. A test of
+MUI in vitest asks 58 342 times. ADR-0539 rejected an OPFS mailbox for its "storage dependency and
+polling"; no numbers were taken. Amends it: the user agreed to the storage on 2026-12-29. Chromium 121 has `createSyncAccessHandle({ mode: 'readwrite-unsafe' })`:
+two realms hold one file. `Atomics.wait` on a `WebAssembly.Memory({ shared: true })` sleeps without
+isolation (Chromium 108, 148).
+
+| Chromium 148, no COI | Service Worker | file |
+|---|---|---|
+| `stat`; the owner busy 5 ms of 10 | 0.67–0.83 ms; 1.9–2.1 | 0.03; 0.08–0.09 |
+| vitest, one test of MUI | 64 s | 5.3 s |
+| jest `-w 4`, css-loader | 108–118 s, 10–11 of 625 tests fail | 22–24 s, 2 |
+| `npm run dev`, Vite + MUI, first start to the page | 8.8 s | 3.0–3.5 |
+| `npm run build`, one jest process | same | same: no child asks |
+
+## Decision
+
+1. The question goes by a private `MessagePort`, the answer by a file of that child alone, in
+   `.rifty-child-replies/` of the origin's OPFS. The rest of ADR-0539 stands: one owner, live files,
+   the same request parser, 30 s, no retry, "outcome unknown".
+2. Frame: number, length, hash, answer; the head is written last. `readwrite-unsafe` promises no order
+   between handles, so a child takes a frame only with its question's number and a right hash
+   (without the hash 17–19 % of 1 000 torn frames are taken).
+3. The child waits by looking: 0.2 ms without a pause, then naps up to 1 ms. An owner silent for 1 s
+   costs about 2 % of a processor.
+4. The child empties the file as it takes an answer (+0.013 ms). What a dead tab can leave: one answer
+   for each child it had. The file is removed after its child.
+   A store at the root of the origin skips the directory in its look for an old layout. A host's own files in a
+   directory of that name stay; a host's file of that name means the Service Worker's way.
+   Never handed to another child: Chromium lets a busy Worker run 2 s after `terminate()`, and it would
+   empty the next one's answer.
+5. A file's name has its realm's, held by a Web Lock until the realm ends. A new realm removes files of
+   realms whose lock is free, and nothing else in there. To ask for a lock, or `locks.query()`, throws a
+   page out of the back/forward cache: so only for a file with an answer in it, or an hour old.
+6. The way is chosen once, at the child's start. No `readwrite-unsafe` (Chromium < 121), no storage, a
+   full quota: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
+   why. A quota that fills later: that answer is an error, its outcome unknown.
+
+## Why a third carrier (fault-classes §Class-kill)
+
+| | shared ring (COI) | Service Worker | file |
+|---|---|---|---|
+| Whose answer | one question at a time, `Atomics` states | a port for each question | number |
+| Whole answer | `Atomics` order | the platform's message | length and hash |
+| Waits by | `Atomics.wait` | synchronous XHR | looks and naps |
+
+Frames differ because the carriers promise different things: a common one would cost the ring a hash and
+give the Service Worker nothing. One layer over them: bytes of a question → bytes of the answer, or no
+answer; messages are `sync-rpc.ts`'s for all three. The ring's own reading of a reply (`sync-client.ts`)
+joins it in a step of its own. No fourth carrier.
+
+## Consequences
+
+- The price: text of the project's files passes through the origin's storage, with `persistence: 'ephemeral'`
+  too. A tab killed, or a sandbox disposed, with a child alive leaves its last answer there until a sandbox of
+  the origin next starts a child.
+- 64 KB of quota for each living child, and the size of its largest answer.
+- The page's thread is no longer on the way: a blocked page does not stop a child.
+- A page left while its child asks, then come back to: by the Service Worker the child ends with a 503
+  (2 of 3), by the file it goes on (3 of 3).
+- Incognito: 0.6–0.9 ms, no gain.
+- Both ways stay, and the same tests run on both.
+
+## Rejected
+
+- One file for successive children: §4.
+- A directory for each tab: an empty one tells neither its age nor whether its tab lives.
+- Fewer questions by a wider memory of what files say: #1791, #1818 broke programs.
