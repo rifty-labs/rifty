@@ -229,8 +229,17 @@ type Asked = 'callback' | 'promise';
 interface Resolver {
   setServers(servers: unknown): void;
 }
-type ResolverClass = (new () => Resolver) & { readonly prototype: Record<string, unknown> };
+type ResolverClass = (new () => Resolver) & { readonly prototype: object };
 const classes: Readonly<Record<Asked, ResolverClass>> = node.resolvers;
+/** Bound as the module loads: what a program does to a prototype is nothing to them. */
+const methods = {
+  callback: methodsOf(classes.callback.prototype),
+  promise: methodsOf(classes.promise.prototype),
+};
+function methodsOf(prototype: object): Record<string, unknown> {
+  const { getServers } = primordials.ObjectGetPrototypeOf(prototype) as Record<string, unknown>;
+  return { __proto__: null, getServers, ...prototype };
+}
 /** What the functions of `dns` and of `dns.promises` ask: Node binds them to one, `setServers` to another. */
 const own = new primordials.SafeWeakMap<object, Record<Asked, Resolver>>();
 /** A child in its parent's realm has the parent's `program`. */
@@ -248,8 +257,7 @@ const ownOf = (program: object): Record<Asked, Resolver> => {
 const resolvers = {
   classes,
   ask(program: object, kind: Asked, name: string, args: readonly unknown[]): unknown {
-    const { prototype } = classes[kind];
-    return primordials.ReflectApply(prototype[name] as never, ownOf(program)[kind], args);
+    return primordials.ReflectApply(methods[kind][name] as never, ownOf(program)[kind], args);
   },
   /** `dns.setServers` is for the promises too. */
   setServers(program: object, kind: Asked, servers: unknown): void {

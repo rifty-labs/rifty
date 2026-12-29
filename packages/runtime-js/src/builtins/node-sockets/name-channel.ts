@@ -56,6 +56,7 @@ function wrongLocal(message: string): Error {
 export class ChannelWrap {
   #servers = MACHINE;
   readonly #asked = new SafeSet<QueryReqWrap>();
+  readonly #cancelled = new SafeSet<QueryReqWrap>();
   /** The process that made it: a child in its parent's realm asks from there, whoever calls. */
   readonly #owner = sameRealmCallbacks();
 
@@ -86,7 +87,7 @@ export class ChannelWrap {
   }
 
   cancel(): void {
-    for (const req of this.#asked) this.#tell(() => req.oncomplete('ECANCELLED'));
+    for (const req of this.#asked) this.#cancelled.add(req);
     this.#asked.clear();
   }
 
@@ -101,13 +102,16 @@ export class ChannelWrap {
   }
 
   #ask(req: QueryReqWrap, asked: string, known?: string): number {
-    this.#asked.add(req);
+    // With no servers it fails at once, and waits for none.
+    if (this.#servers.length > 0) this.#asked.add(req);
     this.#tell(() => {
-      if (!this.#asked.delete(req)) return;
-      if (known) req.oncomplete(null, [known], [0]);
+      this.#asked.delete(req);
+      if (this.#cancelled.delete(req)) req.oncomplete('ECANCELLED');
+      else if (known) req.oncomplete(null, [known], [0]);
       else {
         const refused = new NotImplementedError(asked, 'no DNS server can be asked');
-        (req.callback ?? req.reject)?.(refused);
+        if (req.callback) req.callback(refused);
+        else req.reject?.(refused);
       }
     });
     return 0;

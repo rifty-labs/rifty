@@ -2,6 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** `dns.Resolver` and `dns.promises.Resolver`: Node's class over a channel of its own; what it says of itself, with no server asked. */
 const c: ParityCase = {
+  patchesSharedRealm: true,
   code: `
     const dns = require('node:dns');
     const E = (e) => [e.name, e.code, e.errno, e.syscall, e.hostname, e.message].join(' ');
@@ -70,7 +71,25 @@ const c: ParityCase = {
         try { await Resolver.prototype.resolve4.call({}, 'x', () => {}); } catch (e) { console.log('no channel', E(e)); }
       }
 
+      // Three things of one request: its receiver, its async context, and that no servers keep nothing waiting.
+      const store = new (require('node:async_hooks').AsyncLocalStorage)();
+      const r = new dns.Resolver();
+      r.setServers([]);
+      await new Promise((next) => { r.resolveTxt('a.example', (e) => { console.log('no servers', e instanceof Error); next(); }); said('set at once', () => r.setServers(['127.0.0.1:1'])); });
+      await new Promise((next) => { const req = r.resolveTxt('a.example', function () { 'use strict'; console.log('receiver', this === req); next(); }); });
+      await new Promise((next) => {
+        store.run('ask', () => r.resolve4('a.example', (e) => { console.log(e.code, store.getStore()); next(); }));
+        store.run('cancel', () => r.cancel());
+      });
       const before = dns.getServers().join();
+      // The module's functions were bound before.
+      for (const { prototype } of [dns.Resolver, dns.promises.Resolver]) {
+        const { resolve4 } = prototype;
+        prototype.resolve4 = () => { throw new Error('patched'); };
+        console.log(await new Promise((resolve) => dns.resolve4('localhost', (e, found) => resolve([e, found]))));
+        console.log(await dns.promises.resolve4('localhost'));
+        prototype.resolve4 = resolve4;
+      }
       dns.setServers(['1.2.3.4', '[::1]:55']);
       console.log(dns.getServers(), dns.promises.getServers());
       dns.promises.setServers(['5.6.7.8']);
