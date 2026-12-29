@@ -7,6 +7,10 @@ import disconnect from '../../../tools/node-parity-runner/cases/child_process/ip
 import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
 import execFile from '../../../tools/node-parity-runner/cases/child_process/same-realm-exec-file.case.ts';
+import spawnBin from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-bin.case.ts';
+import spawnEval from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-eval.case.ts';
+import spawnStart from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-start.case.ts';
+import spawnIpc from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc.case.ts';
 import resolveFailure from '../../../tools/node-parity-runner/cases/dns/resolve-failure.case.ts';
 import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
 import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
@@ -53,6 +57,10 @@ if (process.argv[2] === undefined) {
 };
 
 const CASES: Record<string, ParityCase> = {
+  'spawn-ipc.cjs': spawnIpc,
+  'spawn-ipc-bin.cjs': spawnBin,
+  'spawn-ipc-eval.cjs': spawnEval,
+  'spawn-ipc-start.cjs': spawnStart,
   'send-forms.cjs': sendForms,
   'channel-ref.cjs': channelRef,
   'ipc-disconnect.cjs': disconnect,

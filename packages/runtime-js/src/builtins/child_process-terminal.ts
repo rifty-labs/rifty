@@ -140,7 +140,7 @@ export function hostTerminalStdio(
           ...(refused && stdinIsTTY ? { rawModeRefused: true } : {}),
         },
         ...(terminal.post && !refused ? { post: terminal.post } : {}),
-        ...(stdoutIsTTY || stderrIsTTY
+        ...(stdinIsTTY || stdoutIsTTY || stderrIsTTY
           ? { onResize: (listener) => screen.subscribe((next) => listener(next.cols, next.rows)) }
           : {}),
       };
