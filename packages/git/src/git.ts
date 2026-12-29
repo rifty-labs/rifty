@@ -1,12 +1,6 @@
-import git, {
-  type GitAuth,
-  type FsClient,
-  type ServerRef,
-  type TreeEntry,
-  type WalkerEntry,
-} from 'isomorphic-git';
+import git, { type GitAuth, type FsClient, type ServerRef, type TreeEntry } from 'isomorphic-git';
 import { addPaths } from './add.ts';
-import { branchUpstream, byBytes, changeBranch, listBranchEntries } from './branch.ts';
+import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
 import { type FileStat, changedFiles, changedPairs } from './changed-files.ts';
 import { assertNothingIn, cloneInto } from './clone.ts';
 import {
@@ -50,7 +44,7 @@ import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
-import { firstUnmatched, named, pathspecMatch, selects, specMatches } from './pathspec.ts';
+import { firstUnmatched, named, pathspecMatch, specMatches } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
 import { readHead, refsMeant } from './refs.ts';
 import {
@@ -112,12 +106,11 @@ import {
   GITLINK,
   above,
   assertInPlace,
-  diskMode,
-  executableChanged,
   parentsOf,
   placeEntry,
   removeEntries,
 } from './worktree-entry.ts';
+import { worktreePairs } from './worktree-pairs.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -365,61 +358,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       readBlob,
     );
 
-  const worktreePairs = async (pathspecs: DiffPaths = [], ref?: string) => {
+  const diskPairs = async (paths?: DiffPaths, ref?: string) => {
     const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
     const track = await tracksFileMode(carrier.fs, dir);
     const links = await tracksLinks(carrier.fs, dir);
-    const disk = new Map<string, WalkerEntry>();
-    const read = async (oid: string) => (await disk.get(oid)?.content()) ?? readBlob(oid);
-    const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
-    if (ref !== undefined) trees.push(git.TREE({ ref }));
-    const entries = await git.walk({
-      fs: walkFs,
-      dir,
-      trees,
-      // walk lists children before map. Only the index admits worktree paths.
-      iterate: (walk, children) => {
-        const paths = [];
-        for (const child of children) {
-          const [stage, , tree] = child;
-          if (stage) paths.push(walk(child));
-          else if (tree) {
-            const refOnly: WalkerEntry[] = [];
-            refOnly[2] = tree;
-            paths.push(walk(refOnly));
-          }
-        }
-        return Promise.all(paths);
-      },
-      map: async (filepath, [stage, workdir, tree]) => {
-        if (filepath === '.') return;
-        const staged = await stage?.type();
-        if (!selects(pathspecs, filepath, staged === 'commit')) return;
-        const old = ref === undefined ? stage : tree;
-        const before = (await old?.type()) === 'blob' ? old : undefined;
-        const after = staged === 'blob' && (await workdir?.type()) === 'blob' ? workdir : undefined;
-        if (!before && !after) return;
-        const oldMode = await before?.mode();
-        const mode = after && diskMode(await after.mode(), await stage?.mode(), track, links);
-        const was =
-          before && oldMode ? { filepath, mode: oldMode, oid: await before.oid() } : undefined;
-        const now = after && mode ? { filepath, mode, oid: await after.oid() } : undefined;
-        const same =
-          oldMode && mode && !executableChanged(oldMode, mode) && oldMode >> 12 === mode >> 12;
-        if (same && was?.oid === now?.oid) return;
-        const shown = ref === undefined || selects(pathspecs, filepath, false, true);
-        if (!shown && !now) return;
-        if (now && after) disk.set(now.oid, after);
-        return { filepath, before: shown ? was : undefined, after: now };
-      },
-    });
-    // The walk goes by directories: `d/e` before `d.txt`.
-    const pairs = entries as ReturnType<typeof blobPairs>;
-    pairs.sort((a, b) => byBytes(a.filepath, b.filepath));
-    return { pairs, read };
+    return worktreePairs({ fs: walkFs, dir, track, links }, readBlob, paths, ref);
   };
   const diffWalk = async (paths?: DiffPaths, ref?: string) => {
-    const { pairs, read } = await worktreePairs(paths, ref);
+    const { pairs, read } = await diskPairs(paths, ref);
     return diffPairs(pairs, read);
   };
 
@@ -664,7 +610,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return stagedNames(pairs, readBlob, limit);
     },
     async worktreeNames(paths, limit, ref) {
-      const { pairs, read } = await worktreePairs(paths, ref && (await resolveRevision(ref)));
+      const { pairs, read } = await diskPairs(paths, ref && (await resolveRevision(ref)));
       return stagedNames(pairs, read, limit);
     },
     async diff(input = { kind: 'unstaged' }) {
