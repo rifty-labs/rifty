@@ -59,6 +59,7 @@ fs.writeFileSync('cov.env', 'NODE_V8_COVERAGE=cov\n');
 for (const mode of [
   'none',
   'child',
+  'child off',
   'thread',
   'thread without',
   'exit',

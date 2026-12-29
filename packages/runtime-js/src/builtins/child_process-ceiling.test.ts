@@ -24,7 +24,8 @@
  * substrate the impossible tools would hit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { environmentOf } from './child_process-spawn-options.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
+import { spawnOptions } from './child_process-spawn-options.ts';
 import { snapshotChildEnvironment } from './child_process-worker.ts';
 import { ChildProcess_ as ChildProcess, execFile, fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
@@ -302,12 +303,33 @@ it('a child in its parent’s realm is not measured: refused before it starts, n
   );
 });
 
-it('a child given `NODE_V8_COVERAGE: undefined` has none, however often its environment is passed on', () => {
+it('a measured program’s child is refused in its realm, though it asks for no coverage', () => {
+  writeFileSync('/plain.cjs', '');
+  coverage.process = { write() {}, stop() {} };
+  try {
+    expect(() => spawn('node', ['/plain.cjs'], { env: { NODE_V8_COVERAGE: '' } })).toThrow(
+      'Not implemented: NODE_V8_COVERAGE',
+    );
+  } finally {
+    coverage.process = undefined;
+  }
+});
+
+it('a program’s call hands `NODE_V8_COVERAGE` down, but to a child given one, `undefined` too', () => {
   const inherited = { NODE_V8_COVERAGE: '/cov' };
-  const once = snapshotChildEnvironment({ NODE_V8_COVERAGE: undefined, A: 1 }, inherited);
-  expect([once, snapshotChildEnvironment(once, inherited)]).toEqual([{ A: '1' }, { A: '1' }]);
-  expect(snapshotChildEnvironment({ A: 1 }, inherited)).toEqual({ A: '1', ...inherited });
-  // What a program that replaced `ChildProcess.prototype.spawn` took out of the pairs stays out.
-  const left = environmentOf(['A=1']);
-  expect(snapshotChildEnvironment(left, inherited)).toEqual({ A: '1' });
+  const pairs = (env?: object) =>
+    spawnOptions('node', [], { env: env as Record<string, string> }, inherited).envPairs;
+  expect([
+    pairs(),
+    pairs({ A: 1 }),
+    pairs({ NODE_V8_COVERAGE: undefined }),
+    pairs({ NODE_V8_COVERAGE: '' }),
+  ]).toEqual([
+    ['NODE_V8_COVERAGE=/cov'],
+    ['A=1', 'NODE_V8_COVERAGE=/cov'],
+    [],
+    ['NODE_V8_COVERAGE='],
+  ]);
+  // A shell between them, or the realm that serves a synchronous child, adds nothing.
+  expect(snapshotChildEnvironment({ A: 1 }, inherited)).toEqual({ A: '1' });
 });

@@ -20,6 +20,7 @@ import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { giveSpawnMethod } from '../internal/spawn-methods.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import {
   NODE_REPL_GAP,
   type NodeInvocation,
@@ -488,8 +489,8 @@ function spawnViaSameRealm(
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
-  // Not run unmeasured: c8 would print an empty table.
-  if (env.NODE_V8_COVERAGE)
+  // Not run unmeasured, c8 would print an empty table; nor counted as its measured parent.
+  if (env.NODE_V8_COVERAGE || coverage.process !== undefined)
     throw new NotImplementedError(
       'NODE_V8_COVERAGE',
       'a same-realm child runs in its parent realm and is not measured',

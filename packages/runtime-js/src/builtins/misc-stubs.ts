@@ -9,7 +9,6 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { coverage } from '../module-loader/coverage-edits.ts';
 import { getHeapSpaceStatistics, setFlagsFromString } from './loud-members.ts';
 import { lateMembers } from './node-members/index.ts';
-import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
 import { createSerdes } from './v8-serdes/index.ts';
 
@@ -29,13 +28,12 @@ function loudProxy(name: string): Record<string, unknown> {
   );
 }
 
-/** Without `NODE_V8_COVERAGE` they do nothing, as Node's: so for a child in the realm of a measured one. */
-const measured = () => (coverage.of === readActiveNodeProcess() ? coverage.process : undefined);
+/** Without `NODE_V8_COVERAGE` they do nothing, as Node's. */
 function takeCoverage(): void {
-  measured()?.write();
+  coverage.process?.write();
 }
 function stopCoverage(): void {
-  measured()?.stop();
+  coverage.process?.stop();
 }
 
 let v8: Record<string, unknown> | undefined;

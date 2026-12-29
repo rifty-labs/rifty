@@ -9,6 +9,13 @@ if (mode === 'child') {
   const { spawnSync } = require('node:child_process');
   process.stdout.write(spawnSync(process.execPath, ['pick.cjs'], { env: {} }).stdout);
 }
+// Coverage turned off for a child stays off behind a shell, and in a synchronous one.
+if (mode === 'child off') {
+  const { exec, spawnSync } = require('node:child_process');
+  const env = { PATH: process.env.PATH, NODE_V8_COVERAGE: undefined };
+  exec('node pick.cjs', { env }, (error, out) => console.log(error, out));
+  process.stdout.write(spawnSync('node', ['pick.cjs'], { env }).stdout);
+}
 if (mode === 'thread') new (require('node:worker_threads').Worker)('./pick.cjs');
 if (mode === 'thread without')
   new (require('node:worker_threads').Worker)('./pick.cjs', { env: {} });

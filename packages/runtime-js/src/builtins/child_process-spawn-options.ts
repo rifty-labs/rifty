@@ -2,7 +2,7 @@
  * The options Node 24.16.0 hands to `ChildProcess.prototype.spawn` and to `process.binding('spawn_sync').spawn`,
  * read back after a program that replaced either of them (nyc) has changed them.
  */
-import { finalEnvironment, snapshotChildEnvironment } from './child_process-worker.ts';
+import { snapshotChildEnvironment } from './child_process-worker.ts';
 
 export interface ProcessSpawnOptions {
   readonly file: string;
@@ -29,6 +29,10 @@ export function spawnOptions(
   inherited: Record<string, string>,
 ): ProcessSpawnOptions {
   const env = snapshotChildEnvironment(given.env, inherited);
+  // Here alone, as Node: the program's own call hands it down, to measure a child with an environment of its own.
+  const { NODE_V8_COVERAGE } = inherited;
+  if (NODE_V8_COVERAGE && !Object.hasOwn(given.env ?? inherited, 'NODE_V8_COVERAGE'))
+    env.NODE_V8_COVERAGE = NODE_V8_COVERAGE;
   return {
     ...given,
     args: [(given.argv0 as string | undefined) ?? file, ...args],
@@ -50,5 +54,5 @@ export function environmentOf(pairs: unknown): Record<string, string> | undefine
     const key = pair.slice(0, at);
     if (at > 0 && !env.has(key)) env.set(key, pair.slice(at + 1));
   }
-  return finalEnvironment(Object.fromEntries(env));
+  return Object.fromEntries(env);
 }
