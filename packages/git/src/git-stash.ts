@@ -8,7 +8,7 @@ import { isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
-import { gitdirOf } from './repo-config.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import {
   type Conflicts,
   type IndexEdits,
@@ -19,12 +19,19 @@ import {
 import { clearStashes, dropStash, listStashes, logStash, mendStashLog } from './stash-log.ts';
 import { stashWrites, syncRestored, syncStash } from './stash-sync.ts';
 import type { GitIdentity, StashOp } from './types.ts';
-import { parentsOf, placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
+import {
+  parentsOf,
+  placeEntry,
+  removeEntries,
+  removeFile,
+  worktreeMode,
+} from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
-async function same(a: Entry, b: Entry) {
+async function same(a: Entry, b: Entry, track = true) {
   if (!a || !b) return !a && !b;
-  return (await a.mode()) === (await b.mode()) && (await a.oid()) === (await b.oid());
+  const mode = await a.mode();
+  return mode === worktreeMode(await b.mode(), mode, track) && (await a.oid()) === (await b.oid());
 }
 
 // Walk only tracked names. Settle each child before another can fail the operation.
@@ -78,6 +85,7 @@ export async function stashChanges(
   const repo = { ...logRepo, fs };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
   await mendStashLog(repo);
+  const track = await tracksFileMode(fileFs, dir);
   const edits: Edit[] = [];
   let staged: IndexEdits = new Map();
   const conflicts: Conflicts = new Map();
@@ -116,14 +124,15 @@ export async function stashChanges(
         }
         if ((await work?.type()) === 'tree')
           throw new NotImplementedError('git.stash.directory-replacement');
-        const matchesIndex = await same(stage, work);
+        const matchesIndex = await same(stage, work, track);
         if (!matchesIndex || !(await same(base, stage))) await plan(path, base, true);
         // A new index entry has no HEAD deletion to overlay when missing on disk.
         const source = work ?? (base ? undefined : stage);
         if (!source) return null;
         const blob = !matchesIndex && work ? await work.content() : undefined;
         const oid = blob ? await git.writeBlob({ ...repo, blob }) : await source.oid();
-        return { path: basename(path), type: 'blob', mode: (await source.mode()).toString(8), oid };
+        const mode = worktreeMode(await source.mode(), await stage?.mode(), track);
+        return { path: basename(path), type: 'blob', mode: mode.toString(8), oid };
       },
       reduce: async (parent: string | TreeEntry, tree: TreeEntry[]) => {
         if (typeof parent !== 'string') return parent;
@@ -241,7 +250,8 @@ export async function stashChanges(
         if (path === '.') return;
         if (await same(base, target)) {
           if (stagedDirs.has(path)) return;
-          if (staged.has(path) && index && work && !(await same(work, index))) stale.push(path);
+          if (staged.has(path) && index && work && !(await same(index, work, track)))
+            stale.push(path);
           return null;
         }
         if ((await base?.type()) === 'tree' || (await target?.type()) === 'tree') {
@@ -271,7 +281,7 @@ export async function stashChanges(
             if (
               (await index?.type()) === 'blob' &&
               (await work?.type()) === 'blob' &&
-              !(await same(work, index))
+              !(await same(index, work, track))
             ) {
               dirty.push(path);
               return null;
@@ -290,7 +300,7 @@ export async function stashChanges(
           if (mode === (await index.mode()) && (await source?.oid()) === (await index.oid()))
             return null;
         }
-        if (work && !(await same(work, index))) {
+        if (work && !(await same(index, work, track))) {
           if (index) dirty.push(path);
           else if ((await work.type()) === 'tree') {
             if ((await io.readdir(abs(path))).length) directories.push(path);

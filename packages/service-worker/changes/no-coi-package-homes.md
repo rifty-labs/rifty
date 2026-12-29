@@ -1,0 +1,1 @@
+- A bare import of `./sw` is kept by a bundler from the package's sources too: `sideEffects` lists `./src/sw.ts` beside its `dist` file.

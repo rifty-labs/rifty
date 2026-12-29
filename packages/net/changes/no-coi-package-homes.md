@@ -1,0 +1,1 @@
+- A bare import of `./register-builtins` or `./sqlite/register-builtins` is kept by a bundler from the package's sources too: `sideEffects` lists their `./src` files beside their `dist` files.

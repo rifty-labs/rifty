@@ -9,9 +9,8 @@ import {
 /** A repository turn serializes admission. The hook must let that turn go. Only its
  * reservation survives, named by the parent index and the unique file it lends to git.
  * A dead Worker leaves no reservation, even if its file remains. */
-const prefix = (repo: Repository) => `rifty:index:${JSON.stringify(repositoryName(repo))}:`;
+export const prefix = (repo: Repository) => `rifty:index:${JSON.stringify(repositoryName(repo))}:`;
 const main = 'index';
-export const alternate = /^next-index-[0-9a-f-]{36}\.lock$/;
 /** git 2.56.1's words; 2.53 has five lines that end with `remove the file manually`. */
 export class IndexLocked extends Error {
   constructor(path: string) {
@@ -30,36 +29,6 @@ export async function checkIndex(repo: Repository, parent = main, write = true) 
   if (write && ours.some((pair) => pair.startsWith(`${parent}:`)))
     throw new IndexLocked(joinPath(repo.root, '.git', parent));
   return parent === main || ours.some((pair) => pair.endsWith(`:${parent}`));
-}
-
-/** Once per commit, inside a turn after checkIndex. The owner releases it before post-commit; an
- * abort does at once, for the hook may go on. A commit already being written holds the turn. */
-export async function reserveIndex(
-  repo: Repository,
-  parent: string,
-  name: string,
-  signal?: AbortSignal,
-) {
-  let release!: () => void;
-  const done = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let entered!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const exited = navigator.locks.request(`${prefix(repo)}${parent}:${name}`, {}, () => {
-    entered();
-    return done;
-  });
-  signal?.addEventListener('abort', release, { once: true });
-  if (signal?.aborted) release();
-  await Promise.race([ready, exited]);
-  return async () => {
-    signal?.removeEventListener('abort', release);
-    release();
-    await exited;
-  };
 }
 
 /** The owner's baseline amendment can decline; a panel operation reports the refusal. */

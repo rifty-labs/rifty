@@ -1,13 +1,13 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, joinPath, walkPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
-import { configBoolean } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { pathspecMatch } from './pathspec.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
+import { GITLINK, executableChanged, worktreeMode } from './worktree-entry.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
 export type GitStatusMatrixCode =
@@ -205,6 +205,12 @@ export interface StatusScope {
   readonly tracked?: boolean;
 }
 
+const kind = (mode?: number) => {
+  if (mode === undefined) return;
+  if (mode === 0o040000) return 'tree';
+  return mode === GITLINK ? 'commit' : 'blob';
+};
+
 /**
  * One read-only walk of HEAD, the worktree and the index. isomorphic-git's own reads ignore rules
  * otherwise than git ({@link IgnoreRules}), and asks them only about a path HEAD does not have, where
@@ -216,6 +222,7 @@ export async function statusMatrix(
   { path: scope = '.', ignored = false, tracked = false }: StatusScope = {},
 ): Promise<StatusRow[]> {
   const scan = readOnce(fs);
+  const track = await tracksFileMode(fs, dir);
   const rules = new IgnoreRules({ fs: scan, dir, gitdir: await gitdirOf(scan, dir) });
   const submodules: string[] = [];
   return git.walk({
@@ -227,7 +234,15 @@ export async function statusMatrix(
       if (!within && path !== '.' && !scope.startsWith(`${path}/`)) return null;
       if (basename(path) === '.git' || (tracked && !head && !stage)) return null;
       const work = submodules.some((name) => path.startsWith(`${name}/`)) ? null : disk;
-      const [was, now, staged] = await Promise.all([head?.type(), work?.type(), stage?.type()]);
+      // mode() carries the type. Only a directory in STAGE has no mode of its own.
+      const [baseMode, diskMode, stagedMode] = await Promise.all([
+        head?.mode(),
+        work?.mode(),
+        stage?.mode(),
+      ]);
+      const was = kind(baseMode);
+      const now = kind(diskMode);
+      const staged = stage ? (kind(stagedMode) ?? 'tree') : undefined;
       const untracked = now !== undefined && now !== staged && path !== '.';
       const hidden = untracked && !ignored && !tracked && (await rules.cover(path, now === 'tree'));
       if (hidden && !head && !stage) return null;
@@ -246,8 +261,16 @@ export async function statusMatrix(
       if (!before && !index && !file) return;
       // Nothing to compare it with: not read.
       const copy = file ? (before || index ? await work?.oid() : 'new') : undefined;
-      const codes = [undefined, before, copy, index];
-      return [path, codes.indexOf(before), codes.indexOf(copy), codes.indexOf(index)];
+      const mode = diskMode && worktreeMode(diskMode, stagedMode, track);
+      const diskCode = !copy ? 0 : copy === before && !executableChanged(mode, baseMode) ? 1 : 2;
+      const indexCode = !index
+        ? 0
+        : index === before && !executableChanged(stagedMode, baseMode)
+          ? 1
+          : index === copy && !executableChanged(stagedMode, mode)
+            ? 2
+            : 3;
+      return [path, before ? 1 : 0, diskCode, indexCode];
     },
   });
 }
@@ -257,9 +280,9 @@ export interface Uncommitted {
   readonly unstaged: boolean;
 }
 
-/** Whether a tracked path has changes, those of its mode too, which {@link statusMatrix} passes over. */
+/** Tracked changes, including submodules. */
 export async function uncommitted(fs: GitFs, dir: string): Promise<Uncommitted> {
-  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const track = await tracksFileMode(fs, dir);
   const found = { staged: false, unstaged: false };
   await git.walk({
     fs: readOnce(fs),
@@ -278,11 +301,8 @@ export async function uncommitted(fs: GitFs, dir: string): Promise<Uncommitted> 
       if (was?.mode !== index?.mode || was?.oid !== index?.oid) found.staged = true;
       if (index?.type === 'commit') return null;
       if (!index) return;
-      const isLink = (mode?: number) => mode === 0o120000;
-      const sameMode = modesCount
-        ? now?.mode === index.mode
-        : isLink(now?.mode) === isLink(index.mode);
-      if (now?.oid !== index.oid || !sameMode) found.unstaged = true;
+      if (!now || now.oid !== index.oid || worktreeMode(now.mode, index.mode, track) !== index.mode)
+        found.unstaged = true;
       return;
     },
   });

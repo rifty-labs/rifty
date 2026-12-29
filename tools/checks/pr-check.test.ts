@@ -36,6 +36,8 @@ describe('pr:check lanes follow the diff class', () => {
     expect(SOURCE_LANES.has('build:playground')).toBe(true);
     expect(names.indexOf('check:third-party-notices')).toBeGreaterThan(names.indexOf('build:libs'));
     expect(SOURCE_LANES.has('check:third-party-notices')).toBe(true);
+    expect(names.indexOf('check:no-coi-worker-entry')).toBeGreaterThan(names.indexOf('build:libs'));
+    expect(SOURCE_LANES.has('check:no-coi-worker-entry')).toBe(true);
   });
 
   it('stages run static → build → test, every build-output reader after both builds', () => {

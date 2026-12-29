@@ -1,5 +1,5 @@
 /**
- * The bytes a server writes to its connection → the fetch `Response` its client gets (ADR-0154):
+ * The bytes a server writes to its connection → the answer its client gets (ADR-0154):
  * the head resolves it, the body streams under backpressure, framing is taken off.
  */
 import {
@@ -9,16 +9,21 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { Headers, Response } from '@riftydev/io/internal/web-classes';
+import { type PortAnswer, type PortHead, headerIn, isInterim } from '../port-exchange.ts';
+import { isHttpToken, parseError } from './client-headers.ts';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
 }
 
-/** One status per fetch exchange: an interim head has nowhere to go, and `Response` takes 200–599. */
-export function refuseHead(head: string): void {
+/**
+ * For a client with fetch's `Response`: an interim head has nowhere to go, and it takes 200–599. A
+ * program takes any but an upgrade, which needs a connection of bytes.
+ */
+export function refuseHead(head: string, program: boolean): void {
   const status = /^HTTP\/1\.1 (\d{3})/.exec(head)?.[1];
   if (!status || (Number(status) >= 200 && Number(status) < 600)) return;
+  if (program && (status !== '101' || !/^upgrade:/im.test(head))) return;
   throw new NotImplementedError(
     `http.ServerResponse.${{ 100: 'writeContinue', 102: 'writeProcessing', 103: 'writeEarlyHints' }[status] ?? `status.${status}`}`,
     'a fetch/SW Response carries one status, 200 to 599',
@@ -26,9 +31,6 @@ export function refuseHead(head: string): void {
 }
 
 const latin1 = (bytes: Uint8Array): string => bytesToString(bytes, 'latin1');
-function parseError(reason: string, code: string): Error {
-  return Object.assign(new Error(`Parse Error: ${reason}`), { code });
-}
 
 /** After its size's worth of bytes a body is complete; `Infinity` ends with the connection. */
 type Framing = 'head' | 'chunked' | 'sized' | 'done';
@@ -38,11 +40,15 @@ export interface ReplyHooks {
   readonly whole: () => void;
   /** The client left, or its parser refused the bytes. */
   readonly gone: () => void;
+  /** The client is a program: it takes any head. Else it has fetch's `Response`. */
+  readonly interim?: ((head: PortHead) => void) | undefined;
+  /** What more than a browser's reading refuses in a head. */
+  readonly refuses?: (head: string) => Error | undefined;
 }
 
 export class Reply {
-  readonly response: Promise<Response>;
-  #answer!: { resolve(response: Response): void; reject(err: Error): void };
+  readonly response: Promise<PortAnswer>;
+  #answer!: { resolve(response: PortAnswer): void; reject(err: Error): void };
   #controller!: ReadableStreamDefaultController<Uint8Array>;
   readonly #body: ReadableStream<Uint8Array>;
   readonly #method: string;
@@ -128,8 +134,13 @@ export class Reply {
         this.#head = unpooledCopy(rest);
         return;
       }
-      this.#open(latin1(rest.subarray(0, end)));
+      const head = latin1(rest.subarray(0, end));
       rest = rest.subarray(end + 4);
+      if (this.#open(head)) {
+        this.#head = undefined;
+        if (rest.byteLength) this.write(rest);
+        return;
+      }
     }
     if (this.#framing === 'chunked') this.#dechunk(rest);
     else if (this.#framing === 'sized') this.#take(rest);
@@ -170,41 +181,50 @@ export class Reply {
     this.#hooks.gone();
   }
 
-  #open(head: string): void {
-    refuseHead(head);
+  /** `true`: another head follows. */
+  #open(head: string): boolean {
+    const { interim } = this.#hooks;
+    refuseHead(head, !!interim);
+    const refused = this.#hooks.refuses?.(head);
+    if (refused) {
+      this.#refuse(refused);
+      return false;
+    }
     const [statusLine = '', ...lines] = head.split('\r\n');
-    const [, code, statusText = ''] = /^HTTP\/1\.\d (\d{3}) ?(.*)$/.exec(statusLine) ?? [];
+    const [, code, statusText = ''] = /^HTTP\/[012]\.\d (\d{3}) ?(.*)$/.exec(statusLine) ?? [];
     if (!code) {
       this.#refuse(parseError('Expected HTTP/, RTSP/ or ICE/', 'HPE_INVALID_CONSTANT'));
-      return;
+      return false;
     }
     const status = Number(code);
-    const headers = new Headers();
-    try {
-      for (const line of lines) {
-        // No colon: no name, refused as a bad one is.
-        const colon = Math.max(0, line.indexOf(':'));
-        headers.append(line.slice(0, colon), line.slice(colon + 1));
-      }
-    } catch {
+    const headers = lines.map((line): [string, string] => {
+      // No colon: no name, refused as a bad one is.
+      const colon = Math.max(0, line.indexOf(':'));
+      return [line.slice(0, colon), line.slice(colon + 1).replace(/^[\t ]+|[\t ]+$/g, '')];
+    });
+    if (headers.some(([name, value]) => !isHttpToken(name) || /[\0\r\n]/.test(value))) {
       this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
-      return;
+      return false;
     }
-    const none = this.#method === 'HEAD' || status === 204 || status === 304;
+    if (interim && isInterim(status)) {
+      interim({ status, statusText, headers });
+      return true;
+    }
+    const none = this.#method === 'HEAD' || [101, 204, 304].includes(status);
     // `Response` refuses a body on 205; the server may still frame one.
-    this.#dropped = none || status === 205;
-    const init = { status, statusText, headers };
-    this.#answer.resolve(new Response(this.#dropped ? null : this.#body, init));
+    this.#dropped = none || (!interim && status === 205);
+    this.#answer.resolve({ status, statusText, headers, body: this.#dropped ? null : this.#body });
     if (none) this.#done();
     // As a browser reads them: chunked wins, a bad length is none (Node's client refuses both).
-    else if (/(^|,)\s*chunked$/i.test(headers.get('transfer-encoding') ?? ''))
+    else if (/(^|,)\s*chunked$/i.test(headerIn(headers, 'transfer-encoding') ?? ''))
       this.#framing = 'chunked';
     else {
       this.#framing = 'sized';
-      const length = /^(\d+)(, \1)*$/.exec(headers.get('content-length') ?? '')?.[1];
+      const length = /^(\d+)(, \1)*$/.exec(headerIn(headers, 'content-length') ?? '')?.[1];
       this.#left = length ? Number(length) : Number.POSITIVE_INFINITY;
       if (this.#left === 0) this.#done();
     }
+    return false;
   }
 
   #take(bytes: Uint8Array): number {
