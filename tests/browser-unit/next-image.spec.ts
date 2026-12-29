@@ -29,7 +29,8 @@ test('next/image answers with the picture resized and compressed, as in Node', a
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-next-image',
-    persistence: 'ephemeral',
+    // Stored: Next keeps the made picture only where the disk tells its free space.
+    persistence: 'required',
     registryOrigin: 'https://registry.npmjs.org',
     plan: {
       kind: 'node-cli',

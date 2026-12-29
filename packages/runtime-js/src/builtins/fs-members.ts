@@ -15,6 +15,7 @@ import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
+import { statfsPromise } from './fs-statfs.ts';
 import { setTimes } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -39,7 +40,7 @@ export const fchown = refuse('fs.fchown', MODES);
 export const fchownSync = refuse('fs.fchownSync', MODES);
 export const lchown = refuse('fs.lchown', MODES);
 export const lchownSync = refuse('fs.lchownSync', MODES);
-export const statfs = refuse('fs.statfs', 'no host filesystem statistics in a browser realm');
+export { statfs } from './fs-statfs.ts';
 
 // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
 /** Node 24's experimental `Utf8Stream` (a SonicBoom port): a named gap, constructed or called. */
@@ -156,7 +157,7 @@ export const promisesMembers = {
   async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
     yield* newGlob(pattern, options).glob();
   },
-  statfs: refuseAsync('fs.promises.statfs', 'no host filesystem statistics in a browser realm'),
+  statfs: statfsPromise,
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
   watch: refuse(
     'fs.promises.watch',

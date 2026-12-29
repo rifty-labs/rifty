@@ -24,6 +24,7 @@ import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { OpenNode } from './open-file/node.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
+import { setStoreSpace } from './store-space.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 import { VFS_P } from './vfs-nodes.ts';
 
@@ -226,6 +227,7 @@ export function asyncVfs(): Vfs | null {
 /** Install a paired set in one call (ADR-0014). */
 export function installMemoryFs(): MemoryBackend {
   const { vfs, fsSync, backend } = createMemoryFs();
+  setStoreSpace(null);
   setSyncMirror(fsSync, { async: vfs });
   return backend;
 }
