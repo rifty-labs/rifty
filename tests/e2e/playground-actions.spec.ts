@@ -563,12 +563,12 @@ test('a running project can be stopped and exported without leaving browser deta
   await expect(panel).toBeHidden();
 });
 
-test('small split keeps file paths and member names together when wrapping source', async ({
+test('the full-width editor at 720px keeps file paths and member names together when wrapping source', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect(page.getByTestId('preview')).toBeHidden();
   const lines = page.getByTestId('editor').locator('.view-line');
   await expect(lines.first()).toBeVisible({ timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);

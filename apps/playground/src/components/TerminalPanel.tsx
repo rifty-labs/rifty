@@ -20,7 +20,7 @@ import {
 } from '@riftydev/terminal';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import type { TerminalCommandPresenter } from '../adapters/playground-terminal-ui.ts';
-import { MONO_FONT_STACK } from '../glue/fonts.ts';
+import { TERMINAL_FONT_STACK } from '../glue/fonts.ts';
 import { type TerminalQuickFix, detectTerminalQuickFix } from '../glue/terminal-quick-fix.ts';
 import { preferredTerminalTheme, watchPreferredTerminalTheme } from '../glue/terminal-theme.ts';
 import { terminalWelcomeBanner } from '../glue/terminal-welcome-banner.ts';
@@ -48,7 +48,6 @@ export function TerminalPanel(props: {
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
   onLine(line: string, dims: TerminalDims): TerminalInputResult | Promise<TerminalInputResult>;
   active?: boolean;
-  outputRow?: boolean;
   completer?: TerminalCompleter;
   onCompletionError?(error: unknown): void;
   commandItems?: () => readonly string[];
@@ -320,7 +319,6 @@ export function TerminalPanel(props: {
 
   onMount(() => {
     if (!container) return;
-    const narrowSplit = (width: number) => props.outputRow && width < 450;
     term = new RiftyTerminal({
       banner: terminalWelcomeBanner,
       onInput: (line, typeahead) => {
@@ -349,12 +347,7 @@ export function TerminalPanel(props: {
       onBusyInput: showBusyNotice,
       theme: preferredTerminalTheme(),
       ...TERMINAL_APPEARANCE,
-      fontFamily: (width) =>
-        narrowSplit(width)
-          ? `Inconsolata, "Noto Sans Mono", "Cascadia Mono", ${MONO_FONT_STACK}`
-          : MONO_FONT_STACK,
-      fontSize: (width) => (narrowSplit(width) ? 14 : TERMINAL_APPEARANCE.fontSize),
-      letterSpacing: (width) => (narrowSplit(width) ? 0 : TERMINAL_APPEARANCE.letterSpacing(width)),
+      fontFamily: TERMINAL_FONT_STACK,
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
       onSignal: props.onSignal ? (signal) => props.onSignal?.(signal) : undefined,

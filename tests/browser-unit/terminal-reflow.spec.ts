@@ -170,7 +170,7 @@ for (const action of ['follow', 'widen', 'read history'] as const) {
   });
 }
 
-test('responsive cell metrics keep pointer selection on the rendered word after a resize', async ({
+test('responsive spacing keeps pointer selection on the rendered word after a resize', async ({
   page,
   context,
 }) => {
@@ -188,7 +188,7 @@ test('responsive cell metrics keep pointer selection on the rendered word after 
         onInput: () => {},
         copyOnSelect: true,
         webgl: false,
-        fontSize: (width: number) => (width < 450 ? 12 : 13),
+        fontSize: 13,
         letterSpacing: (width: number) => (width < 450 ? -1 : 0),
       });
       term.mount(el);
@@ -201,11 +201,15 @@ test('responsive cell metrics keep pointer selection on the rendered word after 
   try {
     const host = page.locator('#cells');
     const row = host.locator('.xterm-rows > div').filter({ hasText: 'built' });
+    const initialColumns = await terminal.evaluate((t) => t.cols);
     for (const width of [390, 720]) {
       await host.evaluate((el, w) => {
         el.style.width = `${w}px`;
       }, width);
-      await expect(row).toHaveCSS('font-size', width < 450 ? '12px' : '13px');
+      await expect(row).toHaveCSS('font-size', '13px');
+      const columns = () => terminal.evaluate((t) => t.cols);
+      if (width < 450) await expect.poll(columns).toBeLessThan(initialColumns);
+      else await expect.poll(columns).toBe(initialColumns);
       const point = await row.evaluate((el) => {
         const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let node = text.nextNode(); node; node = text.nextNode()) {

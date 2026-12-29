@@ -78,18 +78,15 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // sidebar and preview can shrink xterm to just a few cells before resize.
     const workspace = width - side - chat - (side ? 1 : 0);
     const available = workspace - 1;
-    // Below the side-by-side threshold Split shares a row between the two outputs.
+    // At tablet widths, a manually opened Split puts the console under both panes.
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
-    const outputRow = optionalSplit && focus() === 'split' && hasPreview();
-    const maxPreview = clampSize(
-      available - (outputRow ? 392 : minEditor),
-      ...LAYOUT_BOUNDS.previewW,
-    );
+    const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
+    const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : outputRow
-        ? clampSize(Math.floor(height / 2) - 12, 162, 390)
+      : fullWidthConsole
+        ? clampSize(Math.floor(height * 0.3), 162, 280)
         : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {
@@ -104,7 +101,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
       optionalSplit,
-      outputRow,
+      fullWidthConsole,
       splitWithRail,
       temporaryRail,
     };

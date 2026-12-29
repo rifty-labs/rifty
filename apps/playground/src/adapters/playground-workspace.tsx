@@ -232,7 +232,7 @@ export function PlaygroundWorkspace(props: {
         class="rf-editorarea"
         data-preview={props.hasPreview ? 'on' : 'off'}
         data-surface={layout.mode()}
-        data-output-row={sizes().outputRow}
+        data-full-width-console={sizes().fullWidthConsole}
       >
         <div class="rf-main" data-console={layout.consoleCollapsed() ? 'collapsed' : 'open'}>
           <div class="rf-editorslot">{props.editor}</div>
@@ -243,7 +243,7 @@ export function PlaygroundWorkspace(props: {
             max={sizes().maxConsole}
             defaultValue={sizes().defaultConsole}
             dir={-1}
-            ariaLabel={sizes().outputRow ? 'Resize console and preview' : 'Resize console'}
+            ariaLabel="Resize console"
             onInput={layout.setConsoleH}
             onCommit={layout.persist}
             onReset={layout.resetConsoleH}

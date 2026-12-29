@@ -103,7 +103,51 @@ test('a laptop header keeps search in place through the first edit', async ({ pa
   expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
-test('narrow Split keeps the server beside the selected shell and returns space to short consoles', async ({
+test('desktop search keeps its position and wording when Save appears', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const search = page.locator('[data-action=open-palette]');
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const before = await search.boundingBox();
+  const label = await search.innerText();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// first edit\n');
+  await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  expect.soft(await search.boundingBox()).toEqual(before);
+  expect.soft(await search.innerText()).toEqual(label);
+  const project = page.locator('.rf-chip__name');
+  expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test('hover exposes the inactive close button without moving the filename or its neighbours', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  await page.evaluate(() => document.fonts.ready);
+  await page.mouse.move(0, 0);
+  const editors = page.getByRole('tablist', { name: 'Open editors' });
+  const css = editors.getByRole('tab', { name: /^workspace\.css/ });
+  const close = css.getByRole('button', { name: /^Close / });
+  const labels = () =>
+    editors
+      .locator('.rf-tab__label')
+      .evaluateAll((nodes) => nodes.map((item) => item.getBoundingClientRect().x));
+  const before = await labels();
+  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 1000 });
+  await css.hover();
+  await expect(close).toHaveCSS('opacity', '1');
+  expect(await labels()).toEqual(before);
+  await close.click();
+  await expect(css).toHaveCount(0);
+  await expect(editors.getByRole('tab', { name: /^main\.js/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('narrow Split keeps the server, selected shell and all controls in one row', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -136,7 +180,10 @@ test('narrow Split keeps the server beside the selected shell and returns space 
   const problems = page.getByTestId('problems-tab');
   const items = (await tabs.boundingBox())!;
   expect.soft((await problems.boundingBox())!.y).toEqual(items.y);
-  expect.soft((await add.boundingBox())!.y).toBeLessThan(items.y);
+  const create = (await add.boundingBox())!;
+  expect.soft(create.y).toBeGreaterThanOrEqual(items.y);
+  expect.soft(create.y + create.height).toBeLessThanOrEqual(items.y + items.height);
+  expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(720);
   await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
   await problems.click();
   await expect(problems).toHaveAttribute('aria-selected', 'true');
@@ -147,7 +194,7 @@ test('narrow Split keeps the server beside the selected shell and returns space 
   await help.click();
   await expect(page.locator('.rf-terminal-modehint[open]')).toContainText('Ctrl+C');
   await page.keyboard.press('Escape');
-  const handle = page.getByRole('separator', { name: 'Resize console and preview' });
+  const handle = page.getByRole('separator', { name: /^Resize console/ });
   await handle.press('Home');
   const consolePanel = page.getByTestId('terminal-panel');
   expect((await consolePanel.locator('.rf-console__head').boundingBox())!.height).toBeLessThan(45);
@@ -370,4 +417,54 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await expect(message).toHaveValue('');
   await expect(commit).toBeDisabled();
   await expect(commit).toHaveAccessibleDescription('Working tree clean');
+});
+
+test('both output panes have room for content and a shared resize handle in narrow Split', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const area = (await page.locator('main.rf-editorarea').boundingBox())!;
+  const content = page.getByTestId('preview').locator('iframe');
+  await expect(content).toBeVisible({ timeout: 60_000 });
+  expect((await content.boundingBox())!.height).toBeGreaterThanOrEqual(area.height * 0.5);
+  const separator = page.getByRole('separator', { name: /^Resize console/ });
+  await expect(separator).toBeInViewport();
+  const grip = separator.locator('.rf-splitter__grip');
+  const idle = await grip.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await separator.press('ArrowUp');
+  await expect(grip).not.toHaveCSS('background-color', idle, { timeout: 1200 });
+});
+
+test('the output resize grip does not cover text in the editor', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const handle = page.getByRole('separator', { name: /^Resize console/ });
+  const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
+  expect.soft(grip.width).toBeGreaterThanOrEqual(48);
+  expect.soft(grip.height).toBeGreaterThanOrEqual(4);
+  const code = (await page.getByTestId('editor').boundingBox())!;
+  const preview = (await page.getByTestId('preview').boundingBox())!;
+  expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
+  expect.soft(grip.y).toBeGreaterThanOrEqual(preview.y + preview.height);
+  const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
+  expect.soft(grip.y + grip.height).toBeLessThanOrEqual(terminal.y);
+});
+
+test('manual Split shares the available height evenly between source and output on a small screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const source = page.getByTestId('editor');
+  const output = page.getByTestId('preview').locator('iframe');
+  await expect(output).toBeVisible({ timeout: 60000 });
+  await expect(source).toBeVisible();
+  const src = await source.boundingBox();
+  const result = await output.boundingBox();
+  expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
+  await expect(page.getByTestId('terminal')).toBeInViewport();
 });

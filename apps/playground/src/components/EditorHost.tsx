@@ -144,8 +144,8 @@ export function EditorHost(props: EditorHostProps) {
     getDirtyGutter: () => dirtyGutterDecorations,
   });
 
-  const lineHeight = () => (props.outputRow ? 17 : props.compact ? 20 : 23);
-  const inset = () => (props.outputRow ? 6 : props.compact ? 10 : 14);
+  const lineHeight = () => (props.compact ? 20 : 23);
+  const inset = () => (props.compact ? 10 : 14);
 
   onMount(() => {
     if (!container) return;

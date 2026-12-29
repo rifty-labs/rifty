@@ -241,3 +241,23 @@
     }
   }
 }
+@container (min-width: 680px) {
+  .rf-terminal-tabsbar .rf-switcher {
+    gap: 4px;
+    padding-inline: 7px;
+    margin-inline: 4px;
+  }
+  .rf-terminal-tabsbar .rf-switcher__kind {
+    display: inline;
+  }
+  .rf-console__head .rf-terminal-action {
+    width: auto;
+    padding-inline: 7px;
+    gap: 4px;
+    font: 500 12px / 18px var(--rf-font-sans);
+    color: var(--rf-text-dim);
+  }
+  .rf-terminal-action span {
+    display: inline;
+  }
+}

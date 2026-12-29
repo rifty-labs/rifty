@@ -62,7 +62,7 @@ test('the Projects search marks what Enter will open and separates it from saved
   expect(await mark()).not.toContain('rgb(199, 240, 90)');
 });
 
-test('manual Split shows all four files at once at 720px and retains normal code size', async ({
+test('all four files stay reachable with normal type when entering and leaving Split at 720px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -71,7 +71,6 @@ test('manual Split shows all four files at once at 720px and retains normal code
   const lines = editor.locator('.view-lines').first();
   await expect(lines).toBeVisible({ timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect.soft(lines).toHaveCSS('font-size', '14px', { timeout: 1500 });
   const strip = page.getByRole('tablist', { name: 'Open editors' });
   const tabs = strip.getByRole('tab');
@@ -96,9 +95,24 @@ test('manual Split shows all four files at once at 720px and retains normal code
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect.poll(within).toBe(true);
   }
-  await expect(page.getByRole('combobox', { name: 'Switch editor' })).toBeHidden();
+  const picker = page.getByRole('combobox', { name: 'Switch editor' });
+  await expect(picker).toBeHidden();
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect(lines).toHaveCSS('font-size', '14px');
+  await expect(picker).toBeInViewport({ timeout: 1500 });
+  await expect(picker.getByRole('option')).toHaveCount(4);
+  for (const name of ['workspace.css', 'project.json', 'project-summary.js', 'main.js']) {
+    await picker.selectOption({ label: name });
+    const selected = tabs.filter({ hasText: name });
+    await expect(selected).toHaveAttribute('aria-selected', 'true');
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+    await expect(selected.locator('.rf-tab__label')).toHaveText(name);
+  }
   await expect(page.getByTestId('preview')).toBeInViewport();
   await expect(page.getByTestId('terminal')).toBeInViewport();
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect.poll(within).toBe(true);
+  await expect(picker).toBeHidden();
 });
 
 test('opening a file does not preselect all textual matches before the first cursor move', async ({
@@ -174,7 +188,7 @@ test('a laptop header uses spare width to explain the search scope', async ({ pa
   expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('a narrow split leaves a full row for the tabs and indents wrapped imports', async ({
+test('the compact editor leaves a full row for the tabs and indents wrapped imports', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -182,7 +196,7 @@ test('a narrow split leaves a full row for the tabs and indents wrapped imports'
   const lines = page.getByTestId('editor').locator('.view-line');
   await expect(lines.first()).toBeVisible({ timeout: 60_000 });
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect(page.getByTestId('preview')).toBeHidden();
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   await expect(tabs).toHaveCount(4);
   await expect
@@ -247,14 +261,18 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   await expect(list.getByRole('tab', { name: /^main\.js/ })).toBeInViewport({ ratio: 0.99 });
   for (const width of [720, 760, 799]) {
     await page.setViewportSize({ width, height: 760 });
-    await expect.poll(() => editor.evaluate((node) => node.clientWidth)).toBe(width);
+    await expect
+      .poll(() => terminal.evaluate((node) => node.clientWidth), { timeout: 1500 })
+      .toBe(width);
     const source = (await editor.boundingBox())!;
     const output = (await terminal.boundingBox())!;
     const result = (await preview.boundingBox())!;
     expect(source.y + source.height).toBeLessThanOrEqual(output.y);
-    expect(result.y).toBe(output.y);
-    expect(result.height).toBe(output.height);
-    expect(result.x).toBeGreaterThanOrEqual(output.x + output.width);
+    expect(result.y).toEqual((await list.boundingBox())!.y);
+    expect(result.y + result.height).toBeLessThanOrEqual(output.y);
+    expect(result.x).toBeGreaterThanOrEqual(source.x + source.width);
+    expect(result.width).toBeGreaterThanOrEqual(320);
+    expect(source.width).toBeGreaterThanOrEqual(399);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
     expect.soft(picker.y).toBeGreaterThanOrEqual(tabs.y);
@@ -267,13 +285,15 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
       await preview.getByRole('button', { name }).click({ trial: true });
     }
   }
-  const resize = page.getByRole('separator', { name: 'Resize console and preview' });
+  const resize = page.getByRole('separator', { name: /^Resize console/ });
   const initial = (await preview.boundingBox())!;
   await resize.press('ArrowUp');
-  await expect.poll(async () => (await preview.boundingBox())!.height).toBe(initial.height + 16);
+  await expect.poll(async () => (await preview.boundingBox())!.height).toBe(initial.height - 16);
   await resize.press('Enter');
   await page.getByRole('button', { name: 'Collapse panel' }).click();
-  await expect.poll(() => preview.evaluate((el) => el.clientWidth)).toBe(799);
+  await expect
+    .poll(async () => (await preview.boundingBox())!.height)
+    .toBeGreaterThan(initial.height);
   await page.getByRole('button', { name: 'Expand panel' }).click();
   await expect.poll(() => preview.boundingBox()).toEqual(initial);
   await page.setViewportSize({ width: 800, height: 760 });
@@ -391,38 +411,6 @@ test('the starter list ends between rows on a compact laptop', async ({ page }) 
   expect(clipped).toEqual([]);
 });
 
-test('both output panes have room for content and a shared resize handle in narrow Split', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 720, height: 760 });
-  await bootProjectFiles(page);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
-  const area = (await page.locator('main.rf-editorarea').boundingBox())!;
-  const content = page.getByTestId('preview').locator('iframe');
-  await expect(content).toBeVisible({ timeout: 60_000 });
-  expect((await content.boundingBox())!.height).toBeGreaterThanOrEqual(area.height * 0.36);
-  const separator = page.getByRole('separator', { name: 'Resize console and preview' });
-  await expect(separator).toBeInViewport();
-  const grip = separator.locator('.rf-splitter__grip');
-  const idle = await grip.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await separator.press('ArrowUp');
-  await expect(grip).not.toHaveCSS('background-color', idle, { timeout: 1200 });
-});
-
-test('the output resize grip does not cover text in the editor', async ({ page }) => {
-  await page.setViewportSize({ width: 720, height: 760 });
-  await bootProjectFiles(page);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
-  const handle = page.getByRole('separator', { name: 'Resize console and preview' });
-  const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
-  expect.soft(grip.width).toBeGreaterThanOrEqual(48);
-  expect.soft(grip.height).toBeGreaterThanOrEqual(4);
-  const code = (await page.getByTestId('editor').boundingBox())!;
-  const preview = (await page.getByTestId('preview').boundingBox())!;
-  expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
-  expect.soft(grip.y + grip.height).toBeLessThanOrEqual(preview.y);
-});
-
 test('the desktop launcher keeps the following starter icon clear of the footer', async ({
   page,
 }) => {
@@ -438,7 +426,7 @@ test('the desktop launcher keeps the following starter icon clear of the footer'
   await expect(socket).toBeInViewport({ ratio: 0.99 });
 });
 
-test('two terminal sessions fit beside the page and the selected session stays closable', async ({
+test('two terminal sessions fit below the page and the selected session stays closable', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -570,9 +558,7 @@ test('an editor at the top of its file ends on a complete line after a resize', 
     await page.setViewportSize({ width, height: 768 });
     if (width === 720) {
       await page.getByRole('button', { name: 'Split editor and preview' }).click();
-      await page
-        .getByRole('separator', { name: 'Resize console and preview' })
-        .press('Shift+ArrowUp');
+      await page.getByRole('separator', { name: /^Resize console/ }).press('Shift+ArrowUp');
     }
     await expect
       .configure({ soft: true })
@@ -592,22 +578,6 @@ test('an editor at the top of its file ends on a complete line after a resize', 
   await editor.locator('textarea.inputarea').first().focus();
   await page.keyboard.press('Control+End');
   await expect(end).toBeInViewport({ ratio: 0.99 });
-});
-
-test('manual Split shares the available height evenly between source and output on a small screen', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 720, height: 760 });
-  await bootProjectFiles(page);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
-  const source = page.getByTestId('editor');
-  const output = page.getByTestId('preview').locator('iframe');
-  await expect(output).toBeVisible({ timeout: 60000 });
-  await expect(source).toBeVisible();
-  const src = await source.boundingBox();
-  const result = await output.boundingBox();
-  expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
-  await expect(page.getByTestId('terminal')).toBeInViewport();
 });
 
 test('starting the server reserves the preview action without moving file tabs on publication', async ({
@@ -647,7 +617,7 @@ test('starting the server reserves the preview action without moving file tabs o
   expect(started.every((s) => s.width === width && s.disabled)).toBe(true);
 });
 
-test('a build keeps each output size together beside the page and reflows on expand', async ({
+test('a build keeps sizes, paths and the same type under the page and on expand', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -656,7 +626,7 @@ test('a build keeps each output size together beside the page and reflows on exp
     timeout: 60000,
   });
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
-  const handle = page.getByRole('separator', { name: 'Resize console and preview' });
+  const handle = page.getByRole('separator', { name: /^Resize console/ });
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   await openShellTerminal(page);
@@ -664,6 +634,8 @@ test('a build keeps each output size together beside the page and reflows on exp
   await runTerminalLineSettled(page, 'vite build', 60000);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
+  await expect.soft(rows.first()).toHaveCSS('font-size', '13px', { timeout: 1000 });
+  await expect.soft(rows.first()).toHaveCSS('font-family', /^"JetBrains Mono"/, { timeout: 1000 });
   const markWidth = await rows.first().evaluate((el) => {
     const ctx = document.createElement('canvas').getContext('2d')!;
     const style = getComputedStyle(el);

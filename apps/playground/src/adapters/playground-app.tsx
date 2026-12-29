@@ -1638,7 +1638,6 @@ export function App(props: AppProps) {
                 <EditorPane
                   tabState={project.editorTabs}
                   compact={layout.compact()}
-                  outputRow={layout.geometry().outputRow}
                   initialEditorFiles={() => project.editorTabs.initialFiles}
                   root={() => '/'}
                   vfs={project.mirror}
@@ -1677,7 +1676,6 @@ export function App(props: AppProps) {
           }
           terminal={
             <BottomPanel
-              outputRow={layout.geometry().outputRow}
               actions={<TerminalToggle layout={layout} />}
               maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}
