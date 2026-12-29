@@ -124,7 +124,8 @@ function letters(
 const SIGNS = /^-./su;
 /** `set`'s and `local`'s. */
 const SET_SIGNS = /^[-+]./su;
-export const trapLetters = (args: readonly string[]) => letters(args, () => false, SIGNS);
+export const trapLetters = (args: readonly (string | undefined)[]) =>
+  letters(args, () => false, SIGNS);
 export const setLetters = (args: readonly (string | undefined)[]) =>
   letters(args, (letter) => letter === 'o', SET_SIGNS);
 export const spec = (name: string, bash: boolean) => OPTIONS[name]![bash ? 'bash' : 'dash'];

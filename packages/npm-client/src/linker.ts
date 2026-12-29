@@ -10,6 +10,8 @@ import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionLockfileTrace } from './internal/shadow/planner.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
 
+import { type TreeRemover, treeRemover } from './tree-remover.ts';
+
 export { normalizePackageBin } from './package-bin.ts';
 
 export interface ResolvedPackage {
@@ -44,6 +46,8 @@ export interface PreparedInstallPackage<TPackage extends ResolvedPackage = Resol
 export interface PackageBinSource {
   readonly package: Readonly<Pick<ResolvedPackage, 'name' | 'bin'>>;
   readonly nodeModulesDir: string;
+  /** Of a directory of the user's: linked after all others, over nobody else's. */
+  readonly isLink?: true;
 }
 
 export interface PackageBinClaim {
@@ -51,6 +55,7 @@ export interface PackageBinClaim {
   readonly command: string;
   readonly owner: string;
   readonly target: string;
+  readonly isLink?: true;
 }
 
 export function normalizePackageBinSource(source: PackageBinSource): readonly PackageBinClaim[] {
@@ -62,6 +67,7 @@ export function normalizePackageBinSource(source: PackageBinSource): readonly Pa
       command,
       owner: pkg.name,
       target,
+      ...(source.isLink && { isLink: true }),
     });
   }
   return claims;
@@ -92,7 +98,9 @@ export function groupPackageBinClaims(
     else groups.set(key, [claim]);
   }
   for (const group of groups.values()) {
-    group.sort((a, b) => a.owner.localeCompare(b.owner, 'en'));
+    group.sort(
+      (a, b) => Number(!!a.isLink) - Number(!!b.isLink) || a.owner.localeCompare(b.owner, 'en'),
+    );
   }
   return [...groups.values()];
 }
@@ -102,17 +110,21 @@ export function packageBinPath(claim: PackageBinClaim): string {
   return `${claim.nodeModulesDir}/.bin/${claim.command}`;
 }
 
+/** `linked`: directories links lead to; npm puts there what theirs alone needs. */
 export function preflightPackageInstallPaths<TPackage extends ResolvedPackage>(
   packages: readonly TPackage[],
+  linked: readonly string[] = [],
 ): readonly PreparedInstallPackage<TPackage>[] {
   const prepared: PreparedInstallPackage<TPackage>[] = [];
   for (const pkg of packages) {
     const rawPath = pkg.installPath;
     const relativePath = rawPath ?? `node_modules/${pkg.name}`;
     const suffix = `node_modules/${pkg.name}`;
+    const around = linked.find((dir) => relativePath.startsWith(`${dir}/node_modules/`));
+    const inside = around === undefined ? relativePath : relativePath.slice(around.length + 1);
     if (
-      !relativePath.startsWith('node_modules/') ||
-      normalizePath(relativePath) !== relativePath ||
+      !inside.startsWith('node_modules/') ||
+      normalizePath(inside) !== inside ||
       (relativePath !== suffix && !relativePath.endsWith(`/${suffix}`))
     ) {
       throw invalidPackageInstallPath(relativePath, pkg.name);
@@ -226,6 +238,21 @@ export async function linkInstallPackageFiles(
   }
 }
 
+/** What stood there is gone (`removeReplacedPackages`), but for the same link. */
+export async function linkInstallLinks(
+  vfs: Vfs,
+  root: string,
+  links: readonly { readonly relativePath: string; readonly text: string }[],
+  checkpoint: () => void | Promise<void>,
+): Promise<void> {
+  for (const { relativePath, text } of links) {
+    await checkpoint();
+    const path = joinPath(root, relativePath);
+    await vfs.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+    if ((await vfs.readlink(path).catch(() => null)) !== text) await vfs.symlink(text, path);
+  }
+}
+
 /** bin-links `fixBin`: `0o777 & ~umask` on each linked bin's target. */
 const EXEC_MODE = 0o755;
 
@@ -254,14 +281,32 @@ export async function linkInstallPackageBins(
   claims: readonly PackageBinClaim[],
   checkpoint: () => void | Promise<void>,
 ): Promise<void> {
+  await linkBinsWith(await treeRemover(vfs, root, [], undefined), vfs, root, claims, checkpoint);
+}
+
+export async function linkBinsWith(
+  remover: TreeRemover,
+  vfs: Vfs,
+  root: string,
+  claims: readonly PackageBinClaim[],
+  checkpoint: () => void | Promise<void>,
+): Promise<void> {
   for (const claim of claims) {
     await checkpoint();
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
     const binPath = joinPath(binDir, claim.command);
+    if (claim.isLink) {
+      const from = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+      const isFile = await vfs.readlink(binPath).then(
+        () => false,
+        (error: { code?: unknown }) => error.code === 'EINVAL',
+      );
+      if (isFile || !(await vfs.exists(from))) continue;
+    }
     // Real npm leaves a link here: a write would go through it, into a package's own file.
-    await vfs.rm(binPath, { force: true });
+    await remover.removeFile(packageBinPath(claim));
     await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {
@@ -291,9 +336,12 @@ export async function linkInstallPackageBins(
 export interface Lockfile {
   name: string;
   version: string;
-  lockfileVersion: 3;
+  /** As the project's was; 3 where it had none. */
+  lockfileVersion: 2 | 3;
   requires: true;
   packages: Record<string, LockfileEntry>;
+  /** Of version 2: the same packages, for older npms. */
+  readonly dependencies?: object;
   readonly rifty?: Readonly<{
     shadowSubstitutions: ShadowSubstitutionLockfileTrace;
   }>;

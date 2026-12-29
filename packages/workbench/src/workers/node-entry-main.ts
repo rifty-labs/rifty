@@ -44,6 +44,7 @@ import {
 import {
   type EsmTransformStore,
   type ModuleAnalysisLookup,
+  RIFTY_ACCOUNT,
   analysisTableLookup,
   awaitDrain,
   drainProgramEntry,
@@ -174,6 +175,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // the Shell itself loads on the first `sh` a guest runs.
   const shell: ShellChildCommandOptions = {
     ...npmCommands(() => nodeWorkerRuntimeConfig),
+    uid: RIFTY_ACCOUNT.uid,
     processes: processTable,
   };
   installChildCommandExecutor(createShellChildCommands(shell));

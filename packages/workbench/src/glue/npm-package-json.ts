@@ -1,6 +1,8 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { type JsonLayout, jsonLayout, serializeWithLayout } from '@riftydev/npm-client';
+import { isDirectorySpec } from '@riftydev/npm-client/internal';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import valid from 'semver/functions/valid.js';
 import subset from 'semver/ranges/subset.js';
 import validRange from 'semver/ranges/valid.js';
@@ -65,6 +67,34 @@ export function parseSpec(spec: string): { name: string; range: string } {
   const unsupported = unsupportedDependencySpec(range);
   if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
   return { name: spec.slice(0, at), range };
+}
+
+/** Where a typed directory is: npm reads it from the place it was called. */
+export const typedDirectory = (spec: string, calledFrom: string): string => {
+  const path = spec.replace(/^file:/, '');
+  return path.startsWith('/') ? joinPath('/', path) : joinPath(calledFrom, path);
+};
+
+/** `[name@]<directory>`: named by its package.json, saved by its path from the project. */
+export async function parseDirectory(
+  vfs: Vfs,
+  spec: string,
+  { cwd, calledFrom }: { readonly cwd: string; readonly calledFrom: string },
+): Promise<{ name: string; range: string } | null> {
+  const at = spec.indexOf('@', 1);
+  const isNamed = at > 0 && isDirectorySpec(spec.slice(at + 1));
+  if (!isNamed && !isDirectorySpec(spec)) return null;
+  const directory = typedDirectory(isNamed ? spec.slice(at + 1) : spec, calledFrom);
+  const name = isNamed ? spec.slice(0, at) : (await readPackageJson(vfs, directory)).raw.name;
+  if (typeof name !== 'string') throw new Error(`no package with a name in ${directory}`);
+  return { name, range: `file:${pathBetween(cwd, directory)}` };
+}
+
+function pathBetween(from: string, to: string): string {
+  const [a, b] = [from, to].map((path) => path.split('/').filter(Boolean)) as [string[], string[]];
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same++;
+  return [...a.slice(same).map(() => '..'), ...b.slice(same)].join('/');
 }
 
 function unsupportedDependencySpec(range: string): string | null {

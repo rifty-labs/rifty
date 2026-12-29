@@ -26,5 +26,5 @@ Declared ⚠️ in compat modules.md «Caught loader errors» (hidden own names,
 no backlog item owned it.
 Parity `fs/error-brand-stack-forms` prints brand, code and stack only for this row until fixed.
 
-Dedup: `esm-loader-node-divergences.md`, `cjs-node-path.md`, `process-module-loader-surface.md`
+Dedup: `esm-loader-node-divergences.md`, `process-module-loader-surface.md`
 name other loader gaps, none this shape.

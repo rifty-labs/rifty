@@ -4,10 +4,9 @@
  */
 import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
-import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
-import type { Call } from './builtin.ts';
+import type { Call, RunnerHost } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
@@ -15,7 +14,6 @@ import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from '
 import { RedirectFailed, Redirects } from './redirects.ts';
 import {
   type Command,
-  type Dialect,
   type Program,
   type Redirect,
   type Source,
@@ -24,7 +22,7 @@ import {
 } from './script-tree.ts';
 import { Exit, INT, Interrupted, Jump, type State, Unassignable, endOf } from './shell-state.ts';
 import { afterCommand, finish, readByShell } from './traps.ts';
-import type { ProcessExit, ShellCommandResult } from './types.ts';
+import type { ProcessExit } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
 
@@ -33,45 +31,11 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 /** One a program needs is far below; one that never ends would take the shell's memory. */
 const DEEPEST = 5000;
 
-export interface RunnerHost {
-  readonly dialect: Dialect;
-  /** `$0`, and the name in the shell's own diagnostics. */
-  readonly name: string;
-  readonly fs: FsSync;
-  readonly guard?: VfsMutationGuard;
-  /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
-  special(name: string): boolean;
-  /** Throws for a command that may not run; none of its effects happened. */
-  check(name: string, args: readonly string[]): void;
-  run(call: Call): Promise<ShellCommandResult>;
-  /** `call` runs the shell's own command of that name now. */
-  runsOwn?(call: Call): boolean;
-  /** Reads the text `eval` and `.` run. */
-  parse?(source: Source): { readonly program: Program; readonly warnings: readonly string[] };
-  /** Reads `PS4`. */
-  parsePrompt?(text: string): Word;
-  /** Starts `body &`; the shell goes on. */
-  background?(
-    job: Extract<Command, { kind: 'background' }>,
-    state: State,
-    fds: Fds,
-    /** The shell itself started it, not a subshell or a pipeline's stage. */
-    main: boolean,
-    source: Source,
-  ): void;
-  /** A command's redirects are made: `fds` is what it holds from here. */
-  redirected?(redirects: readonly Redirect[], fds: Fds): void;
-  /** A pipe is read once the jobs writing to it ended too. Throws once the run is cancelled. */
-  wait?(jobs: readonly Promise<void>[]): Promise<unknown>;
-  /** Throws once the run is cancelled. */
-  checkpoint?(): void;
-  /** Ends the shell's own reads. */
-  readonly signal: AbortSignal;
-  readonly last?: boolean;
-}
+type Parsed = ReturnType<NonNullable<RunnerHost['parse']>>;
 
 export class Runner {
   private readonly bash: boolean;
+  private lastProgram?: Command;
   private readonly expansion: Expansion;
   private readonly xtrace: Xtrace;
   private readonly redirects: Redirects;
@@ -85,11 +49,14 @@ export class Runner {
   ) {
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
-      ...{ dialect: host.dialect, name: host.name, fs: host.fs },
+      ...{ dialect: host.dialect, name: host.name, fs: host.fs, bashProgram: host.bashProgram },
       place: (name, { state, at }) => {
         if (name === 'LINENO') return String(this.line(at));
         if (name === 'FUNCNAME') return state.running;
-        return this.source.file ?? (state.running === undefined ? undefined : 'main');
+        return (
+          this.source.file ??
+          (state.running === undefined ? undefined : host.bashProgram ? host.name : 'main')
+        );
       },
       substitute: (body, from) => this.substitute(body, from),
       fail: (message, status, { fds, at }) => {
@@ -117,6 +84,7 @@ export class Runner {
   /** What a diagnostic starts with: dash names the line, bash a file's. */
   private where(line: number, { file } = this.source): string {
     const { name } = this.host;
+    if (this.host.bashProgram) return `${file ?? name}: line ${line}: `;
     if (this.bash) return `${file === undefined ? name : `${file}: line ${line}`}: `;
     return `${name}: ${line}: ${file === undefined ? '' : `${file}: `}`;
   }
@@ -131,8 +99,26 @@ export class Runner {
     return source === this.source ? this : new Runner(this.host, this.root, source, this.clock);
   }
 
-  run(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
-    return this.finish(() => this.list(program, state, fds, main), state, fds, main);
+  run(
+    program: Program,
+    state: State,
+    fds: Fds,
+    main: boolean,
+    profiles?: { source: Source; parsed: Parsed }[],
+  ): Promise<void> {
+    const last = this.host.bashProgram && program.at(-1);
+    if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
+    if (!profiles?.length)
+      return this.finish(() => this.list(program, state, fds, main), state, fds, main);
+    const all = async (): Promise<void> => {
+      const { errexit } = state;
+      state.errexit = false; // bash's `-e` waits for the profiles
+      for (const { source, parsed } of profiles)
+        await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
+      state.errexit ||= errexit;
+      await this.list(program, state, fds, main);
+    };
+    return this.finish(all, state, fds, main);
   }
 
   private finish(run: () => Promise<void>, state: State, fds: Fds, main: boolean): Promise<void> {
@@ -607,7 +593,10 @@ export class Runner {
       const value = (each: string) => this.expansion.value(each, { state, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
-      const named = this.source.file !== undefined || (this.bash && state.exitTrap !== undefined);
+      const named =
+        this.host.bashProgram ||
+        this.source.file !== undefined ||
+        (this.bash && state.exitTrap !== undefined);
       const where = named ? this.where(this.line(at)) : '';
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
@@ -640,6 +629,16 @@ export class Runner {
         );
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
+      // Only a final unredirected simple program can take bash's place.
+      if (
+        state.exit.signal &&
+        command === this.lastProgram &&
+        forks &&
+        !command.redirects.length &&
+        state.onExit === undefined &&
+        !state.onInt
+      )
+        throw new Exit(state.status, true, state.exit);
     } finally {
       // So does a call, `eval` and `.`.
       if (redirected !== fds) keep(fds, redirected, changed);
@@ -674,6 +673,7 @@ export class Runner {
     fds: Fds,
     at: number | 'exit trap',
     main: boolean,
+    checked?: Parsed,
   ): Promise<void> {
     const evals = at !== 'exit trap' && given.file === undefined;
     const { file } = this.source;
@@ -683,9 +683,9 @@ export class Runner {
       : this.bash
         ? { ...given, first: this.line(at), ...(file === undefined ? {} : { file }) }
         : { ...given, file: 'eval' };
-    let parsed: ReturnType<NonNullable<RunnerHost['parse']>>;
+    let parsed: Parsed;
     try {
-      parsed = this.host.parse!(this.bash ? source : given);
+      parsed = checked ?? this.host.parse!(this.bash ? source : given);
     } catch (error) {
       if (!(error instanceof ScriptSyntaxError)) throw error;
       const label = at === 'exit trap' ? 'exit trap: ' : evals ? 'eval: ' : '';

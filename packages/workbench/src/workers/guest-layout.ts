@@ -13,7 +13,7 @@ export const GUEST_HOME = '/home/rifty';
 /** The npm image's guest root: read-only (`owner-npm-image.ts`). */
 export const NPM_IMAGE_ROOT = '/usr/local/lib/node_modules/npm';
 
-export type GuestArea = 'project' | 'tmp' | 'home' | 'twin' | 'local';
+export type GuestArea = 'project' | 'tmp' | 'home' | 'twin' | 'local' | 'system';
 
 export interface GuestMount {
   readonly guest: string;
@@ -102,6 +102,11 @@ export function createGuestLayout(
     { guest: GUEST_TMP, owner: `${privateRoot}/tmp`, area: 'tmp' },
     { guest: GUEST_HOME, owner: `${privateRoot}/home`, area: 'home' },
   ];
+  // Never cover project files or introduce an ancestor of the project.
+  for (const guest of ['/bin', '/usr/bin']) {
+    if (!contains(root, guest) && !contains(guest, root))
+      mounts.push({ guest, owner: privateRoot + guest, area: 'system' });
+  }
   if (originalNpm) {
     mounts.push({ guest: '/usr/local', owner: `${privateRoot}/usr/local`, area: 'local' });
   }
@@ -181,7 +186,10 @@ export function guestCanWrite(layout: GuestLayout, path: string): boolean {
   }
   if (resolved.kind !== 'mount' || normalizePath(path) !== path) return false;
   if (resolved.mount.area === 'project') return !projectReserved(resolved.mount, path);
-  return !(resolved.mount.area === 'local' && contains(NPM_IMAGE_ROOT, path));
+  return (
+    resolved.mount.area !== 'system' &&
+    !(resolved.mount.area === 'local' && contains(NPM_IMAGE_ROOT, path))
+  );
 }
 
 /** In the project's top-level `.rifty` (ADR-0280; twins mount there), wherever the project is mounted. */

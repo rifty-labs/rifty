@@ -21,6 +21,7 @@ import {
   install,
   packEddyBundle,
 } from '@riftydev/npm-client';
+import { isDirectorySpec } from '@riftydev/npm-client/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { readNpmClientVersion } from './npm-client-version.ts';
 import { layeredTarballCache, packumentOverlay } from './shared-caches.ts';
@@ -70,6 +71,16 @@ export async function resolveBundle(
   deps: EddyResolverDeps,
 ): Promise<EddyResolveResult> {
   throwIfAborted(deps.signal);
+  const { dependencies, devDependencies, optionalDependencies, overrides } = req;
+  const requests = { ...dependencies, ...devDependencies, ...optionalDependencies, ...overrides };
+  const directory = Object.entries(requests).find(([, spec]) => isDirectorySpec(spec));
+  // npm-client links it, but the client's directories are not here.
+  if (directory)
+    return {
+      kind: 'unsupported',
+      feature: 'npm-client.dependency-spec.file',
+      message: `${directory.join('@')} is a directory of the client's project`,
+    };
   const { vfs } = createMemoryFs();
   await vfs.mkdir(ROOT, { recursive: true });
   const pkgJson: Record<string, unknown> = { name: 'eddy-root', version: '0.0.0' };
