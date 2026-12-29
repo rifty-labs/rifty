@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { extractNpm } from './npm-express/oracle.ts';
 
 interface Manifest {
@@ -26,6 +27,8 @@ const GEMINI = [
   'cd packages/cli && npm test -- --x',
   'cd packages/core/src && FAIL=@google/gemini-cli-core npm run typecheck',
   'cd packages/test-utils && npm run nope',
+  // The nested npm writes the file itself.
+  'npm run build -w @google/gemini-cli-devtools > build.log; echo $?; cat build.log',
 ];
 const APOLLO = [
   'npm run compile',
@@ -44,6 +47,9 @@ console.log([at(argv[1]).split('/').at(-1), ...argv.slice(2), '|', env.npm_packa
 if (env.FAIL && env.FAIL === env.npm_package_name) process.exitCode = 2;
 `;
 
+// npm's link, as a file: a page writes none.
+const COMMAND = "#!/usr/bin/env node\nimport('../who/who.cjs');\n";
+
 function project(repo: string, programs: readonly string[]): Record<string, string> {
   const manifests: Record<string, Manifest> = JSON.parse(
     readFileSync(`tests/browser-unit/fixtures/npm-workspaces/${repo}.json`, 'utf8'),
@@ -54,7 +60,8 @@ function project(repo: string, programs: readonly string[]): Record<string, stri
   };
   for (const [dir, manifest] of Object.entries(manifests))
     files[join(dir, 'package.json')] = JSON.stringify(manifest);
-  for (const path of programs) files[path] = WHO;
+  files['node_modules/who/who.cjs'] = WHO;
+  for (const path of programs) files[path] = path.startsWith('node_modules/.bin/') ? COMMAND : WHO;
   return files;
 }
 
@@ -85,17 +92,18 @@ export const PROJECTS: Readonly<
   },
 };
 
-/** Not a terminal: no colours, no spinner. */
-export const quiet = (line: string) => `(${line}) > /tmp/said 2>&1; echo "=> $?" >> /tmp/said`;
-/** npm's log file is the run's own. */
-export const said = (out: string, root: string) =>
-  out
+/** What a line said and its exit code, without the terminal's colours and spinner; npm's log file is the run's own. */
+export const said = (out: string, exit: number | null, root: string) => [
+  ...stripVTControlCharacters(out)
+    .replaceAll(/[\r\u2800-\u28ff]/g, '')
     .replaceAll(root, '<root>')
     .split('\n')
-    .filter((text) => !text.startsWith('npm error A complete log of this run'));
+    .filter((text) => !text.startsWith('npm error A complete log of this run')),
+  `=> ${exit}`,
+];
 
 /** What npm 11.21.3 says to each line. */
-export function onNode({ files, lines }: (typeof PROJECTS)[string]): string[][] {
+export function onNode({ files, lines }: (typeof PROJECTS)[string]) {
   const dir = mkdtempSync(join(tmpdir(), 'npm-workspaces-'));
   try {
     extractNpm(dir);
@@ -108,13 +116,20 @@ export function onNode({ files, lines }: (typeof PROJECTS)[string]): string[][] 
     }
     const PATH = `${join(dir, 'bin')}:${dirname(process.execPath)}:/usr/bin:/bin`;
     return lines.map((line) => {
-      const { stdout } = spawnSync('/bin/sh', ['-c', `(${line}) 2>&1; echo "=> $?"`], {
-        cwd: app,
-        env: { PATH, HOME: dir },
-        encoding: 'utf8',
-        timeout: 30_000,
-      });
-      return said(stdout, app);
+      const run = (text: string) =>
+        spawnSync('/bin/sh', ['-c', text], {
+          cwd: app,
+          env: { PATH, HOME: dir },
+          encoding: 'utf8',
+          timeout: 30_000,
+        });
+      const both = run(`exec 2>&1; ${line}`);
+      const apart = run(line);
+      return {
+        both: said(both.stdout, both.status, app),
+        stdout: said(apart.stdout, apart.status, app),
+        stderr: said(apart.stderr, apart.status, app),
+      };
     });
   } finally {
     rmSync(dir, { force: true, recursive: true });

@@ -1,6 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { PROJECTS, onNode, quiet, said } from '../browser-unit/fixtures/npm-workspaces.ts';
+import { PROJECTS, onNode, said } from '../browser-unit/fixtures/npm-workspaces.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // The scripts of a monorepo as npm 11 runs them. COI twin: tests/browser-unit/npm-workspaces.spec.ts.
@@ -29,10 +29,10 @@ for (const [name, project] of Object.entries(PROJECTS))
         try {
           const project = sandbox.project({ root: '/app' });
           for (const [path, text] of Object.entries(files)) await project.fs.writeFile(path, text);
-          const outs: string[] = [];
+          const outs = [];
           for (const line of lines) {
-            const { stdout, error } = await project.run(`${line}; cat /tmp/said`).completion;
-            outs.push(error ? String(error) : stdout);
+            const { stdout, stderr, exitCode, error } = await project.run(line).completion;
+            outs.push({ stdout, stderr, exit: exitCode, error: error?.message });
           }
           return outs;
         } finally {
@@ -42,10 +42,15 @@ for (const [name, project] of Object.entries(PROJECTS))
       {
         root: process.cwd(),
         files: project.files,
-        lines: project.lines.map(quiet),
+        lines: project.lines,
         registryOrigin: new URL(registryUpstream({})).origin,
       },
     );
-    for (const [index, line] of project.lines.entries())
-      expect.soft(said(outs[index] as string, '/app'), line).toEqual(node[index]);
+    for (const [index, line] of project.lines.entries()) {
+      const { stdout, stderr, exit, error } = outs[index]!;
+      expect.soft(error, line).toBeUndefined();
+      expect
+        .soft({ stdout: said(stdout, exit, '/app'), stderr: said(stderr, exit, '/app') }, line)
+        .toEqual({ stdout: node[index]!.stdout, stderr: node[index]!.stderr });
+    }
   });

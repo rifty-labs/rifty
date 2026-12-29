@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
-import { PROJECTS, onNode, quiet, said } from './fixtures/npm-workspaces.ts';
+import { PROJECTS, onNode, said } from './fixtures/npm-workspaces.ts';
 
 // The scripts of a monorepo as npm 11 runs them. no-COI twin: tests/no-coi/npm-workspaces.spec.ts.
 for (const [name, project] of Object.entries(PROJECTS))
@@ -24,8 +24,8 @@ for (const [name, project] of Object.entries(PROJECTS))
       for (const [path, text] of Object.entries(project.files))
         await writeOwnerFile(page, `/scratch/${path}`, text);
       for (const [index, line] of project.lines.entries()) {
-        const { out } = await execLine(page, `${quiet(line)}; cat /tmp/said`);
-        expect.soft(said(out.replaceAll('\r\n', '\n'), '/scratch'), line).toEqual(node[index]);
+        const { exit, out } = await execLine(page, `cd /scratch && ${line}`);
+        expect.soft(said(out, exit, '/scratch'), line).toEqual(node[index]!.both);
       }
     } finally {
       await closeOwner(page);
