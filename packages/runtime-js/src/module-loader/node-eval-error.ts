@@ -7,7 +7,7 @@ import {
 import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
-import { placeOf } from './check-syntax.ts';
+import { placeOf } from './source-place.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
 export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';

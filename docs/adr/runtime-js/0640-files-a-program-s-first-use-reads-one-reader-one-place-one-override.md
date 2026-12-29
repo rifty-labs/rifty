@@ -135,3 +135,11 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   3–4 ms, 5–8 in a fresh browser, with and without COI (it took 0.3; localhost, five browsers each). A program may have replaced built-ins
   before its first `parseArgs`, so opening the file and `parseArgs` call none of theirs: tables are made by their first reader. A histogram calls the program's `Math` and `BigInt.asIntN`; Node's does not. The file is
   printed with esbuild's `keepNames`: a bundler that minifies it changed every function's `name`.
+- 2026-12-29 — `node-options.js` (8 KB gzipped): Node's option table, its command-line parser, the list of
+  `process.allowedNodeEnvironmentFlags` and `--check`, read by the first `node` line with an option, by `NODE_OPTIONS` and by a look into
+  the flags. A line without options is answered in the bundle. A file of its own: Next, tsx and `-e` read it, the rest of
+  `node-members.js` is nothing to them. The flags object stays: `import … from 'node:process'` (Vite, Prettier) takes its value.
+  Into `node-members.js` (22 KB gzipped): the class of `FileHandle`, read by the first `fs.promises.open`; before it no value is one.
+  Together −7.4 KB gzipped of the start set. The isolate guest has the class in its bundle: its `structuredClone` needs it at start.
+  Rejected: the codec of `serialization: 'advanced'` (−2 KB): it takes built-ins before a program's code, and carries a Worker's
+  fatal error to its parent: without the file the parent would be told another one.

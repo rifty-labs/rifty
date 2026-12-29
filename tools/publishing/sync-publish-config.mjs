@@ -173,6 +173,7 @@ const SPEC = {
       './parcel-watcher.js',
       './fs-cp.js',
       './watch-mode.js',
+      './node-options.js',
       './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
@@ -200,6 +201,10 @@ const SPEC = {
       './watch-mode.js': {
         dev: './src/builtins/watch-mode/generated/watch-mode.js',
         published: './dist/watch-mode.js',
+      },
+      './node-options.js': {
+        dev: './src/internal/node-options/generated/node-options.js',
+        published: './dist/node-options.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',

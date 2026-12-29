@@ -50,6 +50,11 @@ test.describe('owner shell runs real Prettier and ESLint package tooling', () =>
     expect(installOutput).toContain('npm: + typescript-eslint@8.61.0');
     expect(await terminalHistoryExitCode(page, 'npm install')).toBe(0);
 
+    // Prettier imports `process`, and `import` takes the value of each name: its options' file stays unread (ADR-0640).
+    const optionFiles: string[] = [];
+    page.context().on('request', (request) => {
+      if (/\/node-options[\w-]*\.js/u.test(request.url())) optionFiles.push(request.url());
+    });
     const versionLine = 'prettier --version';
     expect(await runToolingLine(page, versionLine, 60_000)).toContain('3.8.3');
     expect(await terminalHistoryExitCode(page, versionLine)).toBe(0);
@@ -57,6 +62,8 @@ test.describe('owner shell runs real Prettier and ESLint package tooling', () =>
     const prettierJsLine = 'prettier --write src/lint.js';
     expect(await runToolingLine(page, prettierJsLine, 60_000)).toContain('src/lint.js');
     expect(await terminalHistoryExitCode(page, prettierJsLine)).toBe(0);
+
+    expect(optionFiles).toEqual([]);
 
     const formatLine = 'npm run format';
     await runToolingLine(page, formatLine, 60_000);

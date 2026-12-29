@@ -23,8 +23,8 @@ Observed 2026-11-25. Keys of `require('http')`:
   `typeof validateHeaderName` → `undefined`.
 
 Exported since `t3/http-classes-callable`: `OutgoingMessage`, `validateHeaderName`,
-`validateHeaderValue`; `ClientRequest` since ADR-0705. Missing: `setMaxIdleHTTPParsers`, `setGlobalProxyFromEnv`,
-`_connectionListener`, `WebSocket`, `CloseEvent`, `MessageEvent` — each a silent `undefined`
+`validateHeaderValue`; `ClientRequest` since ADR-0705, `_connectionListener` since `t3/http-server-reads-bytes`. Missing: `setMaxIdleHTTPParsers`, `setGlobalProxyFromEnv`,
+`WebSocket`, `CloseEvent`, `MessageEvent` — each a silent `undefined`
 (AGENTS §Fidelity: a gap is a named loud member), not a `NotImplementedError`. The isolate
 guest has Node's export list (`egress-http.ts`, real validators; compat isolate-host.md
 "Loading `node:http`…"). Live Workbench page (PR #449 review round 2, reviewer's

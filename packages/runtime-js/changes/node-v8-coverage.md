@@ -1,0 +1,1 @@
+- `c8` measures: a Node process with `NODE_V8_COVERAGE` writes V8's coverage as it ends, each child and worker thread too, with the source maps of what it loaded; `v8.takeCoverage()` and `v8.stopCoverage()` do what Node's do. It was a refusal before the program started.

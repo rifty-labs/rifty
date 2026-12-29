@@ -22,12 +22,12 @@ export type PreviewAddressOf = (port: number, path: string, relative: boolean) =
 
 /**
  * @param url what was asked, as the server saw it
- * @param listens does the project that answered listen on this port
+ * @param listens does the project that answered listen on this port, with TLS if `tls`
  */
 export async function redirectIntoPreview(
   response: Response,
   url: string,
-  listens: (port: number) => Promise<boolean>,
+  listens: (port: number, tls: boolean) => Promise<boolean>,
   addressOf: PreviewAddressOf,
 ): Promise<Response> {
   const location = escapeBytes(response.headers.get('location') ?? '');
@@ -38,13 +38,14 @@ export async function redirectIntoPreview(
   } catch {
     return response;
   }
-  const port = Number(target.port || 80);
-  if (!isLoopbackUrl(target) || !(await listens(port))) return response;
-  const relative = !/^(http:)?[\\/]{2}/i.test(location);
+  const tls = target.protocol === 'https:';
+  const port = Number(target.port || (tls ? 443 : 80));
+  if (!isLoopbackUrl(target) || !(await listens(port, tls))) return response;
+  const relative = !/^(https?:)?[\\/]{2}/i.test(location);
   const address = addressOf(port, target.pathname, relative);
   // From `href`: `search` and `hash` do not tell an empty one from none.
   if (address !== null)
-    response.headers.set('location', address + target.href.slice(target.href.indexOf('/', 7)));
+    response.headers.set('location', address + target.href.slice(target.href.indexOf('/', 8)));
   return response;
 }
 
