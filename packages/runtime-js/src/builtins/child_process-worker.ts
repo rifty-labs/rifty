@@ -402,9 +402,8 @@ export function resolveWorkerStdio(
   requested: SpawnStdio | undefined,
   inherited: ParentStdio,
   forkMode: boolean,
-  silent: boolean,
 ): WorkerStdioPlan {
-  let stdio = requested === undefined ? (forkMode && !silent ? 'inherit' : 'pipe') : requested;
+  let stdio = requested === undefined ? (forkMode ? 'inherit' : 'pipe') : requested;
   if (stdio === 'pipe' || stdio === 'ignore' || stdio === 'inherit') {
     stdio = forkMode ? [stdio, stdio, stdio, 'ipc'] : [stdio, stdio, stdio];
   }

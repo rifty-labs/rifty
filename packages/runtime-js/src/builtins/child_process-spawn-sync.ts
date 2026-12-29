@@ -123,8 +123,8 @@ interface SyncStdio {
   readonly input?: unknown;
 }
 
-/** What the program gave for an entry: a stream has no fd to show. */
-const givenStdio = new WeakMap<object, unknown>();
+/** What the program gave for an entry, and how it is shown: a stream has no fd to show. */
+const givenStdio = new WeakMap<object, { readonly given: unknown; readonly shown: SyncStdio }>();
 
 /** Node's `getValidStdio(stdio, true)`. */
 function syncStdio(stdio: unknown): SyncStdio[] {
@@ -152,19 +152,23 @@ function syncStdio(stdio: unknown): SyncStdio[] {
             : typeof named === 'string'
               ? { type: named, readable: fd === 0, writable: fd !== 0 }
               : { type: 'wrap' };
-    givenStdio.set(shown, named);
+    givenStdio.set(shown, { given: named, shown: { ...shown } });
     all.push(shown);
   });
   return all;
 }
 
-/** The binding's entries as `spawn` takes them; one the program made is read by its type. */
+/** The binding's entries as `spawn` takes them; one the program made or changed is read by its type. */
 const spawnStdio = (stdio: readonly SyncStdio[]): unknown[] =>
-  stdio.map((entry) => givenStdio.get(entry) ?? (entry.type === 'fd' ? entry.fd : entry.type));
+  stdio.map((entry) => {
+    const { type, fd } = entry;
+    const { given, shown } = givenStdio.get(entry) ?? {};
+    return shown?.type === type && shown.fd === fd ? given : type === 'fd' ? fd : type;
+  });
 
 /** The stdio plan of `spawn`; a number names this process's own fd. */
 function stdioPlan(stdio: unknown): WorkerStdioPlan {
-  const plan = resolveWorkerStdio(stdio as SpawnStdio, activeProcessStdio(), false, false);
+  const plan = resolveWorkerStdio(stdio as SpawnStdio, activeProcessStdio(), false);
   if (plan.stdin && !inheritedStdin(plan.stdin)) {
     throw new NotImplementedError(
       'child_process.spawnSync.stdio',
@@ -325,20 +329,24 @@ function spawnSyncAs(
   } as unknown as ProcessSpawnOptions & {
     stdio: SyncStdio[];
     killSignal?: number | undefined;
+    input?: unknown;
+    encoding?: string | null;
   };
-  const { encoding } = call.options;
+  // From the copy: an accessor of the program's is asked once.
+  const { input, encoding } = options;
   validateLimits(options.timeout, options.maxBuffer);
   options.killSignal = killSignalNumber(options.killSignal);
-  options.stdio = syncStdio(call.options.stdio);
-  const input = inputBytes(call.options.input, encoding);
-  if (input) options.stdio[0] = { ...(options.stdio[0] as SyncStdio), input };
+  options.stdio = syncStdio(options.stdio);
+  const bytes = inputBytes(input, encoding);
+  if (bytes) options.stdio[0] = { ...(options.stdio[0] as SyncStdio), input: bytes };
   features.set(options, feature);
 
   const { error, ...result } = spawnSyncBinding.spawn(options) as SyncSpawnResult;
   const { output } = result;
-  if (output && encoding && encoding !== 'buffer') {
-    for (const [fd, bytes] of output.entries())
-      if (bytes) output[fd] = bytes.toString(encoding as BufferEncoding);
+  const { encoding: read } = options;
+  if (output && read && read !== 'buffer') {
+    for (const [fd, piped] of output.entries())
+      if (piped) output[fd] = piped.toString(read as BufferEncoding);
   }
   const { file, args = [] } = options;
   // Node's result, keys in its order.

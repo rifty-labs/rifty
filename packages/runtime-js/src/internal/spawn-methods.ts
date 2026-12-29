@@ -16,9 +16,14 @@ export function giveSpawnMethod(owner: object, method: { spawn(options: never): 
   own.push([owner, getOwnPropertyDescriptor(owner, 'spawn') as PropertyDescriptor]);
 }
 
-/** The next program of a reused realm has them as a fresh process; false: one is locked. */
-export function returnSpawnMethods(): boolean {
-  let returned = true;
-  for (const [owner, spawn] of own) returned = defineProperty(owner, 'spawn', spawn) && returned;
-  return returned;
+/** The next program of a reused realm has them as a fresh process, but for one locked, or `replaced` and locked. */
+export function returnSpawnMethods(): 'locked' | 'replaced' | undefined {
+  let left: 'locked' | 'replaced' | undefined;
+  for (const [owner, spawn] of own) {
+    if (defineProperty(owner, 'spawn', spawn)) continue;
+    // Sealed, it takes the value alone; frozen, it is left as it is.
+    if (!defineProperty(owner, 'spawn', { value: spawn.value })) left = 'replaced';
+    left ??= 'locked';
+  }
+  return left;
 }

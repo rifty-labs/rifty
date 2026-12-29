@@ -124,6 +124,25 @@ describe(
       expect(out).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'true,true\n' });
     });
 
+    it.each([
+      ['freeze', 1],
+      ['seal', 0],
+    ])(
+      'never starts a child by a method another program left: Object.%s',
+      async (lock, exitCode) => {
+        const out = await run(
+          {
+            '/project/a.cjs': `const { ChildProcess } = require('child_process'); globalThis.own = ChildProcess.prototype.spawn;
+          ChildProcess.prototype.spawn = () => {}; Object.${lock}(ChildProcess.prototype);`,
+            '/project/b.cjs': `console.log(require('child_process').ChildProcess.prototype.spawn === globalThis.own);`,
+          },
+          'node a.cjs && node b.cjs',
+        );
+        expect(out).toMatchObject({ exitCode, stdout: exitCode ? '' : 'true\n' });
+        if (exitCode) expect(out.stderr).toContain('a spawn method of child_process');
+      },
+    );
+
     it('keeps the program status when process.arch cannot be restored', async () => {
       const out = await run(
         {

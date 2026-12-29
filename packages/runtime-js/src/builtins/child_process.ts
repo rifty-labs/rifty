@@ -135,12 +135,7 @@ function spawnProcess(
   assertGuestAlive();
   // `node` by name is found on `PATH` (spawnCommand).
   const node = executable === NODE_PROCESS_IDENTITY.execPath;
-  const stdio = resolveWorkerStdio(
-    opts.stdio,
-    activeProcessStdio(),
-    opts.__fork === true,
-    opts.silent === true,
-  );
+  const stdio = resolveWorkerStdio(opts.stdio, activeProcessStdio(), opts.__fork === true);
   // Node validates it after stdio, with or without an IPC channel.
   const serialization = validateSerialization(opts.serialization);
   const ipc = stdio.ipc ? serialization : null;
@@ -156,19 +151,16 @@ function spawnProcess(
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
   // A number is its text in the child's argv; `spawnargs` keeps what was given.
   const argv = Array.from(args, String);
-  const fork = opts.__fork === true;
-  const execArgv = opts.__execArgv ?? [];
-  const words = fork ? [...execArgv, ...argv] : argv;
   // `execPath` too: `pkill -f 'node server.js'` finds it, as it does `/usr/bin/node server.js`.
-  const command = ['node', ...words].join(' ');
-  const invocation = classifyNodeInvocation(words);
-  if (fork && invocation.kind !== 'entry') {
+  const command = ['node', ...argv].join(' ');
+  const invocation = classifyNodeInvocation(argv);
+  if (opts.__fork && invocation.kind !== 'entry') {
     // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
     if (invocation.kind === 'usageError')
-      return spawnNodeEntry(launch, command, argv, opts, stdio, ipc, execArgv);
+      return spawnNodeEntry(launch, command, argv, opts, stdio, ipc, argv);
     throw new NotImplementedError(
       'child_process.fork.execArgv',
-      `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
+      `node ${argv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
     );
   }
   if (invocation.kind === 'entry') {
@@ -308,7 +300,7 @@ const inputOf = (inherited: InheritedStdin): ChildCommandStdinReader => ({
 /** This process as a program of its own (a sh file, ADR-0618): its stdio, its children under its pid. */
 export function processCommandIo(): ChildCommandIo {
   const { pid, cwd, env } = activeChildProcessContext();
-  const own = resolveWorkerStdio('inherit', activeProcessStdio(), false, false);
+  const own = resolveWorkerStdio('inherit', activeProcessStdio(), false);
   const { stdout, stderr } = own;
   const stdin = inheritedStdin(own.stdin);
   const host = hostTerminalStdio(childTerminalOf(own), () => pid);
@@ -564,8 +556,6 @@ type ChildLaunch = Launch & { readonly child: ChildProcess };
 interface Begun {
   readonly launch: Launch;
   readonly fork: boolean;
-  /** fork's compiled startup tokens (ADR-0449). */
-  readonly execArgv: readonly string[];
 }
 const begun = new WeakMap<ChildProcess, Begun>();
 /** A failed start leaves no `pid` to tell it by. */
@@ -580,26 +570,14 @@ giveSpawnMethod(ChildProcess.prototype, {
     if (!Array.isArray(argv)) throw new ERR_INVALID_ARG_TYPE('options.args', 'Array', argv);
     if (started.has(this))
       throw new NotImplementedError('child_process.ChildProcess.spawn', 'a second start of one');
-    const { launch, fork, execArgv } = begun.get(this) ?? {
-      launch: realmLaunch,
-      fork: false,
-      execArgv: [],
-    };
+    const { launch, fork } = begun.get(this) ?? { launch: realmLaunch, fork: false };
     begun.delete(this);
     started.add(this);
-    const words: string[] = argv.slice(1);
-    // A program may have put its own before the tokens: then they are read from the line again.
-    const kept = execArgv.every((token, i) => words[i] === token);
-    const error = spawnProcess(
-      { ...launch, child: this },
-      file,
-      kept ? words.slice(execArgv.length) : words,
-      {
-        ...given,
-        env: environmentOf(envPairs),
-        ...(fork ? { __fork: true, __execArgv: kept ? execArgv : [] } : {}),
-      },
-    );
+    const error = spawnProcess({ ...launch, child: this }, file, argv.slice(1), {
+      ...given,
+      env: environmentOf(envPairs),
+      ...(fork ? { __fork: true } : {}),
+    });
     Object.assign(this, { spawnfile: file, spawnargs: argv });
     return error;
   },
@@ -630,12 +608,12 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     maybeOptions?: SpawnOptions,
   ): ChildProcess {
     const call = normalizeSpawnCall(file, argsOrOptions, maybeOptions, false);
-    const { __fork: fork = false, __execArgv: execArgv = [], ...opts } = call.options;
+    const { __fork: fork = false, ...opts } = call.options;
     const lifetime = spawnLifetime(opts);
     const child = new ChildProcess();
-    begun.set(child, { launch, fork, execArgv });
+    begun.set(child, { launch, fork });
     const { env } = activeChildProcessContext();
-    child.spawn(spawnOptions(call.file, [...execArgv, ...call.args], opts, env));
+    child.spawn(spawnOptions(call.file, call.args, opts, env));
     lifetime(child);
     return child;
   }
@@ -694,12 +672,11 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     const execArgv = forkExecArgv(call.options.execArgv);
     const { stdio, silent } = call.options;
     const each = typeof stdio === 'string' ? stdio : silent ? 'pipe' : 'inherit';
-    return spawn(NODE_PROCESS_IDENTITY.execPath, call.args, {
+    return spawn(NODE_PROCESS_IDENTITY.execPath, [...execArgv, ...call.args], {
       ...call.options,
       stdio: Array.isArray(stdio) ? stdio : [each, each, each, 'ipc'],
       shell: false,
       __fork: true,
-      __execArgv: execArgv,
     });
   }
 
