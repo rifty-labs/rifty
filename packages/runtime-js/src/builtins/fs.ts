@@ -500,7 +500,7 @@ const op = {
       const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
       const data = checks.again(bytes);
       // Zero bytes: Node's `writeAll` writes them once (a read-only fd: `EBADF`), fs/promises not at all.
-      if (r.promise && data.byteLength === 0) open();
+      if (r.promise && data.byteLength === 0 && !parseOpenFlags(r.flag).writable) open();
       else if (typeof r.path === 'number' && data.byteLength === 0) writeSync(r.path, data);
       else writeFileSync(r.path as string, data, { flag: r.flag, mode: r.mode });
     }, checks);

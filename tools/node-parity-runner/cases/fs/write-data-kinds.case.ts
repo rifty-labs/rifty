@@ -29,6 +29,15 @@ const c: ParityCase = {
       'async generator': () => (async function* () { yield 'i'; yield 'j'; })(),
       Readable: () => Readable.from(['k', 'l']),
       'throws midway': () => (function* () { yield 'm'; throw new RangeError('midway'); })(),
+      'views whose fields say another thing': () => [
+        Object.defineProperty(new Uint8Array([65, 66]), 'byteOffset', { value: 1 }),
+        Object.defineProperty(new Uint8Array([67, 68]), 'buffer', { value: new ArrayBuffer(2) }),
+      ],
+      'a detached view between others': () => {
+        const gone = new Uint8Array(2);
+        structuredClone(gone.buffer, { transfer: [gone.buffer] });
+        return ['x', gone, 'y'];
+      },
       view: () => new Uint16Array([0x4241]),
     };
     const fd = (use) => (p, data, done) => {

@@ -53,7 +53,7 @@ import { abortErrorOf } from './fs-signal.ts';
 import type { Stats } from './fs-stats.ts';
 import { utimesArgs } from './fs-times.ts';
 import { parseFileMode } from './process-umask.ts';
-import { isView, jsViewBytes } from './view-bytes.ts';
+import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 const gopd = Object.getOwnPropertyDescriptor;
 const hasOwn = Object.hasOwn;
@@ -551,11 +551,12 @@ export async function writeFile(
     if (error) throw error;
   };
   stop();
-  // Node's `writeFileHandle`: a view checks the signal before each write, an iterable's item after each;
-  // `handle.fd` read at each write.
+  // Node's `writeFileHandle`: a view is read through its fields and checks the signal before each write, an
+  // iterable's item is its memory and checks after each; `handle.fd` read at each write.
   const writeAll = async (view: ArrayBufferView, checkBefore: boolean): Promise<void> => {
-    const all = jsViewBytes(view);
+    const all = checkBefore ? jsViewBytes(view) : bytesOf(view, 0, view.byteLength);
     const size = all.byteLength;
+    if (size === 0) return;
     const whole = heldAtCall(all, 0, size, 'fs.FileHandle.writeFile');
     let done = 0;
     while (done < size) {
