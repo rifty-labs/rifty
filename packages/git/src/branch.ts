@@ -6,13 +6,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import {
-  configEntries,
-  configRenamed,
-  configWithout,
-  linkEntries,
-  sectionOf,
-} from './config-text.ts';
+import { configRenamed, configWithout, linkEntries, sectionOf } from './config-text.ts';
 import {
   BranchExistsError,
   BranchRefusal,
@@ -30,7 +24,7 @@ import {
   tipsWith,
 } from './left-behind.ts';
 import { type RefValue, readRefs, refDeleter, shortName, withoutEnd } from './refs.ts';
-import { configFile, configText, gitdirOf, writeConfig } from './repo-config.ts';
+import { configFile, gitdirOf, settings, writeConfig } from './repo-config.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -72,7 +66,7 @@ const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
 
 export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
   // A config git refuses stops the command before it changes a ref.
-  const entries = configEntries(await configText(repo.fs, repo.dir));
+  const entries = await settings(repo.fs, repo.dir);
   // A remote may be in the other file.
   if (input.op === 'follow' || (input.op === 'create' && input.track)) assertWhole(entries);
   if (input.op === 'create') return create(repo, input);
@@ -431,9 +425,9 @@ function assertWhole(entries: readonly { section: string }[]): void {
   }
 }
 
-/** `.git/config`, and after it `config.worktree` where `extensions.worktreeConfig` is on. */
+/** Include `config.worktree` where `extensions.worktreeConfig` is on. */
 async function linksOf(repo: Repo): Promise<ReturnType<typeof linkEntries>> {
-  const entries = linkEntries(await configText(repo.fs, repo.dir));
+  const entries = linkEntries(await settings(repo.fs, repo.dir));
   const asked = entries.filter(
     (entry) => sectionOf(entry) === 'extensions' && entry.name === 'worktreeconfig',
   );

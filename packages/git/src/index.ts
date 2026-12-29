@@ -1,5 +1,6 @@
 export { abbrevOf } from './short-ids.ts';
 export {
+  BadConfigError,
   configBoolean,
   configNumber,
   integer as configInteger,
@@ -7,7 +8,7 @@ export {
   keyName,
   settingText,
 } from './config-text.ts';
-export { configOutput } from './repo-config.ts';
+export { assertUnsignedCommit, configOutput, globalConfigPaths } from './repo-config.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,

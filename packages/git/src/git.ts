@@ -16,7 +16,6 @@ import {
   makeCommit,
   nextCommit,
 } from './commit-tree.ts';
-import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import { diffEntry } from './diff-entry.ts';
@@ -56,11 +55,11 @@ import { pushRefs } from './push-refs.ts';
 import { readHead, refsMeant } from './refs.ts';
 import {
   addRemote,
-  configText,
   getSetting,
   listConfig,
   listRemotes,
   removeRemote,
+  settings,
   tracksFileMode,
   tracksLinks,
   writeSetting,
@@ -159,11 +158,11 @@ export interface Git {
   /** Shortens names as the repository's size and `core.abbrev` say. */
   shortIds(): Promise<ShortId>;
   isShallow(): Promise<boolean>;
-  /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
+  /** Last value across user, repository and command settings. `bare` defaults to '' for a name without `=`. */
   getConfig(path: string, bare?: string): Promise<string | undefined>;
-  /** Write a local git config value into `.git/config`. */
-  setConfig(path: string, value: string, add?: boolean): Promise<void>;
-  listConfig(scope: 'local' | 'command' | 'all'): ReturnType<typeof listConfig>;
+  /** Write to `.git/config` unless a user file was selected. */
+  setConfig(path: string, value: string, add?: boolean, file?: string): Promise<void>;
+  listConfig(scope: Parameters<typeof listConfig>[2]): ReturnType<typeof listConfig>;
   /** The branch follows `branch` of `remote`: a name, or an address. */
   setUpstream(name: string, upstream: { remote: string; branch: string }): Promise<void>;
   /**
@@ -260,8 +259,9 @@ export function makeGit(opts: MakeGitOptions): Git {
     useConfig: opts.corsProxy === undefined,
     cache: {},
   };
+  const { globalConfig } = opts.fs;
   const commandConfig = opts.commandConfig ?? '';
-  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig });
+  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig, globalConfig });
   return guardSurface(
     (own) => gitOver(opts, bound, { fs: scoped(own.fs), statusFs: () => scoped(own.statusFs()) }),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
@@ -525,8 +525,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const addresses = async (url = ''): Promise<string[]> => {
     const known = [url, net.corsProxy];
     try {
-      const text = await configText(carrier.fs, dir);
-      known.push(...configEntries(text).map(({ value = '' }) => value));
+      const entries = await settings(carrier.fs, dir);
+      known.push(...entries.map(({ value = '' }) => value));
     } catch {
       // No reading it: then no remote was named either.
     }
@@ -588,8 +588,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
     },
-    setConfig(path, value, add) {
-      return writeSetting(carrier.fs, dir, path, value, add);
+    setConfig(path, value, add, file) {
+      return writeSetting(carrier.fs, dir, path, value, add, file);
     },
     listConfig: (scope) => listConfig(carrier.fs, dir, scope),
     async setUpstream(name, upstream) {

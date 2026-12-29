@@ -5,32 +5,21 @@
  * itself. It never writes the file: its writer would put that form there.
  */
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import {
-  type ConfigEntry,
-  configBoolean,
-  configEntries,
-  headerText,
-  settingText,
-} from './config-text.ts';
+import { type ConfigEntry, configBoolean, headerText, settingText } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { gitdirOf } from './repo-config.ts';
+import { gitdirOf, settings } from './repo-config.ts';
 
 export interface StashAuthor {
   readonly name: string;
   readonly email: string;
 }
 
-function shown(config: string): string {
-  let entries: ConfigEntry[];
-  try {
-    entries = configEntries(config);
-  } catch {
-    return config; // Refused, with its line, by the first command or call that reads it as git does.
-  }
+function shown(entries: ConfigEntry[]): string {
   // `[branch "work.merge"]` is to it a last value of the key `branch.work.merge`: the longer first.
   const length = ({ subsection }: ConfigEntry): number => subsection?.length ?? 0;
   return entries
+    .filter((entry) => entry.section !== '')
     .sort((a, b) => length(b) - length(a))
     .map(({ section, subsection, name, value }) => {
       // The one boolean it reads as one: it refuses git's `0x0` and `1k`.
@@ -59,9 +48,7 @@ export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): G
       ...fs.promises,
       readFile: async (path, options) => {
         if (!(await isConfig(path))) return fs.promises.readFile(path, options);
-        const read = fs.promises.readFile(path, 'utf8');
-        const config = await (author || fs.commandConfig ? read.catch(absentOnProbe) : read);
-        const text = shown(String(config || '') + (fs.commandConfig ?? '')) + user;
+        const text = shown(await settings(fs, dir)) + user;
         return options === undefined ? new TextEncoder().encode(text) : text;
       },
       writeFile: async (path, data, options) => {

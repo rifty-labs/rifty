@@ -19,7 +19,7 @@ import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
 import { type PullSettings, mergeFastForward, mergeOfPull, pullSettings } from './pull-settings.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
-import { listRemotes } from './repo-config.ts';
+import { assertUnsignedCommit, getSwitch, listRemotes } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import { type ThreeWayResult, type TreeFile, threeWay } from './three-way.ts';
@@ -93,6 +93,7 @@ export async function mergeRef(
   if (bases.length === 0)
     throw new MergeStoppedError('refused', 'refusing to merge unrelated histories');
   await refuseStaged(repo, 'merge', ours);
+  if (!input.noGpgSign) assertUnsignedCommit(await getSwitch(fs, dir, 'commit.gpgsign'));
   const base = await oneBase(repo, bases);
   if (base === undefined) {
     throw new NotImplementedError(
@@ -126,7 +127,7 @@ export async function pullInto(
   args: PullArgs & Pick<MergeInput, 'author' | 'committer'>,
   fetch: () => Promise<Fetched>,
 ): Promise<void> {
-  const { remote, author, committer, cwd } = args;
+  const { remote, author, committer, cwd, noGpgSign } = args;
   const ref = branchOf((await readHead(repo)).ref);
   const settings = await pullSettings(repo, ref, args);
   const { fetchHead, description, forMerge, gone } = await fetch();
@@ -136,7 +137,7 @@ export async function pullInto(
   }
   if (fetchHead === null) throw new Error('git pull fetched no head');
   const message = `Merge ${description}`;
-  await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd }, settings);
+  await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd, noGpgSign }, settings);
 }
 
 /** What the last fetch brought for a merge; a branch called `FETCH_HEAD` does not go for it. */
@@ -171,6 +172,7 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);
   await refuseStaged(repo, 'cherry-pick', ours);
+  if (!input.noGpgSign) assertUnsignedCommit(await getSwitch(fs, dir, 'commit.gpgsign'));
   const subject = commit.message.split('\n', 1)[0];
   const labels = { ours: 'HEAD', theirs: `${input.oid.slice(0, 7)} (${subject})` };
   const refs = { base, ours, theirs: input.oid };

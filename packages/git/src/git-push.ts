@@ -4,7 +4,7 @@ import { configValues, linkEntries } from './config-text.ts';
 import { PushRefusal, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { places } from './push-refs.ts';
-import { configText, listRemotes } from './repo-config.ts';
+import { listRemotes, settings } from './repo-config.ts';
 import { isOn } from './switch-ref.ts';
 import type { PushChoice, PushTarget } from './types.ts';
 
@@ -31,12 +31,12 @@ export async function pushTarget(
   repo: Repo,
   { repository, specs = [], tags = false }: PushChoice,
 ): Promise<PushTarget> {
-  const text = await configText(repo.fs, repo.dir);
-  linkEntries(text);
-  const all = (key: string): string[] => configValues(text, key);
+  const entries = await settings(repo.fs, repo.dir);
+  linkEntries(entries);
+  const all = (key: string): string[] => configValues(entries, key);
   const config = (key: string): string | undefined => all(key).at(-1);
   const isSet = (key: string): boolean => {
-    const value = configValues(text, key, 'true').at(-1);
+    const value = configValues(entries, key, 'true').at(-1);
     return value !== undefined && isOn(key, value);
   };
   const current = (await git.currentBranch(repo)) || undefined;

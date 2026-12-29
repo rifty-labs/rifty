@@ -3,6 +3,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
 import { GitUsageError } from './_git-options.ts';
+import { globalFile, writeGlobal } from './_git-user-config.ts';
 import { PatternError, parsePattern } from './_posix-regex.ts';
 import { lineMatcher } from './_regex-match.ts';
 
@@ -12,6 +13,7 @@ type Action = 'get' | 'get-all' | 'get-regexp' | 'list' | 'add' | 'set';
 // Git stops parsing options at the key. A value like "--get" is data.
 function parseConfig(args: string[]) {
   let local = false;
+  let global = false;
   let nul = false;
   let origin = false;
   let action: Action | undefined;
@@ -29,6 +31,7 @@ function parseConfig(args: string[]) {
       break;
     }
     if (arg === '--local') local = true;
+    else if (arg === '--global') global = true;
     else if (arg === '--null') nul = true;
     else if (arg === '--show-origin') origin = true;
     else if (/^-[lz]+$/.test(arg)) {
@@ -44,6 +47,7 @@ function parseConfig(args: string[]) {
       select(arg.slice(2) as Action);
     else throw new NotImplementedError(`git.config.${arg.replace(/^-+/, '').split('=')[0]}`);
   }
+  if (local && global) throw new GitUsageError('only one config file at a time');
   const count = args.length - at;
   const key = args[at] ?? '';
   if (
@@ -64,12 +68,13 @@ function parseConfig(args: string[]) {
   if (action !== 'list' && !count)
     throw new GitUsageError('wrong number of arguments, should be from 1 to 2');
   if (count > (write ? 2 : 1)) throw new NotImplementedError('git.config.value-pattern');
-  return { action, local, nul, origin, key, write, value: args[at + 1] };
+  return { action, local, global, nul, origin, key, write, value: args[at + 1] };
 }
 
 export function configWrites(args: string[]): boolean {
   try {
-    return parseConfig(args).write;
+    const plan = parseConfig(args);
+    return plan.write && !plan.global;
   } catch {
     return false; // The command reports the parse error.
   }
@@ -99,29 +104,39 @@ export async function doConfig(
   repo = true,
 ): Promise<number> {
   try {
-    const { action, local, nul, origin, key, write, value } = parseConfig(args);
-    // Another file to read and write.
+    const { action, local, global, nul, origin, key, write, value } = parseConfig(args);
     if (ctx.env.GIT_CONFIG !== undefined) throw new NotImplementedError('git.GIT_CONFIG');
     if (!repo && local)
       throw new GitUsageError('--local can only be used inside a git repository', 128);
-    if (!repo && write) throw new GitUsageError('not in a git directory', 128);
+    if (!repo && !global && write) throw new GitUsageError('not in a git directory', 128);
     const keyed = action === 'get' || action === 'get-all' || write;
     const error = keyed && keyError(key);
     if (error) {
       ctx.stderr.write(`error: ${error}: ${key}\n`);
       return write && error !== 'invalid key' ? 2 : 1;
     }
+    const file = global ? globalFile(ctx) : '.git/config';
     if (write) {
-      await g.setConfig(key, value!, action === 'add');
+      const save = (path?: string) => g.setConfig(key, value!, action === 'add', path);
+      if (global && !file) {
+        ctx.stderr.write('error: could not write config file : Directory not empty\n');
+        return 4;
+      }
+      if (global) {
+        if (!repo) await g.listConfig('global');
+        await writeGlobal(ctx, save);
+      } else await save();
       return 0;
     }
     const name = keyName(key);
     const matches = action === 'get-regexp' ? keyPattern(key) : (k: string) => !keyed || k === name;
-    const entries = await g.listConfig(!repo ? 'command' : local ? 'local' : 'all');
+    const entries = await g.listConfig(
+      global ? 'global' : !repo ? 'outside' : local ? 'local' : 'all',
+    );
     if (!entries) {
       if (action === 'list')
         throw new GitUsageError(
-          "unable to read config file '.git/config': No such file or directory",
+          `unable to read config file '${file}': No such file or directory`,
           128,
         );
       return 1;
@@ -130,6 +145,7 @@ export async function doConfig(
     // Unscoped queries follow includes in Git. Never report a partial list.
     if (
       !local &&
+      !global &&
       (action !== 'get' || origin || !found.length) &&
       entries.some(({ key }) => /^(include\.path|includeif\..*\.path)$/.test(key))
     )

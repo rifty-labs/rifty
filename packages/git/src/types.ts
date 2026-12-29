@@ -144,6 +144,7 @@ export interface FetchArgs {
 
 /** Args for `pull()` — `url`/`remote` optional (fall back to the remote's config). */
 export interface PullArgs {
+  noGpgSign?: boolean;
   url?: string;
   remote?: string;
   /** The remote's branch to merge into the current one; `remoteRef` goes before it. */
@@ -358,6 +359,7 @@ export type FastForward = 'allow' | 'never' | 'only';
 export type Rebase = boolean | 'merges' | 'interactive';
 
 export interface MergeInput {
+  noGpgSign?: boolean;
   theirs: string;
   author: GitIdentity;
   committer?: GitIdentity;
@@ -376,6 +378,7 @@ export interface MergeSummary {
 }
 
 export interface CherryPickInput {
+  noGpgSign?: boolean;
   oid: string;
   committer: GitIdentity;
   cwd?: string;

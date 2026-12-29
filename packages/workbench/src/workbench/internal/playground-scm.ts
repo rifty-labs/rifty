@@ -3,6 +3,7 @@ import {
   type GitIdentity,
   type GitPorcelainXY,
   type LogEntry,
+  assertUnsignedCommit,
   commitRefusal,
   type makeGit,
   porcelainStatusLines,
@@ -348,6 +349,7 @@ export async function createPlaygroundScmAdapter(
       if (message === '') throw new Error(EMPTY_COMMIT_MESSAGE_ERROR);
       const refusal = await commitRefusal(git);
       if (refusal !== null) throw new Error(refusal);
+      assertUnsignedCommit(await git.getConfig('commit.gpgsign', 'true'));
       const who = await commitIdentity();
       const oid = await git.commit({ message, author: who, committer: who });
       await refreshAfterMutation();

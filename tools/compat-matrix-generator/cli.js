@@ -382,7 +382,7 @@ const matrices = [
       [
         '`init` / `init <dir>` / `-b` / `-q`',
         '⚠️',
-        'As git 2.53, except that the first branch is `main` without `-b` (or `-c init.defaultBranch`; no file of settings is read) and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
+        'As git 2.53, except that the first branch defaults to `main` unless `-b` or `init.defaultBranch` selects another and no template is copied (no sample hooks). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
       ],
       ['`remove` (facade)', '✅', 'Index write over the Memory VFS'],
       [
@@ -393,12 +393,12 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. `.gitignore` files and `.git/info/exclude` are matched as git 2.53 matches them (compared over random rules and trees); `core.excludesFile` and `~/.config/git/ignore` are not read. `core.ignorecase` is read from the command and `.git/config`, without its `[include]`s (backlog `shell/git-ignore-matching`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. `.gitignore` files and `.git/info/exclude` are matched as git 2.53 matches them (compared over random rules and trees); `core.excludesFile` and `~/.config/git/ignore` are not read. `core.ignorecase` is read from user, repository and command settings without `[include]`s (backlog `shell/git-ignore-matching`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
         '⚠️',
-        "Every verb but `init`/`clone`/`ls-remote <url>` and unscoped config reads verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository the file names as it is, status 0 (backlog `shell/git-gitfile`)",
+        "Every verb but `init`/`clone`/`ls-remote <url>`, unscoped config reads and `config --global` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success. A `.git` FILE (submodule, linked worktree, `--separate-git-dir`) ends the search: `NotImplementedError('git.gitfile')`, exit 128, before the repository around is read or written; a file with other text, or no path → git's `invalid gitfile format`, `no path in gitfile`. `git init` leaves the repository the file names as it is, status 0 (backlog `shell/git-gitfile`)",
       ],
       [
         '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
@@ -526,9 +526,19 @@ const matrices = [
         "`rm` refuses staged and changed files unless forced, in git's words, also a file whose directory was moved and is now a link to its new place (git's `rm` takes an unchanged one, its `rm --cached` a staged one), and settles a conflict without a refusal, asks for `-f` for every submodule and then leaves the files in it on the disk (git takes an unchanged one without `-f` and deletes its files), treats `-r` as recursion (not force), validates all pathspecs before mutation, and prints `rm '<path>'` on success. `mv` moves files, links and directories, several at once into a directory, with `-k`, `-f`, `-n` and `-v`, and refuses what cannot go with git's text and code before anything moves; a submodule is `NotImplementedError('git.mv.submodule')`, a move into or out of `.git`, by any name or through a link, `git.mv.into-git-dir`, and one over the directory of a conflict or below its name `git.mv.over-conflict`; git does both. A move that the disk refuses stops the command there, as in git: what went before it is moved, the index is not written (`git mv d/e x/e s`). With `-k` it leaves the index alone for that one, where git writes the new names all the same. Both update VFS and index together for tracked files",
       ],
       [
+        '`config --global`',
+        '⚠️',
+        'Reads and writes the guest’s `$HOME/.gitconfig`, even outside a repository. If absent and the XDG file exists, `--global` uses that file. Unscoped reads take both in order, `$XDG_CONFIG_HOME/git/config` (default `~/.config/git/config`) then `~/.gitconfig`. `GIT_CONFIG_GLOBAL` replaces both. Workbench gives each project its own persistent home. Source Control uses the same default files, independent of terminal changes to `HOME`, `XDG_CONFIG_HOME` or `GIT_CONFIG_GLOBAL`. In the SDK, all `project(root)` views of one sandbox share its home. Separate storage namespaces isolate homes. The first global write can create a missing home.',
+      ],
+      [
+        'Settings stored but ignored',
+        '⚠️',
+        'No alias expansion, `core.editor` or `credential.helper`. Git uses URLs as given, ignoring `url.<base>.insteadOf`. Thus an HTTPS address stays usable in the browser even if the rule would rewrite it to SSH. Other configuration differences are tracked in `shell/git-config-other-forms` and `shell/git-config-isomorphic-readers`.',
+      ],
+      [
         '`config [--local] <key> [<value>]` / `--get` / `--add` / `--get-all` / `--get-regexp` / `--list`',
         '⚠️',
-        'Reads `.git/config` in order, then command settings unless `--local`. Supports `--show-origin`, `--null` (`-z`), `-l` and key patterns with the shell’s extended regex limits. A missing key exits 1 silently. A plain write refuses multiple values (5). `--add` appends. Malformed files stop repository commands before writes except `init`. Unknown escapes are read literally. No global, system or worktree files. Unscoped lists, multi-value reads and missing keys refuse includes (`git.config.include`). A single known key ignores includes, with `--show-origin` it refuses them. `GIT_CONFIG` is refused. Value patterns, `--unset`, types, other scopes and the `get/set/list` subcommands fail by name (128). Tested with simple-git in both modes and simple-git-hooks in COI. **Without COI simple-git-hooks 2.14.0 silently catches the refusal of `child_process.execSync`** ([process.md](process.md)). With a custom `core.hooksPath` it writes to `.git/hooks` and can delete unrelated hooks there. `npm ci` can exit 0 without reporting the loss.',
+        'Reads the user files, then `.git/config`, then command settings. `--local` selects the repository alone. Supports `--show-origin`, `--null` (`-z`), `-l` and key patterns with the shell’s extended regex limits. A missing key exits 1 silently. A plain write refuses multiple values (5). `--add` appends. Malformed files stop repository commands before writes except `init`. Unknown escapes in `.git/config` are read literally. No system or worktree file support in `git config`. Unscoped lists, multi-value reads and missing keys refuse includes (`git.config.include`). A single known key ignores includes, with `--show-origin` it refuses them. `GIT_CONFIG` is refused. Value patterns, `--unset`, types, other scopes and the `get/set/list` subcommands fail by name (128). Tested with simple-git in both modes and simple-git-hooks in COI. **Without COI simple-git-hooks 2.14.0 silently catches the refusal of `child_process.execSync`** ([process.md](process.md)). With a custom `core.hooksPath` it writes to `.git/hooks` and can delete unrelated hooks there. `npm ci` can exit 0 without reporting the loss.',
       ],
       [
         '`clone <url> [<dir>]` / `fetch [<remote>]` / `pull [<remote> <ref>]` / `push [<remote> <ref>]` (smart HTTP)',
@@ -600,7 +610,7 @@ const matrices = [
       [
         'GPG commit signing',
         '❌',
-        'Unsigned only — `user.signingkey`/`commit.gpgsign` not honored',
+        '`commit.gpgsign=true` refuses unsigned commits from Source Control and the terminal, including amend, merge commits, cherry-pick and revert (`git.commit.gpgSign`). Fast-forward still works. To allow unsigned commits, use `git config commit.gpgsign false` locally or `git commit --no-gpg-sign` once. Tag signing is refused separately.',
       ],
       [
         'Push from a shallow clone',

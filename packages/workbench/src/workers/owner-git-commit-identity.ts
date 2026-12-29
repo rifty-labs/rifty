@@ -1,4 +1,19 @@
-import { type GitIdentity, cleanIdent, type makeGit, parseDate } from '@riftydev/git';
+import {
+  type GitIdentity,
+  cleanIdent,
+  globalConfigPaths,
+  type makeGit,
+  parseDate,
+  vfsToGitFs,
+} from '@riftydev/git';
+
+import type { FsSync } from '@riftydev/vfs';
+import { guestPrivateRoot } from './guest-layout.ts';
+
+/** The panel has the owner's paths and reads the same home as this project's terminal. */
+export function ownerGitFs(fs: FsSync, root: string) {
+  return vfsToGitFs(fs, globalConfigPaths(`${guestPrivateRoot(root)}/home`));
+}
 
 type GitConfigReader = Pick<ReturnType<typeof makeGit>, 'getConfig'>;
 

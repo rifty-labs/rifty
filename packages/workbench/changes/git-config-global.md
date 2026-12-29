@@ -1,0 +1,1 @@
+- Source Control and the terminal share the project's default global Git identity. With signing required the panel refuses the commit and keeps the index intact.

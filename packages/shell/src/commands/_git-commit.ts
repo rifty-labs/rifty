@@ -6,6 +6,7 @@ import {
   type SupportedStatusEntry,
   UnmergedIndexError,
   abbrevOf,
+  assertUnsignedCommit,
   cleanIdent,
   commitRefusal,
   isGitStatusMatrixCode,
@@ -99,6 +100,7 @@ const SWITCHES = [
   'amend',
   'allow-empty',
   'verify',
+  'gpg-sign',
 ] as const;
 type Switch = (typeof SWITCHES)[number];
 const isSwitch = (name: string): name is Switch => (SWITCHES as readonly string[]).includes(name);
@@ -122,9 +124,9 @@ export function parseCommit(args: readonly string[]): CommitPlan {
     else if (name === 'message') messages.push(value ?? '');
     else if (name === 'no-message') messages = [];
     else if (name === 'file' || name === 'author') values[name] = value ?? '';
-    // Nothing is signed here.
-    else if (name !== 'no-gpg-sign') throw lacking(COMMIT, name);
+    else throw lacking(COMMIT, name);
   }
+  if (on['gpg-sign']) throw lacking(COMMIT, 'gpg-sign');
   if (on.edit) throw lacking(COMMIT, 'edit');
   const clash = (a: string, b: string): Error =>
     new GitUsageError(`options '${a}' and '${b}' cannot be used together`, 128);
@@ -270,6 +272,7 @@ async function* commit(
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
     return on.include ? 128 : 1;
   }
+  if (on['gpg-sign'] !== false) assertUnsignedCommit(await g.getConfig('commit.gpgsign', 'true'));
   const high = await quotesHigh(g);
   const cleanup = await g.getConfig('commit.cleanup');
   // Without an editor `scissors` does as much as the default.

@@ -126,7 +126,6 @@ it('unsupported forms refuse by name before writing', async () => {
     'get user.name',
     'set user.name Test',
     'list',
-    '--global user.name Test',
     '--system user.name',
     '--worktree user.name',
   ]) {

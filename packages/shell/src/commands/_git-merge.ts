@@ -12,6 +12,7 @@ import { renderRefusals } from './_git-checkout.ts';
 
 /** How a `merge` or a `pull` may end, as its flags have it; the last one counts. */
 export interface MergeFlags {
+  noGpgSign?: boolean;
   fastForward?: FastForward;
   rebase?: Rebase;
 }
@@ -32,7 +33,8 @@ const REBASE: Readonly<Record<string, Rebase>> = {
 
 /** Whether `flag` is one of them; it goes into `flags`. */
 export function takeMergeFlag(verb: 'merge' | 'pull', flag: string, flags: MergeFlags): boolean {
-  if (Object.hasOwn(FAST_FORWARD, flag)) flags.fastForward = FAST_FORWARD[flag];
+  if (flag === '--no-gpg-sign') flags.noGpgSign = true;
+  else if (Object.hasOwn(FAST_FORWARD, flag)) flags.fastForward = FAST_FORWARD[flag];
   else if (verb === 'pull' && Object.hasOwn(REBASE, flag)) flags.rebase = REBASE[flag];
   else return false;
   return true;

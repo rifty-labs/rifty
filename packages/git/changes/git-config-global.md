@@ -1,0 +1,1 @@
+- Git reads user, repository and command settings in order, including during ignore matching and checkout. Each file is parsed independently.

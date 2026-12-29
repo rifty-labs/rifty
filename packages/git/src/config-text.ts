@@ -1,5 +1,6 @@
 /** The text of a git config file as git's own reader (`config.c`) takes it apart. */
-import { NotImplementedError } from '@riftydev/io';
+
+export class BadConfigError extends Error {}
 
 export interface ConfigEntry {
   /** In lower case, as `name`: git compares both without case. */
@@ -57,7 +58,8 @@ function configItems(config: string, file = SHARED): ConfigItem[] {
       /^(?:\\(?:["\\ntb\n]|\r\n)|[^\\])*\\(?!["\\ntb\n]|\r\n)/.test(item?.[4] ?? '');
     if (!item || unknown) {
       const line = text.slice(0, start).split('\n').length;
-      throw new NotImplementedError('git.config', `bad config line ${line} in file ${file}`);
+      const detail = `bad config line ${line} in file ${file}`;
+      throw new BadConfigError(detail);
     }
     const [, header, inner, name, written] = item;
     if (header !== undefined) {
@@ -81,8 +83,8 @@ function configItems(config: string, file = SHARED): ConfigItem[] {
 }
 
 /** Every setting, in the order of the file. */
-export function configEntries(config: string): ConfigEntry[] {
-  return settingsOf(configItems(config));
+export function configEntries(config: string, file?: string): ConfigEntry[] {
+  return settingsOf(configItems(config, file));
 }
 const settingsOf = (items: ConfigItem[]): ConfigEntry[] =>
   items.flatMap(({ section, subsection, name, value }) =>
@@ -94,8 +96,8 @@ const VALUED =
   /^(branch\..*\.(remote|merge|pushremote)|remote\..*\.(url|pushurl|fetch|push|receivepack|uploadpack|tagopt|proxy|proxyauthmethod|vcs|followremotehead)|remote\.pushdefault)$/s;
 
 /** {@link configEntries} for what reads remotes and upstreams: one of theirs without a value stops git. */
-export function linkEntries(config: string, file?: string): ConfigEntry[] {
-  const entries = settingsOf(configItems(config, file));
+export function linkEntries(config: string | ConfigEntry[], file?: string): ConfigEntry[] {
+  const entries = typeof config === 'string' ? configEntries(config, file) : config;
   const keys = entries.map((entry) => `${sectionOf(entry)}.${entry.name}`);
   const bare = keys.find((key, i) => entries[i]?.value === undefined && VALUED.test(key));
   if (bare) throw new Error(`missing value for '${bare}'`);
@@ -129,10 +131,10 @@ function itemsOf(config: string, key: string) {
 }
 
 /** What `git config --get-all` prints; `bare` for a name without `=`. */
-export function configValues(config: string, key: string, bare = ''): string[] {
+export function configValues(config: string | ConfigEntry[], key: string, bare = ''): string[] {
   const { section, subsection, name } = keyParts(key);
   const at = sectionOf({ section, subsection });
-  return configEntries(config)
+  return (typeof config === 'string' ? configEntries(config) : config)
     .filter((entry) => sectionOf(entry) === at && entry.name === name.toLowerCase())
     .map(({ value }) => value ?? bare);
 }

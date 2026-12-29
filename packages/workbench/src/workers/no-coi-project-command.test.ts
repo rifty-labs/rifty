@@ -669,3 +669,13 @@ it('a retained HTTP client reads its own invocation’s replacement env after co
     Reflect.deleteProperty(globalThis, '__retainedRequire');
   }
 });
+
+it('git can write a global setting on the first SDK command and read it in the next', async () => {
+  const { run } = fixture();
+  const env = { HOME: RIFTY_ACCOUNT.homedir };
+  expect(await run('git config --global user.name Jo', { env })).toMatchObject({
+    exitCode: 0,
+    stderr: '',
+  });
+  expect(await run('git config user.name', { env })).toMatchObject({ exitCode: 0, stdout: 'Jo\n' });
+});
