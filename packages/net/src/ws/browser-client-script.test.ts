@@ -454,14 +454,45 @@ describe('webSocketBridgeClientScript', () => {
       );
 
       ws.send(new Blob(['piece']));
+      const bytes = new Uint8Array([65]);
+      ws.send(bytes);
+      bytes[0] = 66;
+      ws.send(bytes);
+      structuredClone(bytes, { transfer: [bytes.buffer] });
       ws.send('finish');
       ws.close();
       expect(ws.readyState).toBe(2); // CLOSING at once
       ws.send('late');
       const event = await closed;
 
-      expect(serverSeen).toEqual(['bin:piece', 'text:finish', 'close:1005']);
+      expect(serverSeen).toEqual(['bin:piece', 'bin:A', 'bin:B', 'text:finish', 'close:1005']);
       expect([event.code, event.wasClean]).toEqual([1005, true]);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
+  it('closes after a send() that threw', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9032, path: '/threw' });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9032/threw');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<CloseEvent>((resolve) =>
+        ws.addEventListener('close', (e) => resolve(e as CloseEvent), { once: true }),
+      );
+
+      expect(() => ws.send((() => {}) as unknown as string)).toThrow();
+      ws.close();
+
+      expect((await closed).code).toBe(1005);
     } finally {
       server.close();
       restore();
@@ -598,7 +629,7 @@ describe('webSocketBridgeClientScript faults: a Blob that cannot be read', () =>
     }
   }
 
-  it('fails the socket as Chromium does: error, 1006 to both ends, nothing behind the Blob, no clean close', async () => {
+  it('fails the socket as Chromium does: error and 1006 here, 1001 to the server, nothing behind the Blob', async () => {
     const { win, restore } = installWindow();
     const server = new WebSocketServer({ port: 9031, path: '/tail' });
     const serverSeen: string[] = [];
@@ -623,8 +654,8 @@ describe('webSocketBridgeClientScript faults: a Blob that cannot be read', () =>
       ws.addEventListener('error', () => told.push(`error ${ws.readyState}`));
       const closed = new Promise<void>((resolve) =>
         ws.addEventListener('close', (e) => {
-          const { code, wasClean } = e as CloseEvent;
-          told.push(`close ${code} ${wasClean}`);
+          const { code, reason, wasClean } = e as CloseEvent;
+          told.push(`close ${code} '${reason}' ${wasClean}`);
           resolve();
         }),
       );
@@ -635,8 +666,8 @@ describe('webSocketBridgeClientScript faults: a Blob that cannot be read', () =>
       await closed;
       await waitFor(() => serverSeen.length > 0);
 
-      expect(told).toEqual(['error 3', 'close 1006 false']);
-      expect(serverSeen).toEqual(['close:1006']);
+      expect(told).toEqual(['error 3', "close 1006 '' false"]);
+      expect(serverSeen).toEqual(['close:1001']);
     } finally {
       server.close();
       restore();

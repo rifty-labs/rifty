@@ -12,10 +12,10 @@ const who = (req, server) => {
   const told = [req.headers.host, req.headers.origin, server.address().port].map(name);
   return [...told, Boolean(req.socket.encrypted)].join(' ');
 };
-// What each `/tail` socket got, frame by frame.
+// What each `/tail` socket got, frame by frame, its end too.
 const tails = [];
 const server = http.createServer((req, res) => {
-  if (req.url === '/tails') return res.end(JSON.stringify(tails.splice(0)));
+  if (req.url === '/tails') return res.end(JSON.stringify(tails));
   if (req.url === '/other') return res.end(JSON.stringify([other.address().port, nobody]));
   if (req.url === '/end') return res.end('bye', () => setTimeout(() => process.exit(3), 100));
   res.setHeader('content-type', 'text/html');
@@ -56,7 +56,7 @@ function upgrade(req, socket) {
   if (req.url === '/bye')
     setTimeout(() => socket.end(frame(8, Buffer.from('\x0f\xa1bye', 'latin1'))), 100);
 }
-// Frames may come in one chunk: each is read, Close answered.
+// Frames may come in one chunk: each is read. Close is answered, but for 1001: its sender does not wait.
 function tail(socket) {
   const seen = [];
   tails.push(seen);
@@ -67,12 +67,15 @@ function tail(socket) {
       const size = got[1] & 127;
       const body = got.subarray(6, 6 + size).map((byte, at) => byte ^ got[2 + (at % 4)]);
       const opcode = got[0] & 15;
-      seen.push(
-        opcode === 8 ? `close ${size ? body.readUInt16BE(0) : 'none'}` : `${opcode} ${body}`,
-      );
+      const code = opcode === 8 && size ? body.readUInt16BE(0) : 'none';
+      seen.push(opcode === 8 ? `close ${code}` : `${opcode} ${body}`);
       got = got.subarray(6 + size);
-      if (opcode === 8) socket.end(frame(8, body));
+      if (opcode === 8 && code !== 1001) socket.end(frame(8, body));
     }
+  });
+  socket.on('end', () => {
+    seen.push('end');
+    socket.end();
   });
 }
 const other = http.createServer().on('upgrade', upgrade);
