@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 
 const json = (value: object) => `${JSON.stringify(value, null, 2)}\n`;
 const FILES: Readonly<Record<string, string>> = {
+  // Else the npm of the image asks the registry for a newer npm.
+  '.npmrc': 'update-notifier=false\n',
   'package.json': json({
     name: 'monorepo',
     private: true,
