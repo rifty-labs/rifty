@@ -10,10 +10,19 @@ import { Shell } from '../src/index.ts';
 const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
 const main =
   'echo "$0|$#|$1|$2|$BASH|${BASH_SOURCE[0]}|$LINENO"\nsource ./lib.sh nested\n. ./lib.sh dot\necho "$0|$1|$BASH_SOURCE|$LINENO"\n';
-const mode = (file: string) => (file.endsWith('no-x') || file === 'first/launch' ? 0o644 : 0o755);
+// The owner's bit decides: `chmod u-x` leaves the others' (0655).
+const mode = (file: string) =>
+  file === 'first/launch'
+    ? 0o655
+    : file.endsWith('no-x') || file === 'first/denied'
+      ? 0o644
+      : 0o755;
 const contents: Record<string, string> = {
   'first/launch': '#!/bin/bash\necho "first:$0:$BASH_SOURCE"\n',
   'second/launch': '#!/bin/bash\necho "second:$0:$BASH_SOURCE"\n',
+  'first/denied': '#!/bin/bash\necho ran\n',
+  'finds.sh':
+    '#!/bin/bash\nfor name in denied ./first/denied launch; do\n  which $name || echo "which $?"\n  command -v $name || echo "command $?"\ndone\n',
   'build.sh': `#!/bin/bash\n${main}`,
   'lib.sh': 'echo "$0|$1|$BASH_SOURCE|$LINENO"\n',
   'node_modules/.bin/tool': `#!/usr/bin/env bash\n${main}`,
@@ -28,6 +37,14 @@ const contents: Record<string, string> = {
   unset: '#!/bin/bash\nset -u\necho "$missing"\n',
   syntax: '#!/bin/bash\necho early; fi\n',
   unsafe: '#!/bin/bash\necho bad > leaked\nif false; then declare -A x; fi\n',
+  colors: `#!/bin/bash
+RED='\\033[0;31m' OFF='\\e[0m'
+echo -e "\${RED}red\${OFF} \\x1b[1mbold\\E[m" '\\0101 \\101 \\xg \\q \\\\n \\a\\b\\f\\v|'
+echo -e '\\0342\\0234\\0223 \\xe2\\x9c\\x93' 'end\\'
+echo -e 'one\\ctwo' three
+echo "\${RED}plain"
+printf "\\e[32m%s\\033[0m\\a\\b\\f\\v\\n" ok
+`,
   outer: '#!/bin/bash\necho before\nsource ./unsafe\n',
 };
 function machine() {
@@ -82,6 +99,12 @@ it.runIf(process.platform === 'linux')(
         ['bash', '-c', 'source unset'],
         ['bash', '-c', './no-x'],
         ['sh', '-c', './no-x'],
+        ['./first/launch'],
+        ['./finds.sh'],
+        ['sh', '-c', 'for n in denied ./first/denied launch; do which $n; command -v $n; done'],
+        ['sh', '-c', 'denied'],
+        ['sh', '-c', 'exec denied'],
+        ['sh', '-c', 'exec ./first/denied'],
         ['bash', 'build.sh', 'a', 'b c'],
         ['/bin/bash', '-e', './build.sh', 'a', ''],
         ['bash', '--', './build.sh', 'a'],
@@ -100,6 +123,7 @@ it.runIf(process.platform === 'linux')(
         ['./direct'],
         ['./options'],
         ['./split'],
+        ['./colors'],
         ['./no-x'],
         ['./env-no-x'],
         ['./crlf'],

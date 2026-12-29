@@ -732,6 +732,9 @@ export class Shell {
         if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
         const resolution = this.find(name, call);
         if (resolution.kind === 'miss') return undefined;
+        // One it may not start: bash still names what `PATH` holds, dash what a path does.
+        if (resolution.kind === 'file' && resolution.denied && bash === name.includes('/'))
+          return undefined;
         return resolution.spelled ?? name;
       },
       program: (path) =>
@@ -753,10 +756,11 @@ export class Shell {
       return found.command;
     }
     // To a dash a file whose interpreter is missing is not there.
-    if (found.kind !== 'file' || (dash && lacksInterpreter(fs, found.path))) {
+    if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
-      const reason = found.kind === 'miss' ? found.reason : 'bare';
+      const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';
+      const reason = found.kind === 'miss' ? found.reason : denied;
       return reportMiss(call, reason, dash, exec, () =>
         this.bashStart ? [] : this.commandResolver.names(state.cwd),
       );
@@ -780,7 +784,6 @@ export class Shell {
         ctx,
         !this.commands.has('npx'),
         {
-          denied: dash ? call.report : undefined,
           where: call.where,
           name: this.bashStart ? this.name : undefined,
         },

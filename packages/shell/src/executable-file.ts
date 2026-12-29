@@ -217,7 +217,7 @@ export function startFile(
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'interpreter': {
       const { program, words } = kind;
-      if (bashScript(kind) && !((fs.statSync(path).mode ?? 0) & 0o111)) return { kind: 'denied' };
+      if (bashScript(kind) && !executable(fs.statSync(path))) return { kind: 'denied' };
       const argv = [...words, spelled, ...args];
       // This machine's program of that name (no file there).
       const machine = (name: string, path: string): FileStart | null => {
@@ -260,9 +260,12 @@ function bashScript(kind: ExecutableKind): boolean {
   return kind.kind === 'interpreter' && (kind.program === 'bash' || BASH.has(kind.program));
 }
 
+/** Every file is the process's own: the owner's bit answers (ADR-0596). */
+export const executable = ({ mode = 0 }: { mode?: number }): boolean => (mode & 0o100) !== 0;
+
 /** Skip a non-executable bash script when another PATH entry might run. */
 export function deniedBash(fs: FsSync, found: { path: string; stat?: { mode?: number } }): boolean {
-  if ((found.stat?.mode ?? 0) & 0o111) return false;
+  if (executable(found.stat ?? {})) return false;
   try {
     return bashScript(classifyExecutable(fs.readFileBytesSync(found.path)));
   } catch (error) {

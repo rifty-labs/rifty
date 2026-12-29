@@ -40,6 +40,8 @@ export type CommandResolution =
       /** The pathname as written (`entry/name` on `PATH`): what the program sees. */
       readonly spelled: string;
       readonly source: 'direct' | 'path' | 'bin';
+      /** A bash script without its execute bit: the error of a start, not a program. */
+      readonly denied?: boolean;
     }
   | {
       readonly kind: 'miss';
@@ -129,7 +131,7 @@ export class CommandResolver {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file') {
         if (deniedBash(fs, reached))
-          denied ??= { kind: 'file', path: reached.path, spelled, source: 'path' };
+          denied ??= { kind: 'file', path: reached.path, spelled, source: 'path', denied: true };
         else if (!lacksInterpreter(fs, reached.path))
           return { kind: 'file', path: reached.path, spelled, source: 'path' };
       } else if (reached.kind !== 'missing') reason = 'directory';
@@ -156,7 +158,7 @@ export class CommandResolver {
       if (reached.kind === 'file') {
         const file = { kind: 'file', path: reached.path, spelled, source: 'path' } as const;
         if (!deniedBash(fs, reached)) return file;
-        denied ??= file;
+        denied ??= { ...file, denied: true };
       }
       if (name === 'bash' && reached.kind === 'missing' && programDirName(reached.path ?? ''))
         return { kind: 'registered', command: this.registered.get(name)!, spelled };
@@ -206,9 +208,12 @@ export class CommandResolver {
 
   /** A name with `/`, walked as execve walks it; an absent program dir's program is this machine's. */
   private resolveDirect(name: string, cwd: string): CommandResolution {
-    const reached = reach(this.fileSystem(), cwd, name);
-    if (reached.kind === 'file')
-      return { kind: 'file', path: reached.path, spelled: name, source: 'direct' };
+    const fs = this.fileSystem();
+    const reached = reach(fs, cwd, name);
+    if (reached.kind === 'file') {
+      const denied = deniedBash(fs, reached);
+      return { kind: 'file', path: reached.path, spelled: name, source: 'direct', denied };
+    }
     if (reached.kind === 'dir') return { kind: 'miss', reason: 'directory' };
     if (reached.kind !== 'missing') throw new Error(`Unsupported VFS entry type: ${reached.path}`);
     if (reached.code === 'ENOTDIR') return { kind: 'miss', reason: 'not-directory' };

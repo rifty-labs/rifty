@@ -56,7 +56,7 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  diagnostic?: { denied?: (message: string) => void; where: string; name?: string },
+  diagnostic?: { where: string; name?: string },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
@@ -73,10 +73,6 @@ export async function runFile(
   if (!execBin && (started.kind === 'sh' || started.kind === 'sh-words')) return noExecutor();
   switch (started.kind) {
     case 'denied':
-      if (diagnostic?.denied) {
-        diagnostic.denied(`${cmd}: Permission denied`);
-        return cmd.includes('/') ? 126 : 127;
-      }
       ctx.stderr.write(`${diagnostic?.where ?? ''}${file.spelled}: Permission denied\n`);
       return 126;
     case 'bash':
