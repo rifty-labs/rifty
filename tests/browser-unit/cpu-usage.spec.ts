@@ -101,9 +101,11 @@ test('one reading of process.cpuUsage() has the main script, never the time it w
     );
     const seen: Record<string, string> = {};
     for (const line of [
-      ...Object.keys(READINGS).map((name) =>
-        name === 'behind-preload.cjs' ? `node -r ./spin.cjs ${name}` : `node ${name}`,
-      ),
+      ...Object.keys(READINGS).map((name) => {
+        if (name === 'behind-preload.cjs') return `node -r ./spin.cjs ${name}`;
+        // It is told on stderr that the site gave no answer.
+        return name === 'after-refusal.cjs' ? `node ${name} 2> told.txt` : `node ${name}`;
+      }),
       'node --import ./spin.cjs behind-preload.cjs',
       'node --import ./wait.mjs --import ./spin.cjs behind-preload.cjs',
       'node --import ./wait.mjs at-the-end.cjs',
