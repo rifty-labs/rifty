@@ -473,6 +473,49 @@ describe('webSocketBridgeClientScript', () => {
     }
   });
 
+  // A slice's clone holds its whole buffer: 24 MB sent by 64 KB behind a Blob took 10 GB.
+  it('keeps of a slice sent behind a Blob its own bytes alone', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9033, path: '/slices' });
+    const kept: number[] = [];
+    const arrived: number[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: ArrayBuffer | Uint8Array) => void): void;
+      };
+      socket.on('message', (data) => {
+        arrived.push(data.byteLength);
+        kept.push(ArrayBuffer.isView(data) ? data.buffer.byteLength : data.byteLength);
+      });
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9033/slices');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<void>((resolve) =>
+        ws.addEventListener('close', () => resolve(), { once: true }),
+      );
+
+      const whole = new Uint8Array(1000);
+      ws.send(new Blob(['piece']));
+      ws.send(whole.subarray(0, 10));
+      ws.send(whole.subarray(10, 30));
+      ws.close();
+      await closed;
+
+      expect(arrived).toEqual([5, 10, 20]);
+      expect(kept).toEqual([5, 10, 20]);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
   it('closes after a send() that threw', async () => {
     const { win, restore } = installWindow();
     const server = new WebSocketServer({ port: 9032, path: '/threw' });
