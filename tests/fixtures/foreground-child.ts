@@ -13,6 +13,7 @@ export const files = {
   '.npmrc': 'progress=false\nupdate-notifier=false\naudit=false\nfund=false\n',
   'a.js': "console.log('ran a.js')",
   'test/a.cjs': "it('loads', () => require('../a.js'))",
+  'unit/a.test.cjs': "require('node:test')('loads', () => require('../a.js'))",
   'coverage.env': 'NODE_V8_COVERAGE=private-dir',
   'written.cjs': `
 const fs = require('node:fs')
@@ -60,6 +61,7 @@ export const commands = [
   'node fg.cjs',
   'npx c8 node a.js',
   'npm test',
+  'npx c8 node --test unit/a.test.cjs',
   'node coverage.cjs',
   'NODE_V8_COVERAGE=private-dir node a.js',
   'node written.cjs',
@@ -89,6 +91,7 @@ export function checkRuns([
   fg,
   c8,
   test,
+  nodeTest,
   children,
   direct,
   written,
@@ -103,6 +106,8 @@ export function checkRuns([
   expect.soft(test?.code, test?.stderr).toBe(0);
   expect.soft(plain(test?.stdout)).toMatch(/ran a\.js\n[^]*1 passing/);
   expect.soft(plain(test?.stdout).slice(-TABLE.length)).toBe(TABLE);
+  expect.soft(nodeTest?.code, nodeTest?.stderr).toBe(0);
+  expect.soft(plain(nodeTest?.stdout).slice(-TABLE.length)).toBe(TABLE);
   expect.soft(children?.code, children?.stderr).toBe(0);
   expect.soft(plain(children?.stdout)).toBe('ran a.js\nran a.js\nexec false 9 false\n');
   // Of the three children and the program itself.

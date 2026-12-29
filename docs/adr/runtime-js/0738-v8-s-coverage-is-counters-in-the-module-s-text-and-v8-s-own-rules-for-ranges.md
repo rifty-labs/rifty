@@ -37,6 +37,9 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
    Every other method, and listening for any event, is a `NotImplementedError`: none is ever sent, and a program that
    waits for one would hang.
 
+6. `NODE_V8_COVERAGE` (c8) starts the same counters before a program's first file and writes Node's JSON as the process ends
+   (`v8-coverage/process.ts`), one measured program for a realm; the maps are those Node's own cache keeps (ADR-0670).
+
 ## Not V8's
 
 - A call that ends in its own parameters (`({ x }) => x` with no argument) is not counted: the counter stands in the
@@ -47,7 +50,10 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
 - A generator made and never asked for a value is not counted, nor is what follows a labelled `try` left by `break`
   uncounted.
 - An error's message that quotes a counted expression shows the counter (`o?.[((ª.k[1]++) , "b")] is not a function`,
-  V8 prints it from the text). `Function.prototype.toString` gives the function's own text.
+  V8 prints it from the text), and so does `const [x] = await undefined`. `Function.prototype.toString` gives the
+  function's own text, but in a file that holds a vertical tab of its own.
+- A field with a computed name and an anonymous function, first in a class whose constructor gives one object twice,
+  is a `TypeError`.
 - A text that acorn cannot read and V8 can, or an expression nested deeper than acorn's stack (some 2 000 terms), is
   run uncounted and is not in the answer; nor is a `vm` script without a `filename`. Two URLs of one file that differ
   in a query are one entry.
@@ -63,5 +69,3 @@ the text ×1.15–1.22.
 - istanbul's counters behind V8's method names: other ranges, another table.
 - Refusing V8 coverage for good: the default of the most used runner stays broken.
 - Chromium's own `Profiler` through a debugger: a page cannot attach one to itself.
-
-`NODE_V8_COVERAGE` (c8, `node:test`), with its source map cache, worker threads and `v8.takeCoverage`, is the next step.

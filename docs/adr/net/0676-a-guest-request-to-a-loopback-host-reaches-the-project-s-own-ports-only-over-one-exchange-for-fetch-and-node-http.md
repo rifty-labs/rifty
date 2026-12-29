@@ -46,7 +46,8 @@ flattened to an object, a server process's death unseen.
    `accept-encoding`, `connection`, `content-length`, `dnt`, `host`, `user-agent`: the browser sends its own
    or none and the server's answer is the same, so they are dropped and a process warning
    (`RIFTY_FETCH_HEADER`) says so once per name. `cookie`, `origin`, `referer`, `expect` and the
-   rest carry meaning the caller would lose: they still reject. On a loopback request nothing is
+   rest carry meaning the caller would lose: they still reject (`cookie`, `origin`, `referer` no longer, since
+   2026-12-29: ADR-0541). On a loopback request nothing is
    forbidden.
 6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181).
 
