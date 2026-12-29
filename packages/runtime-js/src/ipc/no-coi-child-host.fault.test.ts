@@ -132,6 +132,43 @@ describe('a no-COI child at the owner', () => {
     ]);
   });
 
+  it('gets its init where a program replaced `Promise` in its parent’s realm', async () => {
+    vi.stubGlobal(
+      'FileSystemSyncAccessHandle',
+      class {
+        get mode() {
+          return 'readwrite-unsafe';
+        }
+      },
+    );
+    const getDirectory = () => Promise.reject(new DOMException('no', 'SecurityError'));
+    vi.stubGlobal('navigator', { locks: navigator.locks, storage: { getDirectory } });
+    const { request: asked } = request('replaced');
+    vi.stubGlobal('Promise', class extends Promise<unknown> {});
+    hostNoCoiChild(asked);
+    const [worker] = RecordingWorker.made;
+    worker?.ready();
+    await vi.waitFor(() => expect(worker?.posted).toHaveLength(1));
+    expect(worker?.posted[0]?.data.replies).toEqual({ refused: 'SecurityError: no' });
+    endNoCoiChild('replaced');
+  });
+
+  it.each([
+    [new Error('mine'), 'Error: mine'],
+    [Object.create(null), 'an error without a text'],
+  ])('gets its init where a program’s own `navigator.storage` throws (%#)', (thrown, refused) => {
+    const storage = () => {
+      throw thrown;
+    };
+    vi.stubGlobal('navigator', Object.defineProperty({}, 'storage', { get: storage }));
+    hostNoCoiChild(request('throwing').request);
+    const [worker] = RecordingWorker.made;
+    worker?.ready();
+    expect(worker?.posted[0]?.data.replies).toEqual({ refused });
+    endNoCoiChild('throwing');
+    expect(worker?.terminated).toBe(true);
+  });
+
   it('an end before its start: that start starts nothing', async () => {
     endNoCoiChild('early');
     const { heard, over, request: asked } = request('early');

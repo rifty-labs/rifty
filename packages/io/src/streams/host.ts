@@ -82,7 +82,7 @@ export function createHostStreams(
     if (id === 'fs') return files().fs;
     if (id === 'internal/fs/promises') return files().filePromises;
     if (id === 'internal/process/task_queues' && invoke) {
-      const tasks = bindings.bind(id) as { queueMicrotask: typeof queueMicrotask };
+      const tasks = bindings.bind(id) as { queueMicrotask: typeof globalThis.queueMicrotask };
       return { queueMicrotask: (run: () => void) => tasks.queueMicrotask(() => invoke(run)) };
     }
     return bindings.bind(id);

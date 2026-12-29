@@ -22,6 +22,7 @@ import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { programDirName, reach, spellings } from './program-dirs.ts';
 
 export type ExecutableKind =
+  | { readonly kind: 'bash' }
   | { readonly kind: 'node' }
   /**
    * `#!/bin/sh`, no `#!`, or an interpreter the kernel's buffer cuts (ENOEXEC → `sh file`);
@@ -69,12 +70,19 @@ function envForm(argument: string | null, line: string): ExecutableKind {
   return { kind: 'env', program, words: rest };
 }
 
+/** The machine's own bash, as `/bin/bash` holds it. */
+export function isBashLauncher(bytes: Uint8Array): boolean {
+  const parsed = parseInterpreterLine(bytes);
+  return parsed?.interpreter === '/usr/lib/rifty/bash' && parsed.argument === null;
+}
+
 /** Classify a file's bytes; an interpreter form rifty cannot run is a named refusal. */
 export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   const parsed = parseInterpreterLine(bytes);
   if (parsed === null) return { kind: 'sh-script' };
   const { interpreter, argument } = parsed;
   const line = argument === null ? interpreter : `${interpreter} ${argument}`;
+  if (isBashLauncher(bytes)) return { kind: 'bash' };
   if (ENV.has(interpreter)) return envForm(argument, line);
   if (SH.has(interpreter) && argument !== null)
     return { kind: 'sh-script', options: [interpreter, argument] };
@@ -119,6 +127,7 @@ const MAX_INTERPRETERS = 8;
 
 /** What `execve(spelled, [spelled, ...args])` starts on this machine. */
 export type FileStart =
+  | { readonly kind: 'bash'; readonly path: string; readonly argv: readonly string[] }
   /** `node <options> <argv>`, the file as written: node's own parse finds its script. */
   | {
       readonly kind: 'node';
@@ -187,6 +196,8 @@ export function startFile(
   const bytes = fs.readFileBytesSync(path);
   const kind = classifyExecutable(bytes);
   switch (kind.kind) {
+    case 'bash':
+      return { kind: 'bash', path, argv: args };
     case 'node':
       return { kind: 'node', options: [], argv: [spelled, ...args] };
     case 'sh-script':

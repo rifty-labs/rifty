@@ -58,6 +58,8 @@ export interface ModuleBinding {
   loading(): LoadingMembers;
   /** Holds Node's `requireDepth`. */
   readonly stats?: { depth: number };
+  /** Where `require` looks behind every `node_modules`. */
+  readonly globalPaths?: readonly string[];
   /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
   importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
@@ -330,8 +332,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       _pathCache: Object.create(null),
       _extensions: binding.extensions,
     }),
-    // rifty searches none (backlog cjs-node-path).
-    globalPaths: [],
+    globalPaths: [...(binding.globalPaths ?? [])],
     isBuiltin,
     _findPath,
     _nodeModulePaths: nodeModulePaths,

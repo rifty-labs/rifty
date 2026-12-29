@@ -1,0 +1,1 @@
+- A page in the preview has no `navigator.serviceWorker`, as in a browser without service workers. MSW mocks its `fetch` and `XMLHttpRequest`, where the page stayed blank; code that looks for the property first no longer takes the preview away by `unregister()`, and a PWA no longer says it is registered. Its offline cache does not work (ADR-0690).

@@ -130,6 +130,10 @@ export function moduleKey({ id, suffix }: ResolvedModule): string {
   return suffix === undefined ? id : `${id}\0${suffix}`;
 }
 
+/** JSON of a URL with a query or hash, or of no file: Node's JSON translator leaves `require.cache` out. */
+export const isJsonOfUrl = ({ id, kind, suffix, url }: ResolvedModule): boolean =>
+  kind === 'json' && (suffix !== undefined || url === id);
+
 /** Drops `id`'s entries, those of its URLs with a query or hash included. */
 export function deleteInstances(
   entries: { keys(): Iterable<string>; delete(key: string): boolean },
