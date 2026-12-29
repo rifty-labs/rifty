@@ -362,8 +362,10 @@ it("a tracer's connect: the answer finds the handshake over, and authorized true
       (async () => {
         const seen = {};
         for (let i = 0; i < 40; i++) { const said = await ask(); seen[said] = (seen[said] ?? 0) + 1; }
+        // The rows share the realm.
+        net.Socket.prototype.connect = connect;
         console.log(JSON.stringify(seen));
-        process.exit(0);
+        https.globalAgent.destroy();
       })();
     `,
   };
