@@ -820,5 +820,11 @@
     "integrity": "sha512-gyPKpIaxY9XcO2vSMrLbiER7QMAMGOQZVRdJ6Zi782jkbzZygq5GI9nG8g+sMgitRtndwaBSl7uiqC49o1SSiw==",
     "bytes": 22038,
     "url": "https://registry.npmjs.org/zustand/-/zustand-5.0.8.tgz"
+  },
+  "esbuild-wasm@0.28.2": {
+    "archive": "../esbuild-upstream/esbuild-wasm-0.28.2.tgz",
+    "integrity": "sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==",
+    "bytes": 3863419,
+    "url": "https://registry.npmjs.org/esbuild-wasm/-/esbuild-wasm-0.28.2.tgz"
   }
 }

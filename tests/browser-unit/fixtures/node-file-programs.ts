@@ -59,6 +59,8 @@ import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runn
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
 import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
+import serverOnAPathCase from '../../../tools/node-parity-runner/cases/http/server-on-a-path.case.ts';
+import serverOwnConnectionCase from '../../../tools/node-parity-runner/cases/http/server-own-connection.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -99,6 +101,10 @@ import {
   RUN_FILES_IN_PROCESSES,
   commandPrograms,
 } from '../../../tools/node-parity-runner/cases/test/run-files-programs.ts';
+import {
+  SNAPSHOTS_IN_PROCESSES,
+  SNAPSHOT_FILES,
+} from '../../../tools/node-parity-runner/cases/test/snapshots-programs.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -565,6 +571,16 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'http-server-own-connection',
+    files: { 'main.js': serverOwnConnectionCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-server-on-a-path',
+    files: { 'main.js': serverOnAPathCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'net-end-then-close',
     files: { 'main.js': endThenCloseCase.code },
     argv: ['main.js'],
@@ -968,7 +984,12 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.cjs'],
   },
   {
-    // Pinned: coverage, snapshots, reruns, module mocks and watch are refused by name.
+    name: 'node-test-snapshots',
+    files: { ...SNAPSHOT_FILES, 'main.cjs': SNAPSHOTS_IN_PROCESSES },
+    argv: ['main.cjs'],
+  },
+  {
+    // Pinned: coverage, reruns, module mocks and watch are refused by name.
     name: 'node-test-refused',
     files: { ...REFUSED_FILES, 'main.cjs': REFUSED },
     argv: ['main.cjs'],

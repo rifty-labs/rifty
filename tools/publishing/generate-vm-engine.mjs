@@ -23,6 +23,7 @@ const HOST = {
   '../../internal/proxy-identity.ts': ['runtimeProxy', 'installedProxyIdentity'],
   '../../internal/worker-globals.ts': ['readRuntimeGlobal'],
   '../../module-loader/import-attributes.ts': ['dynamicImportAttributes'],
+  '../../module-loader/coverage-edits.ts': ['coverage'],
   '../../module-loader/script-rewrite.ts': ['rewriteScript'],
   '../host-async-hold.ts': ['maskContextText', 'maskSource', 'unmaskSource', 'wrapFunction'],
   '../process-bootstrap-identity.ts': ['readActiveNodeProcess'],

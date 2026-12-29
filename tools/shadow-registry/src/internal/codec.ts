@@ -311,7 +311,11 @@ function decodeAcquisition(
     return { kind };
   }
   if (kind === 'registry') {
-    const item = record(raw, ['kind', 'name', 'version', 'dependencyProjection'], path);
+    const hasLeftOut = template && Object.hasOwn(raw as object, 'leftOut');
+    const keys = ['kind', 'name', 'version', 'dependencyProjection'];
+    const item = record(raw, hasLeftOut ? [...keys, 'leftOut'] : keys, path);
+    if (hasLeftOut && item.dependencyProjection !== null)
+      throw new ShadowRegistryCodecError(`${path}.leftOut`, 'is of a null dependencyProjection');
     return {
       kind,
       name: packageName(item.name, `${path}.name`),
@@ -323,6 +327,11 @@ function decodeAcquisition(
         template && item.dependencyProjection === null
           ? null
           : decodeDependencyProjection(item.dependencyProjection, `${path}.dependencyProjection`),
+      ...(hasLeftOut && {
+        leftOut: denseArray(item.leftOut, `${path}.leftOut`).map((name, index) =>
+          packageName(name, `${path}.leftOut[${index}]`),
+        ),
+      }),
     };
   }
   throw new ShadowRegistryCodecError(`${path}.kind`, 'unsupported acquisition');

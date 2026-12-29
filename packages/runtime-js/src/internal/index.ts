@@ -111,11 +111,6 @@ export type {
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
 export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
-  executeFileHandleDefaultTransfer,
-  isFileHandleBrand,
-  isUnmodifiedIdleOpenFileHandle,
-} from '../builtins/fs-filehandle.ts';
-export {
   installWebAssemblyHold,
   maskSource,
   unmaskSource,

@@ -1,0 +1,1 @@
+- The start bundle is 2 KB gzipped smaller: the first `.env` file reads `node-options.js`, the first WebSocket handshake of a client a chunk of the worker's.

@@ -4,7 +4,8 @@
  * user's a package of the registry's can come, go or change its version, but the one that stays keeps
  * every edit, but for `ci`; beside the project, and behind a link of the user's, none goes. No refusal
  * to remove is ever met; one of a link below a directory changes nothing at all. After an install every
- * package of the lock is there, after `ci` every one somebody needs: an install without a lock keeps
+ * package of the lock is there, after `ci`, which empties the `node_modules` of members too, every one
+ * somebody needs: an install without a lock keeps
  * the others in it, and `ci` does not place them, as npm.
  */
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
@@ -135,6 +136,9 @@ async function run(seed: number): Promise<void> {
   if (next() < 0.2) await link('../../lib', 'app/node_modules/b');
   if (next() < 0.1) await link('nothing', 'app/node_modules/tool');
 
+  let members: readonly string[] = [];
+  /** npm lists a package it finds in a member, and takes it with the next install. */
+  let isFoundTaken = false;
   const project = async () => {
     const dependencies = requests();
     for (const name of ['a', 'b', 'other'])
@@ -143,21 +147,37 @@ async function run(seed: number): Promise<void> {
           ...['file:libs/a', 'file:libs/b', 'file:libs/r', 'file:vendor/node_modules/a'],
           ...['file:../lib', 'file:../real/a', 'file:..', 'npm:leaf@1.0.0'],
         ]);
-    history.push(JSON.stringify(dependencies));
+    const workspaces = next() < 0.3 ? pick([['libs/*'], ['libs/a'], ['libs/**', '!libs/b']]) : [];
+    if (workspaces.length > 0) for (const name of ['a', 'b', 'leaf']) delete dependencies[name];
+    members =
+      workspaces.length === 0
+        ? []
+        : ['a', 'b', 'r'].filter((name) =>
+            workspaces[1] ? name !== 'b' : workspaces[0] === 'libs/*' || name === 'a',
+          );
+    isFoundTaken ||= members.length > 0;
+    history.push(JSON.stringify({ dependencies, workspaces }));
     await write(
       'app/package.json',
-      JSON.stringify({ name: 'app', version: '1.0.0', dependencies }),
+      JSON.stringify({ name: 'app', version: '1.0.0', dependencies, workspaces }),
     );
   };
 
-  /** `ci` takes the project's `node_modules` whole, npm's too. */
+  /** `ci` takes the project's `node_modules` whole, its members' and npm's too. */
   const isTheirs = (path: string, wiped: boolean) =>
     !/^app\/(package|package-lock)\.json$/.test(path) &&
     !/^app\/node_modules\/(a|b|other)(\/|$)/.test(path) &&
     !/(^|\/)node_modules\/(?:\.bin|\.package-lock\.json|leaf|tool|ca|cb)(\/|$)/.test(
       path.replace(/^app\/node_modules\/\.pnpm\/leaf@1\.0\.0\/node_modules\/leaf/, 'store'),
     ) &&
-    !(wiped && path.startsWith('app/node_modules/'));
+    !(wiped && path.startsWith('app/node_modules/')) &&
+    !(isFoundTaken && path.startsWith('app/libs/a/node_modules/own/')) &&
+    !(
+      wiped &&
+      members.some((name) =>
+        path.startsWith(`${name === 'r' ? 'real/a' : `app/libs/${name}`}/node_modules/`),
+      )
+    );
   const snapshot = async (wiped: boolean) => {
     const found: Record<string, string> = {};
     const walk = async (dir: string): Promise<void> => {
@@ -262,7 +282,9 @@ async function run(seed: number): Promise<void> {
       if (dir === 'real/a') expect(now[dir], story).toBeDefined();
       if (command !== 'ci' && now[dir]?.[0] === version) expect(now[dir][1], story).toBe(text);
     }
-    expect(await snapshot(command === 'ci'), story).toMatchObject(before);
+    // `edit` can make a directory a member.
+    const theirs = Object.entries(before).filter(([path]) => isTheirs(path, command === 'ci'));
+    expect(await snapshot(command === 'ci'), story).toMatchObject(Object.fromEntries(theirs));
   }
 }
 

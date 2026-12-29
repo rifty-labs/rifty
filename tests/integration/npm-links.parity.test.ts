@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -34,6 +34,10 @@ type Files = Readonly<Record<string, string | object>>;
 const REGISTRY: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   leaf: { '1.0.0': {}, '2.0.0': { bin: { leaf: 'index.js' } } },
   tool: { '1.0.0': { dependencies: { leaf: '1.0.0' } } },
+  kit: {
+    '1.0.0': { dependencies: { leaf: '1.0.0' }, optionalDependencies: { opt: '1.0.0' } },
+  },
+  opt: { '1.0.0': {} },
   a: { '3.0.0': { bin: { a: 'index.js' } } },
   bcrypt: { '5.1.1': {}, '6.0.0': {} },
   bcryptjs: { '2.4.3': {}, '3.0.3': {} },
@@ -430,6 +434,218 @@ describe('a directory as a dependency', () => {
   );
 });
 
+const member = (dir: string, name: string, fields: object = {}) => ({
+  [`app/${dir}/package.json`]: { name, version: '1.0.0', ...fields },
+  [`app/${dir}/index.js`]: '',
+});
+describe('the members of `workspaces`', () => {
+  it.each<[string, readonly Step[]]>([
+    [
+      'who need each other and packages of two versions',
+      [
+        {
+          ...app({ workspaces: ['packages/*'], devDependencies: { tool: '1.0.0' } }),
+          ...member('packages/a', '@s/a', { dependencies: { b: '^1.0.0', leaf: '1.0.0' } }),
+          ...member('packages/b', 'b', { bin: 'index.js', dependencies: { leaf: '2.0.0' } }),
+        },
+        member('packages/c', 'c', { dependencies: { '@s/a': '*', leaf: '2.0.0' } }),
+        { 'app/packages/a': null, ...member('packages/c', 'c', { dependencies: { b: '*' } }) },
+      ],
+    ],
+    [
+      'by an object, a deep pattern and one that takes away',
+      [
+        {
+          ...app({ workspaces: { packages: ['./apps/**', 'packages/*/', '!packages/no'] } }),
+          ...member('apps/deep/web', 'web', { dependencies: { leaf: '1.0.0', a: '1.0.0' } }),
+          ...member('packages/a', 'a', { devDependencies: { leaf: '2.0.0' } }),
+          ...member('packages/no', 'no', { dependencies: { none: '1.0.0' } }),
+          'app/apps/deep/web/node_modules/x/package.json': { name: 'x', version: '1.0.0' },
+          'app/packages/empty/note.txt': 'no package here',
+        },
+      ],
+    ],
+    [
+      "the user's files in their `node_modules`: `ci` takes them",
+      [
+        {
+          ...app({ workspaces: ['packages/*'], dependencies: { leaf: '2.0.0' } }),
+          ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+          ...member('packages/b', 'b'),
+          'app/packages/a/node_modules/.cache/x': 'x',
+          'app/packages/a/node_modules/.vite/deps/x.js': 'x',
+          'app/packages/b/node_modules/.vite/deps/x.js': 'x',
+        },
+      ],
+    ],
+    [
+      'a dependency too, and one of another version from the registry',
+      [
+        {
+          ...app({ workspaces: ['packages/*'], dependencies: { a: '*' } }),
+          ...member('packages/a', 'a', { dependencies: { tool: '1.0.0', leaf: '1.0.0' } }),
+          'app/packages/a/node_modules/.cache/x': 'x',
+          ...member('packages/leaf', 'leaf', { version: '3.0.0' }),
+        },
+      ],
+    ],
+    [
+      'a link of the user leads to one',
+      [
+        {
+          ...app({ workspaces: ['packages/*'] }),
+          'real/a/package.json': { name: 'a', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+          'real/a/node_modules/.cache/x': 'x',
+          'app/packages/a': '-> ../../real/a',
+          ...member('packages/b', 'b', { dependencies: { a: '*' } }),
+        },
+      ],
+    ],
+    [
+      'no more: the project is one package again',
+      [
+        {
+          ...app({ workspaces: ['packages/*'] }),
+          ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+        },
+        app({ dependencies: { leaf: '2.0.0' } }),
+      ],
+    ],
+  ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
+
+  it("`ci` takes a link of the user's from a member's `node_modules`", ROW, async () => {
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { leaf: '2.0.0' } }),
+      ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+      'app/own/index.js': 'mine',
+    };
+    const disks: Disk[] = [];
+    for (const host of [await onNode(), onRifty()]) {
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+      expect(await host.npm('install')).toBeNull();
+      await host.remove('app/packages/a/node_modules/leaf');
+      await host.write('app/packages/a/node_modules/leaf', '-> ../../../own');
+      expect(await host.npm('ci')).toBeNull();
+      disks.push(await host.disk());
+    }
+    expect(disks[1]).toEqual(disks[0]);
+    expect(disks[1]).toHaveProperty(['app/own/index.js'], 'mine');
+  });
+
+  it('a `node_modules` that is a link stops `ci` before anything is written', ROW, async () => {
+    const host = onRifty();
+    const files = {
+      ...app({ workspaces: ['apps/*'] }),
+      ...member('apps/web', 'web', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+    expect(await host.npm('install')).toBeNull();
+    await host.write('app/own/index.js', 'mine');
+    await host.write('app/apps/web/node_modules', '-> ../../own');
+    const before = await host.disk();
+    expect(await host.npm('ci')).toContain('take apps/web/node_modules away and install again');
+    expect(await host.disk()).toEqual(before);
+  });
+
+  it('no registry is asked for their names', ROW, async () => {
+    const { vfs } = createMemoryFs();
+    const asked: string[] = [];
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { mine: '*' } }),
+      ...member('packages/a', 'mine', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/${path}`), { recursive: true });
+      await vfs.writeFile(`/${path}`, textOf(content));
+    }
+    const { fetch } = globalThis;
+    const registry = new RegistryClient({
+      baseUrl: origin,
+      maxRetries: 0,
+      fetch: (url, init) => {
+        asked.push(new URL(String(url)).pathname);
+        return fetch(url, init);
+      },
+    });
+    await install({ vfs, cwd: '/app', runtimeTier: 'coi', ignoreScripts: true, registry });
+    expect(asked).toEqual(['/leaf', '/leaf/-/1.0.0.tgz']);
+  });
+
+  it('are not told to Eddy: it sees no directory', ROW, async () => {
+    const { vfs } = createMemoryFs();
+    const asked: string[] = [];
+    const { fetch } = globalThis;
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { a: '*' } }),
+      ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/${path}`), { recursive: true });
+      await vfs.writeFile(`/${path}`, textOf(content));
+    }
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL) => {
+      asked.push(String(url));
+      return new Response(null, { status: 503 });
+    });
+    try {
+      await install({
+        ...{ vfs, cwd: '/app', runtimeTier: 'coi', ignoreScripts: true, onWarning: () => {} },
+        registry: new RegistryClient({ baseUrl: origin, maxRetries: 0, fetch }),
+        resolverUrl: 'https://eddy.invalid/resolve',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(asked).toEqual([]);
+    expect(await vfs.exists('/app/node_modules/leaf/package.json')).toBe(true);
+  });
+
+  it("two of one name are refused in npm's words", ROW, async () => {
+    for (const host of [await onNode(), onRifty()]) {
+      const files = {
+        ...app({ workspaces: ['packages/*'] }),
+        ...member('packages/a', 'a'),
+        ...member('packages/b', 'a'),
+      };
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+      expect(await host.npm('install')).toContain(
+        'must not have multiple workspaces with the same name',
+      );
+      expect(await host.disk()).not.toHaveProperty('app/package-lock.json');
+    }
+  });
+});
+
+// npm reads a lock along its edges, and goes through no link: what is missing beyond one stays so.
+describe('a lock that lacks what a package below a link needs', () => {
+  const directory = { version: '1.0.0', dependencies: { kit: '1.0.0' } };
+  it.each(
+    (['ci', 'install'] as const).flatMap((command) =>
+      ['leaf', 'opt'].flatMap((lacks) =>
+        [
+          ['a directory', { dependencies: { a: 'file:libs/a' } }] as const,
+          ['a member', { workspaces: ['libs/*'] }] as const,
+        ].map(([of, fields]) => [command, lacks, of, fields] as const),
+      ),
+    ),
+  )('%s without %s, of %s', ROW, async (command, lacks, _, fields) => {
+    const files = { ...app(fields), ...member('libs/a', 'a', directory) };
+    const [theirs, ours] = [await onNode(), onRifty()];
+    for (const host of [theirs, ours])
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+    expect(await theirs.npm('install')).toBeNull();
+    const lock = JSON.parse((await theirs.disk())['app/package-lock.json']!);
+    delete lock.packages[`node_modules/${lacks}`];
+    await theirs.remove('app/node_modules');
+    for (const host of [theirs, ours]) {
+      await host.write('app/package-lock.json', JSON.stringify(lock, null, 2));
+      expect(await host.npm(command)).toBeNull();
+    }
+    expect(await ours.disk()).toEqual(await theirs.disk());
+    expect(await ours.disk()).not.toHaveProperty(`app/node_modules/${lacks}/package.json`);
+  });
+});
+
 describe('the npm command', () => {
   let both: NpmBesideRifty;
   beforeAll(async () => {
@@ -447,6 +663,16 @@ describe('the npm command', () => {
     'libs/a/cli.js': A['app/libs/a/cli.js'],
   });
   const linked = { dependencies: { a: 'file:libs/a' } };
+  const monorepo = (own: object) => ({
+    'package.json': JSON.stringify({
+      ...{ name: 'app', version: '1.0.0', workspaces: ['packages/*'] },
+      ...own,
+    }),
+  });
+  const workspace = (name: string, own: object) => ({
+    [`packages/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', ...own }),
+    [`packages/${name}/cli.js`]: A['app/libs/a/cli.js'],
+  });
 
   it.each<[string, Readonly<Record<string, string>>, readonly string[]]>([
     ['a typed directory', files({}), ['npm install ./libs/a', 'npm install', 'npm uninstall a']],
@@ -546,6 +772,49 @@ describe('the npm command', () => {
         'libs/tool/package.json': JSON.stringify({ name: 'tool', version: '1.5.0' }),
       },
       ['npm install', 'npm install tool@1.0.0 bad'],
+    ],
+    [
+      'a monorepo: its members, their commands and scripts, a package more and less',
+      {
+        ...monorepo({ scripts: { postinstall: step('root') } }),
+        ...workspace('web', { dependencies: { a: '*', leaf: '1.0.0' }, scripts }),
+        ...workspace('a', { bin: 'cli.js', scripts: { prepare: step('prepare') } }),
+      },
+      ['npm install', 'npm install', 'npm ci', 'npm install tool@1.0.0', 'npm uninstall tool'],
+    ],
+    [
+      'a monorepo: its members as dependencies, by name',
+      {
+        ...monorepo({ devDependencies: { leaf: '1.0.0' } }),
+        ...workspace('a', {}),
+        ...workspace('b', { name: '@s/b', version: '2.1.0' }),
+        ...workspace('c', { version: undefined }),
+      },
+      [
+        'npm install a',
+        'npm install -D @s/b@^2.0.0 tool',
+        'npm install c',
+        'npm install a',
+        'npm ci',
+      ],
+    ],
+    [
+      'a monorepo whose member fails to prepare',
+      {
+        ...monorepo({ dependencies: { tool: '1.0.0' } }),
+        ...workspace('a', { scripts: { prepare: 'exit 3' } }),
+      },
+      ['npm install', 'npm install --ignore-scripts'],
+    ],
+    [
+      'a monorepo with a member of nobody, and no scripts',
+      { ...monorepo({}), ...workspace('a', { devDependencies: { none: '1.0.0' } }) },
+      ['npm install', 'npm ci'],
+    ],
+    [
+      'a monorepo that says `workspaces` wrong',
+      { ...monorepo({ workspaces: 'packages/*' }), ...workspace('a', {}) },
+      ['npm install'],
     ],
     [
       "the user's files in its `node_modules`",

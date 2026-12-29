@@ -62,8 +62,9 @@ const CONSTANT = {
   diagnostics_channel:
     'const none = { hasSubscribers: false }; exports.channel = exports.tracingChannel = () => none;',
 };
-/** Left out: reaching one throws. Reify, audit and queries are not trees; a git directory, a
- * `directories.bin` glob and a license check are asked for by name when a project needs them. */
+/** Left out: reaching one throws. Reify, audit and queries are not trees; a git
+ * directory and a license check are asked for by name when a project needs them. glob's streams
+ * are of minipass; npm asks it for lists. */
 const ABSENT = new Set([
   '@npmcli/git',
   '@npmcli/metavuln-calculator',
@@ -71,7 +72,7 @@ const ABSENT = new Set([
   '@npmcli/run-script',
   'bin-links',
   'cacache',
-  'glob',
+  'minipass',
   'npm-registry-fetch',
   'spdx-expression-parse',
   'ssri',
@@ -237,7 +238,9 @@ async function generate(modules, bundle) {
             }
             if (id in constant) return { path: id, namespace: 'constant' };
             if (builtinModules.includes(id)) return absent(`node:${id}`);
-            const found = await b.resolve(args.path, {
+            // Its main is a bundle with copies of what is here already.
+            const path = id === 'glob' ? join(modules, 'glob/dist/commonjs/index.js') : args.path;
+            const found = await b.resolve(path, {
               kind: args.kind,
               resolveDir: args.resolveDir,
               importer: args.importer,

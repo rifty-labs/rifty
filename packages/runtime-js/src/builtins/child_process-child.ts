@@ -2,7 +2,6 @@
 
 import {
   EventEmitter,
-  NotImplementedError,
   type Readable,
   SIGNALS,
   type Writable,
@@ -69,6 +68,7 @@ export let retiredParentCleanup: (child: object) => ((release: () => void) => vo
 
 // Public construction ignores arguments. Only the runtime can supply a live handle.
 export const childStart = Symbol('childStart');
+const UNSTARTED = ['spawnfile', 'exitCode', 'signalCode'];
 
 interface ChildStreams {
   readonly receiver?: SameRealmParent;
@@ -81,25 +81,25 @@ interface ChildStreams {
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
-  declare readonly pid: number;
-  declare readonly stdout: Readable;
-  declare readonly stderr: Readable;
-  declare readonly stdin: Writable;
-  declare readonly stdio: readonly (Readable | Writable | null)[];
+  declare pid: number;
+  declare stdout: Readable;
+  declare stderr: Readable;
+  declare stdin: Writable;
+  declare stdio: readonly (Readable | Writable | null)[];
   killed = false;
   connected = false;
   declare channel?: NodeIpcChannel | null;
   declare send?: (message: unknown, ...rest: unknown[]) => boolean;
   declare disconnect?: () => void;
-  private readonly handle?: ProcessHandle;
-  readonly #receiver?: SameRealmParent;
-  private readonly ownerProcess: unknown;
-  private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  private handle?: ProcessHandle;
+  #receiver?: SameRealmParent;
+  private ownerProcess: unknown;
+  private ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
   /** Its events run in the async context it was started in. */
   readonly #frame = asyncContext.c;
-  readonly #reference = new WorkerReference('ProcessWrap');
+  #reference?: WorkerReference;
   readonly #pipeReferences: WorkerReference[] = [];
-  readonly #ipcReference = new WorkerReference('PipeWrap');
+  #ipcReference?: WorkerReference;
   /** A host program's (a sh's), which is not this process's own code: it goes on when that is dead. */
   #hosted = false;
   #ipcInbox?: NodeIpcInbox;
@@ -112,33 +112,31 @@ export class ChildProcess extends EventEmitter {
    * events; a same-realm child answers by `'parentMessage'`. `'reported'`: its end reached the parent. */
   readonly inboundIpc: EventEmitter = new EventEmitter();
 
-  constructor(
-    ...args:
-      | []
-      | [
-          start: typeof childStart,
-          handle: ProcessHandle,
-          /** The fork's IPC `serialization`; `null` without an IPC channel. */
-          ipc: NodeIpcSerialization | null,
-          streams: ChildStreams,
-        ]
-  ) {
+  constructor() {
     super();
     // Node lets an unstarted ChildProcess carry an early spawn failure (execa).
     // No pid, pipes, lifecycle events or process keeping the parent alive.
-    if (args.length !== 4 || args[0] !== childStart) {
-      WorkerReference.dispose(this.#reference);
-      for (const key of ['spawnfile', 'exitCode', 'signalCode']) {
-        Object.defineProperty(this, key, {
-          value: null,
-          writable: true,
-          configurable: true,
-          enumerable: true,
-        });
-      }
-      return;
+    for (const key of UNSTARTED) {
+      Object.defineProperty(this, key, {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
     }
-    const [, handle, ipc, streams] = args;
+  }
+
+  /** Its process runs. `ipc`: the fork's `serialization`; `null` without an IPC channel. */
+  [childStart](
+    handle: ProcessHandle,
+    ipc: NodeIpcSerialization | null,
+    streams: ChildStreams,
+  ): void {
+    for (const key of UNSTARTED) Reflect.deleteProperty(this, key);
+    const reference = new WorkerReference('ProcessWrap');
+    const ipcReference = new WorkerReference('PipeWrap');
+    this.#reference = reference;
+    this.#ipcReference = ipcReference;
     this.handle = handle;
     const receiver = streams.receiver;
     this.#receiver = receiver;
@@ -196,7 +194,7 @@ export class ChildProcess extends EventEmitter {
     const stdio: (Readable | Writable | null)[] = [this.stdin, this.stdout, this.stderr];
     while (stdio.length < streams.slots) stdio.push(null);
     this.stdio = stdio;
-    this.#reference.ref();
+    reference.ref();
     for (const stream of this.stdio) {
       if (stream === null) continue;
       this.#pipeReferences.push(referenceChildPipe(stream, stream === this.stdin));
@@ -310,7 +308,7 @@ export class ChildProcess extends EventEmitter {
     });
     if (ipc !== null) {
       this.connected = true;
-      this.channel = parentIpcChannel(this.#ipcReference);
+      this.channel = parentIpcChannel(ipcReference);
       const inbox = new NodeIpcInbox(this, tick, (message, waited) => {
         if (waited) this.#emitHere('message', message, undefined);
         else this.emitToOwner('message', message, undefined);
@@ -391,7 +389,7 @@ export class ChildProcess extends EventEmitter {
     this.connected = false;
     this.channel = null;
     this.#ipcInbox?.close();
-    WorkerReference.dispose(this.#ipcReference);
+    if (this.#ipcReference) WorkerReference.dispose(this.#ipcReference);
     this.#tick(() => (own ? this.#emitHere('disconnect') : this.emitToOwner('disconnect')));
   }
 
@@ -469,25 +467,23 @@ export class ChildProcess extends EventEmitter {
         };
       };
     };
-    // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
-      if (!(#reference in child)) return;
       child.#hosted = true;
       child.#releaseKeepalive();
     };
   }
 
   #releaseKeepalive(): void {
-    WorkerReference.dispose(this.#reference);
+    if (this.#reference) WorkerReference.dispose(this.#reference);
     for (const reference of this.#pipeReferences) WorkerReference.dispose(reference);
   }
 
   ref(): void {
-    this.#reference.ref();
+    this.#reference?.ref();
   }
 
   unref(): void {
-    this.#reference.unref();
+    this.#reference?.unref();
   }
 
   get exitCode(): number | null {
@@ -501,9 +497,8 @@ export class ChildProcess extends EventEmitter {
     return this.handle?.cwd;
   }
 
-  spawn(): never {
-    throw new NotImplementedError('child_process.ChildProcess.spawn', 'use child_process.spawn');
-  }
+  /** Node's: a program may replace it on the prototype (nyc). `child_process.ts` gives it. */
+  declare spawn: (options: object) => number;
 
   kill(sig: string | number = 'SIGTERM'): boolean {
     assertGuestAlive();
@@ -535,7 +530,7 @@ function childSignal(signal: unknown): number {
 /**
  * A spawn that never produces a process — a `cwd` it cannot enter, a command
  * the machine lacks — reports it asynchronously on the returned object (no
- * pid, `'error'` then `'close'` with the negative errno), never by throwing
+ * pid, `'error'` then `'close'` with the negative errno, which this returns), never by throwing
  * and never as a process that ran: tools branch on `error.code`.
  *
  * Node's order (24.16.0, `missing-command-error`): `'error'`; each pipe flows
@@ -544,10 +539,11 @@ function childSignal(signal: unknown): number {
  * closes last.
  */
 export function failedSpawn(
+  child: ChildProcess,
   error: Error,
   errno: number,
   stdio: ReturnType<typeof resolveWorkerStdio> | null = null,
-): ChildProcess {
+): number {
   const owner = publicNodeProcess();
   const { Duplex, Writable } = processStreams(owner);
   const expose = stdio?.expose ?? [false, true, true];
@@ -573,7 +569,8 @@ export function failedSpawn(
     : null;
   const stdout = expose[1] ? ended() : null;
   const stderr = expose[2] ? ended() : null;
-  const child = Object.assign(new EventEmitter(), {
+  // Own fields: they shadow the live child's accessors.
+  const fields = {
     // Node leaves `pid` undefined when the process never existed.
     pid: undefined,
     stdin,
@@ -588,9 +585,8 @@ export function failedSpawn(
     // No handle holds the loop: Node's ref/unref of a dead handle do nothing.
     ref: () => {},
     unref: () => {},
-  });
-  // A `ChildProcess` as Node's (`instanceof`); its own fields shadow the live child's accessors.
-  Object.setPrototypeOf(child, ChildProcess.prototype);
+  };
+  Object.defineProperties(child, Object.getOwnPropertyDescriptors(fields));
   const tick = (run: () => void) => (owner as { nextTick(run: () => void): void }).nextTick(run);
   const closeIpc = (report: (emit: () => void) => void): void => {
     Object.assign(child, { connected: false, channel: null });
@@ -650,7 +646,7 @@ export function failedSpawn(
   }
   // The failed launch precedes the first readable tick on its pipes.
   tick(() => {
-    child.exitCode = errno;
+    Object.assign(child, { exitCode: errno });
     child.emit('error', error);
     if (pipes.length > 0) flush();
     // The channel is the last thing open: its end closes the child, then disconnects.
@@ -663,5 +659,5 @@ export function failedSpawn(
         }),
       );
   });
-  return child as unknown as ChildProcess;
+  return errno;
 }

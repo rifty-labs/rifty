@@ -56,6 +56,15 @@ const c: ParityCase = {
     const zero = Buffer.alloc(4, 0xff);
     const n9 = zero.write('abc', 0, 0);
     console.log('zero:', n9, zero.toString('hex'));
+
+    // ---- what is no string ----
+    for (const value of [new Uint8Array(1), new ArrayBuffer(1), {}, 5, null, undefined, ['a']]) {
+      try {
+        console.log(zero.write(value));
+      } catch (e) {
+        console.log(e.name, e.code, e.message, zero.toString('hex'));
+      }
+    }
   `,
 };
 

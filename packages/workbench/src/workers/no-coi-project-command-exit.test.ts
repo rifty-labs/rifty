@@ -135,6 +135,32 @@ else (function next() {
     }
   });
 
+  // Each program is a process of its own (Node): the next one is not measured by it, and may measure itself.
+  it.each(['', 'process.exit(0);', "process.on('uncaughtException', () => {}); null.x;"])(
+    'a measurement of coverage ends with its program: %s',
+    async (end) => {
+      const measure = `const { Session } = require('node:inspector');
+const session = new Session();
+session.connect();
+for (const method of ['Profiler.enable', 'Profiler.startPreciseCoverage'])
+  session.post(method, { callCount: true, detailed: true }, (error) => console.log(error));
+console.log(require('./counted.js'));
+${end}`;
+      const { run } = fixture({
+        '/project/measure.js': measure,
+        '/project/counted.js':
+          "module.exports = Object.keys(require('node:vm').runInThisContext('({ f: () => 1 })')).length;",
+        '/project/plain.js':
+          "const { runInThisContext } = require('node:vm'); console.log(`${runInThisContext('(() => 1)', { filename: 'x.js' })}`);",
+      });
+      for (const _ of [1, 2]) {
+        const measured = await run('node measure.js');
+        expect(measured.stdout, measured.stderr).toBe('null\nnull\n1\n');
+        expect((await run('node plain.js')).stdout).toBe('() => 1\n');
+      }
+    },
+  );
+
   it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
     const { run } = fixture({
       '/project/busy.cjs':

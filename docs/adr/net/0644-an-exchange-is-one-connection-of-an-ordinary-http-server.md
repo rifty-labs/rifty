@@ -34,8 +34,8 @@ any option. The port registry has requests, not TCP connections.
    `rejectNonStandardBodyWrites`. Kept and readable, no effect, because the transport owns the matter: keep-alive,
    head parsing and TCP settings. Refused: `optimizeEmptyRequests`, `shouldUpgradeCallback`, `pauseOnConnect`,
    `blockList`. Unknown keys are ignored. The table is `docs/public/compat/http.md`.
-4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a pipe path, `fd` or
-   `handle` throws by name — before, a path bound a port nobody asked for.
+4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a path is a
+   Unix socket's (ADR-0705, Corrections); `fd` or `handle` throws by name.
 5. A server holds the process while referenced; an open connection (2), or a reply on its way to
    another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end
    closes with it (`openProgramNet`); an open request retires the realm.
@@ -50,6 +50,7 @@ any option. The port registry has requests, not TCP connections.
 ## Consequences
 
 - A connection-scoped feature needs no second mechanism: it acts on `ServerSocket`.
-- `emit('connection', socket)` with a program's own socket throws `http.Server.connection`: there is no parser.
+- `emit('connection', socket)` with a program's own stream: its bytes are read by Node's connection listener (ADR-0705,
+  Corrections). The connection a `net.Server` has of one exchange throws `http.Server.connection`: it is no stream.
 - `ServerResponse` is still a class outside Node's stream chain (`net/http-objects-stream-lifecycle`), so
   `fastify.inject()` (`http.ServerResponse.call(this)`) does not run.

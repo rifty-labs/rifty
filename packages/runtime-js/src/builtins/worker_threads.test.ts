@@ -25,6 +25,7 @@ import {
   closeKernelWorkerPeer,
   installKernelWorkerBoundary,
 } from '../internal/kernel-worker-boundary.test-helper.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { EventEmitter } from './events.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
@@ -1143,3 +1144,18 @@ async function withProcessGlobal<T>(
     }
   }
 }
+
+it('a thread in the realm of a measured program is refused by name, not run unmeasured', async () => {
+  writeFileSync('/w-measured.js', "parentPort.postMessage('ran')");
+  coverage.process = { write() {}, stop() {} };
+  try {
+    const worker = new Worker('/w-measured.js');
+    const told = await new Promise((resolve) => {
+      worker.on('message', resolve);
+      worker.on('error', resolve);
+    });
+    expect(told).toMatchObject({ feature: 'NODE_V8_COVERAGE' });
+  } finally {
+    coverage.process = undefined;
+  }
+});
