@@ -25,19 +25,19 @@ it.runIf(gitHttpBackendAvailable())(
       const shell = new Shell({ cwd: '/r', env: ENV });
       await shell.run(`git clone -q http://localhost:${port}/late/.git .`);
       reads = 0;
-      const mine = 'git commit --allow-empty -m mine; git rev-parse HEAD';
+      const mine = 'git checkout -b new; git commit --allow-empty -m mine; git rev-parse HEAD';
       const tip = (await shell.run(mine)).stdout.trim().split('\n').at(-1);
-      await shell.run('git config remote.origin.fetch refs/heads/new:refs/heads/main');
-      // As git with one read: before `new` nothing to write, after it a refusal.
+      await shell.run('git config remote.origin.fetch +refs/heads/*:refs/heads/*');
+      // As git with one read: before `new` only `main` to write, after it a refusal.
       const first = await shell.run('git fetch');
-      expect((await shell.run('git rev-parse main')).stdout.trim()).toBe(tip);
+      expect((await shell.run('git rev-parse new')).stdout.trim()).toBe(tip);
       expect(first.exitCode, first.stderr).toBe(0);
       const second = await shell.run('git fetch');
       expect(second.exitCode).toBe(128);
       expect(second.stderr).toBe(
-        "fatal: refusing to fetch into branch 'refs/heads/main' checked out at '/r'\n",
+        "fatal: refusing to fetch into branch 'refs/heads/new' checked out at '/r'\n",
       );
-      expect((await shell.run('git rev-parse main')).stdout.trim()).toBe(tip);
+      expect((await shell.run('git rev-parse new')).stdout.trim()).toBe(tip);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

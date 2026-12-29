@@ -1,5 +1,5 @@
 /** Where a remote's `fetch` lines put the server's branches among the local ones, beside the host's git. */
-import { mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
@@ -10,10 +10,25 @@ import { ENV, Repo, native, older, root, save, state } from './_host-git.ts';
 
 /**
  * Before: a clone of `main`, `side` and `branches`, then `setup`; the server's `main` and `side` go on;
- * then `lines`.
+ * then `lines`. `still`: the server stays as it was. `linked`: a branch another worktree is on.
  */
 const LONG = 'x'.repeat(60);
-const ROWS: Record<string, { branches?: string[]; setup: string[]; lines: string[] }> = {
+const MAPS = (...lines: string[]) =>
+  lines.map((line, at) => `config ${at ? '--add ' : ''}remote.origin.fetch ${line}`);
+const TRACKED = '+refs/heads/*:refs/remotes/origin/*';
+const MIRROR = '+refs/heads/*:refs/heads/*';
+/** `work` with a commit no other ref has. */
+const WORK = ['checkout -b work', 'commit --allow-empty -m mine', 'checkout main'];
+interface Row {
+  branches?: string[];
+  linked?: string;
+  /** At the end of `.git/config`. */
+  config?: string;
+  setup: string[];
+  still?: true;
+  lines: string[];
+}
+const ROWS: Record<string, Row> = {
   'every ref into its own name: the current branch is one': {
     setup: ['commit --allow-empty -m mine', 'config remote.origin.fetch +refs/*:refs/*'],
     lines: ['fetch'],
@@ -65,6 +80,11 @@ const ROWS: Record<string, { branches?: string[]; setup: string[]; lines: string
     ],
     lines: ['fetch'],
   },
+  'a branch into another without +, git told to look by a bare key': {
+    setup: [...WORK, ...MAPS('refs/heads/main:refs/heads/work')],
+    config: '[fetch]\n\tshowForcedUpdates\n',
+    lines: ['fetch'],
+  },
   'branches into branches, the current one left out': {
     setup: [
       'commit --allow-empty -m mine',
@@ -80,58 +100,187 @@ const ROWS: Record<string, { branches?: string[]; setup: string[]; lines: string
     ],
     lines: ['fetch origin HEAD'],
   },
+  "branches into branches, the server's HEAD asked": {
+    setup: ['commit --allow-empty -m mine', ...MAPS(MIRROR)],
+    lines: ['fetch origin HEAD'],
+  },
+  "a branch into another by force, the server's HEAD asked": {
+    setup: [...WORK, ...MAPS('+refs/heads/main:refs/heads/work')],
+    lines: ['fetch origin HEAD', 'fetch --tags origin side'],
+  },
+  'branches into branches, another one asked with all tags': {
+    setup: ['commit --allow-empty -m mine', ...MAPS(MIRROR)],
+    lines: ['fetch --tags origin side'],
+  },
+  'one pair in two lines, the first without +': {
+    setup: [
+      ...WORK,
+      ...MAPS('refs/heads/main:refs/heads/work', '+refs/heads/main:refs/heads/work'),
+    ],
+    lines: ['fetch'],
+  },
+  'one pair in two lines, the first with +': {
+    setup: [
+      ...WORK,
+      ...MAPS('+refs/heads/main:refs/heads/work', 'refs/heads/main:refs/heads/work'),
+    ],
+    lines: ['fetch'],
+  },
+  'two branches into one': {
+    setup: [
+      ...WORK,
+      ...MAPS('refs/heads/side:refs/heads/work', '+refs/heads/main:refs/heads/work'),
+    ],
+    lines: ['fetch'],
+  },
+  "the server's HEAD into a branch without +": {
+    setup: [...WORK, ...MAPS(TRACKED, 'HEAD:refs/heads/work')],
+    lines: ['fetch'],
+  },
+  'a short name on this side': {
+    setup: [...WORK, ...MAPS('refs/heads/main:work')],
+    lines: ['fetch'],
+  },
+  'pruned: a branch left out stays, the current one and another': {
+    setup: [
+      ...WORK,
+      'branch gone',
+      'commit --allow-empty -m mine2',
+      ...MAPS(MIRROR, '^refs/heads/main', '^refs/heads/work'),
+    ],
+    lines: ['fetch --prune'],
+  },
+  'pruned: a tracked branch left out stays': {
+    setup: MAPS(TRACKED, '^refs/heads/side'),
+    lines: ['fetch --prune'],
+  },
+  'the branch to merge left out': {
+    setup: MAPS(MIRROR, '^refs/heads/main'),
+    lines: ['fetch', 'pull'],
+  },
+  'a branch asked by name beside a line that leaves it out': {
+    setup: ['commit --allow-empty -m mine', ...MAPS(MIRROR, '^refs/heads/main')],
+    lines: ['fetch origin main'],
+  },
+  'pull with nothing new for the current branch': {
+    setup: MAPS('+refs/*:refs/*'),
+    still: true,
+    lines: ['pull', 'pull origin heads/main'],
+  },
+  'a refusal of a fetch with a depth leaves the repository whole': {
+    setup: MAPS(MIRROR),
+    lines: [
+      'fetch --depth 1',
+      `config remote.origin.fetch ${TRACKED}`,
+      'fetch',
+      'merge origin/main',
+    ],
+  },
+  'a branch into another without +, the way between beyond the depth': {
+    setup: ['branch work', ...MAPS('refs/heads/main:refs/heads/work')],
+    lines: ['fetch --depth 1'],
+  },
+  'a branch another worktree is on': {
+    linked: 'work',
+    setup: ['branch work', ...MAPS('+refs/heads/main:refs/heads/work')],
+    lines: ['fetch'],
+  },
+  ...Object.fromEntries(
+    [50, 51].map((long) => [
+      `the column beside a pair of ${long + 4} letters`,
+      {
+        branches: ['s'.repeat(long)],
+        setup: [
+          ...WORK,
+          ...MAPS(
+            'refs/heads/main:refs/heads/work',
+            `refs/heads/${'s'.repeat(long)}:refs/heads/long`,
+          ),
+        ],
+        lines: ['fetch', 'fetch'],
+      },
+    ]),
+  ),
 };
 
+const encode = (text: string) => new TextEncoder().encode(text);
+
 describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
-  it.each(Object.entries(ROWS))('%s', async (name, { branches = [], setup, lines }) => {
-    const at = `into${Object.keys(ROWS).indexOf(name)}`;
-    const up = new Repo(join(root, at));
-    up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
-    up.git('commit', '-qm', 'one').git('branch', 'side');
-    for (const branch of branches) up.git('branch', branch);
-    const { server, port } = await startGitServer(root);
-    try {
-      const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
-      installMemoryFs();
-      syncMirror().mkdirSync('/r', { recursive: true });
-      const shell = new Shell({ cwd: '/r', env: ENV });
-      mkdirSync(host);
-      new Repo(host).git('clone', '-q', `file://${root}/${at}/.git`, '.');
-      const clone = await shell.run(`git clone -q http://localhost:${port}/${at}/.git .`);
-      expect(clone.exitCode, clone.stderr).toBe(0);
-      for (const line of setup) {
-        new Repo(host).git(...line.split(' '));
-        const run = await shell.run(`git ${line}`);
-        expect(run.exitCode, `${line}: ${run.stderr}`).toBe(0);
+  it.each(Object.entries(ROWS))(
+    '%s',
+    async (name, { branches = [], linked, config = '', setup, still, lines }) => {
+      const at = `into${Object.keys(ROWS).indexOf(name)}`;
+      const up = new Repo(join(root, at));
+      up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+      up.git('commit', '-qm', 'one').git('branch', 'side');
+      for (const branch of branches) up.git('branch', branch);
+      const { server, port } = await startGitServer(root);
+      try {
+        const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
+        installMemoryFs();
+        syncMirror().mkdirSync('/r', { recursive: true });
+        const shell = new Shell({ cwd: '/r', env: ENV });
+        mkdirSync(host);
+        new Repo(host).git('clone', '-q', `file://${root}/${at}/.git`, '.');
+        const clone = await shell.run(`git clone -q http://localhost:${port}/${at}/.git .`);
+        expect(clone.exitCode, clone.stderr).toBe(0);
+        for (const line of setup) {
+          new Repo(host).git(...line.split(' '));
+          const run = await shell.run(`git ${line}`);
+          expect(run.exitCode, `${line}: ${run.stderr}`).toBe(0);
+        }
+        new Repo(host).git('config', 'pull.rebase', 'false');
+        appendFileSync(join(host, '.git/config'), config);
+        const ownConfig = syncMirror().readFileBytesSync('/r/.git/config');
+        syncMirror().writeFileSync(
+          '/r/.git/config',
+          encode(new TextDecoder().decode(ownConfig) + config),
+        );
+        if (linked) {
+          new Repo(host).git('worktree', 'add', '-q', `${host}-w`, linked);
+          // rifty has no `git worktree`: what git's leaves here.
+          const own = '/r/.git/worktrees/w';
+          syncMirror().mkdirSync(own, { recursive: true });
+          syncMirror().writeFileSync(`${own}/HEAD`, encode(`ref: refs/heads/${linked}\n`));
+          syncMirror().writeFileSync(`${own}/gitdir`, encode('/r-w/.git\n'));
+          syncMirror().writeFileSync(`${own}/commondir`, encode('../..\n'));
+        }
+        if (!still) {
+          up.write('a', '2\n').git('commit', '-qam', 'two');
+          up.git('checkout', '-q', 'side')
+            .write('s', 's\n')
+            .git('add', '.')
+            .git('commit', '-qm', 's');
+          for (const branch of branches) up.git('branch', '-f', branch);
+          up.git('checkout', '-q', 'main');
+        }
+        for (const line of lines) {
+          const git = native(host, line.split(' '));
+          const run = await shell.run(`git ${line}`);
+          expect(run.exitCode, `${line}: ${run.stderr}`).toBe(git.code);
+          // rifty tells no ref it brings: of git's lines, the refusals.
+          const told = git.err
+            .split('\n')
+            .filter((said) => /^fatal|^ ! |^Your conf|^from the remote/.test(said))
+            // Before 2.56 git pads the summary of a fetch with a rejected ref too.
+            .map((said) => (older ? said.replace(/^( ! \[rejected\]) +/, '$1 ') : said));
+          expect(run.stderr, line).toBe(
+            told.map((said) => `${said.replace(host, '/r')}\n`).join(''),
+          );
+        }
+        save('/r', back);
+        const ours = state(back);
+        const is = state(host);
+        // `refs/remotes/origin/HEAD` is another's: isomorphic-git points it by these lines.
+        const refs = (text: string) => text.replace(/^refs\/remotes\/origin\/HEAD .*\n/m, '');
+        expect({ ...ours, refs: refs(ours.refs), config: '' }).toEqual({
+          ...is,
+          refs: refs(is.refs),
+          config: '',
+        });
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
       }
-      new Repo(host).git('config', 'pull.rebase', 'false');
-      up.write('a', '2\n').git('commit', '-qam', 'two');
-      up.git('checkout', '-q', 'side').write('s', 's\n').git('add', '.').git('commit', '-qm', 's');
-      up.git('checkout', '-q', 'main');
-      for (const line of lines) {
-        const git = native(host, line.split(' '));
-        const run = await shell.run(`git ${line}`);
-        expect(run.exitCode, `${line}: ${run.stderr}`).toBe(git.code);
-        // rifty tells no ref it brings: of git's lines, the refusals.
-        const told = git.err
-          .split('\n')
-          .filter((said) => /^fatal|^ ! /.test(said))
-          // Before 2.56 git pads the summary of a fetch with a rejected ref too.
-          .map((said) => (older ? said.replace(/^( ! \[rejected\]) +/, '$1 ') : said));
-        expect(run.stderr, line).toBe(told.map((said) => `${said.replace(host, '/r')}\n`).join(''));
-      }
-      save('/r', back);
-      const ours = state(back);
-      const is = state(host);
-      // `refs/remotes/origin/HEAD` is another's: isomorphic-git points it by these lines.
-      const refs = (text: string) => text.replace(/^refs\/remotes\/origin\/HEAD .*\n/m, '');
-      expect({ ...ours, refs: refs(ours.refs), config: '' }).toEqual({
-        ...is,
-        refs: refs(is.refs),
-        config: '',
-      });
-    } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  });
+    },
+  );
 });
