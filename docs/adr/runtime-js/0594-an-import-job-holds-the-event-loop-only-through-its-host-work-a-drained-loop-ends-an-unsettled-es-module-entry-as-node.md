@@ -118,6 +118,6 @@ new mechanism.
 - A program that made a `Worker` or a `MessageChannel` keeps `main`'s outcome
   for an unsettled await (a hang, or run on to exit 0 over unref'd work), Node ends 13
   (`message-port-listener-holds-esm-await`).
-- no-COI: a CommonJS callback on a native timer an ended run armed (`AbortSignal.timeout`) still
+- no-COI: a CommonJS callback on a job of the browser's an ended run began (`crypto.subtle`) still
   runs in the shared realm, as on `main` (`no-coi-ended-run-native-timer-continuation`). Its error,
   and one of what `runtime.eval` left, ends no line of the shell (2026-12-28).

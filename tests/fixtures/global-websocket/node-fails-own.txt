@@ -1,0 +1,7 @@
+drops
+error TypeError
+close 1006 false
+refuses
+error TypeError
+close 1006 false
+child exit 0

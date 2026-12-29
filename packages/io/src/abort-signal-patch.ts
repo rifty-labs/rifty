@@ -283,6 +283,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
     }
   }
   const report = (error: unknown): void => {
+    if (turnEvents.refused(error)) return;
     if (h.report === undefined) throw error;
     apply(h.report, h.g, [error]);
   };
@@ -296,7 +297,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
     const result =
       typeof cb === 'function' || e.weak ? apply(cb as Fn, self, [event]) : invokeObject(cb, event);
     if (result == null) return;
-    // internal/event_target.addCatch reads then once. The browser reports on its error channel.
+    // internal/event_target.addCatch reads then once.
     const then = (result as { then?: unknown }).then;
     if (typeof then === 'function') apply(then as Fn, result, [undefined, report]);
   };
