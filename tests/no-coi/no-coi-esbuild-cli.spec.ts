@@ -35,7 +35,7 @@ console.log(answer, Color.Red, import.meta.url.length > 0);
 const args = ['index.ts', '--bundle', '--format=cjs', '--log-level=error'];
 execFile('node_modules/.bin/esbuild', args, (error, stdout, stderr) => console.log(error?.code, stdout, stderr));`,
   'after.cjs':
-    "console.log(typeof process.env.HOME, typeof globalThis.fs, require('node:fs').write.name);",
+    "console.log(typeof process.env.HOME, typeof globalThis.fs, /stdout/.test(require('node:fs').write));",
 };
 
 test('esbuild runs as a command and writes what it writes in Node', async ({ page, baseURL }) => {
