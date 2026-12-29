@@ -282,18 +282,26 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       const lockedOverride = await runOwnerCommand(page, 'node locked-override.cjs', 20_000);
       expect(lockedOverride.exit, lockedOverride.out).toBe(0);
       expect(rows(lockedOverride.out)).toEqual(rows(lockedOracle.stdout));
-      // User-approved browser transport ceiling, deliberately distinct from Node's wire behavior.
+      // User-approved browser transport ceilings, deliberately distinct from Node's wire behavior.
       await writeGuest(
         '/scratch/cookie.cjs',
-        `fetch(${JSON.stringify(url)}, {headers:{cookie:'a=1'}})
-        .then(() => console.log('FETCH|cookie=accepted'), e => console.log('FETCH|cookie='+e.name+':'+e.feature));`,
+        `const ask=(name)=>fetch(${JSON.stringify(url)}, {headers:{[name]:'a=1'}})
+        .then(() => console.log('FETCH|'+name+'=accepted'), e => console.log('FETCH|'+name+'='+e.name+':'+e.feature));
+        ask('cookie').then(()=>ask('origin')).then(()=>ask('expect'));`,
       );
       const cookie = await runOwnerCommand(page, 'node cookie.cjs', 20_000);
       expect.soft(cookie.timedOut, cookie.out).toBe(false);
       expect.soft(cookie.exit, cookie.out).toBe(0);
       expect
         .soft(rows(cookie.out), cookie.out)
-        .toEqual(['FETCH|cookie=NotImplementedError:fetch.requestHeaders']);
+        .toEqual([
+          'FETCH|cookie=accepted',
+          'FETCH|origin=accepted',
+          'FETCH|expect=NotImplementedError:fetch.requestHeaders',
+        ]);
+      expect
+        .soft(cookie.out.split("[RIFTY_FETCH_HEADER] Warning: fetch: the 'cookie' header"))
+        .toHaveLength(2);
       await writeGuest(
         '/scratch/stream-upload.cjs',
         `fetch(${JSON.stringify(url)}, {

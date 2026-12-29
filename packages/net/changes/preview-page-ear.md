@@ -1,0 +1,1 @@
+- **Fixed:** what a preview's server answers while a debugger pauses the page is not lost: requests and the opening of WebSockets go on after the pause, a `POST` too. The page that calls `bridgeCrossRealmPreview` starts one small Worker from a `blob:` for it. A policy that forbids that (`worker-src`) leaves it as it was, with one `console.warn`.
