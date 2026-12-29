@@ -22,7 +22,7 @@ test('`localhost.` is the project, to a program and to a page of the preview', a
   try {
     for (const [path, body] of Object.entries(localhostDot.files))
       await writeOwnerFile(page, `/scratch/${path}`, body);
-    const run = await execLine(page, 'node main.cjs');
+    const run = await execLine(page, 'node --no-warnings main.cjs');
     const out = stripVTControlCharacters(run.out).replaceAll('\r\n', '\n');
     expect([out, run.exit]).toEqual([localhostDot.out, 0]);
 

@@ -13,4 +13,4 @@ const free = new Promise<void>((resolve) => {
 Object.defineProperty(locks, 'request', {
   value: (...args: unknown[]) => (sends ? request(...args) : free.then(() => request(...args))),
 });
-void import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+void import('@riftydev/workbench/no-coi-toolchain-worker');

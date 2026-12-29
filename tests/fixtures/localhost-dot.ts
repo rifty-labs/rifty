@@ -53,6 +53,7 @@ server.listen(3419, async () => {
 /**
  * `localhost.`, with its dot, is the project. Not a parity row: Node asks the system's resolver, which knows
  * the name on a machine with systemd-resolved, and not by `/etc/hosts` alone.
+ * Run with `--no-warnings`: rifty tells of each site outside that gave no answer.
  */
 export const localhostDot = {
   files: { 'main.cjs': main, 'websocket.cjs': websocketServer },
