@@ -469,7 +469,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   two: a Worker entry that started its child realm with another module was not seen. Now the child
   stage is the one statement. `startNoCoiWorker({ child, owner })`: each stage loads its realm's module
   and the dispatch starts it. A child module is its `composition` beside the `installNoCoiChildWorker` it
-  re-exports (one `import()` gives both, as the program module's `list` beside `install`, ADR-0620); an
+  exports (one `import()` gives both, as the program module's `list` beside `install`, ADR-0620); an
   owner module is `start: noCoiOwner(composition)` (was `startNoCoiOwner(composition)`), which the
   dispatch hands the child stage itself (until then `noCoiOwner` does nothing: check, listeners and
   requests are `start`'s); the core caches and checks it where it called `childEntry`
@@ -499,8 +499,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   resolution, in the same task: no message event, posted task, request or foreign callback between.
   A page message sent before the owner listens is lost on both. Stock's child starts in the import's
   reaction job as before (under Vite one microtask earlier: its `import()` wrapper picks no export now).
-  A stage that composes its module after an `await` (the set's, the packed host's) starts one promise hop
-  later, owner and child, the set's failed load reported one hop later; nothing in the window, and a
+  A stage that composes its module after an `await` (the set's, the packed host's) starts at most one promise
+  hop later, owner and child, its failed load reported at most one later; nothing in the window, and a
   child's init answers its `no-coi-child-ready`, posted once it listens (manager,
   2026-12-29: accepted as named).
   72ba3c72a0 → this, every chunk's static imports, closure and evaluation order: base's in every package's

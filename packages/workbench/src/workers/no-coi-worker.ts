@@ -12,7 +12,7 @@ declare const self: DedicatedWorkerGlobalScope;
 const CHILD_NAME: typeof NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 
 /**
- * A child module: its composition and the child starter it re-exports, so one `import()` gives both
+ * A child module: its composition and the child starter it exports, so one `import()` gives both
  * (as a program module's `list` beside `install`).
  */
 export interface NoCoiChildModule {
