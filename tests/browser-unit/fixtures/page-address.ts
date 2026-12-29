@@ -391,6 +391,10 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
     // The page's own address, as React writes it on the button of a server action.
     ["form('<button formaction>b</button>').querySelector('button').click()", 'POST /a'],
     [
+      "const sent = form('<button formmethod=post>b</button>'); sent.method = 'dialog'; sent.querySelector('button').click()",
+      'POST /wrong',
+    ],
+    [
       "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
       'POST /late',
     ],
@@ -489,15 +493,20 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
       'by a script written into it',
       "wrote(open(''), '<p>wait<script>setTimeout(() => { location.href = \"/pay\"; })</script>')",
     ],
-    [
-      'after a download',
-      `${waits} win.location.href = '/file'; setTimeout(() => { win.location.href = '/pay'; }, 500)`,
-    ],
   ] as const) {
     const popup = await popupOf(source);
     await soft.poll(() => seen(popup).catch(() => null), { message: way }).toEqual(at('/pay'));
     await popup.close();
   }
+  const twice = await popupOf(waits);
+  const saved = twice.waitForEvent('download');
+  await act(frameOf(page, 'program'), "open('', 'taken').location.href = '/file'");
+  await saved;
+  await act(frameOf(page, 'program'), "open('', 'taken').location.href = '/pay'");
+  await soft
+    .poll(() => seen(twice).catch(() => null), { message: 'after a download' })
+    .toEqual(at('/pay'));
+  await twice.close();
 
   const loads = "const win = wrote(frame(), '<p>loading'); win.document.close();";
   for (const [way, source] of [
@@ -523,6 +532,18 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     soft(await isHost(next), `the host's next frame after ${way}`).toBe(true);
   }
 
+  // Three made blank again and sent on at once: each `navigate` tells its own address.
+  const three = await openFrame(page, `${url}a`, 'program');
+  await act(
+    three,
+    `${WRITTEN} Promise.all([0, 1, 2].map(() => new Promise((ready) => { const { frameElement } = frame(); frameElement.onload = () => { frameElement.onload = null; ready(frameElement.contentWindow); }; frameElement.src = 'about:blank'; }))).then((all) => all.forEach((win, n) => { win.location.href = '/pay?' + n; }))`,
+  );
+  await soft
+    .poll(() => Promise.all(three.childFrames().map((one) => seen(one).catch(() => null))), {
+      message: 'three frames at once',
+    })
+    .toEqual([at('/pay?0'), at('/pay?1'), at('/pay?2')]);
+
   // Once it is there the host's page at the same address is the host's; so it is while the window
   // shows another site, and after a leaving whose request ended without a page.
   const own = await popupOf(`${waits} win.location.href = '${host}?own'`);
@@ -543,7 +564,7 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
   for (const path of ['/file', '/none']) {
     const answered = context.waitForEvent('response', (one) => one.url().endsWith(path));
     const stays = await popupOf(`${waits} win.location.href = '${path}'`);
-    await answered;
+    soft((await answered).status(), path).toBe(path === '/none' ? 204 : 200);
     await hostOpens(`${host}?after`, `after ${path}`);
     await stays.close();
   }
@@ -557,6 +578,11 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     [
       'about:blank again',
       "const { frameElement } = frame(); frameElement.onload = () => { document.title = 'done'; }; frameElement.src = 'about:blank'",
+    ],
+    // Its `navigate` tells the address: the leaving is no second answer.
+    [
+      'a file in a srcdoc frame',
+      "const { frameElement } = frame(); frameElement.srcdoc = '<p>loading'; frameElement.onload = () => { frameElement.onload = null; frameElement.contentWindow.location.href = '/file'; fetch('/api/then').then(() => { document.title = 'done'; }); }",
     ],
   ] as const) {
     const answered = way.startsWith('a file') && page.waitForEvent('download');
@@ -582,6 +608,18 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
       'a form',
       `${waits} document.body.insertAdjacentHTML('beforeend', '<form action="/held" method="post"><button formtarget="taken">b</button></form>'); document.body.lastElementChild.firstChild.click()`,
     ],
+    [
+      'a form whose handler gives the target',
+      `${waits} document.body.insertAdjacentHTML('beforeend', '<form action="/held" method="post"></form>'); const sent = document.body.lastElementChild; sent.onsubmit = () => { sent.target = 'taken'; }; sent.requestSubmit()`,
+    ],
+    [
+      'a link, by <base target>',
+      `${waits} document.head.insertAdjacentHTML('beforeend', '<base target="taken">'); const link = ${link}; link.removeAttribute('target'); document.body.appendChild(link).click()`,
+    ],
+    [
+      'a link with an empty target, by <base target>',
+      `${waits} document.head.insertAdjacentHTML('beforeend', '<base target="taken">'); const link = ${link}; link.target = ''; document.body.appendChild(link).click()`,
+    ],
   ] as const) {
     const waiting = await popupOf(source);
     await ask('/arrived');
@@ -589,6 +627,36 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     await ask('/release');
     await waiting.close();
   }
+
+  // Nor is a document held after it has left: a live preview, print windows.
+  const session = await context.newCDPSession(page);
+  for (const [way, source] of [
+    [
+      'a srcdoc that changes',
+      "const { frameElement } = frame(); const next = (n) => { frameElement.onload = () => { refs.push(new WeakRef(frameElement.contentDocument)); if (n) next(n - 1); else document.title = 'done'; }; frameElement.srcdoc = '<p>' + n; }; next(3)",
+    ],
+    [
+      'windows closed',
+      "const next = (n) => { const win = wrote(open(''), '<p>print'); refs.push(new WeakRef(win.document)); win.close(); const wait = setInterval(() => { if (!win.closed) return; clearInterval(wait); if (n) next(n - 1); else document.title = 'done'; }, 20); }; next(3)",
+    ],
+  ] as const) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `window.refs = []; ${WRITTEN} ${source}`);
+    await expect.poll(() => program.title()).toBe('done');
+    await soft
+      .poll(
+        async () => {
+          await session.send('HeapProfiler.collectGarbage');
+          return program.evaluate(() => {
+            const { refs } = window as unknown as { refs: WeakRef<Document>[] };
+            return refs.slice(0, -1).filter((ref) => ref.deref()).length;
+          });
+        },
+        { message: `documents held by ${way}` },
+      )
+      .toBe(0);
+  }
+  await session.detach();
 
   // One that asks nobody, `mailto:`, leaves the evidence behind: for ten seconds, by the browser's clock.
   for (const [way, source] of [

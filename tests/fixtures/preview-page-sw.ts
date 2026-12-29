@@ -89,8 +89,29 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
   const blank = await openBy(frame, '');
   expect(await look(blank), 'a blank window').toBe(NONE);
   await blank.close();
-  // Chromium keeps the blank `Window` for the page that comes. By then the page that opened it has gone, and
-  // the script has to find the getter there all the same, or a window this page opens is the host's.
+  // Chromium keeps some blank windows for the page that comes, without the property our script took off there.
+  // It works in such a page all the same, or what the page opens is the host's: a frame for uploads, and a window
+  // whose opener has gone by then.
+  const kept = await frame.evaluate(async () => {
+    const add = async (doc: Document, attributes: Record<string, string>) => {
+      const child = Object.assign(doc.createElement('iframe'), attributes);
+      const loaded = new Promise((resolve) => child.addEventListener('load', resolve));
+      doc.body.append(child);
+      await loaded;
+      return child;
+    };
+    const uploads = await add(document, { src: 'javascript:void(0)' });
+    const came = new Promise((resolve) => uploads.addEventListener('load', resolve));
+    uploads.src = '/kept';
+    await came;
+    const text = await add(uploads.contentDocument as Document, { srcdoc: '<p>text' });
+    const answer = await (text.contentWindow as Window).fetch('/api/kept');
+    return [
+      Reflect.get(uploads.contentWindow as Window, 'atStart'),
+      (await answer.text()).slice(0, 40),
+    ];
+  });
+  expect(kept).toEqual([NONE, 'program /api/kept']);
   // Playwright tells of the window once its page is answered.
   const opening = page.context().waitForEvent('page');
   await frame.evaluate(async () => {
