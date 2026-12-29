@@ -47,6 +47,10 @@ const CURSOR_RIGHT = '\x1b[C';
 const CURSOR_UP = '\x1b[A';
 const CURSOR_DOWN = '\x1b[B';
 const CLEAR_TO_EOL = '\x1b[K';
+// Redrawing starts in column one. CUP/HVP to that column and standalone
+// erase or styling sequences leave it available for the prompt.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI sequences start with ESC.
+const PROMPT_COLUMN = /^(?:\x1b\[(?:\d*(?:;[01]?)?[Hf]|[01]?G|[0-3]?[JK]|[\d;:]*m))*$/u;
 const HIDE_CURSOR = '\x1b[?25l';
 const SHOW_CURSOR = '\x1b[?25h';
 const SEARCH_DECORATIONS = {
@@ -907,7 +911,7 @@ export class RiftyTerminal {
     this.term.write(clearWrappedInputRegion(buffer, this.term.cols));
     // The input starts after the prompt. Async output replaces both, even on blank lines.
     this.term.write(`\r${CLEAR_TO_EOL}${text}`);
-    if (!endedAtLineStart) this.term.write('\r\n');
+    if (!endedAtLineStart && !PROMPT_COLUMN.test(text)) this.term.write('\r\n');
     this.term.write(`${PROMPT}${this.renderInputBuffer(buffer)}`);
     const tail = buffer.slice(cursorPos);
     if (tail.length > 0) this.term.write(cursorLeft(cellWidth(tail)));

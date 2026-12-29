@@ -211,7 +211,7 @@ test('Split keeps the full port and all three view labels at the minimum preview
   const split = page.getByRole('button', { name: 'Split editor and preview' });
   await split.click();
   const preview = page.getByTestId('preview');
-  for (const width of [1280, 1220, 1184, 1440, 1420]) {
+  for (const width of [1280, 1220, 1184, 1440, 1420, 1511]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(split).toHaveAttribute('aria-pressed', 'true');
     await expect(preview).toBeInViewport({ ratio: 0.99 });
@@ -605,4 +605,66 @@ test('a live preview can open in its own tab while chat and code stay visible', 
   }
   await expect(page.getByTestId('editor')).toBeInViewport();
   await expect(page.getByTestId('ai-panel')).toBeInViewport();
+});
+
+test('the port follows the preview and the external action names a separate tab', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootProjectFiles(page);
+  const header = page.locator('.rf-livepill');
+  const host = page.locator('.rf-preview__host');
+  await expect(host).toContainText(':5174', { timeout: 60_000 });
+  await expect.soft(header).toHaveText('LIVE', { useInnerText: true });
+  for (const width of [921, 944, 960]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect
+      .poll(() => host.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+  }
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  await expect.soft(header).toHaveText('LIVE', { useInnerText: true });
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  await expect(header).toContainText(':5174', { useInnerText: true });
+  const external = page.getByRole('button', { name: 'Open preview in new tab' });
+  for (const width of [800, 720, 620]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(external).toBeInViewport({ ratio: 0.99 });
+    await expect.soft(external).toContainText(/new tab/i, { useInnerText: true });
+  }
+});
+
+test('chat drafts and commit messages have the same visible outline as connection fields', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const border = (input: Locator) =>
+    input.evaluate((node) => getComputedStyle(node).borderTopColor);
+  const message = await border(page.locator('.rf-scm__message'));
+  const draft = await border(page.locator('.rf-ai__compose'));
+  await page.getByRole('button', { name: 'Set up model' }).click();
+  const field = await border(page.getByLabel('Model', { exact: true }));
+  expect([message, draft]).toEqual([field, field]);
+});
+
+test('a dev server clearing the terminal leaves its update at the top and input intact', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const terminal = page.getByTestId('terminal');
+  const rows = terminal.locator('.xterm-rows > div');
+  await expect(terminal).toContainText('localhost:5174', { timeout: 60_000 });
+  await terminal.click();
+  await page.keyboard.type('echo retained');
+  await expect(terminal).toContainText('echo retained');
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// redraw\n');
+  await expect(terminal).toContainText('hmr update', { timeout: 30_000 });
+  await expect(rows.first()).toContainText('hmr update');
+  await expect(rows.nth(1)).toContainText('> echo retained');
 });

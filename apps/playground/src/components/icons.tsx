@@ -19,6 +19,7 @@ import type { JSX } from 'solid-js';
 export type IconName =
   | 'branch'
   | 'browser'
+  | 'globe'
   | 'sidebar'
   | 'help'
   | 'maximize'
@@ -82,6 +83,7 @@ export type IconName =
 
 /** Path data (Lucide, ISC). */
 const PATHS: Record<IconName, string> = {
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20Z',
   list: 'M4 6h.4M9 6h11M4 12h.4M9 12h11M4 18h.4M9 18h11',
   attach:
     'm20 11-8.8 8.8a5.7 5.7 0 0 1-8-8l9.4-9.4a4 4 0 0 1 5.6 5.6l-9.4 9.4a2.1 2.1 0 0 1-3-3l8.8-8.8',

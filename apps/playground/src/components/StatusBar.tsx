@@ -133,10 +133,14 @@ export function StatusBar(props: {
         class="rf-status__item rf-status__export"
         onClick={() => props.onExport?.()}
         disabled={props.exportDisabled}
+        aria-label={props.exportDisabled ? 'Export locked. Stop to export' : undefined}
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        {props.exportDisabled ? 'Stop to export' : 'Export'}
+        Export
+        <Show when={props.exportDisabled}>
+          <small>(stop first)</small>
+        </Show>
       </button>
       <span
         class="rf-status__item rf-status__badge"

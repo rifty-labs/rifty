@@ -269,16 +269,12 @@
   flex: none;
   margin: 0 12px 36px;
   position: relative;
-  border: 1px solid var(--rf-line-strong);
+  border: 1px solid var(--rf-control-line);
   border-radius: 12px;
   background: var(--rf-inset);
 }
 .rf-ai__compose:focus-within {
-  border-color: var(--rf-accent-border);
-}
-.rf-ai__compose[data-draft="true"]:not(:focus-within) {
-  background: transparent;
-  border-color: var(--rf-line-panel);
+  border-color: var(--rf-accent);
 }
 .rf-ai__compose[data-draft="true"] textarea {
   min-height: 58px;

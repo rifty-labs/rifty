@@ -173,7 +173,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     >
       <dialog ref={panelEl} open class="rf-palette__panel" aria-label="Command palette">
         <div class="rf-palette__inputrow">
-          <Icon name="search" size={18} />
+          <Icon name="search" size={20} />
           <input
             ref={inputEl}
             class="rf-palette__input"
