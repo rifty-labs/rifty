@@ -1,8 +1,9 @@
 import { primordials, realmRecord } from '@riftydev/io';
-import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 const SafeSet = primordials.SafeSet as SetConstructor;
+// Not the guest's, which stop with it.
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 /** `drop`: cancel a request not begun; without it the request runs, unheard. */
 type EndStep = (drop?: true) => void;
