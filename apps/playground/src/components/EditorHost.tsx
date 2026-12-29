@@ -51,7 +51,8 @@ function ensureTheme(): void {
       'editorLineNumber.foreground': '#828795',
       'editorLineNumber.activeForeground': '#c9ccd5',
       'editor.selectionBackground': '#c7f05a26',
-      'editor.wordHighlightTextBackground': '#adc4ff1a',
+      'editor.wordHighlightTextBackground': '#8bbaff2e',
+      'editor.wordHighlightTextBorder': '#8bbaff75',
       'editor.lineHighlightBackground': '#ffffff0d',
       'editorCursor.foreground': '#c7f05a',
       'editorIndentGuide.background1': '#ffffff12',
@@ -149,7 +150,7 @@ export function EditorHost(props: EditorHostProps) {
     retireBuiltinTsIntelligence();
     // Condense glyphs only for the opt-in split below the normal two-pane width.
     const metrics = (): monaco.editor.IEditorOptions => ({
-      fontSize: props.narrowSplit ? 13 : 14,
+      fontSize: 14,
       lineHeight: props.compact ? 21 : 23,
       letterSpacing: props.narrowSplit ? -1.15 : 0,
       lineDecorationsWidth: props.narrowSplit ? 2 : props.compact ? 4 : 10,
@@ -184,6 +185,12 @@ export function EditorHost(props: EditorHostProps) {
       hideCursorInOverviewRuler: true,
     });
     createEffect(() => editor?.updateOptions(metrics()));
+    // Initial focus can put the caret on a repeated keyword before the user picks a word.
+    editor.onDidChangeModel(() => container?.removeAttribute('data-cursor-moved'));
+    editor.onDidChangeCursorPosition(({ source }) => {
+      if (source === 'mouse' || source === 'keyboard')
+        container?.toggleAttribute('data-cursor-moved', true);
+    });
     // Monaco can cache fallback glyph widths during the first layout.
     void document.fonts.ready.then(() => {
       if (container?.isConnected) monaco.editor.remeasureFonts();

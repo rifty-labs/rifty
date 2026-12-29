@@ -733,6 +733,41 @@ body.rf-resizing iframe {
     width: 17px;
   }
 }
+/* Give an explicitly requested narrow split a second row before hiding files. */
+@media (min-width: 720px) and (max-width: 799px) {
+  .rf-editorarea[data-surface="split"]:has(.rf-tabs[data-rows]) {
+    --rf-tabbar-h: 61px;
+    & .rf-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, auto));
+      grid-auto-rows: 50%;
+    }
+    & .rf-tabs .rf-tab {
+      min-width: 0;
+      max-width: none;
+      padding-inline: 9px 4px;
+      justify-content: flex-start;
+      letter-spacing: -.01em;
+      font-weight: 520;
+      border-bottom: 1px solid var(--rf-divider);
+    }
+    & .rf-tab__close {
+      margin-left: auto;
+    }
+    & .rf-tab:not([data-active="true"]) {
+      padding-right: 45px;
+    }
+    & .rf-tab__label {
+      mask-image: none;
+    }
+    & .rf-tabsbar .rf-switcher {
+      height: 32px;
+      margin-left: 2px;
+      padding-inline: 5px;
+      gap: 3px;
+    }
+  }
+}
 @media (max-width: 560px) {
   .rf-terminal-tab {
     padding-inline: 5px;

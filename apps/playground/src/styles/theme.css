@@ -1311,8 +1311,21 @@ body {
 .rf-editor .monaco-editor .cursors-layer .cursor {
   pointer-events: none;
 }
-.rf-editor:not(:focus-within) .wordHighlightText {
+.rf-editor:not(:focus-within[data-cursor-moved]) .wordHighlightText {
   visibility: hidden;
+}
+@media (min-width: 720px) and (max-width: 799px) {
+  .rf-editorarea[data-surface="split"]
+    .rf-editor
+    .margin-view-overlays
+    > div:not(:has(.line-numbers))::before {
+    content: "↳";
+    position: absolute;
+    left: 9px;
+    pointer-events: none;
+    color: var(--rf-text-muted);
+    font: 500 14px / 21px var(--rf-font-mono);
+  }
 }
 .rf-diff-editor {
   position: absolute;
