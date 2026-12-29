@@ -154,7 +154,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   globals a dead program replaced.** Its scheduler ends with it, and a global it replaced may run on that scheduler:
   bluebird as `Promise` hung the flush to the 30 s total. The drain, the codec, the replica store, `turns.ts`
   and the stop keep the realm's `Promise`, timers, `queueMicrotask`, `MessageChannel`, `performance.now` and
-  digest from their load; `await` is the engine's. Left: two members of prototypes, read at the call.
+  digest from their load; `await` is the engine's. Left, read at the call: `Promise`'s own methods (`all`, `race`, …)
+  and members of prototypes. Two measured:
   `Promise.prototype.then` (the combinators and an async function's returned promise call it too) put on the
   program's own scheduler, and a `MessagePort.prototype.onmessage` that does nothing, hang the flush to the 30 s
   total: `true`, the writes lost. No package known does either (backlog

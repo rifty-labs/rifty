@@ -365,8 +365,8 @@ Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes
 
 **The replica's drain** (PR #1827 delta review, 2026-12-29, Node, the real store over native-handle stand-ins):
 the store of the no-COI owner shares the program's realm. The globals a dead program's scheduler could hold are
-captured at load (ADR-0697, corrections); two members of prototypes are not (the PR's second delta review, Chromium,
-one run each). `Promise.prototype.then` put on the program's `setImmediate`, 50 files unsaved, `stopResident()`:
+captured at load (ADR-0697, corrections); members are not: `Promise`'s own `all`, `race`, `allSettled`, `resolve`, and
+of prototypes, e.g. `MessagePort`'s `postMessage`. Two measured (the PR's second delta review, Chromium, one run each). `Promise.prototype.then` put on the program's `setImmediate`, 50 files unsaved, `stopResident()`:
 30 107 ms, `true`, none on disk (the same patch in Node with the program alive: 31 ms, 5 of 5 written). A
 `MessagePort.prototype.onmessage` that does nothing (`vfs/src/turns.ts`), 3000 files: 30 145 ms, `true`; by the code the
 same with the program alive. zone.js 176 ms and bluebird 242 ms, both `false`. Not closed by `await` alone:

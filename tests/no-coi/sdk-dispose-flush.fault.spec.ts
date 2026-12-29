@@ -362,8 +362,8 @@ test('a flush slower than the next opening: that opening answers occupied; once 
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // Each native segment write waits 2.5 s: the Worker, so the namespace, is held until the
-  // disposal resolves (2.50–2.51 s measured) and beyond (ADR-0428).
+  // Each native segment write waits 4.5 s: the Worker, so the namespace, is held until the
+  // disposal resolves and beyond (ADR-0428).
   const startupTimeoutMs = 1_000;
   const cli = `const fs = require('node:fs');
 fs.mkdirSync('/res/out', { recursive: true });
