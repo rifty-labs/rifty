@@ -53,6 +53,7 @@ import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
+import writeDataKindsCase from '../../../tools/node-parity-runner/cases/fs/write-data-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
@@ -100,6 +101,10 @@ import {
   RUN_FILES_IN_PROCESSES,
   commandPrograms,
 } from '../../../tools/node-parity-runner/cases/test/run-files-programs.ts';
+import {
+  SNAPSHOTS_IN_PROCESSES,
+  SNAPSHOT_FILES,
+} from '../../../tools/node-parity-runner/cases/test/snapshots-programs.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -793,6 +798,11 @@ console.log('done');
     argv: ['main.js'],
   },
   {
+    name: 'fs-write-data-kinds',
+    files: { 'main.js': writeDataKindsCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'fs-file-signal',
     files: { 'main.js': fileSignalCase.code },
     argv: ['main.js'],
@@ -972,7 +982,12 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.cjs'],
   },
   {
-    // Pinned: coverage, snapshots, reruns, module mocks and watch are refused by name.
+    name: 'node-test-snapshots',
+    files: { ...SNAPSHOT_FILES, 'main.cjs': SNAPSHOTS_IN_PROCESSES },
+    argv: ['main.cjs'],
+  },
+  {
+    // Pinned: coverage, reruns, module mocks and watch are refused by name.
     name: 'node-test-refused',
     files: { ...REFUSED_FILES, 'main.cjs': REFUSED },
     argv: ['main.cjs'],

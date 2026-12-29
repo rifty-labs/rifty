@@ -17,7 +17,14 @@ import {
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
-import { getOptions, validateBoolean, validatedInteger, validatedPath } from './fs-arguments.ts';
+import {
+  getOptions,
+  isCustomIterable,
+  notBytes,
+  validateBoolean,
+  validatedInteger,
+  validatedPath,
+} from './fs-arguments.ts';
 import {
   fdatasync,
   fsync,
@@ -49,7 +56,7 @@ import type {
   StreamClasses,
 } from './node-members/file-handle.ts';
 import { parseFileMode } from './process-umask.ts';
-import { isView, jsViewBytes } from './view-bytes.ts';
+import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 
 export const kRef: unique symbol = Symbol('kRef');
 export const kUnref: unique symbol = Symbol('kUnref');
@@ -77,6 +84,8 @@ const bindings: FileHandleBindings = {
   Buffer,
   EventEmitter,
   getOptions,
+  isCustomIterable,
+  notBytes,
   validateBoolean,
   validatedInteger,
   fdatasync,
@@ -99,6 +108,7 @@ const bindings: FileHandleBindings = {
   abortErrorOf,
   utimesArgs,
   parseFileMode,
+  bytesOf,
   isView,
   jsViewBytes,
 };
@@ -126,3 +136,17 @@ export function openForStreams(streams?: StreamClasses) {
 }
 
 export const open = openForStreams();
+
+/** `fs.promises.writeFile` of what is iterated: an item is written as it comes. */
+export async function writeItems(
+  path: string,
+  items: AsyncIterable<unknown>,
+  { flag, mode, late }: { flag: string; mode?: number; late(): object },
+): Promise<void> {
+  const handle = await open(path, flag, mode);
+  try {
+    await fileHandles().writeFile(handle, items, late());
+  } finally {
+    await handle.close();
+  }
+}

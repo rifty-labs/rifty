@@ -8,9 +8,15 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { rejectedHere } from '@riftydev/io/internal';
-import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
-import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
+import {
+  at,
+  getOptions,
+  notBytes,
+  readTwice,
+  validatedInteger,
+  validatedPath,
+} from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver } from './fs-callback.ts';
 import { copyFileSync } from './fs-copy-file.ts';
 import { type CpOptions, copyPaths, cpSync } from './fs-cp/index.ts';
@@ -54,7 +60,7 @@ import {
 } from './fs-fd-sync.ts';
 import { validatedFd } from './fs-fd.ts';
 import { openAsBlob } from './fs-file-backed-blob.ts';
-import { fileHandles, isFileHandle, open as openHandle } from './fs-filehandle.ts';
+import { fileHandles, isFileHandle, open as openHandle, writeItems } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
   link,
@@ -101,7 +107,7 @@ import { setTimes, utimesArgs } from './fs-times.ts';
 import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { masked, parseFileMode } from './process-umask.ts';
-import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
+import { bytesOf, copyBytes, isView, jsViewBytes } from './view-bytes.ts';
 registerSocketFiles(fsSocketFiles);
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
@@ -144,24 +150,13 @@ function decodeResult(bytes: Uint8Array, encoding: Encoding | null): Uint8Array 
   return bytesToString(bytes, encoding);
 }
 
-/**
- * Write data as bytes: a string encoded; a view's memory as the engine's, `byteLength` long as Node's
- * lib/fs reads it (the caller copies a view the store keeps). (Shared)ArrayBuffer: Node's refusal.
- * Other object: its elements, copied; primitive: as given (Node refuses both: fs-write-data-argument-types).
- */
+/** A string encoded; a view's memory, `byteLength` long as lib/fs reads it (the caller copies what the store keeps). */
 function encodeData(data: Uint8Array | string, enc: Encoding | null, native: boolean): Uint8Array {
   // Node: a utf8 string is written natively (no pool); otherwise `Buffer.from` (pool).
   if (typeof data === 'string')
     return native ? unpooledFromString(data, 'utf8') : Buffer.from(data, enc ?? 'utf8');
   if (isView(data)) return bytesOf(data, 0, data.byteLength);
-  if (isAnyArrayBuffer(data)) {
-    const expected = 'of type string or an instance of Buffer, TypedArray, or DataView';
-    throw invalidArgType('"data" argument', expected, data);
-  }
-  if (data === null || typeof data !== 'object') return data;
-  const own = new Uint8Array((data as ArrayLike<number>).length >>> 0);
-  own.set(data as ArrayLike<number>);
-  return own;
+  throw notBytes('data', data);
 }
 
 function randomMkdtempSuffix(): string {
@@ -492,12 +487,15 @@ const op = {
     );
   },
   writeFile: (r: ReturnType<typeof at.writeFile>) => {
-    const checks = writeChecks(r, () => closeSync(openSync(r.path as string, r.flag, r.mode)));
+    if (r.items) return writeItems(r.path as string, r.items, r);
+    const open = () => closeSync(openSync(r.path as string, r.flag, r.mode));
+    const checks = writeChecks(r, open);
     return ioTurn(() => {
       const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
       const data = checks.again(bytes);
-      // A caller's fd: Node's `writeAll` writes once even zero bytes (a read-only fd: `EBADF`).
-      if (typeof r.path === 'number' && data.byteLength === 0) writeSync(r.path, data);
+      // Zero bytes: Node's `writeAll` writes them once (a read-only fd: `EBADF`), fs/promises not at all.
+      if (r.promise && data.byteLength === 0 && !parseOpenFlags(r.flag).writable) open();
+      else if (typeof r.path === 'number' && data.byteLength === 0) writeSync(r.path, data);
       else writeFileSync(r.path as string, data, { flag: r.flag, mode: r.mode });
     }, checks);
   },
@@ -705,6 +703,7 @@ export function write(
 export function write(fd: number, data: Uint8Array | string, ...args: unknown[]): void;
 export function write(fd: number, data: Uint8Array | string, ...args: unknown[]): void {
   validatedFd(fd);
+  if (typeof data !== 'string' && !isView(data)) throw notBytes('buffer', data);
   let [offset, length, position, callback] = args;
   let run: () => number;
   if (typeof data !== 'string') {

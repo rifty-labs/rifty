@@ -51,6 +51,8 @@ export interface FileHandleBindings {
   readonly Buffer: typeof buffer.Buffer;
   readonly EventEmitter: typeof events.EventEmitter;
   readonly getOptions: typeof fsArguments.getOptions;
+  readonly isCustomIterable: typeof fsArguments.isCustomIterable;
+  readonly notBytes: typeof fsArguments.notBytes;
   readonly validateBoolean: typeof fsArguments.validateBoolean;
   readonly validatedInteger: typeof fsArguments.validatedInteger;
   readonly fdatasync: typeof fsFdIo.fdatasync;
@@ -73,6 +75,7 @@ export interface FileHandleBindings {
   readonly abortErrorOf: typeof fsSignal.abortErrorOf;
   readonly utimesArgs: typeof fsTimes.utimesArgs;
   readonly parseFileMode: typeof processUmask.parseFileMode;
+  readonly bytesOf: typeof viewBytes.bytesOf;
   readonly isView: typeof viewBytes.isView;
   readonly jsViewBytes: typeof viewBytes.jsViewBytes;
 }
@@ -158,6 +161,8 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     Buffer,
     EventEmitter,
     getOptions,
+    isCustomIterable,
+    notBytes,
     validateBoolean,
     validatedInteger,
     fdatasync,
@@ -180,6 +185,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     abortErrorOf,
     utimesArgs,
     parseFileMode,
+    bytesOf,
     isView,
     jsViewBytes,
   } = bindings;
@@ -495,12 +501,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       const bytes = heldAtCall(view, from, count, 'fs.FileHandle.write');
       bytesWritten = await ioTurn(() => writeSync(fd, bytes(), 0, count, at));
     } else {
-      if (typeof buffer !== 'string')
-        throw invalidArgType(
-          '"buffer" argument',
-          'of type string or an instance of Buffer, TypedArray, or DataView',
-          buffer,
-        );
+      if (typeof buffer !== 'string') throw notBytes('buffer', buffer);
       // fh.write(string, position, encoding): encoded at the call, natively (`binding.writeString`: no pool).
       const at = (offsetOrOptions ?? null) as number | null;
       const bytes = unpooledFromString(buffer, (lengthArg ?? 'utf8') as Encoding);
@@ -630,22 +631,8 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     };
     validateBoolean(o.flush ?? false, 'options.flush');
     const { signal, encoding } = o; // read at the call, as Node's `writeFileHandle` arguments
-    const iterable =
-      data !== null &&
-      typeof data === 'object' &&
-      !isView(data) &&
-      typeof (data as Iterable<unknown>)[Symbol.iterator] === 'function';
-    const asyncIterable =
-      data !== null &&
-      typeof data === 'object' &&
-      typeof (data as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function';
-    if (!isView(data) && !iterable && !asyncIterable) {
-      if (typeof data !== 'string')
-        throw invalidArgType(
-          '"data" argument',
-          'of type string or an instance of Buffer, TypedArray, or DataView',
-          data,
-        );
+    if (!isView(data) && !isCustomIterable(data)) {
+      if (typeof data !== 'string') throw notBytes('data', data);
       data = Buffer.from(data, encoding || 'utf8');
     }
     const stop = (): void => {
@@ -653,11 +640,12 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       if (error) throw error;
     };
     stop();
-    // Node's `writeFileHandle`: a view checks the signal before each write, an iterable's item after each;
-    // `handle.fd` read at each write.
+    // Node's `writeFileHandle`: a view is read through its fields and checks the signal before each write, an
+    // iterable's item is its memory and checks after each; `handle.fd` read at each write.
     const writeAll = async (view: ArrayBufferView, checkBefore: boolean): Promise<void> => {
-      const all = jsViewBytes(view);
+      const all = checkBefore ? jsViewBytes(view) : bytesOf(view, 0, view.byteLength);
       const size = all.byteLength;
+      if (size === 0) return;
       const whole = heldAtCall(all, 0, size, 'fs.FileHandle.writeFile');
       let done = 0;
       while (done < size) {

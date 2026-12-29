@@ -2,7 +2,7 @@
 // Port of Node.js v24.16.0, Copyright Node.js contributors, MIT (THIRD_PARTY_NOTICES.md).
 'use strict';
 (()=>{var{primordials}=host;var{SafeMap}=primordials;var keys=primordials.ObjectKeys;function words(text){const found=[];let word="";for(let index=0;index<=text.length;index++){const char=text[index];if(char!==void 0&&char!==" "&&char!=="\n"){word+=char;continue}if(word!=="")found[found.length]=word;word=""}return found}function mapOf(record){const map=new SafeMap;const names=keys(record);for(let index=0;index<names.length;index++){const name=names[index];map.set(name,record[name])}return map}var RUNS_WITHOUT={"vm.SourceTextModule is not implemented":"experimental-vm-modules","gc is not defined":"expose-gc","localStorage and sessionStorage are not implemented":"experimental-webstorage","ShadowRealm is not implemented":"experimental-shadow-realm harmony-shadow-realm","EventSource is there only where the browser has it":"experimental-eventsource","native addons are not loaded":"experimental-addon-modules","http.maxHeaderSize stays 16384 and is not enforced":"max-http-header-size","the browser decides TLS versions and ciphers":`tls-min-v1.0 tls-min-v1.1 tls-min-v1.2
-    tls-min-v1.3 tls-max-v1.2 tls-max-v1.3 tls-cipher-list`,"mock.module of node:test is not implemented":"experimental-test-module-mocks","snapshots of node:test are not implemented":"test-update-snapshots","no debugger can attach yet":`inspect experimental-network-inspection
+    tls-min-v1.3 tls-max-v1.2 tls-max-v1.3 tls-cipher-list`,"mock.module of node:test is not implemented":"experimental-test-module-mocks","no debugger can attach yet":`inspect experimental-network-inspection
     experimental-worker-inspection experimental-storage-inspection
     experimental-inspector-network-resource`,"no profile is written yet":`cpu-prof heap-prof prof perf-prof perf-basic-prof
     perf-basic-prof-only-functions`,"no heap snapshot is written yet":"heapsnapshot-near-heap-limit","no report is written yet":"report-uncaught-exception report-on-fatalerror","the signal writes no heap snapshot and keeps its default effect":"heapsnapshot-signal","the signal writes no report and keeps its default effect":"report-signal report-on-signal","no trace file is written yet":"trace-event-categories","no TLS keys are logged yet":"tls-keylog","warnings still go to stderr":"redirect-warnings","pending deprecations are not reported yet":"pending-deprecation","a fatal error still ends with the version of Node":"extra-info-on-fatal-exception","nothing is traced yet":`trace-env trace-env-js-stack trace-env-native-stack trace-exit
@@ -31,7 +31,7 @@
     build-snapshot! print!* interactive! test-force-exit!* inspect-brk-node! help!^*
     experimental-network-inspection! test!* completion-bash!^ v8-options!^*
     experimental-test-module-mocks! experimental-test-coverage!* prof-process!
-    test-update-snapshots! experimental-default-config-file! check!*
+    test-update-snapshots!* experimental-default-config-file! check!*
     experimental-worker-inspection! experimental-storage-inspection! version!^* debug-brk!`,"bool+":`experimental-detect-module force-async-hooks-checks. strip-types*
     experimental-sqlite require-module network-family-autoselection. deprecation*
     async-context-frame addons global-search-paths experimental-repl-await.
