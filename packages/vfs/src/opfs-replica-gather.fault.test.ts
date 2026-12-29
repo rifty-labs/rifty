@@ -802,6 +802,27 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
       expect(tree(disk.reopen())['/a']).toBe('1');
     });
   }
+
+  it('release() lets the next writer in only with no native write under way, landed or failed', async () => {
+    const disk = replicaDisk();
+    const freed = vi.fn(() => true);
+    const replica = { ...disk.sink, release: freed };
+    const fs = new OpfsFsSync(root(), surface, { replica });
+    fs.writeFileSync('/a', bytes(1));
+    const flushed = fs.flush();
+    expect(fs.release()).toBe(false);
+    disk.commits[0]?.open();
+    expect((await flushed).total).toBe(0);
+    // A write the program made since: the next writer must not meet it.
+    fs.writeFileSync('/b', bytes(2));
+    expect(fs.release()).toBe(false);
+    expect(freed).not.toHaveBeenCalled();
+    const failing = fs.flush();
+    disk.commits[1]?.fail(new Error('EIO'));
+    expect((await failing).total).toBe(1);
+    expect(fs.release()).toBe(true);
+    expect(freed).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('replica reads wait for what can change their answer (ADR-0643 §7)', () => {
