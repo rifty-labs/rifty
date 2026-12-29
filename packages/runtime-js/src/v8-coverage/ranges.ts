@@ -39,6 +39,9 @@ export interface CoveragePlan {
   readonly counters: number;
 }
 
+/** A line end JSON leaves in a string would move the text's lines. */
+const quoted = (text: string): string =>
+  JSON.stringify(text).replace(/[\u2028\u2029]/g, (end) => `\\u${end.charCodeAt(0).toString(16)}`);
 const FUNCTION = /^(?:Arrow)?Function/;
 /** Around each insertion, a space of JavaScript's no source has: `Function.prototype.toString` drops what is between two. */
 const EDGE = '\v';
@@ -306,7 +309,6 @@ export function planCoverage(
   function visit(node: Node | null | undefined): void {
     if (!node || typeof node.type !== 'string') return;
     if (FUNCTION.test(node.type)) {
-      closures++;
       const name = node.id?.name ?? (given?.node === node ? given.name : '');
       declared(node, name, node.start, name === '');
       return;
@@ -524,12 +526,12 @@ export function planCoverage(
     initializer('<instance_members_initializer>', fields, (first, at) => {
       const { key, value, computed } = first;
       const end = tail(first);
-      if (!value) wrap(first.start, end, '', `=(${count(at)},void 0)`);
+      if (!value) wrap(first.start, end, '', `=(${count(at)},void 0);`);
       else if (!/^(?:Arrow)?Function|^Class/.test(bare(value).type) || bare(value).id)
         counted(value, at);
       // It takes the field's name.
-      else if (!computed) {
-        const name = JSON.stringify(keyText(key));
+      else if (!computed || bare(key).type === 'Literal') {
+        const name = quoted(keyText(bare(key)));
         wrap(value.start, value.end, `(${count(at)},{[${name}]:`, `}[${name}])`);
       } else wrap(first.start, first.end, `#${mark}f=${count(at)};`, '');
     });
@@ -540,6 +542,7 @@ export function planCoverage(
     own = outer;
   }
   function declared(node: Node, name: string, start: number, anonymous = false): void {
+    closures++;
     const outer = own;
     const held = completes;
     completes = false;

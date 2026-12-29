@@ -185,7 +185,7 @@ const SMALL: [string, string, ((made: never) => unknown)?][] = [
       const kept = []; for (let i = 0; i < n; i++) { kept.push(() => i); if (i === stop) break; if (i > 7) return; } s++;
       for (const o = { i: 0 }; o.i < n;) { kept.push(() => o); o.i++; } s++;
       for (let i = 0; ; i++) { if ((() => i >= n)()) break; if (i > 1) continue; s++; } s++;
-      a: for (let i = 0; i < n; i++) { for (let j = 0; j < i; j++) { eval('j'); if (j) continue a; } class Q {} s++; } s++;
+      a: for (let i = 0; i < n; i++) { for (let j = 0; j < i; j++) { eval('j'); if (j) continue a; } class Q {} s++; } s++; for (let i = 0; i < n; i++) { ({ m() { return i; } }); } s++;
       for (var i = 0; i < n; i++) { kept.push(() => i); } s++;
     }; run(0); run(3, 1); run(3); run(9); return s; })()`,
   ],
@@ -195,7 +195,7 @@ const SMALL: [string, string, ((made: never) => unknown)?][] = [
   ],
   [
     'fields',
-    "(() => { class B { constructor() { return B.i ??= this; } } class A extends B { x = 1; } new A(); new A(); class C { f = () => 1; #g = function () {}; h = class {}; } class D { ['y'] } class E { ['f' + 1] = () => 1; z } class F { a\n b = 2 } class G { ['m']() {} x = (1, 2); } const c = new C(); new D(); new E(); new F(); new G(); return [c.f.name, c.h.name, new E().f1.name, new G().x, 'x' in new A()].join(); })()",
+    "(() => { class B { constructor() { return B.i ??= this; } } class A extends B { x = 1; } new A(); new A(); class C { f = () => 1; #g = function () {}; h = class {}; } class D { ['y'] } class E { ['f' + 1] = () => 1; z } class F { a\n b = 2 } class H { a\n ['m']() {} } class I { a\n *g() {} } class J { 'q\\u2028' = () => 1 } class K extends B { ['k'] = () => 1 } class G { ['m']() {} x = (1, 2); } const c = new C(); new D(); new E(); new F(); new G(); new H(); new I(); new J(); new K(); new K(); return [c.f.name, c.h.name, new E().f1.name, new G().x, 'x' in new A()].join(); })()",
   ],
   ['hoisted last', '(() => { if (1) { return f(); }\n function f() { return 1; } })()'],
 ];
