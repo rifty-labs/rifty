@@ -180,31 +180,36 @@ describe('a reader while the owner writes over the bytes it copies', () => {
       const view = new Int32Array(buffer, 0, buffer.byteLength >> 2);
       const entry = Atomics.load(view, Atomics.load(view, ROOT) + E_FIRST);
       const bytes = new Uint8Array(buffer, Atomics.load(view, entry + E_DATA) * 4, size);
-      const flags = new SharedArrayBuffer(4);
+      const flags = new SharedArrayBuffer(12);
+      const shared = new Int32Array(flags);
       const url = new URL('./fixtures/bytes-reader.ts', import.meta.url);
-      const workers = [0, 1].map(() => new Worker(url, { workerData: { buffer, flags } }));
+      const workers = [0, 1].map(
+        (slot) => new Worker(url, { workerData: { buffer, flags, slot } }),
+      );
       try {
         await Promise.all(workers.map(started));
-        const reports = workers.map(report) as unknown as Promise<{
-          whole: number;
-          mixed: number;
-        }>[];
+        const reports = workers.map(report) as unknown as Promise<{ mixed: number }>[];
         const writer = new MirrorWriter(buffer as GrowableSharedArrayBuffer);
         // A publish writes its whole index before a file's bytes; here they come right after the off
         // turn, so a copy that ends late meets them.
-        for (let turn = 0; turn < 300_000; turn++) {
+        // Until each reader has copied under it, however late a busy machine runs one; the loop holds
+        // this thread, so it carries its own limit.
+        Atomics.store(shared, 1, 0);
+        Atomics.store(shared, 2, 0);
+        const least = () => Math.min(Atomics.load(shared, 1), Atomics.load(shared, 2));
+        const limit = performance.now() + 40_000;
+        for (let turn = 0; turn < 300_000 || least() < 1000; turn++) {
+          if (turn % 1024 === 0 && performance.now() > limit) break;
           writer.setState(false);
           bytes.fill(turn);
           writer.setState(true);
           for (let spin = turn % 64; spin > 0; spin--) Atomics.load(view, VER);
         }
-        Atomics.store(new Int32Array(flags), 0, 1);
-        for (const { whole, mixed } of await Promise.all(reports)) {
-          expect(mixed).toBe(0);
-          expect(whole).toBeGreaterThan(0);
-        }
+        Atomics.store(shared, 0, 1);
+        for (const { mixed } of await Promise.all(reports)) expect(mixed).toBe(0);
+        expect(least(), 'whole copies of the slower reader').toBeGreaterThanOrEqual(1000);
       } finally {
-        Atomics.store(new Int32Array(flags), 0, 1);
+        Atomics.store(shared, 0, 1);
         await Promise.all(workers.map((worker) => worker.terminate()));
       }
     },
@@ -243,7 +248,9 @@ describe('many readers of one snapshot', () => {
           ended = true;
         };
         Promise.race(reports).then(early, early);
-        while (!ended && Atomics.load(shared, 1) < 200 * n)
+        // Nor when every read goes to the owner: `declined` says so.
+        const limit = performance.now() + 30_000;
+        while (!ended && Atomics.load(shared, 1) < 200 * n && performance.now() < limit)
           await new Promise((r) => setTimeout(r, 1));
         Atomics.store(shared, 0, 1);
         for (const result of await Promise.all(reports)) {

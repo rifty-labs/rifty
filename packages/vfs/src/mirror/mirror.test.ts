@@ -473,7 +473,8 @@ describe('one reader racing the owner inside a single call', () => {
       value: number,
     ) => {
       const before = add(array, index, value);
-      if (array.buffer === publisher.buffer && index === VER) {
+      // The owner's turns; a reader's look closes by adding 0.
+      if (array.buffer === publisher.buffer && index === VER && value !== 0) {
         seen.push(client.lstatSync(`${ROOT}/d/c`)?.size);
       }
       return before;
@@ -531,13 +532,13 @@ describe('one reader racing the owner inside a single call', () => {
         const value = load(array, index);
         if (array.buffer !== publisher.buffer || index !== VER) return value;
         // Outside the look's own catch: a reader that keeps looking ends here, not never.
-        if (++loads > 4) throw new Error(`${call}: a third look`);
-        // A look opens with one load of the version and closes with another: a turn in between.
-        if (loads % 2 === 1) publisher.resync();
+        if (++loads > 2) throw new Error(`${call}: a third look`);
+        // A look opens with its one load of the version: a turn of the owner inside every look.
+        publisher.resync();
         return value;
       }) as typeof Atomics.load);
       expect(read(), call).toBeUndefined();
-      expect(loads, `${call}: two looks`).toBe(4);
+      expect(loads, `${call}: two looks`).toBe(2);
       spy.mockRestore();
     }
     expect(wait).not.toHaveBeenCalled();
@@ -606,7 +607,7 @@ describe('one reader racing the owner inside a single call', () => {
     store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(1));
     const { publisher, client } = mirrored(store, ROOT);
     expect(client.existsSync(`${ROOT}/d/f`)).toBe(true);
-    // After the closing `VER` load of the first look: two looks would see the file, then a miss.
+    // At a second look's opening `VER` load: two looks would see the file, then a miss.
     interleave(
       publisher.buffer,
       VER,
@@ -738,13 +739,14 @@ describe('file bytes', () => {
     expect([...(bytes ?? [])]).toEqual([...pattern(64, 2)]);
   });
 
-  it('are copied by plain reads, so a read-modify-write of the version closes the copy', () => {
-    // A plain read may complete after a later `Atomics.load` (ARM64), never after a later
+  it('a read-modify-write of the version closes every look, a file’s copy before it', () => {
+    // A read may complete after a later `Atomics.load` (ARM64), never after a later
     // read-modify-write: no run on x86 shows the difference, so the order itself is the assertion.
     const { client, publisher } = mirrored(holding(pattern(9)), ROOT);
     const ops: string[] = [];
     const { load, add } = Atomics;
     const { set } = Uint8Array.prototype;
+    const version = load(new Int32Array(publisher.buffer, 0, 8), VER);
     vi.spyOn(Uint8Array.prototype, 'set').mockImplementation(function (
       this: Uint8Array,
       ...args: Parameters<typeof set>
@@ -753,17 +755,26 @@ describe('file bytes', () => {
       set.apply(this, args);
     });
     vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
-      if (index === VER) ops.push('load');
+      const op = index === VER ? 'open' : 'read';
+      if (op !== ops.at(-1)) ops.push(op);
       return load(array, index);
     }) as typeof Atomics.load);
     vi.spyOn(Atomics, 'add').mockImplementation(((array: Int32Array, index: number, n: number) => {
       ops.push(`add ${n}`);
       return add(array, index, n);
     }) as typeof Atomics.add);
-    const version = load(new Int32Array(publisher.buffer, 0, 8), VER);
-    client.readFileBytesSync(FILE);
+    const seen = PATH_CALLS.map((call) => {
+      ops.length = 0;
+      outcome(() => client[call](FILE));
+      return [call, ops.join(', ')];
+    });
     vi.restoreAllMocks();
-    expect(ops).toEqual(['load', 'copy', 'add 0', 'load']);
+    expect(seen).toEqual(
+      PATH_CALLS.map((call) => [
+        call,
+        call === 'readFileBytesSync' ? 'open, read, copy, add 0' : 'open, read, add 0',
+      ]),
+    );
     expect(load(new Int32Array(publisher.buffer, 0, 8), VER)).toBe(version);
   });
 

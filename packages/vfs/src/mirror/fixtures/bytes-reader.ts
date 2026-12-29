@@ -3,16 +3,20 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { ShmMirrorClient } from '../client.ts';
 
-const { buffer, flags } = workerData as { buffer: SharedArrayBuffer; flags: SharedArrayBuffer };
+const { buffer, flags, slot } = workerData as {
+  buffer: SharedArrayBuffer;
+  flags: SharedArrayBuffer;
+  slot: number;
+};
 const client = new ShmMirrorClient(buffer);
-const stop = new Int32Array(flags);
-let whole = 0;
+// [0] stop, [1 + slot] whole copies so far.
+const shared = new Int32Array(flags);
 let mixed = 0;
 parentPort?.postMessage('ready');
-while (Atomics.load(stop, 0) === 0) {
+while (Atomics.load(shared, 0) === 0) {
   const bytes = client.readFileBytesSync('/r/c');
   if (bytes === undefined) continue;
-  if (bytes.every((byte) => byte === bytes[0])) whole++;
+  if (bytes.every((byte) => byte === bytes[0])) Atomics.add(shared, 1 + slot, 1);
   else mixed++;
 }
-parentPort?.postMessage({ whole, mixed });
+parentPort?.postMessage({ mixed });

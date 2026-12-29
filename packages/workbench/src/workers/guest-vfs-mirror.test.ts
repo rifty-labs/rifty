@@ -280,6 +280,9 @@ describe('npm image metadata and file bytes through the owner-published mirror (
       utimes: () => mirrored.utimes(file, 1, 1),
       copyTo: () => mirrored.copyFileSync(`${PUBLIC}/src/a`, file),
       cpTo: () => mirrored.cpSync(`${PUBLIC}/src`, `${ROOT}/src`, { recursive: true }),
+      openWrite: () => mirrored.openFileSync(file).writeRangeSync(enc.encode('x'), 0),
+      openTruncate: () => mirrored.openFileSync(file).truncateSync(0),
+      openChmod: () => mirrored.openFileSync(file).chmodSync(0o777),
     };
     for (const [name, attempt] of Object.entries(attempts)) {
       expect(outcome(attempt), name).toMatchObject({

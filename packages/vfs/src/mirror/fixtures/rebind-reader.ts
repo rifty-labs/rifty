@@ -16,6 +16,7 @@ const shared = new Int32Array(flags);
 const errors: string[] = [];
 const seen = { a: 0, b: 0, files: { a: 0, b: 0 }, declined: 0 };
 const A = 97;
+const B = 98;
 parentPort?.postMessage('ready');
 while (Atomics.load(shared, 0) === 0 && errors.length < 5) {
   try {
@@ -32,9 +33,14 @@ while (Atomics.load(shared, 0) === 0 && errors.length < 5) {
       else seen[store]++;
     }
     const bytes = client.readFileBytesSync('/r/c');
-    if (bytes !== undefined) {
+    if (bytes === undefined) seen.declined++;
+    else {
       const first = bytes[0];
-      if (bytes.length !== size || !bytes.every((byte) => byte === first))
+      if (
+        bytes.length !== size ||
+        (first !== A && first !== B) ||
+        !bytes.every((byte) => byte === first)
+      )
         errors.push(`file of neither store: ${bytes.length} bytes, first ${first}`);
       else {
         seen.files[first === A ? 'a' : 'b']++;

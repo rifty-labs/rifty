@@ -105,7 +105,11 @@ export class ShmMirrorClient {
       } catch {
         result = TORN;
       }
-      if (Atomics.load(view, VER) !== ver) continue;
+      // A read-modify-write, not a load: a later publish may put a file's bytes, plain writes, over
+      // any word read here, and a CPU may finish a read after a closing load; not after this one. A
+      // writer's turn it misses comes after every read of this look, one it sees moved `VER`. Adding
+      // 0 takes no count from the writer.
+      if (Atomics.add(view, VER, 0) !== ver) continue;
       const fresh = this.#fresh as { gen: number; at: number; pieces: string[] } | null;
       if (fresh !== null && result !== TORN) {
         if (fresh.gen !== this.#gen) {
@@ -350,10 +354,6 @@ export class ShmMirrorClient {
     const count = Math.min(length, size - start);
     const out = new Uint8Array(count);
     out.set(new Uint8Array(this.#buffer, at + start, count));
-    // The copy is plain reads, which a CPU may finish after the section's closing `VER` load; not
-    // after this read-modify-write. A writer's turn it misses comes after the copy, one it sees
-    // moved `VER`. Adding 0 takes no count from the writer.
-    Atomics.add(view, VER, 0);
     return out;
   }
 

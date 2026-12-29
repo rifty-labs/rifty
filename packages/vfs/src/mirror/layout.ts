@@ -1,8 +1,8 @@
 /**
  * Shared index of the VFS mirror (ADR-0628): one owner writes, every Worker reads in place.
  * Every access to the buffer but a file's bytes, on both sides, is an `Atomics` op on an `Int32Array`
- * (seq-cst: the version check is sound on weakly ordered CPUs too); bytes are copied plain, the
- * reader's copy closed by a read-modify-write of `VER` (`client.ts` `#bytes`). Offsets and sizes are in Int32 words.
+ * (seq-cst); bytes are written and copied plain. A reader closes every look by a read-modify-write
+ * of `VER` (`client.ts` `#section`): sound on weakly ordered CPUs too. Offsets and sizes are in Int32 words.
  *
  * Header: `VER` counts the writer's turns on and off; `STATE` 1 = answer locally (the index is
  * built only while it is 0, never changed while it is 1); `ROOT` = the mirrored root's entry, its
