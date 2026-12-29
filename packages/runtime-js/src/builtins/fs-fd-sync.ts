@@ -332,10 +332,8 @@ function openInOneCall(p: PathLike, parsed: ParsedOpenFlags, mode: number): Open
   return withSyscall('open', p, () => {
     const { entry, name, slashed } = asked(p);
     if (slashed || name === '.' || entry.includes('..')) return null;
-    const { create, truncate } = parsed;
-    // An exclusive create stays the separate calls'.
-    if (create && parsed.exclusive) return null;
-    const write = { create, truncate, mode };
+    const { create, exclusive, truncate } = parsed;
+    const write = { create, exclusive: create && exclusive, truncate, mode };
     return openForWrite(linkStore(syncMirror()), entry, write);
   });
 }

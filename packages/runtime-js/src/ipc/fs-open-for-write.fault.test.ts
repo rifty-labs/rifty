@@ -93,7 +93,7 @@ function owner({ guard, store: hook }: Hooks = {}) {
       call('fs.open', {
         path,
         closed: [],
-        write: { create: true, truncate: false, mode: 0o640, ...write },
+        write: { create: true, exclusive: false, truncate: false, mode: 0o640, ...write },
       }) as { id: number } | null | Promise<{ id: number } | null>;
     return { fs: createTestSyncRpcFs(call), call, open, end: () => lifetime.abort() };
   };
@@ -112,23 +112,47 @@ describe('another guest between any two exchanges of an open', () => {
   }
 
   // Node: the descriptor is the file the open made; the one renamed over its name is not written.
-  it.each(['w', 'w+', 'a+'])("'%s' of a new name: a file renamed over it stands", (flags) => {
-    const rows = [1, 2, 3, 4, 5].map((at) => {
-      const { store, answer } = opened('/n', flags, at, (s) => {
-        if (!s.existsSync('/n')) return;
-        s.writeFileSync('/other', bytes('OTHER'));
-        s.renameSync('/other', '/n');
+  it.each(['w', 'w+', 'wx+', 'a+'])(
+    "'%s' of a new name: a file renamed over it stands",
+    (flags) => {
+      const rows = [1, 2, 3, 4, 5].map((at) => {
+        const { store, answer } = opened('/n', flags, at, (s) => {
+          if (!s.existsSync('/n')) return;
+          s.writeFileSync('/other', bytes('OTHER'));
+          s.renameSync('/other', '/n');
+        });
+        return `${answer} ${read(store, '/n')}`;
       });
-      return `${answer} ${read(store, '/n')}`;
-    });
-    // After the open, after the write, never between: there are no more exchanges.
-    expect(rows).toEqual(['ok OTHER', 'ok OTHER', 'ok Z', 'ok Z', 'ok Z']);
-  });
+      // After the open, after the write, never between: there are no more exchanges.
+      expect(rows).toEqual(['ok OTHER', 'ok OTHER', 'ok Z', 'ok Z', 'ok Z']);
+    },
+  );
 
   it.each(['w', 'a', 'w+', 'r+'])("'%s' of a file renamed away meanwhile: no error", (flags) => {
     for (const at of [1, 2, 3]) {
       const { answer } = opened('/f', flags, at, (s) => s.renameSync('/f', '/f.1'));
       expect(`${at} ${answer}`).toBe(`${at} ok`);
+    }
+  });
+
+  it("'wx' by two guests, the other at any moment of the first's: exactly one makes the file", () => {
+    for (const at of [0, 1, 2, 3, 4, 5]) {
+      const { guest } = owner();
+      const answers: string[] = [];
+      const two = guest().fs;
+      const exclusive = (view: FsSync) => {
+        setSyncMirror(view);
+        answers.push(code(() => fs.closeSync(fs.openSync('/n', 'wx'))));
+      };
+      const one: FsSync = guest((exchange) => {
+        if (exchange !== at) return;
+        exclusive(two);
+        setSyncMirror(one);
+      }).fs;
+      if (at === 0) exclusive(two);
+      exclusive(one);
+      if (answers.length === 1) exclusive(two);
+      expect([at, answers.sort()]).toEqual([at, ['EEXIST open', 'ok']]);
     }
   });
 });
@@ -172,14 +196,18 @@ describe('under the owner’s guard', () => {
       row('/f', { truncate: true }),
       row('/f', {}),
       row('/f', { create: false }),
+      row('/f', { exclusive: true, truncate: true }),
       row('/d', { truncate: true }),
       row('/none', { create: false, truncate: true }),
+      row('/none/x', { exclusive: true }),
       row('/f/x', {}),
     ]).toEqual([
       'opened: write /n',
       'opened: write /f',
       'opened: ',
       'opened: ',
+      'separate calls: ',
+      'separate calls: ',
       'separate calls: ',
       'separate calls: ',
       'separate calls: ',
@@ -207,14 +235,14 @@ describe('under the owner’s guard', () => {
     expect([read(store, '/n'), held]).toEqual(['', []]);
   });
 
-  it('held while another makes the file: it is not emptied', async () => {
+  it('held while another makes the file: it is not emptied, `x` leaves it to the separate calls', async () => {
     const { store, asked, held, guest, free } = guarded();
     const { open } = guest();
-    const reply = open('/n', {});
+    const replies = [open('/n', {}), open('/n', { exclusive: true })];
     store.writeFileSync('/n', bytes('THEIRS'));
     free();
-    expect(await reply).toBeNull();
-    expect([asked, read(store, '/n'), held]).toEqual([['write /n'], 'THEIRS', []]);
+    expect(await Promise.all(replies)).toEqual([null, null]);
+    expect([asked, read(store, '/n'), held]).toEqual([['write /n', 'write /n'], 'THEIRS', []]);
   });
 
   it('refused after the change (a publication that failed): its error, no file left open', async () => {
@@ -241,7 +269,7 @@ describe('a store that refuses one step', () => {
   it.each([
     // The create: nothing is there.
     ['writeFileSync', 'EDQUOT', '/n', 'w', null],
-    ['writeFileSync', 'EROFS', '/n', 'w', null],
+    ['writeFileSync', 'EROFS', '/n', 'wx', null],
     // The open of a file just made: as by separate calls, the empty file is there.
     ['openFileSync', 'EIO', '/n', 'w', ''],
     ['openFileSync', 'EIO', '/f', 'w', 'OLD'],
@@ -294,7 +322,7 @@ it('storage refuses the bytes of a file just made: reported and persisted as by 
     setSyncMirror(view);
     const answers = ['/n', '/m'].map((path) =>
       code(() => {
-        const fd = fs.openSync(path, 'w');
+        const fd = fs.openSync(path, 'wx');
         fs.writeSync(fd, 'Z');
         fs.closeSync(fd);
       }),
@@ -324,9 +352,10 @@ it('through a relay (a Worker of a Worker): one exchange at each hop, the owner 
       return (relayed.get(method) as Handler)(payload);
     }),
   );
-  const fd = fs.openSync('/n', 'w', 0o600);
+  const fd = fs.openSync('/n', 'wx', 0o600);
   expect([hops, ownerCalls.length, store.statSync('/n').mode]).toEqual([1, 1, 0o600]);
   fs.writeSync(fd, 'x');
   expect(read(store, '/n')).toBe('x');
+  expect(code(() => fs.openSync('/n', 'wx'))).toBe('EEXIST open');
   expect(code(() => fs.openSync('/d', 'w'))).toBe('EISDIR open');
 });

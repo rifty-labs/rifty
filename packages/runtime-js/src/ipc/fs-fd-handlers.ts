@@ -5,7 +5,7 @@
  */
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, OpenFile, VfsMutationGuard } from '@riftydev/vfs';
-import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
+import { VfsError, dirname, guardVfsMutations } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
   type FsFdRequest,
@@ -52,18 +52,25 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
 
 /**
  * What an open for writing meets: a plain file it may take, a free name it may make, or anything else
- * (a link, a directory, a socket, a refusal).
+ * (a link, a directory, a socket, a name `O_EXCL` refuses, no directory for it, a refusal).
  */
 function writeTarget(
   vfs: FsSync,
   path: string,
-  { create }: FsOpenForWrite,
+  { create, exclusive }: FsOpenForWrite,
 ): 'file' | 'free' | 'other' {
   try {
     const { isFile, socket } = vfs.statSync(path);
-    return isFile && socket === undefined ? 'file' : 'other';
+    return isFile && socket === undefined && !exclusive ? 'file' : 'other';
   } catch (error) {
-    return create && error instanceof VfsError && error.code === 'ENOENT' ? 'free' : 'other';
+    if (!create || !(error instanceof VfsError) || error.code !== 'ENOENT') return 'other';
+  }
+  // `O_EXCL` walks to its directory before the guard is asked.
+  if (!exclusive) return 'free';
+  try {
+    return vfs.lstatSync(dirname(path)).isDirectory ? 'free' : 'other';
+  } catch {
+    return 'other';
   }
 }
 

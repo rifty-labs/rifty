@@ -56,6 +56,8 @@ export const FS_METHODS = {
 /** open(2) for writing, what its file takes: the rest of the flags is the caller's fd's. */
 export interface FsOpenForWrite {
   readonly create: boolean;
+  /** Only with `create`. */
+  readonly exclusive: boolean;
   readonly truncate: boolean;
   /** Of a file it makes. */
   readonly mode: number;
