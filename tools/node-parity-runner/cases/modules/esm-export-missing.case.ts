@@ -44,6 +44,9 @@ export default {
       'cjs-string.mjs': `export { missing as 'a b' } from './b.cjs';`,
       'cjs-child.mjs': "import './from-cjs.mjs';",
       'cjs-both.mjs': "import './b.cjs'; import './from-cjs.mjs';",
+      'types.ts': 'export type T = 1;',
+      'no-type-word.mjs': "import { T } from './types.ts';",
+      'maps.mjs': "import { missing } from './b.cjs';",
       'json.mjs': "import { nope } from './j.json' with { type: 'json' };",
       'j.json': '{"a":1}',
       'query.mjs': "import { q } from './b.mjs?x=1#h';",
@@ -55,7 +58,9 @@ export default {
   code: `
 const shown = ({ stack }) => stack.split('\\n    at ')[0].replace(/^file:.*[/]/, '<dir>/');
 (async () => {
-  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'by-local', 'circle', 'circle-far', 'ns-all', 'ns-esm', 'ns-cjs', 'default', 'lines', 'cjs-names', 'cjs-string', 'cjs-child', 'cjs-both', 'json', 'query', 'late', 'good']) {
+  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'by-local', 'circle', 'circle-far', 'ns-all', 'ns-esm', 'ns-cjs', 'default', 'lines', 'cjs-names', 'cjs-string', 'cjs-child', 'cjs-both', 'json', 'query', 'late', 'no-type-word', 'maps', 'good']) {
+    if (file === 'maps') require('node:module').setSourceMapsSupport(true);
+    if (file === 'good') require('node:module').setSourceMapsSupport(false);
     try { console.log(file, Object.keys(await import('./' + file + '.mjs')).join()); }
     catch (error) {
       console.log(file, JSON.stringify(error.message), shown(error));

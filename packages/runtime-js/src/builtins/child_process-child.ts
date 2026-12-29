@@ -107,8 +107,8 @@ export class ChildProcess extends EventEmitter {
   #ipcClosedByParent = false;
   #spawned = false;
   /** Set as 'exit' is reported, not when the handle dies; Node's own fields, the program's to write. */
-  exitCode: number | null = null;
   signalCode: string | null = null;
+  exitCode: number | null = null;
   #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
    * events; a same-realm child answers by `'parentMessage'`. `'reported'`: its end reached the parent. */
@@ -210,6 +210,9 @@ export class ChildProcess extends EventEmitter {
     let closed: { code: unknown; signal: unknown; silent: boolean } | null = null;
     // It died and its children live on: they hold its pipes, not this process.
     const orphans = (): boolean => globalProcessManager.signals.isDying(handle.pid);
+    /** What Node waits for: the exit and the pipes the parent has. It tells `'close'` with the fields of that moment. */
+    const waited = new Set<unknown>(['exit', ...pipes.filter((_, i) => streams.expose[i + 1])]);
+    let told: { readonly code: unknown; readonly signal: unknown } | undefined;
     const maybeClose = (): void => {
       if (open.size > 0) return;
       if (closed === null && this.#status !== null && orphans()) {
@@ -218,10 +221,7 @@ export class ChildProcess extends EventEmitter {
       }
       if (closed === null || closed.silent) return;
       closed.silent = true;
-      // Node tells the fields, a program's own values too.
-      const { code, signal } = this.#status
-        ? { code: this.exitCode, signal: this.signalCode }
-        : closed;
+      const { code, signal } = told ?? closed;
       if (handle.kind === 'same-realm') {
         if (parentEnded()) release();
         else terminal(() => publish('close', code, signal), true);
@@ -231,6 +231,9 @@ export class ChildProcess extends EventEmitter {
     };
     const settle = (part: unknown): void => {
       open.delete(part);
+      waited.delete(part);
+      if (waited.size === 0 && this.#status !== null)
+        told ??= { code: this.exitCode, signal: this.signalCode };
       maybeClose();
     };
     for (const pipe of pipes) pipe.once('close', () => settle(pipe));
@@ -619,7 +622,7 @@ export function failedSpawn(
       },
     });
   const close = (): void => {
-    child.emit('close', errno, null);
+    child.emit('close', child.exitCode, child.signalCode);
     stdin?.destroy();
     // The pending write meets a pipe whose reader never existed: EPIPE, as Node's.
     pendingWrite?.(

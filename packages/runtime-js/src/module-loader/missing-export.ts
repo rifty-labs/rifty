@@ -2,9 +2,11 @@
 import { type AnyNode, type Program, getLineInfo, parse } from 'acorn';
 import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { setFatalSource } from '../builtins/fatal-source.ts';
+import { getSourceMapsSupport } from '../source-maps/index.ts';
 import type { EsmJob } from './esm-job-types.ts';
 import type { Request } from './linked-exports.ts';
 import { moduleUrl } from './module-url.ts';
+import { isTypeScriptFile } from './resolved-module-read.ts';
 
 const textOf = (name: AnyNode): unknown =>
   name.type === 'Identifier' ? name.name : name.type === 'Literal' ? name.value : undefined;
@@ -61,12 +63,15 @@ export function missingExport(
   let message = conflicting
     ? `The requested module '${specifier}' contains conflicting star exports for name '${imported}'`
     : `The requested module '${specifier}' does not provide an export named '${imported}'`;
-  // Node tells a CommonJS file by the requests of the module it links, whoever asked.
+  // Node tells a CommonJS file by the requests of the module it links, whoever asked; not one of TypeScript,
+  // nor under source maps.
+  const asked = root.prepared?.dependencies.find((each) => each.specifier === specifier)?.resolved;
   if (
     root.mode === 'async' &&
     !conflicting &&
-    root.prepared?.dependencies.find((each) => each.specifier === specifier)?.resolved.kind ===
-      'cjs'
+    asked?.kind === 'cjs' &&
+    !isTypeScriptFile(asked.id) &&
+    !getSourceMapsSupport().enabled
   ) {
     const names = /{.*}/.exec(place[1] ?? '')?.[0].replace(/\s+as\s+/g, ': ');
     message = `Named export '${imported}' not found. The requested module '${specifier}' is a CommonJS module, which may not support all module.exports as named exports.
