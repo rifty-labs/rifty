@@ -246,6 +246,11 @@ async function* commit(
   await index.admit();
   const { on, operands } = plan;
   const amend = on.amend ?? false;
+  const pending = await g.pendingOperation('commit');
+  if (pending && amend)
+    throw new GitUsageError(`You are in the middle of a ${pending.kind} -- cannot amend.`, 128);
+  if (pending && operands.length && !on.include)
+    throw new GitUsageError(`cannot do a partial commit during a ${pending.kind}.`, 128);
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
   if (amend && prior === undefined) throw new GitUsageError('You have nothing to amend.', 128);
   const specs = operands.map((operand) => {

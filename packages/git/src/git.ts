@@ -42,6 +42,7 @@ import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
+import { pendingOperation } from './merge-state.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch, specMatches } from './pathspec.ts';
@@ -131,6 +132,7 @@ export interface Git {
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
+  pendingOperation(verb: 'commit' | 'switch'): ReturnType<typeof pendingOperation>;
   commit(args: CommitArgs): Promise<string>;
   /**
    * What changed from one commit, or from nothing, to another; `paths`: files or directories.
@@ -519,6 +521,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           : { kind: 'unsupported', filepath, rawStatusMatrixCode };
       });
     },
+    pendingOperation: (verb) => pendingOperation(repo, verb),
     async commit({ message, author, committer, parents, amend }) {
       return git.commit({
         fs,

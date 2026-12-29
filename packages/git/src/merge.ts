@@ -17,6 +17,7 @@ import type { Fetched } from './fetch.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
 import { mergeBases } from './merge-base.ts';
+import { assertCanStart } from './merge-state.ts';
 import { type PullSettings, mergeFastForward, mergeOfPull, pullSettings } from './pull-settings.ts';
 import { branchOf, readHead, refsMeant } from './refs.ts';
 import { listRemotes } from './repo-config.ts';
@@ -50,6 +51,7 @@ export async function mergeRef(
   const { fs, dir } = repo;
   const { author, committer = author, cwd } = input;
   const feature = pull ? 'pull' : 'merge';
+  await assertCanStart(repo, 'merge');
   if (input.theirs === 'FETCH_HEAD') return mergeFetched(repo, input);
   // Of an id a branch is called by it gives the name only: the id stands for itself.
   const [named] = await refsMeant(repo, input.theirs);
@@ -128,6 +130,7 @@ export async function pullInto(
 ): Promise<void> {
   const { remote, author, committer, cwd } = args;
   const ref = branchOf((await readHead(repo)).ref);
+  await assertCanStart(repo, 'pull');
   const settings = await pullSettings(repo, ref, args);
   const { fetchHead, description, forMerge, gone } = await fetch();
   if (!forMerge) {
@@ -160,6 +163,7 @@ async function mergeFetched(repo: MergeRepo, input: MergeInput): Promise<MergeSu
 
 export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promise<string> {
   const { fs, dir } = repo;
+  const pending = await assertCanStart(repo, 'cherry-pick');
   const { commit } = await git.readCommit({ fs, dir, oid: input.oid });
   const parents = (await shallowCommits(repo)).has(input.oid) ? [] : commit.parent;
   const [base = EMPTY_TREE, second] = parents;
@@ -171,6 +175,7 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   if (ours === undefined) throw new NotImplementedError('git.cherry-pick.unborn');
   await repo.preflight([ours, input.oid, ...parents]);
   await refuseStaged(repo, 'cherry-pick', ours);
+  if (pending) throw new NotImplementedError('git.cherry-pick.in-progress');
   const subject = commit.message.split('\n', 1)[0];
   const labels = { ours: 'HEAD', theirs: `${input.oid.slice(0, 7)} (${subject})` };
   const refs = { base, ours, theirs: input.oid };

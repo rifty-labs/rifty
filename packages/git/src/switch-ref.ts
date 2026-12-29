@@ -18,6 +18,7 @@ import {
 import { absentOnProbe, isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
+import { clearOperation, pendingOperation } from './merge-state.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { branchNames, readHead, readRefs, refsMeant } from './refs.ts';
 import { configText, getSwitch, gitdirOf, setSettings } from './repo-config.ts';
@@ -77,6 +78,7 @@ export function blockedBy(
 export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<SwitchResult> {
   const { fs, dir } = repo;
   const { ref, create, startPoint, force = false, detach = false } = input;
+  const pending = await pendingOperation(repo, 'checkout');
   const current = async () => (await git.currentBranch({ fs, dir })) || undefined;
   const before = await current();
   const from = await git.resolveRef({ fs, dir, ref: 'HEAD' }).catch(orAbsent);
@@ -135,6 +137,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   } else if (ref !== 'HEAD' || detach) {
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
+  if (pending) await clearOperation(repo, pending);
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
   const after = await current();
@@ -142,6 +145,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const born = !exists && to !== undefined && ref === before;
   return {
     op: 'switch',
+    ...(pending?.kind === 'cherry-pick' ? { cancelledPick: true } : {}),
     target: after,
     oid: to,
     detached: after === undefined,

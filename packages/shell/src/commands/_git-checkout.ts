@@ -688,6 +688,8 @@ export async function doCheckout(
       // `--detach` asked for it: no advice.
       const silent = plan.detach || (advice === false && plan.ref !== 'HEAD');
       if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, silent ? 'switch' : 'checkout');
+      if (res.op === 'switch' && res.cancelledPick)
+        ctx.stderr.write('warning: cancelling a cherry picking in progress\n');
       return 0;
     }
 

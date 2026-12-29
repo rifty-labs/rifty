@@ -246,6 +246,7 @@ export type CheckoutInput =
 export type CheckoutResult =
   | {
       op: 'switch';
+      cancelledPick?: boolean;
       target: string | undefined;
       /** None on an unborn branch. */
       oid: string | undefined;

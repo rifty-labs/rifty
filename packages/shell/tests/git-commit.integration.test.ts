@@ -819,7 +819,7 @@ it('a merge of several branches not finished is refused, a branch of that name i
     [x()],
   );
   expect(rifty.said).toMatchObject([
-    { code: 128, err: expect.stringContaining('git.commit.MERGE_HEAD') },
+    { code: 128, err: expect.stringContaining('git.commit.octopus') },
   ]);
   const { git, rifty: free } = await both((r) => edits(r).git('branch', 'MERGE_HEAD'), [x()]);
   expect(free).toEqual(git);

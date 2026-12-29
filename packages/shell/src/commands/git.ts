@@ -1724,7 +1724,7 @@ async function runGit(
           prepared?.kind === 'checkout' ? prepared.plan : undefined,
         );
       case 'switch':
-        return doSwitch(g, args, ctx);
+        return doSwitch(g, args, ctx, root);
       case 'restore':
         if (prepared?.kind === 'restore-error') {
           return renderCheckoutOrFatal(prepared.error, ctx);

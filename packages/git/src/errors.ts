@@ -60,7 +60,7 @@ export class MergeRefusedError extends Error {
 /** git ends the command here on its own, whatever the files are. No branch moved, no file changed. */
 export class MergeStoppedError extends Error {
   constructor(
-    readonly reason: 'diverged' | 'no-fast-forward' | 'unclean' | 'empty' | 'refused',
+    readonly reason: 'diverged' | 'no-fast-forward' | 'unclean' | 'empty' | 'refused' | 'operation',
     message: string,
   ) {
     super(message);
