@@ -569,6 +569,7 @@ export function App(props: AppProps) {
   }
 
   const primaryTab = () => sessions().find((tab) => tab.id === bound()?.terminal.projectTabId());
+  const showStop = () => runState() === 'running' && !projectBusy() && !isCli();
   const showRun = () => !!primaryTab() && effectiveRunState() === 'stopped' && !projectBusy();
   const cannotRun = () =>
     !showRun() || projectAdmissionBlocked() || primaryTab()?.status !== 'idle';
@@ -1142,12 +1143,7 @@ export function App(props: AppProps) {
   }
 
   function archiveBlocked(): boolean {
-    return (
-      !workbenchReady() ||
-      projectBusy() ||
-      workbenchUnavailable() ||
-      effectiveRunState() !== 'stopped'
-    );
+    return projectAdmissionBlocked() || effectiveRunState() !== 'stopped';
   }
 
   async function exportArchive(): Promise<void> {
@@ -1561,7 +1557,7 @@ export function App(props: AppProps) {
         detail={modeLabel()}
         chatOpen={chatOpen()}
         showRun={showRun()}
-        showStop={runState() === 'running' && !projectBusy() && !isCli()}
+        showStop={showStop()}
         runDisabled={cannotRun()}
         onRun={() => void rerunProject()}
         onStop={() => void stopPrimaryProject()}
@@ -1764,6 +1760,7 @@ export function App(props: AppProps) {
           activeStarter={activeGlyph().label}
           dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
           onExport={() => void exportArchive()}
+          onStop={showStop() ? stopPrimaryProject : undefined}
           exportDisabled={archiveBlocked()}
           exportTitle={
             archiveBlocked()
@@ -1816,6 +1813,7 @@ export function App(props: AppProps) {
 
       <ProjectDialogs
         dialog={store.dialog()}
+        sessionOnly={storageMode() === 'memory'}
         ownerBlocked={projectAdmissionBlocked()}
         saveName={saveName()}
         renameName={renameName()}

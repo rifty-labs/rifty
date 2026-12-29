@@ -12,6 +12,7 @@ import { Icon } from './icons.tsx';
 
 export function ProjectDialogs(props: {
   dialog: Dialog;
+  sessionOnly?: boolean;
   ownerBlocked: boolean;
   saveName: string;
   renameName: string;
@@ -44,7 +45,7 @@ export function ProjectDialogs(props: {
                   el.querySelector<HTMLElement>('input, button:not(:disabled)')?.focus(),
                 );
                 onCleanup(() => {
-                  if (previous instanceof HTMLElement) previous.focus();
+                  if (previous instanceof HTMLElement) queueMicrotask(() => previous.focus());
                 });
               }}
               aria-labelledby="rf-dialog-title"
@@ -61,10 +62,15 @@ export function ProjectDialogs(props: {
                   Save as project
                 </h2>
                 <p class="rf-dialog__body">
-                  Your scratch becomes a named project. It autosaves from here on — no more Save
-                  button.
+                  {props.sessionOnly
+                    ? 'This project lasts only for this session. Export a copy before closing the tab.'
+                    : 'Your project autosaves in this browser.'}
                 </p>
+                <label class="rf-dialog__label" for="rf-project-name">
+                  Project name
+                </label>
                 <input
+                  id="rf-project-name"
                   class="rf-dialog__input"
                   aria-label="Project name"
                   value={props.saveName}

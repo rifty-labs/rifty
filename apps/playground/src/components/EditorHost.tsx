@@ -164,6 +164,9 @@ export function EditorHost(props: EditorHostProps) {
       fontLigatures: true,
       lineNumbersMinChars: 3,
       wordWrap: 'on',
+      // Prefer breaking at spaces over splitting paths and member expressions.
+      wordWrapBreakAfterCharacters:
+        monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
       wrappingIndent: 'indent',
       scrollBeyondLastLine: false,
       smoothScrolling: true,

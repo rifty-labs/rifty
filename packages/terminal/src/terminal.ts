@@ -1,4 +1,3 @@
-import { FitAddon } from '@xterm/addon-fit';
 import { type IImageAddonOptions, ImageAddon } from '@xterm/addon-image';
 import { type ISearchOptions, SearchAddon } from '@xterm/addon-search';
 import { SerializeAddon } from '@xterm/addon-serialize';
@@ -23,6 +22,7 @@ import {
 import { classifyClipboardKey } from './clipboard-keys.ts';
 import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
+import { fitViewport } from './fit-viewport.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
 import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
@@ -428,7 +428,7 @@ export interface RiftyTerminalOptions {
  */
 export class RiftyTerminal {
   private readonly term: Terminal;
-  private fit: FitAddon | null = null;
+  private fit: ReturnType<typeof fitViewport> | null = null;
   /** Set once the onboarding banner has printed (first mount); never reprinted. */
   private bannerPrinted = false;
   private readonly opts: RiftyTerminalOptions;
@@ -539,8 +539,8 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    this.fit = new FitAddon();
-    this.term.loadAddon(this.fit);
+    this.fit = fitViewport(this.term);
+    this.disposables.push(this.fit);
     this.loadWebglAddon();
     this.fit.fit();
     this.remeasureFontOnLoad();

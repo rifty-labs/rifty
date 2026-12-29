@@ -370,3 +370,110 @@ test('browser details explain when export is unavailable and offer a working dow
   expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
   await expect(panel).toBeHidden();
 });
+
+test('Split keeps the whole server update above the prompt after a screen clear', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+    timeout: 60000,
+  });
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// reflow\n');
+  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  const update = /hmr update \/src\/main\.js\s*>/;
+  const output = async () => (await rows.allTextContents()).join('');
+  await expect.poll(output, { timeout: 30000 }).toMatch(update);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect(page.getByTestId('preview')).toBeInViewport();
+  await expect(rows.first()).not.toContainText('main.js');
+  await expect.poll(output, { timeout: 2500 }).toMatch(update);
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect.poll(output).toMatch(update);
+});
+
+test('copy feedback leaves the port and all preview controls exposed', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await bootProjectFiles(page);
+  const toolbar = page.locator('.rf-preview__chrome');
+  await toolbar.getByRole('button', { name: 'Copy preview URL' }).click({ timeout: 60000 });
+  const feedback = page.getByText(/preview url copied/i);
+  await expect(feedback).toBeVisible();
+  const toolbarBottom = await toolbar.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await feedback.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
+    toolbarBottom,
+  );
+  const open = toolbar.getByRole('button', { name: 'Open preview in new tab' });
+  await open.click({ trial: true, timeout: 1200 });
+});
+
+test('a running project can be stopped and exported without leaving browser details', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60000,
+  });
+  await page.locator('[data-storage-badge]').click();
+  const panel = page.getByRole('region', { name: 'Browser details' });
+  const stop = panel.getByRole('button', { name: 'Stop server' });
+  await expect(stop).toBeVisible({ timeout: 1500 });
+  await stop.click();
+  const archive = panel.getByRole('button', { name: 'Export archive' });
+  await expect(archive).toBeEnabled({ timeout: 30000 });
+  const file = page.waitForEvent('download');
+  await archive.click();
+  expect((await file).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(panel).toBeHidden();
+});
+
+test('small split keeps file paths and member names together when wrapping source', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const lines = page.getByTestId('editor').locator('.view-line');
+  await expect(lines.first()).toBeVisible({ timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(
+      async () => (await lines.allTextContents()).some((text) => text.includes('project.files')),
+      { timeout: 2000 },
+    )
+    .toBe(true);
+  expect(
+    (await lines.allTextContents()).some((text) => text.includes('./project-summary.js')),
+  ).toBe(true);
+});
+
+test('the save dialog isolates its controls and returns focus to the projects list on cancel', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const chooser = page.getByTestId('launcher');
+  await chooser.getByRole('button', { name: /^Projects/ }).click();
+  const save = chooser.getByRole('button', { name: 'Save as project' });
+  await save.click();
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toBeFocused();
+  await expect(chooser).toBeHidden({ timeout: 1500 });
+  await page.keyboard.press('Escape');
+  await expect(save).toBeFocused();
+});
+
+test('search keeps a visible label across the laptop and compact toolbars', async ({ page }) => {
+  await bootProjectFiles(page);
+  const search = page.locator('[data-action=open-palette]');
+  for (const width of [1280, 1081, 1080, 1024, 941, 940, 800, 720, 670]) {
+    await page.setViewportSize({ width, height: 768 });
+    expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
+    await expect(search).toBeInViewport({ ratio: 0.99 });
+  }
+});

@@ -37,6 +37,7 @@ export function StatusBar(props: {
   dirty?: boolean;
   /** Click handler for the Export button (downloads the workspace archive). */
   onExport?: () => void;
+  onStop?: () => void;
   /** Disable Export (e.g. while the dev server is running). */
   exportDisabled?: boolean;
   /** Tooltip explaining what Export does / why it is disabled. */
@@ -197,7 +198,19 @@ export function StatusBar(props: {
           </p>
         </Show>
         <Show when={props.onExport}>
+          <Show when={props.exportDisabled}>
+            <p>
+              {props.onStop
+                ? 'Stop the project first to export your files.'
+                : 'Export is available when the project and its servers stop.'}
+            </p>
+          </Show>
           <div class="rf-browser-details__export">
+            <Show when={props.onStop}>
+              <button class="rf-btn" type="button" onClick={() => props.onStop?.()}>
+                <Icon name="stop" size={14} /> Stop server
+              </button>
+            </Show>
             <button
               class="rf-btn"
               type="button"
@@ -209,7 +222,6 @@ export function StatusBar(props: {
             >
               <Icon name="file-arrow-down" size={15} /> Export archive
             </button>
-            <Show when={props.exportDisabled}>Stop the project first</Show>
           </div>
         </Show>
         <strong class="rf-status__coi">

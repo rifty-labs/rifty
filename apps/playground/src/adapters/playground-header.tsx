@@ -91,7 +91,8 @@ export function PlaygroundHeader(props: {
       >
         <Icon name="search" size={16} />
         <span class="rf-cmdbar__hint">
-          Search workspace<span> and starters</span>
+          Search<span> workspace</span>
+          <span> and starters</span>
         </span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>

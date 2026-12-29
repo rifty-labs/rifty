@@ -154,7 +154,7 @@ export function PreviewPanel(props: {
     if (routedUrl === undefined) return;
     const url = new URL(routedUrl, globalThis.location?.href).href;
     const ok = await copyToClipboard(url);
-    if (ok) props.onNotify?.('Preview URL copied — for a separate tab use ↗', 'success');
+    if (ok) props.onNotify?.('Preview URL copied', 'success');
     else props.onNotify?.('Could not copy the preview URL', 'error');
   }
 

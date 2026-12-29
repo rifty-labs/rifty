@@ -416,7 +416,7 @@ body {
   }
 }
 @media (max-width: 1279px) {
-  .rf-cmdbar__hint span {
+  .rf-cmdbar__hint span:last-child {
     display: none;
   }
 }
@@ -451,6 +451,32 @@ body {
   }
   .rf-cmdbar__hint,
   .rf-cmdbar .rf-kbd {
+    display: none;
+  }
+}
+@media (min-width: 941px) and (max-width: 1080px) {
+  .rf-header {
+    padding-inline: 12px;
+  }
+  .rf-header__actions {
+    gap: 4px;
+  }
+  .rf-header__project,
+  .rf-header .rf-chip {
+    gap: 5px;
+  }
+  .rf-header .rf-btn,
+  .rf-header .rf-share {
+    padding-inline: 7px;
+  }
+  .rf-cmdbar {
+    width: 92px;
+    gap: 6px;
+  }
+  .rf-cmdbar__hint {
+    display: inline;
+  }
+  .rf-cmdbar__hint span {
     display: none;
   }
 }
@@ -503,7 +529,7 @@ body {
 }
 @media (max-width: 940px) {
   :root {
-    --rf-header-h: 88px;
+    --rf-header-h: 84px;
   }
   .rf-header {
     display: grid;
@@ -531,6 +557,13 @@ body {
     grid-template-columns: auto 34px minmax(0, 1fr);
     gap: 0 10px;
     padding-inline: 12px;
+  }
+  .rf-header[data-tools="true"] + .rf-shell {
+    --rf-tabbar-h: 40px;
+    --rf-consolehead-h: 36px;
+  }
+  .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
+    inset-block: 5px;
   }
 }
 @media (min-width: 670px) and (max-width: 940px) {
@@ -1983,7 +2016,7 @@ button.rf-status__item:not(:disabled):hover {
 }
 button.rf-status__item:disabled {
   cursor: default;
-  color: var(--rf-text-ghost);
+  color: var(--rf-text-faint);
 }
 .rf-status__branch {
   max-width: 24%;
@@ -2073,6 +2106,9 @@ button.rf-status__item:disabled {
 }
 .rf-browser-details__export .rf-btn:disabled {
   color: var(--rf-disabled);
+  background: transparent;
+  border-color: var(--rf-line-strong);
+  cursor: not-allowed;
   opacity: 1;
 }
 .rf-app:has(.rf-editorarea:is([data-surface="preview"], [data-surface="terminal"]))
@@ -2097,6 +2133,9 @@ button.rf-status__item:disabled {
 .rf-pcard__store[data-tone="warn"] svg,
 .rf-status__badge[data-tone="warn"] svg {
   color: var(--rf-warn);
+}
+.rf-status__badge[data-tone="warn"] > span {
+  color: #e3c698;
 }
 .rf-status__coi [data-coi] {
   text-transform: lowercase;
@@ -2259,13 +2298,14 @@ button.rf-status__item:disabled {
 
 .rf-toast {
   position: fixed;
-  top: calc(var(--rf-pad) + var(--rf-header-h) + 10px);
-  right: 18px;
+  bottom: calc(var(--rf-status-h) + 14px);
+  right: 14px;
   z-index: 1000;
   display: flex;
   align-items: center;
   gap: 9px;
-  max-width: 440px;
+  max-width: min(440px, 100vw - 28px);
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   font: 400 12.5px / 16px var(--rf-font-sans);
   color: rgba(255, 255, 255, 0.85);
@@ -3105,6 +3145,9 @@ button.rf-status__item:disabled {
 }
 
 /* ---- The five project dialogs (400px card, ADR-0165 §7/§9) ---- */
+.rf-app:has(.rf-dialog__veil) .rf-launcher__veil {
+  visibility: hidden;
+}
 .rf-dialog__veil {
   position: fixed;
   inset: 0;
@@ -3112,14 +3155,17 @@ button.rf-status__item:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px;
-  background: rgba(8, 9, 12, 0.55);
+  padding: 16px;
+  background: #07080bba;
+  backdrop-filter: blur(4px);
   animation: rf-fade 0.15s var(--rf-ease) both;
 }
 .rf-dialog {
   display: flex;
   flex-direction: column;
-  width: min(400px, calc(100vw - 48px));
+  width: min(400px, 100%);
+  max-height: 100%;
+  overflow: auto;
   padding: 22px;
   background: var(--rf-panel);
   border: 1px solid var(--rf-line-strong);
@@ -3156,8 +3202,12 @@ button.rf-status__item:disabled {
 }
 .rf-dialog__body {
   margin: 0 0 16px;
-  font: 400 12.5px / 19px var(--rf-font-sans);
-  color: var(--rf-text-faint);
+  font: 420 13px / 19px var(--rf-font-sans);
+  color: var(--rf-text-dim);
+}
+.rf-dialog__label {
+  margin-bottom: 6px;
+  font: 530 13px / 18px var(--rf-font-sans);
 }
 .rf-dialog__body strong {
   color: var(--rf-text-dim);
@@ -3176,7 +3226,7 @@ button.rf-status__item:disabled {
 }
 .rf-dialog__input:focus-visible {
   outline: none;
-  border-color: var(--rf-accent-border);
+  border-color: var(--rf-accent);
 }
 .rf-dialog__actions {
   display: flex;
