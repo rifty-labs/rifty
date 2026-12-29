@@ -244,6 +244,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     // FIFO queue: Blob payloads must be read async (arrayBuffer()), but a real
     // WebSocket still delivers frames in call order. Buffering every frame
     // behind a pending Blob keeps that order and makes bufferedAmount honest.
+    // Behind a Blob being read: as it is now, the program may change the buffer or transfer it.
+    if (socket.__sendPumping && !(data instanceof Blob)) data = structuredClone(data);
     socket.bufferedAmount += byteLengthOf(data);
     socket.__sendQueue.push(data);
     drainSendQueue(socket);
@@ -251,14 +253,11 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // close() enters CLOSING at once; its Close goes out behind the sends taken before it (Chromium).
   function drainSendQueue(socket) {
     if (socket.__sendPumping) return;
-    socket.__sendPumping = true;
     while (socket.__sendQueue.length) {
-      if (!socket.__activeChannel) {
-        socket.__sendPumping = false;
-        return;
-      }
+      if (!socket.__activeChannel) return;
       var item = socket.__sendQueue[0];
       if (typeof Blob !== 'undefined' && item instanceof Blob) {
+        socket.__sendPumping = true;
         item.arrayBuffer().then(function (buffer) {
           socket.__sendQueue.shift();
           socket.bufferedAmount -= item.size;
@@ -270,11 +269,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         }, function () {
           socket.__sendPumping = false;
           if (!socket.__activeChannel) return;
-          // Failed as Chromium fails it: the server loses the connection, nothing behind the Blob goes.
-          socket.__activeChannel.postMessage({ type: 'close', cid: socket.__cid, code: 1006, from: 'client' });
+          // Failed as Chromium fails it: Close 1001, then the end of the connection; nothing behind the Blob goes.
+          for (var code of [1001, 1006])
+            socket.__activeChannel.postMessage({ type: 'close', cid: socket.__cid, code: code, from: 'client' });
           socket.readyState = RiftyBridgeWebSocket.CLOSED;
           emit(socket, new Event('error'));
-          emit(socket, makeCloseEvent(1006, 'failed to read Blob websocket payload', false));
+          emit(socket, makeCloseEvent(1006, '', false));
           socket.__cleanup();
         });
         return;
@@ -283,7 +283,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       socket.bufferedAmount -= byteLengthOf(item);
       socket.__activeChannel.postMessage({ type: 'msg', cid: socket.__cid, data: item });
     }
-    socket.__sendPumping = false;
     if (socket.__closeFrame) socket.__sendClose();
   }
   function emit(socket, event) {
