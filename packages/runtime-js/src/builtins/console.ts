@@ -183,8 +183,9 @@ function bindStream(
     __proto__: null,
     configurable: true,
     get: () => replaced[name] ?? streams.stream(name),
+    // Its own put back: its lines take their way again.
     set: (stream: WritableLike) => {
-      replaced[name] = stream;
+      replaced[name] = stream === streams.stream(name) ? undefined : stream;
     },
   } as object);
 }

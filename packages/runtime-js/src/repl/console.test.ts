@@ -77,3 +77,22 @@ it("the next program's console keeps its methods when one before changed `Consol
   Console.prototype.log = log;
   expect(lines).toEqual(['x\n', 'g\n']);
 });
+
+// Without a sink of the host `process.stdout` writes through the console: a stream in the console's
+// place that writes there is no circle, and its own stream put back takes the lines as before.
+it('a stream in place of `_stdout` may write to process.stdout, and its own comes back', () => {
+  const lines: string[] = [];
+  const restore = installConsole({ stdout: (text) => lines.push(text), stderr: () => {} });
+  const page = console as unknown as { _stdout: { write(text: string): unknown } };
+  try {
+    const own = page._stdout;
+    page._stdout = { write: (text) => own.write(`own ${text}`) };
+    console.log('one');
+    page._stdout = own;
+    console.log('two');
+    riftyProcess.stdout.write('three');
+  } finally {
+    restore();
+  }
+  expect(lines).toEqual(['own one\n\n', 'two\n', 'three\n']);
+});

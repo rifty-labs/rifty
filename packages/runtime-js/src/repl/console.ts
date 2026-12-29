@@ -6,6 +6,7 @@ import {
   kIsConsole,
   markConsole,
 } from '../builtins/console.ts';
+import { setConsoleOutput } from '../builtins/process-stdio-writer.ts';
 
 export type { ConsoleSink };
 
@@ -56,7 +57,9 @@ export function installConsole(sink: ConsoleSink): () => void {
     );
   target.Console = Console;
   markConsole(target);
+  const output = setConsoleOutput(sink);
   return () => {
+    setConsoleOutput(output);
     keys.forEach((key, i) => {
       const own = original[i];
       if (own === undefined) Reflect.deleteProperty(target, key);
