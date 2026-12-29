@@ -7,7 +7,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type Admitted, envMissMessage, isBashLauncher, startFile } from './executable-file.ts';
+import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
 import { shText } from './sh-open.ts';
@@ -56,21 +56,36 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
+  diagnostic?: { denied?: (message: string) => void; where: string; name?: string },
 ): Promise<ShellCommandResult> {
   const { path } = file;
-  // Without a Node executor only the machine's own bash runs.
-  if (!execBin && !isBashLauncher(fs.readFileBytesSync(path))) {
+  const noExecutor = () => {
     ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
     return 126;
+  };
+  let started: ReturnType<typeof startFile>;
+  try {
+    started = startFile(fs, file, args, ctx, externalNpx);
+  } catch (error) {
+    if (!execBin && error instanceof NotImplementedError) return noExecutor();
+    throw error;
   }
-  const started = startFile(fs, file, args, ctx, externalNpx);
+  if (!execBin && (started.kind === 'sh' || started.kind === 'sh-words')) return noExecutor();
   switch (started.kind) {
+    case 'denied':
+      if (diagnostic?.denied) {
+        diagnostic.denied(`${cmd}: Permission denied`);
+        return cmd.includes('/') ? 126 : 127;
+      }
+      ctx.stderr.write(`${diagnostic?.where ?? ''}${file.spelled}: Permission denied\n`);
+      return 126;
     case 'bash':
       return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
     case 'node':
+      if (!execBin) return noExecutor();
       if (started.options.length === 0) {
         const [spelled, ...rest] = started.argv;
-        return execBin!(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
+        return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
       }
       if (own.node === undefined) {
         throw new NotImplementedError(
@@ -94,6 +109,13 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
+      if (started.interpreter.endsWith('\r')) {
+        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
+        ctx.stderr.write(
+          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
+        );
+        return 126;
+      }
       // `/bin/sh` (dash) reports the failed execve as a miss: 127.
       ctx.stderr.write(
         `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,

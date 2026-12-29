@@ -1,18 +1,16 @@
 ---
 area: shell
 status: draft
-title: "Bash script files, hooks and stdin programs"
+title: "Bash conditions, arrays and stdin programs"
 created: 2026-12-26
-why: "A project build or Git hook that names a bash script cannot run it."
+why: "Project builds using [[ … ]] or arrays stop before the first command."
 sources: [docs/public/compat/shell.md, docs/public/compat/process.md, bash 5.3.9]
 code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 ---
 
 ## Remaining
 
-- `bash file args`, `#!/bin/bash`, `#!/usr/bin/env bash` with whole-file preflight (ADR-0618).
-  Compare `npm run build`, an executable Git hook and Husky calling bash with Linux in both Chromium tiers.
-- `[[ … ]]`, `OSTYPE`, indexed arrays. Then `pushd/popd` and process substitution by program.
+- `[[ … ]]`, `OSTYPE`, indexed arrays, `declare`. Then `pushd/popd` and process substitution by program.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.
 - Not bash's yet: `SHLVL` of the last program (one more), `$?` after a profile's `return n`, `$SHELL`, `$TERM`, `$HISTCMD`

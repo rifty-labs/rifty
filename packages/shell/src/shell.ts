@@ -329,7 +329,8 @@ export class Shell {
     let parsed: ReturnType<typeof parseLine>;
     const profiles = [];
     const syntax = this.syntax;
-    let source: Source = { text: line, file: options.file };
+    const input = { text: line, file: this.bashStart?.file };
+    let source: Source = this.bashStart ? input : { text: line, file: options.file };
     try {
       if (this.bashStart?.login) {
         for (const profile of loginProfiles(this.activeFileSystem(), state.get('HOME'))) {
@@ -339,7 +340,7 @@ export class Shell {
             parsed: parseLine(source.text, { ...syntax, file: source.file }),
           });
         }
-        source = { text: line };
+        source = input;
       }
       parsed = parseLine(source.text, { ...syntax, file: source.file });
     } catch (error) {
@@ -378,7 +379,7 @@ export class Shell {
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, { text: line }).run(
+        await new Runner(this.host(scope), fds, input).run(
           parsed.program,
           state,
           fds,
@@ -471,6 +472,7 @@ export class Shell {
       signal,
       last: !!this.bashStart || scope.options.last === true,
       bashProgram: !!this.bashStart,
+      bashFile: !!this.bashStart?.file,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -777,6 +779,11 @@ export class Shell {
         args,
         ctx,
         !this.commands.has('npx'),
+        {
+          denied: dash ? call.report : undefined,
+          where: call.where,
+          name: this.bashStart ? this.name : undefined,
+        },
       );
   }
 }

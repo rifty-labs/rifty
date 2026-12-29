@@ -21,7 +21,12 @@ import {
   DASH_BUILTIN_NAMES,
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
-import { lacksInterpreter, pathDirectories, programDirName } from './executable-file.ts';
+import {
+  deniedBash,
+  lacksInterpreter,
+  pathDirectories,
+  programDirName,
+} from './executable-file.ts';
 import { reach, spellings } from './program-dirs.ts';
 import type { ShellCommand } from './types.ts';
 
@@ -118,11 +123,14 @@ export class CommandResolver {
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
     // What stands there without running: the search goes on, the last one is the error.
+    let denied: CommandResolution | undefined;
     let reason: MissReason = name === '' ? 'directory' : 'bare';
     for (const spelled of spellings(name, env.PATH ?? '')) {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file') {
-        if (!lacksInterpreter(fs, reached.path))
+        if (deniedBash(fs, reached))
+          denied ??= { kind: 'file', path: reached.path, spelled, source: 'path' };
+        else if (!lacksInterpreter(fs, reached.path))
           return { kind: 'file', path: reached.path, spelled, source: 'path' };
       } else if (reached.kind !== 'missing') reason = 'directory';
       else if (reached.path) {
@@ -130,7 +138,7 @@ export class CommandResolver {
         if (program) return { kind: 'registered', command: program, spelled };
       } else if (reached.code === 'ELOOP') reason = 'loop';
     }
-    return { kind: 'miss', reason };
+    return denied ?? { kind: 'miss', reason };
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
@@ -142,14 +150,18 @@ export class CommandResolver {
     const path = env.PATH;
     if (path === undefined) return null;
     const fs = this.fileSystem();
+    let denied: CommandResolution | null = null;
     for (const spelled of spellings(name, path)) {
       const reached = reach(fs, cwd, spelled);
-      if (reached.kind === 'file')
-        return { kind: 'file', path: reached.path, spelled, source: 'path' };
+      if (reached.kind === 'file') {
+        const file = { kind: 'file', path: reached.path, spelled, source: 'path' } as const;
+        if (!deniedBash(fs, reached)) return file;
+        denied ??= file;
+      }
       if (name === 'bash' && reached.kind === 'missing' && programDirName(reached.path ?? ''))
         return { kind: 'registered', command: this.registered.get(name)!, spelled };
     }
-    return null;
+    return denied;
   }
 
   resolveBin(name: string, cwd: string): CommandResolution {

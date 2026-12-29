@@ -1,7 +1,6 @@
 /**
  * The one executor of a parsed program (ADR-0618): lists, pipelines, subshells, expansion and
- * redirects, as dash for a sh file and a `sh -c` line, as bash for a typed line. What a command
- * is and may be belongs to the host, shell.ts.
+ * redirects. The host (shell.ts) supplies commands and selects bash or dash.
  */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
@@ -50,6 +49,7 @@ export class Runner {
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
       ...{ dialect: host.dialect, name: host.name, fs: host.fs, bashProgram: host.bashProgram },
+      bashFile: host.bashFile,
       place: (name, { state, at }) => {
         if (name === 'LINENO') return String(this.line(at));
         if (name === 'FUNCNAME') return state.running;
@@ -106,7 +106,7 @@ export class Runner {
     main: boolean,
     profiles?: { source: Source; parsed: Parsed }[],
   ): Promise<void> {
-    const last = this.host.bashProgram && program.at(-1);
+    const last = this.host.bashProgram && !this.host.bashFile && program.at(-1);
     if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
     if (!profiles?.length)
       return this.finish(() => this.list(program, state, fds, main), state, fds, main);
