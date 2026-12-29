@@ -25,7 +25,7 @@ import {
 import { SH_PATH } from './executable-file.ts';
 import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
-import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
+import { type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
 import { openShFile, readShFile } from './sh-open.ts';
 import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
@@ -184,20 +184,12 @@ async function runSh(
   }
 }
 
-/** `sh -c <line>`. */
-function shellProgram(
-  { line, ...sh }: Extract<ShInvocation, { kind: 'line' }>,
-  argv0: string,
-  options: ShellChildCommandOptions,
-) {
-  return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
-    if (line !== undefined)
-      return runSh({ ...sh, text: line, zero: sh.zero ?? argv0 }, options, io);
-    io.stderr.write(
-      sh.bash ? `${argv0}: -c: option requires an argument\n` : 'sh: 0: -c requires an argument\n',
-    );
-    return { code: 2, signal: null };
-  };
+function failed(
+  io: ChildCommandIo,
+  { code, message }: { code: number; message: string },
+): ProcessExit {
+  io.stderr.write(message);
+  return { code, signal: null };
 }
 
 const shFile = (argv: readonly string[], options: ShellChildCommandOptions) =>
@@ -218,17 +210,19 @@ function shellLookup(
 ): ChildCommandLookup {
   try {
     const invocation = parseShInvocation(args);
-    if (invocation.kind === 'line')
-      return { kind: 'program', run: shellProgram(invocation, name, options) };
+    if (invocation.kind === 'line') {
+      const { line, zero = name, ...sh } = invocation;
+      return {
+        kind: 'program',
+        run: async (io) =>
+          line === undefined
+            ? failed(io, { code: 2, message: 'sh: 0: -c requires an argument\n' })
+            : runSh({ ...sh, text: line, zero }, options, io),
+      };
+    }
     const opened = openShFile(fs, name, invocation.file, at.cwd);
     if ('path' in opened) return shFile(fileArgv(invocation, args), options);
-    return {
-      kind: 'program',
-      run: async (io) => {
-        io.stderr.write(opened.message);
-        return { code: opened.code, signal: null };
-      },
-    };
+    return { kind: 'program', run: async (io) => failed(io, opened) };
   } catch (error) {
     if (error instanceof NotImplementedError) return { kind: 'refusal', error };
     throw error;
@@ -290,10 +284,7 @@ export async function runShFile(
     if (error instanceof NotImplementedError) return refusedRun(io, error);
     throw error;
   }
-  if (!('text' in read)) {
-    io.stderr.write(read.message);
-    return { code: read.code, signal: null };
-  }
+  if (!('text' in read)) return failed(io, read);
   const { text, path } = read;
   const program = {
     text,
@@ -329,8 +320,9 @@ export function createShellChildCommands(
             async run(io) {
               const { bashInvocation } = await import('./child-shell.ts');
               try {
-                const invocation = bashInvocation(args, path, name, at.env);
-                return await shellProgram({ kind: 'line', ...invocation }, name, options)(io);
+                const invocation = bashInvocation(args, path, name, fs, at);
+                if ('code' in invocation) return failed(io, invocation);
+                return await runSh(invocation, options, io);
               } catch (error) {
                 if (!(error instanceof NotImplementedError)) throw error;
                 return refusedRun(io, error, 'bash: ');

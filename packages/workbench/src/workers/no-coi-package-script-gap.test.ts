@@ -20,7 +20,7 @@ show(spawnSync('node-gyp-x', { ...shell, stdio: 'inherit' }));
 try { execSync('node-gyp-x --version', { stdio: 'pipe' }) } catch (error) { console.log(error.message, error.status) }`;
 
 const BLOCKS = `const { spawnSync } = require('node:child_process');
-for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v', 'time none'])
+for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v', 'time none', './run.bash', 'bash run.bash', 'bash none.bash'])
   try { console.log(line, spawnSync(line, { shell: true }).status) } catch (error) { console.log(line, error.feature) }
 // Without PATH sh looks in its own default.
 try { console.log(spawnSync('tool', { shell: true, env: {} }).status) } catch (error) { console.log('tool', error.feature) }`;
@@ -39,8 +39,9 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
     '/project/misses.cjs': MISSES,
     '/project/blocks.cjs': BLOCKS,
     '/usr/local/bin/tool': '#!/bin/sh\necho tool\n',
+    '/project/run.bash': '#!/bin/bash\necho "${BASH_VERSION:+bash}"\n',
   });
-  fs.chmodSync('/usr/local/bin/tool', 0o755);
+  for (const file of ['/usr/local/bin/tool', '/project/run.bash']) fs.chmodSync(file, 0o755);
   setSyncMirror(fs);
   installProcessGlobals();
   installProjectShell();
@@ -123,6 +124,9 @@ it('a synchronous child whose program is not there ends as in Node, any other is
         'node -v',
         'yarn -v',
         'time none',
+        './run.bash',
+        'bash run.bash',
+        'bash none.bash',
         'tool',
       ]
         .map((line) => `${line} child_process.spawnSync\n`)

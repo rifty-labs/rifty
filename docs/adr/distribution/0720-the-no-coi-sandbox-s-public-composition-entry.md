@@ -61,7 +61,7 @@ reports are later PRs' (map item 7).
    `@riftydev/service-worker/sw`, `createSandbox` with `requireCrossOriginIsolation: false`).
    The set: base, `child-process`, `worker-threads`, `zlib`; every other id absent.
 4. **Building blocks** (names proposed; their PR may rename before publish): `no-coi/worker`
-   (`startNoCoiWorker`), `no-coi/owner` (`startNoCoiOwner`), `no-coi/program` (`noCoiProgram`),
+   (`startNoCoiWorker`), `no-coi/owner` (`noCoiOwner`), `no-coi/program` (`noCoiProgram`),
    `no-coi/child` (`noCoiChild`), `no-coi/absent` (every absence: io's, shell's exec without sh,
    native twins' child hook), one per Node-stage capability (`no-coi/child-process`, …,
    `no-coi/git`; the last only once the shell composes without git: until then git is an id, its
@@ -116,7 +116,7 @@ reports are later PRs' (map item 7).
   `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the snapshot; two page
   functions for one boot; "is net composed" means knowing which rows net backs.
 - A drift between the stage files the owner is handed is caught at Worker start or the first
-  program, not at build; a landing failure comes after ready; a Worker entry that starts its child realm with another module
-  than the owner's `child` is not caught (#1877's ADR-0622 row).
+  program, not at build; a landing failure comes after ready. The child module is stated once, the
+  Worker entry's child stage, which the owner checks (ADR-0622 2026-12-29).
 - Hard to take back: the ids (hosts' code, error texts), the subpath names, the four-stage-file
   contract, the report rows' shape.
