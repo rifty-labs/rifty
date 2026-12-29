@@ -24,19 +24,21 @@ import { deprecate, inspect, promisify } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
 type Call = (...args: unknown[]) => unknown;
-type Records = (of: string, args: readonly unknown[]) => unknown;
+type Asked = 'callback' | 'promise';
+export interface Resolvers {
+  /** `dns.Resolver` and `dns.promises.Resolver`. */
+  readonly classes: Readonly<Record<Asked, object>>;
+  /** A function of `dns`, by the servers of `program`. */
+  ask(program: object, kind: Asked, name: string, args: readonly unknown[]): unknown;
+  setServers(program: object, kind: Asked, servers: unknown): void;
+}
 export interface NodeSockets extends NetAddresses {
   dgram(): Record<string, unknown>;
   openSockets(): ReadonlySet<object>;
   closeSockets(before?: ReadonlySet<object>): void;
   readonly lookupService: Call;
-  readonly reverse: Call;
-  readonly resolveRecords: Records;
-  readonly promises: {
-    readonly lookupService: Call;
-    readonly reverse: Call;
-    readonly resolveRecords: Records;
-  };
+  readonly promises: { readonly lookupService: Call };
+  readonly resolvers: Resolvers;
 }
 
 let loaded: NodeSockets | undefined;

@@ -4,7 +4,7 @@ import { nodeSocketsUrl } from './generated/asset-url.ts';
 const FILE: AssetFile = {
   name: 'node-sockets.js',
   neededBy:
-    'node:dgram / net.BlockList / net.SocketAddress / dns.lookupService / dns.resolve / dns.reverse',
+    'node:dgram / net.BlockList / net.SocketAddress / dns.lookupService / dns.resolve / dns.reverse / dns.Resolver',
   sibling: atLoad(nodeSocketsUrl),
 };
 

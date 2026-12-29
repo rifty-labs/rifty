@@ -1,12 +1,15 @@
 {
   "node": "v24.16.0",
   "esbuild": "0.28.0",
-  "sha256": "43d8a3cbccdca89541590e25a2e3d95f7d1bf4f78cfedec1562b1c61ea1398d8",
+  "sha256": "13a930cc5b90e580e833da503c2ad529f2b7d0978ce658efc552053d8b843007",
   "sources": {
     "lib/internal/socketaddress.js": "95cb2dcb091311231f62fc08bddc62e00b1db85d915452055821c7597a16248a",
     "lib/internal/blocklist.js": "bb4d6987dc2f1e22022a1b717ae1da1a8bd769632afa0a856cf260af29a41d50",
     "lib/internal/dgram.js": "73e0473fab2c7cbd9316a0336bfa0ed240225f729c12ab001175c64551db0d10",
     "lib/dgram.js": "549ed75e584e648f185581b04774ec93afd43d72653bdd0cb5bd2c69f96cdff1",
+    "lib/internal/dns/utils.js": "551792e7d334ab57d7be038458753365bf089f0c550f27c4bc1a16575f2f64ff",
+    "lib/internal/dns/callback_resolver.js": "40546f29bdb814a2e5079eb94e424c31acda1a66adf74336333da1b2508c7480",
+    "lib/internal/dns/promises.js": "4ec3decfd8904de186de4f02704f064c320480ac6895f678430b1cc96a67d8b9",
     "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
   }
 }

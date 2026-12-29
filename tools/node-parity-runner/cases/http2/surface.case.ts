@@ -20,7 +20,7 @@ const c: ParityCase = {
     console.log('createServer', typeof http2.createServer);
     console.log('createSecureServer', typeof http2.createSecureServer);
     console.log('connect', typeof http2.connect);
-    console.log('getDefaultSettings', typeof http2.getDefaultSettings);
+    console.log(http2.getDefaultSettings(), http2.getDefaultSettings() === http2.getDefaultSettings());
     console.log('getPackedSettings', typeof http2.getPackedSettings);
     console.log('getUnpackedSettings', typeof http2.getUnpackedSettings);
     console.log('performServerHandshake', typeof http2.performServerHandshake);

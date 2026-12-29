@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// `localhost` needs no name server: c-ares answers it.
+// `localhost`, as the name server of a machine answers it (systemd-resolved).
 export default {
   code: `
     const dns = require('node:dns');
