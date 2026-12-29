@@ -1124,3 +1124,63 @@ it('diff in a conflict is refused by name, also as a patch', async () => {
   expect(rifty.said.slice(0, 3)).toMatchObject([refused, refused, refused]);
   expect(rifty.said.slice(3)).toEqual(git.said.slice(3));
 });
+
+const spaced = `${HEAD}@@ -1,2 +1,2 @@\n-1\n+one  \n 2\n`;
+it.each(['fix', 'strip', 'error', 'error-all', 'bogus', 'Warn', ''])(
+  'git apply does not pass over apply.whitespace = %j',
+  async (value) => {
+    const { git, rifty } = await session(
+      (r) => r.git('config', 'apply.whitespace', value).write('x', counted(2)).write('p', spaced),
+      [['apply', 'p']],
+    );
+    expect(git.files).not.toContain('x one  \n2\n');
+    const known = /^(fix|strip|error|error-all)$/.test(value);
+    if (known)
+      expect(rifty.said).toMatchObject([
+        { code: 128, out: '', err: expect.stringContaining('git.apply.whitespace') },
+      ]);
+    else expect(rifty.said).toEqual(git.said);
+    expect(rifty.files).toContain(`x ${counted(2)}`);
+  },
+);
+
+it.each(['warn', 'nowarn'])('git apply applies with apply.whitespace = %s', async (value) => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'apply.whitespace', value).write('x', counted(2)).write('p', spaced),
+    [
+      ['apply', 'p'],
+      ['-c', `apply.whitespace=${value}`, 'apply', 'p'],
+    ],
+  );
+  expect(git.files).toContain('x one  \n2\n');
+  expect(rifty.said).toMatchObject([{ code: 0 }, { code: 1 }]);
+  expect(rifty.files).toEqual(git.files);
+});
+
+it.each([
+  [
+    'a hunk without a change',
+    counted(4),
+    `${HEAD}@@ -1,2 +1,2 @@\n 1\n 2\n@@ -3,2 +3,2 @@\n-3\n+N\n 4\n`,
+  ],
+  ['an empty hunk that deletes', '', '--- a/x\n+++ /dev/null\n@@ -0,0 +0,0 @@\n'],
+])('git apply stops at %s', async (_, text, patch) => {
+  const { git, rifty } = await appliedTo(text, patch);
+  expect(git.said).toMatchObject([{ code: 128 }]);
+  expect(rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.apply.corrupt') },
+  ]);
+  expect(rifty.files).toEqual(git.files);
+});
+
+it.each([
+  ['with CR at the end', '1\r\n2\r\n', '1970-01-01 00:00:00 +0000', '\r\n'],
+  ['of 60 minutes', counted(2), '1970-01-01 01:60:00 +0200', '\n'],
+  ['of a zone of 60 minutes', counted(2), '1970-01-01 01:00:00 +0060', '\n'],
+])('git apply takes no time 0 from one %s', async (_, text, time, end) => {
+  const patch = `--- a/x\t2020-01-01 00:00:00 +0000\n+++ b/x\t${time}\n@@ -1,2 +0,0 @@\n-1\n-2\n`;
+  const { git, rifty } = await appliedTo(text, patch.replaceAll('\n', end));
+  expect(git.said).toMatchObject([{ code: 0 }]);
+  expect(git.files).toContain('x ');
+  expect(rifty).toEqual(git);
+});

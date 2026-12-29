@@ -96,6 +96,7 @@ import {
   ApplyPathFailure,
   type PatchFile,
   applyHunks,
+  assertWhitespace,
   readPatch,
 } from './_git-patch.ts';
 import { doRevParse } from './_git-rev-parse.ts';
@@ -1046,6 +1047,7 @@ async function readApplySource(
 }
 
 async function doApply(
+  g: Git,
   args: string[],
   ctx: CommandContext,
   vfs: Vfs,
@@ -1054,6 +1056,7 @@ async function doApply(
   let source: ApplySource;
   try {
     source = parseApply(args);
+    assertWhitespace(await g.getConfig('apply.whitespace'));
     const patch = await readApplySource(vfs, ctx, source);
     const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
     const actions = await planApply(vfs, root, files);
@@ -1759,7 +1762,7 @@ async function runGit(
       case 'revert':
         return doRevert(g, args, portableCtx);
       case 'apply':
-        return doApply(args, portableCtx, vfs, root);
+        return doApply(g, args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, root);
       case 'rev-parse':

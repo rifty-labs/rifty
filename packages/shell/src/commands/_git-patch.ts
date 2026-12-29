@@ -62,7 +62,8 @@ const refusal = (why: string) => new NotImplementedError(`git.apply.${why}`);
 /** `diff -N` gives a file that is not there the time 0. In the forms git takes for it, as measured. */
 function isNoTime(raw: string): boolean {
   const [, day, hour, minute, sign, zone, rest] =
-    /\t(1969-12-31|1970-01-01) (\d\d):(\d\d):00(?:\.0+)? ([+-])(\d\d):?(\d\d)\r?$/.exec(raw) ?? [];
+    /\t(1969-12-31|1970-01-01) (\d\d):([0-5]\d):00(?:\.0+)? ([+-])(\d\d):?([0-5]\d)$/.exec(raw) ??
+    [];
   if (day === undefined) return false;
   const east = (Number(zone) * 60 + Number(rest)) * (sign === '+' ? 1 : -1);
   return (day === '1970-01-01' ? 0 : -1440) + Number(hour) * 60 + Number(minute) === east;
@@ -118,7 +119,8 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
     if (old > hunk.oldLines || now > hunk.newLines) return 'corrupt';
     hunk.lines.push({ op, text: line.slice(1) });
   }
-  return hunk;
+  // Nor does git take one that changes nothing.
+  return hunk.lines.some(({ op }) => op !== ' ') ? hunk : 'corrupt';
 }
 
 function sectionsOf(text: string): Section[] {
@@ -245,6 +247,13 @@ export function readPatch(text: string, directory: string): PatchFile[] {
   return files;
 }
 
+/** `apply.whitespace`: rifty writes what the patch says, without a word of white space. */
+export function assertWhitespace(value: string | undefined): void {
+  if (value === undefined || value === 'warn' || value === 'nowarn') return;
+  if (/^(?:fix|strip|error|error-all)$/.test(value)) throw refusal('whitespace');
+  throw new ApplyPathFailure(`unrecognized whitespace option '${value}'`, 128);
+}
+
 function linesOf(text: string): string[] {
   if (text === '') return [];
   if (!text.endsWith('\n')) throw refusal('no-newline');
@@ -252,9 +261,9 @@ function linesOf(text: string): string[] {
 }
 
 /**
- * git looks for the lines of a hunk, as measured: one that begins at line 0 or 1 stands only at the
- * beginning, one with no context below only at the end of the file. rifty takes the place the hunk names
- * and refuses where git would take another.
+ * git looks for the lines of a hunk, as measured without settings: one whose old lines begin at 0 or 1
+ * stands only at the beginning, one with no context below only at the end of the file. rifty takes the
+ * place the hunk names and refuses where git would take another.
  */
 export function applyHunks(text: string, hunks: readonly PatchHunk[], filepath: string): string {
   let image = linesOf(text);
