@@ -163,11 +163,13 @@ export async function stagedNames(
   const skipped =
     limit > 0 && added.size * deleted.size > limit * limit ? Math.max(added.size, deleted.size) : 0;
   if (skipped) return finish(skipped);
+  const [left, wanted] = [[...deleted].filter(regular), [...added].filter(regular)];
+  // One side alone is not read.
+  if (!left.length || !wanted.length) return finish(0);
   // By span, who has it: files with nothing in common are never compared.
   const sources: { src: BlobRef; size: number }[] = [];
   const holders = new Map<string, [at: number, bytes: number][]>();
-  for (const src of deleted) {
-    if (!regular(src)) continue;
+  for (const src of left) {
     const { counts, size } = await measure(src);
     const at = sources.push({ src, size }) - 1;
     for (const [span, bytes] of counts) {
@@ -176,8 +178,7 @@ export async function stagedNames(
       else holders.set(span, [[at, bytes]]);
     }
   }
-  for (const dst of added) {
-    if (!regular(dst)) continue;
+  for (const dst of wanted) {
     const { counts, size } = await measure(dst);
     const common = new Float64Array(sources.length);
     for (const [span, bytes] of counts)

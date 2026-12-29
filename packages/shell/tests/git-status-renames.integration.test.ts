@@ -1,5 +1,5 @@
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, session } from './_host-git.ts';
+import { Repo, base, native, session } from './_host-git.ts';
 
 const text = 'one\ntwo\nthree\nfour\nfive\n';
 beforeAll(() => {
@@ -88,3 +88,28 @@ it('past the rename limit status lists both sides without a word', async () => {
   );
   expect(rifty.said).toEqual(git.said);
 });
+it.each(['added', 'deleted'])(
+  'a file %s with nothing left to pair it with is not read',
+  async (side) => {
+    const lost = ['update-index', '--add', '--cacheinfo', `100644,${'1'.repeat(40)},lost`];
+    const { git, rifty } = await session(
+      (r) => {
+        if (side === 'added') r.git('mv', 'gone', 'here').git(...lost);
+        else {
+          // A commit with a file whose object is not there.
+          r.git(...lost);
+          const tree = native(r.dir, ['write-tree', '--missing-ok']).out.trim();
+          const commit = native(r.dir, ['commit-tree', tree, '-m', 'lost']).out.trim();
+          r.git('update-ref', 'HEAD', commit).git('rm', '-q', '--cached', 'lost');
+          r.git('mv', 'gone', 'here');
+        }
+      },
+      [
+        ['diff', '--cached', '--name-status'],
+        ['status', '--porcelain'],
+      ],
+    );
+    expect(git.said).toMatchObject([{ code: 0 }, { code: 0 }]);
+    expect(rifty.said).toEqual(git.said);
+  },
+);
