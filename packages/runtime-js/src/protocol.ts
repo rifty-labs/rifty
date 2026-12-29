@@ -60,7 +60,8 @@ export type FsOperation =
       readonly options?: { readonly recursive?: boolean; readonly force?: boolean };
     }
   | { readonly op: 'rename'; readonly sourcePath: string; readonly targetPath: string }
-  | { readonly op: 'flush' };
+  /** `last`: with nothing left to save, the Worker frees its storage and ends with the answer. */
+  | { readonly op: 'flush'; readonly last?: true };
 
 export type FsRequest = FsOperation & { readonly id: number };
 
@@ -309,7 +310,8 @@ export type WorkerMessage =
   | { readonly type: 'stdout'; readonly chunk: string }
   | { readonly type: 'stderr'; readonly chunk: string }
   | { readonly type: 'result'; readonly result: EvalResult }
-  | { readonly type: 'fs-result'; readonly result: FsResult }
+  /** `ended`: the Worker's last word, and all its program wrote is in it. */
+  | { readonly type: 'fs-result'; readonly result: FsResult; readonly ended?: true }
   | { readonly type: 'pong' }
   /** Divergence / NotImplemented telemetry snapshot (T15). Posted by the worker
    * when the snapshot changes; surfaced host-side for the playground panel (T16). */

@@ -187,9 +187,9 @@ it('a server that let a client in keeps nothing of what that one sent before', a
   takePort(3011, 'bytes');
   const socket = await dial(3011);
   for (const byte of [1, 2, 3]) socket.write(Buffer.alloc(65_536, byte));
-  const kept: WeakRef<Uint8Array>[] = [];
+  const heard: WeakRef<Uint8Array>[] = [];
   const hear = (frame: PipeFrame): void =>
-    void ('data' in frame && kept.push(new WeakRef(frame.data)));
+    void ('data' in frame && heard.push(new WeakRef(frame.data)));
   let inflow: Inflow | undefined;
   const accept = async (connection: string, _realm: string, _from: unknown, given?: Inflow) => {
     // The client's first words are behind its knock.
@@ -203,11 +203,14 @@ it('a server that let a client in keeps nothing of what that one sent before', a
     3011,
     Object.assign(() => new Response(), { [kAccept]: accept }),
   );
-  await vi.waitFor(() => expect(kept).toHaveLength(3));
-  await vi.waitFor(() => {
+  await vi.waitFor(() => expect(heard).toHaveLength(3));
+  // Until they are gone, and a number: a failed `expect` keeps what it was given.
+  const left = () => heard.filter((ref) => ref.deref()).length;
+  for (let i = 0; i < 200 && left() > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
     collect();
-    expect(kept.filter((ref) => ref.deref())).toEqual([]);
-  });
+  }
+  expect(left()).toBe(0);
   inflow?.stop();
   socket.destroy();
   stop();

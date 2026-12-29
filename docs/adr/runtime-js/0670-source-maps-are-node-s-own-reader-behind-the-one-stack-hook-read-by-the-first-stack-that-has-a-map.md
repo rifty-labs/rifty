@@ -48,3 +48,7 @@ the reader in the start bundle, or read when maps are turned on (tsx turns them 
 - An embedder that copies the runtime's files copies one more.
 - Left out, in compat modules.md "Source maps": code given to `eval` and `Function`, the source line above
   a fatal report. `util.getCallSites`, whose `sourceMap` option reads the same maps, is absent whole.
+
+## Corrections
+
+- 2026-12-28 — §Consequences: `util.getCallSites` is there and reads the same maps (compat modules.md).

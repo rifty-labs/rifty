@@ -63,13 +63,6 @@ interface PortRecord {
   peer: PortRecord;
 }
 
-/** The other end of a pair made here, which stays here. */
-export interface KeptPeer {
-  readonly port: MessagePort;
-  /** All it hears will come from the thread the moved end goes to. */
-  readonly fresh: boolean;
-}
-
 /** The pairs that `worker_threads` splits, in every thread the same way. */
 export interface PortLinks {
   /** Runs `send`, which moves the listed ports with their ends. */
@@ -101,7 +94,6 @@ interface MessagePortRefState {
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
-  readonly peer: (port: object) => KeptPeer | undefined;
   readonly sync: MessagePortSync;
   /** `captureHeldPorts`. */
   readonly capture: () => () => void;
@@ -277,10 +269,6 @@ export function portLinks(): PortLinks | undefined {
 /** Delivery runs after the creating child's synchronous process scope. */
 export function messagePortOwner(port: object) {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
-}
-
-export function keptPeer(port: object): KeptPeer | undefined {
-  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
 }
 
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
@@ -734,12 +722,6 @@ export function installMessagePortReference(
       links,
       detached,
       owner: (port) => records.get(port)?.owner,
-      peer: (port) => {
-        const record = records.get(port);
-        return record === undefined || !wholePair(record) || record.peer.closed
-          ? undefined
-          : { port: record.peer.port, fresh: !record.posted };
-      },
       sync,
       capture() {
         const before = new Set(held);

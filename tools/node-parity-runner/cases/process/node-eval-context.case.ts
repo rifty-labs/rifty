@@ -122,7 +122,7 @@ for (;;) {
 }
 console.log(JSON.stringify({
   argv: [process.argv[0] === process.execPath, ...process.argv.slice(1)],
-  argv0Identity: process.argv0 === (process.platform === 'rifty' ? 'rifty' : process.execPath),
+  argv0: path.basename(process.argv0),
   execArgv: process.execArgv,
   filename: __filename,
   dirname: __dirname,
@@ -163,7 +163,7 @@ const isolationSource = String.raw`
 const child = require('./marker.cjs');
 console.log(JSON.stringify({
   arg: process.argv[1],
-  argv0Identity: process.argv0 === (process.platform === 'rifty' ? 'rifty' : process.execPath),
+  argv0: require('node:path').basename(process.argv0),
   marker: child.marker,
   moduleId: module.id,
   childParent: child.parentId,

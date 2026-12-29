@@ -51,7 +51,8 @@ const run = (start) => new Promise((resolve) => {
   const child = start();
   let out = '';
   for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (d) => { out += d; });
-  child.on('exit', (code) => setTimeout(() => resolve(out + code), 0));
+  // Its last output can come after 'exit'.
+  child.on('close', (code) => resolve(out + code));
 });
 (async () => {
   const c = fork('idle.cjs');
