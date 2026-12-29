@@ -143,7 +143,7 @@ test('an absent part refuses while the program is still held', async ({ page, br
   test.setTimeout(60_000);
   const held: Route[] = [];
   const asked = Promise.withResolvers<void>();
-  await page.route('**/workers/no-coi-owner-program.ts*', (route) => {
+  await page.route('**/workers/no-coi-program-core.ts*', (route) => {
     held.push(route);
     asked.resolve();
   });
