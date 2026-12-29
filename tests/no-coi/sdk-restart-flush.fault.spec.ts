@@ -253,16 +253,16 @@ test('restart right after a project file write: the write is told done, and noth
     null,
     `
     const project = sandbox.project({ root: '/app' });
-    const writing = project.fs.writeFile('a.txt', 'kept').then(() => 'done', (error) => error.name);
-    const { report } = await restart();
-    return { report, wrote: await writing, file: await project.fs.readFile('a.txt', 'utf8') };
+    const rounds = [];
+    for (const n of [1, 2, 3, 4, 5]) {
+      const writing = project.fs.writeFile('a.txt', 'kept ' + n).then(() => 'done', (error) => error.name);
+      const { report } = await restart();
+      rounds.push([await writing, report.unflushedWrites, await project.fs.readFile('a.txt', 'utf8').catch((error) => error.code)]);
+    }
+    return rounds;
     `,
   );
-  expect(value).toEqual({
-    report: { unflushedWrites: false, resident: null },
-    wrote: 'done',
-    file: 'kept',
-  });
+  expect(value).toEqual([1, 2, 3, 4, 5].map((n) => ['done', false, `kept ${n}`]));
 });
 
 // Beside a command nothing dies and the store is not sealed (ADR-0697): the Worker's own end alone frees it.

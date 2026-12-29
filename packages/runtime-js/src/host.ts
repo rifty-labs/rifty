@@ -776,7 +776,11 @@ function createRuntimeController(
           true,
         ),
       ),
-      stopGuest: (within) => requestStop(requestFs({ op: 'stop', within, id: nextId++ }, true)),
+      // Behind the calls made before it: a project's file call waits the same readiness before it is sent.
+      stopGuest: async (within) => {
+        await toolchainReady;
+        return requestStop(requestFs({ op: 'stop', within, id: nextId++ }, true));
+      },
       ended,
     },
     async restoreToolchainState(state) {

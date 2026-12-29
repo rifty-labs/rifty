@@ -1194,15 +1194,37 @@ describe('toolchain stopGuest() (ADR-0697)', () => {
       worker.emit({ type: 'fs-result', result: { id: request.request.id, ...result } } as never);
     };
     const refused = runtime.ending.stopGuest(1000);
+    await Promise.resolve();
     expect(worker.sent.at(-1)).toMatchObject({ request: { op: 'stop', within: 1000 } });
     answer({ ok: false, error: { name: 'SandboxToolchainBusyError', message: 'busy' } });
     await expect(refused).rejects.toMatchObject({ name: 'SandboxToolchainBusyError' });
     runtime.close();
     const stopped = runtime.ending.stopGuest(1000);
+    await Promise.resolve();
     answer({ ok: true });
     await expect(stopped).resolves.toBeUndefined();
     runtime.dispose();
   });
+});
+
+it('a project file call reaches the Worker ahead of a stop asked right after it', async () => {
+  installFakeWorker();
+  const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+  const worker = admitToolchain(runtime);
+  await runtime.toolchainReady;
+  const sent = worker.sent.length;
+  void runtime
+    .projectFs({ root: '/app' })
+    .writeFile('a.txt', 'a')
+    .catch(() => {});
+  void runtime.ending.stopGuest(1000).catch(() => {});
+  await Promise.resolve();
+  expect(
+    worker.sent
+      .slice(sent)
+      .map((m) => (m.type === 'fs' || m.type === 'toolchain' ? m.request.op : m.type)),
+  ).toEqual(['project-fs', 'stop']);
+  runtime.dispose();
 });
 
 describe('toolchain close()', () => {
