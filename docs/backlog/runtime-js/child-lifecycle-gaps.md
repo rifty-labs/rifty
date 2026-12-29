@@ -67,6 +67,8 @@ A launch that fails, in-process against Node 24.16.0 (2026-12-28, PR #1871): aft
 of its own when the program destroys a pipe itself; `connected` is already false in a pending `send`'s callback
 (Node: true); after `stdin.end()` without data stdin closes at once (Node: last); of two failed launches in a row
 the second's `close` comes later than Node's. The last two are main's too.
+`send` does not check its message (PR #1954 review): `undefined`, a function and `{ a: 1n }` give `true` and then
+`EPIPE`; Node throws `ERR_MISSING_ARGS`, `ERR_INVALID_ARG_TYPE` and a `TypeError`.
 
 2026-12-28, Chromium COI Workbench, after the exit status change. Run
 `fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.
