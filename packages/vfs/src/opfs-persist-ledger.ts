@@ -22,7 +22,7 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const path of this.failures.keys()) if (predicate(path)) return true;
+        for (const [path, { failure }] of this.failures) if (predicate(path, failure)) return true;
         return false;
       },
     };

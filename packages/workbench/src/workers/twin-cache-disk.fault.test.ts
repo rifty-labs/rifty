@@ -12,6 +12,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createPlaygroundProjectCatalog } from '../workbench/internal/playground-project-catalog.ts';
 import { definePlaygroundProject } from '../workbench/internal/playground-project-definition.ts';
 import { nativeReplica } from './native-replica.test-fixture.ts';
+import { createNoCoiInstallContext } from './no-coi-install-context.ts';
+import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
+import { createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createPlaygroundProjectAuthority } from './playground-project-authority.ts';
 import { TWIN_SAVE_TIMEOUT_MS, twinSave } from './twin-save.ts';
@@ -53,17 +56,19 @@ afterEach(() => {
 /** The files of one origin across pages. `room`: the largest segment it takes. `pause`: writes wait. */
 function disk() {
   let room = Number.POSITIVE_INFINITY;
+  let why = '';
   let gate: Promise<void> | null = null;
   let open = () => {};
   const directory = nativeReplica(async (step, size) => {
     if (step !== 'segment.write') return;
     await gate;
-    if (size > room) throw new DOMException('no room on the disk', 'QuotaExceededError');
+    if (size > room) throw new DOMException(why, 'QuotaExceededError');
   });
   return {
     directory,
-    limit: (bytes: number) => {
+    limit: (bytes: number, message = 'no room on the disk') => {
       room = bytes;
+      why = message;
     },
     pause: () => {
       gate = new Promise((resolve) => {
@@ -340,6 +345,108 @@ it.each(['synced', 'not synced'] as const)(
   },
 );
 
+it('leaves alone what the project had unsaved before the package, and gives it', async () => {
+  const files = disk();
+  const one = await page(files);
+  const big = `${dirname(one.main)}/big`;
+  files.limit(6 * 1024 * 1024);
+  one.authority.writeFileSync(big, new Uint8Array(7 * 1024 * 1024));
+  expect(await failed(one.fsSync)).toBe(1);
+  const path = await one.load();
+  expect(one.hits).toHaveLength(2);
+  // Refused once more it would have failed the package in its batch.
+  const report = await one.fsSync.flush();
+  expect(report.failures.map((failure) => failure.path)).toEqual([big]);
+  expect(one.authority.existsSync(`${path}/dist/native.js`)).toBe(true);
+  one.fsSync.closeAll();
+});
+
+it('saves the files of the refused batch past one the project had unsaved before', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  files.limit(1024 * 1024);
+  one.authority.writeFileSync(`${root}/big`, new Uint8Array(7 * 1024 * 1024));
+  expect(await failed(one.fsSync)).toBe(1);
+  one.onTarball(() => {
+    files.pause();
+    one.authority.writeFileSync(`${root}/earlier`, encoder.encode('earlier'));
+    void one.fsSync.flush();
+    setTimeout(() => {
+      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+      files.resume();
+    }, 100);
+  });
+  await expect(one.load()).rejects.toThrow(/no room on the disk/);
+  // Taken into the same batch again, the big one would have it refused again.
+  const report = await one.fsSync.flush();
+  expect(report.failures.map((failure) => failure.path)).toEqual([`${root}/big`]);
+  one.fsSync.closeAll();
+});
+
+it('tells the disk’s own reason past the report’s sample', async () => {
+  const files = disk();
+  const one = await page(files);
+  files.limit(0, 'an earlier refusal');
+  for (let i = 0; i < 25; i++) one.authority.writeFileSync(`/other-${i}`, encoder.encode('x'));
+  expect(await failed(one.fsSync)).toBe(25);
+  files.limit(1024 * 1024);
+  await expect(one.load()).rejects.toThrow(/^twin cache persistence failed: no room on the disk$/);
+  one.fsSync.closeAll();
+});
+
+it('saves the files of the refused batch without COI too', async () => {
+  const files = disk();
+  const { fsSync } = await installOpfsFs(files.directory, { layout: 'replica' });
+  const context = createNoCoiInstallContext();
+  const { fs } = context;
+  fs.mkdirSync('/app/node_modules', { recursive: true });
+  fs.writeFileSync(
+    '/app/node_modules/.package-lock.json',
+    encoder.encode(JSON.stringify({ packages: { 'node_modules/rollup': { version } } })),
+  );
+  fs.writeFileSync('/app/data.db', encoder.encode('old'));
+  expect(await failed(fsSync)).toBe(0);
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (!String(url).endsWith('.tgz')) {
+      const dist = { tarball, integrity: await computeIntegrity(packed) };
+      return Response.json({ name, versions: { [version]: { name, version, dist } } });
+    }
+    files.pause();
+    fs.writeFileSync('/app/earlier', encoder.encode('earlier'));
+    void fsSync.flush();
+    return new Response(packed);
+  });
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    () => fsSync.flush(),
+    () => JSON.stringify({ origin, base: origin }),
+    undefined,
+    context.twinDurability,
+  );
+  const prepared = prepare('/app');
+  await vi.waitFor(() => expect(fs.existsSync('/app/earlier')).toBe(true));
+  await vi.waitFor(() => {
+    const cache = fs
+      .readdirSync('/')
+      .find((entry) => `/${entry.name}`.startsWith(TWIN_CACHE_PREFIX));
+    expect(cache && fs.existsSync(`/${cache.name}/.rifty-twin-ready.json`)).toBe(true);
+  });
+  fs.writeFileSync('/app/data.db', encoder.encode('new'));
+  files.limit(1024 * 1024);
+  files.resume();
+  expect((await prepared).results[0]?.error).toMatch(/no room on the disk/);
+  expect(await failed(fsSync)).toBe(0);
+  fsSync.closeAll();
+  resetSyncMirror();
+
+  const later = await installOpfsFs(files.directory, { layout: 'replica' });
+  expect(text(later.fsSync, '/app/data.db')).toBe('new');
+  later.fsSync.closeAll();
+});
+
 it('downloads again after the page ended in the middle of the write', async () => {
   const files = disk();
   const one = await page(files, REPORT_MS);
@@ -388,7 +495,7 @@ it('gives a disk that never answers up at five minutes', async () => {
         fence: () => new Promise(() => {}),
       },
       '/projects/app/.twin+',
-    )(dir, new AbortController().signal);
+    ).flush(dir, new AbortController().signal);
     expect(TWIN_SAVE_TIMEOUT_MS).toBe(300_000);
     let answer: string | null | undefined;
     void said.then((value) => {

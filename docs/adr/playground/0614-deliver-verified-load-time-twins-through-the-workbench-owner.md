@@ -122,8 +122,9 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
   package, and `esbuild`'s postinstall ended the install with 1. The gate of «Gate the mount on this version's subtree in the
   full persistence ledger» stands. It now waits for the write's real end (`fence()`), five minutes at most: what one request
   of the download may take. Closing the project ends the wait.
-  - A refusal is as before, with the disk's reason in the error. What shared its batch, the project's own files, is written
-    again (`retryReplica`): the refusal left it unsaved until its next write.
+  - A refusal is as before, with the disk's reason in the error. What shared the batch of the refused cache, the project's own
+    files, is written again (`retryReplica`): that batch left it unsaved until its next write. What the project had unsaved
+    before the cache is left alone: taken into a batch again it could have that one refused too.
   - Rejected: to give the package before the disk has answered. A refusal that comes later finds the cache in use. Left there it
     closed the project at the user's next edit and kept small files unsaved; deleted, it was gone under the program and under
     whoever had kept its path.

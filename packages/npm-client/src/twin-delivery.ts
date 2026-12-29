@@ -16,7 +16,9 @@ interface Delivery {
   readonly cachePrefix: string;
   /** Why the disk does not hold `dir`, `null` when it does. Until `wait` aborts a write past its time is
    * waited for, not refused. */
-  readonly flush: (dir: string, wait?: AbortSignal) => Promise<string | null>;
+  readonly flush: (dir: string, wait: AbortSignal) => Promise<string | null>;
+  /** `dir` is refused and emptied: resolves once what its batch took along has been written again. */
+  readonly refused: (dir: string) => Promise<void>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -199,7 +201,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         await saved(dir);
       } catch (error) {
         resetVersion(fs, dir);
-        await flush(dir);
+        await options.refused(dir);
         throw error;
       }
     }

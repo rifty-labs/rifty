@@ -1,5 +1,5 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
-import { dirname, linkView, replicaRetry, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import { dirname, linkView, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command-installs.ts';
@@ -159,10 +159,7 @@ async function ownerTwins() {
     () => installContext.fs.flush(),
     () => httpRegistry,
     twinHost,
-    {
-      fence: installContext.fs.fence?.bind(installContext.fs),
-      retryReplica: replicaRetry(syncMirror()),
-    },
+    installContext.twinDurability,
   );
   return twins;
 }

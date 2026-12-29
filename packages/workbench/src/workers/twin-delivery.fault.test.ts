@@ -79,6 +79,7 @@ function registry(urlInMetadata = tarball) {
     createTwinDelivery({
       fs,
       cachePrefix: `${root}/.twin+`,
+      refused: async () => {},
       flush: async (dir) => {
         await flush(dir);
         return null;
@@ -299,6 +300,7 @@ it('joins publication before permitting project removal', async () => {
   const session = createTwinDelivery({
     fs,
     cachePrefix: `${root}/.twin+`,
+    refused: async () => {},
     registry: twinRegistry(origin, base, fetcher),
     registryKey: base,
     async flush(dir) {
@@ -571,6 +573,7 @@ it.each(['stall', 'metadata', 'tarball'] as const)(
     const session = createTwinDelivery({
       fs,
       cachePrefix: `${root}/.twin+`,
+      refused: async () => {},
       flush: async () => null,
       registryKey: base,
       registry: twinRegistry(origin, base, async (url, init) => {

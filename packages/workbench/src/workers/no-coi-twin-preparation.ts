@@ -177,7 +177,7 @@ export function createTwinPreparation(
         fs: store,
         host,
         cachePrefix,
-        flush: twinSave({ ...durability, flush }, cachePrefix, host),
+        ...twinSave({ ...durability, flush }, cachePrefix, host),
         registry: twinRegistry(origin, base, host?.fetch),
         registryKey: JSON.stringify([origin, base]),
       });

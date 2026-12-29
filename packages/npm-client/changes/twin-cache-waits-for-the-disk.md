@@ -1,1 +1,1 @@
-- `createTwinDelivery`: `flush` answers with the disk's reason or `null`, and takes the signal that ends its wait (ADR-0614).
+- `createTwinDelivery`: `flush` answers with the disk's reason or `null` and takes the signal that ends its wait; `refused` is called once a refused cache is emptied (ADR-0614).

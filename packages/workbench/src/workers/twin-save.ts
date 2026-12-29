@@ -12,7 +12,7 @@ export interface TwinStore {
   readonly retryReplica?: ((matches: (path: string) => boolean) => void) | undefined;
 }
 
-/** What the disk says of one twin's cache (ADR-0614). `prefix`: every twin's of this store. */
+/** The disk's side of twin delivery (ADR-0614). `prefix`: every twin's cache of this store. */
 export function twinSave(
   store: TwinStore,
   prefix: string,
@@ -20,30 +20,44 @@ export function twinSave(
     ReturnType<typeof captureTwinHost>,
     'setTimeout' | 'clearTimeout' | 'settle' | 'Promise'
   >,
-): (dir: string, wait?: AbortSignal) => Promise<string | null> {
+) {
   const { setTimeout, clearTimeout, Promise } = host ?? globalThis;
-  return async (dir, wait) => {
-    // One refused batch takes along what shared it: the project's own files are written again.
-    store.retryReplica?.((path) => !path.startsWith(prefix));
-    const refused = async () => {
-      const report = await store.flush();
-      const inside = (path: string) => path === dir || path.startsWith(`${dir}/`);
-      if (!report || !reportHasFailure(report, inside)) return null;
-      return report.failures.find(({ path }) => inside(path))?.message ?? 'its files are not saved';
-    };
-    const first = await refused();
-    if (first === null || !wait || wait.aborted || !store.fence) return first;
-    // `flush()` answers for a write after 30 s though it goes on (ADR-0358); the fence is its real end.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stop = () => {};
-    const enough = new Promise<void>((resolve) => {
-      stop = resolve;
-      timer = setTimeout(resolve, TWIN_SAVE_TIMEOUT_MS);
-      wait.addEventListener('abort', stop);
-    });
-    await (host?.settle ?? Promise).race([store.fence(), enough]);
-    clearTimeout(timer);
-    wait.removeEventListener('abort', stop);
-    return refused();
+  /** What the project had unsaved when a twin's files were not written yet: no batch of theirs lost it. */
+  const before = new Map<string, ReadonlySet<string>>();
+  const ask = async (dir: string): Promise<string | null> => {
+    const report = await store.flush();
+    let reason: string | null = null;
+    const others = new Set<string>();
+    if (report)
+      reportHasFailure(report, (path, failure) => {
+        if (path === dir || path.startsWith(`${dir}/`)) reason ??= failure?.message ?? 'not saved';
+        else if (!path.startsWith(prefix)) others.add(path);
+        return false;
+      });
+    if (reason === null) before.set(dir, others);
+    return reason;
+  };
+  return {
+    async flush(dir: string, wait: AbortSignal): Promise<string | null> {
+      const first = await ask(dir);
+      if (first === null || wait.aborted || !store.fence) return first;
+      // `flush()` answers for a write after 30 s though it goes on (ADR-0358); the fence is its real end.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let stop = () => {};
+      const enough = new Promise<void>((resolve) => {
+        stop = resolve;
+        timer = setTimeout(resolve, TWIN_SAVE_TIMEOUT_MS);
+        wait.addEventListener('abort', stop);
+      });
+      await (host?.settle ?? Promise).race([store.fence(), enough]);
+      clearTimeout(timer);
+      wait.removeEventListener('abort', stop);
+      return ask(dir);
+    },
+    async refused(dir: string): Promise<void> {
+      const known = before.get(dir);
+      store.retryReplica?.((path) => !path.startsWith(prefix) && !known?.has(path));
+      await store.flush();
+    },
   };
 }
