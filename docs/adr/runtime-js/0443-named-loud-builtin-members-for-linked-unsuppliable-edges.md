@@ -24,6 +24,13 @@ Date: 2026-09-23
 > the host can measure it, `NaN` elsewhere (2026-12-29); §1, §4, the rejected `performance.memory` row and `logHeapUsage` under
 > Consequences no longer cover them.
 
+> Correction 2026-12-29: `fs.statfs` and `fs.promises.statfs` of a project stored in OPFS answer from `navigator.storage.estimate()`;
+> the rejected "browser-derived values" row no longer covers them. `next/image` calls it (16.5.3: half of `bavail` × `bsize` is the
+> size of its cache) and kept no picture. The quota is what the store may take, so `blocks`, `bfree` and `bavail` are real for it;
+> `type`, `files`, `ffree` have no source and are 0, statfs(2)'s value of an undefined field. The realm that opened the store reads
+> it, a process asks it over `fs.space`, as `fs.writes` (ADR-0701). A store in memory has no such number: the named refusal stays,
+> the quota would be a lie about a tab's memory. `statfsSync` stays a refusal: in the realm of the store nothing can wait.
+
 ## Context
 
 ADR-0348 §2 takes builtin ESM names from the runtime object's enumerable keys

@@ -164,7 +164,12 @@ export const fsMatrix = {
     [
       '`statfsSync`',
       '❌',
-      "Present, every call throws: own enumerable member with Node's descriptor, so `import { statfsSync } from 'node:fs'` links (vitest 4.1.11 `cli-api`). A call throws `NotImplementedError('fs.statfsSync')` — no browser source for host filesystem statistics, never a fabricated value; `typeof` feature detection sees a function (ADR-0443). `statfs` / `promises.statfs` are present and throw the same way. Parity: `modules/builtin-loud-members-link`",
+      "Present, every call throws: own enumerable member with Node's descriptor, so `import { statfsSync } from 'node:fs'` links (vitest 4.1.11 `cli-api`). A call throws `NotImplementedError('fs.statfsSync')` — no synchronous browser source for the numbers, never a fabricated value; `typeof` feature detection sees a function (ADR-0443). The async forms have one (next row): the browser answers later, and this call cannot wait. Parity: `modules/builtin-loud-members-link`",
+    ],
+    [
+      '`statfs` / `promises.statfs`',
+      '⚠️',
+      "A project stored in the browser (OPFS), with and without COI: the numbers of `navigator.storage.estimate()`, the room the browser gives the whole site, not the disk: `blocks` from its `quota`, `bfree` = `bavail` from `quota` − `usage`, as the browser says them. `bsize` = `frsize` = 4096 is the unit of the counts. No browser tells the filesystem's type or counts its files: `type`, `files` and `ffree` are 0, as statfs(2) has a field a filesystem does not define. Arguments, `bigint` and errors as Node. A project in memory (`ephemeral`, or OPFS missing) and the isolate host: `NotImplementedError('fs.statfs')`, nothing measures that store. Parity `fs/statfs`, browser-unit and no-COI `statfs.spec.ts`",
     ],
     [
       'A NUL in a path; `utimes` edge times',
@@ -247,9 +252,9 @@ export const fsMatrix = {
       "Node v24.16.0's own `lib/internal/fs/glob.js` with its minimatch 10.2.5, generated from pinned sources (`pnpm check:node-glob-drift`): patterns, `exclude` (patterns or a function), `cwd` (a path or a file URL), `withFileTypes`, `followSymlinks`, order of results, argument errors. The first glob of a program reads `node-glob.js` (58 KB, 15 KB gzipped), a file beside the worker's own; without it the call throws naming the file (ADR-0640). A function replaced on `fs` after the first glob is used, Node keeps the earlier one. Parity `fs/glob-*` (random trees and patterns included), `tests/e2e/fs-glob.spec.ts`, `tests/no-coi/no-coi-node-glob.spec.ts`",
     ],
     [
-      '`statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',
+      '`promises.watch`, `Utf8Stream`',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: no host filesystem statistics in a browser realm (`statfsSync` row); `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
+      "Present, every call throws `NotImplementedError('fs.<name>')`: `promises.watch` iterates Node's own FSEvent handle, which rifty's `fs.watch` has none of (`backlog/runtime-js/fs-filehandle-named-gaps`); `Utf8Stream` (Node's experimental SonicBoom port) not ported (`backlog/runtime-js/fs-filehandle-named-gaps`)",
     ],
   ],
   tests: [
