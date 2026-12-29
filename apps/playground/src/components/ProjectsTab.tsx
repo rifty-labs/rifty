@@ -76,7 +76,7 @@ export function ProjectsTab(props: {
               <button
                 type="button"
                 title={scratchAction()}
-                class="rf-btn rf-btn--outline"
+                class="rf-btn rf-btn--lime"
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
               >
@@ -85,12 +85,12 @@ export function ProjectsTab(props: {
               <Show when={scratchActive()}>
                 <button
                   type="button"
-                  class="rf-btn rf-btn--lime"
+                  class="rf-btn rf-btn--outline"
                   data-action="save-scratch"
                   disabled={props.ownerBlocked}
                   onClick={() => props.onSave()}
                 >
-                  <Icon name="circle-check" size={14} /> Save as project
+                  Save as project
                 </button>
               </Show>
             </div>

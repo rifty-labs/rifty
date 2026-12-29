@@ -207,12 +207,6 @@ export function FileExplorer(props: {
     refresh();
   });
 
-  createEffect(() => {
-    const active = props.activePath;
-    if (!active?.startsWith('/') || isUnderNodeModules(active)) return;
-    for (let dir = dirname(active); dir !== root() && dir !== '/'; dir = dirname(dir)) expand(dir);
-  });
-
   function walk(dir: string, depth: number, exp: ReadonlySet<string>, out: Row[]): void {
     let children: TreeChild[];
     try {
@@ -842,6 +836,9 @@ export function FileExplorer(props: {
                 data-kind={row.kind}
                 data-dim={row.kind === 'dir' && row.name === 'node_modules'}
                 data-active={row.kind === 'file' && props.activePath === row.path}
+                data-contains-active={
+                  row.kind === 'dir' && props.activePath?.startsWith(`${row.path}/`)
+                }
                 data-selected={selectedPaths().has(row.path)}
                 data-cut={isCutSource(clipboard(), row.path)}
                 data-git={gitDecoration(row)?.kind}

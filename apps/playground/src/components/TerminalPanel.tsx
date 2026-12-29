@@ -498,7 +498,9 @@ export function TerminalPanel(props: {
           <span>
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <span>Press Ctrl+C to interrupt a command.</span>
+          <span>
+            Press <kbd>Ctrl+C</kbd> to interrupt a command.
+          </span>
           <small>Typing goes to the active command (running programs own stdin).</small>
         </div>
       </details>

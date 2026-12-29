@@ -13,6 +13,13 @@ const languageNames: Readonly<Record<string, string>> = {
   plaintext: 'Plain text',
 };
 
+function storageSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const unit = Math.min(Math.floor(Math.log2(bytes) / 10), 3);
+  const value = (bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return `${value} ${['B', 'KiB', 'MiB', 'GiB'][unit]}`;
+}
+
 export function StatusBar(props: {
   mode: Mode;
   modeLabel: string;
@@ -39,6 +46,7 @@ export function StatusBar(props: {
   onTerminal?(): void;
   terminalVisible?: boolean;
 }) {
+  let details: HTMLElement | undefined;
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
   const storageLabel = (): string => {
     if (memory()) return statusStorageChip('memory').label; // 'Memory · session only'
@@ -96,19 +104,6 @@ export function StatusBar(props: {
           <span>Terminal</span>
         </button>
       </Show>
-      <span
-        class="rf-status__item rf-status__coi"
-        title={
-          props.coi
-            ? 'Cross-origin isolation lets this tab use shared memory'
-            : 'Shared memory unavailable without cross-origin isolation'
-        }
-      >
-        <Icon name={props.coi ? 'browser' : 'info'} size={15} />
-        <span>
-          Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
-        </span>
-      </span>
       <span class="rf-status__spacer" />
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
@@ -133,18 +128,18 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <span>
-          Export
-          <Show when={props.exportDisabled}>
-            <span class="rf-status__stop"> (stop first)</span>
-          </Show>
-        </span>
+        <span>{props.exportDisabled ? 'Stop to export' : 'Export'}</span>
       </button>
-      <span
+      <button
+        type="button"
+        popovertarget="rf-browser-details"
+        onBlur={(event) => {
+          if (event.relatedTarget) details?.hidePopover();
+        }}
         class="rf-status__item rf-status__badge"
         data-storage-badge
         data-tone={storageTone()}
-        title={`${storageLabel()} · ${storageTitle()}`}
+        title={`Browser details · ${storageLabel()} · ${storageTitle()}`}
       >
         <Icon name="database" size={14} />
         <Show
@@ -162,7 +157,50 @@ export function StatusBar(props: {
             {durability()}
           </span>
         </Show>
-      </span>
+      </button>
+      <section
+        ref={details}
+        id="rf-browser-details"
+        class="rf-browser-details"
+        aria-label="Browser details"
+        popover="auto"
+      >
+        <strong>
+          <Icon name="database" size={16} />
+          {memory() ? 'Session memory' : 'Origin private file system (OPFS)'}
+        </strong>
+        <p>
+          {memory()
+            ? 'Files are kept in memory. Export a copy before closing the tab.'
+            : props.storagePersisted === undefined
+              ? 'This browser could not confirm whether your files will be kept.'
+              : props.storagePersisted
+                ? 'Your files stay in this browser until you clear its site data.'
+                : 'This browser may clear your files when disk space runs low. Export a copy to keep them.'}
+        </p>
+        <Show when={props.storageReason}>
+          <p>{props.storageReason}</p>
+        </Show>
+        <Show
+          when={!memory() && props.storageUsage !== undefined && props.storageQuota !== undefined}
+        >
+          <p class="rf-browser-details__usage">
+            At startup · {storageSize(props.storageUsage ?? 0)} of{' '}
+            {storageSize(props.storageQuota ?? 0)} used
+          </p>
+        </Show>
+        <strong class="rf-status__coi">
+          <Icon name="browser" size={16} />
+          <span>
+            Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
+          </span>
+        </strong>
+        <p>
+          {props.coi
+            ? 'This tab can use shared memory to run your project.'
+            : 'Shared memory is unavailable in this tab.'}
+        </p>
+      </section>
     </footer>
   );
 }

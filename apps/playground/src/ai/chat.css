@@ -265,7 +265,7 @@
 }
 .rf-ai__compose {
   flex: none;
-  margin: 0 12px 36px;
+  margin: 0 12px 40px;
   position: relative;
   border: 1px solid var(--rf-control-line);
   border-radius: 12px;

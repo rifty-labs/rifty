@@ -30,47 +30,48 @@ export function PlaygroundHeader(props: {
 }) {
   return (
     <header class="rf-header rf-card">
-      <span class="rf-brand" aria-hidden={props.launcherOpen && !props.hasProject}>
-        <span class="rf-brand__mark" aria-hidden="true" />
-        <strong class="rf-wordmark">rifty</strong>
-      </span>
-      <span class="rf-header__slash" aria-hidden="true">
-        /
-      </span>
-      <div class="rf-current-project">
-        <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
-        <Show when={props.dirty && props.onSaveScratch}>
-          <button
-            type="button"
-            class="rf-project-save"
-            aria-label="Save scratch project"
-            title={
-              props.sessionOnly
-                ? 'Save as a project for this session only'
-                : 'Save as a project in this browser'
-            }
-            disabled={props.saveDisabled}
-            onClick={() => props.onSaveScratch?.()}
-          >
-            Save project
-            <Icon name="chevron-right" size={13} />
-          </button>
-        </Show>
-      </div>
-      <span class="rf-livepill" data-state={props.state} title={props.detail}>
-        <Show
-          when={props.status === 'COMPLETED'}
-          fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
-        >
-          <Icon name="circle-check" size={15} />
-        </Show>
-        <span>
-          {props.status}
-          <Show when={props.status === 'LIVE' && props.port !== undefined}>
-            <span class="rf-livepill__port"> :{props.port}</span>
-          </Show>
+      <div class="rf-header__project">
+        <span class="rf-brand" aria-hidden={props.launcherOpen && !props.hasProject}>
+          <span class="rf-brand__mark" aria-hidden="true" />
+          <strong class="rf-wordmark">rifty</strong>
         </span>
-      </span>
+        <span class="rf-header__slash" aria-hidden="true">
+          /
+        </span>
+        <div class="rf-current-project">
+          <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
+          <Show when={props.dirty && props.onSaveScratch}>
+            <button
+              type="button"
+              class="rf-project-save"
+              aria-label="Save scratch project"
+              title={
+                props.sessionOnly
+                  ? 'Save as a project for this session only'
+                  : 'Save as a project in this browser'
+              }
+              disabled={props.saveDisabled}
+              onClick={() => props.onSaveScratch?.()}
+            >
+              Save<span> project</span>
+            </button>
+          </Show>
+        </div>
+        <span class="rf-livepill" data-state={props.state} title={props.detail}>
+          <Show
+            when={props.status === 'COMPLETED'}
+            fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+          >
+            <Icon name="circle-check" size={15} />
+          </Show>
+          <span>
+            {props.status}
+            <Show when={props.status === 'LIVE' && props.port !== undefined}>
+              <span class="rf-livepill__port"> :{props.port}</span>
+            </Show>
+          </span>
+        </span>
+      </div>
       <button
         type="button"
         class="rf-cmdbar"

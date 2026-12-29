@@ -291,7 +291,7 @@ test('each terminal shows its own shell controls in Help', async ({ page }) => {
   await page.getByRole('button', { name: 'New terminal', exact: true }).click();
   const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
   await hint.locator('summary').click();
-  await expect(hint.locator('kbd')).toHaveText('Enter');
+  await expect(hint.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
   await expect(hint.getByText('+', { exact: true })).toBeVisible();
   await expect(hint).toContainText('Use + to open another shell while a program is running.');
   await expect(hint).toContainText('running programs own stdin');
@@ -486,8 +486,9 @@ test('the edited scratch has a direct save action and keeps the edited file afte
     await expect(save).toBeInViewport({ ratio: 0.99 });
     const trigger = await bounds(project);
     const button = await bounds(save);
-    expect(button.top).toBeGreaterThanOrEqual(trigger.bottom);
-    expect(Math.abs(button.left - trigger.left)).toBeLessThanOrEqual(12);
+    expect(button.left).toBeGreaterThanOrEqual(trigger.right);
+    expect(button.left - trigger.right).toBeLessThanOrEqual(12);
+    expect(Math.abs(button.top + button.bottom - trigger.top - trigger.bottom)).toBeLessThan(2);
     expect(button.bottom).toBeLessThanOrEqual((await bounds(header)).bottom);
     expect(await status.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }

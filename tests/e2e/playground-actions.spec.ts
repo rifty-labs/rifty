@@ -39,7 +39,7 @@ test('the header and detached preview follow the selected server with multiple l
   }
 });
 
-test('the compact port and isolation label remain legible alongside the same preview action', async ({
+test('the compact port and preview link stay legible with browser details a keypress away', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
@@ -56,8 +56,24 @@ test('the compact port and isolation label remain legible alongside the same pre
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
     expect.soft(await open.innerText()).toMatch(/preview in new tab/i);
-    expect.soft(await page.locator('.rf-statusbar').innerText()).toMatch(/Cross-origin isolated/i);
+    const storage = page.locator('[data-storage-badge]');
+    await storage.press('Enter');
+    const info = page.getByRole('region', { name: 'Browser details' });
+    await expect(info).toBeInViewport({ ratio: 0.99, timeout: 2000 });
+    await expect(info).toContainText(/cross-origin isolated/i, { useInnerText: true });
+    await expect(info).toContainText(/shared memory/i);
+    await expect(info).toContainText(/origin private file system/i);
+    await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await expect(storage).toBeFocused();
   }
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.locator('[data-storage-badge]').click();
+  const panel = page.getByRole('region', { name: 'Browser details' });
+  await expect(panel).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
+  await expect(panel).toBeHidden({ timeout: 1500 });
 });
 
 test('catalog and command search show the same starter details and a close button', async ({
@@ -192,9 +208,33 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     await page.setViewportSize({ width, height: 768 });
     const stop = page.getByRole('button', { name: 'Stop server' });
     expect.soft(await stop.innerText()).toContain('Stop');
+    await expect.soft(stop.locator('svg')).toBeVisible({ timeout: 500 });
     await expect(picker).toBeInViewport();
     expect.soft(await picker.locator('[aria-hidden=true]').first().innerText()).toContain('4 tabs');
+    await expect.soft(picker.locator('svg')).toBeVisible({ timeout: 500 });
+    const third = tabs.getByRole('tab', { name: /project\.json/ });
+    await expect.soft(third).toBeInViewport({ ratio: 0.99, timeout: 1500 });
+    const label = third.locator('.rf-tab__label');
+    expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
+});
+
+test('Files marks the folder containing the active tab and lets the user expand it', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const src = page.getByRole('treeitem', { name: /^src\b/ });
+  await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
+  await expect(src).toHaveAttribute('data-contains-active', 'true');
+  await src.click();
+  const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
+  await expect(main).toHaveAttribute('data-active', 'true');
+  await src.click();
+  await page.getByRole('tab', { name: /^project\.json/ }).click();
+  await expect(src).toHaveAttribute('aria-expanded', 'false');
+  await expect(src).toHaveAttribute('data-contains-active', 'true');
+  await page.getByRole('treeitem', { name: /^README\.md/ }).click();
+  await expect(src).not.toHaveAttribute('data-contains-active', 'true');
 });
 
 test('footer hints fit when starting or searching on a phone', async ({ page }) => {
