@@ -129,19 +129,9 @@ test('natural Worker exit settles only after the final stdout byte reaches the c
           attestation: workerStdio.workerOutputAttestation(worker.init.spec.outputState),
         };
 
-        return await Promise.race([
-          closed.then(({ code }) => ({
-            state: 'closed',
-            code,
-            stdout,
-            controlFrames,
-            userMessages,
-            expectedOrderFrame,
-          })),
-          new Promise<{ readonly state: 'hung'; readonly stdout: string }>((resolve) => {
-            setTimeout(() => resolve({ state: 'hung', stdout }), 50);
-          }),
-        ]);
+        // A 'close' that never comes ends at the test's own timeout: a clock here measures the machine.
+        const { code } = await closed;
+        return { code, stdout, controlFrames, userMessages, expectedOrderFrame };
       } finally {
         spawnWorker.clearWorkerFactoryForTests();
       }
@@ -155,19 +145,15 @@ test('natural Worker exit settles only after the final stdout byte reaches the c
   );
 
   expect(result).toEqual({
-    state: 'closed',
     code: 0,
     stdout: 'final-byte',
     // The control port's last frame: the finalizer's seal (#649).
-    controlFrames:
-      result.state === 'closed'
-        ? [
-            result.expectedOrderFrame,
-            { kind: 'control:sealed', attestation: result.expectedOrderFrame.attestation },
-          ]
-        : null,
+    controlFrames: [
+      result.expectedOrderFrame,
+      { kind: 'control:sealed', attestation: result.expectedOrderFrame.attestation },
+    ],
     userMessages: [],
-    expectedOrderFrame: result.state === 'closed' ? result.expectedOrderFrame : null,
+    expectedOrderFrame: result.expectedOrderFrame,
   });
 });
 

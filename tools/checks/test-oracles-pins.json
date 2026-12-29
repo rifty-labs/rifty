@@ -226,8 +226,7 @@
       " ⟫ await Promise.race([run.exited.then((exit: { readonly code: number | null; }) => ({ timedOut: false, exit: exit.code})), new Promise<{ timedOut: true; exit: null; }>((resolve) => { timer = setTimeout(() => resolve({ timedOut: true, exit: null }), deadline); })]) ⟨? ms⟩ #d33c1884"
     ],
     "tests/browser-unit/kernel-process-terminal-drain.spec.ts": [
-      "Chromium MessagePort close cannot attest output drain ⟫ await new Promise((resolve) => setTimeout(resolve, 25)) ⟨25 ms⟩",
-      "natural Worker exit settles only after the final stdout byte reaches the consumer ⟫ await Promise.race([closed.then(({ code }) => ({ state: 'closed', code, stdout, controlFrames, userMessages, expectedOrderFrame})), new Promise<{ readonly state: 'hung'; readonly stdout: string; }>((resolve) => { setTimeout(() => resolve({ state: 'hung', stdout }), 50); })]) ⟨50 ms⟩"
+      "Chromium MessagePort close cannot attest output drain ⟫ await new Promise((resolve) => setTimeout(resolve, 25)) ⟨25 ms⟩"
     ],
     "tests/browser-unit/nodemon-session-close-race.spec.ts": [
       "session close fences admitted nodemon restart and route ⟫ await new Promise((resolve) => setTimeout(resolve, 4000)) ⟨4000 ms⟩"
