@@ -49,8 +49,7 @@ const CONSTANT = {
       for (const listener of listeners) listener.apply(this, args);
       return listeners.length > 0;
     }
-  };
-  module.exports.EventEmitter = module.exports;`,
+  };`,
   primordials: `const { bind, call } = Function.prototype;
   const uncurry = bind.bind(call);
   exports.FunctionPrototypeBind = uncurry(bind);
@@ -59,15 +58,13 @@ const CONSTANT = {
       if (typeof prototype[key] === 'function')
         exports[of + 'Prototype' + key[0].toUpperCase() + key.slice(1)] = uncurry(prototype[key]);`,
   process: 'module.exports = process;',
-  // glob's walker extends neither until somebody asks it for a stream.
-  stream: 'module.exports = class {};',
-  string_decoder: 'exports.StringDecoder = class {};',
   module: `exports.builtinModules = ${JSON.stringify(builtinModules)};`,
   diagnostics_channel:
     'const none = { hasSubscribers: false }; exports.channel = exports.tracingChannel = () => none;',
 };
 /** Left out: reaching one throws. Reify, audit and queries are not trees; a git
- * directory and a license check are asked for by name when a project needs them. */
+ * directory and a license check are asked for by name when a project needs them. glob's streams
+ * are of minipass; npm asks it for lists. */
 const ABSENT = new Set([
   '@npmcli/git',
   '@npmcli/metavuln-calculator',
@@ -75,6 +72,7 @@ const ABSENT = new Set([
   '@npmcli/run-script',
   'bin-links',
   'cacache',
+  'minipass',
   'npm-registry-fetch',
   'spdx-expression-parse',
   'ssri',
