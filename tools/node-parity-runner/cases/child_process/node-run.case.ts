@@ -41,8 +41,9 @@ export default {
   },
   cwd: '/project',
   code: `const { spawn } = require('node:child_process');
-const { chmodSync } = require('node:fs');
+const { chmodSync, symlinkSync } = require('node:fs');
 const root = process.cwd();
+symlinkSync('../outer/inner/deep', 'bare/linked');
 const PATH = require('node:path').dirname(process.execPath) + ':/usr/bin:/bin';
 chmodSync('outer/node_modules/.bin/tool', 0o755);
 chmodSync('outer/inner/node_modules/.bin/near', 0o755);
@@ -55,7 +56,9 @@ const run = (cwd, args, { input = '', isShown = true, ...more } = {}) => new Pro
     console.log(JSON.stringify([cwd, args, code, signal, clean(said.stdout), isShown ? clean(said.stderr) : said.stderr !== '']));
     resolve();
   });
-  child.stdin.end(input);
+  if (input) child.stdin.end(input);
+  else child.stdin.end();
+  child.stdin.on('error', () => {}); // a refused line has ended by then
 });
 (async () => {
   const at = 'outer/inner';
@@ -79,6 +82,8 @@ const run = (cwd, args, { input = '', isShown = true, ...more } = {}) => new Pro
   await run(at, ['--run', 'with space']);
   for (const name of ['nope', 'number', 'toString']) await run(at, ['--run', name]);
   for (const cwd of ['broken', 'list', 'bare', 'marked']) await run(cwd, ['--run', 'a']);
+  // The package of the directory itself, not of the link that led there.
+  await run('bare/linked', ['--run', 'show']);
   // Before all else a line may ask for, and no preload.
   await run(at, ['--version', '--run', 'near', '-r', './nope.js', '--eval', '1', '--check', '--watch', '--test']);
   await run(at, ['--run', 'nope', '--run', 'near']);
@@ -91,5 +96,5 @@ const run = (cwd, args, { input = '', isShown = true, ...more } = {}) => new Pro
   await run(at, ['--env-file=deep/none.env', '--run', 'show']);
 })();`,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 27,
+  expectedPhysicalWorkers: 28,
 } satisfies ParityCase;

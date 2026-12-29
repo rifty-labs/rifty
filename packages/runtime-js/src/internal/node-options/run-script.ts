@@ -10,6 +10,7 @@ export interface ScriptTools {
   };
   readonly fs: {
     readFileSync(path: string, encoding: 'utf8'): string;
+    realpathSync(path: string): string;
     statSync(
       path: string,
       options: { throwIfNoEntry: false },
@@ -88,7 +89,8 @@ function commandOf(text: string, path: string, name: string): { command: string 
 /** `argv` has the script's arguments behind a `--` (`classifyNodeInvocation`). */
 export function runScript(tools: ScriptTools, name: string): void {
   const { process } = tools;
-  const cwd = process.cwd();
+  // Node's is the directory itself, not the link the program came by.
+  const cwd = tools.fs.realpathSync(process.cwd());
   const found = findPackageJson(tools, cwd);
   const path = `${found?.directory}/package.json`;
   const script = found

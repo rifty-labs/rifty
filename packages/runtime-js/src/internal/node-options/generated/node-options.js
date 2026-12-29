@@ -72,6 +72,6 @@ ${type==="v8"?"To set or unset a boolean flag, use --flag or --no-flag.\n":""}Tr
 Available scripts are:
 ${listed.join("")}`}const command=scripts[name];return typeof command==="string"?{command}:`Script "${name}" is unexpectedly not a string for ${path}
 
-`}function runScript(tools,name){const{process}=tools;const cwd=process.cwd();const found=findPackageJson(tools,cwd);const path=`${found?.directory}/package.json`;const script=found?commandOf(found.text,path,name):`Can't find package.json for directory ${cwd}
+`}function runScript(tools,name){const{process}=tools;const cwd=tools.fs.realpathSync(process.cwd());const found=findPackageJson(tools,cwd);const path=`${found?.directory}/package.json`;const script=found?commandOf(found.text,path,name):`Can't find package.json for directory ${cwd}
 `;if(!found||typeof script==="string"){process.stderr.write(script);process.exitCode=1;return}const env={};for(const[key,value]of Object.entries(process.env))env[key]=key.toLowerCase()==="path"?found.path+value:value;env.NODE_RUN_SCRIPT_NAME=name;env.NODE_RUN_PACKAGE_JSON_PATH=path;const command=[script.command,...process.argv.slice(2).map(escapeShell)].join(" ");tools.spawn("/bin/sh",["-c",command],{cwd:found.directory,env,stdio:"inherit"}).on("exit",code=>{process.exitCode=code?1:0})}var nodeOptions={parseNodeCommandLine,parseWorkerExecArgv,parseWorkerNodeOptions,allowedFlags,checkNodeSyntax,runScript,parseEnv};module.exports=nodeOptions;})();
 //# sourceURL=node:internal/options
