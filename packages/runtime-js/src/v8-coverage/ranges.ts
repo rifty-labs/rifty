@@ -83,6 +83,9 @@ export function planCoverage(
   };
   /** What a `break` here may leave, and whether one does. */
   const targets: { readonly label?: string; left: boolean }[] = [];
+  /** A `continue` in the innermost loop; one for a label, whose loop is not looked for. */
+  let again = false;
+  let named = false;
   const leaving = (label: string | undefined, read: () => void): boolean => {
     const target = { ...(label !== undefined && { label }), left: false };
     targets.push(target);
@@ -156,7 +159,7 @@ export function planCoverage(
     to.push({ start, end, open: inserted(open), close: inserted(close) });
   };
   const slot = (start: number, end: number): number => {
-    own.slots.push({ start, end, at: counters });
+    if (dead === 0) own.slots.push({ start, end, at: counters });
     return counters++;
   };
   const claim = (position: number): boolean => {
@@ -252,8 +255,8 @@ export function planCoverage(
         const blocked = head?.type === 'VariableDeclaration' && head.kind !== 'var';
         const continues = claim(end) && !(last && !blocked);
         const round = slot(node.body.start, end);
-        const left = continues ? slot(end, -1) : 0;
-        if (continues) wrap(node.start, node.end, '', `;${counts(left)}`);
+        const rest = continues ? slot(end, -1) : 0;
+        if (continues) wrap(node.start, node.end, '', `;${counts(rest)}`);
         const before = closures;
         visit(node.init);
         visit(node.left);
@@ -266,27 +269,38 @@ export function planCoverage(
         const never = known === false && node.type !== 'DoWhileStatement';
         expression(node.test);
         unreached(never, () => expression(node.update));
+        const held = again;
+        again = false;
+        let ended = false;
+        const left = leaving(undefined, () => {
+          ended = body(node.body, round, never);
+        });
+        const rounds = node.type === 'ForStatement' && blocked && closures > before;
         const over =
-          !leaving(undefined, () => void body(node.body, round, never)) && known === true;
+          !left &&
+          // V8 leaves a loop with a binding for each round by a jump of its own.
+          ((known === true && !rounds) ||
+            (node.type === 'DoWhileStatement' && ended && !again && !named));
+        again = held;
         if (!continues) return over;
-        const less = `${mark}.k[${base + left}]--`;
+        const less = `${mark}.k[${base + rest}]--`;
         // V8 goes past the count of what follows.
         if (node.type === 'ForInStatement')
           wrap(
             node.right.start,
             node.right.end,
-            `new(${mark}.v)(${base + left},(`,
+            `new(${mark}.v)(${base + rest},(`,
             `))?.${'ª'}`,
             inner,
           );
         // With a binding for each round V8 counts what follows by the round, not by the exit.
-        else if (node.type === 'ForStatement' && blocked && closures > before) {
+        else if (rounds) {
           const { test, update } = node;
           if (test) wrap(test.start, test.end, '(', `)||(${less},!1)`, inner);
-          if (update) counted(update, left);
+          if (update) counted(update, rest);
           else {
             const paren = tokens[index(node.body.start) - 1] as Token;
-            wrap(paren.start, paren.end, count(left), '');
+            wrap(paren.start, paren.end, count(rest), '');
           }
         }
         return over;
@@ -300,6 +314,10 @@ export function planCoverage(
         if (node.type === 'BreakStatement' && dead === 0) {
           const target = targets.findLast(({ label }) => label === node.label?.name);
           if (target) target.left = true;
+        }
+        if (node.type === 'ContinueStatement' && dead === 0) {
+          if (node.label) named = true;
+          else again = true;
         }
         expression(node.argument);
         return true;
@@ -432,7 +450,8 @@ export function planCoverage(
             node.end,
             `${called.has(node) ? '(0,' : ''}new(${mark}.j)(${base + slot(position, -1)},`,
             `)?.${'ª'}${called.has(node) ? ')' : ''}`,
-            inner,
+            // The rewriting of an async generator gives a bare `yield` its operand.
+            node.argument ? inner : outer,
           );
         visit(node.argument);
         return;

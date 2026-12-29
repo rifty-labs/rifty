@@ -115,6 +115,7 @@ it.each([
   "module.exports = async () => { const f = Promise.resolve(function () { 'use strict'; return this === undefined; }); log((await f)(), (await f)?.(), (await f)``); }",
   "function* g() { 'use strict'; log((yield 1)()); } const i = g(); i.next(); i.next(function () { 'use strict'; return this === undefined; });",
   'let n = 0\nfunction* g() {\n  yield\n  [1].forEach(() => n++)\n}\n[...g()]\nlog(n)',
+  'async function* g(n) { while (n--) { yield; } const a = yield; log([yield, yield], a); return (yield) }\nmodule.exports = async () => { const all = []; for await (const x of g(2)) all.push(x); log(all) }',
   'const f = (...all) => all.length\nlog(f?.(), f?.(...[1, 2]), f?.(1))',
   "log(new (class A { [null] = () => 3 })()['null'].name)",
 ])('a counted program does what it did: %#', async (source) => {
@@ -146,6 +147,17 @@ it("a program's own array methods are not asked", () => {
     startPreciseCoverage();
   }
   expect(asked).toBe(0);
+});
+
+it('a second start counts anew', async () => {
+  await load({ '/first.cjs': 'exports.a = 1;' }, '/first.cjs');
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/a.cjs': 'exports.a = 1;', '/b.cjs': 'exports.b = 1;' });
+  const loader = createModuleLoader(vfs);
+  await loader.import('./a.cjs', '/entry.js');
+  startPreciseCoverage();
+  await loader.import('./b.cjs', '/entry.js');
+  expect(takePreciseCoverage().map(({ url }) => url)).toEqual(['file:///b.cjs']);
 });
 
 it('a text of imports or comments alone ran', async () => {
