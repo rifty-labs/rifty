@@ -17,8 +17,8 @@ preview routing (`./internal/sw-preview`, `installPreviewRouting`, net's part) a
 bridge child processes need (`./internal/sw-sync-fs`, `installSyncFsInterceptor`, ADR-0539). A
 composition without preview routing calls the lifecycle and the sync-fs bridge alone (the
 frontend-build set's `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`); its PONG carries
-no prefix and no transport-error token. Each composition states its parts in the sync-fs
-handshake answer (`parts`); `connectSyncFsBridge` reads `routesPreview`, true for an answer
+no prefix and no transport-error token. The sync-fs handshake answer states the parts installed on
+the SW's scope (`parts`; a host lists nothing); `connectSyncFsBridge` reads `routesPreview`, true for an answer
 without `parts` (an SW from before them); the no-COI page refuses `startBin` when it is false.
 ADR-0622 2026-12-26.
 

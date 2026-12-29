@@ -1,3 +1,5 @@
+import { ROUTES_PREVIEW } from './protocol.ts';
+
 /** ADR-0539: stateless SW routing, one reply port per owner request. */
 const OPEN = 'rifty-sync-fs-open/v1';
 const REQUEST = 'rifty-sync-fs-request/v1';
@@ -10,12 +12,9 @@ export const SYNC_FS_TIMEOUT_MS = 30_000;
  */
 const ANSWERED_BY = { 'Rifty-Sync-Fs': 'v1' };
 
-/** A rifty SW composition's parts beside its lifecycle, as its handshake answer states them. */
-export type ServiceWorkerPart = 'sync-fs' | 'preview';
-
 export interface SyncFsBridge {
   readonly endpoint: string;
-  /** False when the SW states its parts without preview routing; an SW from before parts omits them. */
+  /** False when the SW answers that it has no preview routing; an SW from before `parts` has it. */
   readonly routesPreview: boolean;
   dispose(): void;
 }
@@ -97,11 +96,8 @@ export async function connectSyncFsBridge(
   };
 }
 
-/** `parts`: the composition's, stated in each handshake answer; omitted, the answer states none. */
-export function installSyncFsInterceptor(
-  scope: ServiceWorkerGlobalScope,
-  parts?: readonly ServiceWorkerPart[],
-): void {
+/** Each handshake answer states the parts installed on `scope` by then (`parts`). */
+export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void {
   const prefix = new URL(PATH, scope.registration.scope).pathname;
   scope.addEventListener('message', (event: ExtendableMessageEvent) => {
     if (event.data?.type !== OPEN || typeof event.data.token !== 'string') return;
@@ -110,9 +106,9 @@ export function installSyncFsInterceptor(
     if (reply === undefined || source === null || !('id' in source)) return;
     const endpoint = new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope);
     endpoint.searchParams.set('answers', 'marked');
-    reply.postMessage(
-      parts === undefined ? { endpoint: endpoint.href } : { endpoint: endpoint.href, parts },
-    );
+    const parts =
+      Reflect.get(scope, ROUTES_PREVIEW) === true ? ['sync-fs', 'preview'] : ['sync-fs'];
+    reply.postMessage({ endpoint: endpoint.href, parts });
     reply.close();
   });
   scope.addEventListener('fetch', (event: FetchEvent) => {

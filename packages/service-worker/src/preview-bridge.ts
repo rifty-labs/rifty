@@ -59,6 +59,7 @@ import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
 import { REDIRECTS } from './preview-redirect.ts';
 import {
+  ROUTES_PREVIEW,
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
   SW_PREVIEW_GOODBYE,
@@ -392,8 +393,11 @@ export function createPreviewInterceptor(
   scope.addEventListener('fetch', fetchHandler);
   const activate = (event: ExtendableEvent): void => event.waitUntil(frames.restore());
   scope.addEventListener('activate', activate);
+  Reflect.set(scope, ROUTES_PREVIEW, true);
+
   return {
     teardown(): void {
+      Reflect.set(scope, ROUTES_PREVIEW, false);
       scope.removeEventListener('activate', activate);
       scope.removeEventListener('fetch', fetchHandler);
       scope.removeEventListener('message', frames.onMessage);
