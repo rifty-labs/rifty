@@ -59,6 +59,7 @@ const READ = new Set(
 );
 /** The value that asks for what rifty does anyway. */
 const ONLY: Readonly<Record<string, boolean | RegExp>> = {
+  'apply.whitespace': /^(?:warn|nowarn)$/,
   'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
   'branch.autosetupmerge': /^(?:simple|true|yes|on|1|false|no|off|0|)$/i,
   'core.autocrlf': false,
