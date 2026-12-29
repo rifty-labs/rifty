@@ -409,7 +409,8 @@ const sandbox = await opening; // Still waits for actual readiness.
 before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready (what runs a
 program loads after it: Headerless toolchain).
 Native contention adds waiting-for-storage-writer with its cause before admission: another
-owner's, or an old Worker's that let go of nothing before it was terminated (stuck, or with a write or read under way).
+owner's, or an old Worker's that let go of nothing before it was terminated (stuck, with a write or read under way, crashed, or replaced with no
+flush asked).
 Generic mode has no toolchain handshake phase.
 
 Snapshot progress uses operation=snapshot and its existing request id (scoped to

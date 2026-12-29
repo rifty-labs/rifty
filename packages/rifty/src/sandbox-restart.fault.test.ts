@@ -9,7 +9,7 @@ import {
   type ToolchainHostMessage,
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
-import { SW_PING } from '@riftydev/service-worker';
+import { SW_PING, SW_PREVIEW_GOODBYE } from '@riftydev/service-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SandboxDisposeReport, type ToolchainSandbox, createSandbox } from './index.ts';
 import { getHandler } from './net.ts';
@@ -954,6 +954,61 @@ describe('dispose() storage wait (OPFS)', () => {
   });
 });
 
+/** What the page does between the old Worker's last answer and its end, failing once armed by `now`. */
+const FAILING: Record<
+  string,
+  () => Promise<{ sandbox: ToolchainSandbox; name: string; now: () => () => void }>
+> = {
+  'a preview whose service worker refuses the goodbye': async () => {
+    let refuses = false;
+    const controller = {
+      postMessage(message: { type: string }, transfer?: MessagePort[]) {
+        if (message.type === SW_PING) transfer?.[0]?.postMessage('read');
+        if (message.type === SW_PREVIEW_GOODBYE && refuses)
+          throw new DOMException('redundant', 'InvalidStateError');
+      },
+    };
+    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    vi.stubGlobal('navigator', { serviceWorker });
+    const sandbox = await withResident(5198);
+    const now = () => {
+      refuses = true;
+      return () => {
+        refuses = false;
+        expect(getHandler(5198)).toBeNull();
+      };
+    };
+    return { sandbox, name: 'InvalidStateError', now };
+  },
+  "no memory for the copy of the project's files": async () => {
+    const sandbox = await open();
+    const opening = sandbox.toolchain.open({ cwd: '/app' });
+    await idle();
+    answerToolchain(0, {
+      activationState: {
+        cwd: '/app',
+        bindings: [],
+        vfsBackend: 'opfs',
+        files: [{ path: '/app/a.txt', data: new Uint8Array(3) }],
+      },
+    });
+    await opening;
+    const now = () => {
+      const { Uint8Array } = globalThis;
+      vi.stubGlobal(
+        'Uint8Array',
+        class {
+          constructor() {
+            throw new RangeError('Array buffer allocation failed');
+          }
+        },
+      );
+      return () => vi.stubGlobal('Uint8Array', Uint8Array);
+    };
+    return { sandbox, name: 'RangeError', now };
+  },
+};
+
 describe.each(replacements)(
   '%s ended the old Worker, the new one is not made (OPFS)',
   (_name, replace) => {
@@ -1061,46 +1116,41 @@ describe.each(replacements)(
       await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     });
 
-    it.each([
-      ['landed', FLUSHED, false],
-      ['failed', { ok: false, error: { name: 'Error', message: 'EIO' } } as const, true],
-    ])(
-      'a preview that cannot be torn, the flush %s: dispose() reports just that',
-      async (_, answer, unflushedWrites) => {
-        const sandbox = await withResident(5198);
+    describe.each(Object.entries(FAILING))('%s', (_case, arrange) => {
+      const fails = async (answer: Parameters<BoundaryWorker['answerLast']>[0]) => {
+        const { sandbox, name, now } = await arrange();
         const replacing = replace(sandbox);
         await idle();
         worker(0).answer('stat', { ok: true, value: DIR });
         await idle();
-        const close = vi.spyOn(BroadcastChannel.prototype, 'close').mockImplementationOnce(() => {
-          throw new DOMException('redundant', 'InvalidStateError');
-        });
+        const over = now();
         worker(0).answerLast(answer);
-        await expect(replacing).rejects.toMatchObject({ name: 'InvalidStateError' });
-        close.mockRestore();
-        await expect(dispose(sandbox)).resolves.toEqual({ unflushedWrites });
-      },
-    );
+        await expect(replacing).rejects.toMatchObject({ name });
+        over();
+        return sandbox;
+      };
 
-    it('a preview that cannot be torn: the ended Worker answers nobody, the next restart opens', async () => {
-      const sandbox = await withResident(5198);
-      const goodbye = vi.fn(() => {
-        throw new DOMException('redundant', 'InvalidStateError');
+      it.each([
+        ['landed', FLUSHED, false],
+        ['failed', { ok: false, error: { name: 'Error', message: 'EIO' } } as const, true],
+      ])('the flush %s: dispose() reports just that', async (_, answer, unflushedWrites) => {
+        const sandbox = await fails(answer);
+        await expect(dispose(sandbox)).resolves.toEqual({ unflushedWrites });
       });
-      const replacing = replace(sandbox);
-      await idle();
-      worker(0).answer('stat', { ok: true, value: DIR });
-      await idle();
-      const close = vi.spyOn(BroadcastChannel.prototype, 'close').mockImplementationOnce(goodbye);
-      worker(0).answerLast(FLUSHED);
-      await expect(replacing).rejects.toMatchObject({ name: 'InvalidStateError' });
-      close.mockRestore();
-      expect(sandbox.runtime.isReady()).toBe(false);
-      await expect(sandbox.fs.stat('/')).rejects.toMatchObject(NOT_RUNNING);
-      const again = sandbox.stopResident();
-      await expect(replaced(1, again)).resolves.toMatchObject({ resident: null });
-      await serves(sandbox, 1);
-      sandbox.dispose();
+
+      it('the ended Worker answers nobody, the next restart opens', async () => {
+        const sandbox = await fails(FLUSHED);
+        expect(sandbox.runtime.isReady()).toBe(false);
+        await expect(sandbox.fs.stat('/')).rejects.toMatchObject(NOT_RUNNING);
+        const again = sandbox.stopResident();
+        await idle();
+        worker(1).ready();
+        await idle();
+        if (worker(1).sent.some((m) => m.type === 'toolchain')) answerToolchain(1); // its restore
+        await expect(again).resolves.toEqual({ unflushedWrites: false, resident: null });
+        await serves(sandbox, 1);
+        sandbox.dispose();
+      });
     });
   },
 );

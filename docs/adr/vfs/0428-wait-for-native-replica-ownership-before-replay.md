@@ -37,4 +37,5 @@ late successful drain, idle/fresh restore and permission refusal remain.
 ## Corrections (active)
 
 - 2026-12-28 — a Worker that answers its last flush closes its own guard (ADR-0377 correction, same date). The wait
-  here is for one that could not: stuck, or with native I/O under way.
+  here is for one that could not: stuck, crashed, with native I/O under way, or ended with no such flush (a
+  command's Stop, a retired `runBin`).

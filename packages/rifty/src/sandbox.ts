@@ -621,10 +621,10 @@ async function bootToolchainSandbox(
       if ('stop' in operation && (operation.forget !== false || !residentEnded))
         residentRequest = null;
 
-      const currentActivation = current.snapshotToolchainState();
-      if (currentActivation !== null) activation = currentActivation;
-      if (pendingWrites > 0) unflushedMarker = true;
       try {
+        if (pendingWrites > 0) unflushedMarker = true;
+        const currentActivation = current.snapshotToolchainState();
+        if (currentActivation !== null) activation = currentActivation;
         previews.clear();
         detachCurrent();
         events.emit({ type: 'exit', reason: 'reset' });
