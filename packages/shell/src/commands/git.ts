@@ -74,6 +74,7 @@ import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { doStash } from './_git-stash.ts';
 import {
+  assertMergedPaths,
   changesText,
   diffOptions,
   listedFiles,
@@ -90,7 +91,13 @@ import { gitFs, syncVfs } from './_sync-vfs.ts';
 import type { EnvPrograms } from './env.ts';
 
 import { GitUsageError } from './_git-options.ts';
-import { type PatchFile, type PatchHunk, readPatch } from './_git-patch.ts';
+import {
+  ApplyPatchFailure,
+  ApplyPathFailure,
+  type PatchFile,
+  applyHunks,
+  readPatch,
+} from './_git-patch.ts';
 import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -470,7 +477,10 @@ async function doDiff(
     else if (listed) {
       const files = await listedFiles(g, input, changes);
       ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
-    } else await renderDiffEntries(g, await g.diff(input), ctx);
+    } else {
+      if (staged || ref === undefined) await assertMergedPaths(g, matches);
+      await renderDiffEntries(g, await g.diff(input), ctx);
+    }
     return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
@@ -961,23 +971,6 @@ function parseApply(args: string[]): ApplySource {
   return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
 }
 
-class ApplyPatchFailure extends Error {
-  constructor(
-    readonly filepath: string,
-    readonly line: number,
-  ) {
-    super(`patch failed: ${filepath}:${line}`);
-    this.name = 'ApplyPatchFailure';
-  }
-}
-
-class ApplyPathFailure extends Error {
-  constructor(readonly detail: string) {
-    super(detail);
-    this.name = 'ApplyPathFailure';
-  }
-}
-
 /** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
 function patchableText(bytes: Uint8Array): string {
   if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
@@ -986,50 +979,6 @@ function patchableText(bytes: Uint8Array): string {
   } catch {
     throw new NotImplementedError('git.apply.encoding');
   }
-}
-
-function splitPatchableText(text: string): string[] {
-  if (text === '') return [];
-  if (!text.endsWith('\n')) throw new NotImplementedError('git.apply.no-newline');
-  return text.slice(0, -1).split('\n');
-}
-
-function applyHunks(text: string, hunks: PatchHunk[], filepath: string): string {
-  const input = splitPatchableText(text);
-  const output: string[] = [];
-  let cursor = 0;
-
-  for (const hunk of hunks) {
-    const start = hunk.oldStart === 0 ? 0 : hunk.oldStart - 1;
-    if (start < cursor || start > input.length)
-      throw new ApplyPatchFailure(filepath, hunk.oldStart);
-    while (cursor < start) output.push(input[cursor++] as string);
-
-    let oldCount = 0;
-    let newCount = 0;
-    for (const line of hunk.lines) {
-      if (line.op === ' ') {
-        if (input[cursor] !== line.text) throw new ApplyPatchFailure(filepath, hunk.oldStart);
-        output.push(line.text);
-        cursor += 1;
-        oldCount += 1;
-        newCount += 1;
-      } else if (line.op === '-') {
-        if (input[cursor] !== line.text) throw new ApplyPatchFailure(filepath, hunk.oldStart);
-        cursor += 1;
-        oldCount += 1;
-      } else {
-        output.push(line.text);
-        newCount += 1;
-      }
-    }
-    if (oldCount !== hunk.oldLines || newCount !== hunk.newLines) {
-      throw new NotImplementedError('git.apply.format');
-    }
-  }
-
-  while (cursor < input.length) output.push(input[cursor++] as string);
-  return output.length === 0 ? '' : `${output.join('\n')}\n`;
 }
 
 type ApplyAction =
@@ -1085,7 +1034,7 @@ async function readApplySource(
 ): Promise<string> {
   if (source.kind === 'file') {
     if (source.path === '') {
-      throw new ApplyPathFailure("can't open patch '': No such file or directory");
+      throw new ApplyPathFailure("can't open patch '': No such file or directory", 128);
     }
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
@@ -1138,7 +1087,7 @@ async function doApply(
     if (ctx.signal?.aborted) throw e; // its input ended with the line
     if (e instanceof ApplyPathFailure) {
       ctx.stderr.write(`error: ${e.detail}\n`);
-      return e.detail.startsWith("can't open patch ") ? 128 : 1;
+      return e.code;
     }
     if (e instanceof NotImplementedError) return renderCheckoutError(e, ctx);
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);

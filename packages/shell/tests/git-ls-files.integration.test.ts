@@ -1012,3 +1012,115 @@ it('git apply refuses a patch that is not UTF-8', async () => {
   expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.') }]);
   expect(rifty.files.filter((file) => file.startsWith('n '))).toEqual([]);
 });
+
+const HEAD = '--- a/x\n+++ b/x\n';
+const counted = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1}\n`).join('');
+const appliedTo = (text: string | undefined, patch: string, cwd = '') =>
+  session(
+    (r) => (text === undefined ? r : r.write('x', text).write('pkg/x', text)).write('p', patch),
+    [['apply', cwd ? '../p' : 'p']],
+    cwd,
+  );
+
+it.each([
+  ['after the line it names', 12, `${HEAD}@@ -12,0 +13 @@\n+new\n`],
+  ['into an empty file', 0, `${HEAD}@@ -0,0 +1,2 @@\n+new\n+file\n`],
+  ['at the beginning', 12, `${HEAD}@@ -1,2 +1,3 @@\n+new\n 1\n 2\n`],
+  ['at the end', 12, `${HEAD}@@ -11,2 +11,3 @@\n 11\n 12\n+new\n`],
+  ['with no context above', 12, `${HEAD}@@ -5,2 +5,2 @@\n-5\n+five\n 6\n`],
+  ['a file of one line', 1, `${HEAD}@@ -1 +1 @@\n-1\n+one\n`],
+  ['all of a file', 3, `${HEAD}@@ -1,3 +0,0 @@\n-1\n-2\n-3\n`],
+  [
+    'two hunks, the second moved by the first',
+    12,
+    `${HEAD}@@ -1,2 +1,4 @@\n 1\n+a\n+b\n 2\n@@ -8,3 +10,2 @@\n 8\n-9\n 10\n`,
+  ],
+])('git apply puts lines where git does: %s', async (_, lines, patch) => {
+  const { git, rifty } = await appliedTo(counted(lines), patch);
+  expect(git.said).toMatchObject([{ code: 0 }]);
+  expect(git.files).not.toContain(`x ${counted(lines)}`);
+  expect(rifty).toEqual(git);
+});
+
+it.each([
+  ['a new file over another', `${HEAD}@@ -0,0 +1,2 @@\n+new\n+file\n`],
+  ['the same with diff --git', `${withHead('a/x', 'b/x')}${HEAD}@@ -0,0 +1 @@\n+new\n`],
+  ['no context at all', `${HEAD}@@ -5 +5 @@\n-5\n+five\n`],
+  ['no context below', `${HEAD}@@ -3,3 +3,3 @@\n 3\n 4\n-5\n+five\n`],
+  ['from line 1, but not there', `${HEAD}@@ -1,2 +1,2 @@\n-5\n+five\n 6\n`],
+  ['other text', `${HEAD}@@ -5,2 +5,2 @@\n-five\n+5\n 6\n`],
+  ['nothing', ''],
+  ['empty lines', '\n\n'],
+])('git apply leaves a file as git does: %s', async (_, patch) => {
+  const { git, rifty } = await appliedTo(counted(12), patch);
+  expect(git.files).toContain(`x ${counted(12)}`);
+  expect((git.said[0] as { code: number }).code).not.toBe(0);
+  expect(rifty).toEqual(git);
+});
+
+it.each([
+  ['lines further down', `${HEAD}@@ -2,3 +2,3 @@\n 4\n-5\n+five\n 6\n`, ''],
+  ['added lines without context, which git puts at the end', `${HEAD}@@ -5,0 +6 @@\n+new\n`, ''],
+])('git apply refuses by name where git takes another place: %s', async (_, patch, cwd) => {
+  const { git, rifty } = await appliedTo(counted(12), patch, cwd);
+  expect(git.said).toMatchObject([{ code: 0 }]);
+  expect(rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.apply.offset') },
+  ]);
+  expect(rifty.files).toContain(`x ${counted(12)}`);
+});
+
+it('git apply stops at a broken hunk of a file outside too', async () => {
+  const broken = `${withHead('a/x', 'b/x')}${HEAD}@@ -1,9 +1,3 @@\n 1\n-2\n+two\n 3\n`;
+  const right = `${withHead('a/pkg/x', 'b/pkg/x')}--- a/pkg/x\n+++ b/pkg/x\n@@ -1,3 +1,3 @@\n 1\n-2\n+two\n 3\n`;
+  const { git, rifty } = await appliedTo(counted(12), broken + right, 'pkg');
+  expect(git.said).toMatchObject([{ code: 128 }]);
+  expect(rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.apply.corrupt') },
+  ]);
+  expect(rifty.files).toEqual(git.files);
+});
+
+it.each([
+  '1970-01-01 00:00:00.000000000 +0000',
+  '1970-01-01 03:00:00 +0300',
+  '1969-12-31 19:00:00.000000000 -0500',
+  '1970-01-01 05:30:00.000000000 +0530',
+  // Other times, as git reads them.
+  '1970-01-01 00:00:00',
+  '1970-01-01 01:00:00 +0000',
+  '1969-12-31 23:00:00 +0000',
+])('git apply takes the time of diff -N for no file: %s', async (time) => {
+  const now = '2020-01-01 00:00:00.000000000 +0000';
+  const gone = `--- a/x\t${now}\n+++ b/x\t${time}\n@@ -1,2 +0,0 @@\n-1\n-2\n`;
+  const deleted = await appliedTo(counted(2), gone);
+  expect(deleted.git.files).not.toContain(`x ${counted(2)}`);
+  expect(deleted.rifty).toEqual(deleted.git);
+  if (!/00 [+-]/.test(time) || /01:00:00|23:00:00/.test(time)) return;
+  const made = `--- a/x\t${time}\n+++ b/x\t${now}\n@@ -0,0 +1 @@\n+new\n`;
+  const created = await appliedTo(undefined, made);
+  expect(created.git.files).toContain('x new\n');
+  expect(created.rifty).toEqual(created.git);
+});
+
+it('diff in a conflict is refused by name, also as a patch', async () => {
+  const side = (r: Repo, text: string) =>
+    r.write('root.js', text).write('both', text).git('add', '-A').git('commit', '-qm', text.trim());
+  const { git, rifty } = await session(
+    (r) => {
+      side(r.git('checkout', '-qb', 'other'), 'theirs\n').git('checkout', '-q', 'main');
+      side(r, 'ours\n').fails('merge', 'other');
+    },
+    [
+      ['diff'],
+      ['diff', '--cached'],
+      ['diff', '--', 'both'],
+      ['diff', '--', 'pkg'],
+      ['diff', '--cached', '--', 'pkg'],
+      ['diff', '--name-only', 'HEAD'],
+    ],
+  );
+  const refused = { code: 128, out: '', err: expect.stringContaining('git.diff.unmerged') };
+  expect(rifty.said.slice(0, 3)).toMatchObject([refused, refused, refused]);
+  expect(rifty.said.slice(3)).toEqual(git.said.slice(3));
+});

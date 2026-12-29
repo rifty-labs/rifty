@@ -383,7 +383,7 @@ export async function stagedText(
     .join('');
 }
 
-async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
+export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
   const asked = (path: string): boolean =>
     typeof pathspecs === 'function'
       ? pathspecs(path)

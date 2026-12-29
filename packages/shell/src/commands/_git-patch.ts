@@ -37,14 +37,43 @@ interface Section extends PatchFile {
   refused?: string;
 }
 
+export class ApplyPatchFailure extends Error {
+  constructor(
+    readonly filepath: string,
+    readonly line: number,
+  ) {
+    super(`patch failed: ${filepath}:${line}`);
+    this.name = 'ApplyPatchFailure';
+  }
+}
+
+export class ApplyPathFailure extends Error {
+  constructor(
+    readonly detail: string,
+    readonly code = 1,
+  ) {
+    super(detail);
+    this.name = 'ApplyPathFailure';
+  }
+}
+
 const refusal = (why: string) => new NotImplementedError(`git.apply.${why}`);
 
+/** `diff -N` gives a file that is not there the time 0. In the forms git takes for it, as measured. */
+function isNoTime(raw: string): boolean {
+  const [, day, hour, minute, sign, zone, rest] =
+    /\t(1969-12-31|1970-01-01) (\d\d):(\d\d):00(?:\.0+)? ([+-])(\d\d):?(\d\d)\r?$/.exec(raw) ?? [];
+  if (day === undefined) return false;
+  const east = (Number(zone) * 60 + Number(rest)) * (sign === '+' ? 1 : -1);
+  return (day === '1970-01-01' ? 0 : -1440) + Number(hour) * 60 + Number(minute) === east;
+}
+
 /** git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`. */
-function nameOf(raw: string, bare: boolean): string | null {
+function nameOf(raw: string, plain: boolean, bare = plain): string | null {
   const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
   // A date or a time after a space is none of the name.
   if (!raw.includes('\t') && / (\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d)/.test(token)) throw refusal('path');
-  if (token === '/dev/null') return null;
+  if (token === '/dev/null' || (plain && isNoTime(raw))) return null;
   const at = token.indexOf('/');
   if (token.startsWith('"') || isAbsolute(token) || (at < 0 && !bare)) throw refusal('path');
   const parts = token.slice(at + 1).split('/');
@@ -70,7 +99,7 @@ function namedTwice(line: string): string | null {
 /** `lines` from `at`, a `@@` line; the hunk ends where its counts say. */
 function readHunk(lines: readonly string[], at: number): PatchHunk | string {
   const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(lines[at] ?? '');
-  if (!match) return 'format';
+  if (!match) return 'corrupt';
   const hunk: PatchHunk = {
     oldStart: Number(match[1]),
     oldLines: Number(match[2] ?? 1),
@@ -83,10 +112,10 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
     const line = lines[i] ?? '';
     const op = line[0];
     if (op === '\\') return 'no-newline';
-    if (op !== ' ' && op !== '-' && op !== '+') return 'format';
+    if (op !== ' ' && op !== '-' && op !== '+') return 'corrupt';
     if (op !== '+') old++;
     if (op !== '-') now++;
-    if (old > hunk.oldLines || now > hunk.newLines) return 'format';
+    if (old > hunk.oldLines || now > hunk.newLines) return 'corrupt';
     hunk.lines.push({ op, text: line.slice(1) });
   }
   return hunk;
@@ -121,7 +150,7 @@ function sectionsOf(text: string): Section[] {
       const plain = file.head === undefined;
       file.newPath = nameOf((lines[++i] as string).slice(4), plain);
       // git takes no name without a directory for a deletion.
-      file.oldPath = nameOf(line.slice(4), plain && file.newPath !== null);
+      file.oldPath = nameOf(line.slice(4), plain, plain && file.newPath !== null);
       if (plain)
         file.typed = [line, lines[i] as string]
           .map((each) => each.slice(4))
@@ -188,6 +217,8 @@ export function readPatch(text: string, directory: string): PatchFile[] {
   const below = (path: string) => directory === '' || pathspecMatch(path, directory);
   const files: PatchFile[] = [];
   const sections = sectionsOf(text);
+  if (sections.length === 0)
+    throw new ApplyPathFailure('No valid patches in input (allow with "--allow-empty")', 128);
   const bare = sections.filter(({ typed }) =>
     typed?.some((name) => !name.split('\t', 1)[0]?.includes('/')),
   );
@@ -204,9 +235,49 @@ export function readPatch(text: string, directory: string): PatchFile[] {
     if (file.named && file.hunks.length === 0 && file.refused === undefined)
       throw refusal('format');
     const names = file.moved ?? [file.oldPath, file.newPath];
+    if (names.every((name) => name === null)) throw refusal('path');
+    // git stops at a hunk that does not count up, whose ever it is.
+    if (file.refused === 'corrupt') throw refusal('corrupt');
     if (!names.some((name) => name !== null && below(name))) continue;
     if (file.refused !== undefined) throw refusal(file.refused);
     files.push(file);
   }
   return files;
+}
+
+function linesOf(text: string): string[] {
+  if (text === '') return [];
+  if (!text.endsWith('\n')) throw refusal('no-newline');
+  return text.slice(0, -1).split('\n');
+}
+
+/**
+ * git looks for the lines of a hunk, as measured: one that begins at line 0 or 1 stands only at the
+ * beginning, one with no context below only at the end of the file. rifty takes the place the hunk names
+ * and refuses where git would take another.
+ */
+export function applyHunks(text: string, hunks: readonly PatchHunk[], filepath: string): string {
+  let image = linesOf(text);
+  let [grown, done] = [0, 0];
+  for (const { oldStart, oldLines, newStart, newLines, lines } of hunks) {
+    const side = (left: string) => lines.filter(({ op }) => op !== left).map((line) => line.text);
+    const [old, now] = [side('+'), side('-')];
+    const toEnd = lines.at(-1)?.op !== ' ';
+    const fits = (at: number): boolean =>
+      (oldStart > 1 || at === 0) &&
+      (toEnd ? at + old.length === image.length : at + old.length <= image.length) &&
+      old.every((line, i) => image[at + i] === line);
+    // `-5,0` stands after line 5.
+    const at = (oldLines === 0 ? oldStart : oldStart - 1) + grown;
+    const named = newLines === 0 ? newStart : newStart - 1;
+    if (at < done || !fits(at) || named !== at) {
+      const places = [...image.keys(), image.length].filter(fits);
+      if (places.length === 0) throw new ApplyPatchFailure(filepath, oldStart);
+      if (places.length > 1 || places[0] !== at || at < done) throw refusal('offset');
+    }
+    image = [...image.slice(0, at), ...now, ...image.slice(at + old.length)];
+    grown += now.length - old.length;
+    done = at + now.length;
+  }
+  return image.length === 0 ? '' : `${image.join('\n')}\n`;
 }

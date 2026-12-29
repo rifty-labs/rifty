@@ -34,3 +34,8 @@ Git 2.53 and 2.56.1, `foo.js` and `page.tsx` tracked in `app/[slug]/`, only `foo
 `git diff --cached --name-status -- ':!app/[slug]/*'` gives `A foo.js` and `A page.tsx`, though `page.tsx` is as in `HEAD`;
 with nothing staged in that directory it gives neither. rifty gives `A foo.js`. The bracket pattern leaves out files of the
 commit, not of the index; the name alone, `:!app/[slug]`, leaves out both.
+
+Names too many, none too few (#1853 review, git 2.53 and 2.56.1): a tracked directory `d` replaced by a link to another
+with the same files, `ls-files -m` and `-d` list `d/e` and `d/f`, git neither. `diff.relative=true` is not read: from `pkg`
+`diff --name-only` gives `pkg/other.js` and `root.js`, git `other.js`. An edited file under `--assume-unchanged` is in
+`git diff`, not in git's.
