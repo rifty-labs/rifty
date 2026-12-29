@@ -103,6 +103,7 @@ for (const {
 } of cases) {
   test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''}${serviceWorker ? ', answers by the Service Worker' : ''})`, async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(120_000);
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
@@ -213,6 +214,15 @@ for (const {
         stdout: oracle.stdout,
         stderr: oracle.stderr,
       });
+      // The way the answers came (ADR-0737): `wrapper` refuses the storage to the owner.
+      const byFile = await page.evaluate(async () => {
+        const top = (await navigator.storage.getDirectory()) as unknown as {
+          keys(): AsyncIterable<string>;
+        };
+        for await (const name of top.keys()) if (name === '.rifty-child-replies') return true;
+        return false;
+      });
+      expect(byFile).toBe(browserName === 'chromium' && !serviceWorker && !wrapper);
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',

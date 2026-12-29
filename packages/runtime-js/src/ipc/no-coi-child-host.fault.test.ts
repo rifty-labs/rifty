@@ -132,6 +132,28 @@ describe('a no-COI child at the owner', () => {
     ]);
   });
 
+  it('gets its init where a program replaced `Promise` and `URL` in its parent’s realm', async () => {
+    vi.stubGlobal(
+      'FileSystemSyncAccessHandle',
+      class {
+        get mode() {
+          return 'readwrite-unsafe';
+        }
+      },
+    );
+    const getDirectory = () => Promise.reject(new DOMException('no', 'SecurityError'));
+    vi.stubGlobal('navigator', { locks: navigator.locks, storage: { getDirectory } });
+    const { request: asked } = request('replaced');
+    vi.stubGlobal('Promise', class extends Promise<unknown> {});
+    hostNoCoiChild(asked);
+    vi.stubGlobal('URL', undefined);
+    const [worker] = RecordingWorker.made;
+    worker?.ready();
+    await vi.waitFor(() => expect(worker?.posted).toHaveLength(1));
+    expect(worker?.posted[0]?.data.replies).toEqual({ refused: 'SecurityError: no' });
+    endNoCoiChild('replaced');
+  });
+
   it('an end before its start: that start starts nothing', async () => {
     endNoCoiChild('early');
     const { heard, over, request: asked } = request('early');

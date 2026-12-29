@@ -61,9 +61,9 @@ interface Caller {
   /** The kernel finds the Worker a call came by through this object: those under a child call as it. */
   readonly context: ChildCaller;
   readonly ended: AbortSignal;
-  /** Its answer the disk had no room for (ADR-0737): given to its next empty question. */
-  held?: Uint8Array | undefined;
-  hold(answer: Uint8Array): void;
+  /** An answer the disk had no room for (ADR-0737), until it is taken or the next question asked. */
+  held?: { readonly number: number; readonly answer: Uint8Array } | undefined;
+  hold(number: number, answer: Uint8Array): void;
   end(): void;
 }
 
@@ -75,8 +75,8 @@ function admitCaller(token: string, within?: Caller): Caller {
   const caller: Caller = {
     context: within?.context ?? { callerPid: 0, detached: lifetime.signal },
     ended: lifetime.signal,
-    hold(answer) {
-      caller.held = answer;
+    hold(number, answer) {
+      caller.held = { number, answer };
     },
     end() {
       callers.delete(token);
@@ -172,7 +172,7 @@ export function noCoiChildTransport(): NoCoiChildTransport {
  */
 export function noCoiRouteCaller(
   endpoint: string,
-): { end(): void; hold(answer: Uint8Array): void } | null {
+): { end(): void; hold(number: number, answer: Uint8Array): void } | null {
   return callers.get(callerOf(endpoint)) ?? null;
 }
 
@@ -187,17 +187,28 @@ export function noCoiSandboxId(): string {
   return unbridged;
 }
 
+/** The number of a question whose answer is held: shorter than any question. */
+const TICKET_BYTES = 4;
+export function heldTicket(number: number): Uint8Array {
+  const bytes = new Uint8Array(TICKET_BYTES);
+  new DataView(bytes.buffer).setUint32(0, number);
+  return bytes;
+}
+
 /** One reading of a child's question, whichever way it came. */
 export async function answerNoCoiChild(bytes: unknown, caller: string): Promise<Uint8Array> {
   try {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('child FS request must be bytes');
     const asking = liveCaller(caller);
     const { context, held } = asking;
-    asking.held = undefined;
-    if (bytes.length === 0) {
-      if (held === undefined) throw new Error('no answer is held for this child');
-      return held;
+    if (bytes.length === TICKET_BYTES) {
+      // One that comes late, its child gone on, must not take the next one's.
+      if (held?.number !== new DataView(bytes.slice().buffer).getUint32(0))
+        throw new Error('this answer is no longer held; mutation outcome unknown');
+      asking.held = undefined;
+      return held.answer;
     }
+    asking.held = undefined;
     const value = await getKernelHandlers().dispatch(decodeRequest(bytes), context);
     return value instanceof Uint8Array
       ? encodeBinaryReply(value)
@@ -272,7 +283,8 @@ export function createNoCoiChildSyncApi(endpoint: string, byFile?: AskByFile): K
   const askFile = (method: string, bytes: Uint8Array): Uint8Array => {
     const answer = cpuWaits(isFileCall(method), () => byFile?.(bytes));
     // Done once: only its answer comes the other way.
-    if (answer) return answer.length > 0 ? answer : askServiceWorker(method, answer);
+    if (typeof answer === 'number') return askServiceWorker(method, heldTicket(answer));
+    if (answer) return answer;
     const error = new Error('child filesystem transport failed (504); mutation outcome unknown');
     markOwnerUnanswered(error);
     throw error;

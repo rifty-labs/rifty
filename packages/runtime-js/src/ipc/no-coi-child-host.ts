@@ -104,8 +104,10 @@ export function hostNoCoiChild(
   const children = new Set<string>();
   const host = new HostChannel();
   let live = true;
+  // Once: a program may replace `URL` later.
+  const asker = callerOf(init.transport.endpoint);
   const replies = offerReplyFile(
-    (question) => answerNoCoiChild(question, callerOf(init.transport.endpoint)),
+    (question) => answerNoCoiChild(question, asker),
     caller.hold,
     // Nothing it asks after that is answered: it ends, saying why.
     (message) => events.postMessage({ type: 'error', message }),
@@ -114,13 +116,13 @@ export function hostNoCoiChild(
   const end = (): void => {
     live = false;
     worker.terminate();
-    replies.end();
     caller.end();
     host.port1.close();
     events.close();
     parent?.children.delete(token);
     for (const child of [...children]) endNoCoiChild(child);
     setPorts(token, root, []);
+    replies.end();
   };
   hosted.set(token, end);
   parent?.children.add(token);
@@ -139,7 +141,8 @@ export function hostNoCoiChild(
       const ports = 'port' in offer ? [offer.port] : [];
       worker.postMessage({ ...init, replies: offer }, [...transfer, host.port2, ...ports]);
     };
-    if (replies.offer instanceof Promise) void replies.offer.then(start);
+    // Not `instanceof Promise`: a program may have put its own there.
+    if ('then' in replies.offer) void replies.offer.then(start);
     else start(replies.offer);
   };
   worker.addEventListener('message', ready);

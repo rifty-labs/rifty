@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   answerNoCoiChild,
   createNoCoiChildSyncApi,
+  heldTicket,
   noCoiRouteCaller,
   openNoCoiChildRoute,
   setNoCoiChildTransport,
@@ -119,28 +120,33 @@ describe('an endpoint from a SW that predates the marks (still active after an u
 });
 
 describe('an answer the disk had no room for (ADR-0737)', () => {
-  it('is taken through the Service Worker, once, and its question is not asked again', async () => {
+  it('is taken through the Service Worker by its number, and its question is not asked again', async () => {
     setNoCoiChildTransport({ endpoint: MARKING, workerUrl: 'w' });
     const child = openNoCoiChildRoute(false);
     const caller = new URL(child.transport.endpoint).searchParams.get('caller') as string;
-    noCoiRouteCaller(child.transport.endpoint)?.hold(encodeReply({ ok: true, value: 'big' }));
-    const held = await answerNoCoiChild(new Uint8Array(0), caller);
+    const { hold } = noCoiRouteCaller(child.transport.endpoint) as {
+      hold(number: number, answer: Uint8Array): void;
+    };
     const asked: Uint8Array[] = [];
     vi.stubGlobal(
       'XMLHttpRequest',
-      class extends answering(200, { ...sw, ...octets }, held) {
+      class extends answering(200, { ...sw, ...octets }, encodeReply({ ok: true, value: 'big' })) {
         override send(body?: Uint8Array) {
           asked.push(body as Uint8Array);
           super.send();
         }
       },
     );
-    expect(createNoCoiChildSyncApi(MARKING, () => new Uint8Array(0)).call('stat', {})).toBe('big');
-    expect(asked).toEqual([new Uint8Array(0)]);
-    expect(decodeReply(await answerNoCoiChild(new Uint8Array(0), caller))).toMatchObject({
-      ok: false,
-      error: { message: 'no answer is held for this child' },
-    });
+    expect(createNoCoiChildSyncApi(MARKING, () => 258).call('stat', {})).toBe('big');
+    expect(asked).toEqual([Uint8Array.of(0, 0, 1, 2)]);
+    // The page was blocked: the child gave up on 257, whose request comes when 258 is held.
+    hold(258, encodeReply({ ok: true, value: 'big' }));
+    const take = async (number: number) =>
+      decodeReply(await answerNoCoiChild(heldTicket(number), caller));
+    const gone = { message: 'this answer is no longer held; mutation outcome unknown' };
+    expect(await take(257)).toMatchObject({ ok: false, error: gone });
+    expect(await take(258)).toEqual({ ok: true, value: 'big' });
+    expect(await take(258)).toMatchObject({ ok: false, error: gone });
     child.close();
   });
 });

@@ -76,7 +76,7 @@ const ends: (() => void)[] = [];
 async function realm(
   answer: (question: Uint8Array) => Promise<Uint8Array> = async (question) => question,
   failed: (reason: string) => void = () => {},
-  hold: (answer: Uint8Array) => void = () => {},
+  hold: (number: number, answer: Uint8Array) => void = () => {},
 ) {
   vi.resetModules();
   const { offerReplyFile, openReplyFile } = await import('./child-reply-file.ts');
@@ -138,7 +138,7 @@ it('a child takes only a whole answer to the question it asked, and leaves nothi
   expect(file.bytes).toEqual(new Uint8Array(KEPT));
 });
 
-it('an answer without room is held for the child, told by an empty one; without room for that, the child ends', async () => {
+it('an answer without room is held for the child, told by its number; without room for that, the child ends', async () => {
   const [hold, failed] = [vi.fn(), vi.fn()];
   const made = await realm(
     async ([length]) => new Uint8Array((length as number) * KEPT),
@@ -152,10 +152,10 @@ it('an answer without room is held for the child, told by an empty one; without 
   if (typeof ask === 'string') throw new Error(ask);
   quota = KEPT;
   await framed(made, 1, Uint8Array.of(2));
-  expect(hold.mock.calls).toEqual([[new Uint8Array(2 * KEPT)]]);
+  expect(hold.mock.calls).toEqual([[1, new Uint8Array(2 * KEPT)]]);
   // What a disk took of it before it said no.
   file.bytes[500] = 7;
-  expect(ask(Uint8Array.of(2))).toEqual(new Uint8Array(0));
+  expect(ask(Uint8Array.of(2))).toBe(1);
   expect(file.bytes).toEqual(new Uint8Array(KEPT));
   expect(failed).not.toHaveBeenCalled();
   // The user cleared the site's data.
@@ -212,10 +212,14 @@ it('a new tab removes what a dead one left, and nothing of a living one or of an
   const dead = (n: number) => `00000000-0000-4000-8000-00000000000${n}.1`;
   left(dead(1), '\u0001\0\0\0 an answer');
   left(dead(2), '\0\0\0\0');
+  // Killed between the text and its head.
+  left(dead(4), `${'\0'.repeat(12)}text`);
   left(dead(3), '', 61 * 60_000);
   left('notes.txt', 'not ours');
   await realm();
-  await vi.waitFor(() => expect([files.has(dead(1)), files.has(dead(3))]).toEqual([false, false]));
+  await vi.waitFor(() =>
+    expect([1, 3, 4].map((n) => files.has(dead(n)))).toEqual([false, false, false]),
+  );
   // An empty one is not asked about for an hour: to ask ends a page kept for Back.
   expect([dead(2), 'notes.txt', living1 as string].map((name) => files.has(name))).toEqual([
     true,
@@ -223,4 +227,35 @@ it('a new tab removes what a dead one left, and nothing of a living one or of an
     true,
   ]);
   living.end();
+});
+
+it('one that could not take its name or its directory tries again at the next child', async () => {
+  vi.resetModules();
+  const { offerReplyFile } = await import('./child-reply-file.ts');
+  const child = async () => {
+    const { offer, end } = offerReplyFile(async (question) => question, vi.fn(), vi.fn());
+    ends.push(end);
+    return await offer;
+  };
+  const uuid = vi.spyOn(crypto, 'randomUUID');
+  const name = '11111111-1111-4111-8111-111111111111';
+  // A program's own, or another tab has it: never waited for.
+  uuid.mockReturnValueOnce(name);
+  let free = () => {};
+  const lock = `rifty-child-replies:${name}`;
+  await new Promise<void>((held) => {
+    void navigator.locks.request(lock, () => {
+      held();
+      return new Promise<void>((resolve) => {
+        free = resolve;
+      });
+    });
+  });
+  expect(await child()).toEqual({ refused: 'Error: another realm has the name of this one' });
+  taken = true;
+  expect(await child()).toEqual({ refused: 'TypeMismatchError: a file has this name' });
+  taken = false;
+  expect(await child()).toHaveProperty('file');
+  free();
+  uuid.mockRestore();
 });

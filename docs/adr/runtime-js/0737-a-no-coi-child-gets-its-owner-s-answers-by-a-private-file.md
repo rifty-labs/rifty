@@ -32,18 +32,21 @@ isolation (Chromium 108, 148).
    costs about 2 % of a processor.
 4. The child writes zeros over an answer as it takes it, and keeps 64 KB: on a full disk the usual answer still
    fits (Chromium 148 then throws nothing, its `write` says 4294967288). What a dead tab can leave: one answer
-   for each child it had. The file is removed after its child.
-   A store at the root of the origin skips the directory in its look for an old layout. A host's own files in a
-   directory of that name stay; a host's file of that name means the Service Worker's way.
+   for each child it had. The file is removed after its child;
+   an empty one its Worker still holds, with the next child's or by a later realm.
+   A store at the root of the origin skips the directory in its look for an old layout. The directory is rifty's:
+   a host's files there stay unless named as ours (`<uuid>.<number>`); a host's file of its name means the Service
+   Worker's way.
    Never handed to another child: Chromium lets a busy Worker run 2 s after `terminate()`, and it would
    empty the next one's answer.
 5. A file's name has its realm's, held by a Web Lock until the realm ends. A new realm removes files of
    realms whose lock is free, and nothing else in there. To ask for a lock, or `locks.query()`, throws a
-   page out of the back/forward cache: so only for a file with an answer in it, or an hour old.
+   page out of the back/forward cache: so only for a file with an answer in it, whole or not, or an
+   hour old.
 6. The way is chosen once, at the child's start. No `readwrite-unsafe` (Chromium < 121), no storage, a
    full disk: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
-   why. A disk that fills later: the owner holds an answer over
-   64 KB, and the child takes it through the Service Worker; the question is not asked again.
+   why. A disk that fills later: the owner holds an answer over 64 KB, and the child takes it by its question's
+   number through the Service Worker; the question is not asked again.
 
 ## Why a third carrier (fault-classes §Class-kill)
 
@@ -66,9 +69,10 @@ joins it in a step of its own. No fourth carrier.
 - 64 KB of quota for each living child, and the size of its largest answer.
 - The page's thread is no longer on the way: a blocked page does not stop a child.
 - A page left while its child asks, then come back to: by the Service Worker the child ends with a 503
-  (2 of 3), by the file it goes on (3 of 3).
+  (2 of 3, 3 of 3 in another run), by the file it goes on (3 of 3). A question still open after 30 s away is
+  "outcome unknown", as with a blocked owner.
 - A private window (incognito) keeps this storage in memory: 0.6–0.9 ms a call, no gain over the Service Worker.
-- Both ways stay, and the same tests run on both.
+- Both ways stay: nine child programs and the blocked owner run on both.
 
 ## Rejected
 
