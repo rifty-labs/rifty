@@ -1,5 +1,9 @@
 /// <reference lib="webworker" />
-import type { NO_COI_CHILD_NAME } from '@riftydev/runtime-js/internal';
+import type {
+  NO_COI_CHILD_NAME,
+  NoCoiChildComposition,
+  installNoCoiChildWorker,
+} from '@riftydev/runtime-js/internal';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -8,14 +12,27 @@ declare const self: DedicatedWorkerGlobalScope;
 const CHILD_NAME: typeof NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 
 /**
- * A no-COI Worker's two stages: each imports the host's module for its realm and starts it. `void`: a
- * bare `import()`, which alone may start nothing, is a type error.
+ * A child module: its composition and the child starter it exports, so one `import()` gives both
+ * (as a program module's `list` beside `install`).
+ */
+export interface NoCoiChildModule {
+  readonly composition: NoCoiChildComposition;
+  readonly installNoCoiChildWorker: typeof installNoCoiChildWorker;
+}
+
+/** An owner module: `start` is `noCoiOwner(composition)`; the dispatch calls it with the child stage. */
+export interface NoCoiOwnerModule {
+  readonly start: (child: () => Promise<NoCoiChildModule>) => void;
+}
+
+/**
+ * A no-COI Worker's two stages: each loads its realm's module, the dispatch starts it. The child
+ * module is stated once, `child`: child realms start it, and the dispatch hands the same loader to
+ * the owner, which caches and checks it.
  */
 export interface NoCoiWorkerStages {
-  /** Ends in `startNoCoiOwner` (stock's module calls it while its graph evaluates). */
-  readonly owner: () => Promise<void>;
-  /** Ends in `installNoCoiChildWorker`. */
-  readonly child: () => Promise<void>;
+  readonly child: () => Promise<NoCoiChildModule>;
+  readonly owner: () => Promise<NoCoiOwnerModule>;
 }
 
 /**
@@ -43,7 +60,9 @@ function installSharedArrayBuffer(): void {
 
 function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
   installSharedArrayBuffer();
-  if (self.name === CHILD_NAME) return child();
+  // One turn after the module, as an `await` of it was.
+  if (self.name === CHILD_NAME)
+    return child().then((module) => module.installNoCoiChildWorker(module.composition));
   // The runtime Worker picks its storage by this mark when it starts.
   Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
     value: true,
@@ -52,7 +71,7 @@ function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
     writable: false,
   });
   // The owner fetches what runs a program itself, beside opening (ADR-0620).
-  return owner();
+  return owner().then((module) => module.start(child));
 }
 
 /**

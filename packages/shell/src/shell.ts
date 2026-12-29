@@ -329,7 +329,8 @@ export class Shell {
     let parsed: ReturnType<typeof parseLine>;
     const profiles = [];
     const syntax = this.syntax;
-    let source: Source = { text: line, file: options.file };
+    const input = { text: line, file: this.bashStart?.file };
+    let source: Source = this.bashStart ? input : { text: line, file: options.file };
     try {
       if (this.bashStart?.login) {
         for (const profile of loginProfiles(this.activeFileSystem(), state.get('HOME'))) {
@@ -339,7 +340,7 @@ export class Shell {
             parsed: parseLine(source.text, { ...syntax, file: source.file }),
           });
         }
-        source = { text: line };
+        source = input;
       }
       parsed = parseLine(source.text, { ...syntax, file: source.file });
     } catch (error) {
@@ -378,7 +379,7 @@ export class Shell {
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, { text: line }).run(
+        await new Runner(this.host(scope), fds, input).run(
           parsed.program,
           state,
           fds,
@@ -471,6 +472,7 @@ export class Shell {
       signal,
       last: !!this.bashStart || scope.options.last === true,
       bashProgram: !!this.bashStart,
+      bashFile: !!this.bashStart?.file,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -730,6 +732,9 @@ export class Shell {
         if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
         const resolution = this.find(name, call);
         if (resolution.kind === 'miss') return undefined;
+        // One it may not start: bash still names what `PATH` holds, dash what a path does.
+        if (resolution.kind === 'file' && resolution.denied && bash === name.includes('/'))
+          return undefined;
         return resolution.spelled ?? name;
       },
       program: (path) =>
@@ -751,10 +756,11 @@ export class Shell {
       return found.command;
     }
     // To a dash a file whose interpreter is missing is not there.
-    if (found.kind !== 'file' || (dash && lacksInterpreter(fs, found.path))) {
+    if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
-      const reason = found.kind === 'miss' ? found.reason : 'bare';
+      const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';
+      const reason = found.kind === 'miss' ? found.reason : denied;
       return reportMiss(call, reason, dash, exec, () =>
         this.bashStart ? [] : this.commandResolver.names(state.cwd),
       );
@@ -777,6 +783,10 @@ export class Shell {
         args,
         ctx,
         !this.commands.has('npx'),
+        {
+          where: call.where,
+          name: this.bashStart ? this.name : undefined,
+        },
       );
   }
 }

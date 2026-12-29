@@ -1,0 +1,1 @@
+- `fs.statfs` and `fs.promises.statfs` tell the room the browser gives the site, for a project it stores; `next/image` keeps its made pictures and logs no error for them. A project in memory still gets a `NotImplementedError` (ADR-0443).

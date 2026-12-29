@@ -2,13 +2,14 @@
 /**
  * The stock owner's parts, its composition less one capability whose only parts are the program's and
  * the child's (ADR-0622): the fixtures `no-coi-without-net-worker.ts` and `-zlib-worker.ts` hand
- * their program and child modules, each the stock one with that capability's absence.
+ * their program module, and their child stage, each the stock one with that capability's absence.
  */
 import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 import type {
   NoCoiCapability,
   NoCoiOwnerComposition,
 } from '@riftydev/workbench/internal/no-coi/owner';
+import type { NoCoiOwnerModule } from '@riftydev/workbench/internal/no-coi/worker';
 
 const STOCK: readonly NoCoiCapability[] = [
   'child-process',
@@ -27,20 +28,22 @@ const STOCK: readonly NoCoiCapability[] = [
   'opfs',
 ];
 
-export async function startStockOwnerWithout(
+export async function stockOwnerWithout(
   left: NoCoiCapability,
-  realms: Pick<NoCoiOwnerComposition, 'program' | 'childEntry'>,
-): Promise<void> {
-  const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
-  startNoCoiOwner({
-    capabilities: STOCK.filter((capability) => capability !== left),
-    ...realms,
-    install: {
-      installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
-      claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
-    },
-    projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
-    twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
-    opfs: opfsStorage,
-  });
+  program: NoCoiOwnerComposition['program'],
+): Promise<NoCoiOwnerModule> {
+  const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+  return {
+    start: noCoiOwner({
+      capabilities: STOCK.filter((capability) => capability !== left),
+      program,
+      install: {
+        installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
+        claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
+      },
+      projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
+      twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
+      opfs: opfsStorage,
+    }),
+  };
 }

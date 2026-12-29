@@ -21,6 +21,7 @@ import type { Call } from './builtin.ts';
 import { isLineBuiltin } from './command-names.ts';
 import { encodeText } from './commands/_line-text.ts';
 import { resolve, strerror } from './commands/_shared.ts';
+import { ESCAPES, byteChar } from './commands/echo.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
 import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
@@ -35,9 +36,6 @@ export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
   return isLineBuiltin(name, bash) ? BUILTINS[name] : undefined;
 }
 
-const ESCAPES: Readonly<Record<string, string>> = {
-  ...{ a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\' },
-};
 /** dash reads escapes in every word and knows `-n` alone; `\\c` ends the output. */
 const dashEcho: Builtin = ({ args, fds }) => {
   const bare = args[0] === '-n';
@@ -47,9 +45,7 @@ const dashEcho: Builtin = ({ args, fds }) => {
   );
   const read = text!.replace(/\\(?:0([0-7]{0,3})|([abefnrtv\\]))/gu, (_, octal, letter) => {
     if (letter !== undefined) return ESCAPES[letter]!;
-    const byte = Number.parseInt(octal || '0', 8) & 0xff;
-    // A byte that is no character: `encodeText`'s spelling of it.
-    return String.fromCharCode(byte < 0x80 ? byte : 0xdc00 + byte);
+    return byteChar(Number.parseInt(octal || '0', 8) & 0xff);
   });
   writerOf(fds, 1).write(encodeText(read));
   return 0;
