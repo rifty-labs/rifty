@@ -320,6 +320,7 @@ export function TerminalPanel(props: {
 
   onMount(() => {
     if (!container) return;
+    const narrowSplit = (width: number) => props.outputRow && width < 450;
     term = new RiftyTerminal({
       banner: terminalWelcomeBanner,
       onInput: (line, typeahead) => {
@@ -347,9 +348,10 @@ export function TerminalPanel(props: {
       },
       onBusyInput: showBusyNotice,
       theme: preferredTerminalTheme(),
-      fontFamily: MONO_FONT_STACK,
       ...TERMINAL_APPEARANCE,
-      fontSize: (width) => (props.outputRow && width < 450 ? 12 : TERMINAL_APPEARANCE.fontSize),
+      fontFamily: (width) => (narrowSplit(width) ? `Iosevka, ${MONO_FONT_STACK}` : MONO_FONT_STACK),
+      fontSize: (width) => (narrowSplit(width) ? 12 : TERMINAL_APPEARANCE.fontSize),
+      letterSpacing: (width) => (narrowSplit(width) ? 0 : TERMINAL_APPEARANCE.letterSpacing(width)),
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
       onSignal: props.onSignal ? (signal) => props.onSignal?.(signal) : undefined,

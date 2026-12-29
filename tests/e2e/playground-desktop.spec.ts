@@ -765,6 +765,7 @@ test('model setup states its required fields and keeps additional models below t
   expect((await box(add)).top).toBeGreaterThan((await box(apply)).bottom);
   await expect(apply).toHaveAccessibleDescription('Enter a base URL and model ID to apply.');
   await expect(add).toBeDisabled();
+  await expect.soft(add).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 750 });
   await expect(add).toHaveAccessibleDescription(/base URL and model ID/i, { timeout: 1000 });
   const surface = () => add.evaluate((el) => getComputedStyle(el).backgroundColor);
   const disabled = await surface();

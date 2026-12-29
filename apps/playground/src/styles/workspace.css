@@ -271,7 +271,7 @@ body.rf-resizing iframe {
 .rf-tabsbar > :is(.rf-tabs__actions, .rf-switcher):last-child {
   margin-right: 8px;
 }
-.rf-tabsbar .rf-switcher {
+:is(.rf-tabsbar, .rf-terminal-tabsbar) .rf-switcher {
   display: flex;
   justify-content: center;
   width: auto;
@@ -286,7 +286,7 @@ body.rf-resizing iframe {
   border-radius: var(--rf-r-xs);
   font: 500 12px / 1 var(--rf-font-sans);
 }
-.rf-tabsbar .rf-switcher:hover {
+:is(.rf-tabsbar, .rf-terminal-tabsbar) .rf-switcher:hover {
   background: var(--rf-hover-2);
 }
 :is(.rf-tabs, .rf-terminal-tabs):not([data-rows]) + .rf-switcher {
@@ -421,17 +421,20 @@ body.rf-resizing iframe {
 .rf-tab-action strong {
   font: inherit;
 }
+.rf-editorslot {
+  container-type: inline-size;
+}
 @container (min-width: 466px) and (max-width: 664px) {
+  .rf-editorhost:has(.rf-tab-action) {
+    --rf-tabbar-h: 48px;
+  }
   .rf-tabs__actions {
     padding-left: 6px;
   }
   .rf-tab-action {
-    height: 36px;
-    padding-inline: 5px;
+    height: 35px;
     gap: 7px;
-    background: none;
-    box-shadow: none;
-    font: 450 11.5px / 14px var(--rf-font-sans);
+    font: 480 11.5px / 14px var(--rf-font-sans);
   }
   .rf-tab-action > span {
     width: 58px;
@@ -440,7 +443,7 @@ body.rf-resizing iframe {
   }
   .rf-tab-action strong {
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 570;
   }
 }
 .rf-file-glyph {
@@ -644,6 +647,9 @@ body.rf-resizing iframe {
 }
 .rf-tabs[data-packed] .rf-tab__close {
   width: 17px;
+}
+.rf-tabs[data-packed] .rf-tab[data-active="false"]:not(:hover, :focus-within) .rf-tab__close {
+  opacity: 0.65;
 }
 .rf-tabs[data-packed] .rf-file-glyph {
   width: 14px;

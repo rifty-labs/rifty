@@ -511,9 +511,11 @@ test('the terminal picker reaches hidden shells without scrolling the active one
   for (let i = 0; i < 3; i++) await add.click();
   await expect(picker).toBeInViewport({ timeout: 1200 });
   await expect(picker.getByRole('option')).toHaveCount(5);
+  const count = picker.locator('..').getByText('All 5', { exact: true });
   const ids = await sessions.evaluateAll((items) => items.map((el) => el.dataset.sessionId!));
   for (const width of [720, 390, 320, 800]) {
     await page.setViewportSize({ width, height: 760 });
+    await expect.soft(count).toBeInViewport({ ratio: 0.99, timeout: 500 });
     for (const i of [0, 2, 4]) {
       await picker.selectOption(ids[i]!);
       const tab = sessions.nth(i);
@@ -675,6 +677,7 @@ test('a build keeps each output size together beside the page and reflows on exp
   await page.evaluate(() => document.fonts.ready);
   await runTerminalLineSettled(page, 'vite build', 60000);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
   const complete = async () =>
     (await rows.allTextContents()).filter((row) => /^dist\/.*gzip:\s*\d+\.\d+ kB\s*$/.test(row))
       .length;
@@ -685,6 +688,7 @@ test('a build keeps each output size together beside the page and reflows on exp
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
   await expect.poll(complete).toBe(3);
   await expect(rows.first()).toHaveCSS('font-size', '13px');
+  await expect(rows.first()).toHaveCSS('font-family', /^"JetBrains Mono"/);
   await runTerminalLineSettled(page, 'echo still-working');
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });
@@ -719,6 +723,9 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   const tab = (await last.boundingBox())!;
   const button = (await link.boundingBox())!;
   expect.soft(button.x - tab.x - tab.width).toBeGreaterThanOrEqual(8);
+  const bar = (await page.locator('.rf-tabsbar').boundingBox())!;
+  expect.soft(button.y - bar.y).toBeGreaterThanOrEqual(6);
+  expect.soft(bar.y + bar.height - button.y - button.height).toBeGreaterThanOrEqual(6);
   for (const width of [620, 941, 1024, 1280]) {
     await page.setViewportSize({ width, height: 768 });
     await expect.soft(tabs).toBeInViewport({ ratio: 0.99 });

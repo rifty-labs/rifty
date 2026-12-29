@@ -1,8 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit';
 import type { IDisposable, Terminal } from '@xterm/xterm';
 
-/** CSS pixels, optionally derived from the mount's available width. */
-export type CellMetric = number | ((width: number) => number);
+/** Font option, optionally derived from the mount width in CSS pixels. */
+export type CellMetric<T = number> = T | ((width: number) => T);
 
 /**
  * With scrollback, xterm keeps the cursor on its screen row when narrowing.
@@ -11,11 +11,13 @@ export type CellMetric = number | ((width: number) => number);
  */
 export function fitViewport(
   term: Terminal,
-  metrics: { fontSize?: CellMetric; letterSpacing?: CellMetric },
+  metrics: { fontFamily?: CellMetric<string>; fontSize?: CellMetric; letterSpacing?: CellMetric },
+  onFontChange: () => void,
 ): IDisposable & { fit(): void } {
   const addon = new FitAddon();
   term.loadAddon(addon);
   let adjustedTop: number | undefined;
+  let measuredFamily: string | undefined;
 
   function release() {
     if (adjustedTop === undefined) return;
@@ -50,6 +52,10 @@ export function fitViewport(
     fit() {
       if (term.buffer.active.type === 'normal') release();
       const width = term.element?.parentElement?.clientWidth ?? 0;
+      if (typeof metrics.fontFamily === 'function') {
+        const family = metrics.fontFamily(width);
+        if (term.options.fontFamily !== family) term.options.fontFamily = family;
+      }
       if (typeof metrics.fontSize === 'function') {
         const size = metrics.fontSize(width);
         if (term.options.fontSize !== size) term.options.fontSize = size;
@@ -64,6 +70,10 @@ export function fitViewport(
       }
       addon.fit();
       adjust();
+      if (term.options.fontFamily !== measuredFamily) {
+        measuredFamily = term.options.fontFamily;
+        onFontChange();
+      }
     },
     dispose: () => writes.dispose(),
   };

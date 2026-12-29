@@ -382,7 +382,7 @@ export interface RiftyTerminalOptions {
   onCommandBlocksChange?(blocks: readonly TerminalCommandBlock[]): void;
   /** xterm theme override. Defaults to rifty's dark console palette. */
   theme?: ITheme;
-  fontFamily?: string;
+  fontFamily?: CellMetric<string>;
   fontSize?: CellMetric;
   /** Extra CSS pixels per cell, optionally based on the mount width. */
   letterSpacing?: CellMetric;
@@ -473,10 +473,11 @@ export class RiftyTerminal {
   constructor(opts: RiftyTerminalOptions) {
     this.opts = opts;
     this.clipboard = opts.clipboard ?? globalThis.navigator?.clipboard;
+    const family = typeof opts.fontFamily === 'string' ? opts.fontFamily : undefined;
     this.term = new Terminal({
       allowProposedApi: true,
       cursorBlink: true,
-      fontFamily: opts.fontFamily ?? 'ui-monospace, "SF Mono", Menlo, monospace',
+      fontFamily: family ?? 'ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: typeof opts.fontSize === 'number' ? opts.fontSize : 13,
       letterSpacing: typeof opts.letterSpacing === 'number' ? opts.letterSpacing : 0,
       lineHeight: opts.lineHeight ?? 1,
@@ -541,11 +542,10 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    this.fit = fitViewport(this.term, this.opts);
+    this.fit = fitViewport(this.term, this.opts, () => this.remeasureFontOnLoad());
     this.disposables.push(this.fit);
     this.loadWebglAddon();
     this.fit.fit();
-    this.remeasureFontOnLoad();
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.fit?.fit());
       this.resizeObserver.observe(element);
@@ -561,7 +561,7 @@ export class RiftyTerminal {
     this.writePrompt();
   }
 
-  // open() can measure a fallback font. Reassigning fontFamily forces a new glyph measurement.
+  // Opening or resizing may measure a fallback before the chosen face has loaded.
   private remeasureFontOnLoad(): void {
     const fonts = globalThis.document?.fonts;
     if (!fonts?.ready) return;
@@ -569,8 +569,7 @@ export class RiftyTerminal {
       if (this.disposed) return;
       const family = this.term.options.fontFamily;
       if (family) {
-        // Toggle to a different-but-equivalent value and back so the change
-        // fires even if the options proxy guards against equal assignments.
+        // Equal assignments don't force glyph measurement.
         this.term.options.fontFamily = `${family}, monospace`;
         this.term.options.fontFamily = family;
       }

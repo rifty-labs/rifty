@@ -237,9 +237,7 @@ export function CatalogSettings(props: {
               : 'Applies this setup and starts a new chat.'}
         </span>
         <div class="rf-ai__more-models">
-          <span id="rf-add-model-hint">
-            {complete() ? 'More models (optional)' : 'Finish this model first'}
-          </span>
+          <span id="rf-add-model-hint">More models (optional)</span>
           <button
             type="button"
             class="rf-btn rf-ai__add"

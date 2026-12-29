@@ -189,6 +189,7 @@ export function BottomPanel(props: {
                   {(session) => <option value={session().id}>{session().title}</option>}
                 </Index>
               </select>
+              <span aria-hidden="true">All {props.sessions.length}</span>
               <Icon name="chevron-down" size={15} />
             </span>
           </Show>

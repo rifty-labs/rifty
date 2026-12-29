@@ -155,3 +155,31 @@
     padding-inline: 4px;
   }
 }
+@container (max-width: 310px) {
+  .rf-console__head,
+  .rf-console__pane {
+    --rf-tools-pad: 2px;
+  }
+  .rf-terminal-tab--problems .rf-terminal-tab__select {
+    padding-left: 1px;
+  }
+  .rf-terminal-tab.rf-terminal-tab--problems {
+    padding-inline: 2px;
+    margin-right: 0;
+  }
+  .rf-terminal-tabsbar .rf-switcher {
+    gap: 0;
+    padding-inline: 3px;
+    margin-left: 1px;
+  }
+  .rf-terminal-tabsbar .rf-switcher svg {
+    width: 12px;
+  }
+  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab__select {
+    gap: 3px;
+  }
+  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab__close {
+    width: 17px;
+    margin-left: 2px;
+  }
+}
