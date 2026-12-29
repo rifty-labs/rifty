@@ -1265,6 +1265,14 @@ export const FORM_SUBMITS_AT_ONCE: [string, string][] = [
     "form.addEventListener('submit', () => form.remove(), { once: true }); form.requestSubmit(); document.body.append(form); form.requestSubmit(); form.word.value = 'late'; new FormData(form)",
   ],
   [
+    'a dialog closed, then a cancelled one',
+    "form.submit(); form.method = 'dialog'; form.submit(); form.method = 'post'; form.addEventListener('submit', (e) => e.preventDefault()); form.requestSubmit()",
+  ],
+  [
+    'one out of the page, then a cancelled one',
+    "form.submit(); form.remove(); form.submit(); document.body.append(form); form.addEventListener('submit', (e) => e.preventDefault()); form.requestSubmit()",
+  ],
+  [
     'an event of the program next',
     "form.submit(); form.word.value = 'late'; form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))",
   ],
