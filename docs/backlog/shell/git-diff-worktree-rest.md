@@ -1,0 +1,35 @@
+---
+area: shell
+status: draft
+title: git diff against the working tree omits submodules, refuses copies and reads files one by one
+created: 2026-12-29
+why: "`git diff --name-only <rev>` says nothing of a submodule that was added or moved, with status 0"
+sources: [review of PR 2029 beside git 2.56.1, "@changesets/cli 3.2.0"]
+code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell/src/commands/_git-stat.ts]
+---
+
+## Context
+
+Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/tests/_host-git.ts`).
+
+- Submodule `sub` just added (`git add sub`), or its HEAD moved: `git diff --name-only HEAD` and `--name-status HEAD` print
+  `sub` in git, nothing in rifty, both 0. The walk against the working tree takes only blobs.
+- `diff.renames=copies`, `a` edited and `n` added: `--name-status HEAD` and `--name-only --diff-filter=d HEAD` answer in git,
+  rifty refuses (`git.diff.copies`, 128). Changesets does not look at the status of the second one: `changeset status
+  --since=main` says that no changesets were found, status 1; with git the plan and 0.
+- Time of a patch over 1000 edited files. `diffPairs` reads one file at a time; before PR 2029 the walk against the working tree
+  read them at once. Node 24, memory files, loaded machine, medians of 24 to 40 runs, ms:
+
+  | Objects | Command | before | PR 2029 | `Promise.all` in `diffPairs` |
+  |---|---|---|---|---|
+  | loose | `git diff` | 174 | 246 | 167 |
+  | loose | `git diff HEAD` | 205 | 244 | 207 |
+  | packed | `git diff` | 536 | 193 | 169 |
+  | packed | `git diff HEAD` | 190 | 253 | 231 |
+  | packed | `git diff HEAD~ HEAD` | not run, same code as PR 2029 | 327 | 410 |
+
+  Same output in all.
+
+## Question
+
+Whether 40 to 70 ms per 1000 edited files matters to anyone, and in which form a submodule's own changes are looked at.

@@ -195,3 +195,20 @@ it('compares the chosen commit with unstaged edits, even when the index says oth
   );
   expect(rifty).toEqual(git);
 });
+
+it('names a file that became a link to the same text', async () => {
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .write('packages/a/pointer', 'file')
+        .git('add', '.')
+        .git('commit', '-qm', 'pointer')
+        .rm('packages/a/pointer')
+        .link('file', 'packages/a/pointer'),
+    [
+      ['diff', '--name-status', 'HEAD'],
+      ['diff', '--name-only', '--diff-filter=d', '--no-relative', 'HEAD'],
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
