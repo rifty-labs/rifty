@@ -38,11 +38,16 @@ import type { WasmBinding } from './wasm-bindings.ts';
 const PACKUMENT_CONCURRENCY = 8;
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
+interface PlacedBinding extends WasmBinding {
+  readonly of: string;
+  readonly location: string;
+}
+
 export interface ResolvedProject extends InstallPackages {
   /** Lock paths only rifty asks for: its own twins, and what only they and its picks need off disk. */
   readonly ownPaths: readonly string[];
   /** The WebAssembly builds that are there, each with the `name@version` that runs on it. */
-  readonly bindings: readonly (WasmBinding & { readonly of: string })[];
+  readonly bindings: readonly PlacedBinding[];
   /** Those npm does not have, `name@version`. */
   readonly absentBuilds: readonly string[];
   readonly tree: InstallTree;
@@ -258,7 +263,7 @@ async function placedBindings(
   omissions: Omissions,
   onWarning: InstallOptions['onWarning'],
 ): Promise<Pick<ResolvedProject, 'bindings' | 'absentBuilds'>> {
-  const there: (WasmBinding & { readonly of: string })[] = [];
+  const there: PlacedBinding[] = [];
   const absentBuilds = new Set<string>();
   for (const [path, { name, version }] of bindings) {
     const node = root.inventory.get(path);
@@ -266,7 +271,7 @@ async function placedBindings(
     const of = `${node.packageName}@${node.version}`;
     const edge = node.edgesOut.get(name);
     if (edge?.to && !edge.to.inert) {
-      there.push({ name, version, of });
+      there.push({ name, version: edge.to.version, of, location: edge.to.location });
       continue;
     }
     const failure = unbound ?? (edge?.to && omissionOf(edge, omissions));
@@ -277,8 +282,11 @@ async function placedBindings(
           () => undefined,
           (error) => error,
         );
+    // Without its key npm says 404 of what it has.
     const isAbsent =
-      absent?.has(id) || unread?.code === 'ETARGET' || /\b404\b/.test(String(unread ?? ''));
+      absent?.has(id) ||
+      unread?.code === 'ETARGET' ||
+      (!(unread instanceof KeyNotSentError) && /\b404\b/.test(String(unread ?? '')));
     if (isAbsent) absentBuilds.add(id);
     const cause = unread ?? failure ?? 'npm cannot give all it needs';
     const why = `${id} could not be installed (${cause instanceof Error ? cause.message : cause})`;

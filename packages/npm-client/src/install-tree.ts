@@ -48,6 +48,8 @@ export interface PriorTree {
   readonly record: Lockfile | null;
   /** Builds, `name@version`, the install before found npm without. */
   readonly absentBuilds?: ReadonlySet<string>;
+  /** `node_modules` is another project's. */
+  readonly isForeign?: boolean;
   /** `npm ci`: a tree the lock does not have is refused. */
   readonly frozen?: boolean;
 }
@@ -106,7 +108,7 @@ export async function resolveInstallTree(
   const first = await settled(npm, policy, root, locked, prior.frozen, filesOf);
   const { tree } = first;
   const bindings = unlistedBindings(first, policy);
-  const there = prior.record?.packages ?? {};
+  const there = (prior.isForeign ? undefined : prior.record?.packages) ?? {};
   const isSame = first.placed.every(
     ({ location, version, inert }) => inert || there[location]?.version === version,
   );
@@ -234,12 +236,12 @@ function unlistedBindings(
   { runtimeTier }: TreePolicy,
 ): Map<string, WasmBinding> {
   const bindings = new Map<string, WasmBinding>();
-  for (const { location, inert } of placed) {
+  for (const { location, inert, packageName: name, version } of placed) {
     const text = files.get(location)?.['package.json'];
     const manifest = !inert && text && parseManifest(text);
     // What a tarball brings may stand in a package's place.
     if (!manifest || !lockfile.packages[location]) continue;
-    const declared = unlistedWasmBindings(manifest, runtimeTier);
+    const declared = unlistedWasmBindings({ name, version }, manifest, runtimeTier);
     const isThere = ({ name, version }: WasmBinding) =>
       pinnedEntryForParent(lockfile, name, location)?.entry.version === version;
     // The project may name one itself: any runs here.

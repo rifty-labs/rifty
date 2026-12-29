@@ -29,6 +29,7 @@ the newer ones leave that build out of `optionalDependencies` (`oxc-parser` 0.14
   builds: a later install takes them, and what they need, from there without asking npm, while each still
   has its place beside the lock. Its `rifty` field has those npm lacks: not asked for again until the tree
   changes. `npm ci` asks each time.
+- **No install script** of a build or of what it needs runs: `npm ci` runs nothing the lock does not name.
 - **Said.** One line for each build added; a warning with name and version where npm has none. The
   install ends 0, as npm's.
 

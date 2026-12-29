@@ -408,6 +408,7 @@ export async function install(
       {
         ...{ lock: existingLockfile, record: recorded, frozen: isFrozen },
         absentBuilds: absentBuildsOf(recorded),
+        isForeign: opts.foreignTree === true,
       },
       downloads,
       source !== 'eddy',
@@ -475,6 +476,8 @@ export async function install(
         preparedPackages.filter(
           ({ relativePath, package: pkg }) =>
             !pkg.isInstalled &&
+            // No script runs of what the lock does not name: a build and what it needs.
+            saved.packages[relativePath] !== undefined &&
             !twinPaths.has(relativePath) &&
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
@@ -618,10 +621,12 @@ export async function install(
       resolved.absentBuilds,
     );
   throwIfAborted(opts.signal);
-  for (const { of, name, version } of resolved.bindings)
+  for (const { of, name, version, location } of resolved.bindings) {
+    if (removed.has(location)) continue; // with its package, whose script failed
     substitutions.line(
       `npm: ${of} runs on its WebAssembly build ${name}@${version}, which it does not list`,
     );
+  }
   substitutions.flush();
   const result: InstallResult = {
     packages: installedPackages.map(({ package: pkg }) => pkg),

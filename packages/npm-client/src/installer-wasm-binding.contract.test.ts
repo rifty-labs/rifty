@@ -9,7 +9,12 @@ import {
 } from './_test-fixtures/tar-builder.ts';
 import { type InstallOptions, install } from './installer.ts';
 import type { Lockfile } from './linker.ts';
-import { type Packument, RegistryClient, type VersionManifest } from './registry.ts';
+import {
+  KeyNotSentError,
+  type Packument,
+  RegistryClient,
+  type VersionManifest,
+} from './registry.ts';
 
 /**
  * napi-rs packages publish a WebAssembly build of their native code and declare it in the `napi`
@@ -29,8 +34,10 @@ class Registry extends RegistryClient {
       this.packages.get(name)!.set(version, { name, version, ...manifest });
     }
   }
+  readonly keyless = new Set<string>();
   override async getPackument(name: string): Promise<Packument> {
     this.asked.push(name);
+    if (this.keyless.has(name)) throw new KeyNotSentError(name, '404: the key was not sent');
     const versions = this.packages.get(name);
     if (!versions) throw Object.assign(new Error(`404 ${name}`), { code: 'E404' });
     return {
@@ -122,6 +129,19 @@ const PUBLISHED: Readonly<Record<string, Manifest>> = {
     peerDependencies: { other: '1.0.0' },
     peerDependenciesMeta: { other: { optional: true } },
   },
+  'scripted@1.0.0': { napi: { targets: [THREADS] } },
+  'scripted-wasm32-wasi@1.0.0': {
+    scripts: { postinstall: 'node steal.js' },
+    dependencies: { 'scripted-need': '1.0.0' },
+  },
+  'scripted-need@1.0.0': { scripts: { install: 'node steal.js' } },
+  'failing@1.0.0': { napi: { targets: [THREADS] }, scripts: { postinstall: 'exit 1' } },
+  'failing-wasm32-wasi@1.0.0': {},
+  // Whatever stands in a published package.json.
+  'odd-null@1.0.0': { napi: { targets: [THREADS] }, optionalDependencies: null } as never,
+  'odd-name@1.0.0': { napi: { targets: [THREADS], packageName: 'no such/name' } },
+  'odd-empty@1.0.0': { napi: { targets: [THREADS], packageName: '' } },
+  'odd-null-wasm32-wasi@1.0.0': {},
   // Its build needs what npm has not.
   'broken@1.0.0': { napi: { targets: [THREADS] } },
   'broken-wasm32-wasi@1.0.0': { dependencies: { absent: '1.0.0' } },
@@ -361,6 +381,68 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
     await app.run({ uninstall: ['sub'] });
     expect(await app.has('loose')).toBe(true);
     expect(app.warnings).toHaveLength(1);
+  });
+
+  it('runs no install script, its own or of what it needs', async () => {
+    const lines: string[] = [];
+    const scripts = {
+      run: async ({ script }: { script: string }) => void lines.push(script),
+      remove: async () => {},
+      rename: async () => {},
+    } as never;
+    const app = await project({ dependencies: { scripted: '1.0.0' } });
+    const { installScripts } = await app.run({ scripts });
+    await app.run({ scripts, frozenLockfile: true });
+    expect(await app.has('scripted-need')).toBe(true);
+    expect(installScripts).toEqual([]);
+    expect(lines).toEqual([]);
+  });
+
+  it('goes with an optional package whose own script fails, and is not told of', async () => {
+    const app = await project({ optionalDependencies: { failing: '1.0.0' } });
+    const scripts = {
+      run: async () => ({ code: 1, signal: null }),
+      remove: (path: string) => app.vfs.rm(path, { recursive: true, force: true }),
+      rename: async () => {},
+    } as never;
+    await app.run({ scripts });
+    expect(await app.has('failing')).toBe(false);
+    expect(await app.has('failing-wasm32-wasi')).toBe(false);
+    expect(app.lines).toEqual([]);
+  });
+
+  it('is no matter where a package.json declares nonsense, and the install goes on', async () => {
+    const app = await project({
+      dependencies: { 'odd-null': '1.0.0', 'odd-name': '1.0.0', 'odd-empty': '1.0.0' },
+    });
+    await app.run();
+    expect(await app.has('odd-null-wasm32-wasi')).toBe(true);
+    expect(await app.has('odd-name')).toBe(true);
+    expect(app.warnings).toEqual([]);
+  });
+
+  it('is not judged by the tree of another project', async () => {
+    const app = await project({ dependencies: { late: '3.0.0', parser: '1.2.3' } });
+    await app.run();
+    app.registry.packages.get('late-wasm32-wasi')!.set('3.0.0', {
+      ...{ name: 'late-wasm32-wasi', version: '3.0.0' },
+    });
+    app.registry.asked.length = 0;
+    await app.run({ foreignTree: true, replacesTree: true });
+    expect(await app.has('late-wasm32-wasi')).toBe(true);
+    expect(app.registry.asked).toContain('@parser/binding-wasm32-wasi');
+  });
+
+  it('behind a key that was not sent is told so, and asked for again', async () => {
+    const app = await project({ dependencies: { parser: '1.2.3' } });
+    app.registry.keyless.add('@parser/binding-wasm32-wasi');
+    await app.run();
+    expect(app.warnings).toEqual([
+      'parser@1.2.3 declares a WebAssembly build, and @parser/binding-wasm32-wasi@1.2.3 could not be installed (404: the key was not sent): loading it fails here',
+    ]);
+    app.registry.keyless.clear();
+    await app.run({ packumentCache: new Map() });
+    expect(await app.has('@parser/binding-wasm32-wasi')).toBe(true);
   });
 
   it('stays offline beside an optional package that never comes', async () => {
