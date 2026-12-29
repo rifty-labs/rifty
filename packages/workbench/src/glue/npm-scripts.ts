@@ -119,6 +119,7 @@ export async function untypedInstall(
   const shell = { cwd, env: { ...login, PWD: cwd }, stdout, stderr: stdout };
   const { ctx } = await readNpm(deps, ['install'], shell, registry);
   await refuseWorkspaces(deps.vfs, ctx);
+  refuseOtherPackages(ctx, 'install');
   checkSettings(ctx, npmLog(ctx));
   return ctx;
 }
@@ -258,6 +259,7 @@ async function installProject(
   command: NpmInstallCommand,
 ): Promise<ShellCommandResult> {
   await refuseWorkspaces(deps.vfs, ctx);
+  refuseOtherPackages(ctx, command);
   const installed = await install([...words.flags, ...words.operands], ctx, command);
   if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
     return installed;
@@ -329,7 +331,17 @@ async function startScript(
   return { result: await deps.runScript(event, line, { ...ctx, env }), path };
 }
 
-/** npm `cmdExec`: the setting by which other packages than the one npm is asked in run the script. */
+/** Other packages than the one npm is asked in: rifty would run or install that one. */
+function refuseOtherPackages(ctx: NpmContext, command: string): void {
+  const chosen = otherPackages(ctx);
+  if (chosen)
+    throw new NotImplementedError(
+      `npm.${command}.${chosen}`,
+      'rifty takes the package it is asked in, and chooses no others by a setting',
+    );
+}
+
+/** npm `cmdExec`: the setting that chooses them. */
 function otherPackages({ config, isMember }: NpmContext): string | undefined {
   if ((config.get('workspace') as readonly string[]).length > 0) return 'workspace';
   const all = config.get('workspaces');
@@ -364,18 +376,12 @@ async function runPackageScript(
     ctx.stderr.write("npm: flag '--workspace' not supported for run\n");
     return 1;
   }
-  const chosen = otherPackages(ctx);
-  if (chosen)
-    throw new NotImplementedError(
-      `npm.run.${chosen}`,
-      'rifty reads it on the command line alone, with the npm image',
-    );
+  refuseOtherPackages(ctx, 'run');
 
   const command = packageScripts[scriptName];
   const { name, version } = manifest;
   const workspace = name && version ? `${name}@${version}` : String(name);
   if (!command) {
-    if (ctx.config.get('if-present')) return 0;
     log.error(
       ctx.isMember
         ? npmError(
@@ -462,10 +468,10 @@ function includesWorkspace(relative: string, patterns: readonly string[]): boole
     if (raw.startsWith('!')) excluded.push(pattern);
     else {
       excluded = excluded.filter((negative) => !matchesGlob(pattern, negative));
-      if (matchesGlob(relative, pattern)) member = true;
+      // As npm's glob is asked, for directories: `dir/**` names `dir` itself too.
+      if (matchesGlob(`${relative}/`, `${pattern}/`)) member = true;
     }
   }
-  // As glob ignores: `dir/**` names `dir` itself too.
   return member && !excluded.some((pattern) => matchesGlob(`${relative}/`, pattern));
 }
 

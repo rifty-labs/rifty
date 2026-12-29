@@ -42,7 +42,7 @@ stop at `trap` in sh (`shell/missing-posix-builtins`).
 2. `npm install <package> -w a`, and `npm install` from a member's directory.
 
 Rare differences of `npm run`, none seen in a project: `workspace`, `workspaces`, `include-workspace-root` set in `.npmrc` or
-`npm_config_*` are refused (`npm.run.*`), npm's image could answer them; a directory without `package.json` and a package
+`npm_config_*` are refused (`npm.run.*`, `npm.install.*`), npm's image could answer them; `if-present` set there is not read; a directory without `package.json` and a package
 inside `node_modules` count as members under a wide pattern (`packages/**`); two members of one name, a sibling's broken
 `package.json` and the root's `devEngines` stop npm and do not stop rifty.
 
