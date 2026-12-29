@@ -612,7 +612,7 @@ class Parser extends WordSyntax {
           this.line(this.i),
         );
       this.i++;
-      return this.noElement(read, read.at);
+      return this.checkedExpression(read, read.at);
     };
     const [init, test, step] = [expression(';'), expression(';'), expression(')')];
     if (this.char !== ')') this.unexpected('', { at: this.i, raw: '((' });

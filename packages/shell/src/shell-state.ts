@@ -312,7 +312,8 @@ export class State {
   }
 
   /** `undefined`: unset. */
-  get(name: string): string | undefined {
+  get(name: string, index?: bigint): string | undefined {
+    if (index !== undefined) return this.elements(name).get(this.index(name, index));
     if (!this.computed.has(name)) return this.vars.get(name);
     const value = this.numbers!.read(name);
     if (name === 'RANDOM') this.vars.set(name, value);
@@ -355,15 +356,18 @@ export class State {
     this.status = this.status === 0 ? 1 : 0;
   }
 
-  assign(name: string, value: string): void {
-    if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value);
-    this.set(name, value);
+  assign(name: string, value: string, index?: bigint): void {
+    if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value, index);
+    this.set(name, value, index);
   }
   /** Here only: a command's own assignment. */
-  set(name: string, value: string): void {
+  set(name: string, value: string, index?: bigint): void {
     if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
-    if (this.arrays.has(name)) this.setArray(name, new Map(this.elements(name)).set(0n, value));
-    else if (this.computed.has(name)) this.give(name, value);
+    if (index !== undefined || this.arrays.has(name)) {
+      const i = this.index(name, index ?? 0n);
+      if (i < 0n) throw new Unassignable(`${name}: bad array subscript`);
+      this.setArray(name, new Map(this.elements(name)).set(i, value));
+    } else if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
       if (this.allexport) this.exported.add(name);
@@ -378,12 +382,12 @@ export class State {
     }
     try {
       const variables = {
-        get: (from: string) => {
-          const number = this.get(from);
+        get: (from: string, index?: bigint) => {
+          const number = this.get(from, index);
           refuseKept(from, number);
           return number;
         },
-        set: (to: string, text: string) => this.assign(to, text),
+        set: (to: string, text: string, index?: bigint) => this.assign(to, text, index),
       };
       const seed = evaluate(value, true, variables);
       this.numbers!.sow(seed);

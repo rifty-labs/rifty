@@ -1,12 +1,11 @@
 /** `$((…))`, `((…))`: 64-bit integers, as bash 5 (names that hold expressions, `++`, `**`, `,`, `base#n`) or dash. */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 export class ArithmeticError extends Error {}
 
 export interface Variables {
   /** `undefined`: unset. */
-  get(name: string): string | undefined;
-  set(name: string, value: string): void;
+  get(name: string, index?: bigint): string | undefined;
+  set(name: string, value: string, index?: bigint): void;
 }
 
 const MAX = 2n ** 63n - 1n;
@@ -114,13 +113,31 @@ class Evaluation {
     return value;
   }
 
+  private subscript(live: boolean): bigint | undefined {
+    if (!this.bash || !this.eat('[')) return;
+    const index = this.comma(live);
+    if (!this.eat(']')) this.fail('bad array subscript');
+    return index;
+  }
+
   private assignment(live: boolean): bigint {
     const name = /^[a-zA-Z_]\w*/u.exec(this.rest)?.[0];
-    const after = name && this.rest.slice(name.length).trimStart();
+    let after = name && this.rest.slice(name.length).trimStart();
+    // Look past a possible index without evaluating it twice (a[i++] += n).
+    if (this.bash && after?.startsWith('[')) {
+      let depth = 1;
+      let end = 1;
+      while (depth && end < after.length) {
+        const c = after[end++];
+        depth += c === '[' ? 1 : c === ']' ? -1 : 0;
+      }
+      after = after.slice(end).trimStart();
+    }
     const op = after && ASSIGN.exec(after)?.[0];
     if (!name || !op) return this.conditional(live);
     this.advance(name.length);
-    const before = this.bash && live && op !== '=' ? this.value(name) : 0n;
+    const index = this.subscript(live);
+    const before = this.bash && live && op !== '=' ? this.value(name, index) : 0n;
     this.advance(op.length);
     const from = this.i;
     const right = this.assignment(live);
@@ -129,7 +146,7 @@ class Evaluation {
       op === '='
         ? right
         : this.apply(op.slice(0, -1), this.bash ? before : this.value(name), right, from);
-    this.variables.set(name, String(value));
+    this.variables.set(name, String(value), index);
     return value;
   }
 
@@ -187,7 +204,8 @@ class Evaluation {
     const step = this.bash ? /^(\+\+|--)\s*([a-zA-Z_]\w*)/u.exec(this.rest) : null;
     if (step) {
       this.advance(step[0].length);
-      return live ? this.step(step[2]!, step[1]!) : 0n;
+      const index = this.subscript(live);
+      return live ? this.step(step[2]!, step[1]!, index) : 0n;
     }
     if (this.eat('-')) return wrap(-this.unary(live));
     if (this.eat('+')) return this.unary(live);
@@ -196,9 +214,14 @@ class Evaluation {
     return this.primary(live);
   }
 
-  private step(name: string, op: string, from = this.value(name)): bigint {
+  private step(
+    name: string,
+    op: string,
+    index: bigint | undefined,
+    from = this.value(name, index),
+  ): bigint {
     const value = wrap(from + (op === '++' ? 1n : -1n));
-    this.variables.set(name, String(value));
+    this.variables.set(name, String(value), index);
     return value;
   }
 
@@ -220,24 +243,23 @@ class Evaluation {
     if (name === undefined)
       this.fail(this.bash ? 'arithmetic syntax error: operand expected' : 'expecting primary');
     this.advance(name.length);
-    if (this.bash && this.rest.startsWith('['))
-      throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
+    const index = this.subscript(live);
     if (!live) {
       if (this.bash && !this.eat('++')) this.eat('--');
       return 0n;
     }
-    const value = this.value(name);
+    const value = this.value(name, index);
     // `x--1` reads as a step, then `1` has no operator.
     const op = this.bash && ['++', '--'].find((each) => this.rest.startsWith(each));
     if (op) {
       this.advance(2);
-      this.step(name, op, value);
+      this.step(name, op, index, value);
     }
     return value;
   }
 
-  private value(name: string): bigint {
-    const text = this.variables.get(name) ?? '';
+  private value(name: string, index?: bigint): bigint {
+    const text = this.variables.get(name, index) ?? '';
     if (/^\s*$/u.test(text)) return 0n;
     if (this.bash) {
       // An expression itself.

@@ -4,6 +4,14 @@ import { expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 
 const cases = [
+  'echo ${#a[@]} ${#a[0]}; echo $((a[1] + 1)); echo $((a[1]=2))',
+  'for ((i=a[0]; i<1; i++)); do :; done; for ((i=0; i<0; a[0]++)); do :; done',
+  'echo ${x:a[0]:1} ${x:0:a[0]}',
+  'a=(2 4); i=1; echo "$((a[0] + a[i]))"; ((a[i]++)); [[ a[0] -eq 2 ]] && echo "${a[*]}"',
+  'a=(1 2); echo $((++a[1])) $((a[0]+=9)); ((a[2]=a[0]+a[1])); echo "${a[*]}"',
+  'a=(3 5); i=0; echo $((a[i++]++)) $i; (( 0 && a[i++]++ )); echo "$i:${a[*]}"',
+  'a=(1 2); b=(1 0); echo $((a[b[1]]+1)) "${a[b[0]]}"',
+  'a=(1 2); for ((i=a[0];i<=a[1];i++)); do echo $i; done; x=abcd; echo "${x:a[0]:a[1]}"',
   'set -e; [[ no = yes ]]; echo leaked',
   'set -e; if [[ -f missing ]]; then echo missing; fi; echo kept',
   'set -x; a=(ab cd); a+=(ef); [[ "${a[0]}" == a* && ! -v nope ]] && echo yes',

@@ -221,13 +221,13 @@ export class Expansion {
 
   integer(text: string, from: Reading): bigint {
     return evaluate(text, this.bash, {
-      get: (name) => {
-        const value = this.value(name, from);
+      get: (name, index) => {
+        const value = index === undefined ? this.value(name, from) : from.state.get(name, index);
         this.lacks(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
-      set: (name, value) => from.state.assign(name, value),
+      set: (name, value, index) => from.state.assign(name, value, index),
     });
   }
 

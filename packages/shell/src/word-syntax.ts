@@ -256,6 +256,7 @@ export abstract class WordSyntax {
           if (c === '[') bracket = true;
           if (c === ']') bracket = false;
         }
+        if (sums && !inner && inside.stops === ']') level += c === '[' ? 1 : c === ']' ? -1 : 0;
         if ((sums || (pattern && !bracket)) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
         literal(c, double);
       }
@@ -275,7 +276,7 @@ export abstract class WordSyntax {
     if (this.source[start] === '$') this.continuations();
     if (this.char === ')') {
       this.i++;
-      return this.noElement(expression, start);
+      return this.checkedExpression(expression, start);
     }
     if (this.dialect === 'sh') this.syntax("Missing '))'");
     if (!this.char) this.unterminated("Missing '))'", ')', start);
@@ -283,18 +284,14 @@ export abstract class WordSyntax {
     return undefined;
   }
 
-  /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
-  protected noElement(expression: Word, start: number): Word {
+  /** Check the variable names an arithmetic expression reads before any command runs. */
+  protected checkedExpression(expression: Word, start: number): Word {
     if (this.bashProgram) {
       for (const part of expression.parts)
         if (part.kind === 'literal')
           for (const [name] of part.text.matchAll(/\b[a-zA-Z_]\w*/gu))
             this.special(name, name, start);
     }
-    const element = (part: Part): boolean =>
-      part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
-    if (this.dialect === 'bash' && expression.parts.some(element))
-      this.gap('array', this.source.slice(start, this.i), start);
     return expression;
   }
 
@@ -331,7 +328,7 @@ export abstract class WordSyntax {
       this.special(name, name, start);
       if (PLACE.test(name) && !this.source.startsWith('[0]', this.i)) this.lacks(start, 'array');
       this.i++;
-      const sub = this.noElement(
+      const sub = this.checkedExpression(
         this.word({ kind: 'arithmetic', quoted: true, stops: ']' }),
         start,
       );
@@ -425,7 +422,7 @@ export abstract class WordSyntax {
     }
     if (token === ':') {
       const expression = (stops: string): Word =>
-        this.noElement(this.word({ kind: 'arithmetic', quoted: true, stops }), start);
+        this.checkedExpression(this.word({ kind: 'arithmetic', quoted: true, stops }), start);
       const offset = expression(':}');
       if (this.char !== ':') return { kind: 'substring', offset } as const;
       this.i++;

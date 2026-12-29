@@ -10,7 +10,7 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 
 ## Remaining
 
-- `declare -A`, `mapfile`, elements in arithmetic expressions, `pushd/popd` and process substitution.
+- `declare -A`, `mapfile`, `pushd/popd` and process substitution.
 - Conditional regex back-references and diagnostics, array declaration tracing.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.

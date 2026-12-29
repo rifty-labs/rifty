@@ -14,7 +14,7 @@ declare -a sources=("$@")
 compile() {
   local flags=("--target=$OSTYPE")
   IFS=: read -ra version <<< "$release"
-  if [[ -v version[1] && \${version[0]} -ge 3 ]]; then
+  if [[ -v version[1] && version[0] -ge 3 ]]; then
     flags+=(--modern "--version=\${version[0]}.\${version[1]}")
   fi
   node bundle.mjs "\${flags[@]}" "\${sources[@]}"
