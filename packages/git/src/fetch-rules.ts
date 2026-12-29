@@ -115,8 +115,6 @@ export async function mapFetched(
     }
   }
   const isStale = (ref: string) => {
-    // git deletes a tag of the server's too, and brings it again.
-    if (isTag(ref) && listed.has(ref)) return false;
     const from = pairs.flatMap(({ branch, kept }) => mapRef(kept, branch, ref) ?? []);
     return from.length > 0 && !from.some((source) => listed.has(source) || leftOut(source));
   };
