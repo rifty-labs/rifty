@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -28,7 +29,7 @@ test('the original npm installs a package that knows Linux, and refuses a native
     expect((await execLine(page, 'npx dotenvx --version')).out).toContain('1.75.1');
     const native = await execLine(page, 'npm ci --prefix native');
     expect(native.exit, native.out).toBe(1);
-    expect(native.out).toMatch(NATIVE);
+    expect(stripVTControlCharacters(native.out)).toMatch(NATIVE);
   } finally {
     await closeOwner(page);
   }
