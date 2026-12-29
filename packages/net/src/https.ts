@@ -24,6 +24,7 @@ import {
   kConnections,
   storeHttpOptions,
 } from './http/server.ts';
+import { WebSocketUpgradeSocket } from './http/upgrade-socket.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
 import { askTls, isPageRequest } from './https-page.ts';
 import {
@@ -112,6 +113,14 @@ function defineServer(): HttpServerConstructor {
       { noDelay: true, ALPNProtocols: alpn, ...opts },
       connectionListener,
     ]);
+    // A page's WebSocket comes past TLS: nothing there to decrypt. The program hears of it all the same.
+    const [encrypt] = this.listeners('connection') as ((socket: object) => void)[];
+    if (encrypt) {
+      this.removeListener('connection', encrypt as never);
+      this.on('connection', ((socket: object) => {
+        if (!(socket instanceof WebSocketUpgradeSocket)) encrypt.call(this, socket);
+      }) as never);
+    }
     this.httpAllowHalfOpen = false;
     if (listener) this.on('request', listener as never);
     this.on('tlsClientError', ((error: Error, socket: { destroy(error: Error): void }) => {
