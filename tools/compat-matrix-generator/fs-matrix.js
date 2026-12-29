@@ -194,7 +194,7 @@ export const fsMatrix = {
     [
       '`O_SYNC`, `O_DSYNC`, the flags `rs+`, `as`, `as+`',
       '⚠️',
-      'Each write answers as `fsyncSync` after it would (rows below); `rs`, which only reads, is `r`. Parity `fs/open-flags-sync`.',
+      'Each write answers as `fsyncSync` after it would (rows below); `rs`, which only reads, is `r`. Where `fsyncSync` is refused (`initBackend()` without storage) so is the open, before it changes anything: `NotImplementedError(\'fs.openSync.O_SYNC\')`. Parity `fs/open-flags-sync`.',
     ],
     [
       '`fsyncSync` / `fdatasyncSync` in the realm that owns an OPFS store',

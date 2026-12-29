@@ -316,16 +316,35 @@ export function resizeFile(path: string, len: number): void {
   mirror.writeFileSync(path, next);
 }
 
+/** `O_SYNC` over a store durable only later is refused before anything is created, emptied or written. */
+function assertSyncedInCall(): void {
+  let later: Promise<void> | undefined;
+  try {
+    const root = syncMirror().openFileSync('/');
+    try {
+      later = root.syncFile(true);
+    } finally {
+      root.closeSync();
+    }
+  } catch {
+    return; // of an earlier save: the writes' to tell
+  }
+  if (later !== undefined) throw notInCall(later, 'fs.openSync.O_SYNC');
+}
+
+const notInCall = (later: Promise<void>, surface: string): NotImplementedError => {
+  later.catch(() => {}); // its outcome is the async forms' to report
+  return new NotImplementedError(
+    surface,
+    "this realm's store becomes durable after an asynchronous drain (OPFS in its own realm); fs.fsync waits for it",
+  );
+};
+
 /** The store's durability for the file in this call, as `fsyncSync` answers it; `surface` names a store that has none. */
 export function syncedNow(record: FdRecord, syscall: string, surface: string): void {
   // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
   const later = withSyscall(syscall, undefined, () => record.file.syncFile(true));
-  if (later === undefined) return;
-  later.catch(() => {}); // its outcome is the async forms' to report
-  throw new NotImplementedError(
-    surface,
-    "this realm's store becomes durable after an asynchronous drain (OPFS in its own realm); fs.fsync waits for it",
-  );
+  if (later !== undefined) throw notInCall(later, surface);
 }
 
 export function writeBytesAt(
@@ -339,13 +358,14 @@ export function writeBytesAt(
   // One positional store call (ADR-0576 §2); O_APPEND: at the end, whatever the position (Linux pwrite).
   const at = record.append ? null : (position ?? record.position);
   const end = on(record, 'write', (file) => file.writeRangeSync(bytes, at));
-  if (position === null) record.position = end;
   if (record.sync) syncedNow(record, 'write', 'fs.openSync.O_SYNC');
+  if (position === null) record.position = end;
   return bytes.byteLength;
 }
 
 export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
   const parsed = parseOpenFlags(flags);
+  if (parsed.sync) assertSyncedInCall();
   const created = masked(parseFileMode(mode, 'mode', 0o666));
   // Linux takes the descriptor before it looks at the path: nothing is created.
   if (fdTable.size >= FD_LIMIT) throw fsError('EMFILE', pathToString(p), 'open');
