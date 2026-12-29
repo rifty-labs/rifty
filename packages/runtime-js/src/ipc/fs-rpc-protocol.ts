@@ -49,6 +49,8 @@ export const FS_METHODS = {
   fd: 'fs.fd',
   /** How often the store was written (ADR-0701). */
   writes: 'fs.writes',
+  /** The room the store has (ADR-0443, correction 2026-12-29). */
+  space: 'fs.space',
 } as const;
 
 /** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). */

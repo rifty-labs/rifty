@@ -1,10 +1,4 @@
-/**
- * `git` builtin — a thin CLI over the {@link makeGit} facade (`@riftydev/git`),
- * bound to the shell's injected filesystem or the ambient async VFS fallback.
- * LOCAL porcelain + network verbs (clone/fetch/pull/push) use smart-HTTP;
- * unsupported transports, the browser cross-origin wall, and real network
- * errors all surface as a loud exit-128, never a fake success.
- */
+/** Git CLI over the shell filesystem or the ambient async VFS. */
 import {
   type DiffInput,
   EMPTY_TREE,
@@ -53,6 +47,7 @@ import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { doLog, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
 import { doLsFiles } from './_git-ls-files.ts';
+import { doMergeBase } from './_git-merge-base.ts';
 import {
   type MergeFlags,
   renderMergeError,
@@ -76,11 +71,11 @@ import { doStash } from './_git-stash.ts';
 import {
   assertMergedPaths,
   changesText,
+  diffNamesText,
   diffOptions,
   listedFiles,
   pageOf,
   renderDiffEntries,
-  stagedText,
 } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -471,8 +466,8 @@ async function doDiff(
           : ref === 'HEAD'
             ? { kind: 'head-workdir', pathspecs: matches }
             : { kind: 'ref-workdir', ref, pathspecs: matches };
-    if (input.kind === 'staged' && changes.names) {
-      ctx.stdout.write(await stagedText(g, input, changes.names, filter, z, ctx));
+    if (changes.names && input.kind !== 'refs') {
+      ctx.stdout.write(await diffNamesText(g, input, changes.names, filter, z, ctx));
     } else if (filter || z)
       throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');
     else if (listed) {
@@ -1336,6 +1331,7 @@ const REPO_VERBS = new Set([
   'rm',
   'mv',
   'merge',
+  'merge-base',
   'cherry-pick',
   'revert',
   'apply',
@@ -1758,6 +1754,8 @@ async function runGit(
         return doMv(g, args, portableCtx, root, mapPathspec);
       case 'merge':
         return doMerge(g, args, ctx);
+      case 'merge-base':
+        return doMergeBase(g, args, ctx);
       case 'cherry-pick':
         return doCherryPick(g, args, ctx);
       case 'revert':

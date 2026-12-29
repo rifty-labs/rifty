@@ -22,10 +22,9 @@ StorageManager.prototype.getDirectory = () => {
 };
 
 startNoCoiWorker({
-  child: async () =>
-    (await import('./no-coi-base-composition-child.ts')).startBaseCompositionChild(),
+  child: () => import('./no-coi-base-composition-child.ts'),
   owner: async () => {
-    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+    const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
     const { searchParams } = new URL(self.location.href);
     const command = searchParams.has('command');
     const capabilities: NoCoiCapability[] = [
@@ -39,21 +38,22 @@ startNoCoiWorker({
       'fetch',
       ...(command ? (['shell', 'git'] as const) : []),
     ];
-    startNoCoiOwner({
-      capabilities,
-      program: () => import('./no-coi-base-composition-program.ts'),
-      childEntry: () => import('./no-coi-base-composition-child.ts'),
-      install: undefined,
-      projectCommand: command
-        ? () => import('@riftydev/workbench/internal/no-coi/project-command')
-        : undefined,
-      twins: Object.assign(
-        () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
-        {
-          absent: true,
-        } as const,
-      ),
-      opfs: undefined,
-    });
+    return {
+      start: noCoiOwner({
+        capabilities,
+        program: () => import('./no-coi-base-composition-program.ts'),
+        install: undefined,
+        projectCommand: command
+          ? () => import('@riftydev/workbench/internal/no-coi/project-command')
+          : undefined,
+        twins: Object.assign(
+          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
+          {
+            absent: true,
+          } as const,
+        ),
+        opfs: undefined,
+      }),
+    };
   },
 });
