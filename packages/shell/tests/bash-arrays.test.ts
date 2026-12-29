@@ -94,7 +94,6 @@ it
   .runIf(process.platform === 'linux')
   .each([
     'set -u; a=(); echo $((a[3])); declare -a b; echo $((b[0])); echo never',
-    'a=(1 2); unset "a[x y]"; echo never',
     'set -u; a=(1 2); unset "a[i]"; echo never',
   ])('bash 5, an error that ends the program: %s', async (line) => {
   const env = { PATH: '/bin:/usr/bin' };
@@ -102,11 +101,15 @@ it
   const { stdout, stderr, exitCode } = await shell().sh.run(`bash -c '${line}'`);
   expect([exitCode, stdout, stderr]).toEqual([r.status, r.stdout, r.stderr]);
 });
-it("unset 'a[…]' with text that closes the subscript's sum ends the program in the shell's words", async () => {
-  const line = 'a=(1 2); unset "a[1)) x ((2]"; echo never';
+// bash 5.3.9's answers, written out: 5.2 says it without `arithmetic`.
+it.each([
+  ['x y', 'x y: arithmetic syntax error in expression (error token is "y")'],
+  // bash names the token too.
+  ['1)) x ((2', '1)) x ((2: arithmetic syntax error in expression'],
+])('unset "a[%s]" ends the program', async (subscript, words) => {
+  const line = `a=(1 2); unset "a[${subscript}]"; echo never`;
   const { stdout, stderr, exitCode } = await shell().sh.run(`bash -c '${line}'`);
-  expect([exitCode, stdout]).toEqual([1, '']);
-  expect(stderr).toBe('bash: line 1: 1)) x ((2: arithmetic syntax error in expression\n');
+  expect([exitCode, stdout, stderr]).toEqual([1, '', `bash: line 1: ${words}\n`]);
 });
 it.runIf(process.platform === 'linux')('sh: `declare` is a name like any other', async () => {
   const line = `declare() { printf '<%s>' "$@"; }; x='a b'; declare v=$x v=~`;
