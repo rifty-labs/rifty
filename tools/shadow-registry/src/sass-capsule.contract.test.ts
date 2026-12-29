@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import deadlockFixture from './fixtures/sass-1.100.0-async-importer-deadlock.json';
-import embeddedFixture from './fixtures/sass-embedded-1.100.0-contract.json';
-import { builtinShadowSubstitutionCatalog } from './internal/index.ts';
+import embedded100 from './fixtures/sass-embedded-1.100.0-contract.json';
+import embedded108 from './fixtures/sass-embedded-1.108.2-contract.json';
+import { builtinRecipeById } from './internal/index.ts';
 import {
   type SassContractApi,
   type SassContractModules,
@@ -18,13 +19,13 @@ import {
 } from './test-sass-contract-probe.ts';
 
 const decoder = new TextDecoder();
-const oracleTarballs = [
-  ['sass', 'sass-1.100.0.tgz'],
-  ['chokidar', 'chokidar-5.0.0.tgz'],
-  ['readdirp', 'readdirp-5.1.1.tgz'],
-  ['immutable', 'immutable-5.1.9.tgz'],
-  ['source-map-js', 'source-map-js-1.2.2.tgz'],
-] as const;
+const oracleTarballs = (version: string) => [
+  ['sass', `sass-${version}.tgz`] as const,
+  ['chokidar', 'chokidar-5.0.0.tgz'] as const,
+  ['readdirp', 'readdirp-5.1.1.tgz'] as const,
+  ['immutable', 'immutable-5.1.9.tgz'] as const,
+  ['source-map-js', 'source-map-js-1.2.2.tgz'] as const,
+];
 const asyncImporterError = `The canonicalize() function can't return a Promise for synchronous compile functions.
   ╷
 1 │ @use 'tokens';
@@ -101,19 +102,17 @@ function materializeOfficialPackage(root: string, name: string, fixture: string)
   }
 }
 
-function materializeRecipeCapsule(): {
+function materializeRecipeCapsule(version = '1.100.0'): {
   readonly container: string;
   readonly packageRoot: string;
   readonly compilerPath: string;
 } {
-  const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-    (candidate) => candidate.trigger.name === 'sass-embedded',
-  );
+  const recipe = builtinRecipeById('rifty.shadow-substitution.sass-embedded.v2', version);
   if (!recipe) throw new Error('builtin sass-embedded recipe is missing');
 
   const container = mkdtempSync(join(tmpdir(), '.rifty-sass-capsule-contract-'));
   try {
-    for (const [name, fixture] of oracleTarballs) {
+    for (const [name, fixture] of oracleTarballs(version)) {
       materializeOfficialPackage(container, name, fixture);
     }
     const packageRoot = join(container, 'node_modules', 'sass-embedded');
@@ -192,82 +191,138 @@ describe('materialized sass-embedded recipe capsule', () => {
     }
   });
 
-  it('matches the committed schema-two embedded oracle beside the exact pure Sass tree', async () => {
-    const { container, packageRoot, compilerPath } = materializeRecipeCapsule();
-    try {
-      const cjsConsumer = join(container, 'consumer.cjs');
-      const esmConsumer = join(container, 'consumer.mjs');
-      writeFileSync(cjsConsumer, '');
-      writeFileSync(
-        esmConsumer,
-        "export * from 'sass-embedded';\nexport {default} from 'sass-embedded';\n",
-      );
-      const cjs = createRequire(cjsConsumer)('sass-embedded') as SassContractApi &
-        Readonly<Record<string, unknown>>;
-      const esm = (await import(pathToFileURL(esmConsumer).href)) as Readonly<
-        Record<string, unknown>
-      >;
-      const stdoutIsTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
-      let actual: SassContractTranscript;
-      let explicitColorMessage: string;
-      let explicitNoColorMessage: string;
-      Object.defineProperty(process.stdout, 'isTTY', {
-        configurable: true,
-        value: true,
-      });
+  it.each([
+    ['1.100.0', embedded100],
+    ['1.108.2', embedded108],
+  ])(
+    '%s matches native sass-embedded, recorded in Node, over the pure Sass',
+    async (version, oracle) => {
+      const { container, packageRoot, compilerPath } = materializeRecipeCapsule(version);
       try {
-        actual = await probeSassContract(
-          { cjs, esm } satisfies SassContractModules,
-          'sass-embedded@1.100.0',
-          {
-            compilerPath,
-            normalizeCompilerUrl(url): string {
-              const value = String(url);
-              return value === pathToFileURL(compilerPath).href
-                ? 'file:///contract/compiler.scss'
-                : value;
-            },
-          },
+        const cjsConsumer = join(container, 'consumer.cjs');
+        const esmConsumer = join(container, 'consumer.mjs');
+        writeFileSync(cjsConsumer, '');
+        writeFileSync(
+          esmConsumer,
+          "export * from 'sass-embedded';\nexport {default} from 'sass-embedded';\n",
         );
-        const syntaxErrorMessage = (alertColor: boolean): string => {
-          try {
-            cjs.compileString('a { color: red;', { alertColor });
-          } catch (error) {
-            if (error instanceof Error) return error.message;
-            throw error;
-          }
-          throw new Error('Sass color contract expected a syntax error');
-        };
-        explicitColorMessage = syntaxErrorMessage(true);
-        explicitNoColorMessage = syntaxErrorMessage(false);
-      } finally {
-        if (stdoutIsTty) Object.defineProperty(process.stdout, 'isTTY', stdoutIsTty);
-        else Reflect.deleteProperty(process.stdout, 'isTTY');
-      }
+        const cjs = createRequire(cjsConsumer)('sass-embedded') as SassContractApi &
+          Readonly<Record<string, unknown>>;
+        const names = (await import(pathToFileURL(esmConsumer).href)) as Readonly<
+          Record<string, unknown>
+        >;
+        // One list of ESM names for every version: one a version lacks is there, `undefined`.
+        const { SassModule, ...known } = names;
+        expect(SassModule === undefined).toBe(version === '1.100.0');
+        const esm = version === '1.100.0' ? known : names;
+        const stdoutIsTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+        let actual: SassContractTranscript;
+        let explicitColorMessage: string;
+        let explicitNoColorMessage: string;
+        Object.defineProperty(process.stdout, 'isTTY', {
+          configurable: true,
+          value: true,
+        });
+        try {
+          actual = await probeSassContract(
+            { cjs, esm } satisfies SassContractModules,
+            oracle.oracle as SassContractTranscript['oracle'],
+            {
+              compilerPath,
+              normalizeCompilerUrl(url): string {
+                const value = String(url);
+                return value === pathToFileURL(compilerPath).href
+                  ? 'file:///contract/compiler.scss'
+                  : value;
+              },
+            },
+          );
+          const syntaxErrorMessage = (alertColor: boolean): string => {
+            try {
+              cjs.compileString('a { color: red;', { alertColor });
+            } catch (error) {
+              if (error instanceof Error) return error.message;
+              throw error;
+            }
+            throw new Error('Sass color contract expected a syntax error');
+          };
+          explicitColorMessage = syntaxErrorMessage(true);
+          explicitNoColorMessage = syntaxErrorMessage(false);
+        } finally {
+          if (stdoutIsTty) Object.defineProperty(process.stdout, 'isTTY', stdoutIsTty);
+          else Reflect.deleteProperty(process.stdout, 'isTTY');
+        }
 
-      expect(actual).toEqual(sassFacadeContract(embeddedFixture as SassContractTranscript));
-      const ansiCsi = `${String.fromCharCode(27)}[`;
-      expect(explicitColorMessage).toContain(ansiCsi);
-      expect(explicitNoColorMessage).not.toContain(ansiCsi);
-      const cli = spawnSync(process.execPath, [join(packageRoot, 'dist/bin/sass.js')], {
-        encoding: 'utf8',
-      });
-      expect(cli.error).toBeUndefined();
-      expect(cli.status).toBe(1);
-      expect(cli.signal).toBeNull();
-      expect(cli.stdout).toBe('');
-      expect(cli.stderr).toContain('NotImplementedError: Not implemented: sass-embedded.cli');
-      const watch = spawnSync(
-        process.execPath,
-        [join(packageRoot, 'dist/bin/sass.js'), '--watch'],
-        { encoding: 'utf8' },
+        expect(actual).toEqual(sassFacadeContract(oracle as SassContractTranscript));
+        const ansiCsi = `${String.fromCharCode(27)}[`;
+        expect(explicitColorMessage).toContain(ansiCsi);
+        expect(explicitNoColorMessage).not.toContain(ansiCsi);
+        const cli = spawnSync(process.execPath, [join(packageRoot, 'dist/bin/sass.js')], {
+          encoding: 'utf8',
+        });
+        expect(cli.error).toBeUndefined();
+        expect(cli.status).toBe(1);
+        expect(cli.signal).toBeNull();
+        expect(cli.stdout).toBe('');
+        expect(cli.stderr).toContain('NotImplementedError: Not implemented: sass-embedded.cli');
+        const watch = spawnSync(
+          process.execPath,
+          [join(packageRoot, 'dist/bin/sass.js'), '--watch'],
+          { encoding: 'utf8' },
+        );
+        expect(watch.error).toBeUndefined();
+        expect(watch.status).toBe(1);
+        expect(watch.signal).toBeNull();
+        expect(watch.stdout).toBe('');
+        expect(watch.stderr).toContain('NotImplementedError: Not implemented: sass-embedded.watch');
+        expect(watch.stderr).not.toContain('sass-embedded.cli');
+      } finally {
+        rmSync(container, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('has no compiler exports over a sass that has none (before 1.70)', () => {
+    const { container } = materializeRecipeCapsule();
+    try {
+      const compilers = ['Compiler', 'AsyncCompiler', 'initCompiler', 'initAsyncCompiler'];
+      const require = createRequire(join(container, 'x.js'));
+      const sass = require('sass') as Record<string, unknown>;
+      for (const name of compilers) expect(Reflect.deleteProperty(sass, name)).toBe(true);
+      expect(Object.keys(require('sass-embedded') as object)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/Compiler$/)]),
       );
-      expect(watch.error).toBeUndefined();
-      expect(watch.status).toBe(1);
-      expect(watch.signal).toBeNull();
-      expect(watch.stdout).toBe('');
-      expect(watch.stderr).toContain('NotImplementedError: Not implemented: sass-embedded.watch');
-      expect(watch.stderr).not.toContain('sass-embedded.cli');
+    } finally {
+      rmSync(container, { recursive: true, force: true });
+    }
+  });
+
+  it('compiles with a logger that has no warn: Sass writes the warning itself, as natively', () => {
+    const { container } = materializeRecipeCapsule();
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const console_ = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const sass = createRequire(join(container, 'x.js'))('sass-embedded') as {
+        compileString(source: string, options: object): { css: string };
+        renderSync(options: object): { css: Uint8Array };
+      };
+      const [data, logger] = ['@warn "w"; a{b:c}', { debug() {} }];
+      expect(sass.compileString(data, { logger }).css).toBe('a {\n  b: c;\n}');
+      expect(`${sass.renderSync({ data, logger }).css}`).toBe('a {\n  b: c;\n}');
+    } finally {
+      stderr.mockRestore();
+      console_.mockRestore();
+      rmSync(container, { recursive: true, force: true });
+    }
+  });
+
+  it('names the version over a sass without the modern API (before 1.45)', () => {
+    const { container } = materializeRecipeCapsule();
+    try {
+      const require = createRequire(join(container, 'x.js'));
+      const sass = require('sass') as Record<string, unknown>;
+      expect(Reflect.deleteProperty(sass, 'compileString')).toBe(true);
+      expect(() => require('sass-embedded')).toThrow('Not implemented: sass-embedded.version');
     } finally {
       rmSync(container, { recursive: true, force: true });
     }

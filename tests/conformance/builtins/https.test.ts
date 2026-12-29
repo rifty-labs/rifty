@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-0181)', () => {
+describe('node:https — client request/get over fetch (ADR-0181)', () => {
   it('imports without throwing and exposes the request + ceiling surface', () => {
     expect(https).toBeDefined();
     expect(typeof https.createServer).toBe('function');
@@ -38,17 +38,6 @@ describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-
     expect(statusCode).toBe(200);
     expect(body).toBe('body');
     expect(new URL(String(fetchSpy.mock.calls[0]![0])).protocol).toBe('https:');
-  });
-
-  it('createServer throws NotImplementedError (no in-browser TLS server)', () => {
-    try {
-      https.createServer({});
-      throw new Error('expected createServer to throw');
-    } catch (err) {
-      expect((err as Error).name).toBe('NotImplementedError');
-      expect((err as Error).message).toContain('https.createServer');
-      expect((err as Error).message).toContain('TLS termination');
-    }
   });
 
   it('Agent constructs (its connection rides the transport: ADR-0600)', () => {

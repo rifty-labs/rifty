@@ -26,6 +26,7 @@ const host = await twinHost();
 try {
   for (const rule of TWIN_CATALOGUE) {
     const pkg = rule.packageName as keyof typeof oracle.rangeBounds;
+    if (!oracle.rangeBounds[pkg]) continue; // typescript: `tsc` alone
     for (const [version, expected] of Object.entries(oracle.rangeBounds[pkg])) {
       const vfs = new MemoryFsSync();
       const twin = rule.twin.packageName;
@@ -72,7 +73,7 @@ try {
           import { createHash } from 'node:crypto';
           const result=await compiler.transform('const x: number = 1 + 2; export default x;', { loader:'ts' });
           console.log(compiler.version,createHash('sha256').update(result.code).digest('hex'));
-          await compiler.stop();
+          await compiler.stop?.(); // none in 0.17
         `),
         );
         const result = await host.run(vfs, '/project/main.mjs');

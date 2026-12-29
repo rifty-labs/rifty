@@ -1,0 +1,1 @@
+- An install or a program no longer fails with `twin cache persistence failed` because the disk is slow: the wasm twin of `esbuild`, Rollup and others waits for a write that goes on past 30 s, up to five minutes. A disk that refuses the cache still fails it, now with the reason, and the project's own files of the refused batch are written again (ADR-0614).

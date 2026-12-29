@@ -12,6 +12,7 @@ import {
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
+import { coverage } from '../../module-loader/coverage-edits.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
@@ -141,7 +142,17 @@ function compile(
   params?: readonly string[],
 ): Compiled {
   const head = params ? functionHead(params) : '';
-  const { source: text, shifts, mark } = rewriteScript(params ? `${head}${code}\n})` : code, true);
+  const {
+    source: text,
+    shifts,
+    mark,
+  } = rewriteScript(
+    params ? `${head}${code}\n})` : code,
+    true,
+    undefined,
+    script?.filename,
+    head.length,
+  );
   let source: ContextSource;
   try {
     if (params) source = rewriteContextFunction(text, mark);
@@ -188,7 +199,7 @@ function compiled(
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
+      : `${coverage.edits ? 'counted ' : ''}${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {
@@ -245,7 +256,13 @@ function compileInMain(
 ): unknown {
   new HostFunction(...params, code); // the body and the parameters by themselves
   const head = functionHead(params);
-  const { source, shifts } = rewriteScript(`${head}${code}\n})`, false, IMPORT);
+  const { source, shifts } = rewriteScript(
+    `${head}${code}\n})`,
+    false,
+    IMPORT,
+    script.filename,
+    head.length,
+  );
   const columns = { text: code, edits: new Int32Array(), shifts: Int32Array.from(shifts) };
   const url = placed(columns, script, head.length, MAIN_HEAD_LENGTH);
   return mainFunction(source, url, importModule, columns);

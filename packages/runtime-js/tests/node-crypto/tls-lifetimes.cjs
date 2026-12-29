@@ -1,0 +1,85 @@
+// Run by tls-suite.test.ts: what holds the module's half of a TLS connection, and what does not.
+'use strict';
+const assert = require('node:assert');
+const { X509Certificate } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { duplexPair } = require('node:stream');
+const { setImmediate: turn } = require('node:timers/promises');
+const tls = require('node:tls');
+
+const read = (name) =>
+  readFileSync(`${__dirname}/../fixtures/node-crypto/test/fixtures/keys/${name}.pem`);
+const [key, cert, ca] = ['agent1-key', 'agent1-cert', 'ca1-cert'].map(read);
+
+/** Collects until they are gone; the names of those that stay. */
+async function kept(refs) {
+  const end = Date.now() + 20_000;
+  for (;;) {
+    await turn();
+    globalThis.gc();
+    for (let i = 0; i < 5; i++) await turn();
+    const left = refs.filter(([, ref]) => ref.deref()).map(([name]) => name);
+    if (left.length === 0 || Date.now() > end) return left;
+  }
+}
+async function connection() {
+  const [a, b] = duplexPair();
+  const own = tls.createSecureContext({ key, cert });
+  const trust = tls.createSecureContext({ ca });
+  const server = new tls.TLSSocket(a, { isServer: true, secureContext: own });
+  server.on('error', () => {});
+  const client = tls.connect({ socket: b, secureContext: trust, servername: 'agent1' });
+  await new Promise((ok, no) => client.once('secureConnect', ok).once('error', no));
+  const certificate = client.getPeerX509Certificate();
+  const handles = { serverHandle: server._handle, clientHandle: client._handle };
+  server.end('hello');
+  let text = '';
+  for await (const part of client) text += part;
+  assert.strictEqual(text, 'hello');
+  return { server, client, ...handles, own: own.context, trust: trust.context, certificate };
+}
+const weak = (objects) =>
+  Object.entries(objects).map(([name, value]) => [name, new WeakRef(value)]);
+
+(async () => {
+  const closed = async () => {
+    const all = await connection();
+    all.client.destroy();
+    all.server.destroy();
+    return weak(all);
+  };
+  assert.deepStrictEqual(await kept(await closed()), []);
+  assert.deepStrictEqual(await kept(await (async () => weak(await connection()))()), []);
+
+  // Held by JavaScript alone.
+  const { certificate } = await connection();
+  const context = tls.createSecureContext({ key, cert });
+  await kept(await closed());
+  assert.strictEqual(certificate.fingerprint256, new X509Certificate(cert).fingerprint256);
+  const [a, b] = duplexPair();
+  const server = new tls.TLSSocket(a, { isServer: true, secureContext: context });
+  const client = tls.connect({ socket: b, ca, servername: 'agent1' });
+  await new Promise((ok, no) => client.once('secureConnect', ok).once('error', no));
+  client.destroy();
+  server.destroy();
+
+  const handshakes = async (count) => {
+    for (let i = 0; i < count; i++) {
+      await closed();
+      if (i % 20 === 0) globalThis.gc();
+    }
+    await kept(await closed());
+    return globalThis.__tlsMemory();
+  };
+  // Memory grows by 64 KB pages, once more where the collector came late: a leak grows in each thousand.
+  const grown = [];
+  for (let before = await handshakes(200); grown.at(-1) !== 0 && grown.length < 3; ) {
+    const after = await handshakes(1000);
+    grown.push(after - before);
+    before = after;
+  }
+  assert.strictEqual(grown.at(-1), 0, `bytes by thousand: ${grown}`);
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

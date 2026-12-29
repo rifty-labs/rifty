@@ -16,6 +16,7 @@ import {
   installUnhandledErrorTrap,
 } from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
   beginNodeProcessNaturalExit,
@@ -368,6 +369,30 @@ describe('process.exit re-entry (ADR-0445)', () => {
     ]);
     expect(heard).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['abort', 'SIGABRT', 0],
+    ['kill', 'SIGTERM', 1],
+  ] as const)(
+    'process.%s() of itself, coverage measured: %s, files %i',
+    async (how, signal, files) => {
+      const { process, frames } = processWithControl(() => {
+        throw new Error('parked');
+      });
+      const write = vi.fn(() =>
+        expect(frames).not.toContainEqual({ kind: 'control:self-signal', signal }),
+      );
+      Object.assign(coverage, { of: process, process: { write, stop() {} } });
+      try {
+        expect(() =>
+          how === 'abort' ? process.abort() : process.kill(process.pid, signal),
+        ).toThrow('parked');
+        expect([write.mock.calls.length, coverage.process]).toEqual([files, undefined]);
+      } finally {
+        Object.assign(coverage, { of: undefined, process: undefined });
+      }
+    },
+  );
 
   it('process.abort() of a program already dead neither returns nor parks the realm its children use', async () => {
     const parked = vi.fn((): never => {

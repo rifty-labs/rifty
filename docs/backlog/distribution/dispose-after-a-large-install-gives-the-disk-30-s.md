@@ -40,7 +40,8 @@ CPU profile, on a loaded machine (load 21–55); the evidence is on the homeserv
 - In that install two twin deliveries (`twin.ensure`) took 60.9 s together, the longer 33.5 s, so the other 27.4 s.
   Not the save alone: it also downloads the twin (`npm-client/src/twin-delivery.ts`). Both failed, `twin cache
   persistence failed`, and the install exited 1 (`pe.txt`): the flush they wait for reported a failure. Its cause is
-  not in the files; the store's own 30 s would explain it, a guess.
+  not in the files; the store's own 30 s would explain it, a guess. Since #2079 a delivery waits for a
+  write past the 30 s to its real end, up to 5 min (`workbench/src/workers/twin-save.ts`).
 
 Adjacent, not the same: `vfs/replica-writer-back-pressure.md` (how large one batch grows behind a commit),
 `distribution/restart-loses-writes-after-flush-answer.md` (writes made after the flush was asked).

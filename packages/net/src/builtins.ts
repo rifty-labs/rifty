@@ -19,10 +19,10 @@ import { checkSecureContext } from './http/connect-options.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
-import { connectOptions } from './http/socket-peer.ts';
+import { connectOptions, ownTls } from './http/socket-peer.ts';
 import { Socket, replaced } from './http/socket.ts';
 import { theirSocket } from './http/their-socket.ts';
-import https from './https.ts';
+import https, { exchangeHttps } from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
@@ -47,9 +47,6 @@ export const netBuiltins: BuiltinGroup = {
   builtins: {
     net: () => net,
     http: () => http,
-    // `https` client `request`/`get` route over the page fetch (ADR-0181); the
-    // TLS server/socket surface (`createServer`/TLS opts) still throws —
-    // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
     _http_common: () => httpParser().common,
   },
@@ -57,16 +54,17 @@ export const netBuiltins: BuiltinGroup = {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(
-      exchangeHttp,
+      (request) => (request.url.startsWith('https:') ? exchangeHttps : exchangeHttp)(request),
       (url) => (replaced() ? httpParser().over(url, theirSocket) : undefined),
       request,
     );
     registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
-      return hasIntent(options)
-        ? (theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true))
-        : Socket.open(options, true, args.at(-1));
+      if (ownTls(options)) return;
+      if (hasIntent(options))
+        return theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true);
+      return Socket.open(options, true, args.at(-1));
     }, checkSecureContext);
   },
 };

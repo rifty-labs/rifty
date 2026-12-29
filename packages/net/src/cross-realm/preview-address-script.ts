@@ -53,6 +53,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * those windows for the page that comes (one opened at an address, a frame at `javascript:void(0)`): its script has
  * the getter `lent` by a blank frame, there for that alone.
  *
+ * `mine`: an `https:` address of its own port goes by the SW, which asks whether the server has TLS; on a site with
+ * TLS it may be the site's scheme.
+ *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
  * neither sees it nor forbids it by a CSP, and may leave: then the next download removes the frame, as
@@ -209,10 +212,10 @@ on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(c
 if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left = left.filter(waits).concat({ win, doc, at: now() }); });
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
-const local = to.origin !== location.origin && to.protocol === 'http:' && loopback.test(to.hostname);
-const mine = local && +(to.port || 80) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to)) : undefined;
+const local = to.origin !== location.origin && /^https?:$/.test(to.protocol) && loopback.test(to.hostname);
+const mine = local && (to.protocol === 'http:' || location.protocol === 'https:') && +(to.port || (to.protocol > 'http:' ? 443 : 80)) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to)) : undefined;
 const from = !by || found?.by === by ? found : { by, form: e.formData && (Element.prototype.matches.call(by, 'form') ? by : by.form), win, go };
-if (mine) to.href = base + to.href.slice(to.href.indexOf('/', 7));
+if (mine) to.href = base + to.href.slice(to.href.indexOf('/', 8));
 const name = e.downloadRequest ?? (mine ? attribute(from?.by, 'download') : null), saves = name !== null;
 const url = bare(to), here = url.startsWith(location.origin + '/');
 if (going?.url === destination.url) {

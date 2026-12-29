@@ -794,6 +794,7 @@ describe('shadow recipe v2 data authority', () => {
       omittedOptionalDependencies: {},
       peerDependencies: lightningRegistryGolden.peerDependencies,
       bundledDependencies: lightningRegistryGolden.bundleDependencies,
+      nodeEntry: ['import', 'require'],
       unsupportedFeature: 'lightningcss.acquisition',
     });
   });
@@ -956,7 +957,7 @@ describe('shadow recipe v2 data authority', () => {
     }
   });
 
-  it('owner-decodes the official Sass manifest into retained and omitted acquisition policy', () => {
+  it('leaves out what is optional to the official Sass, and takes the rest from its manifest', () => {
     const sass = builtinShadowSubstitutionCatalog.recipes.find(
       (recipe) => recipe.trigger.name === 'sass-embedded',
     );
@@ -967,18 +968,12 @@ describe('shadow recipe v2 data authority', () => {
     expect(sass.acquisition).toEqual({
       kind: 'registry',
       name: sassRegistryGolden.name,
-      version: sassRegistryGolden.version,
-      dependencyProjection: {
-        dependencies: sassRegistryGolden.dependencies,
-        optionalDependencies: {},
-        omittedOptionalDependencies: sassRegistryGolden.optionalDependencies,
-        peerDependencies: sassRegistryGolden.peerDependencies,
-        bundledDependencies: sassRegistryGolden.bundleDependencies,
-        unsupportedFeature: 'sass-embedded.acquisition',
-      },
+      version: '$version',
+      dependencyProjection: null,
+      leftOut: Object.keys(sassRegistryGolden.optionalDependencies),
     });
     expect(Object.isFrozen(sass)).toBe(true);
-    expect(Object.isFrozen(sass.acquisition.dependencyProjection)).toBe(true);
+    expect(Object.isFrozen(sass.acquisition.leftOut)).toBe(true);
   });
 
   it('exports one owner-decoded builtin object and no generic decoder through a package barrel', () => {
@@ -1020,33 +1015,27 @@ describe('shadow recipe v2 data authority', () => {
       {
         id: 'rifty.shadow-substitution.esbuild.v2',
         schema: 2,
-        admission: { kind: 'semver-admits', unsupportedFeature: 'esbuild.version' },
+        admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       },
-      // ADR-0543: the legacy and COI recipes coexist under explicit tiers.
+      // ADR-0543: one recipe per tier; both follow the request.
       {
         id: 'rifty.shadow-substitution.esbuild.wasm-node.v1',
         schema: 2,
         admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
-      },
-      // No-COI keeps the exact 1.32.0 twin; COI resolves the requested range (ADR-0543 shape).
-      {
-        id: 'rifty.shadow-substitution.lightningcss.v2',
-        schema: 2,
-        admission: { kind: 'semver-admits', unsupportedFeature: 'lightningcss.version' },
       },
       {
         id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
         schema: 2,
         admission: {
           kind: 'requested-range',
-          provenRange: '^1.32.0',
+          provenRange: '^1.23.0',
           unsupportedFeature: 'lightningcss.version',
         },
       },
       {
         id: 'rifty.shadow-substitution.sass-embedded.v2',
         schema: 2,
-        admission: { kind: 'exact-only', unsupportedFeature: 'sass-embedded.version' },
+        admission: { kind: 'requested-range', unsupportedFeature: 'sass-embedded.version' },
       },
     ]);
   });

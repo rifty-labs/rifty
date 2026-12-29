@@ -158,6 +158,7 @@ async function ownerTwins() {
     () => installContext.fs.flush(),
     () => httpRegistry,
     twinHost,
+    installContext.twinDurability,
   );
   return twins;
 }

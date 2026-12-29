@@ -9,13 +9,13 @@
  *   that pre-load symbol.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FileHandle } from '../src/builtins/fs-filehandle.ts';
+import type { FileHandle } from '../src/builtins/fs-filehandle.ts';
 import { MemoryFsSync, setSyncMirror } from '../src/builtins/fs-sync-mirror.ts';
 import fs from '../src/builtins/fs.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
@@ -43,7 +43,7 @@ function runFloorChild(setupSymbol: string): Record<string, unknown> {
       ${setupSymbol}
       Object.defineProperty(globalThis, 'Symbol', { value: FloorSymbol, writable: true, enumerable: false, configurable: true });
 
-      const { MemoryFsSync, setSyncMirror, ensureRuntimeJsBuiltinsRegistered, fs: fsMod, FileHandle: FH } = await import(${JSON.stringify(bundleUrl)});
+      const { MemoryFsSync, setSyncMirror, ensureRuntimeJsBuiltinsRegistered, fs: fsMod } = await import(${JSON.stringify(bundleUrl)});
 
       const vfs = new MemoryFsSync();
       vfs.mkdirSync('/tmp', { recursive: true });
@@ -71,7 +71,7 @@ function runFloorChild(setupSymbol: string): Record<string, unknown> {
       const asyncRemoved = !fsMod.existsSync(asyncPath);
 
       const fh = await fsMod.promises.open('/tmp/f.txt', 'r');
-      const fhHasUndef = Object.hasOwn(FH.prototype, 'undefined');
+      const fhHasUndef = Object.hasOwn(fh.constructor.prototype, 'undefined');
       const fhFnType = typeof fh[expectedAsyncDispose];
       await fh[expectedAsyncDispose]?.();
       const fhClosed = fh.fd === -1;
@@ -106,7 +106,6 @@ describe('fs disposable members at the ES2022 floor', () => {
           export { MemoryFsSync, setSyncMirror } from ${JSON.stringify(join(here, '../src/builtins/fs-sync-mirror.ts'))};
           export { ensureRuntimeJsBuiltinsRegistered } from ${JSON.stringify(join(here, '../src/builtins/index.ts'))};
           export { default as fs } from ${JSON.stringify(join(here, '../src/builtins/fs.ts'))};
-          export { FileHandle } from ${JSON.stringify(join(here, '../src/builtins/fs-filehandle.ts'))};
         `,
         resolveDir: here,
         loader: 'ts',
@@ -117,6 +116,11 @@ describe('fs disposable members at the ES2022 floor', () => {
       target: 'es2022',
       outfile,
     });
+    // The class of `FileHandle` is this file's, read from beside the bundle (ADR-0640).
+    copyFileSync(
+      join(here, '../src/builtins/node-members/generated/node-members.js'),
+      join(bundleDir, 'node-members.js'),
+    );
     bundleUrl = pathToFileURL(outfile).href;
   });
 
@@ -150,7 +154,7 @@ describe('fs disposable members at the ES2022 floor', () => {
 
     const fh = (await fs.promises.open('/tmp/f.txt', 'r')) as unknown as FileHandle &
       Record<PropertyKey, unknown>;
-    expect(Object.hasOwn(FileHandle.prototype, 'undefined')).toBe(false);
+    expect(Object.hasOwn(fh.constructor.prototype, 'undefined')).toBe(false);
     expect(typeof fh[Symbol.asyncDispose]).toBe('function');
     await (fh[Symbol.asyncDispose] as () => Promise<void>)();
     expect(fh.fd).toBe(-1);
