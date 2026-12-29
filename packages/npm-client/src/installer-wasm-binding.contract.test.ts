@@ -427,6 +427,16 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
     },
   );
 
+  it('that npm does not have is not asked for again beside a linked folder', async () => {
+    const app = await project({ dependencies: { late: '3.0.0' }, workspaces: ['packages/*'] });
+    await app.vfs.mkdir(`${CWD}/packages/tool`, { recursive: true });
+    await app.vfs.writeFile(`${CWD}/packages/tool/package.json`, '{"name":"tool"}');
+    await app.run();
+    app.registry.asked.length = 0;
+    await app.run({ packumentCache: new Map() });
+    expect(app.registry.asked).toEqual([]);
+  });
+
   it('runs no install script, its own or of what it needs', async () => {
     const lines: string[] = [];
     const scripts = {
