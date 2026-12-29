@@ -362,9 +362,13 @@ export function createGuestFetch(
       cancel?.(signal.reason);
       return rejected;
     }
-    const chosen = classes.getRequestDispatcher(requestObject) ?? programDispatcher();
-    if (chosen !== undefined) return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
+    // `data:`, `blob:` and the schemes nobody has take no connection, so no dispatcher.
+    const connects = url.protocol === 'http:' || url.protocol === 'https:';
+    const chosen = connects
+      ? (classes.getRequestDispatcher(requestObject) ?? programDispatcher())
+      : undefined;
+    if (chosen !== undefined) return loopbackFetch(requestObject, chosen as Dispatcher);
     const over = exchangeOver?.(url);
     if ((over && (await over.taken)) || isLoopbackUrl(url))
       return loopbackFetch(requestObject, undefined, over);
@@ -401,7 +405,12 @@ export function createGuestFetch(
           ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
           : error;
       });
-      return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
+      if (connects)
+        return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
+      // All of it is here: a body nobody reads holds no process.
+      const held = new classes.Response(await response.arrayBuffer());
+      release();
+      return innerResponse(classes, response, url, classes.getResponseState(held).body);
     }, requestObject);
   };
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
@@ -481,14 +490,25 @@ function responseFromHost(
       ? null
       : networkBody(response.body, signal, release, processEnd, holdRead);
   if (stream === null) release();
+  const body = stream && { stream, source: null, length: null };
+  return innerResponse(classes, response, url, body, type);
+}
+
+function innerResponse(
+  classes: FetchClasses,
+  { status, statusText, headers, redirected, url }: Response,
+  asked: URL,
+  body: BodyState | null,
+  type: 'basic' | 'cors' = 'basic',
+): Response {
   return classes.fromInnerResponse(
     classes.makeResponse({
       type,
-      status: response.status,
-      statusText: response.statusText,
-      urlList: response.redirected ? [url, new URL(response.url)] : [new URL(response.url)],
-      headersList: classes.getHeadersList(new classes.Headers(response.headers)),
-      body: stream === null ? null : { stream, source: null, length: null },
+      status,
+      statusText,
+      urlList: redirected ? [asked, new URL(url)] : [new URL(url)],
+      headersList: classes.getHeadersList(new classes.Headers(headers)),
+      body,
     }),
     'immutable',
   );
