@@ -294,7 +294,7 @@ export const members = {
       return util1 ? share(idle - util1.idle, active - util1.active) : share(idle, active);
     },
   },
-  /** `node-crypto.wasm` has no C++ of it. */
+  /** Where there is no `node-crypto.wasm`: the isolate. */
   crypto: {
     X509Certificate: class {
       constructor(_buffer: unknown) {

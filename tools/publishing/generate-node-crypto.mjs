@@ -49,6 +49,8 @@ const PINS = {
     'b96d20226a71aaf67379d6a070c78df6797ca801b536fdde5b4c141111cbb522',
   'lib/internal/crypto/sig.js': '27aaccaba5ebe9e5c8c5a234ca1559b099ef0d8fd12d166ce007cd9749515648',
   'lib/internal/crypto/util.js': 'b7df8cea93cfdc3ab2e168163ce2f76b7807731a5c4a5aca0c2eef80754637ec',
+  'lib/internal/crypto/x509.js': '30e3aea00231361cab525fe879b08fc3149b43c286fc2cdeaf2aa8fa17868e05',
+  'lib/internal/tls/common.js': 'b377f317786dbc6bf34feeac9f711e9a2a11aa34e3622a9b0eaf50a42276ec9c',
   'lib/internal/streams/lazy_transform.js':
     'a2b7749bc9c31e31677907a96235a9e0b37f43bc429753e448a02ca681935b68',
 };
@@ -61,9 +63,10 @@ const WHOLE = new Set([
   'internal/crypto/keys',
   'internal/crypto/sig',
   'internal/crypto/util',
+  'internal/crypto/x509',
   'internal/streams/lazy_transform',
 ]);
-const OWN = /^(?:crypto$|internal\/crypto\/|internal\/streams\/)/;
+const OWN = /^(?:crypto$|internal\/crypto\/|internal\/streams\/|internal\/tls\/)/;
 /** Upstream inputs outside the generated set (`asset.ts` binds them). Anything else is drift. */
 const EXPECTED = {
   bindings: {
@@ -109,6 +112,7 @@ async function buildLib() {
       'internal/crypto/hash',
       'internal/crypto/keys',
       'internal/crypto/sig',
+      'internal/crypto/x509',
     ],
     read: (id) => (OWN.test(id) ? own : common).vendored(`lib/${id}.js`),
     isWhole: (id) => WHOLE.has(id),
@@ -120,6 +124,7 @@ async function buildLib() {
       'internal/crypto/keygen': '',
       'internal/crypto/pbkdf2': '',
       'internal/crypto/scrypt': '',
+      'internal/tls/common': '',
       // Declared inside upstream's `module.exports`, out of the slicer's sight (as webstreams').
       'internal/util':
         "const customInspectSymbol = primordials.SymbolFor('nodejs.util.inspect.custom');\n" +
@@ -150,7 +155,9 @@ async function buildLib() {
       'internal/crypto/pbkdf2': ['pbkdf2', 'pbkdf2Sync'],
       'internal/crypto/scrypt': ['scrypt', 'scryptSync'],
       // `errors` reads it lazily (`lazyInternalUtilInspect().format`).
-      'internal/util/inspect': ['format'],
+      'internal/util/inspect': ['format', 'inspect'],
+      // `x509.toLegacyObject()`
+      'internal/tls/common': ['translatePeerCertificate'],
     },
     expected: EXPECTED,
     // `node-crypto.wasm` is read on first use: bound to the realm's copy it would shrink, and the
@@ -195,7 +202,11 @@ function codeOf(wasm) {
 // ---- the code: only --build and --rebuild ----------------------------------------------------
 
 const CRYPTO = [
+  'bio',
   'cipher',
+  'clienthello',
+  'common',
+  'context',
   'dh',
   'dsa',
   'ec',
@@ -210,8 +221,12 @@ const CRYPTO = [
   'scrypt',
   'sig',
   'timing',
+  'tls',
   'util',
+  'x509',
 ].map((name) => `crypto_${name}.cc`);
+/** What `crypto_tls.cc` reads and writes through. */
+const STREAMS = ['stream_base', 'js_stream'];
 const TARGET = ['--target=wasm32-wasip1', '-Oz', '-ffunction-sections', '-fdata-sections', '-w'];
 const EMULATED = ['signal', 'mman', 'getpid', 'process-clocks'];
 const DEFINES = [
@@ -225,6 +240,8 @@ const DEFINES = [
   'OPENSSL_NO_SECURE_MEMORY',
   'OPENSSL_NO_THREAD_POOL',
   'OPENSSL_NO_DEFAULT_THREAD_POOL',
+  // TLS over a stream of bytes, no more of it.
+  ...['QUIC', 'QLOG', 'SRTP', 'SRP', 'SSL_TRACE'].map((name) => `OPENSSL_NO_${name}`),
   'STATIC_LEGACY',
   'NDEBUG',
   'L_ENDIAN',
@@ -277,10 +294,9 @@ const CONFIG_EDITS = [
   ['include/crypto/dso_conf.h', '# define DSO_DLFCN', '# define DSO_NONE'],
   ['include/crypto/dso_conf.h', '# define HAVE_DLFCN_H', ''],
 ];
-/** Every OpenSSL source of Node's build but its TLS library and its thread pool. */
+/** Every OpenSSL source of Node's build but its thread pool and what `DEFINES` leaves out. */
 const isBuilt = (path) =>
-  (!path.startsWith('openssl/ssl/') || /\/(?:tls_pad|ssl3_cbc)\.c$/.test(path)) &&
-  !path.includes('crypto/thread/');
+  !/crypto\/thread\/|ssl\/(?:quic\/(?!quic_tls\.c)|rio)|tls_srp|t1_trce|bss_dgram_pair/.test(path);
 
 async function compile(pins, cache) {
   const { unpackOnce, fetchPinned, toolchain, binaryen } = wasmToolchain({
@@ -315,8 +331,9 @@ async function compile(pins, cache) {
     await mkdir(host);
     for (const file of ['node-host.h', 'node-host.cc'])
       await cp(join(HOST, file), join(host, file));
-    for (const file of ['node_errors.h', 'env_properties.h'])
-      await cp(join(node, 'src', file), join(host, file));
+    for (const name of STREAMS)
+      await cp(join(node, `src/${name}.cc`), join(work, `src/${name}.cc`));
+    for (const file of HEADERS) await cp(join(node, 'src', file), join(host, file));
     await forwards(work, host);
 
     const gypi = await readFile(join(work, 'cfg/openssl.gypi'), 'utf8');
@@ -326,9 +343,19 @@ async function compile(pins, cache) {
     const defines = DEFINES.map((define) => `-D${define}`);
     const includes = (paths) => paths.map((path) => `-I${path}`);
     const jobs = [
-      ...c.map((file) => [tc.clang, file, [...includes(OPENSSL_INCLUDES), ...defines]]),
+      // An error's text names OpenSSL's file, as Node's build has it.
+      ...c.map((file) => [
+        tc.clang,
+        file,
+        [
+          '-fmacro-prefix-map=openssl/=../deps/openssl/openssl/',
+          ...includes(OPENSSL_INCLUDES),
+          ...defines,
+        ],
+      ]),
       ...[
         ...CRYPTO.map((f) => `src/crypto/${f}`),
+        ...STREAMS.map((name) => `src/${name}.cc`),
         'ncrypto/ncrypto.cc',
         'ncrypto/engine.cc',
         'host/node-host.cc',
@@ -381,7 +408,7 @@ async function compile(pins, cache) {
     return {
       code: await readFile(join(work, 'code.wasm')),
       toolchain: `${tc.version} + ${opt.version}`,
-      sources: { openssl: c.length, crypto: CRYPTO },
+      sources: { openssl: c.length, crypto: CRYPTO, streams: STREAMS },
       openssl: await readFile(join(node, 'deps/openssl/openssl/LICENSE.txt'), 'utf8'),
       ncrypto: license.match(/^- ncrypto[\s\S]*?\n {2}"""$/m)?.[0],
     };
@@ -390,30 +417,37 @@ async function compile(pins, cache) {
   }
 }
 
+/** Node's headers the sources read as they are. */
+const HEADERS = [
+  'node_errors.h',
+  'env_properties.h',
+  'stream_base.h',
+  'stream_base-inl.h',
+  'js_stream.h',
+];
+/** Forwards that bring more than `node-host.h`. */
+const FORWARDS = {
+  'node_crypto.h': ['sig', 'context', 'x509', 'bio'].map((name) => `crypto/crypto_${name}.h`),
+  'stream_wrap.h': ['stream_base.h'],
+};
 /** Every other header Node's crypto sources include is `node-host.h` under its name. */
 async function forwards(work, host) {
   const dir = join(work, 'src/crypto');
-  const provided = new Set([
-    'ncrypto.h',
-    'math.h',
-    'node_errors.h',
-    'env_properties.h',
-    'node-host.h',
-  ]);
+  const provided = new Set(['ncrypto.h', 'math.h', 'node-host.h', 'node_root_certs.h', ...HEADERS]);
   const names = new Set();
   for (const path of [
     ...(await readdir(dir)).map((file) => join(dir, file)),
-    join(host, 'node_errors.h'),
+    ...STREAMS.map((name) => join(work, `src/${name}.cc`)),
+    ...HEADERS.map((file) => join(host, file)),
   ])
     for (const [, name] of (await readFile(path, 'utf8')).matchAll(/^#include "([^"]+)"/gm))
       if (!name.includes('/') && !provided.has(name)) names.add(name);
-  const forward = '#include "node-host.h"\n';
   for (const name of names)
     await writeFile(
       join(host, name),
-      name === 'node_crypto.h' ? `${forward}#include "crypto/crypto_sig.h"\n` : forward,
+      ['node-host.h', ...(FORWARDS[name] ?? [])].map((file) => `#include "${file}"\n`).join(''),
     );
-  await writeFile(join(dir, 'crypto_bio.h'), forward); // TLS's memory BIO, unread here
+  await writeFile(join(host, 'node_root_certs.h'), ''); // None here (ADR-0739): `tls` refuses by name.
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -439,7 +473,7 @@ await emit(
   write,
   GEN,
   {
-    'node-crypto-lib.js': `// Generated by tools/publishing/generate-node-crypto.mjs; do not edit. ${ADR}.\n// Node ${NODE} lib/internal/crypto/{cipher,diffiehellman,hash,hashnames,keys,sig,util}.js, lib/internal/streams/lazy_transform.js, lib/internal/assert.js whole; lib/crypto.js, lib/internal/crypto/{hkdf,keygen,pbkdf2,scrypt}.js, lib/internal/{errors,validators,util,util/inspect}.js statements read; esbuild ${esbuildVersion} keepNames. MIT, LICENSE.\n${lib.text}`,
+    'node-crypto-lib.js': `// Generated by tools/publishing/generate-node-crypto.mjs; do not edit. ${ADR}.\n// Node ${NODE} lib/internal/crypto/{cipher,diffiehellman,hash,hashnames,keys,sig,util,x509}.js, lib/internal/streams/lazy_transform.js, lib/internal/assert.js whole; lib/crypto.js, lib/internal/crypto/{hkdf,keygen,pbkdf2,scrypt}.js, lib/internal/tls/common.js, lib/internal/{errors,validators,util,util/inspect}.js statements read; esbuild ${esbuildVersion} keepNames. MIT, LICENSE.\n${lib.text}`,
     'node-crypto-lib.d.ts': `// Generated by tools/publishing/generate-node-crypto.mjs; do not edit.
 /** Node's builtin \`require\` over the generated set: a module's exports by Node's id. */
 export default function createNodeCryptoLib(

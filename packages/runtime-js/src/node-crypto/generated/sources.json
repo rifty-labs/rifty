@@ -30,9 +30,13 @@
   "build": {
     "toolchain": "wasi-sdk 34.0 (llvm 23.1.0 895aa2c896ad, wasi-libc 2e6fb9d8ee0c) + wasm-opt version 133 (version_133)",
     "sources": {
-      "openssl": 1004,
+      "openssl": 1051,
       "crypto": [
+        "crypto_bio.cc",
         "crypto_cipher.cc",
+        "crypto_clienthello.cc",
+        "crypto_common.cc",
+        "crypto_context.cc",
         "crypto_dh.cc",
         "crypto_dsa.cc",
         "crypto_ec.cc",
@@ -47,7 +51,13 @@
         "crypto_scrypt.cc",
         "crypto_sig.cc",
         "crypto_timing.cc",
-        "crypto_util.cc"
+        "crypto_tls.cc",
+        "crypto_util.cc",
+        "crypto_x509.cc"
+      ],
+      "streams": [
+        "stream_base",
+        "js_stream"
       ]
     },
     "flags": [
@@ -68,6 +78,11 @@
       "OPENSSL_NO_SECURE_MEMORY",
       "OPENSSL_NO_THREAD_POOL",
       "OPENSSL_NO_DEFAULT_THREAD_POOL",
+      "OPENSSL_NO_QUIC",
+      "OPENSSL_NO_QLOG",
+      "OPENSSL_NO_SRTP",
+      "OPENSSL_NO_SRP",
+      "OPENSSL_NO_SSL_TRACE",
       "STATIC_LEGACY",
       "NDEBUG",
       "L_ENDIAN",
@@ -98,11 +113,11 @@
       "--strip-producers",
       "--strip-target-features"
     ],
-    "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
+    "code": "41da591fe9aa38dcda632332c568807d48f24f57995793f38854ae79ffd4e4a4"
   },
   "wasm": {
-    "bytes": 1811911,
-    "sha256": "49aa9cd3567ad4d785597014b6b843b5a7f76dd81be5021fbad2945ba2fd2abf"
+    "bytes": 2358794,
+    "sha256": "18f2ce45ef7232617596b4a751ca5b41274388f6c86c9628300c7e093931d122"
   },
   "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
   "lib": {
@@ -116,11 +131,13 @@
       "lib/internal/crypto/diffiehellman.js": "fd40ef3eaaa5223d0e3bcbe9f34fd2b55a642ee9919165e44d9be92ec8aa8f37",
       "lib/internal/crypto/hash.js": "e6d39c40df86b5bfea2a220bb6ce67bd350921e4b7485ac3d0f1f694456cd05d",
       "lib/internal/crypto/sig.js": "27aaccaba5ebe9e5c8c5a234ca1559b099ef0d8fd12d166ce007cd9749515648",
+      "lib/internal/crypto/x509.js": "30e3aea00231361cab525fe879b08fc3149b43c286fc2cdeaf2aa8fa17868e05",
       "lib/crypto.js": "5398618275f5d575ffe26329a80aab5920f060c58856aaccb84b995a1748bcc8",
       "lib/internal/crypto/hkdf.js": "910d3ea5c9ab87f23766e303f1770a8bb6e12ef9274fbf1e73bdaea994de225f",
       "lib/internal/crypto/keygen.js": "32fd4ead3800169cad914daa15e997df72c5a1abadfeeb29ab55a59687ba32b8",
       "lib/internal/crypto/pbkdf2.js": "0ef2656fd93f394277f9f3687615b44dd5517bdd621d9c85153adbd251b4c7d9",
       "lib/internal/crypto/scrypt.js": "b96d20226a71aaf67379d6a070c78df6797ca801b536fdde5b4c141111cbb522",
+      "lib/internal/tls/common.js": "b377f317786dbc6bf34feeac9f711e9a2a11aa34e3622a9b0eaf50a42276ec9c",
       "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
       "lib/async_hooks.js": "fa88748e8443544189029826955f0cdb7386473a0b7191956d7529a22457dff7",
       "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
@@ -142,8 +159,10 @@
       "internal/crypto/scrypt": "selected",
       "internal/crypto/sig": "whole",
       "internal/crypto/util": "whole",
+      "internal/crypto/x509": "whole",
       "internal/errors": "selected",
       "internal/streams/lazy_transform": "whole",
+      "internal/tls/common": "selected",
       "internal/util": "selected",
       "internal/util/inspect": "selected",
       "internal/validators": "selected"

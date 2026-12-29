@@ -8,9 +8,12 @@ export interface NodeCrypto {
   readonly DiffieHellman: Fn;
   readonly DiffieHellmanGroup: Fn;
   readonly ECDH: Fn;
+  /** The class of the certificates C++ makes; `X509Certificate`'s members. */
+  readonly InternalX509Certificate: Fn;
   readonly KeyObject: Fn;
   readonly Sign: Fn;
   readonly Verify: Fn;
+  readonly X509Certificate: Fn;
   readonly createCipheriv: Fn;
   readonly createDecipheriv: Fn;
   readonly createDiffieHellman: Fn;

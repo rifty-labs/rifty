@@ -64,6 +64,7 @@
       "packages/runtime-js/src/source-maps/generated/**",
       "tools/publishing/node-source-map/vendor/**",
       "packages/runtime-js/tests/fixtures/node-crypto/**",
+      "packages/runtime-js/tests/fixtures/node-tls/**",
       "tools/publishing/node-crypto/vendor/**",
       "tools/publishing/node-http-parser/vendor/**",
       "packages/runtime-js/tests/fixtures/url-legacy/*-calls.json",
