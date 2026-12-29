@@ -4,7 +4,7 @@
  * event loop, whichever file added it. Only events the browser delivers in a task of their own
  * (`isDelivered`). A receiver that stands for an `EventTarget` (a `Proxy`, an heir) works as in Node.
  */
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, isOwnTarget } from '@riftydev/io';
 import {
   closeTurn,
   installedProxyIdentity,
@@ -123,6 +123,7 @@ function asTurn(listener: object): Handler {
     const delivered = isDelivered(event);
     if (delivered && turnMustWait(() => apply(run, this, [event]))) return;
     const turn = delivered && openTurn();
+    const own = isOwnTarget(this);
     let returned = false;
     try {
       let result: unknown;
@@ -131,9 +132,10 @@ function asTurn(listener: object): Handler {
           typeof listener === 'function'
             ? apply(listener, this, [event])
             : handled(listener as EventListenerObject, event);
-        const then = isObject(result) && (result as { then?: unknown }).then;
+        const then = !own && isObject(result) && (result as { then?: unknown }).then;
         if (typeof then === 'function') apply(then as NativeMethod, result, [undefined, refused]);
       } catch (error) {
+        if (own) throw error;
         refused(error);
       }
       returned = true;

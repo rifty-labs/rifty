@@ -14,6 +14,7 @@ import {
   type Buffer,
   EventEmitter,
   openHostBroadcastChannel,
+  ownTarget,
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
@@ -192,7 +193,7 @@ export class WebSocketServer extends EventEmitter {
       const portChannelName = portChannelNameFor(url);
       for (const channelName of new Set([channelNameFor(url), portChannelName])) {
         const channel = openHostBroadcastChannel(channelName);
-        channel.addEventListener('message', this.onBridgeMessage);
+        ownTarget(channel).addEventListener('message', this.onBridgeMessage);
         this.bridgeChannels.push(channel);
         if (channelName === portChannelName) this.bridgePortChannels.add(channel);
       }
@@ -504,7 +505,7 @@ export class WebSocket extends EventTarget {
     this.bridgeCid = nextCid();
     for (const channelName of new Set([channelNameFor(url), portChannelNameFor(url)])) {
       const channel = openHostBroadcastChannel(channelName);
-      channel.addEventListener('message', this.onBridgeMessage);
+      ownTarget(channel).addEventListener('message', this.onBridgeMessage);
       this.bridgeChannels.push(channel);
     }
     void holdRealm().then(() => {

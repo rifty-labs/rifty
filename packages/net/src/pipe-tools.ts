@@ -5,6 +5,7 @@ import {
   deferTask,
   hasPortTable,
   openHostBroadcastChannel,
+  ownTarget,
   portBind,
   registerSocketEnd,
   unpooledCopy,
@@ -44,7 +45,7 @@ function order(): number {
 export const PIPE_TOOLS: PipeTools = {
   realm: REALM,
   AbortController,
-  open: (connection) => openHostBroadcastChannel(exchangeName(connection)),
+  open: (connection) => ownTarget(openHostBroadcastChannel(exchangeName(connection))),
   onRealmDeath,
   onProgramEnd: registerSocketEnd,
   holdLoop,

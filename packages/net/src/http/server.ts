@@ -14,6 +14,7 @@ import {
   callProgram,
   deferTick,
   openHostBroadcastChannel,
+  ownTarget,
   rootStreamTick,
 } from '@riftydev/io';
 import { runTurn } from '@riftydev/io/internal';
@@ -431,7 +432,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const ready = holdRealm().then(() => {
     named = true;
   });
-  channel.addEventListener('message', ({ data }: MessageEvent): void => {
+  ownTarget(channel).addEventListener('message', ({ data }: MessageEvent): void => {
     if (named) receiveFrame(data);
     else void ready.then(() => deferTick(() => receiveFrame(data)));
   });

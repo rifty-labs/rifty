@@ -3,6 +3,7 @@ import {
   type StdinState,
   deferPool,
   deferTask,
+  ownTarget,
   sleepSync,
   unpooledCopy,
 } from '@riftydev/io';
@@ -502,7 +503,7 @@ export function makeStdinReader(
   };
   Object.defineProperty(stdin, STDIN_FD, { value: fd });
   if (port) {
-    port.onmessage = (ev: MessageEvent): void => {
+    ownTarget(port).onmessage = (ev: MessageEvent): void => {
       const data = ev.data;
       if (typeof data === 'string' || data instanceof Uint8Array) push(data);
       else if (isStdinEofFrame(data)) end();

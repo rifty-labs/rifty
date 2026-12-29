@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, ownTarget, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -575,7 +575,8 @@ function runImmediateTurn(id: number): void {
 
 if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
-  channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
+  ownTarget(channel.port1).onmessage = (event: MessageEvent<number>) =>
+    runImmediateTurn(event.data);
   unrefImmediateHost?.();
 }
 const timersNow = () => sameRealmCallbacks()?.timers ?? root;
@@ -621,7 +622,7 @@ const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
-  ioPort.onmessage = (event: MessageEvent<number>) => {
+  ownTarget(ioPort).onmessage = (event: MessageEvent<number>) => {
     const completion = ioCompletions.get(event.data);
     if (completion === undefined) return;
     ioCompletions.delete(event.data);

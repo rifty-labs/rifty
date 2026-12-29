@@ -316,4 +316,6 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
 - 2026-12-28 — an `EventTarget` listener's error, an `async` one's rejection too, is thrown on from
   `process.nextTick`, as `lib/internal/event_target.js` does: what dispatched goes on, and its later
   `uncaughtException` listener hears it. Was: answered inside `dispatchEvent`, the end asked for while
-  the program ran on, so its next output raced the parent's `terminate()` (#1952).
+  the program ran on, so its next output raced the parent's `terminate()` (#1952). rifty's own listeners on
+  ports and channels stand for C++ (`ownTarget`; `check:own-listeners`): what a signal handler or a
+  socket's listener throws there is answered at once.

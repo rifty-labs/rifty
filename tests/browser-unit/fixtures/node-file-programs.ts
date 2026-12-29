@@ -110,6 +110,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { signalListenerPrograms, upgradeListenerPrograms } from './own-listener-programs.ts';
 import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import { portLogPrograms } from './port-log-programs.ts';
 import {
@@ -534,6 +535,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['--dns-result-order=ipv4first', 'main.js'],
   },
   ...connectionCloseThenEndPrograms,
+  ...upgradeListenerPrograms,
   {
     name: 'http-connection-close-beside-timers',
     files: { 'main.js': connectionCloseBesideTimersCase.code },
@@ -974,6 +976,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...portBetweenThreadsPrograms,
   ...portLogPrograms,
   ...receiveMessagePrograms,
+  ...signalListenerPrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,

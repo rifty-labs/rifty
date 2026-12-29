@@ -1,4 +1,4 @@
-import { primordials as P } from '@riftydev/io';
+import { primordials as P, ownTarget } from '@riftydev/io';
 import { browserWebStreams } from '@riftydev/io/internal/web-streams';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import {
@@ -64,7 +64,7 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
   });
   // Blink never reports peer close. Node's writable sink leaves the port
   // open after its peer's terminal error, even after the writer rejects.
-  port.addEventListener('message', ({ data }) => {
+  ownTarget(port).addEventListener('message', ({ data }) => {
     if (data.type === 'error') release();
   });
 }

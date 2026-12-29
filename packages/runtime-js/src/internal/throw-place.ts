@@ -180,11 +180,7 @@ export function noteThrow(event: ErrorEventLike): boolean {
             },
       message: `${event.message}`,
     };
-  if (!ours) {
-    // An event listener's: Node throws it on from its own source.
-    if (throws.depth > 0) throws.last = null;
-    return false;
-  }
+  if (!ours) return false;
   event.preventDefault?.();
   event.stopImmediatePropagation?.();
   return true;

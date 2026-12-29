@@ -7,7 +7,13 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
+import {
+  type SignalName,
+  browserGlobals,
+  endSockets,
+  ownTarget,
+  unpooledFromString,
+} from '@riftydev/io';
 import { runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
@@ -488,7 +494,7 @@ export class NodeProcess extends EventEmitter {
     this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
-    port.onmessage = (ev: MessageEvent): void => {
+    ownTarget(port).onmessage = (ev: MessageEvent): void => {
       const frame = this.#receiveControlFrame(ev.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -544,7 +550,7 @@ export class NodeProcess extends EventEmitter {
   /** Control-only lane (a plain spawn's, or a thread's `host`): no public process.send/disconnect. */
   #wireControl(port: MessagePort, host = false): void {
     if (!host) this.#ipcPort = port;
-    port.onmessage = (event: MessageEvent): void =>
+    ownTarget(port).onmessage = (event: MessageEvent): void =>
       this.#receiveProcessControl(this.#receiveControlFrame(event.data));
     port.start();
   }

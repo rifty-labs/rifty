@@ -24,6 +24,10 @@ test('ws, socket.io and graphql-ws: headers, cookies and refusals of a handshake
       expect.soft(run.out.replaceAll('\r\n', '\n'), mode).toBe(wsHandshake.expected);
       expect.soft(run.exit, mode).toBe(0);
     }
+    for (const [mode, [out, exit]] of Object.entries(wsHandshake.errors)) {
+      const run = await execLine(page, `node errors.cjs ${mode} 2>errors.txt`);
+      expect.soft([run.out.replaceAll('\r\n', '\n'), run.exit], mode).toEqual([out, exit]);
+    }
   } finally {
     await closeOwner(page);
   }

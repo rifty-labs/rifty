@@ -56,8 +56,7 @@ closed and verified under forced GC on Chromium 148, Chromium 108, and live Node
 - **Remainder (why this item remains):**
   1. Host `EventTarget` gaps outside Cs (browser hosts keep the host's `EventTarget`):
      `getEventListeners(t)`/`listenerCount(t)` throwing `TypeError`, `getMaxListeners(t)` before
-     `setMaxListeners` throwing `ERR_INVALID_ARG_TYPE`, no EventTarget MaxListeners warning,
-     and
+     `setMaxListeners` throwing `ERR_INVALID_ARG_TYPE`, no EventTarget MaxListeners warning, and
      plain-`EventTarget` / `AbortSignal` host differences (`event-target-listener-added-during-dispatch`,
      `event-target-dispatch-recursion`, `abort-signal-structured-clone`, Cs declared divergences).
      Reusing an unstopped Event for a second, stopped dispatch can skip a newly registered

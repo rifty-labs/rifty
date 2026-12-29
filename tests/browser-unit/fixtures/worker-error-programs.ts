@@ -314,21 +314,21 @@ process.on('exit', (code) => console.log('parent exit', code));
     argv: ['main.js'],
     nodeInvariant: UNLISTENED.text,
   },
-  {
-    // Behind the errors its listener queued before.
-    name: 'worker-error-of-a-listener-after-event-target',
+  // Behind the errors its listener queued before. One event each: Node may tell the second between the
+  // two ticks of the first.
+  ...['online', 'error'].map((event) => ({
+    name: `worker-error-of-a-listener-after-event-target-${event}`,
     files: {
       'main.js': `const { Worker } = require('worker_threads');
 process.on('uncaughtException', (e) => console.log('heard', e.message));
 const t = new EventTarget();
 t.addEventListener('x', () => { throw new Error('target'); });
 const worker = new Worker('throw new Error("thread")', { eval: true });
-for (const event of ['online', 'error'])
-  worker.on(event, () => { console.log(event); t.dispatchEvent(new Event('x')); throw new Error('of ' + event); });
+worker.on('error', () => {}).on('${event}', () => { t.dispatchEvent(new Event('x')); throw new Error('${event}'); });
 `,
     },
     argv: ['main.js'],
-  },
+  })),
   {
     // What a `Worker`'s listener threw, taken by a handler or caught, marks no later error.
     name: 'worker-error-of-a-listener-then-event-target',

@@ -25,3 +25,14 @@ export function channelNameFor(url: string): string {
   const u = new URL(url);
   return `rifty:ws:${u.host}${u.pathname}`;
 }
+
+const OWN = Symbol.for('rifty.io.own-target.v1');
+
+/**
+ * `target` is rifty's own port or channel, which no program sees. Its listener stands for Node's C++:
+ * what program code throws there is answered at once, not from a tick as an `EventTarget` listener's.
+ */
+export const ownTarget = <T extends object>(target: T): T =>
+  Object.defineProperty(target, OWN, { value: true });
+export const isOwnTarget = (target: unknown): boolean =>
+  (target as { [OWN]?: true } | null | undefined)?.[OWN] === true;
