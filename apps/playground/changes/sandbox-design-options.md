@@ -11,9 +11,9 @@
   use the tab list or arrow keys.
 - Reveal the current file inside a folded directory from the Files panel.
   Switching editors leaves manually folded directories closed.
-- Chat offers direct model setup. Agent edits reveal the running page beside
-  code when temporarily folding the tree makes room. Choosing a view takes
-  precedence.
+- Chat offers direct model setup. Edits to existing files can reveal the
+  running page beside code. Creating a file leaves the tree open.
+  Choosing a view takes precedence.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Export the active project's
   archive from its menu or browser storage details once the project stops.

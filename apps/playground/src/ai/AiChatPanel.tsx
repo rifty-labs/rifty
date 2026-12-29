@@ -99,7 +99,7 @@ function transcriptNotice(
 }
 
 export function AiChatPanel(
-  props: PlaygroundAgentOptions & { readonly onClose: () => void; onFilesChanged(): void },
+  props: PlaygroundAgentOptions & { readonly onClose: () => void; onFileEdited(): void },
 ) {
   const [settings, setSettings] = createSignal(loadSettings());
   const [draft, setDraft] = createSignal<ChatSettings>({ ...settings() });
@@ -148,7 +148,9 @@ export function AiChatPanel(
   function ensureSession(): ActiveSession {
     if (active) return active;
     const selected = validateSettings(settings());
-    const host = createPlaygroundAgentHost(props);
+    const host = createPlaygroundAgentHost(props, () => {
+      if (alive && active?.host === host) props.onFileEdited();
+    });
     try {
       const { maxToolCalls, runTimeoutMs } = selected;
       const agent = createAgentSession({
@@ -159,13 +161,6 @@ export function AiChatPanel(
       });
       const detach = agent.subscribe((event) => {
         if (!alive) return;
-        if (
-          event.type === 'agent' &&
-          event.event.type === 'tool_execution_end' &&
-          !event.event.isError &&
-          ['write_file', 'edit_file', 'apply_patch'].includes(event.event.toolName)
-        )
-          props.onFilesChanged();
         setTranscript(reconcile(reduceAgentTranscript(unwrap(transcript), event), { key: 'id' }));
         if (
           event.type === 'agent' &&

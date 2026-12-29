@@ -1718,7 +1718,7 @@ export function App(props: AppProps) {
                   context={project.context}
                   terminalUi={project.terminal}
                   preview={() => (bound() === project ? agentPreview() : undefined)}
-                  onFilesChanged={layout.revealAgentChanges}
+                  onFileEdited={layout.revealAgentChanges}
                   showTerminal={(signal) => {
                     layout.revealTerminal();
                     setTerminalReveal({});
