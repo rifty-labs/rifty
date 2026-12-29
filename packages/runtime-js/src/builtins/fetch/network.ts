@@ -1,4 +1,5 @@
 import {
+  type HttpExchange,
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
@@ -102,7 +103,6 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
   const own = new Map([
     ['host', [new URL(url).host]],
     ['connection', ['keep-alive', method === 'HEAD' ? 'close' : '']],
-    ['sec-fetch-mode', ['cors']],
     ['user-agent', ['node']],
     ['accept-encoding', ['gzip, deflate', 'br, gzip, deflate']],
   ]);
@@ -117,6 +117,25 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
   );
 }
 
+/** Its warnings are the caller's, as a direct request's. */
+async function redirectedOutside(
+  browser: boolean,
+  exchange: HttpExchange,
+  request: HttpExchangeRequest,
+  { owner, end }: FetchCaller,
+) {
+  const asCaller = <T>(run: () => T): T => (owner ? owner.run(run) : run());
+  const headers = asCaller(() => redirectHeaders(request));
+  try {
+    return await exchange({ ...request, headers });
+  } catch (error) {
+    if (!browser || request.signal.aborted || !(error instanceof HostTypeError)) throw error;
+    throw noAnswer(new URL(request.url), undefined, (warn) => {
+      if (!end?.aborted) asCaller(warn);
+    });
+  }
+}
+
 const fetchCaller = (): FetchCaller => {
   const owner = sameRealmCallbacks();
   return { owner, end: commandHttpEnd() ?? owner?.end };
@@ -127,7 +146,7 @@ const fetchCaller = (): FetchCaller => {
  * no boot pays, and a module that imports nothing — a bundler that keeps one file (the isolate's)
  * wraps in a call all that an `import()` reaches.
  */
-function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
+function lazyTransport(bindings: UndiciBindings, classes: FetchClasses, browser: boolean) {
   let algorithm: FetchAlgorithm | undefined;
   let transport: FetchTransport | undefined;
   /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
@@ -136,7 +155,9 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
     let release = algorithm === undefined ? holdHostIo(caller.owner, 'TCPSocketWrap') : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
-      transport ??= createTransport(algorithm, classes, redirectHeaders);
+      transport ??= createTransport(algorithm, classes, (...redirected) =>
+        redirectedOutside(browser, ...redirected),
+      );
       if (release) {
         const named = release;
         release = holdHostIo(caller.owner); // the exchange has its own name
@@ -278,25 +299,24 @@ const NO_SITE: Readonly<Record<string, string>> = {
   'file:': 'not implemented... yet...',
 };
 
-/** Node's error. A browser names no reason, so the `cause` has no code; a program may print neither. */
+/** The `cause` of Node's error. A browser names no reason, so it has no code; a program may print neither. */
 function noAnswer(
   url: URL,
-  asked: { redirect: string; integrity: string },
+  asked: { redirect: string; integrity: string } | undefined,
   owner: (run: () => void) => void,
-): TypeError {
-  const failed = (why: string) => new HostTypeError('fetch failed', { cause: new Error(why) });
-  if (!/^https?:$/.test(url.protocol)) return failed(NO_SITE[url.protocol] ?? 'unknown scheme');
+): Error {
+  if (!/^https?:$/.test(url.protocol)) return new Error(NO_SITE[url.protocol] ?? 'unknown scheme');
   const mixed =
     url.protocol === 'http:' && browserGlobals().location?.origin.startsWith('https:')
       ? ', or is http: under an https: page'
       : '';
   const own =
-    asked.redirect === 'error' || asked.integrity
+    asked && (asked.redirect === 'error' || asked.integrity)
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
   const why = `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
   owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
-  return failed(why);
+  return new Error(why);
 }
 
 /** One network body, owned by the JS Response; consumers never get a second view. */
@@ -305,7 +325,9 @@ export function createGuestFetch(
   bindings: UndiciBindings,
   nativeFetch: typeof fetch,
 ): typeof fetch {
-  const loopbackFetch = lazyTransport(bindings, classes);
+  // Read once, before a program can define one.
+  const browser = browserGlobals().location !== undefined;
+  const loopbackFetch = lazyTransport(bindings, classes, browser);
   const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
   const realm = globalThis as typeof globalThis & { [dispatcherKey]?: unknown };
   const hostDispatcher = realm[dispatcherKey];
@@ -362,13 +384,13 @@ export function createGuestFetch(
       }).catch((error: unknown) => {
         // An abort rejects with the caller's reason, whatever it is.
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
-        throw refused ? noAnswer(url, request, owner) : error;
+        throw refused
+          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
+          : error;
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
     }, requestObject);
   };
-  // Read once, before a program can define one.
-  const browser = browserGlobals().location !== undefined;
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
   return guestFetch;
 }
