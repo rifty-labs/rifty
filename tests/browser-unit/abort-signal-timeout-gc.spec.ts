@@ -15,21 +15,19 @@ test('AbortSignal.timeout: a dropped signal takes its timer along, a heard one f
   await page.goto('/unit-harness.html');
   const seen = await page.evaluate(
     (url) =>
-      new Promise((resolve) => {
+      new Promise<Record<string, unknown>>((resolve) => {
         const worker = new Worker(url, { type: 'module' });
         worker.onmessage = ({ data }) => resolve(data);
         worker.onerror = ({ message }) => resolve({ error: message });
       }),
     workerUrl,
   );
-  expect(seen).toEqual({
-    made: 100_000,
-    dropped: 0,
-    unfollowed: 0,
-    heard: 3000,
-    aborted: 1000,
-    left: 0,
-  });
+  const { dropped, unfollowed, left, ...exact } = seen;
+  expect(exact).toEqual({ made: 100_000, heard: 3000, aborted: 1000 });
+  // `gc()` takes a stale word on the stack for a reference: of 100 000 it kept 6, every time (CI, 2026-12-29).
+  // A leak keeps a whole kind, the smallest here 1000 signals: the bound is half of it.
+  for (const [name, timers] of Object.entries({ dropped, unfollowed, left }))
+    expect(timers, name).toBeLessThan(500);
 });
 
 test('AbortSignal.timeout: held by nothing but the API it was given to, it ends it as in Node', async ({

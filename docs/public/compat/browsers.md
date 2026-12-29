@@ -111,7 +111,7 @@ Node's own readline on Chromium 108), the owned-worker global installer site in
   (Chromium 108.0.5359.29) on every PR's head before it merges (else on its merge-queue candidate)
   and on `main` after, and gates each of those runs. It covers worker-realm runtime
   bundles (`fs`, `events`, primordials, stream core, `installNodeRuntime`, `worker-entry`,
-  `no-coi-toolchain-owner`, `no-coi-child-worker`) and verifies that loading `@riftydev/sdk` in the
+  `no-coi-toolchain-worker`'s owner, `no-coi-child-worker`) and verifies that loading `@riftydev/sdk` in the
   page realm leaves `Symbol.dispose` / `Symbol.asyncDispose` undefined.
 
 ## Executed observations

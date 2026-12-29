@@ -120,11 +120,24 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
       { paths: [sourcePath, targetPath], mutations: [{ kind: 'rename', sourcePath, targetPath }] },
     ]);
     cursor.close();
-    // Positive control: a directory still enumerates its tracked descendants.
-    expect(
-      indexScans(() => authority.rmSync(`${root}/node_modules/.pnpm`, { recursive: true })),
-    ).toBeGreaterThan(0);
-    expect(authority.versionOf(target)).toBeNull();
+    // Positive control: the whole snapshot enumerates it.
+    expect(indexScans(() => authority.snapshot())).toBeGreaterThan(0);
+  });
+
+  // Yarn removes its ~3,900 temporary entries at its end, half of them directories.
+  it('removes and moves a directory, and misses a name, without scanning the index', () => {
+    const { authority } = createOwnerVfsAuthorityComposition(installed());
+    const store = `${root}/node_modules/.pnpm`;
+    const moved = `${root}/moved`;
+    const file = 'foo@1.0.0/node_modules/foo/package.json';
+    expect(authority.versionOf(`${store}/${file}`)).not.toBeNull();
+    expect(indexScans(() => authority.renameSync(store, moved))).toBe(0);
+    expect(authority.versionOf(`${store}/${file}`)).toBeNull();
+    expect(authority.versionOf(`${moved}/${file}`)).not.toBeNull();
+    expect(indexScans(() => authority.rmSync(moved, { recursive: true }))).toBe(0);
+    expect(authority.versionOf(`${moved}/${file}`)).toBeNull();
+    expect(authority.versionOf(moved)).toBeNull();
+    expect(indexScans(() => authority.rmSync(moved, { force: true }))).toBe(0);
   });
 
   it('refreshes the overwritten entry when renaming a file over a link', () => {

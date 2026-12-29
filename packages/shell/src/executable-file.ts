@@ -4,8 +4,7 @@
  * `#!` at all. One answer for a typed command and a `child_process` spawn.
  *
  * The machine has `node` (any absolute `…/node`; declared), `sh` at `/bin/sh`
- * and `/usr/bin/sh`, `env` at `/usr/bin/env` and `/bin/env`. No executable bit
- * check yet: every regular file counts as executable (declared).
+ * and `/usr/bin/sh`, bash and env in the same dirs. Bash scripts require an execute bit.
  */
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
@@ -30,13 +29,19 @@ export type ExecutableKind =
    */
   | { readonly kind: 'sh-script'; readonly options?: readonly [sh: string, argument: string] }
   /**
-   * `#!/usr/bin/env <program>`: env finds `program` on `PATH` (startFile);
+   * `#!/bin/bash [argument]`: direct. With `#!/usr/bin/env <program>` env searches `PATH`.
    * `-S` splits the line, its further words go before the file.
    */
-  | { readonly kind: 'env'; readonly program: string; readonly words: readonly string[] }
+  | {
+      readonly kind: 'interpreter';
+      readonly program: string;
+      readonly words: readonly string[];
+      readonly direct?: true;
+    }
   /** An absolute interpreter this machine lacks: `execve` fails with ENOENT. */
   | { readonly kind: 'bad-interpreter'; readonly interpreter: string };
 
+const BASH = new Set(['/bin/bash', '/usr/bin/bash']);
 const SH = new Set(['/bin/sh', '/usr/bin/sh']);
 const ENV = new Set(['/usr/bin/env', '/bin/env']);
 
@@ -53,7 +58,7 @@ function envForm(argument: string | null, line: string): ExecutableKind {
   if (argument === null || (!argument.startsWith('-') && argument.includes('='))) {
     throw envRefusal(line, 'makes env run the file itself again');
   }
-  if (!argument.startsWith('-')) return { kind: 'env', program: argument, words: [] };
+  if (!argument.startsWith('-')) return { kind: 'interpreter', program: argument, words: [] };
   const words = argument.startsWith('-S') ? splitEnvArguments(argument.slice(2)) : [];
   const [program, ...rest] = words;
   if (
@@ -67,13 +72,7 @@ function envForm(argument: string | null, line: string): ExecutableKind {
       "passes env options rifty's env lacks; it runs '-S <program> <words>' only",
     );
   }
-  return { kind: 'env', program, words: rest };
-}
-
-/** The machine's own bash, as `/bin/bash` holds it. */
-export function isBashLauncher(bytes: Uint8Array): boolean {
-  const parsed = parseInterpreterLine(bytes);
-  return parsed?.interpreter === '/usr/lib/rifty/bash' && parsed.argument === null;
+  return { kind: 'interpreter', program, words: rest };
 }
 
 /** Classify a file's bytes; an interpreter form rifty cannot run is a named refusal. */
@@ -82,7 +81,14 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   if (parsed === null) return { kind: 'sh-script' };
   const { interpreter, argument } = parsed;
   const line = argument === null ? interpreter : `${interpreter} ${argument}`;
-  if (isBashLauncher(bytes)) return { kind: 'bash' };
+  if (interpreter === '/usr/lib/rifty/bash' && argument === null) return { kind: 'bash' };
+  if (BASH.has(interpreter))
+    return {
+      kind: 'interpreter',
+      program: interpreter,
+      words: argument === null ? [] : [argument],
+      direct: true,
+    };
   if (ENV.has(interpreter)) return envForm(argument, line);
   if (SH.has(interpreter) && argument !== null)
     return { kind: 'sh-script', options: [interpreter, argument] };
@@ -127,6 +133,7 @@ const MAX_INTERPRETERS = 8;
 
 /** What `execve(spelled, [spelled, ...args])` starts on this machine. */
 export type FileStart =
+  | { readonly kind: 'denied' }
   | { readonly kind: 'bash'; readonly path: string; readonly argv: readonly string[] }
   /** `node <options> <argv>`, the file as written: node's own parse finds its script. */
   | {
@@ -208,11 +215,13 @@ export function startFile(
       return shScript(file, bytes, args);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
-    case 'env': {
+    case 'interpreter': {
       const { program, words } = kind;
+      if (bashScript(kind) && !executable(fs.statSync(path))) return { kind: 'denied' };
       const argv = [...words, spelled, ...args];
       // This machine's program of that name (no file there).
-      const machine = (name: string): FileStart | null => {
+      const machine = (name: string, path: string): FileStart | null => {
+        if (name === 'bash') return { kind: 'bash', path, argv };
         if (name === 'node') return { kind: 'node', options: words, argv: [spelled, ...args] };
         if (name === 'sh') {
           if (words.length > 0) return { kind: 'sh-words', name, argv };
@@ -231,16 +240,37 @@ export function startFile(
         if (reached.kind === 'file') {
           const next = { path: reached.path, spelled: candidate };
           const started = startFile(fs, next, argv, at, externalNpx, depth + 1);
-          if (started.kind !== 'no-interpreter') return started;
+          if (started.kind === 'denied') denied = true;
+          else if (started.kind !== 'no-interpreter') return started;
         } else if (reached.kind !== 'missing') denied = true;
         else {
           const name = reached.path && programDirName(reached.path);
-          const own = name ? machine(name) : null;
+          const own = name ? machine(name, reached.path!) : null;
           if (own !== null) return own;
         }
       }
+      if (kind.direct)
+        return denied ? { kind: 'denied' } : { kind: 'no-interpreter', interpreter: program };
       return { kind: 'env-miss', program, denied };
     }
+  }
+}
+
+function bashScript(kind: ExecutableKind): boolean {
+  return kind.kind === 'interpreter' && (kind.program === 'bash' || BASH.has(kind.program));
+}
+
+/** Every file is the process's own: the owner's bit answers (ADR-0596). */
+export const executable = ({ mode = 0 }: { mode?: number }): boolean => (mode & 0o100) !== 0;
+
+/** Skip a non-executable bash script when another PATH entry might run. */
+export function deniedBash(fs: FsSync, found: { path: string; stat?: { mode?: number } }): boolean {
+  if (executable(found.stat ?? {})) return false;
+  try {
+    return bashScript(classifyExecutable(fs.readFileBytesSync(found.path)));
+  } catch (error) {
+    if (error instanceof NotImplementedError) return false;
+    throw error;
   }
 }
 

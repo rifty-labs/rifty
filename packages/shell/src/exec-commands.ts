@@ -154,9 +154,11 @@ function fileLookup(
   at: LookupAt,
   externalNpx: boolean,
   shell: ShellPart,
-): ChildCommandLookup {
+): ChildCommandLookup | 'EACCES' {
   const started = refused(() => startFile(fs, { path, spelled: spelling }, args, at, externalNpx));
   switch (started.kind) {
+    case 'denied':
+      return 'EACCES';
     case 'refusal':
       return started;
     case 'sh':

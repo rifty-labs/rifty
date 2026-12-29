@@ -114,3 +114,18 @@ prereleases stay out.
   launch of `tsc` prepares it, not every program beside an installed typescript.
 
 Remove when `typescript` picks the wasm build itself on a platform without a binary.
+
+## Corrections
+
+- 2026-12-29: a write still going on past its report time is not a refusal. `flush()` lists it among the failures after 30 s
+  (ADR-0358). On a busy persistent project (`pnpm install` of Excalidraw) delivery took that for one, deleted the verified
+  package, and `esbuild`'s postinstall ended the install with 1. The gate of «Gate the mount on this version's subtree in the
+  full persistence ledger» stands. It now waits for the write's real end (`fence()`), five minutes at most: what one request
+  of the download may take. Closing the project ends the wait.
+  - A refusal is as before, with the disk's reason in the error. What shared the batch of the refused cache, the project's own
+    files, is written again (`retryReplica`): that batch left it unsaved until its next write. First the emptied cache lands,
+    then they go. What the disk had refused before the cache's files were written is left alone: taken along, a file too big
+    for the disk would have the others refused with it.
+  - Rejected: to give the package before the disk has answered. A refusal that comes later finds the cache in use. Left there it
+    closed the project at the user's next edit and kept small files unsaved; deleted, it was gone under the program and under
+    whoever had kept its path.

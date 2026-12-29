@@ -142,7 +142,6 @@ describe("the owner's own parts against the capabilities (ADR-0622)", () => {
   const stock = {
     capabilities: STOCK,
     program: part,
-    childEntry: part,
     install: { installer: part, claims: part },
     projectCommand: part,
     twins: part,
