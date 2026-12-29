@@ -208,7 +208,7 @@ export function ScmPanel(props: {
             aria-describedby="rf-commit-hint"
             disabled={!!commitReason()}
           >
-            <Icon name={commitReason() ? 'lock' : 'check'} size={15} />
+            <Icon name="commit" size={16} />
             Commit
           </button>
           <span id="rf-commit-hint" class="rf-scm__hint" aria-live="polite">

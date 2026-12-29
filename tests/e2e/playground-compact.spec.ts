@@ -659,9 +659,14 @@ test('chat drafts and commit messages have the same visible outline as connectio
     input.evaluate((node) => getComputedStyle(node).borderTopColor);
   const message = await border(page.locator('.rf-scm__message'));
   const draft = await border(page.locator('.rf-ai__compose'));
+  await page.locator('.rf-scm__message').focus();
+  const focused = await border(page.locator('.rf-scm__message'));
   await page.getByRole('button', { name: 'Set up model' }).click();
   const field = await border(page.getByLabel('Model', { exact: true }));
   expect([message, draft]).toEqual([field, field]);
+  await page.getByLabel('Model', { exact: true }).focus();
+  expect(focused).not.toBe(message);
+  expect(await border(page.getByLabel('Model', { exact: true }))).toBe(focused);
 });
 
 test('a dev server clearing the terminal leaves its update at the top and input intact', async ({

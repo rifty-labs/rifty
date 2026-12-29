@@ -224,9 +224,6 @@ export function CatalogSettings(props: {
                 : 'Starts a new conversation. Your draft and attachments are kept.'
           }
         >
-          <Show when={!complete() || props.disabled}>
-            <Icon name="lock" size={15} />
-          </Show>
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
         <span id="rf-apply-hint" class="rf-ai__apply-hint">
@@ -237,11 +234,13 @@ export function CatalogSettings(props: {
               : 'Applies this setup and starts a new chat.'}
         </span>
         <div class="rf-ai__more-models">
-          <span id="rf-add-model-hint">More models (optional)</span>
+          <span id="rf-add-model-hint">
+            {complete() ? 'More models (optional)' : 'Finish this model first'}
+          </span>
           <button
             type="button"
             class="rf-btn rf-ai__add"
-            aria-describedby="rf-add-model-hint"
+            aria-describedby={complete() ? 'rf-add-model-hint' : 'rf-add-model-hint rf-apply-hint'}
             disabled={!complete()}
             title={
               complete()
@@ -250,7 +249,7 @@ export function CatalogSettings(props: {
             }
             onClick={addModel}
           >
-            <Icon name={!complete() || props.disabled ? 'lock' : 'plus'} size={15} /> Add model
+            <Icon name="plus" size={15} /> Add model
           </button>
         </div>
       </fieldset>

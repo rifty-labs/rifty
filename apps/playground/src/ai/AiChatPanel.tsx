@@ -661,7 +661,7 @@ export function AiChatPanel(
                 disabled={!canSend()}
                 aria-describedby="rf-send-hint"
               >
-                <Icon name={canSend() ? 'send' : 'lock'} size={15} /> Send
+                <Icon name="send" size={15} /> Send
               </button>
             }
           >

@@ -236,16 +236,23 @@ export function ProjectsTab(props: {
                         aria-label="Export archive"
                         disabled={props.archiveBlocked || props.ownerBlocked}
                         title={
-                          props.archiveBlocked
-                            ? 'Stop the project before exporting'
-                            : 'Download the current workspace'
+                          props.ownerBlocked
+                            ? 'Export is unavailable until the workspace is ready.'
+                            : props.archiveBlocked
+                              ? 'Stop the project before exporting'
+                              : 'Download the current workspace'
                         }
                         onClick={() => props.onMenuAction(p.id, 'export')}
                       >
-                        <Icon name={props.archiveBlocked ? 'lock' : 'file-arrow-down'} size={15} />
+                        <Icon
+                          name={
+                            props.archiveBlocked || props.ownerBlocked ? 'lock' : 'file-arrow-down'
+                          }
+                          size={15}
+                        />
                         <span>
                           Export archive
-                          <Show when={props.archiveBlocked}>
+                          <Show when={props.archiveBlocked && !props.ownerBlocked}>
                             <small>Stop the project first</small>
                           </Show>
                         </span>

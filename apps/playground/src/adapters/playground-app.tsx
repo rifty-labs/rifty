@@ -1760,12 +1760,14 @@ export function App(props: AppProps) {
           activeStarter={activeGlyph().label}
           dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
           onExport={() => void exportArchive()}
-          onStop={showStop() ? stopPrimaryProject : undefined}
+          onStop={showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined}
           exportDisabled={archiveBlocked()}
           exportTitle={
-            archiveBlocked()
-              ? 'Stop the project process to archive the workspace'
-              : 'Download the editable workspace as a .json archive'
+            projectAdmissionBlocked()
+              ? 'Export is unavailable until the workspace is ready.'
+              : archiveBlocked()
+                ? 'Stop the project and its servers to export the workspace.'
+                : 'Download the editable workspace as a .json archive'
           }
           gitBranch={scmSnapshot().branch}
           onGit={() => selectSidebarView('scm')}
@@ -1792,7 +1794,7 @@ export function App(props: AppProps) {
         storage={store.storage()}
         storagePersisted={props.boot.storage.available && props.boot.storage.persistedAfter}
         menuFor={store.menuFor()}
-        archiveBlocked={archiveBlocked()}
+        archiveBlocked={effectiveRunState() !== 'stopped'}
         q={store.q()}
         cat={(store.cat() ?? 'all') as 'all' | StarterGroup}
         glyphFor={glyphFor}

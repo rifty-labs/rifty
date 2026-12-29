@@ -246,6 +246,7 @@ test('Files reveals the active editor on demand and respects manual folder colla
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
   const reveal = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
   await expect(reveal).toContainText('src/main.js', { timeout: 1500 });
+  expect((await reveal.boundingBox())!.height).toBeLessThanOrEqual(40);
   await expect(src).toHaveAccessibleDescription('src/main.js');
   await reveal.press('Enter');
   const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
@@ -571,6 +572,9 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await expect(stage).toHaveText('Stage');
   const discard = page.getByRole('button', { name: 'Discard src/main.js' });
   await expect(discard).toHaveText('Discard');
+  const path = page.locator('.rf-scm__path', { hasText: 'src/main.js' });
+  expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  expect((await stage.boundingBox())!.y).toBeLessThan((await path.boundingBox())!.y + 10);
   expect((await discard.boundingBox())!.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(
     54,
   );

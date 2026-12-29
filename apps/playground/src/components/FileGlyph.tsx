@@ -36,7 +36,6 @@ export function RevealFile(props: { path: string; onReveal(): void }) {
       title={label()}
       onClick={props.onReveal}
     >
-      <span>Current file</span>
       <FileGlyph name={props.path} />
       <span id="rf-active-path">{props.path}</span>
       <span>Reveal</span>

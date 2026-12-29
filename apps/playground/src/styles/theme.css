@@ -909,6 +909,10 @@ body {
   display: grid;
   gap: 2px;
 }
+.rf-scm__rows {
+  container-type: inline-size;
+  margin-inline: -4px;
+}
 .rf-scm__row {
   display: flex;
   flex-wrap: wrap;
@@ -925,7 +929,8 @@ body {
   text-align: left;
 }
 .rf-scm__open {
-  flex: 1 1 140px;
+  flex: 1 1 max-content;
+  max-width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -985,6 +990,32 @@ body {
   width: 16px;
   color: var(--rf-text-faint);
   font-weight: 700;
+}
+@container (max-width: 250px) {
+  .rf-scm__row {
+    column-gap: 3px;
+    letter-spacing: -.02em;
+  }
+  .rf-scm__open {
+    gap: 4px;
+    padding-inline: 3px 0;
+    letter-spacing: inherit;
+  }
+  .rf-scm__badge {
+    width: 10px;
+  }
+  .rf-scm__actions {
+    gap: 8px;
+  }
+  .rf-scm__action {
+    padding-inline: 5px;
+  }
+  .rf-scm__action--discard {
+    padding-inline: 1px;
+  }
+  .rf-scm__action svg {
+    display: none;
+  }
 }
 .rf-scm__row[data-code="A"] .rf-scm__badge {
   color: #8bd8ff;
@@ -1114,31 +1145,28 @@ body {
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
   text-align: left;
-  gap: 4px 7px;
-  margin: 0 7px 8px;
-  padding: 7px 9px 9px;
-  background: var(--rf-inset);
+  gap: 7px;
+  margin: 0 10px 6px;
+  padding: 4px 4px 10px;
+  background: transparent;
   color: var(--rf-text);
   font: 510 13px / 18px var(--rf-font-sans);
-  border: 1px solid var(--rf-divider);
-  border-radius: var(--rf-r-sm);
+  border: none;
+  border-bottom: 1px solid var(--rf-divider);
   cursor: pointer;
 }
-.rf-reveal-file > :first-child {
-  grid-column: 1 / 3;
-  color: var(--rf-text-faint);
-  font-size: 12px;
-}
 .rf-reveal-file > :last-child {
-  grid-area: 1 / 3;
   color: var(--rf-accent-text);
   font-size: 12px;
 }
 .rf-reveal-file:hover {
   border-color: var(--rf-accent-border);
+  color: var(--rf-accent-text);
+}
+.rf-row[aria-describedby="rf-active-path"] .rf-row__ico {
+  color: var(--rf-accent-text);
 }
 .rf-reveal-file #rf-active-path {
-  grid-column: 2 / -1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2118,12 +2146,19 @@ button.rf-status__item:disabled {
   position: relative;
   padding-left: 13px;
 }
+.rf-status__language::after,
 .rf-status__badge::before {
   content: "";
-  position: absolute;
-  left: 0;
   height: 16px;
   border-left: 1px solid var(--rf-line-strong);
+}
+.rf-status__badge::before {
+  position: absolute;
+  left: 0;
+}
+.rf-status__language {
+  padding-right: 5px;
+  gap: 13px;
 }
 .rf-status__badge::after {
   content: "";

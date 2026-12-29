@@ -741,6 +741,7 @@ test('model setup states its required fields and keeps additional models below t
   expect((await box(add)).top).toBeGreaterThan((await box(apply)).bottom);
   await expect(apply).toHaveAccessibleDescription('Enter a base URL and model ID to apply.');
   await expect(add).toBeDisabled();
+  await expect(add).toHaveAccessibleDescription(/base URL and model ID/i, { timeout: 1000 });
   await panel.getByLabel('Base URL', { exact: true }).fill('/v1');
   await panel.getByLabel('Model', { exact: true }).fill('local');
   await expect(apply).toBeEnabled();

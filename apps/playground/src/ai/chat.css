@@ -121,8 +121,8 @@
   color: var(--rf-placeholder);
 }
 .rf-ai__field-heading:has(+ input:required) small {
-  color: var(--rf-text-faint);
-  font-weight: 480;
+  color: var(--rf-text-dim);
+  font-weight: 540;
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;
@@ -160,10 +160,9 @@
   padding: 8px 10px;
   font: inherit;
 }
-.rf-ai input:focus,
-.rf-ai textarea:focus {
-  outline: 2px solid var(--rf-accent);
-  outline-offset: 1px;
+.rf-ai__settings :is(input, textarea, select):focus {
+  outline: none;
+  border-color: var(--rf-accent);
 }
 .rf-ai__limits {
   display: grid;

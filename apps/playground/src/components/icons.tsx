@@ -18,6 +18,7 @@ import type { JSX } from 'solid-js';
 
 export type IconName =
   | 'branch'
+  | 'commit'
   | 'browser'
   | 'globe'
   | 'sidebar'
@@ -89,6 +90,7 @@ const PATHS: Record<IconName, string> = {
     'M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M12 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0',
   send: 'M12 20V4m-7 7 7-7 7 7',
   branch: 'M6 3v12m0 0a3 3 0 1 1-.01 0M18 9a3 3 0 1 0-.01 0M18 9c0 6-3 9-9 9',
+  commit: 'M2 12h5m10 0h5M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0',
   browser: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM3 9h18M6 6.5h.2m3 0h.2',
   sidebar: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9.25 9a2.8 2.8 0 1 1 4.4 2.4C12.4 12.2 12 12.6 12 14m0 3v.1',
