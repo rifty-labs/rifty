@@ -45,7 +45,7 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
 
 - A call that ends in its own parameters (`({ x }) => x` with no argument) is not counted: the counter stands in the
   body. Before the parameters nothing can count and leave `length` as it is.
-- A second `startPreciseCoverage` finds functions compiled before it without block counts in V8, until they are
+- A `startPreciseCoverage` after a stop finds functions compiled before it without block counts in V8, until they are
   compiled again; here they have them.
 - A text loaded before the first start is not in the answer (V8: its functions, without blocks).
 - A generator made and never asked for a value is not counted, nor is what follows a labelled `try` left by `break`
