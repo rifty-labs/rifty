@@ -105,18 +105,19 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource, WriteOpener {
   private readonly closed: number[] = [];
 
   openFileSync(path: string): OpenFile {
-    return this.opened(this.open(path) as FsOpenReply);
+    const closed = this.takeClosed();
+    return this.opened(this.callFs(FS_METHODS.open, { path, closed }) as FsOpenReply);
   }
 
   openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null {
-    const reply = this.open(path, write);
+    const request = { path, closed: this.takeClosed(), write };
+    const reply = this.callFs(FS_METHODS.openForWrite, request) as FsOpenReply | null;
     return reply && this.opened(reply);
   }
 
-  private open(path: string, write?: FsOpenForWrite): FsOpenReply | null {
-    // As many as fit one request, whatever the path.
-    const closed = this.closed.splice(0, 10_000);
-    return this.callFs(FS_METHODS.open, { path, closed, write }) as FsOpenReply | null;
+  /** As many as fit one request, whatever the path. */
+  private takeClosed(): number[] {
+    return this.closed.splice(0, 10_000);
   }
 
   private opened({ id, ino }: FsOpenReply): OpenFile {

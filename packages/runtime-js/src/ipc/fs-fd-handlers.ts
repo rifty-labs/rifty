@@ -10,6 +10,7 @@ import {
   FS_METHODS,
   type FsFdRequest,
   type FsOpenForWrite,
+  type FsOpenForWriteRequest,
   type FsOpenReply,
   type FsOpenRequest,
   decodeFsReadRangeRequest,
@@ -100,31 +101,43 @@ export function installFsFdHandlers(
     });
   };
 
-  dispatcher.register(
-    FS_METHODS.open,
-    (payload, caller): FsOpenReply | null | Promise<FsOpenReply | null> => {
-      const { path, closed, write } = payload as FsOpenRequest;
-      if (typeof path !== 'string' || !Array.isArray(closed))
-        throw new TypeError('fs.open: a path and the closed handles');
-      const table = tableOf(caller);
-      close(table, closed);
-      const vfs = getVfs();
-      const id = nextId++;
-      const put = (file: OpenFile): FsOpenReply => {
+  /** What both opens begin with: the caller's closed handles go; `put` keeps the file opened, `refused` closes it. */
+  const opening = (payload: unknown, caller: SyncRpcCallerContext | undefined) => {
+    const { path, closed } = payload as FsOpenRequest;
+    if (typeof path !== 'string' || !Array.isArray(closed))
+      throw new TypeError('fs.open: a path and the closed handles');
+    const table = tableOf(caller);
+    close(table, closed);
+    const id = nextId++;
+    return {
+      path,
+      put: (file: OpenFile): FsOpenReply => {
         table.set(id, file);
         return { id, ino: file.ino };
-      };
-      if (write === undefined) return put(vfs.openFileSync(path));
+      },
+      refused: (error: unknown): never => {
+        close(table, [id]);
+        throw error;
+      },
+    };
+  };
+
+  dispatcher.register(FS_METHODS.open, (payload, caller): FsOpenReply => {
+    const { path, put } = opening(payload, caller);
+    return put(getVfs().openFileSync(path));
+  });
+
+  dispatcher.register(
+    FS_METHODS.openForWrite,
+    (payload, caller): FsOpenReply | null | Promise<FsOpenReply | null> => {
+      const { path, put, refused } = opening(payload, caller);
+      const { write } = payload as FsOpenForWriteRequest;
+      const vfs = getVfs();
       // A relay's store is another realm's: one exchange there too.
       if (isWriteOpener(vfs)) {
         const file = vfs.openForWriteSync(path, write);
         return file && put(file);
       }
-      /** Refused, now or by the guard later: the caller learns no id, its file is closed. */
-      const refused = (error: unknown): never => {
-        close(table, [id]);
-        throw error;
-      };
       const target = writeTarget(vfs, path, write);
       if (target === 'other') return null;
       try {

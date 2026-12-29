@@ -44,6 +44,7 @@ export const FS_METHODS = {
   retainOwner: 'fs.retainOwner',
   lutimes: 'fs.lutimes',
   open: 'fs.open',
+  openForWrite: 'fs.openForWrite',
   fdRead: 'fs.fdRead',
   fdWrite: 'fs.fdWrite',
   fd: 'fs.fd',
@@ -63,15 +64,18 @@ export interface FsOpenForWrite {
   readonly mode: number;
 }
 
-/**
- * `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). With `write` it is
- * the look, the create or the truncate, and the open; `null` = anything but a plain file or a free name
- * is there: nothing changed, the caller's separate calls answer. `O_EXCL` refused is the answer itself.
- */
+/** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). */
 export interface FsOpenRequest {
   readonly path: string;
   readonly closed: readonly number[];
-  readonly write?: FsOpenForWrite;
+}
+/**
+ * `fs.openForWrite`: the look, the create or the truncate, and the open; `null` = anything but a plain
+ * file or a free name is there: nothing changed, the caller's separate calls answer. `O_EXCL` refused is
+ * the answer itself. Its own method: an owner of an older build refuses it, `fs.open` would drop `write`.
+ */
+export interface FsOpenForWriteRequest extends FsOpenRequest {
+  readonly write: FsOpenForWrite;
 }
 export interface FsOpenReply {
   readonly id: number;
@@ -319,7 +323,7 @@ export interface ReadFileHeadSource {
   readFileHeadReply(path: string): Uint8Array;
 }
 
-/** A view of a remote store: `fs.open` with `write` goes to it as one exchange. */
+/** A view of a remote store: `fs.openForWrite` goes to it as one exchange. */
 export interface WriteOpener {
   openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null;
 }

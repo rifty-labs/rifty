@@ -1,6 +1,6 @@
 /**
  * What an open for writing costs a guest in exchanges with its owner: the real sync-RPC client and the
- * owner's real handlers over a `MemoryFsSync`. A plain path, whatever is there: one `fs.open`. Measured
+ * owner's real handlers over a `MemoryFsSync`. A plain path, whatever is there: one `fs.openForWrite`. Measured
  * cause (npm 11.21.3, cold `npm install express`, 2026-12-29): each made file was `fs.stat`,
  * `fs.writeChunk`, `fs.open`, with `x` two `fs.lstat` before them.
  */
@@ -69,7 +69,7 @@ it('a plain path: one exchange, whether the file is made, emptied or taken', asy
   for (const [name, open] of Object.entries(OPENS)) {
     expect([name, await calls(open, rows)]).toEqual([
       name,
-      Object.fromEntries(rows.map((row) => [row, 'fs.open'])),
+      Object.fromEntries(rows.map((row) => [row, 'fs.openForWrite'])),
     ]);
     for (let i = 0; i < 8; i++) fs.rmSync(`/p/new${i}`);
   }
@@ -77,13 +77,14 @@ it('a plain path: one exchange, whether the file is made, emptied or taken', asy
 
 it('`x` refused: that exchange; another refusal or a link: then the separate calls', async () => {
   const rows = {
-    '/p/f wx': 'fs.open',
-    '/p/none r+': 'fs.open,fs.stat',
-    '/p/d r+': 'fs.open,fs.stat',
-    '/p/none/x wx': 'fs.open',
-    '/p/lf r+': 'fs.open,fs.stat,fs.stat,fs.readlink,fs.stat,fs.open,fs.open,fs.readlink,fs.open',
+    '/p/f wx': 'fs.openForWrite',
+    '/p/none r+': 'fs.openForWrite,fs.stat',
+    '/p/d r+': 'fs.openForWrite,fs.stat',
+    '/p/none/x wx': 'fs.openForWrite',
+    '/p/lf r+':
+      'fs.openForWrite,fs.stat,fs.stat,fs.readlink,fs.stat,fs.open,fs.open,fs.readlink,fs.open',
     '/p/ld/n w':
-      'fs.open,fs.stat,fs.stat,fs.readlink,fs.stat,fs.writeChunk,fs.writeChunk,fs.readlink,fs.writeChunk,fs.open,fs.open,fs.readlink,fs.open',
+      'fs.openForWrite,fs.stat,fs.stat,fs.readlink,fs.stat,fs.writeChunk,fs.writeChunk,fs.readlink,fs.writeChunk,fs.open,fs.open,fs.readlink,fs.open',
   };
   expect(await calls(OPENS.openSync as (typeof OPENS)[string], Object.keys(rows))).toEqual(rows);
 });
@@ -105,7 +106,7 @@ it('a package of 100 files unpacked as npm does it (`wx`, one write, close): 200
     fs.closeSync(fd);
   }
   const count = (method: string) => log.filter((m) => m === method).length;
-  expect([log.length, count('fs.open'), count('fs.fdWrite')]).toEqual([200, 100, 100]);
+  expect([log.length, count('fs.openForWrite'), count('fs.fdWrite')]).toEqual([200, 100, 100]);
 });
 
 // `@pnpm/wasm` 12.31.0 brings its own WASI over `node:fs` (`@tybys/wasm-util` 0.11.3): what its `path_open`
@@ -119,5 +120,5 @@ it('a file made by the WASI pnpm 12 ships: 5 exchanges, not 9', () => {
   expect(fs.fstatSync(fd, { bigint: true }).size).toBe(0n);
   fs.writeSync(fd, 'body');
   fs.closeSync(fd);
-  expect(log.join()).toBe('fs.readlink,fs.open,fs.fd,fs.fd,fs.fdWrite');
+  expect(log.join()).toBe('fs.readlink,fs.openForWrite,fs.fd,fs.fd,fs.fdWrite');
 });

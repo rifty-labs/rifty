@@ -51,14 +51,15 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
   fds keep their own image (`runtime-wasi/wasi-fd-write-by-range`).
 - `FsSync` breaks: every implementation gains the method. `fs.open`/`fs.fdRead`/`fs.fdWrite`/`fs.fd` join the RPC.
 - `w` takes the file, then empties it by handle.
-- Correction 2026-12-29: a guest's open for writing is one exchange: `fs.open` with `write` looks at the path, creates or
+- Correction 2026-12-29: a guest's open for writing is one exchange: `fs.openForWrite` looks at the path, creates or
   empties, and takes the file in one turn of the owner, under the guard asked as for the separate calls. The owner does it for a
   plain file or a free name. For the rest (a link, a directory, another refusal before a change) it answers `null`, having changed
   nothing, and the guest's separate calls give today's answer: one walk of links, one order of errors, for one exchange more.
   `EEXIST` and `ENOENT` of an exclusive create are the owner's own answer: left to the separate calls, a lock file let go between
   the refusal and their look was made twice. A refusal after the change began is the program's error, never retried. Through a
-  link the steps stay separate (`runtime-js/fs-open-create-in-one-step`). The request goes between Workers of one build, nothing
-  keeps it.
+  link the steps stay separate (`runtime-js/fs-open-create-in-one-step`). A method of its own: nothing checks that
+  an owner and a guest are of one build (stable Worker URLs, a redeploy under an open page), and an older owner's `fs.open` would
+  drop the flags, `wx` over a file included; it refuses this one by name.
 
 ## Alternatives rejected
 

@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/i
 ## Context
 
 Found in the review of PR #1223, for every path. Since 2026-12-29 an open for writing of a path with no link, `.`/`..` or final `/` is
-one `fs.open` (ADR-0645 correction): `packages/runtime-js/src/ipc/fs-open-for-write.fault.test.ts` puts another guest between any
+one `fs.openForWrite` (ADR-0645 correction): `packages/runtime-js/src/ipc/fs-open-for-write.fault.test.ts` puts another guest between any
 two exchanges.
 
 Left: the guest follows links in its own namespace (ADR-0596), so for a path with one the owner answers `null` and the open is

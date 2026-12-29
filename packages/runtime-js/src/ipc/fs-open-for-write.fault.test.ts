@@ -1,5 +1,5 @@
 /**
- * `fs.open` with `write` (ADR-0645): the look, the create or the truncate, and the open are one exchange.
+ * `fs.openForWrite` (ADR-0645): the look, the create or the truncate, and the open are one exchange.
  * Another guest between a guest's exchanges, the owner's guard holding or refusing the change, the store
  * refusing it, the guest's end meanwhile.
  */
@@ -90,7 +90,7 @@ function owner({ guard, store: hook }: Hooks = {}) {
       }
     };
     const open = (path: string, write: Partial<FsOpenForWrite>) =>
-      call('fs.open', {
+      call('fs.openForWrite', {
         path,
         closed: [],
         write: { create: true, exclusive: false, truncate: false, mode: 0o640, ...write },
