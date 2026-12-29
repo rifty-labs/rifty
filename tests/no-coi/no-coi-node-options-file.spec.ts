@@ -47,10 +47,10 @@ test('an option, --check and a FileHandle as on Node; a program without them rea
   browserName,
 }) => {
   const requests = await openSandbox(page);
-  const same = async (...args: string[]) =>
-    expect(await run(page, `node ${args.join(' ')}`), args.join(' ')).toMatchObject(
-      await onNode(args),
-    );
+  const same = async (...args: string[]) => {
+    const got = await run(page, `node ${args.join(' ')}`);
+    expect(got, `${args.join(' ')}: ${got.stderr}`).toMatchObject(await onNode(args));
+  };
   await same('plain.mjs');
   expect(requests).toEqual([]);
   await same('handle.cjs');
