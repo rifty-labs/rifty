@@ -1,1 +1,1 @@
-- A table of ports names its project (`PortTable.project`, `portProject()`): its realms' port channels are their own.
+- A table of ports names its project (`PortTable.project`, `portProject()`): its realms' loopback channels (HTTP, TCP) carry the name.

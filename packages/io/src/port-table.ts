@@ -30,7 +30,7 @@ const LOW = 0xffff_ffffn;
 export interface PortTable {
   readonly memory: SharedArrayBuffer;
   readonly run: number;
-  /** The project's name: the channels of its ports are its own, another project's on its port hears none. */
+  /** The project's name, in the names of its ports' loopback channels; not in those of WebSockets. */
   readonly project: string;
 }
 
