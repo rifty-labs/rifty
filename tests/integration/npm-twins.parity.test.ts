@@ -115,9 +115,7 @@ const versions = (lock: string): Strings =>
 const FIXED: Strings = { bcryptjs: '3.0.3' };
 /** The versions of the package rifty has no twin for (compat ⚠️): refused by name. */
 const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
-  name === 'sass-embedded'
-    ? spec !== VERSIONS[name]![0]
-    : tier === 'no-coi' && name === 'lightningcss' && !spec.endsWith(VERSIONS[name]![0]);
+  tier === 'no-coi' && name === 'lightningcss' && !spec.endsWith(VERSIONS[name]![0]);
 
 interface Row {
   readonly title: string;
