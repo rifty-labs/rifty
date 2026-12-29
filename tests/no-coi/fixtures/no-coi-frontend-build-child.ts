@@ -21,8 +21,8 @@ import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/wo
 // Apart from the groups: sorted in, it would evaluate before them.
 import {
   type NoCoiChildComposition,
+  installNoCoiChildWorker as installChild,
   installChildCommandExecutor,
-  installNoCoiChildWorker,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
 import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
@@ -67,4 +67,5 @@ export function composition(
   };
 }
 
-export { installNoCoiChildWorker };
+/** A binding: Rollup writes a re-export as another import of its chunk (`no-coi-child-entry.ts`). */
+export const installNoCoiChildWorker: typeof installChild = installChild;

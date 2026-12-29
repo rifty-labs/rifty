@@ -21,7 +21,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
    (`no-coi-owner-composition.ts`) holds:
    - `program`: one `import()` of a module that lists the builtin groups and the shell installer
      and installs the program core with them;
-   - `childEntry`: base (2026-12-29: gone, the dispatch hands the owner its child stage, below);
+   - `childEntry`: base (2026-12-29: gone, below);
    - optional `install` (`installer`, `claims`: capability `npm-install`) and `projectCommand`
      (`shell`).
    Only a part some set leaves out is a field, added by the row that cuts it. The rest stay the
@@ -30,7 +30,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 2. The stock modules keep the owner's names: `no-coi-toolchain-owner.ts` starts the core with every
    part at its top level, `no-coi-owner-program.ts` lists every group and the shell. The worker entry
    is unchanged. So the core starts while the owner graph evaluates, inside the entry's `import()`,
-   as before; the composition is in the owner's chunk, not in the entry every child loads; chunk
+   as before (2026-12-29: the dispatch starts it, once that `import()` settles, below); the composition is in the owner's chunk, not in the entry every child loads; chunk
    names, the error texts that carry them and the tools keyed on them are unchanged. A set's module
    (fixture: `tests/no-coi/fixtures/no-coi-frontend-build-*`) does the same with its own lists.
 3. Each loader is that module's `import()`; the core calls it where it called its `import()`
@@ -467,36 +467,48 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 - 2026-12-29 — the child module stated once (user, 2026-12-29: one entity, stated once; goal I4, I5).
   `childEntry` named it to the owner, the dispatch's child stage to the realm, and nothing compared the
   two: a Worker entry that started its child realm with another module was not seen. Now the child
-  stage is the one statement: `startNoCoiWorker({ child, owner })`, `child` loads the child module,
-  whose `composition` the dispatch starts with the `installNoCoiChildWorker` it re-exports (one
-  `import()` gives both, as the program module's `list` beside `install`, ADR-0620); `owner(child)`
-  hands that loader on, `startNoCoiOwner(composition, child)`, which caches and checks it where it
-  called `childEntry`. `childEntry` is gone. The owner's parameter is `NoCoiChild`, a type only the
-  dispatch produces (a `declare`d brand, 0 bytes): without it the owner module could still write its own
-  `() => import('./child.ts')` there, `childEntry` moved into the argument. A JS host has no second
-  place. Smallest: the dispatch is the only code both realms run and imports no value, so the
-  statement is its input and the starter rides in the module. Rejected: a loader or starter in a realm
-  global (a channel the types do not show), a child module's own `start()` (the types cannot tie it
-  to the checked `composition`).
-  Launch order (user, 2026-12-29: the owner may start a few microtasks later; nothing else). Stock's
-  owner module exports `startStockOwner(child)`, called when its `import()` settles. Chromium, each
-  tree's sources bundled with probes at the stage module's end and the starter's first line
-  (`no-coi-worker.test.ts` for the turns; evidence `named-once-evidence/probe-shift.mjs`, `shift.txt`):
-  base starts the owner inside its module's evaluation; head after the engine's microtask drain that
-  follows evaluation, then the `import()`'s resolution and the stage's `await`. Nothing in that window:
-  no promise or `queueMicrotask` callback, no request, no task; the owner closure's top-level code
-  queues none (its only promises, `afterOpening` and `deadline`, are pending). Stock's child starts in
-  the import's reaction job as before (the `.then` where the stage awaited). A loader that composes its
-  module after an `await` (the set's, the packed host's) pays one promise hop: the set's child starts 2
-  microtasks after `Promise.all`'s last reaction, base 1; nothing in the window, and a child realm
-  waits for `no-coi-child-init`, a task (manager, 2026-12-29: accepted as named). Requests, `import()`s,
-  awaits and order otherwise as base.
-  72ba3c72a0 → this: every `dist` and the playground byte-equal but the edited (stock's entry, owner,
-  child chunks in `dist` and `dist/assets`, `internal/no-coi/{worker,owner}` and their `.d.ts`), each
-  chunk's static imports base's in order; closures (packed `dist` through the bench consumer, the set
-  from sources and over `dist`, the set as the bench builds it, with and without zlib): every other file
-  equal with hashes normalised. Bench `--runs 0`, both routes, memory and OPFS: same files and names per
-  realm and stage, start set +12 B min (+26 gzip), until built +6, child +33, npm 0 / 167, `dist` equal
-  to Node's. Set (stand report's method, snapshot · memory): same files per stage, before ready +12,
-  until built +2, child +29; without zlib the same. Packed: `main`, `sw`, `generic` equal, toolchain +12 /
-  +27, runner +6 / +20.
+  stage is the one statement. `startNoCoiWorker({ child, owner })`: each stage loads its realm's module
+  and the dispatch starts it. A child module is its `composition` beside the `installNoCoiChildWorker` it
+  re-exports (one `import()` gives both, as the program module's `list` beside `install`, ADR-0620); an
+  owner module is `start: noCoiOwner(composition)` (was `startNoCoiOwner(composition)`), which the
+  dispatch hands the child stage itself (until then `noCoiOwner` does nothing: check, listeners and
+  requests are `start`'s); the core caches and checks it where it called `childEntry`
+  (gone). A host's code is never handed the child loader and has no field or argument for another.
+  Not caught, by types or at run time: a child stage that answers the two realms differently (it runs in
+  each: `self.name`, a counter), and a starter a host writes in place of the shipped one. What is checked
+  is the `composition` the child stage returned in the owner's realm. A stage of the wrong form (JS) fails
+  with the engine's `TypeError`, not a refusal by name; a child module without a `composition` is still
+  named at landing.
+  Smallest: the dispatch is the only code both realms run and imports no value, so the statement is its
+  input. Rejected: `owner(child)` handing the loader on to `startNoCoiOwner(composition, child)`, a second
+  place for it (a JS host's own loader ran unchecked; a type brand on it let `Object.assign` and a `Proxy`
+  through); an owner module of `composition` beside `startNoCoiOwner`, the dispatch calling one with the
+  other: a Vite host's build of stock then swaps two static imports of a chunk of the snapshot and install
+  stages. Rollup writes a module's imports in the order tree-shaking included them, which moves with how
+  the core gets its composition: a literal in a direct call from the module that writes it, the core's
+  body in the function called (14 forms built over stock: the 5 with a direct call keep base's order, the
+  9 without swap; of 7 more, over the packed host too, only the body in `noCoiOwner` keeps both; evidence
+  `review-2028-evidence/swap/`); a loader or starter in a realm global (a channel the types do not show).
+  Launch order (user, 2026-12-29: the owner may start a few microtasks later; nothing else). Measured in
+  a Chromium Worker on the emitted files (stock's `dist/assets`, stock and the set as a host bundles
+  `dist`, esbuild and Vite; the page flooding the Worker with messages): base starts stock's owner
+  inside its module's evaluation; now after the microtask drain that follows it and the `import()`'s
+  resolution, in the same task: no message event, posted task, request or foreign callback between.
+  A page message sent before the owner listens is lost on both. Stock's child starts in the import's
+  reaction job as before. A stage that composes its module after an `await` (the set's, the packed
+  host's) starts one promise hop later, owner and child, a failed load reported one hop later; nothing in
+  the window, and a child's init answers its `no-coi-child-ready`, posted once it listens (manager,
+  2026-12-29: accepted as named).
+  72ba3c72a0 → this, every chunk's static imports, closure and evaluation order: base's in every package's
+  `dist`, `dist/assets`, the playground, stock and the set (with and without zlib, with the command) as
+  a host bundles `dist` under esbuild and Vite, the packed host under Vite, the set as the bench builds
+  it. Not so: the set's child chunk under Vite from workspace sources (no published form), without zlib
+  and with the command: two imports trade places, same files and evaluation order. The child fixtures bind
+  the starter they re-export, as stock's: Rollup writes a re-export as one more import statement. Every
+  file byte-equal but stock's entry (`dist` 1,206 → 1,262 B, map line aside), owner and child chunks and
+  `internal/no-coi/{worker,owner}`.
+  Bench `--runs 0`, both routes, memory and OPFS: same files per stage, start set −11 B min / +1 gzip,
+  until built −17 / −27 (install −48), child +20 / +6, npm 0 / 167, `dist` equal to Node's. Set (stand
+  report's method, snapshot · memory): 20 / 33 / 11 files as base (without zlib 20 / 32 / 11), before ready
+  −11 / −5, until built −17 / −18, child +20 / +4. Packed: `main`, `sw`, `generic` equal, toolchain −11 /
+  +6 (167,906 / 58,722), + runner −17 / −1 (598,792 of 608,000 gzip).

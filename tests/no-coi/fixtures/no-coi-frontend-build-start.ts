@@ -56,13 +56,13 @@ export function startFrontendBuildSet(
       ]);
       return { ...module, composition: module.composition(group, installShell) };
     },
-    owner: async (child) => {
-      const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+    owner: async () => {
+      const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
       // The core's static graph has loaded: what the owner requested before this is its start graph
       // (the set spec); its composition's `import()`s all come after.
       performance.mark('rifty-set-owner-static-graph');
-      startNoCoiOwner(
-        {
+      return {
+        start: noCoiOwner({
           capabilities: ['child-process', 'worker-threads', ...capabilities],
           program: async () => {
             const [module, group, installShell] = await Promise.all([
@@ -83,9 +83,8 @@ export function startFrontendBuildSet(
           ),
           // No `opfs` (row 6): storage runs in memory.
           opfs: undefined,
-        },
-        child,
-      );
+        }),
+      };
     },
   });
 }

@@ -20,18 +20,19 @@ export interface NoCoiChildModule {
   readonly installNoCoiChildWorker: typeof installNoCoiChildWorker;
 }
 
-declare const handed: unique symbol;
-/** The child stage as the dispatch hands it to the owner stage: no other value has this type. */
-export type NoCoiChild = (() => Promise<NoCoiChildModule>) & { readonly [handed]: true };
+/** An owner module: `start` is `noCoiOwner(composition)`, which waits for the child stage. */
+export interface NoCoiOwnerModule {
+  readonly start: (child: () => Promise<NoCoiChildModule>) => void;
+}
 
 /**
- * A no-COI Worker's two stages: each imports the host's module for its realm. The child module is
- * stated once: a child realm starts its composition, the owner caches and checks the same loader.
+ * A no-COI Worker's two stages: each loads its realm's module, the dispatch starts it. The child
+ * module is stated once, `child`: child realms start it, and the dispatch hands the same loader to
+ * the owner, which caches and checks it.
  */
 export interface NoCoiWorkerStages {
   readonly child: () => Promise<NoCoiChildModule>;
-  /** Ends in `startNoCoiOwner(composition, child)`. `void`: a bare `import()` is a type error. */
-  readonly owner: (child: NoCoiChild) => Promise<void>;
+  readonly owner: () => Promise<NoCoiOwnerModule>;
 }
 
 /**
@@ -70,7 +71,7 @@ function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
     writable: false,
   });
   // The owner fetches what runs a program itself, beside opening (ADR-0620).
-  return owner(child as NoCoiChild);
+  return owner().then((module) => module.start(child));
 }
 
 /**

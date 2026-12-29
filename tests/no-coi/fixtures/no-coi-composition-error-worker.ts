@@ -89,11 +89,11 @@ const variant = CASES[new URL(self.location.href).searchParams.get('case') ?? ''
 const { child: childStage = stockChild, ...owner } = variant ?? {};
 startNoCoiWorker({
   child: childStage,
-  owner: async (handed) => {
+  owner: async () => {
     if (variant === undefined) throw new Error('no such case');
-    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
-    startNoCoiOwner(
-      {
+    const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+    return {
+      start: noCoiOwner({
         capabilities: STOCK,
         program: program(),
         install: {
@@ -104,8 +104,7 @@ startNoCoiWorker({
         twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
         opfs: opfsStorage,
         ...owner,
-      },
-      handed,
-    );
+      }),
+    };
   },
 });

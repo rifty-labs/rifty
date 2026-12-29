@@ -21,8 +21,8 @@ startNoCoiWorker({
     const module = await import('./child.ts');
     return { ...module, composition: module.composition(await zlib(), await shell()) };
   },
-  owner: async (child) => {
-    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+  owner: async () => {
+    const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
     const capabilities: NoCoiCapability[] = [
       'child-process',
       'worker-threads',
@@ -30,8 +30,8 @@ startNoCoiWorker({
       'npm-install',
       ...(withShell ? (['shell', 'git'] as const) : []),
     ];
-    startNoCoiOwner(
-      {
+    return {
+      start: noCoiOwner({
         capabilities,
         program: async () => {
           const module = await import('./program.ts');
@@ -51,8 +51,7 @@ startNoCoiWorker({
           } as const,
         ),
         opfs: undefined,
-      },
-      child,
-    );
+      }),
+    };
   },
 });

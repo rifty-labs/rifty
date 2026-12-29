@@ -5,10 +5,9 @@
  * and none of net's parts (`no-coi-without-net-program.ts`, `-child.ts`).
  */
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
-import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+import { stockOwnerWithout } from './no-coi-stock-without.ts';
 
 startNoCoiWorker({
   child: () => import('./no-coi-without-net-child.ts'),
-  owner: (child) =>
-    startStockOwnerWithout('net', () => import('./no-coi-without-net-program.ts'), child),
+  owner: () => stockOwnerWithout('net', () => import('./no-coi-without-net-program.ts')),
 });

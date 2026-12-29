@@ -5,10 +5,9 @@
  * (`no-coi-without-zlib-program.ts`, `-child.ts`).
  */
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
-import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+import { stockOwnerWithout } from './no-coi-stock-without.ts';
 
 startNoCoiWorker({
   child: () => import('./no-coi-without-zlib-child.ts'),
-  owner: (child) =>
-    startStockOwnerWithout('zlib', () => import('./no-coi-without-zlib-program.ts'), child),
+  owner: () => stockOwnerWithout('zlib', () => import('./no-coi-without-zlib-program.ts')),
 });

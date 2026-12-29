@@ -61,7 +61,7 @@ reports are later PRs' (map item 7).
    `@riftydev/service-worker/sw`, `createSandbox` with `requireCrossOriginIsolation: false`).
    The set: base, `child-process`, `worker-threads`, `zlib`; every other id absent.
 4. **Building blocks** (names proposed; their PR may rename before publish): `no-coi/worker`
-   (`startNoCoiWorker`), `no-coi/owner` (`startNoCoiOwner`), `no-coi/program` (`noCoiProgram`),
+   (`startNoCoiWorker`), `no-coi/owner` (`noCoiOwner`), `no-coi/program` (`noCoiProgram`),
    `no-coi/child` (`noCoiChild`), `no-coi/absent` (every absence: io's, shell's exec without sh,
    native twins' child hook), one per Node-stage capability (`no-coi/child-process`, …,
    `no-coi/git`; the last only once the shell composes without git: until then git is an id, its

@@ -23,8 +23,8 @@ StorageManager.prototype.getDirectory = () => {
 
 startNoCoiWorker({
   child: () => import('./no-coi-base-composition-child.ts'),
-  owner: async (child) => {
-    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+  owner: async () => {
+    const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
     const { searchParams } = new URL(self.location.href);
     const command = searchParams.has('command');
     const capabilities: NoCoiCapability[] = [
@@ -38,8 +38,8 @@ startNoCoiWorker({
       'fetch',
       ...(command ? (['shell', 'git'] as const) : []),
     ];
-    startNoCoiOwner(
-      {
+    return {
+      start: noCoiOwner({
         capabilities,
         program: () => import('./no-coi-base-composition-program.ts'),
         install: undefined,
@@ -53,8 +53,7 @@ startNoCoiWorker({
           } as const,
         ),
         opfs: undefined,
-      },
-      child,
-    );
+      }),
+    };
   },
 });

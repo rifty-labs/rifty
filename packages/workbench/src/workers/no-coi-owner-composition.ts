@@ -35,7 +35,7 @@ export interface NoCoiProgramModule {
 /**
  * Each part is stated, `undefined` its absence where it has no absence of its own, so a part left out
  * is a compile error; a JS host's is checked against `capabilities` before ready. The child module is
- * no field: `startNoCoiOwner`'s `child` is the Worker entry's child stage, the module child realms
+ * no field: the dispatch hands the owner the Worker entry's child stage, which child realms
  * start; fetched beside the program and cached, checked unless it fails to load (its child reports that).
  */
 export interface NoCoiOwnerComposition {
