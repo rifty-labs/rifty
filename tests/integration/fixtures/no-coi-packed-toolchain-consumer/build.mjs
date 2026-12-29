@@ -50,6 +50,7 @@ for (const name of [
   'node-domain.js',
   'node-members.js',
   'node-sockets.js',
+  'node-websocket.js',
   'node-glob.js',
   'node-test.js',
   'vm-engine.js',

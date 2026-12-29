@@ -4,6 +4,7 @@
  * the first of them, and imports nothing, as `wire.ts`.
  */
 import type { NotImplementedError } from '@riftydev/io';
+import type { setTimeout } from '@riftydev/io/internal';
 import type { HeaderPairs, PortAnswer, PortRequest, headerIn } from '../port-exchange.ts';
 import type { isHttpToken, parseError } from './client-headers.ts';
 import type { IncomingMessage, ServerResponse } from './node-messages.ts';
@@ -19,6 +20,8 @@ export interface StrictTools {
   readonly headerIn: typeof headerIn;
   readonly Reply: typeof Reply;
   readonly NotImplementedError: typeof NotImplementedError;
+  /** rifty's own: a program may have put a fake clock in the realm by now. */
+  readonly setTimeout: typeof setTimeout;
 }
 
 /** What Node's client reads of a raw server, and writes to it. */
@@ -194,7 +197,7 @@ export function strictOver(tools: StrictTools) {
 
   /** Longer than a client that goes on without its `100` does: the AWS SDK waits 6 s. */
   function awaitContinue(waits: () => boolean, refuse: (error: Error) => void) {
-    return setTimeout(() => {
+    return tools.setTimeout(() => {
       if (waits())
         refuse(
           new tools.NotImplementedError(

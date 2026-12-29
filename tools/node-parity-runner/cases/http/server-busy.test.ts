@@ -4,8 +4,7 @@
  */
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -22,31 +21,42 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-async function freePort(): Promise<number> {
-  const server = createServer().listen(0, '127.0.0.1');
+/**
+ * A port nobody listens on, and no other program is given: the end of a connection has it. Bound
+ * by its address, it leaves Linux free to let a server listen there (300 of 300; let go first, 27 refused).
+ */
+async function heldPort(): Promise<{ port: number; free: () => void }> {
+  const server = createServer((end) => void end.on('error', () => {})).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, 'close');
-  return port;
+  const holder = connect({ port, host: '127.0.0.1', localAddress: '127.0.0.1' });
+  await once(holder, 'connect');
+  return {
+    port: holder.localPort as number,
+    free: () => {
+      holder.resetAndDestroy();
+      server.close();
+    },
+  };
 }
 
 async function outcome(entry: string, fate: Fate): Promise<string> {
-  const port = await freePort();
+  const held = fate === 'nobody' || fate === 'later' ? await heldPort() : undefined;
   const asked = new Int32Array(new SharedArrayBuffer(4));
   const workers: Worker[] = [];
-  const start = (role: Realm['role']): Worker => {
+  const start = (role: Realm['role'], port: number): Worker => {
     const worker = new Worker(entry, { workerData: { role, fate, port, asked } satisfies Realm });
     workers.push(worker);
     return worker;
   };
   try {
     let server: Worker | undefined;
-    if (fate !== 'nobody' && fate !== 'later') {
-      server = start('server');
-      await once(server, 'message');
+    let port = held?.port ?? 0;
+    if (!held) {
+      server = start('server', port);
+      [port] = (await once(server, 'message')) as [number];
     }
-    const client = start('client');
+    const client = start('client', port);
     const said = new Promise<string>((resolve, reject) => {
       client.on('error', reject);
       client.on('message', (message: string) => {
@@ -54,7 +64,7 @@ async function outcome(entry: string, fate: Fate): Promise<string> {
       });
     });
     await once(client, 'message');
-    if (fate === 'later') start('server');
+    if (fate === 'later') start('server', port);
     if (server) {
       asked[0] = 1;
       Atomics.notify(asked, 0);
@@ -64,6 +74,7 @@ async function outcome(entry: string, fate: Fate): Promise<string> {
     return await said;
   } finally {
     await Promise.all(workers.map((worker) => worker.terminate()));
+    held?.free();
   }
 }
 

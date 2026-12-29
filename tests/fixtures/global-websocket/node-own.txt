@@ -1,0 +1,8 @@
+server: /talk came: node, chat
+chat true true [object WebSocket]
+héllo
+true blob
+Uint8Array(3) [ 1, 2, 3 ]
+300000
+close 4001 bye true
+server: /talk left: 4001 bye

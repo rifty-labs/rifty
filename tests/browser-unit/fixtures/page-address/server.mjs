@@ -61,6 +61,7 @@ const answer = (PORT) => async (request, response) => {
     );
   if (url.pathname === '/file')
     return send('application/zip', seen, { 'content-disposition': 'attachment' });
+  if (url.pathname === '/none') return response.writeHead(204).end();
   if (url.pathname === '/csp')
     return send('text/html', page(seen), { 'content-security-policy': "script-src 'self'" });
   if (url.pathname === '/unsaid')

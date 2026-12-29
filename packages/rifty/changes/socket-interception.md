@@ -1,0 +1,1 @@
+- msw 3 and nock 15 answer a program's requests as on Node, in vitest too (ADR-0709).

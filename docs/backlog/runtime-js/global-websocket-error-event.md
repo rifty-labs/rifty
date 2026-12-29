@@ -24,11 +24,12 @@ rifty, the same socket, no-COI stock and frontend-build set, owner and fork chil
 whose `error` is a plain `Event`: no `message`, no `error` accessor, so code reading `event.message` or `event.error`
 gets `undefined` (Node: `''` and a `TypeError`).
 
-Dedup: `global-websocket-text-bom` (messages), `net/global-websocket-loopback` (routing; its Next names events
-against live Node only for loopback URLs): no error-event item.
+A loopback address gives Node's event since `node-websocket.js` (ADR-0640); left: hosts outside.
+
+Dedup: `global-websocket-text-bom` (messages): no error-event item.
 
 ## Next
 
 Owner runtime-js; trigger: a client that logs or branches on `event.message`/`event.error`. RED first: a failed socket
-to a non-local host (a loopback URL's route is `net/global-websocket-loopback`'s) as a parity case: the event's class
+to a non-local host as a parity case: the event's class
 and its `message` and `error` reads.

@@ -8,6 +8,7 @@
  * ({@link errToWasiErrno}), keeping these definitions in one place.
  */
 import type { StdinState } from '@riftydev/io';
+import { dateNow, now } from '@riftydev/io/internal';
 
 // preview1 errno subset
 export const E_SUCCESS = 0;
@@ -128,9 +129,9 @@ export const CLOCKID_THREAD_CPUTIME_ID = 3;
  * browser/Node equivalent: `null`, never wall time fed to a CPU-time benchmark.
  */
 export function clockNow(id: number): bigint | null {
-  if (id === CLOCKID_REALTIME) return BigInt(Date.now()) * 1_000_000n;
+  if (id === CLOCKID_REALTIME) return BigInt(dateNow()) * 1_000_000n;
   // Floor before scaling so the result stays within u64 after `* 1e6`.
-  if (id === CLOCKID_MONOTONIC) return BigInt(Math.floor(performance.now() * 1e6));
+  if (id === CLOCKID_MONOTONIC) return BigInt(Math.floor(now() * 1e6));
   return null;
 }
 

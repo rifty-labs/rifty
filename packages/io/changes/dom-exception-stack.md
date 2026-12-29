@@ -1,0 +1,1 @@
+- Web streams make their errors with the `DOMException` of the realm they are given: `structuredClone` of a locked stream throws one with a `stack` on every browser host.
