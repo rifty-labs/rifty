@@ -568,10 +568,9 @@ it('a patch quotes a name with a tab, so that no other file is taken for it', as
   const patch = (rifty.said[0] as { out: string }).out;
   const applied = await session((r) => twins(r).write('p', patch), [['apply', 'p']]);
   expect(applied.git.said).toMatchObject([{ code: 0 }]);
-  expect(applied.rifty.said).toMatchObject([
-    { code: 128, err: expect.stringContaining('git.apply.path') },
-  ]);
-  expect(applied.rifty.files).toContain('file initial\n');
+  expect(applied.git.files).toContain('file initial\n');
+  expect(applied.git.files.filter((file) => file.startsWith('file\t'))).toEqual([]);
+  expect(applied.rifty).toEqual(applied.git);
 });
 
 it('a submodule that became a file still answers to its name with a slash', async () => {

@@ -13,8 +13,9 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError, type VfsMutationIntent } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
+  VfsError,
   asyncVfs,
   dirname,
   guardVfsMutations,
@@ -493,7 +494,7 @@ async function doDiff(
         await diffNamesText(g, input, changes.names ?? 'raw', filter, z, ctx, noRenames),
       );
     } else if ((raw || withPatch) && !filter) {
-      const text = await worktreeOutput(g, input, ctx, raw, z, withPatch, context, binary);
+      const text = await worktreeOutput(g, root, input, ctx, raw, z, withPatch, context, binary);
       if (output === undefined) ctx.stdout.write(patchBytes(text));
       else {
         const fs = commandFileSystem(ctx);
@@ -1023,16 +1024,7 @@ async function doApply(
     const patch = await readApplySource(vfs, ctx, source);
     const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd), options);
     const actions = await planApply(g, commandFileSystem(ctx), vfs, root, files, options);
-    if (ctx.assertPortablePaths) {
-      const fs = commandFileSystem(ctx);
-      await ctx.assertPortablePaths(
-        actions.flatMap((action) => {
-          const path = joinPath(root, action.filepath);
-          // A patch writes through a final link, but deletion removes the link itself.
-          return action.kind === 'write' ? [path, fs.canonical(path, true, true)] : [path];
-        }),
-      );
-    }
+    await ctx.assertPortablePaths?.(actions.map(({ filepath }) => joinPath(root, filepath)));
     for (const action of actions) {
       if (action.kind === 'delete') {
         const files = { vfs, root, cwd: ctx.cwd, disk: commandFileSystem(ctx) };

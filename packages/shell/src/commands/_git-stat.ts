@@ -15,10 +15,12 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
+import { attributesOf } from './_git-attributes.ts';
 import { GitUsageError } from './_git-options.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 import { rawHeader, worktreeText } from './_git-raw.ts';
 import { columns } from './_git-text.ts';
+import { commandFileSystem } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -390,6 +392,7 @@ export function diffOptions(beforeDash: string[]) {
 
 export async function worktreeOutput(
   g: Git,
+  root: string,
   input: DiffInput,
   ctx: CommandContext,
   raw: boolean,
@@ -401,6 +404,19 @@ export async function worktreeOutput(
   if (input.kind !== 'unstaged') throw new NotImplementedError('git.diff.patch.refs');
   await assertMergedPaths(g, input.pathspecs ?? []);
   const files = await g.worktreeChanges(input.pathspecs);
+  const opaque = new Set<string>();
+  if (binary) {
+    const refuse = (why: string): never => {
+      throw new NotImplementedError('git.diff.binary', why);
+    };
+    const paths = files.map(({ filepath }) => filepath);
+    const indexed = new Set(await g.listNamed());
+    const settings = await attributesOf(g, commandFileSystem(ctx), root, paths, indexed, refuse);
+    for (const [path, words] of settings) {
+      const last = words.filter((word) => /^(?:binary|[-!]?diff(?:=.+)?)$/.test(word)).at(-1);
+      if (last === '-diff' || last === 'binary') opaque.add(path);
+    }
+  }
   return worktreeText(
     files,
     await g.shortIds(),
@@ -410,6 +426,7 @@ export async function worktreeOutput(
     withPatch,
     context,
     binary,
+    opaque,
   );
 }
 

@@ -1,7 +1,13 @@
 /** The files of a text patch, named from the root of the repository. */
 import { type makeGit, patchBytes, patchText, pathspecMatch } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { type asyncVfs, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import {
+  type asyncVfs,
+  dirname,
+  isAbsolute,
+  joinPath,
+  normalizePath,
+} from '@riftydev/vfs/internal';
 import { binaryBlocks, inflatePatch } from './_git-binary.ts';
 import { type commandFileSystem, lstatOrNull } from './_shared.ts';
 
@@ -29,6 +35,8 @@ export interface PatchFile {
   base?: string;
   target?: string;
   binary?: ReturnType<typeof binaryBlocks>['forward'];
+  /** It says the old file is a regular one. */
+  regular?: boolean;
 }
 
 interface Section extends PatchFile {
@@ -232,6 +240,8 @@ function sectionsOf(text: string, options: PatchOptions): Section[] {
       i = next - 1;
       continue;
     }
+    if (/^(?:index \S+ |old mode |deleted file mode )100(?:644|755)\r?$/.test(line))
+      current.regular = true;
     const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/.exec(line);
     if (index) {
       current.base = index[1]!;
@@ -347,7 +357,9 @@ function find(lines: string[], changed: boolean[], h: PatchHunk, zero: boolean) 
       (line, j) =>
         !changed[at + j] &&
         (line === lines[at + j] ||
-          (!line.endsWith('\n') &&
+          // At the end of the file git takes no other line end than the patch has.
+          ((zero || !h.atEnd) &&
+            !line.endsWith('\n') &&
             lines[at + j]!.startsWith(line) &&
             /^[ \t\r\n]*$/.test(lines[at + j]!.slice(line.length)))),
     );
@@ -397,8 +409,11 @@ export async function applyHunks(
   options: PatchOptions,
 ) {
   if (file.binary) {
-    if (file.oldPath && (await g.hashBlob(bytes)) !== file.base)
-      throw new ApplyPathFailure(`${path}: patch does not apply`);
+    const current = await g.hashBlob(bytes);
+    if (file.oldPath && current !== file.base)
+      throw new ApplyPathFailure(
+        `the patch applies to '${path}' (${current}), which does not match the current contents.\nerror: ${path}: patch does not apply`,
+      );
     const next = await inflatePatch(file.binary);
     if (file.newPath === null ? next.length !== 0 : (await g.hashBlob(next)) !== file.target)
       throw refusal('binary-result');
@@ -495,14 +510,26 @@ export async function planApply(
 
     const abs = normalizePath(joinPath(root, target));
     if (options.verbose) options.notice(`Checking patch ${target}...\n`);
-    if (fs.canonical(abs, true, true) !== abs || lstatOrNull(fs, abs)?.isSymbolicLink)
-      throw new NotImplementedError('git.apply.symlink', target);
-    const exists = await vfs.exists(abs);
-    if (file.oldPath === null && exists)
-      throw new ApplyPathFailure(`${target}: already exists in working directory`);
-    if (file.oldPath !== null && !exists)
+    // git writes through no link. A final one is to it a file that holds its target.
+    const stat = lstatOrNull(fs, abs);
+    const below = joinPath(fs.canonical(root, true, true), dirname(target));
+    const beyond = fs.canonical(dirname(abs), true, true) !== normalizePath(below);
+    if (file.oldPath !== null && !stat)
       throw new ApplyPathFailure(`${target}: No such file or directory`);
-    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
+    if (beyond)
+      throw new ApplyPathFailure(
+        file.newPath === null
+          ? `reading from '${target}' beyond a symbolic link\nerror: ${target}: patch does not apply`
+          : `affected file '${target}' is beyond a symbolic link`,
+      );
+    if (file.oldPath === null && stat)
+      throw new ApplyPathFailure(`${target}: already exists in working directory`);
+    if (stat?.isSymbolicLink) {
+      if (file.regular) throw new ApplyPathFailure(`${target}: wrong type`);
+      await applyHunks(g, patchBytes(fs.readlinkSync(abs)), file, target, options);
+      throw new NotImplementedError('git.apply.symlink', target);
+    }
+    const currentBytes = stat ? await vfs.readFile(abs) : new Uint8Array();
     const next = await applyHunks(g, currentBytes, file, target, options);
     if (file.newPath === null) {
       if (next.length) throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);

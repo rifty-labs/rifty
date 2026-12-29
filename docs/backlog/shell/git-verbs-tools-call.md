@@ -30,6 +30,10 @@ lint-staged 16 and 17 retry a failed patch with `apply --3way`. 17 also saves th
 selected entries with `--literal-pathspecs restore --staged --source=<tree>`. Without this retry a
 nearby edit can stop the commit and restore the original staged and unstaged versions.
 With no HEAD both versions warn and skip backup, even on git.
+Also with them, each stops with the edits back in place: a name with a space and a date (`report 2025-01-01.js`, `git.apply.path`);
+an unstaged change of a link or of a file into one (`git.apply.symlink`, `git.apply.mode`); a binary delta in git's own patch.
+`--hide-unstaged` needs `stash --keep-index`. lint-staged 16 goes on to `checkout --force` when the patch could not be written, with
+git too: the unstaged lines are lost (17 stops).
 
 Git 2.53 and 2.56.1, `foo.js` and `page.tsx` tracked in `app/[slug]/`, only `foo.js` edited and staged:
 `git diff --cached --name-status -- ':!app/[slug]/*'` gives `A foo.js` and `A page.tsx`, though `page.tsx` is as in `HEAD`;

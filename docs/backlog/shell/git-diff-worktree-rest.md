@@ -11,8 +11,11 @@ code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell
 ## Context
 
 - Plain `git diff` still uses `renderDiffEntries` like `show`. The worktree patch writer used for
-  `--binary` preserves both blob IDs and final line endings. `-diff` on text still gives a text patch
-  there, where Git 2.53 emits binary data (`git-lint-staged.integration.test.ts`).
+  `--binary` preserves both blob IDs and final line endings. Without `--binary`, `--patch` of a text with
+  `-diff` prints its lines, git `Binary files … differ`. `-U3` is refused.
+- Among equal lines git may mark another one as changed (about 2% of patches of random texts with many equal
+  lines). After a formatter `apply` then can put such a line elsewhere: 12 of 15,540, all of that kind.
+- Refused, git goes on: `.gitattributes` with a macro (`[attr]rust`, rust-lang/rust); `eol=crlf`.
 
 Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/tests/_host-git.ts`).
 

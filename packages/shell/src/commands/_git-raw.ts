@@ -6,7 +6,6 @@ import {
   patchHunks,
   patchText,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
 import { binaryPatch } from './_git-binary.ts';
 
 const missing = '0'.repeat(40);
@@ -27,12 +26,6 @@ function status({ before, after }: DiffPair) {
 const range = (start: number, count: number) =>
   count === 0 ? `${start - 1},0` : count === 1 ? String(start) : `${start},${count}`;
 const label = (path: string) => (path.includes(' ') ? `${path}\t` : path);
-function text(side?: DiffSide) {
-  if (!side) return '';
-  if (isBinary(side.bytes)) throw new NotImplementedError('git.diff.binary');
-  return patchText(side.bytes);
-}
-
 type Quote = (path: string) => string;
 async function patch(
   file: DiffPair,
@@ -40,12 +33,13 @@ async function patch(
   quote: Quote,
   context: number,
   binary: boolean,
+  opaque: ReadonlySet<string>,
 ): Promise<string> {
   const { before, after, filepath } = file;
   if (status(file) === 'T')
     return (
-      (await patch({ ...file, after: undefined }, short, quote, context, binary)) +
-      (await patch({ ...file, before: undefined }, short, quote, context, binary))
+      (await patch({ ...file, after: undefined }, short, quote, context, binary, opaque)) +
+      (await patch({ ...file, before: undefined }, short, quote, context, binary, opaque))
     );
   const a = quote(`a/${filepath}`);
   const b = quote(`b/${filepath}`);
@@ -56,11 +50,18 @@ async function patch(
   const sameBlob = before?.oid === after?.oid;
   if (sameBlob) return out;
   const same = before?.mode === after?.mode;
-  if (binary && ((before && isBinary(before.bytes)) || (after && isBinary(after.bytes)))) {
+  const bytes =
+    opaque.has(filepath) ||
+    (before !== undefined && isBinary(before.bytes)) ||
+    (after !== undefined && isBinary(after.bytes));
+  if (binary && bytes) {
     out += `index ${before?.oid ?? missing}..${after?.oid ?? missing}${same ? ` ${mode(before)}` : ''}\n`;
     return out + (await binaryPatch(before?.bytes, after?.bytes));
   }
   out += `index ${short(before?.oid ?? missing)}..${short(after?.oid ?? missing)}${same ? ` ${mode(before)}` : ''}\n`;
+  if (bytes)
+    return `${out}Binary files ${before ? a : '/dev/null'} and ${after ? b : '/dev/null'} differ\n`;
+  const text = (side?: DiffSide) => (side ? patchText(side.bytes) : '');
   const hunks = patchHunks(text(before), text(after), context);
   if (hunks.length)
     out += `--- ${before ? label(a) : '/dev/null'}\n+++ ${after ? label(b) : '/dev/null'}\n`;
@@ -81,6 +82,8 @@ export async function worktreeText(
   withPatch: boolean,
   context: number,
   binary: boolean,
+  /** Files that `-diff` makes binary. */
+  opaque: ReadonlySet<string>,
 ) {
   if (!files.length) return '';
   const records = raw
@@ -99,6 +102,8 @@ export async function worktreeText(
   return (
     records +
     (raw ? (z ? '\0' : '\n') : '') +
-    (await Promise.all(files.map((file) => patch(file, short, quote, context, binary)))).join('')
+    (
+      await Promise.all(files.map((file) => patch(file, short, quote, context, binary, opaque)))
+    ).join('')
   );
 }

@@ -31,11 +31,87 @@ it.each([
 });
 
 it.each([
+  [
+    'the file has got its last LF',
+    'a\nb\n',
+    '@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n',
+  ],
+  ['a file of one line', 'a\n', '@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n'],
+  [
+    'only the context has no LF',
+    'a\nb\n',
+    '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\\ No newline at end of file\n',
+  ],
+])('git apply -v --recount at the end of the file, %s', async (_, text, hunks) => {
+  const { git, rifty } = await session(
+    (r) => r.write('x', text).write('p', `--- a/x\n+++ b/x\n${hunks}`),
+    [['apply', '-v', '--recount', '--whitespace=nowarn', 'p']],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it.each([
+  ['a link', 'l', '100644', ' 100644'],
+  ['a link, no mode told', 'l', '', ''],
+  ['a file beyond a link', 'z/f', '100644', ' 100644'],
+  ['no file beyond a link', 'z/none', '100644', ' 100644'],
+])('git apply -v writes through no link: %s', async (_, path, deleted, mode) => {
+  const change = `diff --git a/${path} b/${path}\nindex df967b9..3e75765${mode}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-base\n+new\n`;
+  const create = `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+new\n`;
+  const remove = `diff --git a/${path} b/${path}\ndeleted file mode 100644\n--- a/${path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-base\n`;
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('real/f', 'base\n')
+        .link('real', 'z')
+        .link('x', 'l')
+        .write('p1', change)
+        .write('p2', create)
+        .write('p3', deleted ? remove : change),
+    ['p1', 'p2', 'p3'].map((p) => ['apply', '-v', p]),
+  );
+  expect(git.said).toMatchObject([{ code: 1 }, { code: 1 }, { code: 1 }]);
+  expect(rifty).toEqual(git);
+});
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+const stagePng = (r: Repo, rules: string) => {
+  writeFileSync(join(r.dir, 'a.png'), PNG);
+  return r.write('.gitattributes', `${rules}\n`).git('add', '-A').write('x', '2\n');
+};
+it.each([
+  '* text=auto',
+  '* text=auto eol=lf\n*.png binary',
+  '* text\n*.png -text',
+  '*.png -text\n* eol=lf',
+])('a staged PNG goes through with %s', async (rules) => {
+  const { git, rifty } = await session(
+    (r) => stagePng(r, rules),
+    [['diff', '--staged', '--diff-filter=ACMR', '--raw', '-z']],
+  );
+  expect(git.said).toMatchObject([{ code: 0 }]);
+  expect(rifty).toEqual(git);
+});
+it.each([
+  ['git would convert the PNG', '*.png binary\n* text', 'false'],
+  ['the case of a name is ignored', 'X ident', 'true'],
+])('refuses where %s', async (_, rules, ignoreCase) => {
+  const { rifty } = await session(
+    (r) => stagePng(r.git('config', 'core.ignorecase', ignoreCase), rules),
+    [['diff', '--staged', '--raw', '-z']],
+  );
+  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.diff.raw') }]);
+});
+
+it.each([
   '* text eol=lf',
   '*.js filter=lfs\n*.png binary\nx -text',
   '* linguist-generated export-ignore whitespace',
   'x -diff merge=ours',
   'x diff=custom',
+  'x -diff -merge',
+  'x binary',
+  'x -diff\nx diff',
 ])('raw staged paths and recovery with %s', async (rules) => {
   const { git, rifty } = await session(
     (r) =>
@@ -56,13 +132,74 @@ it.each([
     ],
   );
   expect(git.files).toContain('x 2\n');
-  if (rules.includes('-diff')) {
-    // Git honors -diff for the intermediate patch. Both encodings restore the same bytes.
-    expect(git.files).toContainEqual(expect.stringContaining('GIT binary patch'));
-    expect(rifty.files).toContainEqual(expect.stringContaining('@@ -1 +1 @@'));
-    const result = (files: string[]) => files.filter((path) => !path.startsWith('p '));
-    expect({ ...rifty, files: result(rifty.files) }).toEqual({ ...git, files: result(git.files) });
-  } else expect(rifty).toEqual(git);
+  // zlib may pack the same bytes otherwise.
+  const unpacked = (files: string[]) => files.map((f) => f.replace(/^(literal \d+\n).+$/gm, '$1'));
+  expect({ ...rifty, files: unpacked(rifty.files) }).toEqual({
+    ...git,
+    files: unpacked(git.files),
+  });
+});
+it('a line of a file with -diff comes back to its place or not at all', async () => {
+  const lines = (...all: string[]) => `${all.join('\n')}\n`;
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('.gitattributes', 'x -diff\n')
+        .write('x', lines('', '', 'a', 'b', 'c', 'd'))
+        .git('add', 'x')
+        .write('x', lines('', '', 'a', 'b', 'local', 'c', 'd'))
+        .write('f', lines('a', 'b', 'c', 'd'))
+        .git('add', 'f'),
+    [
+      ['diff', '--binary', '--unified=0', '--output', '.git/p', '--', 'x'],
+      ['rm', '-f', 'x'],
+      ['mv', 'f', 'x'],
+      ['apply', '-v', '--whitespace=nowarn', '--recount', '--unidiff-zero', '.git/p'],
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+it.each([
+  ['pages/[id].js', 'pages/i.js'],
+  ['a*b', 'x'],
+  ['a\\b', 'x'],
+])(
+  'refuses %s, which add takes for a pattern, before any edits can be hidden',
+  async (name, other) => {
+    const { rifty } = await session(
+      (r) => r.write(name, '1\n').write(other, '1\n').git('add', '-A').write('x', '2\n'),
+      [['diff', '--staged', '--raw', '-z']],
+    );
+    expect(rifty.said).toMatchObject([
+      { code: 128, out: '', err: expect.stringContaining('git.add.glob-pathspec') },
+    ]);
+  },
+);
+it('takes a staged pages/[id].js', async () => {
+  const { git, rifty } = await session(
+    (r) => r.write('pages/[id].js', '1\n').git('add', '-A').write('x', '2\n'),
+    [
+      ['diff', '--staged', '--raw', '-z'],
+      ['add', '--', 'pages/[id].js'],
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+it('diff --patch names a binary file that changed, appeared or went', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      const put = (name: string, ...bytes: number[]) =>
+        writeFileSync(join(r.dir, name), Buffer.from(bytes));
+      put('a b', 0, 1);
+      put('gone', 0, 2);
+      r.git('add', '-A');
+      put('a b', 0, 3);
+      r.rm('gone').write('x', '2\n');
+    },
+    [['diff', '--patch', '--unified=0']],
+  );
+  expect(git.said).toMatchObject([{ code: 0, out: expect.stringContaining('Binary files') }]);
+  expect(rifty).toEqual(git);
 });
 it.each([
   '* text',
