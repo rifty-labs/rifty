@@ -114,3 +114,28 @@ prereleases stay out.
   launch of `tsc` prepares it, not every program beside an installed typescript.
 
 Remove when `typescript` picks the wasm build itself on a platform without a binary.
+
+## pnpm 12
+
+From 12 on `pnpm` is a native binary with no build for this platform. Its publisher releases the same
+version for WebContainers, `@pnpm/wasm`, from 12.9.1 on. Range `>=12.9.1 <13`.
+
+- One redirect serves every way in: `bin/pnpm.mjs` → `dist/pnpm.mjs`. The package's own shell
+  placeholders (`pnpm`, `pnpx`), `npx pnpm`, `npm install -g pnpm` and corepack all start that file.
+- `install.js` ends with "does not ship a prebuilt binary". As the main it is replaced: it puts a
+  program that imports `bin/pnpm.mjs` where the native install puts the binary.
+- The twin has the version the project pins (`packageManager`), not the installed one: pnpm switches
+  to it by a download of its own, which the wasm build refuses. Read where pnpm reads it: the
+  workspace root, or the directory of `--dir`. `manage-package-manager-versions=false` and
+  `pmOnFail` keep the installed version.
+- A pin below 12 and 12.0.0–12.9.0 are refused by name, with the command or the line that works.
+- Rejected: `process.versions.webcontainer` (the package then only says to install `@pnpm/wasm`, and
+  rifty is none); a rewritten spec at install (npm's lock and `npm ls` would name another package).
+- Its threads load their files from the twin: an entry anywhere in a twin mounts it, not only a
+  redirect's target.
+- It needs shared memory: refused by name without cross-origin isolation.
+- Its rare `memory access out of bounds` is told with pnpm's version and what to do, status 1, no
+  retry (12.30.1, an install inside `pnpm run`; met on Node 24.16.0 too, 1 of 23 runs).
+- 21 MB packed, 66 MB unpacked: size limit 128 MB.
+
+Remove when `pnpm` picks the wasm build itself on a platform without a binary.
