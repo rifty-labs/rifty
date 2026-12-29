@@ -147,3 +147,11 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   A client's WebSocket upgrade is a chunk net `import()`s, as its `strict.ts`: opening one is asynchronous anyway.
   Rejected: that upgrade in `node-sockets.js`, handed to net through io: net alone, which opens one today, could not.
   `spawnSync` and its two follow the work on them.
+- 2026-12-29 — Node's `lib/url.js` into `node-members.js` (36 KB gzipped): `url.parse`, `format`, `resolve` and the methods of
+  the class `Url`. Their callers: `request`, node-fetch 2, axios (`format` through follow-redirects), http-proxy, webpack-dev-server, each a
+  request. The class stays in the bundle, without its methods: Express 4, Koa, connect and `serve-static` make a `new Url()` a request
+  (`parseurl`) and parse only a path like `//x`. Chromium on localhost, median of 9: first `url.parse` 5.6 ms (0.5 before), the hundredth
+  as before, 0.9 µs warm.
+  What runs a child in its parent's thread (`child_process-exec.ts`) is a chunk `child_process` `import()`s: only a sandbox without the
+  toolchain starts such a child. It is given what it uses: a module both import would leave the start chunk and cost more than the file.
+  Messages and a disconnect sent before it is there wait. Together −7.0 KB gzipped of the start set.

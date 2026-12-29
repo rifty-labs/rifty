@@ -48,7 +48,6 @@ import {
   normalizeExecFileArguments,
   validateExecFilePlatformOptions,
 } from './child_process-exec-file-args.ts';
-import { SameRealmStdinPipe, execScript } from './child_process-exec.ts';
 import { machineProgram, nodeAnswer } from './child_process-machine.ts';
 import {
   accountStartFailure,
@@ -62,6 +61,7 @@ import {
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
+import { loadExecScript } from './child_process-same-realm.ts';
 import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import {
@@ -70,6 +70,7 @@ import {
   spawnOptions,
 } from './child_process-spawn-options.ts';
 import { execFileSync, execSync, spawnSync } from './child_process-spawn-sync.ts';
+import { SameRealmStdinPipe } from './child_process-stdin-pipe.ts';
 import { hostTerminalStdio } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
@@ -499,6 +500,14 @@ function spawnViaSameRealm(
   const resolvedArgs =
     execution.entryPath === undefined ? args.slice() : [execution.entryPath, ...args.slice(1)];
 
+  // A `send()` or `disconnect()` right after `fork()` comes before the child's listeners.
+  const early: [event: string, payload: unknown][] = [];
+  const hold = ['childMessage', 'childDisconnect'].map((event) => {
+    const keep = (payload: unknown): void => void early.push([event, payload]);
+    child.inboundIpc.on(event, keep);
+    return () => child.inboundIpc.off(event, keep);
+  });
+
   const handle = globalProcessManager.spawn(
     command,
     async (io: ProcessIO) => {
@@ -506,6 +515,7 @@ function spawnViaSameRealm(
       if (!ownHandle) {
         throw new Error('child_process.spawn: wiring not populated before handler ran');
       }
+      const execScript = await loadExecScript();
       await execScript({
         parent: receiver,
         loaderOwner: launch.owner,
@@ -516,6 +526,10 @@ function spawnViaSameRealm(
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,
+        replayInbound: () => {
+          for (const release of hold) release();
+          for (const [event, payload] of early) child.inboundIpc.emit(event, payload);
+        },
         parentConnected: () => child.connected,
         stdoutPush: pushInto(stdout),
         stderrPush: pushInto(stderr),

@@ -124,8 +124,13 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    4,
-    'a message or a disconnect on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
+    7,
+    'its two bindings (type and parameter); a message or a disconnect on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
+  ],
+  [
+    'packages/runtime-js/src/builtins/child_process-same-realm.ts',
+    3,
+    'the bindings of `child_process-exec.ts`; no call',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
