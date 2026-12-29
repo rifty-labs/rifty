@@ -1,10 +1,10 @@
 ---
 area: shell
 status: draft
-title: git diff against the working tree omits submodules, refuses copies and reads files one by one
+title: git diff against the working tree, what Changesets, Storybook and agents still miss
 created: 2026-12-29
 why: "`git diff --name-only <rev>` says nothing of a submodule that was added or moved, with status 0"
-sources: [review of PR 2029 beside git 2.56.1, "@changesets/cli 3.2.0"]
+sources: [review of PR 2029 beside git 2.56.1, "@changesets/cli 3.2.0", the git commands of storybook 11.1.2]
 code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell/src/commands/_git-stat.ts]
 ---
 
@@ -30,6 +30,13 @@ Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/te
 
   Same output in all.
 
+- Storybook 11.1.2 (change detection) asks `status --porcelain`: after `git mv a b` git `R  a -> b`, rifty `D  a` and `A  b`
+  (`shell/git-status-other-forms`). A file another git took with `add -N` makes an index of version 3: `diff`, `ls-files --others`
+  and `status` refuse (`git.index.version-3`, 128). rifty's own `add -N` refuses (`git.add.N`).
+- `git diff --name-only --diff-filter=U` in a conflict another git left (rifty's `merge` refuses before one): git `a`, rifty
+  refuses (`git.diff.unmerged`, 128), with `--cached` too. Tools and agents ask it to list what to resolve.
+
 ## Question
 
-Whether 40 to 70 ms per 1000 edited files matters to anyone, and in which form a submodule's own changes are looked at.
+Whether 40 to 70 ms per 1000 edited files matters to anyone, in which form a submodule's own changes are looked at,
+and which of the refused answers comes first.
