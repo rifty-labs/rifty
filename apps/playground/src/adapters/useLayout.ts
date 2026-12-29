@@ -10,6 +10,7 @@ import {
 import { clampSize } from '../glue/splitter-size.ts';
 
 type Surface = 'editor' | 'preview' | 'terminal';
+const RAIL_WIDTH = 46;
 export type LayoutController = ReturnType<typeof useLayout>;
 
 // Persist user preferences. The live bounds include banners, chat and compact navigation,
@@ -56,7 +57,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
       width - chat - (reservePreview ? minSplit : minEditor) - 2,
       ...LAYOUT_BOUNDS.sidebarW,
     );
-    const side = rail ? 46 : Math.min(sidebarW(), maxSidebar);
+    const side = rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
     // Each splitter owns a single track, with a wider pointer target on top of its neighbours.
     const available = width - chat - side - 2;
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
@@ -73,6 +74,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
       preview: Math.min(previewW(), maxPreview),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
+      splitWithRail: available < minSplit && width - chat - RAIL_WIDTH - 2 >= minSplit,
     };
   });
   const mode = createMemo(() => {
@@ -113,6 +115,14 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
   function toggleFocus(surface: Surface) {
     setFocus((f) => (f === surface ? undefined : surface));
   }
+  function splitWithRail() {
+    if (!geometry().splitWithRail) return;
+    batch(() => {
+      setFocus(undefined);
+      setCollapsed(true);
+      persist();
+    });
+  }
   return {
     geometry,
     observe,
@@ -121,6 +131,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),
     toggleFocus,
+    splitWithRail,
     revealEditor,
     revealTerminal,
     restore: () => setFocus(undefined),

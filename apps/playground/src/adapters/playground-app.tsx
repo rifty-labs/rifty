@@ -92,7 +92,14 @@ import { bindPlaygroundEditorOwner } from './playground-editor-owner.ts';
 import { warmEditorStack } from './playground-editor-warmup.ts';
 import { PlaygroundHeader } from './playground-header.tsx';
 import { PlaygroundHealthBanner, createPlaygroundHealthUi } from './playground-health-ui.tsx';
-import { previewAction, projectFileItems, starterItems } from './playground-palette.ts';
+import {
+  archiveItems,
+  previewAction,
+  projectChooserItem,
+  projectFileItems,
+  projectItems,
+  starterItems,
+} from './playground-palette.ts';
 import { toPlaygroundProjectPlan } from './playground-project-plan.ts';
 import {
   type PlaygroundDocumentWriter,
@@ -332,25 +339,11 @@ export function App(props: AppProps) {
     return planFor(id, project.starterId);
   }
 
-  function activeGlyph(): {
-    readonly text: string;
-    readonly color: string;
-    readonly label: string;
-    readonly port: number;
-  } {
-    return glyphFor(activeStarterId());
-  }
+  const activeGlyph = () => glyphFor(activeStarterId());
 
-  function glyphFor(starterId: string): {
-    readonly text: string;
-    readonly color: string;
-    readonly label: string;
-    readonly port: number;
-  } {
+  function glyphFor(starterId: string) {
     const preset = presetForId(starterId);
-    const spec = preset.templateId
-      ? resolveProjectSpec(preset.templateId)
-      : resolveProjectSpec('vite');
+    const spec = resolveProjectSpec(preset.templateId ?? 'vite');
     return {
       text:
         preset.glyph?.text ??
@@ -886,21 +879,37 @@ export function App(props: AppProps) {
     const name = saveName().trim();
     if (name.length === 0 || bound()?.context.plan.id !== 'scratch') return;
     const id = `project-${globalThis.crypto.randomUUID()}`;
+    let saved = false;
     try {
-      await transition((app) => app.saveScratch(planFor(id, activeStarterId()), name));
-      store.setDialog(null);
+      const plan = planFor(id, activeStarterId());
+      const pending = pendingSwitch();
+      const target = pending?.starterId
+        ? planFor('scratch', pending.starterId)
+        : pending?.projectId
+          ? planForTarget(pending.projectId)
+          : undefined;
+      // Only the final destination should mount an editor and start its project.
+      await transition(async (app) => {
+        const context = await app.saveScratch(plan, name);
+        saved = true;
+        store.setDialog(null);
+        setPendingSwitch(null);
+        if (!target) return context;
+        return target.id === 'scratch'
+          ? app.createScratch(target, { preserveDirtySameStarter: true })
+          : app.activate(target);
+      }, target && presetForId(target.starterId));
+      if (target) store.closeLauncher();
       flashToast(
         saveAffordance(storageMode()).ephemeral
           ? `Saved ${name} for this session`
           : `Saved ${name}`,
         'success',
       );
-      const pending = pendingSwitch();
-      setPendingSwitch(null);
-      if (pending?.starterId !== undefined) await createScratch(pending.starterId);
-      else if (pending?.projectId !== undefined) await activateTarget(pending.projectId);
     } catch (error) {
-      flashError(`Save failed: ${errorMessage(error)}`);
+      flashError(
+        `${saved ? 'Saved, but project open failed' : 'Save failed'}: ${errorMessage(error)}`,
+      );
     }
   }
 
@@ -1286,6 +1295,10 @@ export function App(props: AppProps) {
   function paletteItems(): readonly PaletteItem[] {
     const project = bound();
     const items: PaletteItem[] = [
+      projectChooserItem(() => {
+        openLauncher();
+        store.setLauncherTab('projects');
+      }),
       createSidebarTogglePaletteItem(layout),
       {
         id: 'act:new-terminal',
@@ -1336,25 +1349,17 @@ export function App(props: AppProps) {
       for (const item of projectFileItems(project.mirror.filePaths(), open, openEditorFile))
         items.push(item);
     }
+    for (const item of projectItems(
+      store.projects(),
+      store.scratch(),
+      glyphFor,
+      projectAdmissionBlocked,
+      onLauncherSwitch,
+    ))
+      items.push(item);
     items.push(
       ...starterItems(glyphFor, projectAdmissionBlocked, onPickStarter),
-      {
-        id: 'act:export-workspace',
-        section: 'Workspace',
-        label: 'Download workspace archive',
-        keyword: 'export',
-        icon: 'file-arrow-down',
-        disabled: archiveBlocked,
-        run: () => void exportArchive(),
-      },
-      {
-        id: 'act:import-workspace',
-        section: 'Workspace',
-        label: 'Import workspace archive',
-        icon: 'folder-open',
-        disabled: archiveBlocked,
-        run: chooseArchive,
-      },
+      ...archiveItems(archiveBlocked, exportArchive, chooseArchive),
     );
     return items;
   }
@@ -1789,6 +1794,7 @@ export function App(props: AppProps) {
         instantPrepareLabel={instantPrepareLabel()}
         persistenceProgress={instantPersistence()}
         storage={store.storage()}
+        storagePersisted={props.boot.storage.available && props.boot.storage.persistedAfter}
         menuFor={store.menuFor()}
         archiveBlocked={archiveBlocked()}
         q={store.q()}

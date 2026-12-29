@@ -20,6 +20,8 @@ export type IconName =
   | 'branch'
   | 'browser'
   | 'sidebar'
+  | 'columns'
+  | 'help'
   | 'maximize'
   | 'restore'
   | 'share'
@@ -90,6 +92,8 @@ const PATHS: Record<IconName, string> = {
   branch: 'M6 3v12m0 0a3 3 0 1 1-.01 0M18 9a3 3 0 1 0-.01 0M18 9c0 6-3 9-9 9',
   browser: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM3 9h18M6 6.5h.2m3 0h.2',
   sidebar: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16',
+  columns: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 4v16',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9.25 9a2.8 2.8 0 1 1 4.4 2.4C12.4 12.2 12 12.6 12 14m0 3v.1',
   maximize: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   restore: 'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
   share: 'M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 15V3m-5 5 5-5 5 5',

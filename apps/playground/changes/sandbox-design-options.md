@@ -3,8 +3,11 @@
   screens Files and Git open from the side rail.
 - The project chooser searches saved projects, scratch projects and starters
   together. Use the arrow keys and Enter to open a result.
-- Search commands and files before starters in the palette. When editor tabs
-  overflow, use the tab list or arrow keys. Chat now offers direct model setup.
+- Search commands, files and projects with Ctrl+K or Cmd+K. Saving a scratch
+  before switching now starts only the selected project. When editor tabs
+  overflow, use the tab list or arrow keys.
+- Chat offers direct model setup. Use Split to fold the sidebar and view
+  code and preview together while chatting.
 - The terminal adapts to window height until resized manually. The active
   project's menu can export its archive once the project stops.
 - Stop the project server or run the project again from the header. The CLI

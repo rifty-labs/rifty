@@ -651,3 +651,97 @@ test('a live project can be stopped for export and started again without losing 
   await expect(terminal).toHaveCount(1);
   expect(await original.evaluate((node) => node.isConnected)).toBe(true);
 });
+
+test('the palette finds saved projects, with the same storage indication in the chooser', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  const first = palette.locator('button[data-active=true]');
+  await expect(first).toContainText('Open project');
+  await palette.getByRole('textbox').press('Enter');
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.locator('.rf-dialog__input').fill('Saved notes');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const card = launcher.locator('[data-project]', { hasText: 'Saved notes' });
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await expect(card).toContainText('This browser');
+  const badge = page.locator('[data-storage-badge] svg');
+  await expect(card.locator('.rf-pcard__store svg')).toHaveCSS(
+    'color',
+    await badge.evaluate((el) => getComputedStyle(el).color),
+  );
+  const y = async (l: Locator) => {
+    const b = await box(l);
+    return b.top + b.height / 2;
+  };
+  await expect
+    .poll(async () =>
+      Math.abs((await y(card)) - (await y(card.getByRole('button', { name: 'Project actions' })))),
+    )
+    .toBeLessThanOrEqual(1);
+  await launcher.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  const query = palette.getByRole('textbox');
+  await query.fill('Saved notes');
+  await expect(first).toContainText('Saved notes');
+  await query.press('Enter');
+  await expect(palette).toBeHidden();
+  await expect(page.locator('.rf-chip__name')).toHaveText('Saved notes');
+});
+
+test('chat can make room to split code and preview using one visible action', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const frame = page.frameLocator('[data-testid="preview"] iframe');
+  const heading = frame.getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+  const live = await heading.elementHandle();
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const split = page.getByRole('button', { name: 'Split editor and preview', exact: true });
+  await expect(split).toBeVisible();
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+  await split.click();
+  await expect(page.getByTestId('editor')).toBeInViewport();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByTestId('ai-panel')).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Show files panel' })).toBeInViewport();
+  expect(await live.evaluate((n) => n.isConnected)).toBe(true);
+  await page.setViewportSize({ width: 880, height: 740 });
+  await expect(split).toBeHidden();
+});
+
+test('model setup states its required fields and keeps additional models below the main action', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const panel = page.getByTestId('ai-panel');
+  await panel.getByRole('button', { name: 'Set up model' }).click();
+  await expect(panel.getByText(/OpenAI-compatible provider/)).toBeVisible();
+  await expect(panel.getByText('Required', { exact: true })).toHaveCount(2);
+  const apply = panel.locator('button[type=submit]:visible');
+  const add = panel.getByRole('button', { name: 'Add model', exact: true });
+  expect((await box(add)).top).toBeGreaterThan((await box(apply)).bottom);
+  await expect(add).toBeDisabled();
+  await panel.getByLabel('Base URL', { exact: true }).fill('/v1');
+  await panel.getByLabel('Model', { exact: true }).fill('local');
+  await add.click();
+  await expect(panel.getByLabel('Edit model', { exact: true })).toBeVisible();
+});
+
+test('terminal help has a visible label separate from window controls', async ({ page }) => {
+  await bootProjectFiles(page);
+  const summary = page.getByTestId('terminal-mode-hint').locator('summary').first();
+  await expect(summary).toHaveText('Help');
+  for (const width of [1280, 1024, 800]) {
+    await page.setViewportSize({ width, height: 768 });
+    const collapse = page.getByRole('button', { name: 'Collapse panel' });
+    await expect
+      .poll(async () => (await box(collapse)).left - (await box(summary)).right)
+      .toBeGreaterThanOrEqual(8);
+    await expect(page.getByRole('button', { name: 'New terminal' })).toBeInViewport();
+  }
+});

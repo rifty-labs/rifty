@@ -41,11 +41,11 @@ export function PlaygroundHeader(props: {
         class="rf-cmdbar"
         data-action="open-palette"
         onClick={props.onSearch}
-        aria-label="Search or run a command"
-        title="Search or run a command"
+        aria-label="Search projects, files or commands"
+        title="Search projects, files or commands"
       >
         <Icon name="search" size={16} />
-        <span class="rf-cmdbar__hint">Search or run a command</span>
+        <span class="rf-cmdbar__hint">Search projects, files or commands</span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">

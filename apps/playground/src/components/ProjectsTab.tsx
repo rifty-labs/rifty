@@ -29,6 +29,7 @@ export function ProjectsTab(props: {
   activeId: ActiveId;
   ownerBlocked: boolean;
   storage: 'opfs' | 'memory';
+  storagePersisted?: boolean;
   menuFor: string | null;
   glyphFor(starter: string): Glyph;
   archiveBlocked?: boolean;
@@ -43,10 +44,12 @@ export function ProjectsTab(props: {
   const scratchAction = () =>
     !scratchActive() ? 'Switch to' : props.inEditor ? 'Return to editor' : 'Open';
   const storeLabel = (): string => (props.storage === 'opfs' ? 'OPFS' : 'memory');
-  const storeColor = (): string => (props.storage === 'opfs' ? '#5BD79B' : '#FFCE84');
 
   return (
     <div class="rf-projects">
+      <Show when={props.scratch}>
+        <div class="rf-projects__label">Scratch project</div>
+      </Show>
       <Show when={props.scratch} keyed>
         {(sc) => {
           const g = props.glyphFor(sc.starter);
@@ -159,8 +162,14 @@ export function ProjectsTab(props: {
                   <span class="rf-pcard__edited">
                     <Icon name="clock" size={12} /> <EditedAt value={p.editedAt} />
                   </span>
-                  <span class="rf-pcard__store" style={{ color: storeColor() }}>
-                    <Icon name="database" size={12} /> {storeLabel()}
+                  <span class="rf-pcard__location">
+                    {props.storage === 'opfs' ? 'This browser' : 'This session'}
+                    <span
+                      class="rf-pcard__store"
+                      data-tone={props.storage === 'opfs' && props.storagePersisted ? 'ok' : 'warn'}
+                    >
+                      <Icon name="database" size={13} /> {storeLabel()}
+                    </span>
                   </span>
                 </div>
                 <Show when={props.menuFor === p.id}>

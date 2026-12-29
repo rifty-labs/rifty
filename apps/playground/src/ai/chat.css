@@ -29,34 +29,45 @@
 .rf-ai__controls .rf-iconbtn:last-child {
   margin-left: 6px;
 }
+.rf-ai__field-heading,
 .rf-ai__session-actions,
-.rf-ai__settings-heading {
+.rf-ai__more-models {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+.rf-ai__field-heading small,
+.rf-ai__more-models {
+  color: var(--rf-text-faint);
+  font-size: 12px;
+}
+.rf-ai__more-models {
+  margin-top: 4px;
+  border-top: 1px solid var(--rf-divider);
+  padding-top: 12px;
 }
 .rf-ai__session-actions {
   padding: 0 8px 8px;
   border-bottom: 1px solid var(--rf-divider);
 }
 .rf-ai__session-actions .rf-btn,
-.rf-ai__settings-heading .rf-ai__add {
+.rf-ai__more-models .rf-ai__add {
   padding: 5px 7px;
   background: transparent;
   border-color: transparent;
   color: var(--rf-text-dim);
 }
-.rf-ai__settings-heading .rf-ai__add {
+.rf-ai__more-models .rf-ai__add {
   color: var(--rf-accent-text);
 }
 .rf-ai__session-actions .rf-btn:disabled,
-.rf-ai__settings-heading .rf-ai__add:disabled {
+.rf-ai__more-models .rf-ai__add:disabled {
   opacity: 1;
   color: var(--rf-text-muted);
 }
 .rf-ai__session-actions .rf-btn:enabled:hover,
-.rf-ai__settings-heading .rf-ai__add:enabled:hover {
+.rf-ai__more-models .rf-ai__add:enabled:hover {
   background: var(--rf-hover);
 }
 .rf-ai__settings {
@@ -106,7 +117,7 @@
   font: 12px / 1.5 var(--rf-font-mono);
 }
 .rf-ai__settings input::placeholder {
-  color: var(--rf-text-muted);
+  color: var(--rf-text-faint);
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;

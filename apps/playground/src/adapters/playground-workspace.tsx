@@ -22,28 +22,41 @@ export function PaneToggle(props: {
         ? `Restore ${props.pane} layout`
         : `Maximize ${props.pane}`;
   return (
-    <button
-      type="button"
-      class="rf-iconbtn rf-pane-toggle"
-      data-switch={single()}
-      title={label()}
-      aria-label={label()}
-      onClick={() => props.layout.toggleFocus(single() ? 'preview' : props.pane)}
-    >
-      <Icon
-        name={
-          single()
-            ? props.pane === 'preview'
-              ? 'code'
-              : 'browser'
-            : active()
-              ? 'restore'
-              : 'maximize'
-        }
-        size={16}
-      />
-      <Show when={single()}>{props.pane === 'preview' ? 'Editor' : 'Preview'}</Show>
-    </button>
+    <>
+      <Show when={single() && props.layout.geometry().splitWithRail}>
+        <button
+          type="button"
+          class="rf-iconbtn rf-pane-toggle rf-split"
+          title="Collapse the sidebar to show editor and preview together"
+          aria-label="Split editor and preview"
+          onClick={props.layout.splitWithRail}
+        >
+          <Icon name="columns" size={16} /> Split
+        </button>
+      </Show>
+      <button
+        type="button"
+        class="rf-iconbtn rf-pane-toggle"
+        data-switch={single()}
+        title={label()}
+        aria-label={label()}
+        onClick={() => props.layout.toggleFocus(single() ? 'preview' : props.pane)}
+      >
+        <Icon
+          name={
+            single()
+              ? props.pane === 'preview'
+                ? 'code'
+                : 'browser'
+              : active()
+                ? 'restore'
+                : 'maximize'
+          }
+          size={16}
+        />
+        <Show when={single()}>{props.pane === 'preview' ? 'Editor' : 'Preview'}</Show>
+      </button>
+    </>
   );
 }
 

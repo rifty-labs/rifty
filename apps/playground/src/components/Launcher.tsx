@@ -22,6 +22,7 @@ export function Launcher(props: {
   instantPrepareLabel?: string;
   persistenceProgress?: { readonly persisted: number; readonly total: number };
   storage: 'opfs' | 'memory';
+  storagePersisted?: boolean;
   menuFor: string | null;
   archiveBlocked?: boolean;
   q: string;
@@ -220,6 +221,7 @@ export function Launcher(props: {
                   activeId={props.activeId}
                   ownerBlocked={props.ownerBlocked}
                   storage={props.storage}
+                  storagePersisted={props.storagePersisted}
                   menuFor={props.menuFor}
                   glyphFor={props.glyphFor}
                   archiveBlocked={props.archiveBlocked}

@@ -505,7 +505,7 @@ export function TerminalPanel(props: {
         {(hint) => (
           <details class="rf-terminal-modehint" data-testid="terminal-mode-hint">
             <summary title="Shell input help" aria-label="Shell input help">
-              <Icon name="info" size={15} />
+              <Icon name="help" size={15} /> <span>Help</span>
             </summary>
             <div class="rf-terminal-modehint__body">
               <span class="rf-terminal-modehint__label">{hint().label}</span>

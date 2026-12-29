@@ -69,17 +69,11 @@ export function CatalogSettings(props: {
       }}
     >
       <fieldset disabled={props.disabled}>
-        <div class="rf-ai__settings-heading">
+        <div>
           <h3>Connection</h3>
-          <button
-            type="button"
-            class="rf-btn rf-ai__add"
-            disabled={!complete()}
-            title={complete() ? 'Add another model' : 'Enter the current model and base URL first'}
-            onClick={addModel}
-          >
-            <Icon name="plus" size={15} /> Add model
-          </button>
+          <p class="rf-ai__instructions">
+            Use the base URL and model ID from your OpenAI-compatible provider.
+          </p>
         </div>
         <Show when={props.value.models.length > 1}>
           <label>
@@ -100,8 +94,11 @@ export function CatalogSettings(props: {
           </label>
         </Show>
         <label>
-          Base URL
+          <span class="rf-ai__field-heading">
+            Base URL <small>Required</small>
+          </span>
           <input
+            aria-label="Base URL"
             value={selected().baseUrl}
             onInput={(event) => changeModel('baseUrl', event.currentTarget.value)}
             placeholder="e.g. /ai-proxy/v1"
@@ -109,10 +106,13 @@ export function CatalogSettings(props: {
           />
         </label>
         <label>
-          Model
+          <span class="rf-ai__field-heading">
+            Model <small>Required</small>
+          </span>
           <input
+            aria-label="Model"
             value={selected().id}
-            placeholder="Model ID from your provider"
+            placeholder="Enter model ID"
             onInput={(event) => changeModel('id', event.currentTarget.value)}
             required
           />
@@ -220,6 +220,18 @@ export function CatalogSettings(props: {
         >
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
+        <div class="rf-ai__more-models">
+          <span>Need another model?</span>
+          <button
+            type="button"
+            class="rf-btn rf-ai__add"
+            disabled={!complete()}
+            title={complete() ? 'Add another model' : 'Enter the current model and base URL first'}
+            onClick={addModel}
+          >
+            <Icon name="plus" size={15} /> Add model
+          </button>
+        </div>
       </fieldset>
     </form>
   );

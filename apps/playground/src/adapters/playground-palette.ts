@@ -1,5 +1,7 @@
 import type { PaletteItem } from '../components/CommandPalette.tsx';
 import { projectFileName } from '../glue/download.ts';
+import { scratchDisplayName } from '../glue/project-display-name.ts';
+import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { PRESETS } from '../presets.ts';
 import type { LayoutController } from './useLayout.ts';
 
@@ -54,4 +56,70 @@ export function starterItems(
     disabled,
     run: () => pick(preset.id),
   }));
+}
+
+export function projectChooserItem(open: () => void): PaletteItem {
+  return {
+    id: 'act:open-project',
+    section: 'Commands',
+    label: 'Open project…',
+    hint: 'Saved projects and starters',
+    icon: 'folder-open',
+    run: open,
+  };
+}
+
+export function projectItems(
+  projects: readonly Project[],
+  scratch: Scratch | null,
+  glyphFor: (id: string) => { label: string },
+  disabled: () => boolean,
+  select: (id: ActiveId) => void,
+): PaletteItem[] {
+  const saved: PaletteItem[] = projects.map((project) => ({
+    id: `project:${project.id}`,
+    section: 'Projects',
+    label: project.name,
+    hint: 'Saved project',
+    icon: 'folder',
+    disabled,
+    run: () => select(project.id),
+  }));
+  if (scratch)
+    saved.unshift({
+      id: 'project:scratch',
+      section: 'Projects',
+      label: scratchDisplayName(glyphFor(scratch.starter).label),
+      hint: 'Scratch',
+      icon: 'code',
+      disabled,
+      run: () => select('scratch'),
+    });
+  return saved;
+}
+
+export function archiveItems(
+  archiveBlocked: () => boolean,
+  exportArchive: () => Promise<void>,
+  chooseArchive: () => void,
+): PaletteItem[] {
+  return [
+    {
+      id: 'act:export-workspace',
+      section: 'Workspace',
+      label: 'Download workspace archive',
+      keyword: 'export',
+      icon: 'file-arrow-down',
+      disabled: archiveBlocked,
+      run: () => void exportArchive(),
+    },
+    {
+      id: 'act:import-workspace',
+      section: 'Workspace',
+      label: 'Import workspace archive',
+      icon: 'folder-open',
+      disabled: archiveBlocked,
+      run: chooseArchive,
+    },
+  ];
 }

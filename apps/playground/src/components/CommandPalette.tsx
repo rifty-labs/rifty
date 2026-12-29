@@ -177,8 +177,8 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             ref={inputEl}
             class="rf-palette__input"
             type="text"
-            placeholder="Search commands, files and starters"
-            aria-label="Search commands, files and starters"
+            placeholder="Search commands, projects, files and starters"
+            aria-label="Search commands, projects, files and starters"
             value={query()}
             onInput={(e) => {
               batch(() => {
@@ -230,6 +230,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                         <span class="rf-palette__item-label">{item.label}</span>
                         <Show when={item.setup}>
                           <span class="rf-palette__setup" data-instant={item.setup === 'instant'}>
+                            <Show when={item.setup === 'from-scratch'}>
+                              <Icon name="box" size={12} />
+                            </Show>
                             {item.setup === 'instant' ? 'instant boot' : 'npm install'}
                           </span>
                         </Show>
