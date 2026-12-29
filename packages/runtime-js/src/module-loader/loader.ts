@@ -8,6 +8,7 @@ import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node
 import { nameEvalScript } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
+import { addonRefusal } from '../internal/native-addon.ts';
 import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -27,7 +28,6 @@ import {
   executeCjs,
   hasGuestHook,
   initialiseDetachedCjsRecord,
-  refuseNativeAddon,
   registeredExtension,
   rewriteCjsSource,
 } from './cjs.ts';
@@ -346,7 +346,9 @@ function createModuleLoaderCore(
   const cjsExtensions = nodeModule.Module._extensions as unknown as CjsExtensions;
   cjsExtensions['.js'] = defaultJsExtension;
   cjsExtensions['.json'] = defaultJsonExtension;
-  cjsExtensions['.node'] = refuseNativeAddon;
+  cjsExtensions['.node'] = (_module, filename) => {
+    throw addonRefusal(filename, vfs.readFileBytesSync(filename));
+  };
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   const transforms = createEsmTransformCache(opts.esmTransformStore);
   /** What a URL has loaded is its module, whatever its file holds since. */

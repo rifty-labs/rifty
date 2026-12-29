@@ -121,7 +121,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 | `path` | `_makeLong` |
 | `path/posix` | `win32 posix _makeLong` |
 | `perf_hooks` | `timerify` |
-| `process` | `_rawDebug moduleLoadList _linkedBinding dlopen _getActiveRequests _getActiveHandles _kill execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report` |
+| `process` | `_rawDebug moduleLoadList _linkedBinding _getActiveRequests _getActiveHandles _kill execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report` |
 | `sqlite` | `StatementSync Session constants backup` |
 | `tls` | `getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols` |
 | `url` | `fileURLToPathBuffer` |

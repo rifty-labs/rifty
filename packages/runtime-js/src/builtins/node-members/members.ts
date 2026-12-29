@@ -27,6 +27,7 @@ import parseArgsUtils from './generated/internal-parse-args-utils.js';
 import nodeParseArgs from './generated/internal-parse-args.js';
 import tls from './generated/tls.js';
 import { type Repeat, performanceBinding } from './histogram-handle.ts';
+import { namePrismaEngines } from './prisma-engines.ts';
 import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
@@ -239,6 +240,7 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  namePrismaEngines,
   /** `util.parseArgs` of one process, over its `argv` and the source its `-e` runs (`''`: a file). */
   parseArgs: (process: { readonly argv: unknown }, evalSource: () => string) =>
     nodeParseArgs(

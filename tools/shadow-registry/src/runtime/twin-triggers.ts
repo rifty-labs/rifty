@@ -1,3 +1,4 @@
+import { loadBuiltin } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
 import { esbuildEntry, esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
@@ -32,9 +33,25 @@ export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Arra
   );
 }
 
+/** By the package its program belongs to, however that was started; the rule is read then (ADR-0640). */
+function preparePrisma(fs: FsSync, dir: string) {
+  let pkg: { name?: unknown; version?: unknown } | null = null;
+  try {
+    pkg = JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(`${dir}/package.json`)));
+  } catch {
+    // Node tells of an unreadable manifest.
+  }
+  if (pkg?.name !== 'prisma') return;
+  const name = loadBuiltin('rifty:prisma-engines') as unknown as (
+    ...of: [FsSync, string, NodeJS.ProcessEnv]
+  ) => void;
+  name(fs, String(pkg.version), globalThis.process.env);
+}
+
 export const browserTwinHooks = {
   matches: matchesBrowserTwin,
   mainSource(fs: FsSync, id: string, dir: string | null) {
+    if (dir && id === `${dir}/build/index.js`) preparePrisma(fs, dir);
     if (id.endsWith('/install.js') && globalThis.process.env.ESBUILD_BINARY_PATH === undefined)
       return esbuildInstallMain(fs, id, dir);
   },

@@ -20,7 +20,7 @@ Two cases (manager's split, 2026-12-27):
 
 Measured on the COI Workbench, `main` 448283f794 with this item's PR: every
 `Object.getOwnPropertyNames(require(id))` of Node 24.16.0 (`_*`, `node:test`, `node:sea` left out) read
-off rifty's module; the names given since (2026-12-28) are out of the table. 252 names of 25 modules read `undefined` where Node has a value; `trace_events`
+off rifty's module; the names given since (2026-12-28) are out of the table. 251 names of 25 modules read `undefined` where Node has a value; `trace_events`
 is `Cannot find module`. Stand-ins of `loudProxy` modules (`cluster`, `repl`, …) are not in the count: they
 refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 
@@ -42,7 +42,7 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `path` | 1 | _makeLong |
 | `path/posix` | 3 | win32 posix _makeLong |
 | `perf_hooks` | 2 | eventLoopUtilization timerify |
-| `process` | 29 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
+| `process` | 28 | _rawDebug moduleLoadList binding _linkedBinding config _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
 | `stream/consumers` | 1 | bytes |
 | `tls` | 14 | CLIENT_RENEG_LIMIT CLIENT_RENEG_WINDOW DEFAULT_CIPHERS DEFAULT_ECDH_CURVE DEFAULT_MIN_VERSION DEFAULT_MAX_VERSION getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols checkServerIdentity createSecureContext SecureContext |
 | `url` | 1 | fileURLToPathBuffer |

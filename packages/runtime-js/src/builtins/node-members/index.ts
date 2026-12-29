@@ -12,6 +12,7 @@ import {
 import { loopTime } from '@riftydev/io/internal';
 import { errorSites } from '../../internal/error-stack-hook.ts';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
+import { addonRefusal } from '../../internal/native-addon.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { withCode } from '../../internal/primordial-error.ts';
@@ -23,6 +24,7 @@ import type { members as contents } from './members.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module; `util.ts` adds its own. */
 export const host: Record<string, unknown> = {
+  addonRefusal,
   NO_OWN_TLS,
   NotImplementedError,
   deferTick,
@@ -56,6 +58,9 @@ function members(): Members {
   file ??= nodeMembersOver(host);
   return file;
 }
+
+/** For the start of `prisma`. */
+export const prismaEngines = () => members().namePrismaEngines;
 
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => members().cluster.cluster();
