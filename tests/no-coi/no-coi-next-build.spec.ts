@@ -7,13 +7,14 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
-const manifest = new URL('../registry-locks/nocoi-next-build/package.json', import.meta.url);
+const manifest = new URL('../registry-locks/bu-next-image/package.json', import.meta.url);
 
-test('no-COI: next build ends, and has rendered the page', async ({ page }) => {
+test('no-COI: next build ends, and has rendered the page', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Next reads heap_size_limit, which only Chromium tells');
   test.setTimeout(300_000);
   const files = {
     'package.json': readFileSync(manifest, 'utf8'),
-    ...registryLockFile('package-lock.json', 'nocoi-next-build'),
+    ...registryLockFile('package-lock.json', 'bu-next-image'),
     'app/layout.js':
       'export default ({ children }) => <html lang="en"><body>{children}</body></html>;\n',
     'app/page.js': 'export default () => <h1>built {String(1 + 1)}</h1>;\n',

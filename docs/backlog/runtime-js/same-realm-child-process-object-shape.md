@@ -40,6 +40,8 @@ identity fields were absent (`version`, `platform`, `arch`, `release`, …).
 
 ADR-0601 adds `platform` and `arch` with Node’s descriptors (parity
 `process/platform-arch-descriptors`). `version` and `release` remain absent.
+So do `abort`, `availableMemory`, `ref`, `unref`, `threadCpuUsage` and `resourceUsage` (2026-12-28). On this
+route `util.getCallSites()` does not name the child's script, and `process.abort()` in a Worker ends its owner.
 Only builtins load via the entry’s direct require: `require('./dep.js')` →
 `NotImplementedError: child_process.same-realm.require` (Node: the module).
 

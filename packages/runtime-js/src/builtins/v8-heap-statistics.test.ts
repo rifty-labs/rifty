@@ -58,10 +58,8 @@ describe('v8.getHeapStatistics', () => {
   it('nothing measures: the heap is NaN as in process.memoryUsage(), every other field throws', () => {
     const statistics = getHeapStatistics();
     expect(readable(statistics)).toEqual(['total_heap_size', 'used_heap_size']);
-    expect([statistics.total_heap_size, statistics.used_heap_size]).toEqual([
-      Number.NaN,
-      Number.NaN,
-    ]);
+    expect(statistics.total_heap_size).toBeNaN();
+    expect(statistics.used_heap_size).toBeNaN();
   });
 
   it('a host that reads its guest’s memory, and none of these: every field throws', () => {
