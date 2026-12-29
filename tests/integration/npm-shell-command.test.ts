@@ -319,9 +319,7 @@ describe('npm-shell-command — happy path', () => {
       );
 
       expect((await runShell(shell, 'npm install kleur@4.1.5')).exitCode).toBe(0);
-      expect(calls).toEqual([
-        { root: 'app', deps: { kleur: '4.1.5' }, cwd: '/proj/packages/app' },
-      ]);
+      expect(calls).toEqual([{ root: 'app', deps: { kleur: '4.1.5' }, cwd: '/proj/packages/app' }]);
     },
   );
 
@@ -369,6 +367,64 @@ npm error command failed
 npm error command sh -c node src/dev.mjs --x
 `,
     );
+  });
+
+  // npm 11.21.3 takes other packages than ours for the first four, and refuses the last.
+  it.each([
+    ['workspace', 'workspace=packages/app\n', '', '/proj'],
+    ['workspace', '', 'npm_config_workspace=app ', '/proj'],
+    ['workspaces', 'workspaces=true\n', '', '/proj'],
+    ['include-workspace-root', 'include-workspace-root=true\n', '', '/proj/packages/app'],
+    ['workspaces', 'workspaces=false\n', '', '/proj/packages/app'],
+  ])('runs no script where `%s` is set outside the command line', async (name, rc, env, cwd) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj/packages/app', { recursive: true });
+    const scripts = { dev: 'node dev.mjs' };
+    const root = { name: 'root', workspaces: ['packages/*'], scripts };
+    await vfs.writeFile('/proj/package.json', JSON.stringify(root));
+    await vfs.writeFile('/proj/.npmrc', rc);
+    await vfs.writeFile(
+      '/proj/packages/app/package.json',
+      JSON.stringify({ name: 'app', version: '1.0.0', scripts }),
+    );
+    const runScript = vi.fn(async () => 0);
+    const shell = new Shell({ cwd });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, runScript }),
+    );
+
+    const { exitCode, rec } = await runShell(shell, `${env}npm run dev`);
+
+    expect(exitCode).toBe(1);
+    expect(rec.stderr.join('')).toContain(`Not implemented: npm.run.${name}`);
+    expect(runScript).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a root with workspaces off', 'workspaces=false\n', 'dev', 1],
+    ['a root that would join its members', 'include-workspace-root=true\n', 'dev', 1],
+    ['no script, if present', 'if-present=true\n', 'nope', 0],
+  ])('npm run: %s', async (_name, rc, script, runs) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile(
+      '/proj/package.json',
+      '{"name":"root","workspaces":["packages/*"],"scripts":{"dev":"node dev.mjs"}}\n',
+    );
+    await vfs.writeFile('/proj/.npmrc', rc);
+    const runScript = vi.fn(async () => 0);
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, runScript }),
+    );
+
+    const { exitCode, rec } = await runShell(shell, `npm run ${script}`);
+
+    expect(rec.stderr.join('')).toBe('');
+    expect(exitCode).toBe(0);
+    expect(runScript).toHaveBeenCalledTimes(runs);
   });
 
   it('rejects ancestor npm workspaces above a node_modules-only nearest prefix', async () => {

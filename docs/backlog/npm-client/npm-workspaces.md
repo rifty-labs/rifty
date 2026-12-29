@@ -41,6 +41,11 @@ stop at `trap` in sh (`shell/missing-posix-builtins`).
    `npm run dev -w apps/web`, the page open.
 2. `npm install <package> -w a`, and `npm install` from a member's directory.
 
+Rare differences of `npm run`, none seen in a project: `workspace`, `workspaces`, `include-workspace-root` set in `.npmrc` or
+`npm_config_*` are refused (`npm.run.*`), npm's image could answer them; a directory without `package.json` and a package
+inside `node_modules` count as members under a wide pattern (`packages/**`); two members of one name, a sibling's broken
+`package.json` and the root's `devEngines` stop npm and do not stop rifty.
+
 A member is a link in `node_modules` and a `link: true` entry in the lock; the installer writes neither
 (`npm-client/linked-package`).
 

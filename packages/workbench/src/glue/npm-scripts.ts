@@ -329,6 +329,15 @@ async function startScript(
   return { result: await deps.runScript(event, line, { ...ctx, env }), path };
 }
 
+/** npm `cmdExec`: the setting by which other packages than the one npm is asked in run the script. */
+function otherPackages({ config, isMember }: NpmContext): string | undefined {
+  if ((config.get('workspace') as readonly string[]).length > 0) return 'workspace';
+  const all = config.get('workspaces');
+  // Off, it is refused in a member by npm too.
+  if (all || (isMember && all === false)) return 'workspaces';
+  return isMember && config.get('include-workspace-root') ? 'include-workspace-root' : undefined;
+}
+
 async function runPackageScript(
   { operands: [scriptName, ...operands], flags }: NpmWords,
   ctx: NpmContext,
@@ -355,11 +364,18 @@ async function runPackageScript(
     ctx.stderr.write("npm: flag '--workspace' not supported for run\n");
     return 1;
   }
+  const chosen = otherPackages(ctx);
+  if (chosen)
+    throw new NotImplementedError(
+      `npm.run.${chosen}`,
+      'rifty reads it on the command line alone, with the npm image',
+    );
 
   const command = packageScripts[scriptName];
   const { name, version } = manifest;
   const workspace = name && version ? `${name}@${version}` : String(name);
   if (!command) {
+    if (ctx.config.get('if-present')) return 0;
     log.error(
       ctx.isMember
         ? npmError(
