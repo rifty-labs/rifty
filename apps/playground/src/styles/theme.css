@@ -430,6 +430,9 @@ body {
   .rf-header__actions :is(.rf-btn, .rf-share) {
     padding-inline: 7px;
   }
+  .rf-header__actions .rf-share {
+    margin-left: 3px;
+  }
 }
 @media (max-width: 1329px) {
   .rf-cmdbar__hint span:last-child {
@@ -1082,8 +1085,7 @@ body {
   background: rgba(255, 255, 255, 0.05);
   color: var(--rf-text);
 }
-.rf-row[data-active="true"],
-.rf-row[aria-describedby="rf-active-path"] {
+.rf-row[data-active="true"] {
   background: #343c26;
   box-shadow: inset 3px 0 var(--rf-accent);
   color: var(--rf-text);
@@ -1144,17 +1146,30 @@ body {
 .rf-row[data-active="true"] .rf-row__ico {
   color: var(--rf-accent);
 }
+.rf-row[aria-describedby="rf-active-path"] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  grid-template-rows: 32px 29px;
+  gap: 0;
+  height: auto;
+  background: var(--rf-accent-sel);
+  box-shadow: inset 3px 0 var(--rf-accent);
+}
+.rf-row[aria-describedby="rf-active-path"] .rf-row__name {
+  margin-left: 8px;
+}
 .rf-reveal-file {
-  flex: 1;
+  grid-area: 2 / 1 / 3 / -1;
   min-width: 0;
   display: flex;
   align-items: center;
+  gap: 7px;
   text-align: left;
   color: var(--rf-text-dim);
   background: none;
   border: 0;
   padding: 0;
-  font: 460 13.5px / 18px var(--rf-font-sans);
+  font: 460 13px / 18px var(--rf-font-sans);
   cursor: pointer;
 }
 #rf-active-path {
@@ -1167,9 +1182,14 @@ body {
 #rf-active-path > :last-child {
   color: var(--rf-text);
   font-weight: 560;
-  margin-left: 3px;
 }
-.rf-reveal-file:hover #rf-active-path > :last-child {
+.rf-reveal-file > :last-child {
+  margin-left: auto;
+  color: var(--rf-accent-text);
+  font-size: 12px;
+  font-weight: 540;
+}
+.rf-reveal-file:hover > :last-child {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1238,6 +1258,10 @@ body {
   }
 }
 @container (max-width: 208px) {
+  .rf-reveal-file {
+    margin-left: -8px;
+    gap: 5px;
+  }
   .rf-row__actions .rf-iconbtn:not(.rf-row__more) {
     display: none;
   }
@@ -2212,6 +2236,9 @@ button.rf-status__item:disabled {
 .rf-status__export:enabled svg {
   color: var(--rf-accent);
 }
+.rf-status__reason {
+  color: var(--rf-text-faint);
+}
 .rf-browser-details {
   position: fixed;
   inset: auto 8px calc(var(--rf-status-h) + 6px) auto;
@@ -2309,6 +2336,11 @@ button.rf-status__item:disabled {
   }
   .rf-status__item {
     padding-inline: 5px;
+  }
+}
+@media (min-width: 601px) and (max-width: 760px) {
+  .rf-status__badge {
+    padding-left: 10px;
   }
 }
 @media (max-width: 560px) {

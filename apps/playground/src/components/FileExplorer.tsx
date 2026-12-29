@@ -880,16 +880,15 @@ export function FileExplorer(props: {
                   ) : (
                     <FileGlyph name={row.name} />
                   )}
-                  {folded() === row && props.activePath ? (
+                  <span class="rf-row__name" data-target={row.target}>
+                    {row.name}
+                  </span>
+                  {folded() === row && props.activePath && (
                     <RevealFile
                       path={props.activePath.slice(root() === '/' ? 1 : root().length + 1)}
                       depth={row.depth}
                       onReveal={() => props.activePath && reveal(props.activePath)}
                     />
-                  ) : (
-                    <span class="rf-row__name" data-target={row.target}>
-                      {row.name}
-                    </span>
                   )}
                   <Show when={gitDecoration(row)?.badge}>
                     {(badge) => (

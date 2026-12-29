@@ -258,6 +258,8 @@ test('Files reveals the active editor on demand and respects manual folder colla
     timeout: 1000,
   });
   await expect(src).toHaveAccessibleName('src');
+  await expect.soft(reveal.getByText('Reveal', { exact: true })).toBeVisible({ timeout: 1000 });
+  await expect.soft(reveal.locator('.rf-file-glyph')).toHaveText('JS', { timeout: 1000 });
   await expect(reveal.getByText('main.js', { exact: true })).toBeVisible();
   expect((await reveal.boundingBox())!.height).toBeLessThanOrEqual(40);
   await expect(src).toHaveAccessibleDescription('src/main.js');
