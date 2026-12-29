@@ -1,4 +1,5 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
+import { builtinRecipeForTier } from '@riftydev/shadow-registry/internal';
 import { runsOnThreads, threadsRefused } from '@riftydev/shadow-registry/runtime/threaded-bindings';
 import {
   type FetchAndUnpackCtx,
@@ -207,11 +208,11 @@ export function warnThreaded(
 
 /**
  * They run here without: a build Next.js downloads, `yuku`'s own inside its JS, `chromadb`, whose
- * command alone is native, and those rifty has its own for, under an alias too.
+ * command alone is native, and those rifty has its own for.
  */
 const RUNS_WITHOUT: ReadonlySet<string> = new Set([
   ...['next', 'yuku', 'chromadb'],
-  ...['typescript', '@parcel/watcher', 'esbuild', 'lightningcss'],
+  ...['typescript', '@parcel/watcher'],
 ]);
 /** Their scripts download the native part or build it; nothing in the manifest says so. */
 const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);
@@ -233,7 +234,9 @@ export function warnNativeOnly(
   for (const node of placedPackages(root)) {
     const { inert, optional, location, packageName: name, version } = node;
     if (inert || optional || bindings.has(location) || withOwn.has(location)) continue;
-    if (RUNS_WITHOUT.has(name) || isSubstituted(node, policy) || isPatched(name, version)) continue;
+    if (RUNS_WITHOUT.has(name) || isPatched(name, version)) continue;
+    // Substituted; under an alias it loads through its twin.
+    if (builtinRecipeForTier(name, policy.runtimeTier)) continue;
     if (!NATIVE_BY_SCRIPT.has(name) && !hasOnlyNativeBuilds(node)) continue;
     // A page without isolation has no `node:sqlite` (`net/sqlite-registration-path`).
     const instead = name === 'better-sqlite3' && policy.runtimeTier === 'coi';

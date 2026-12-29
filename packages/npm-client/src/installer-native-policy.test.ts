@@ -410,6 +410,7 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         entry('chromadb-js-mac', '1.0.0', { cpu: ['x64'] }),
         // Under another name they load through their twin.
         entry('lightningcss', '1.32.0', builds('lightningcss-linux', 'lightningcss-mac')),
+        entry('lightningcss', '1.20.0', builds('lightningcss-linux', 'lightningcss-mac')),
         entry('lightningcss-linux', '1.0.0', { cpu: ['x64'] }),
         entry('lightningcss-mac', '1.0.0', { cpu: ['x64'] }),
         entry('sharp', '1.0.0', builds('@img/sharp-wasm32')),
@@ -478,6 +479,8 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       expect(await warned({ typescript: '7.1.2', '@parcel/watcher': '2.6.0' })).toEqual([]);
       expect(await warned({ chromadb: '3.5.0' })).toEqual([]);
       expect(await warned({ paint: 'npm:lightningcss@1.32.0' })).toEqual([]);
+      // Older than any twin: installed as npm does, refused where it loads.
+      expect(await warned({ paint: 'npm:lightningcss@1.20.0' })).toEqual([]);
     });
   });
 });
