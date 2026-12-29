@@ -27,11 +27,14 @@ export const strerror = (code: number): string =>
 
 export function addressOf(text: unknown): AddressHandle | undefined {
   if (typeof text !== 'string') return undefined;
-  for (const family of [AF_INET, AF_INET6] as const)
-    try {
-      return new AddressHandle(text, 0, family, 0);
-    } catch {}
-  return undefined;
+  return handleOf(text, AF_INET) ?? handleOf(text, AF_INET6);
+}
+function handleOf(text: string, family: typeof AF_INET | typeof AF_INET6) {
+  try {
+    return new AddressHandle(text, 0, family, 0);
+  } catch {
+    return undefined;
+  }
 }
 
 /** As Node's files fill it; one has `callback`, a promise's has `reject`. */
@@ -61,17 +64,18 @@ export class ChannelWrap {
   readonly #owner = sameRealmCallbacks();
 
   getServers(): Server[] {
-    return map(this.#servers, ([address, port]): Server => [address, port]);
+    return map(this.#servers, (server): Server => [server[0], server[1]]);
   }
 
   setServers(servers: readonly [family: number, address: string, port: number][]): number {
     if (this.#asked.size > 0) return ESETSRVPENDING;
     const kept: Server[] = [];
-    for (const [, address, port] of servers) {
-      const { text } = addressOf(address) as AddressHandle;
+    for (let i = 0; i < servers.length; i++) {
+      const server = servers[i] as readonly [number, string, number];
+      const { text } = addressOf(server[1]) as AddressHandle;
       // A C `unsigned short`.
-      const at = port & 0xffff;
-      if (!some(kept, ([known, its]) => known === text && its === at))
+      const at = server[2] & 0xffff;
+      if (!some(kept, (known) => known[0] === text && known[1] === at))
         kept[kept.length] = [text, at];
     }
     this.#servers = kept;
@@ -80,7 +84,8 @@ export class ChannelWrap {
 
   /** Checked alone: nothing goes out from an address. */
   setLocalAddress(first: string, second?: string): void {
-    const [one, two] = [addressOf(first), second === undefined ? null : addressOf(second)];
+    const one = addressOf(first);
+    const two = second === undefined ? null : addressOf(second);
     if (one === undefined || two === undefined) throw wrongLocal('Invalid IP address.');
     if (one.family === two?.family)
       throw wrongLocal(`Cannot specify two IPv${one.family === AF_INET ? 4 : 6} addresses.`);
@@ -125,8 +130,24 @@ export class ChannelWrap {
 }
 
 /** Record types as `resolve<type>` has them; Node's binding: `queryAaaa` of `6`. */
-export const TYPES = '4 6 Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' ');
-for (const type of TYPES) {
+const TYPES = [
+  '4',
+  '6',
+  'Any',
+  'Caa',
+  'Cname',
+  'Mx',
+  'Naptr',
+  'Ns',
+  'Ptr',
+  'Soa',
+  'Srv',
+  'Tlsa',
+  'Txt',
+];
+// The file may be read after a program replaced an array's iterator.
+for (let i = 0; i < TYPES.length; i++) {
+  const type = TYPES[i] as string;
   const query = `query${type === '4' ? 'A' : type === '6' ? 'Aaaa' : type}`;
   (ChannelWrap.prototype as unknown as Record<string, unknown>)[query] = function (
     this: ChannelWrap,
