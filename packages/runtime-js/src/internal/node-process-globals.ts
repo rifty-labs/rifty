@@ -1,5 +1,6 @@
 import { captureAsyncContext } from '@riftydev/io/internal';
 import { captureStackHook, isStackProjectionOf } from './error-stack-hook.ts';
+import { returnSpawnMethods } from './spawn-methods.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -158,6 +159,7 @@ export function captureNodeProcessIdentity(process: object) {
     const result = restore();
     // The next program pays for no `AsyncLocalStorage` of this one, and gets none of what it put over it.
     if (!endAsyncContext()) result.retire = true;
+    if (!returnSpawnMethods()) result.retire = true;
     if (!setPrototype(process, prototype)) result.retire = true;
     if (chdirPrototype !== undefined && !setPrototype(chdir, chdirPrototype)) result.retire = true;
     if (extensible && !reflectIsExtensiblePrimordial(process)) result.retire = true;

@@ -24,7 +24,7 @@
  * substrate the impossible tools would hit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { execFile, fork, spawn } from './child_process.ts';
+import { ChildProcess_ as ChildProcess, execFile, fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 
@@ -133,6 +133,17 @@ describe('a program on stdin without a Worker route', () => {
       expect.objectContaining({ feature: 'child_process.spawn.eval.same-realm' }),
     );
   });
+});
+
+it('one ChildProcess starts once, also when its start failed', async () => {
+  const child = new ChildProcess();
+  const closed = new Promise((resolve) => child.on('close', resolve));
+  child.on('error', () => undefined);
+  const options = { file: 'no-such-program', args: ['no-such-program'], envPairs: [] };
+  expect(child.spawn(options)).toBe(-2);
+  expect(child.pid).toBeUndefined();
+  expect(() => child.spawn(options)).toThrow('child_process.ChildProcess.spawn');
+  await closed;
 });
 
 describe('no-COI toolchain without a Service Worker', () => {

@@ -1,6 +1,6 @@
 /**
  * `spawnSync`, `execFileSync`, `execSync` as Node 24.16.0's `lib/child_process.js` layers them:
- * one spawn, the exec forms check its result. The realm that answers this blocked process's ring
+ * one spawn, through `process.binding('spawn_sync')`, the exec forms check its result. The realm that answers this blocked process's ring
  * starts the child and sends its output, then its end (ADR-0595 §6).
  */
 
@@ -16,6 +16,7 @@ import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@rifty
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { invalidArgType, invalidArgTypeMessage } from '../internal/node-received.ts';
+import { giveSpawnMethod, spawnSyncBinding } from '../internal/spawn-methods.ts';
 import { FS_RPC_CHUNK } from '../ipc/fs-rpc-protocol.ts';
 import {
   SYNC_CHILD,
@@ -25,13 +26,20 @@ import {
   decodeSyncChildFrame,
 } from '../ipc/sync-child-frame.ts';
 import {
+  commandErrno,
+  commandErrorCode,
   commandStartError,
   cwdStartFailure,
   lookupChildCommand,
 } from './child_process-commands.ts';
 import { normalizeExecFileArguments } from './child_process-exec-file-args.ts';
 import { accountStartFailure, validateChildString } from './child_process-options.ts';
-import { type Normalized, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import {
+  type ProcessSpawnOptions,
+  environmentOf,
+  spawnOptions,
+} from './child_process-spawn-options.ts';
 import {
   type SpawnStdio,
   type WorkerStdioPlan,
@@ -40,7 +48,6 @@ import {
   activeProcessStdio,
   childTerminalOf,
   resolveWorkerStdio,
-  snapshotChildEnvironment,
 } from './child_process-worker.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -95,30 +102,69 @@ function validateLimits(timeout: unknown, maxBuffer: unknown): void {
     throw outOfRange('options.maxBuffer', 'a positive number', maxBuffer);
 }
 
-/** Node's `sanitizeKillSignal`: a name in any case or a number, as the kernel delivers it. */
-function killSignalName(signal: unknown): string {
-  if (signal == null) return 'SIGTERM';
+/** Node's `sanitizeKillSignal`: a name in any case or a number, one the kernel delivers. */
+function killSignalNumber(signal: unknown): number | undefined {
+  if (signal == null) return undefined;
   if (typeof signal !== 'string' && typeof signal !== 'number') {
     throw invalidArgType('"options.killSignal" property', 'one of type string or number', signal);
   }
   const name = typeof signal === 'number' ? signalName(signal) : signal.toUpperCase();
   if (!isSignalName(name)) throw unknownSignal(signal);
-  return deliverableSignal(SIGNALS[name], 'child_process.spawnSync.killSignal');
+  deliverableSignal(SIGNALS[name], 'child_process.spawnSync.killSignal');
+  return SIGNALS[name];
 }
 
-/** The stdio plan of `spawn`; a number names this process's own fd. */
-function stdioPlan(stdio: unknown): WorkerStdioPlan {
+/** An fd of the child as Node's binding takes it. */
+interface SyncStdio {
+  readonly type: string;
+  readonly readable?: boolean;
+  readonly writable?: boolean;
+  readonly fd?: number;
+  readonly input?: unknown;
+}
+
+/** What the program gave for an entry: a stream has no fd to show. */
+const givenStdio = new WeakMap<object, unknown>();
+
+/** Node's `getValidStdio(stdio, true)`. */
+function syncStdio(stdio: unknown): SyncStdio[] {
   if (Array.isArray(stdio) && stdio.includes('ipc')) {
     throw Object.assign(new Error('IPC cannot be used with synchronous forks'), {
       code: 'ERR_IPC_SYNC_FORK',
     });
   }
-  const plan = resolveWorkerStdio(
-    (stdio || 'pipe') as SpawnStdio,
-    activeProcessStdio(),
-    false,
-    false,
-  );
+  const given = stdio || 'pipe';
+  stdioPlan(given);
+  const entries: unknown[] = Array.isArray(given) ? given.slice() : [given, given, given];
+  while (entries.length < 3) entries.push(undefined);
+  const all: SyncStdio[] = [];
+  // Node skips a hole, and the entries behind it move up.
+  entries.forEach((entry, fd) => {
+    const named = entry ?? (fd < 3 ? 'pipe' : 'ignore');
+    const own = typeof named === 'number' ? named : (named as { fd?: unknown }).fd;
+    const shown: SyncStdio =
+      named === 'ignore'
+        ? { type: 'ignore' }
+        : named === 'inherit'
+          ? { type: 'inherit', fd }
+          : typeof own === 'number'
+            ? { type: 'fd', fd: own }
+            : typeof named === 'string'
+              ? { type: named, readable: fd === 0, writable: fd !== 0 }
+              : { type: 'wrap' };
+    givenStdio.set(shown, named);
+    all.push(shown);
+  });
+  return all;
+}
+
+/** The binding's entries as `spawn` takes them; one the program made is read by its type. */
+const spawnStdio = (stdio: readonly SyncStdio[]): unknown[] =>
+  stdio.map((entry) => givenStdio.get(entry) ?? (entry.type === 'fd' ? entry.fd : entry.type));
+
+/** The stdio plan of `spawn`; a number names this process's own fd. */
+function stdioPlan(stdio: unknown): WorkerStdioPlan {
+  const plan = resolveWorkerStdio(stdio as SpawnStdio, activeProcessStdio(), false, false);
   if (plan.stdin && !inheritedStdin(plan.stdin)) {
     throw new NotImplementedError(
       'child_process.spawnSync.stdio',
@@ -145,44 +191,42 @@ function inputBytes(input: unknown, encoding: string | null | undefined): Uint8A
   );
 }
 
-/** Node's result, keys in its order. */
-function resultOf(
-  file: string,
-  args: readonly string[],
-  end: Omit<SyncChildEnd, 'error'> & { readonly error?: FailureCode },
-  output: Output[] | null,
-): SpawnSyncResult {
-  const { error, status, signal, pid } = end;
-  return {
-    ...(error === undefined ? {} : { error: commandStartError('spawnSync', file, args, error) }),
-    status,
-    signal,
-    output,
-    pid,
-    stdout: output?.[1],
-    stderr: output?.[2],
-  };
+interface SyncSpawnOptions extends ProcessSpawnOptions {
+  readonly timeout?: number | null;
+  readonly maxBuffer?: number | null;
+  readonly killSignal?: number;
+  readonly stdio: SyncStdio[];
+  readonly uid?: unknown;
+  readonly gid?: unknown;
 }
 
-/** `feature`: the method a program called, for its refusal without a ring to wait on. */
-function runSync(
-  feature: string,
-  file: string,
-  args: readonly string[],
-  options: Normalized<SpawnSyncOptions>,
-): SpawnSyncResult {
-  assertGuestAlive();
-  // Backlog runtime-js/child-process-spawn-argv0.
-  if (options.argv0 != null) throw new NotImplementedError(`child_process.${feature}.argv0`);
-  const { timeout, encoding, cwd: named } = options;
-  const maxBuffer = 'maxBuffer' in options ? options.maxBuffer : MAX_BUFFER;
-  validateLimits(timeout, maxBuffer);
-  const killSignal = killSignalName(options.killSignal);
-  const plan = stdioPlan(options.stdio);
-  const input = inputBytes(options.input, encoding);
+/** What the binding answers: `error` an errno, `output` by fd, a pipe's bytes. */
+interface SyncSpawnResult {
+  error?: number;
+  status: number | null;
+  signal: string | null;
+  output: Output[] | null;
+  pid: number;
+}
 
-  const failed = (error: FailureCode): SpawnSyncResult =>
-    resultOf(file, args, { pid: 0, status: null, signal: null, error }, null);
+/** The method a program called, for its refusal without a ring to wait on. */
+const features = new WeakMap<object, string>();
+
+/** Node's binding: it reads these options alone, as a program that replaced it may have changed them. */
+function bindingSpawn(options: SyncSpawnOptions): SyncSpawnResult {
+  const feature = features.get(options) ?? 'spawnSync';
+  const { file, cwd: named, timeout, maxBuffer, stdio } = options;
+  const plan = stdioPlan(spawnStdio(stdio));
+  const given = stdio[0]?.input as ArrayBufferView | undefined;
+  const input = given ? new Uint8Array(given.buffer, given.byteOffset, given.byteLength) : null;
+
+  const failed = (error: FailureCode): SyncSpawnResult => ({
+    error: commandErrno(error),
+    status: null,
+    signal: null,
+    output: null,
+    pid: 0,
+  });
   if (named === '') return failed('ENOENT');
   const cwd = buildChildExecutionPlan(activeGuestCwd(), named).cwd;
   // Only a `cwd` it names is checked, as `spawn`'s.
@@ -190,9 +234,9 @@ function runSync(
   if (unreachable !== null) return failed(unreachable);
   const refused = accountStartFailure(options);
   if (refused !== null) return failed(refused);
-  const env = snapshotChildEnvironment(options.env, activeChildProcessContext().env);
+  const env = environmentOf(options.envPairs) ?? { ...activeChildProcessContext().env };
   // A number is its text in the child's argv; `spawnargs` keeps what was given.
-  const argv = Array.from(args, (arg) => `${arg}`);
+  const argv = Array.from((options.args ?? []).slice(1), (arg) => `${arg}`);
 
   // Without the kernel Worker URL this child's sync API runs over the Service Worker.
   const api = isSabIpcSupported() && getKernelWorkerUrl() !== null ? readKernelSyncApi() : null;
@@ -229,9 +273,9 @@ function runSync(
     ...(terminal === undefined
       ? {}
       : { terminal: terminal.stdinIsTTY ? { ...terminal, rawModeRefused: true } : terminal }),
-    timeout: (timeout as number | null | undefined) ?? 0,
-    maxBuffer: maxBuffer === Number.POSITIVE_INFINITY ? 0 : ((maxBuffer as number | null) ?? 0),
-    killSignal,
+    timeout: timeout ?? 0,
+    maxBuffer: maxBuffer === Number.POSITIVE_INFINITY ? 0 : (maxBuffer ?? 0),
+    killSignal: signalName(options.killSignal || SIGNALS.SIGTERM) as string,
   };
   for (;;) {
     const { chunks, end } = decodeSyncChildFrame(api.call(SYNC_CHILD, request));
@@ -242,24 +286,70 @@ function runSync(
       else collected[fd]?.push(bytes);
     }
     if (end === undefined) continue;
-    if (end.pid === 0) return resultOf(file, args, end, null);
-    const output = Array.from({ length: plan.slots }, (_, fd): Output => {
-      if (!plan.expose[fd] || fd === 0) return null;
-      const bytes = unpooledConcat(collected[fd] as Uint8Array[]);
-      return encoding && encoding !== 'buffer' ? bytes.toString(encoding as BufferEncoding) : bytes;
-    });
-    return resultOf(file, args, end, output);
+    const { error, status, signal, pid } = end;
+    return {
+      ...(error === undefined ? {} : { error: commandErrno(error) }),
+      status,
+      signal,
+      output:
+        pid === 0
+          ? null
+          : Array.from({ length: plan.slots }, (_, fd) =>
+              plan.expose[fd] && fd !== 0 ? unpooledConcat(collected[fd] as Uint8Array[]) : null,
+            ),
+      pid,
+    };
   }
 }
+giveSpawnMethod(spawnSyncBinding, {
+  spawn(...[options]: [SyncSpawnOptions]): SyncSpawnResult {
+    return bindingSpawn(options);
+  },
+});
 
+/** `feature`: the method a program called. */
 function spawnSyncAs(
   feature: string,
-  file: string,
-  args: unknown,
-  options: SpawnSyncOptions | undefined,
+  given: string,
+  givenArgs: unknown,
+  givenOptions: SpawnSyncOptions | undefined,
 ): SpawnSyncResult {
-  const call = normalizeSpawnCall(file, args, options, true);
-  return runSync(feature, call.file, call.args, call.options);
+  const call = normalizeSpawnCall(given, givenArgs, givenOptions, true);
+  assertGuestAlive();
+  // Backlog runtime-js/child-process-spawn-argv0.
+  if (call.options.argv0 != null) throw new NotImplementedError(`child_process.${feature}.argv0`);
+  const { env } = activeChildProcessContext();
+  const options = {
+    maxBuffer: MAX_BUFFER,
+    ...spawnOptions(call.file, call.args, call.options, env),
+  } as unknown as ProcessSpawnOptions & {
+    stdio: SyncStdio[];
+    killSignal?: number | undefined;
+  };
+  const { encoding } = call.options;
+  validateLimits(options.timeout, options.maxBuffer);
+  options.killSignal = killSignalNumber(options.killSignal);
+  options.stdio = syncStdio(call.options.stdio);
+  const input = inputBytes(call.options.input, encoding);
+  if (input) options.stdio[0] = { ...(options.stdio[0] as SyncStdio), input };
+  features.set(options, feature);
+
+  const { error, ...result } = spawnSyncBinding.spawn(options) as SyncSpawnResult;
+  const { output } = result;
+  if (output && encoding && encoding !== 'buffer') {
+    for (const [fd, bytes] of output.entries())
+      if (bytes) output[fd] = bytes.toString(encoding as BufferEncoding);
+  }
+  const { file, args = [] } = options;
+  // Node's result, keys in its order.
+  return {
+    ...(error
+      ? { error: commandStartError('spawnSync', file, args.slice(1), commandErrorCode(error)) }
+      : {}),
+    ...result,
+    stdout: output?.[1],
+    stderr: output?.[2],
+  };
 }
 
 export function spawnSync(file: string, args?: unknown, options?: unknown): SpawnSyncResult {

@@ -86,7 +86,7 @@ export function normalizeSpawnCall<O extends CallOptions>(
   return {
     file: typeof shell === 'string' ? shell : '/bin/sh',
     args: ['-c', [file, ...args].join(' ')],
-    options: { ...opts, shell: false },
+    options: opts,
   };
 }
 

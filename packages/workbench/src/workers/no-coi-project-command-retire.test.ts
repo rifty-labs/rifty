@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,16 @@ let program: string;
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'rifty-retire-'));
   program = join(directory, 'program.mjs');
+  // `process.binding` reads it beside the program.
+  copyFileSync(
+    fileURLToPath(
+      new URL(
+        '../../../runtime-js/src/builtins/node-members/generated/node-members.js',
+        import.meta.url,
+      ),
+    ),
+    join(directory, 'node-members.js'),
+  );
   await build({
     stdin: { contents: PROGRAM, loader: 'ts', resolveDir: here },
     outfile: program,
@@ -100,6 +110,20 @@ describe(
   'a later in-place node after the realm retired, in the same command',
   { timeout: 10_000 },
   () => {
+    it('starts its children itself after a program that replaced both spawn methods', async () => {
+      const out = await run(
+        {
+          '/project/a.cjs': `const { ChildProcess } = require('child_process');
+          globalThis.own = [ChildProcess.prototype.spawn, process.binding('spawn_sync').spawn];
+          ChildProcess.prototype.spawn = () => {}; process.binding('spawn_sync').spawn = () => {};`,
+          '/project/b.cjs': `const now = [require('child_process').ChildProcess.prototype.spawn, process.binding('spawn_sync').spawn];
+          console.log(now.map((spawn, i) => spawn === globalThis.own[i]).join());`,
+        },
+        'node a.cjs && node b.cjs',
+      );
+      expect(out).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'true,true\n' });
+    });
+
     it('keeps the program status when process.arch cannot be restored', async () => {
       const out = await run(
         {

@@ -16,6 +16,7 @@ import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { withCode } from '../../internal/primordial-error.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { spawnSyncBinding } from '../../internal/spawn-methods.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { cpuUsage } from '../cpu-usage.ts';
 import { nodeMembersOver } from './from-file.ts';
@@ -40,6 +41,7 @@ export const host: Record<string, unknown> = {
   nodeError,
   validators,
   withCode,
+  spawnSyncBinding,
   inspect,
   cpuUsage,
 };

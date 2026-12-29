@@ -14,6 +14,7 @@ import {
 import { loopTime } from '@riftydev/io/internal';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
+import { spawnSyncBinding } from '../../internal/spawn-methods.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
@@ -335,6 +336,10 @@ export const members = {
         return constants;
       }
       if (name === 'natives') return natives();
+      if (name === 'spawn_sync') {
+        loadBuiltin('child_process'); // its `spawn`
+        return spawnSyncBinding;
+      }
       if (bindingNames().includes(name)) throw new NotImplementedError(`process.binding.${name}`);
       throw new Error(`No such module: ${name}`);
     },
