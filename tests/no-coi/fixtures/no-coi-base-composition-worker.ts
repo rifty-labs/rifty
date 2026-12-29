@@ -39,6 +39,7 @@ startNoCoiWorker({
     return {
       start: noCoiOwner({
         capabilities,
+        program: () => import('@riftydev/workbench/internal/no-coi/program'),
         install: undefined,
         projectCommand: command
           ? () => import('@riftydev/workbench/internal/no-coi/project-command')

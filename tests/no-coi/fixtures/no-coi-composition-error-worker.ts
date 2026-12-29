@@ -85,6 +85,7 @@ startNoCoiWorker({
     return {
       start: noCoiOwner({
         capabilities: LISTED,
+        program: () => import('@riftydev/workbench/internal/no-coi/program'),
         install: {
           installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
           claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),

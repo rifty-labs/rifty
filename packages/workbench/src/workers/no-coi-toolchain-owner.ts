@@ -19,6 +19,7 @@ export const start = noCoiOwner({
     'fetch',
     'native-twins',
   ],
+  program: () => import('./no-coi-program-core.ts'),
   install: {
     installer: () => import('./no-coi-toolchain-install.ts'),
     claims: () => import('./no-coi-install-claims.ts'),

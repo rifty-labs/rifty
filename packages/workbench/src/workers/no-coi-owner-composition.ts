@@ -40,6 +40,8 @@ export type NoCoiListedCapability = Exclude<NoCoiCapability, OwnerStated>;
 export interface NoCoiOwnerComposition {
   /** The capabilities whose only parts are in the Node list: ready carries them before it lands. */
   readonly capabilities: readonly NoCoiListedCapability[];
+  /** The program core's `import()` (`./internal/no-coi/program`): states no capability. */
+  readonly program: () => Promise<typeof import('./no-coi-program-core.ts')>;
   /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
   readonly install:
     | {

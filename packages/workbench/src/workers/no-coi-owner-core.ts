@@ -102,7 +102,7 @@ let programFailure: unknown;
 function fetchProgram(loadChild: () => Promise<NoCoiChildModule>): void {
   // The program core and the Node list (the child stage's module, which child realms find cached),
   // fetched from the start, beside opening; ready never waits for them (ADR-0620).
-  const fetched = Promise.all([import('./no-coi-program-core.ts'), loadChild()]).then(
+  const fetched = Promise.all([composition.program(), loadChild()]).then(
     ([core, child]) => {
       // The list against the capabilities, before anything installs: a mismatch fails every program.
       const found = core.check(capabilities, child);

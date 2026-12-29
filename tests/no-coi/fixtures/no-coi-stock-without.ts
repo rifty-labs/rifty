@@ -26,6 +26,7 @@ export async function stockOwnerWithout(left: NoCoiListedCapability): Promise<No
   return {
     start: noCoiOwner({
       capabilities: LISTED.filter((capability) => capability !== left),
+      program: () => import('@riftydev/workbench/internal/no-coi/program'),
       install: {
         installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
         claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
