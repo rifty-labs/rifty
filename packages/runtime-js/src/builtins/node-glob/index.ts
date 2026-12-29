@@ -6,7 +6,7 @@
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../../internal/posix-file-url.ts';
-import { Dirent, type Stats } from '../fs-stats.ts';
+import { DirentFromStats } from '../fs-stats.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { nodeGlobOver } from './from-file.ts';
 
@@ -46,18 +46,6 @@ const current = (id: string, names: readonly string[]): Members =>
 
 function host() {
   const process = publicNodeProcess() as { readonly platform: string };
-  /** `internal/fs/utils`: the entry of a path the pattern names outright. */
-  class DirentFromStats extends Dirent {
-    constructor(name: string, stats: Stats, parentPath: string) {
-      super({
-        name,
-        isFile: stats.isFile(),
-        isDirectory: stats.isDirectory(),
-        isSymbolicLink: stats.isSymbolicLink(),
-        parentPath,
-      });
-    }
-  }
   const modules: Readonly<Record<string, unknown>> = {
     fs: current('fs', ['lstatSync', 'readdirSync', 'realpathSync', 'statSync']),
     'fs/promises': current('fs/promises', ['lstat', 'readdir', 'realpath', 'stat']),

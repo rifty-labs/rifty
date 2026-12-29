@@ -23,6 +23,9 @@
  *     would false-negative and skip the patch the emnapi guest actually needs.
  */
 
+/** Taken at load: a program's `Function.prototype.call` would stand in every synchronous file call. */
+const { apply: reflectApply } = Reflect;
+
 /** Install `global === globalThis` (Node realm-global parity). Never clobbers a
  * pre-existing `global` (a host that already shaped it wins). */
 export function installGlobalAlias(): void {
@@ -64,12 +67,12 @@ export function installSharedMemoryTolerantTextDecoder(
     ) {
       const copy = new Uint8Array(input.byteLength);
       copy.set(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
-      return orig.call(this, copy, opts);
+      return reflectApply(orig, this, [copy, opts]);
     }
     if (typeof SharedBuffer === 'function' && input instanceof SharedBuffer) {
-      return orig.call(this, new Uint8Array(input).slice(), opts);
+      return reflectApply(orig, this, [new Uint8Array(input).slice(), opts]);
     }
-    return orig.call(this, input, opts);
+    return reflectApply(orig, this, [input, opts]);
   };
   (patched as { __riftyShared?: boolean }).__riftyShared = true;
   proto.decode = patched;

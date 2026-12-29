@@ -11,7 +11,7 @@ import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { ioTurn, rejected } from './fs-io-turn.ts';
 import { type PathLike, asked, linked, resolvePath, slashed } from './fs-path.ts';
-import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
+import { type BigIntStats, type StatOptions, type Stats, shapeStats, statsOf } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -44,7 +44,7 @@ export function lstatImpl(
 ): Stats | BigIntStats | undefined {
   try {
     const vs = withSyscall('lstat', p, () => linked().lookup(asked(p), false));
-    return shapeStats(new Stats(vs), options);
+    return shapeStats(statsOf(vs), options);
   } catch (err) {
     // Node 24: `lstat` swallows `ENOENT` only (`stat` `ENOTDIR` too).
     if (options?.throwIfNoEntry === false && (err as { code?: string } | null)?.code === 'ENOENT')

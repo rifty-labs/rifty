@@ -15,6 +15,8 @@ export interface FdRecord {
   readable: boolean;
   writable: boolean;
   append: boolean;
+  /** `O_SYNC` (`as`, `rs+`). */
+  sync: boolean;
   position: number;
   /** A `cp` that unlinks in Node overwrote its file: rifty's store has no copy of the old one. */
   replaced: boolean;

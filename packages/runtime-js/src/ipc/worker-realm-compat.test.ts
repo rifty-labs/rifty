@@ -58,6 +58,21 @@ describe('installSharedMemoryTolerantTextDecoder (unconditional shared-buffer co
     expect(new Dec().decode(priv)).toBe('plain');
   });
 
+  it("decodes whatever a program puts in Function.prototype.call's place", () => {
+    const Dec = makeRejectingDecoder();
+    installSharedMemoryTolerantTextDecoder(Dec);
+    const bytes = new TextEncoder().encode('plain');
+    const { call } = Function.prototype;
+    let text: string;
+    try {
+      Function.prototype.call = () => 'patched';
+      text = new Dec().decode(bytes);
+    } finally {
+      Function.prototype.call = call;
+    }
+    expect(text).toBe('plain');
+  });
+
   it('is idempotent — a second install on the same decoder is a no-op', () => {
     const Dec = makeRejectingDecoder();
     expect(installSharedMemoryTolerantTextDecoder(Dec)).toBe(true);

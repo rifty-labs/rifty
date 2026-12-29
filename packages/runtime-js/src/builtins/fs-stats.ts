@@ -3,112 +3,171 @@
  * lstatSync/fstatSync (+ promises/callback twins) AND `fs.watchFile` listener
  * args. Extracted from fs.ts so fs-watch.ts can reuse it without an import
  * cycle: a bespoke `StatsLike` twin drifted (number `mtime`, no `mtimeMs`, no
- * `isSymbolicLink` — review 2026-07-06); the class boundary makes the next
+ * `isSymbolicLink` — review 2026-07-06); one maker makes the next
  * field evolve everywhere at once.
  */
-import type { FsStat } from '@riftydev/vfs';
+import type { FsStat, VfsDirent } from '@riftydev/vfs';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
-const isType = (stats: { readonly mode: number | bigint }, type: number): boolean =>
-  (Number(stats.mode) & 0o170000) === type;
-
-/** Node's `StatsBase`. */
-abstract class StatsBase {
-  declare abstract mode: number | bigint;
-  declare atime: Date;
-  declare mtime: Date;
-  declare ctime: Date;
-  declare birthtime: Date;
-  isDirectory(): boolean {
-    return isType(this, 0o40000);
-  }
-  isFile(): boolean {
-    return isType(this, 0o100000);
-  }
-  isBlockDevice(): boolean {
-    return isType(this, 0o60000);
-  }
-  isCharacterDevice(): boolean {
-    return isType(this, 0o20000);
-  }
-  isSymbolicLink(): boolean {
-    return isType(this, 0o120000);
-  }
-  isFIFO(): boolean {
-    return isType(this, 0o10000);
-  }
-  isSocket(): boolean {
-    return isType(this, 0o140000);
-  }
+type Count = number | bigint;
+interface StatsMembers<T extends Count> {
+  dev: T;
+  mode: T;
+  nlink: T;
+  uid: T;
+  gid: T;
+  rdev: T;
+  blksize: T;
+  ino: T;
+  size: T;
+  blocks: T;
+  atimeMs: T;
+  mtimeMs: T;
+  ctimeMs: T;
+  birthtimeMs: T;
+  atime: Date;
+  mtime: Date;
+  ctime: Date;
+  birthtime: Date;
+  _checkModeProperty(type: number): boolean;
+  isDirectory(): boolean;
+  isFile(): boolean;
+  isBlockDevice(): boolean;
+  isCharacterDevice(): boolean;
+  isSymbolicLink(): boolean;
+  isFIFO(): boolean;
+  isSocket(): boolean;
+}
+export type Stats = StatsMembers<number>;
+export interface BigIntStats extends StatsMembers<bigint> {
+  atimeNs: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
 }
 
-export class Stats extends StatsBase {
-  dev = 1;
-  mode: number;
-  nlink: number;
-  uid: number;
-  gid: number;
-  rdev = 0;
-  blksize = 4096;
-  ino: number;
-  size: number;
-  blocks: number;
-  atimeMs: number;
-  mtimeMs: number;
-  ctimeMs: number;
-  birthtimeMs: number;
-  /** `vs.mode`: the VFS's permission bits (the type from the kind), or a whole mode (stdio). */
-  constructor(vs: FsStat) {
-    super();
-    const missing = !vs.isFile && !vs.isDirectory && !vs.isSymbolicLink && vs.mode === undefined;
-    if (!missing && (!vs.metadata || vs.atime === undefined || vs.nlink === undefined)) {
-      throw new NotImplementedError('fs.Stats.metadata', 'FsSync provider lacks entry metadata');
-    }
-    this.uid = missing ? 0 : RIFTY_ACCOUNT.uid;
-    this.gid = missing ? 0 : RIFTY_ACCOUNT.gid;
-    this.size = vs.size ?? 0;
-    this.mtimeMs = vs.mtime ?? 0;
-    this.atimeMs = vs.atime ?? 0;
-    this.ctimeMs = vs.metadata?.ctime ?? 0;
-    this.birthtimeMs = vs.metadata?.birthtime ?? 0;
-    this.ino = vs.metadata?.ino ?? 0;
-    const type = vs.isSymbolicLink
-      ? 0o120000
-      : vs.isFile
-        ? 0o100000
-        : vs.isDirectory
-          ? 0o40000
-          : vs.socket !== undefined
-            ? 0o140000
-            : 0;
-    if (!missing && vs.mode === undefined)
-      throw new NotImplementedError('fs.Stats.mode', 'FsSync provider keeps no modes');
-    this.mode = missing
-      ? 0
-      : (vs.mode as number) & 0o170000
-        ? (vs.mode as number)
-        : type | (vs.mode as number);
-    this.nlink = vs.nlink ?? 0;
-    this.blocks = Math.ceil(this.size / 512);
-    if (missing) {
-      this.dev = 0;
-      this.blksize = 0;
-    }
-  }
+const { defineProperty, setPrototypeOf } = Object;
+/** `new` alone: a program may replace what `Function.prototype` has. */
+type Made<F extends (this: never, ...values: never[]) => void> = new (
+  ...values: Parameters<F>
+) => ThisParameterType<F>;
+
+/** Node's are functions: a package calls them on an object of its own (`fs.Stats.prototype.constructor.call(o)`). */
+function StatsBase<T extends Count>(
+  this: StatsMembers<T>,
+  dev: T,
+  mode: T,
+  nlink: T,
+  uid: T,
+  gid: T,
+  rdev: T,
+  blksize: T,
+  ino: T,
+  size: T,
+  blocks: T,
+): void {
+  this.dev = dev;
+  this.mode = mode;
+  this.nlink = nlink;
+  this.uid = uid;
+  this.gid = gid;
+  this.rdev = rdev;
+  this.blksize = blksize;
+  this.ino = ino;
+  this.size = size;
+  this.blocks = blocks;
+}
+const S_IFMT = 0o170000;
+const kinds = {
+  isDirectory: 0o40000,
+  isFile: 0o100000,
+  isBlockDevice: 0o60000,
+  isCharacterDevice: 0o20000,
+  isSymbolicLink: 0o120000,
+  isFIFO: 0o10000,
+  isSocket: 0o140000,
+} as const;
+for (const [name, type] of Object.entries(kinds))
+  StatsBase.prototype[name] = function (this: Stats): boolean {
+    return this._checkModeProperty(type);
+  };
+
+export function Stats(
+  this: Stats,
+  dev: number,
+  mode: number,
+  nlink: number,
+  uid: number,
+  gid: number,
+  rdev: number,
+  blksize: number,
+  ino: number,
+  size: number,
+  blocks: number,
+  atimeMs: number,
+  mtimeMs: number,
+  ctimeMs: number,
+  birthtimeMs: number,
+): void {
+  // Its base's fields, in its order.
+  this.dev = dev;
+  this.mode = mode;
+  this.nlink = nlink;
+  this.uid = uid;
+  this.gid = gid;
+  this.rdev = rdev;
+  this.blksize = blksize;
+  this.ino = ino;
+  this.size = size;
+  this.blocks = blocks;
+  this.atimeMs = atimeMs;
+  this.mtimeMs = mtimeMs;
+  this.ctimeMs = ctimeMs;
+  this.birthtimeMs = birthtimeMs;
 }
 
-export interface StatOptions {
-  bigint?: boolean;
+/** `{ bigint: true }`: every number field a bigint, plus `*Ns`. */
+function BigIntStats(
+  this: BigIntStats,
+  dev: bigint,
+  mode: bigint,
+  nlink: bigint,
+  uid: bigint,
+  gid: bigint,
+  rdev: bigint,
+  blksize: bigint,
+  ino: bigint,
+  size: bigint,
+  blocks: bigint,
+  atimeNs: bigint,
+  mtimeNs: bigint,
+  ctimeNs: bigint,
+  birthtimeNs: bigint,
+): void {
+  this.dev = dev;
+  this.mode = mode;
+  this.nlink = nlink;
+  this.uid = uid;
+  this.gid = gid;
+  this.rdev = rdev;
+  this.blksize = blksize;
+  this.ino = ino;
+  this.size = size;
+  this.blocks = blocks;
+  this.atimeMs = atimeNs / 1_000_000n;
+  this.mtimeMs = mtimeNs / 1_000_000n;
+  this.ctimeMs = ctimeNs / 1_000_000n;
+  this.birthtimeMs = birthtimeNs / 1_000_000n;
+  this.atimeNs = atimeNs;
+  this.mtimeNs = mtimeNs;
+  this.ctimeNs = ctimeNs;
+  this.birthtimeNs = birthtimeNs;
 }
 
-/** ms (fractional) → ns, exact to the ns the ms value carries. */
-export function nsOf(ms: number): bigint {
-  const whole = Math.floor(ms);
-  return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
-}
 // A program may replace the global's.
 const HostDate = Date;
+const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'] as const;
 function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
   const ms = `${field}Ms` as const;
   return {
@@ -120,104 +179,143 @@ function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
       return value;
     },
     set(this: Stats | BigIntStats, value: unknown) {
-      Object.defineProperty(this, field, { value, writable: true });
+      defineProperty(this, field, { value, writable: true });
     },
   };
 }
-
-const { keys } = Object;
-type StatName = { [K in keyof Stats]: Stats[K] extends number ? K : never }[keyof Stats];
-const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'] as const;
-
-/** Node's `{ bigint: true }` shape: every number field a bigint, plus `*Ns`. */
-export class BigIntStats extends StatsBase {
-  declare dev: bigint;
-  declare mode: bigint;
-  declare nlink: bigint;
-  declare uid: bigint;
-  declare gid: bigint;
-  declare rdev: bigint;
-  declare blksize: bigint;
-  declare ino: bigint;
-  declare size: bigint;
-  declare blocks: bigint;
-  declare atimeMs: bigint;
-  declare mtimeMs: bigint;
-  declare ctimeMs: bigint;
-  declare birthtimeMs: bigint;
-  declare atimeNs: bigint;
-  declare mtimeNs: bigint;
-  declare ctimeNs: bigint;
-  declare birthtimeNs: bigint;
-  constructor(s: Stats) {
-    super();
-    // A `Stats`' own fields in Node's order: the counts, then the four times in ms. Indexed: a program
-    // may replace the array methods.
-    const names = keys(s) as StatName[];
-    const counts = names.length - TIMES.length;
-    for (let i = 0; i < names.length; i++) {
-      const name = names[i] as StatName;
-      this[name] = i < counts ? BigInt(s[name]) : nsOf(s[name]) / 1_000_000n;
-    }
-    for (let i = 0; i < TIMES.length; i++) {
-      const name = TIMES[i] as (typeof TIMES)[number];
-      this[`${name}Ns`] = nsOf(s[`${name}Ms`]);
-    }
-  }
+for (const made of [Stats, BigIntStats]) {
+  setPrototypeOf(made.prototype, StatsBase.prototype);
+  setPrototypeOf(made, StatsBase);
+  for (const name of TIMES) defineProperty(made.prototype, name, dateAccessor(name));
+  made.prototype._checkModeProperty = function (this: Stats | BigIntStats, type: number): boolean {
+    return (Number(this.mode) & S_IFMT) === type;
+  };
 }
-for (const name of TIMES)
-  for (const { prototype } of [Stats, BigIntStats])
-    Object.defineProperty(prototype, name, dateAccessor(name));
+
+/** `vs.mode`: the VFS's permission bits (the type from the kind), or a whole mode (stdio). */
+export function statsOf(vs: FsStat): Stats {
+  const missing = !vs.isFile && !vs.isDirectory && !vs.isSymbolicLink && vs.mode === undefined;
+  if (!missing && (!vs.metadata || vs.atime === undefined || vs.nlink === undefined))
+    throw new NotImplementedError('fs.Stats.metadata', 'FsSync provider lacks entry metadata');
+  if (!missing && vs.mode === undefined)
+    throw new NotImplementedError('fs.Stats.mode', 'FsSync provider keeps no modes');
+  const type = vs.isSymbolicLink
+    ? kinds.isSymbolicLink
+    : vs.isFile
+      ? kinds.isFile
+      : vs.isDirectory
+        ? kinds.isDirectory
+        : vs.socket !== undefined
+          ? kinds.isSocket
+          : 0;
+  const mode = vs.mode ?? 0;
+  const size = vs.size ?? 0;
+  return new (Stats as unknown as Made<typeof Stats>)(
+    missing ? 0 : 1,
+    missing || mode & S_IFMT ? mode : type | mode,
+    vs.nlink ?? 0,
+    missing ? 0 : RIFTY_ACCOUNT.uid,
+    missing ? 0 : RIFTY_ACCOUNT.gid,
+    0,
+    missing ? 0 : 4096,
+    vs.metadata?.ino ?? 0,
+    size,
+    Math.ceil(size / 512),
+    vs.atime ?? 0,
+    vs.mtime ?? 0,
+    vs.metadata?.ctime ?? 0,
+    vs.metadata?.birthtime ?? 0,
+  );
+}
+
+export interface StatOptions {
+  bigint?: boolean;
+}
+
+/** ms (fractional) → ns, exact to the ns the ms value carries. */
+export function nsOf(ms: number): bigint {
+  const whole = Math.floor(ms);
+  return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
+}
 
 /** The one shaping step every stat surface takes after its stat succeeded. */
 export function shapeStats(s: Stats, options: StatOptions | undefined): Stats | BigIntStats {
-  return options?.bigint === true ? new BigIntStats(s) : s;
+  if (options?.bigint !== true) return s;
+  return new (BigIntStats as unknown as Made<typeof BigIntStats>)(
+    BigInt(s.dev),
+    BigInt(s.mode),
+    BigInt(s.nlink),
+    BigInt(s.uid),
+    BigInt(s.gid),
+    BigInt(s.rdev),
+    BigInt(s.blksize),
+    BigInt(s.ino),
+    BigInt(s.size),
+    BigInt(s.blocks),
+    nsOf(s.atimeMs),
+    nsOf(s.mtimeMs),
+    nsOf(s.ctimeMs),
+    nsOf(s.birthtimeMs),
+  );
 }
 
+const kType = Symbol('type');
+/** `fs.constants.UV_DIRENT_*`. */
+const direntType = { unknown: 0, file: 1, dir: 2, link: 3, fifo: 4, socket: 5, char: 6, block: 7 };
+
 export class Dirent {
-  readonly name: string;
+  declare readonly [kType]: number;
   /**
-   * Directory this entry lives in, echoing the path ARG passed to `readdir`
-   * (relative stays relative); for `{ recursive: true }` it's the arg joined with
-   * the subdirectory. Node v24 REMOVED the deprecated `path` alias, so it's
-   * absent here too.
+   * @param path the directory it is in, as `readdir` was given it (`recursive`: joined with the
+   * subdirectory). Node 24 has no `path` property any more.
    */
-  readonly parentPath: string;
-  private readonly _isFile: boolean;
-  private readonly _isDirectory: boolean;
-  private readonly _isSymbolicLink: boolean;
-  constructor(d: {
-    name: string;
-    isFile: boolean;
-    isDirectory: boolean;
-    isSymbolicLink?: boolean;
-    parentPath: string;
-  }) {
-    this.name = d.name;
-    this.parentPath = d.parentPath;
-    this._isFile = d.isFile;
-    this._isDirectory = d.isDirectory;
-    this._isSymbolicLink = d.isSymbolicLink === true;
-  }
-  isFile(): boolean {
-    return this._isFile;
+  constructor(
+    readonly name: string,
+    type: number,
+    readonly parentPath: string,
+  ) {
+    (this as { [kType]: number })[kType] = type;
   }
   isDirectory(): boolean {
-    return this._isDirectory;
+    return this[kType] === direntType.dir;
   }
-  isSymbolicLink(): boolean {
-    return this._isSymbolicLink;
+  isFile(): boolean {
+    return this[kType] === direntType.file;
   }
   isBlockDevice(): boolean {
-    return false;
+    return this[kType] === direntType.block;
   }
   isCharacterDevice(): boolean {
-    return false;
+    return this[kType] === direntType.char;
+  }
+  isSymbolicLink(): boolean {
+    return this[kType] === direntType.link;
   }
   isFIFO(): boolean {
-    return false;
+    return this[kType] === direntType.fifo;
   }
   isSocket(): boolean {
-    return false;
+    return this[kType] === direntType.socket;
+  }
+}
+
+const typeOf = (d: Pick<VfsDirent, 'isFile' | 'isDirectory' | 'isSymbolicLink'>): number => {
+  if (d.isSymbolicLink) return direntType.link;
+  if (d.isDirectory) return direntType.dir;
+  return d.isFile ? direntType.file : direntType.unknown;
+};
+
+export const direntOf = (d: VfsDirent, parentPath: string): Dirent =>
+  new Dirent(d.name, typeOf(d), parentPath);
+
+/** `internal/fs/utils`: `fs.glob`'s entry of a path the pattern names outright. */
+export class DirentFromStats extends Dirent {
+  constructor(name: string, stats: Stats, parentPath: string) {
+    const [isFile, isDirectory] = [stats.isFile(), stats.isDirectory()];
+    super(
+      name,
+      typeOf({ isFile, isDirectory, isSymbolicLink: stats.isSymbolicLink() }),
+      parentPath,
+    );
   }
 }

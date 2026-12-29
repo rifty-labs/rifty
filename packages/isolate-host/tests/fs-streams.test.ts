@@ -38,7 +38,6 @@ const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat
 const STDIN = 'runtime-js/process-stdin-no-input-never-ends';
 const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
 const CP_IDENTITY = 'runtime-js/fs-cp-replaced-file-identity';
-const SYNC_FLAGS = 'ADR-0153: O_SYNC is a loud gap';
 const FLAGS = 'runtime-js/fs-js-layer-from-node-sources (open flags)';
 
 interface Outcome {
@@ -238,7 +237,7 @@ describe('the classes', () => {
     check({ text: fixture('batches'), turns: true, rows: 41 }),
   );
 
-  it('every open flag: Node’s, or loud', { timeout: 120_000 }, async () => {
+  it('every open flag: Node’s; a bad one fails too', { timeout: 120_000 }, async () => {
     const { n, h } = await columns({ text: fixture('flags'), turns: true, rows: 168 });
     // O_RDONLY | O_CREAT rejects a directory at open, before either stream becomes ready.
     for (const row of ['ReadStream 64 directory', 'WriteStream 64 directory']) {
@@ -248,23 +247,16 @@ describe('the classes', () => {
     const owners = differing(n, h).map(({ row, here: value }) => {
       const [, flags] = row.split(' ') as [string, string];
       const nodeValue = n.get(row) as string;
-      if (/^"(?:rs|rs\+|as|as\+)"$/.test(flags)) {
-        expect(value, row).toMatch(/^error NotImplementedError fs\.openSync\.O_SYNC,close; /);
-        return SYNC_FLAGS;
-      }
       // Both fail; the wording of a bad flag is `lib/fs.js`'s.
       expect(['"zz"', '""', '-1', '1.5', '{}'], row).toContain(flags);
       expect(nodeValue, `${row}: Node fails too`).toMatch(/error (?:ERR_|E)/);
       expect(value, row).toMatch(/^error EINVAL\/open,close; /);
       return FLAGS;
     });
-    // A file is as Node leaves it, but where Node's O_SYNC open wrote.
+    // A file is as Node leaves it.
     for (const { row, node, here: value } of differing(n, h))
-      if (!/ "\w+s?\+?" /.test(row)) expect(value.split('; ')[1], row).toBe(node.split('; ')[1]);
-    expect([
-      owners.filter((o) => o === SYNC_FLAGS).length,
-      owners.filter((o) => o === FLAGS).length,
-    ]).toEqual([24, 30]);
+      expect(value.split('; ')[1], row).toBe(node.split('; ')[1]);
+    expect(owners).toHaveLength(24);
   });
 });
 

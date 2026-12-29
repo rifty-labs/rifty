@@ -17,9 +17,11 @@ import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
 import { statfsPromise } from './fs-statfs.ts';
+import { Stats as NodeStats } from './fs-stats.ts';
 import { setTimes, timeOf } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { deprecate } from './util.ts';
 
 // A program may put a clock of its own over it later.
 const { now } = Date;
@@ -219,3 +221,9 @@ export function shapeAsNode(fs: Fs, constants: Readonly<Record<string, number>>)
     });
   }
 }
+
+export const Stats = deprecate(
+  NodeStats as unknown as (...args: unknown[]) => unknown,
+  'fs.Stats constructor is deprecated.',
+  'DEP0180',
+);

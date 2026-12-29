@@ -272,11 +272,8 @@ describe('node:fs fd API', () => {
     expect(codeOf(() => openSync('/bad.txt', constants.O_WRONLY | 0x40000000))).toBe('EINVAL');
   });
 
-  it('open: durability flags are a loud gap; inert flags are accepted no-ops (ADR-0153)', () => {
+  it('open: inert flags are accepted no-ops (ADR-0153)', () => {
     writeFileSync('/flagged.txt', 'hi');
-    // O_SYNC/O_DSYNC durability can't be honored (async OPFS flush) → loud at the syscall.
-    expect(() => openSync('/flagged.txt', constants.O_SYNC)).toThrow('fs.openSync.O_SYNC');
-    expect(() => openSync('/flagged.txt', constants.O_DSYNC)).toThrow('fs.openSync.O_SYNC');
     // Inert-on-a-regular-VFS-file flags open successfully, matching Node.
     const fd = openSync('/flagged.txt', constants.O_NONBLOCK | constants.O_NOFOLLOW);
     closeSync(fd);

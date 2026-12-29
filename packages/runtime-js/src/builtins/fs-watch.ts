@@ -20,7 +20,7 @@ import { EventEmitter } from './events.ts';
 import { validateBoolean } from './fs-arguments.ts';
 import { toNodeFsError } from './fs-errors.ts';
 import { followedPath, pathToString } from './fs-path.ts';
-import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
+import { type BigIntStats, type Stats, shapeStats, statsOf } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -627,7 +627,7 @@ interface PollListener {
  * (number `mtime`, no `mtimeMs`/`isSymbolicLink`; review 2026-07-06).
  */
 function toStats(snap: FileSnapshot, bigint: boolean): Stats | BigIntStats {
-  const stats = new Stats({
+  const stats = statsOf({
     ...snap,
     isFile: snap.isFile,
     isDirectory: snap.isDirectory,

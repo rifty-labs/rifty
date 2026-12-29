@@ -6,6 +6,9 @@ exports.fsWithCoreStreams = (fs, { ReadStream, WriteStream }) =>
   Object.assign(Object.create(fs), {
     ReadStream,
     WriteStream,
+    // `lazyLoadStreams`: the same two classes under their old names.
+    FileReadStream: ReadStream,
+    FileWriteStream: WriteStream,
     createReadStream: (path, options) => new ReadStream(path, options),
     createWriteStream: (path, options) => new WriteStream(path, options),
   });

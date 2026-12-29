@@ -38,7 +38,9 @@ at the syscall, not the data read.
      honored — OPFS flush is async/batched; consistent with the prior `'rs'`/`'as'` throw). Inert
      flags on a regular VFS file (`O_NONBLOCK`, `O_NOFOLLOW` [no symlinks, ADR-0050], `O_NOCTTY`,
      `O_DIRECT`, `O_NOATIME`) are accepted as no-ops (open succeeds, matching Node). Garbage bits →
-     `EINVAL` (unchanged).
+     `EINVAL` (unchanged). Since 2026-12-29 the first is opened: `fsync` has a stated guarantee
+     (ADR-0682), and each write of such an fd answers as `fsyncSync` after it. Only a store without
+     one (OPFS drained in its own realm) still refuses, before the open changes anything.
    - `copyFileSync`: `COPYFILE_FICLONE` accepted (best-effort → plain copy, like Node on a
      non-reflink fs); `COPYFILE_FICLONE_FORCE` → `NotImplementedError` (no reflink). Garbage → EINVAL.
 

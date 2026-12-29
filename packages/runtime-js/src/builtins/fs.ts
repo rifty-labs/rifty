@@ -100,7 +100,7 @@ import { readdirRecursive } from './fs-readdir.ts';
 import { STORE_BYTES, calledBack, ownedBuffer, poolBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { fsSocketFiles } from './fs-socket-files.ts';
-import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
+import { type BigIntStats, Dirent, type Stats, direntOf, shapeStats, statsOf } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
@@ -269,11 +269,20 @@ function writeFileImpl(
     return;
   }
   const ps = pathToString(p);
-  const flag = flagOf(opts) ?? defaultFlag;
+  const flag = flagOf(opts) || defaultFlag;
   const parsed = parseOpenFlags(flag);
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
   const next = encodeData(data, enc, native);
+  if (parsed.sync) {
+    const fd = openSync(p, flag, given);
+    try {
+      writeFileImpl(fd, next, null, 'w');
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
   const a = withSyscall('open', p, () => asked(p));
   const np = a.entry;
   // A store may keep what it is given (`MemoryFsSync`), never a guest's memory nor the Buffer
@@ -325,16 +334,7 @@ function readdirSyncImpl(
   const root = resolvePath(p);
   const entries = syncMirror().readdirSync(root);
   if (opts?.withFileTypes) {
-    return entries.map(
-      (d) =>
-        new Dirent({
-          name: d.name,
-          isFile: d.isFile,
-          isDirectory: d.isDirectory,
-          isSymbolicLink: d.isSymbolicLink,
-          parentPath: p,
-        }),
-    );
+    return entries.map((d) => direntOf(d, p));
   }
   return entries.map((d) => d.name);
 }
@@ -356,7 +356,7 @@ function statImpl(
 ): Stats | BigIntStats | undefined {
   try {
     const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
-    return shapeStats(new Stats(vs), options);
+    return shapeStats(statsOf(vs), options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR')) {
@@ -906,7 +906,7 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
   );
 }
 
-export { Stats, Dirent, Dir };
+export { type Stats, Dirent, Dir };
 export { lstatSync, readlinkSync, realpathSync, symlink, symlinkSync };
 export { chmod, chmodSync, fchmod, fchmodSync } from './fs-modes.ts';
 export { accessSync } from './fs-members.ts';
@@ -1113,7 +1113,7 @@ const fs = {
   writev,
   writevSync,
   Dirent,
-  Stats,
+  Stats: members.Stats,
   // Node-named stream classes: `destroy`/`send` probe `stream instanceof
   // fs.ReadStream` on cleanup — an absent class makes that probe throw.
   ReadStream: FileReadStream,
