@@ -358,6 +358,8 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
       '/entries.json': JSON.stringify(entries),
       '/run-classify.cjs': `
       const fs = require('node:fs');
+      // Here fd 1 is the terminal, so the inventory's "tty WriteStream" is a real stream, not a ceiling.
+      new (require('node:tty').WriteStream)(1);
       const entries = JSON.parse(fs.readFileSync('entries.json', 'utf8'));
       process.argv = [process.argv[0], 'classify.cjs', 'classify', ...entries];
       require('./classify.cjs');

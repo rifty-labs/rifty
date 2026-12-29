@@ -23,12 +23,14 @@ dialect (documented divergence), or become a named loud gap? Cases:
 3. root direct dependency — `{"ms": "2.0.0"}` with `dependencies.ms
    ^2.1.0`: npm exits 1 `EOVERRIDE` "Override for ms@^2.1.0 conflicts with
    direct dependency" (row `direct-dep-conflict`); rifty applies it. npm's
-   accepted form `$ms` is `NotImplementedError('npm-client.dependency-spec.override-reference')`.
+   accepted form `$ms` works, and `{"ms": {".": "2.0.0"}}` is refused as in npm.
 4. the name of rifty's twin — `{"sass": "1.99.0"}` beside `sass-embedded`: rifty
    exempts the twin (its version is the replaced package's), and with it every `sass`
    below `sass-embedded`, `sass-embedded-all-unknown`'s too. The host's `npm ci`
    refuses that lock ("Missing: sass@1.99.0"). `esbuild-wasm`, `@rollup/wasm-node`,
    `bcryptjs` and `lightningcss-wasm` have no such second edge.
+5. `npm uninstall zdep` where a rule says `$zdep`: npm keeps the tree it had, and its own `npm ci` then
+   refuses that lock; rifty gives at once the tree npm's next `npm install` makes (PR #2013 review).
 
 ## Context
 

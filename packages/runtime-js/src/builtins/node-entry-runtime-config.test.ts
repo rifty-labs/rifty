@@ -632,7 +632,7 @@ describe('node-entry host bootstrap config', () => {
     ['extra exact-own eval field', { futureEvalField: true }, /unexpected field.*futureEvalField/i],
     ['program-only bin', { bin: false }, /unexpected field.*bin/i],
     ['program-only nodeServe', { nodeServe: false }, /unexpected field.*nodeServe/i],
-    ['program-only ipc', { ipc: 'none' }, /unexpected field.*ipc/i],
+    ['invalid ipc', { ipc: 'raw' }, /launch\.ipc/i],
   ])('rejects corrupt eval launch: %s', (_label, override, error) => {
     expect(() =>
       buildNodeEntryWorkerEntry('https://host.test/node.js', HOST_RUNTIME, evalLaunch(override)),
