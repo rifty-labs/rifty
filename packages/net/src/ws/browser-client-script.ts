@@ -245,7 +245,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     // WebSocket still delivers frames in call order. Buffering every frame
     // behind a pending Blob keeps that order and makes bufferedAmount honest.
     // Behind a Blob being read: as it is now, the program may change the buffer or transfer it.
-    if (socket.__sendPumping && !(data instanceof Blob)) data = structuredClone(data);
+    // Of a view its own bytes: a clone holds the whole buffer under it.
+    if (socket.__sendPumping && !(data instanceof Blob))
+      data = ArrayBuffer.isView(data) ? arrayBufferFromBinary(data) : structuredClone(data);
     socket.bufferedAmount += byteLengthOf(data);
     socket.__sendQueue.push(data);
     drainSendQueue(socket);
