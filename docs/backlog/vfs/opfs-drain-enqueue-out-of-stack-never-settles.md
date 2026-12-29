@@ -3,9 +3,9 @@ area: vfs
 status: draft
 title: A write that runs out of stack inside the OPFS drain's enqueue leaves an operation that never settles, and nothing is saved after it
 created: 2026-12-29
-why: one swallowed `RangeError` in a deep call and, until the storage is opened again, `flush()` does not resolve and later writes reach the live tree only
+why: silent loss for an SDK host: one swallowed `RangeError` in a deep call of its program and, until the storage is opened again, `flush()` does not resolve and later writes reach the live tree only
 sources: [docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md]
-code: [packages/vfs/src/opfs-drain-scheduler.ts]
+code: [packages/vfs/src/opfs-drain-scheduler.ts, packages/runtime-js/src/runtime-worker-boot.ts]
 ---
 
 ## Context
@@ -34,8 +34,13 @@ without `settleOp` is queued; then a plain `/later` is written with the stack fr
 | unhandled rejections | `Maximum call stack size exceeded`, `op.settleOp is not a function` |
 
 The same on the branch of PR #2123. The depth is a few frames wide and moves with the engine's tiers. Chromium not measured.
-Reached by a program that shares the realm with the store and catches errors of a runaway recursion; a Workbench guest calls over RPC,
-from the owner's own shallow stack.
+
+**Reach**: an ordinary program in the SDK without isolation: a recursion catches the `RangeError`, and its later writes are not saved, with
+no error to the program. By the code, not run there: the program is evaluated in the Worker that holds the store (`runtime-worker-boot.ts`
+`handleEval` → `runtime-program.ts` `evaluate`), and its `fs.writeFileSync` (`builtins/fs.ts`) calls `syncMirror().writeFileSync` →
+`LinkResolvingFsSync` (`links.ts`) → `OpfsFsSync.writeFileSync` → `enqueue`, all synchronous, on the program's own stack; the SDK's `storage`
+is OPFS by default where the browser has it (`packages/rifty/README.md`). A guest of the isolated Workbench calls over RPC, from the owner's own
+shallow stack.
 
 ## Question
 
