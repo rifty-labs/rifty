@@ -141,7 +141,7 @@ test('npx pnpm and npm install -g pnpm run pnpm 12 of the version the project pi
     await run('npm install -g pnpm');
     expect(await run('(cd pinned && pnpm --version)')).toBe('12.30.1\n');
     expect(await run('(cd pinned && pnpm install --frozen-lockfile)')).toContain(
-      'Already up to date',
+      'using pnpm v12.30.1',
     );
     expect(await run('(cd pinned && pnpm run v)')).toMatch(/\n1\.2\.3\n$/);
     // One download of the build: every command runs the same one.
