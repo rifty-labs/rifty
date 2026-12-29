@@ -28,7 +28,7 @@ export type RegexNode =
       readonly key?: string;
     }
   | { readonly kind: 'assert'; readonly what: Assertion }
-  | { readonly kind: 'cat'; readonly items: readonly RegexNode[] }
+  | { readonly kind: 'cat'; readonly items: readonly RegexNode[]; readonly capture?: number }
   | { readonly kind: 'alt'; readonly items: readonly RegexNode[] }
   | {
       readonly kind: 'repeat';
@@ -112,6 +112,7 @@ export function parsePattern(
   source: string,
   extended: boolean,
   ignoreCase: boolean,
+  captures = false,
 ): ParsedPattern {
   const text = [...source];
   const warnings: string[] = [];
@@ -120,6 +121,7 @@ export function parsePattern(
   let classes = false;
   let at = 0;
   let groups = 0;
+  let capture = 0;
   let depth = 0;
 
   /** The operator at `at`: `*`, or the one the syntax spells `op` / `\op`. */
@@ -313,12 +315,13 @@ export function parsePattern(
       if (op === '(') {
         skip(op);
         depth++;
+        const index = ++capture;
         const group = alternation();
         if (operator() !== ')') throw new PatternError('Unmatched ( or \\(');
         skip(')');
         depth--;
         groups++;
-        items.push(group);
+        items.push(captures ? { kind: 'cat', items: [group], capture: index } : group);
         atStart = false;
         continue;
       }

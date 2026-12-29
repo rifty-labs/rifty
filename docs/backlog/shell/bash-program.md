@@ -1,16 +1,17 @@
 ---
 area: shell
 status: draft
-title: "Bash conditions, arrays and stdin programs"
+title: "Bash associative arrays and stdin programs"
 created: 2026-12-26
-why: "Project builds using [[ … ]] or arrays stop before the first command."
+why: "Builds that deduplicate paths with declare -A stop before the first command."
 sources: [docs/public/compat/shell.md, docs/public/compat/process.md, bash 5.3.9]
 code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 ---
 
 ## Remaining
 
-- `[[ … ]]`, `OSTYPE`, indexed arrays, `declare`. Then `pushd/popd` and process substitution by program.
+- `declare -A`, `mapfile`, elements in arithmetic expressions, `pushd/popd` and process substitution.
+- Conditional regex back-references and diagnostics, array declaration tracing.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.
 - Not bash's yet: `SHLVL` of the last program (one more), `$?` after a profile's `return n`, `$SHELL`, `$TERM`, `$HISTCMD`

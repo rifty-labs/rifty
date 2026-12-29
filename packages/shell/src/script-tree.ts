@@ -5,7 +5,14 @@ export type Dialect = 'sh' | 'bash';
 export type Part = { quoted: boolean } & (
   | { kind: 'literal'; text: string }
   /** `bare`: `$NAME`, which a name character after it would lengthen. */
-  | { kind: 'parameter'; name: string; bare?: boolean; op?: ParameterOp }
+  | {
+      kind: 'parameter';
+      name: string;
+      bare?: boolean;
+      op?: ParameterOp;
+      element?: Word | '@' | '*';
+      keys?: boolean;
+    }
   | { kind: 'substitution'; body: Program }
   | { kind: 'arithmetic'; expression: Word }
   /** `${…}` that is no expansion: an error where it is reached. */
@@ -24,6 +31,7 @@ export interface Word {
   at: number;
   raw: string;
   parts: Part[];
+  elements?: Word[];
 }
 export interface Redirect {
   fd: number;
@@ -41,8 +49,13 @@ export interface Branch {
   condition: Program;
   body: Program;
 }
+export type Condition =
+  | { kind: 'and' | 'or'; left: Condition; right: Condition }
+  | { kind: 'not'; test: Condition }
+  | { kind: 'test'; op: string; operand: Word; right?: Word };
 export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
+  | { kind: 'condition'; test: Condition; at: number }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   /** Without `words`: over `"$@"`. */
   | { kind: 'for'; at: number; name: string; words?: Word[]; body: Program }

@@ -5,6 +5,7 @@
  */
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
+import { ArithmeticError, evaluate as arithmetic } from './arithmetic.ts';
 import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
@@ -108,8 +109,22 @@ const unset: Builtin = (call, { bash }) => {
       throw new Exit(2, false);
     }
     const { state } = call;
+    const element = bash && /^([a-zA-Z_]\w*)\[(.+)\]$/su.exec(name);
     if (parsed.flags.has('f')) state.functions.delete(name);
-    else if (state.readonly.has(name)) {
+    else if (element) {
+      const key = element[1]!;
+      const sub = element[2]!;
+      try {
+        const array = new Map(state.elements(key));
+        if (sub === '*' || sub === '@') array.clear();
+        else array.delete(state.index(key, arithmetic(sub, true, state)));
+        state.setArray(key, array);
+      } catch (error) {
+        if (!(error instanceof ArithmeticError || error instanceof Unassignable)) throw error;
+        call.report(`unset: ${error.message}`);
+        status = 1;
+      }
+    } else if (state.readonly.has(name)) {
       call.report(`unset: ${name}: cannot unset: readonly variable`);
       status = 1;
     } else if (!bash) {
@@ -237,15 +252,15 @@ const shift: Builtin = (call, { bash }) => {
 
 const local: Builtin = (call, { bash }) => {
   const { state, report } = call;
-  if (!state.inFunction) {
+  if (!state.inFunction && call.name === 'local') {
     report(`local: ${bash ? 'can only be used' : 'not'} in a function`);
     if (bash) return 1;
     throw new Exit(2, false);
   }
-  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  const parsed = bash ? parse(call, bash) : { rest: call.args, flags: undefined };
   if (typeof parsed === 'number') return parsed;
   let status = 0;
-  for (const operand of parsed.rest) {
+  for (const [i, operand] of parsed.rest.entries()) {
     if (operand === '-') {
       state.localOptions();
       continue;
@@ -266,8 +281,13 @@ const local: Builtin = (call, { bash }) => {
       continue;
     }
     // bash starts it unset, dash with the outer value.
-    if (state.local(name!) && bash) state.vars.delete(name!);
-    if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);
+    if (state.inFunction && state.local(name!) && bash) state.vars.delete(name!);
+    const array = call.arrays?.get(call.args.length - parsed.rest.length + i);
+    if (array) state.setArray(name!, array);
+    else {
+      if (parsed.flags?.has('a')) state.setArray(name!, state.elements(name!));
+      if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);
+    }
   }
   return status;
 };
@@ -385,6 +405,15 @@ const read: Builtin = async (call, { bash, signal, wait }) => {
   if (delimiter > 127) throw new NotImplementedError('shell.read', '-d with a non-ASCII delimiter');
   const { text, ended } = await wait(readRecord(input?.reader, delimiter, raw, signal));
   const ifs = state.vars.get('IFS') ?? ' \t\n';
+  const array = flags.get('a');
+  if (array !== undefined) {
+    if (!NAME.test(array)) {
+      report(`read: \`${array}': not a valid identifier`);
+      return 1;
+    }
+    state.setArray(array, new Map(readFields(text, undefined, ifs).map((s, i) => [BigInt(i), s])));
+    return ended ? 1 : 0;
+  }
   // Without a name bash keeps the line whole.
   const names = rest.length > 0 ? rest : ['REPLY'];
   const values: readonly string[] =
@@ -486,6 +515,7 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   export: exportCommand,
   jobs,
   kill,
+  declare: local,
   local,
   read,
   return: returnCommand,

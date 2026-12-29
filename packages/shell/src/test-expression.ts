@@ -23,9 +23,12 @@ const fail = (message: string): never => {
 };
 
 const FILE = names('-e -f -d -s -r -w -x -h -L -b -c -p -S -g -u -k -O -G');
-const UNARY = { bash: names('-n -z -t -a -o -v -N -R', FILE), dash: names('-n -z -t', FILE) };
+export const UNARY = {
+  bash: names('-n -z -t -a -o -v -N -R', FILE),
+  dash: names('-n -z -t', FILE),
+};
 const DASH_BINARY = names('= != < > -eq -ne -lt -le -gt -ge -nt -ot -ef');
-const BINARY = { bash: names('==', DASH_BINARY), dash: DASH_BINARY };
+export const BINARY = { bash: names('==', DASH_BINARY), dash: DASH_BINARY };
 
 function names(list: string, more: Iterable<string> = []): ReadonlySet<string> {
   return new Set([...list.split(' '), ...more]);
@@ -181,7 +184,7 @@ function integer(text: string, { bash }: TestContext): bigint {
   return value;
 }
 
-function binary(left: string, op: string, right: string, at: TestContext): boolean {
+export function binary(left: string, op: string, right: string, at: TestContext): boolean {
   switch (op) {
     case '=':
     case '==':
@@ -228,6 +231,7 @@ interface Found {
   readonly mode?: number;
   readonly size?: number;
   readonly mtime?: number;
+  readonly atime?: number;
   readonly socket?: string;
 }
 const DEVICE = /^\/dev\/(?:null|std(?:in|out|err)|fd\/\d+)$/u;
@@ -252,7 +256,7 @@ const gap = (what: string, why: string): never => {
 const time = ({ mtime }: Found, path: string): number =>
   mtime ?? gap(path, 'the file system keeps no time for it');
 
-function unary(op: string, operand: string, at: TestContext): boolean {
+export function unary(op: string, operand: string, at: TestContext): boolean {
   switch (op) {
     case '-n':
       return operand !== '';
@@ -266,9 +270,9 @@ function unary(op: string, operand: string, at: TestContext): boolean {
         : gap(`-v ${operand}`, 'an array element');
     case '-o':
       return at.option(operand);
-    case '-N':
     case '-R':
-      return gap(op, 'not implemented');
+      // A nameref requires declare -n, refused before it can create one.
+      return false;
     case '-h':
     case '-L': {
       const slash = operand.lastIndexOf('/');
@@ -281,6 +285,8 @@ function unary(op: string, operand: string, at: TestContext): boolean {
   const found = file(operand, at);
   if (found === undefined) return false;
   switch (op) {
+    case '-N':
+      return found.mtime !== undefined && found.atime !== undefined && found.mtime > found.atime;
     case '-f':
       return found.kind === 'file';
     case '-d':

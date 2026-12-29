@@ -60,7 +60,7 @@ type Step =
   | { readonly kind: 'char'; readonly test: CharTest }
   | { readonly kind: 'assert'; readonly what: Assertion }
   /** Goes on at each of `to`; the others go on at the next step. */
-  | { readonly kind: 'fork'; to: number[] }
+  | { readonly kind: 'fork'; to: number[]; tag?: number }
   | { readonly kind: 'match' };
 
 /** What stands next to a position. */
@@ -85,8 +85,12 @@ function compile(root: RegexNode): readonly Step[] {
   };
   const emit = (node: RegexNode): void => {
     if (node.kind === 'char' || node.kind === 'assert') add(node);
-    else if (node.kind === 'cat') node.items.forEach(emit);
-    else if (node.kind === 'alt') {
+    else if (node.kind === 'cat') {
+      const { capture } = node;
+      if (capture) add({ kind: 'fork', to: [steps.length + 1], tag: capture * 2 });
+      node.items.forEach(emit);
+      if (capture) add({ kind: 'fork', to: [steps.length + 1], tag: capture * 2 + 1 });
+    } else if (node.kind === 'alt') {
       const fork = { kind: 'fork' as const, to: [] as number[] };
       add(fork);
       const ends = node.items.map((item) => {
@@ -244,6 +248,54 @@ const MIRROR = {
   'word-edge': 'word-edge',
   'no-word-edge': 'no-word-edge',
 } as const;
+
+/** Bash =~ needs submatches too. Replay only the winning span, visiting each step once per
+ * position. Fork order prefers earlier alternatives and another repetition before its exit. */
+export function captureMatch(node: RegexNode, text: string): string[] | undefined {
+  const span = lineMatcher([node]).find(text, 0);
+  if (!span) return;
+  const [start, end] = span;
+  const steps = compile(node);
+  let groups = 0;
+  for (const step of steps)
+    if (step.kind === 'fork' && step.tag) groups = Math.max(groups, step.tag >> 1);
+  if (!groups) return [text.slice(start, end)];
+  type Path = { at: number; tags: number[] };
+  let pending: Path[] = [{ at: 0, tags: [start, end] }];
+  let before: Side =
+    start === 0 ? 'edge' : sideOf(text.codePointAt(start - widthBefore(text, start))!);
+  for (let pos = start; pos <= end; ) {
+    const c = text.codePointAt(pos);
+    const after = c === undefined ? 'edge' : sideOf(c);
+    const next: Path[] = [];
+    const seen = new Set<number>();
+    while (pending.length) {
+      const { at, tags } = pending.pop()!;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      const step = steps[at]!;
+      if (step.kind === 'match') {
+        if (pos === end)
+          return Array.from({ length: groups + 1 }, (_, i) => {
+            const from = tags[i * 2];
+            return from === undefined ? '' : text.slice(from, tags[i * 2 + 1]);
+          });
+      } else if (step.kind === 'char') {
+        if (c !== undefined && step.test(c)) next.push({ at: at + 1, tags });
+      } else if (step.kind === 'assert') {
+        if (holds(step.what, before, after)) pending.push({ at: at + 1, tags });
+      } else {
+        const copy = step.tag ? tags.slice() : tags;
+        if (step.tag) copy[step.tag] = pos;
+        for (let i = step.to.length - 1; i >= 0; i--) pending.push({ at: step.to[i]!, tags: copy });
+      }
+    }
+    pending = next.reverse();
+    before = after;
+    pos += c !== undefined && c > 0xffff ? 2 : 1;
+  }
+  throw new Error('capture path lost');
+}
 
 /** The tree that matches the same texts read from their end. */
 function mirrored(node: RegexNode): RegexNode {

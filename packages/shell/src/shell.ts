@@ -170,6 +170,7 @@ export class Shell {
     const own = options.program
       ? vars
       : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
+    if (this.bash && !this.program && env.OSTYPE === undefined) own.push(['OSTYPE', 'linux-gnu']);
     if (this.bashStart) {
       own.push(
         ['BASH', this.bashStart.path],
@@ -454,6 +455,7 @@ export class Shell {
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
+      program: this.isProgram,
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) =>
         interruptibleCommand(call, this.bash, scope, (inner) => this.execute(call, inner)),
@@ -737,11 +739,13 @@ export class Shell {
           return undefined;
         return resolution.spelled ?? name;
       },
-      program: (path) =>
-        TEST.has(programDirName(path) ?? '') ||
-        this.find(path, { state: this.state, search: undefined }).kind === 'registered',
+      program: this.isProgram,
     };
   }
+
+  private readonly isProgram = (path: string) =>
+    TEST.has(programDirName(path) ?? '') ||
+    this.find(path, { state: this.state, search: undefined }).kind === 'registered';
 
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
   private resolve(call: Call, exec: boolean): ShellCommand | number {

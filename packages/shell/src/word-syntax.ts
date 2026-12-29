@@ -15,11 +15,11 @@ import {
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
   compound: [
     'compound-command',
-    'select, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
+    'select and time are not supported yet — use case, if, for, while and [ … ], or a node script',
   ],
   builtin: [
     'builtin',
-    'this shell builtin (alias, declare, …) is not implemented yet — use a node script',
+    'this shell builtin (alias, shopt, …) is not implemented yet — use a node script',
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
@@ -28,7 +28,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
     '${!NAME}, ${NAME@Q}, ${NAME~} and ${ command; } are not supported yet',
   ],
   special: ['special-parameter', '$- has no value here'],
-  array: ['array', 'arrays are not supported yet'],
+  array: ['array', 'unsupported array form'],
   'ansi-c': ['ansi-c-quoting', "$'…' is not supported yet — use printf"],
   process: [
     'process-substitution',
@@ -68,7 +68,7 @@ const OPERATOR = /^(?::?[-=?+]|##?|%%?|:|\/\/?|\^\^?|,,?|[@~])$/u;
 
 /** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
 interface Inside {
-  readonly kind: 'body' | 'arithmetic' | 'operand';
+  readonly kind: 'body' | 'arithmetic' | 'operand' | 'regex' | 'pattern';
   /** Double-quoted from its start. */
   readonly quoted: boolean;
   /** Ends before one of these, outside quotes and the parentheses it opened. */
@@ -149,6 +149,12 @@ export abstract class WordSyntax {
       inside?.kind === 'body' || (inside?.kind === 'arithmetic' && this.dialect !== 'bash');
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
     const sums = inside?.kind === 'arithmetic';
+    const pattern = inside?.kind === 'regex' || inside?.kind === 'pattern';
+    const indexEnd =
+      !inside && this.dialect === 'bash'
+        ? /^[a-zA-Z_]\w*\[[^\]\n;]*\]\+?=/u.exec(this.source.slice(at))?.[0].length
+        : undefined;
+    let bracket = false;
     let inner = false;
     /** bash: past a `'` of `"${x-'…'}"`, itself a character that hides `}` up to the next one. */
     let hidden = -1;
@@ -164,7 +170,17 @@ export abstract class WordSyntax {
       else parts.push({ kind: 'literal', text, quoted });
     };
     const ends = (): boolean => {
-      if (!inside) return !inner && boundary.test(this.char);
+      if (!inner && pattern && /[<>]/u.test(this.char) && this.source[this.i + 1] === '(')
+        this.gap('process', this.source.slice(this.i, this.i + 2), this.i);
+      if (!inside)
+        return !inner && boundary.test(this.char) && !(indexEnd && this.i < at + indexEnd);
+      if (pattern && bracket && this.char === ')') return false;
+      if (
+        inside.kind === 'pattern' &&
+        this.char === '(' &&
+        /[?*+@!]/u.test(this.source[this.i - 1] ?? '')
+      )
+        return false;
       return (
         !inner &&
         hidden < 0 &&
@@ -236,7 +252,11 @@ export abstract class WordSyntax {
         if (part) parts.push(part);
         else literal(c, double);
       } else {
-        if (sums && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        if (pattern && !inner) {
+          if (c === '[') bracket = true;
+          if (c === ']') bracket = false;
+        }
+        if ((sums || (pattern && !bracket)) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
         literal(c, double);
       }
     }
@@ -303,19 +323,46 @@ export abstract class WordSyntax {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
-    const sized = /^#([a-zA-Z_]\w*\[[^\]]*\]?)/u.exec(rest)?.[1];
-    if (bash && sized && !PLACE.test(sized)) this.lacks(start, 'array');
+    if (bash && /^[#!]?[a-zA-Z_]\w*\[/u.test(rest)) {
+      const keys = rest[0] === '!';
+      const length = rest[0] === '#';
+      if (keys || length) this.i++;
+      const name = this.lexeme(NAME);
+      this.special(name, name, start);
+      if (PLACE.test(name) && !this.source.startsWith('[0]', this.i)) this.lacks(start, 'array');
+      this.i++;
+      const sub = this.noElement(
+        this.word({ kind: 'arithmetic', quoted: true, stops: ']' }),
+        start,
+      );
+      if (!sub.raw || this.char !== ']') this.lacks(start, 'array');
+      this.i++;
+      const element = sub.raw === '@' || sub.raw === '*' ? sub.raw : sub;
+      if (keys && typeof element !== 'string') this.lacks(start, 'parameter');
+      const op = length ? { kind: 'length' as const } : this.operation(start, quoted);
+      if (op === null || this.source[this.i] !== '}' || (op?.kind === 'default' && op.test === '='))
+        this.lacks(start, 'array');
+      this.close(start);
+      return {
+        kind: 'parameter',
+        name: PLACE.test(name) ? `${name}[0]` : name,
+        quoted,
+        keys,
+        element: PLACE.test(name) ? undefined : element,
+        op,
+      };
+    }
     // `${#x}`; not `${#}`, `${#-x}`.
     const from = this.i;
     let name = '';
     if (this.char === '#') {
       this.i++;
-      name = this.parameterName();
+      name = this.lexeme(NAME);
     }
     const length = name !== '' && this.char === '}';
     if (!length) {
       this.i = from;
-      name = this.parameterName();
+      name = this.lexeme(NAME);
     }
     if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
     if (bash && name && this.char === '[') this.lacks(start, 'array');
@@ -325,18 +372,9 @@ export abstract class WordSyntax {
       this.close(start);
       return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
     }
-    if (op?.kind === 'default' && op.test === '=' && name.endsWith(']')) this.lacks(start, 'array');
     this.close(start);
     this.special(name, this.source.slice(start, this.i), start);
     return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
-  }
-  private parameterName(): string {
-    const name = this.lexeme(NAME);
-    const first = `${name}[0]`;
-    if (this.dialect !== 'bash' || !PLACE.test(first) || !this.source.startsWith('[0]', this.i))
-      return name;
-    this.i += 3;
-    return first;
   }
   private close(start: number): void {
     if (this.char !== '}') this.unterminated("Missing '}'", '}', start);

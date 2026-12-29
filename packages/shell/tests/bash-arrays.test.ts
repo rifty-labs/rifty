@@ -1,0 +1,73 @@
+import { spawnSync } from 'node:child_process';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+const cases = [
+  'set -e; [[ no = yes ]]; echo leaked',
+  'set -e; if [[ -f missing ]]; then echo missing; fi; echo kept',
+  'set -x; a=(ab cd); a+=(ef); [[ "${a[0]}" == a* && ! -v nope ]] && echo yes',
+  'set -x; [[ abc =~ ^(a)(b)c$ ]] && echo "${BASH_REMATCH[*]}"',
+  '[[ (foo =~ (f)(oo)) ]] && echo "${BASH_REMATCH[*]}"',
+  '[[ -o braceexpand && ! -R x && ! -N missing ]] && echo defaults',
+  '[[ abcbcd == a+(b|c)@(d|e) && abc != !(a*) ]] && echo yes',
+  '[[ foobar == @(bar|foo)?(x)*(ba|r) ]] && echo yes',
+  'a=(a b); a[1 + 1]=c; echo "${a[*]}"',
+  'a=(one two three); i=1; unset "a[i]"; echo "${a[@]}"',
+  '[[ aaa =~ ^(a|aa)(a?)$ ]] && echo "${BASH_REMATCH[*]}"',
+  '[[ abc =~ (b)(z)? ]] && echo "${#BASH_REMATCH[*]}:${BASH_REMATCH[*]}"',
+  'echo "$OSTYPE"; [[ "$OSTYPE" == "linux"* && "$OSTYPE" != "darwin"* ]] && echo yes',
+  '[[ -n x && ( ! -z "" || -d . ) && ! -f . ]] && echo yes',
+  '[[ 12 < 2 && ab > aa && 2+1 -gt 2 && 2 -le 2 ]] && echo yes',
+  '[[ -z $(printf "  ") || -n "$(echo two words)" ]] && echo yes',
+  '[[ x || $(echo bad >&2) ]] && echo ok; [[ "" && $(echo bad >&2) ]]; echo $?',
+  'x="a b"; p="a*"; [[ $x = $p ]] && echo glob; [[ $x != "$p" ]] && echo literal',
+  '[[ "foo/bar" =~ ^(foo|bar)/(.*)$ ]] && printf "<%s>" "${BASH_REMATCH[@]}"',
+  '[[ abc =~ (a|ab)(c)? ]] && echo "${BASH_REMATCH[0]}|${BASH_REMATCH[1]}|${BASH_REMATCH[2]}"; [[ abc =~ xyz ]]; echo "$?:${#BASH_REMATCH[@]}"',
+  're="^([[:alpha:]]+)-([0-9]+)$"; [[ core-123 =~ $re ]] && echo "${BASH_REMATCH[2]}"',
+  '[[ x =~ "." ]]; echo $?; [[ 123 =~ ^[0-9]+$ ]] && echo digits',
+  'a=(one "two words" "" three); a+=("four" five); printf "<%s>" "$a" "${#a[@]}" "${a[@]}"',
+  'a=(a b c d); echo "${a[@]:1:2}" "${a[-1]}" "${#a[0]}"; unset "a[1]"; printf "<%s>" "${!a[@]}" "${a[@]:1:2}"',
+  'a=([2]=foo [7]="seven words"); i=3; a[i+1]=four; a[2]+=bar; a+=(last); echo "${!a[*]}"; printf "<%s>" "${a[@]}"',
+  'a=(first second); [[ -v a && -v a[1] && ! -v a[2] ]] && echo Y; unset "a[0]"; [[ -v a[@] ]] && echo "${!a[*]}"',
+  'a=( $(printf "one two\\n") ); for x in "${a[@]}"; do echo "$x"; done; a=(); echo "${#a[*]}"',
+  'set -u; a=(); printf "<%s>" start ${a[@]+"${a[@]}"} end; a+=("a b"); printf "<%s>" ${a[@]+"${a[@]}"}',
+  'set -- "ab cd" "" ef; a=("$@"); IFS=:; echo "${a[*]}"; printf "[%s]" "${a[@]}"',
+  'a=(top); f(){ local a=(inner two); (a+=(sub); echo "${a[*]}"); echo "${a[*]}"; }; f; echo "${a[*]}"',
+  'declare -a a; a+=(one two); declare -a b=("foo bar" baz); echo "${a[*]}|${b[0]}"',
+  'IFS=: read -ra parts <<< "one:two words::end"; printf "<%s>" "${parts[@]}"',
+  'RANDOM=42; a=(a b c); echo "${a[$RANDOM % ${#a[@]}]}"',
+  'x=a:b:c; IFS=: a=($x); printf "<%s>" "${a[@]}"',
+];
+function shell() {
+  const fileSystem = new MemoryFsSync();
+  fileSystem.loadFixture({ '/work/file': '' });
+  return {
+    fileSystem,
+    sh: new Shell({ cwd: '/work', fileSystem, env: { PATH: '/bin:/usr/bin' } }),
+  };
+}
+it.runIf(process.platform === 'linux').each(cases)('bash 5: %s', async (line) => {
+  const r = spawnSync('/bin/bash', ['-c', line], {
+    encoding: 'utf8',
+    env: { PATH: '/bin:/usr/bin' },
+  });
+  for (const cmd of [line, `bash -c '${line.replaceAll("'", "'\\''")}'`]) {
+    const { sh } = shell();
+    const { stdout, stderr, exitCode } = await sh.run(cmd);
+    expect({ stdout, stderr, exitCode }).toEqual({
+      stdout: r.stdout,
+      stderr: r.stderr,
+      exitCode: r.status,
+    });
+  }
+});
+it.each(['declare -A index', 'mapfile -t names', 'a=( <(echo unsafe) )'])(
+  'checks %s before any action',
+  async (text) => {
+    const { sh, fileSystem } = shell();
+    const result = await sh.run(`bash -c 'echo bad > made; if false; then ${text}; fi'`);
+    expect(result.stderr).toContain('Not implemented: shell.');
+    expect(fileSystem.existsSync('/work/made')).toBe(false);
+  },
+);

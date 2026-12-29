@@ -5,6 +5,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { refuseKept } from './bash-variables.ts';
+import { expandBraces } from './brace-expand.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
@@ -69,14 +70,90 @@ export class Expansion {
    * command starts in the turn its line was submitted.
    */
   read(word: Word, from: Reading): readonly Piece[] | Promise<readonly Piece[]> {
-    const reader = this.pieces(word, from);
+    return this.resolve(this.pieces(word, from));
+  }
+
+  private resolve<T>(reader: Reader<T>): T | Promise<T> {
     const first = reader.next();
     if (first.done) return first.value;
     return (async () => {
-      let step: IteratorResult<Promise<string>, readonly Piece[]> = first;
+      let step: IteratorResult<Promise<string>, T> = first;
       while (!step.done) step = reader.next(await step.value);
       return step.value;
     })();
+  }
+
+  /** The fields of a `for`'s words. */
+  async words(words: readonly Word[], from: Reading): Promise<string[]> {
+    const fields: string[] = [];
+    for (const word of this.bash ? words.flatMap(expandBraces) : words)
+      for (const field of await this.split(word, from)) fields.push(field);
+    return fields;
+  }
+
+  arguments(words: readonly Word[], from: Reading) {
+    return this.resolve(this.args(words, from));
+  }
+  private *args(input: readonly Word[], from: Reading) {
+    const { state } = from;
+    const fields: string[] = [];
+    // `export` takes its `name=value` operands as assignments: not split.
+    let declaration = false;
+    const words = this.bash ? input.flatMap(expandBraces) : input;
+    let arrays: Map<number, ReadonlyMap<bigint, string>> | undefined;
+    for (const word of words) {
+      const assigns = (this.bash ? BASH_ASSIGNMENT : ASSIGNMENT).test(word.raw);
+      const split = !(declaration && assigns);
+      if (word.elements) {
+        arrays ??= new Map();
+        arrays.set(fields.length - 1, yield* this.array(word, from));
+        fields.push(word.raw);
+        continue;
+      }
+      const pieces = yield* this.pieces(word, from);
+      // bash reads `~` in any `name=value` word as in an assignment.
+      const tilde = this.bash && assigns;
+      if (split) for (const field of this.fields(pieces, state, tilde)) fields.push(field);
+      else fields.push(this.join(pieces, state, true));
+      // bash decides on the word as written, dash on the first field but `command`.
+      const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
+      declaration = leads === 'export' || leads === 'local' || leads === 'declare';
+    }
+    return { fields, arrays };
+  }
+
+  arrayValue(word: Word, from: Reading) {
+    return this.resolve(this.array(word, from));
+  }
+
+  private *array(word: Word, from: Reading): Reader<ReadonlyMap<bigint, string>> {
+    const { state } = from;
+    const name = /^\w+/u.exec(word.raw)![0];
+    const append = word.raw.startsWith(`${name}+=`);
+    const values = new Map(!word.elements || append ? state.elements(name) : []);
+    const put = (sub: string, plus: string, text: string) => {
+      const i = state.index(name, this.integer(sub, from));
+      if (i < 0n) this.host.fail(`${name}[${sub}]: bad array subscript`, 1, from);
+      values.set(i, (plus ? (values.get(i) ?? '') : '') + text);
+      return i + 1n;
+    };
+    if (!word.elements) {
+      const text = this.join(yield* this.pieces(word, from), state, true);
+      const [, index, plus, given] = /^\w+\[(.*?)\](\+?)=(.*)$/su.exec(text)!;
+      put(index!, plus!, given!);
+      return values;
+    }
+    let next = append ? state.index(name, -1n) + 1n : 0n;
+    for (const entry of word.elements.flatMap(expandBraces)) {
+      const pieces = yield* this.pieces(entry, from);
+      if (/^\[.*?\]\+?=/su.test(entry.raw)) {
+        const [, index, plus, given] = /^\[(.*?)\](\+?)=(.*)$/su.exec(
+          this.join(pieces, state, true),
+        )!;
+        next = put(index!, plus!, given!);
+      } else for (const value of this.fields(pieces, state)) values.set(next++, value);
+    }
+    return values;
   }
 
   /** A word as one text: an assignment, a `case` subject, a here-document's body. */
@@ -99,6 +176,20 @@ export class Expansion {
   /** `fields` of a word yet to be read. */
   async split(word: Word, from: Reading): Promise<string[]> {
     return this.fields(await this.read(word, from), from.state);
+  }
+
+  async regex(word: Word, from: Reading): Promise<string> {
+    const pieces = await this.read(word, from);
+    return pieces
+      .map((piece) => {
+        const text = this.join([piece], from.state);
+        return piece.quoted ? text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&') : text;
+      })
+      .join('');
+  }
+
+  async conditionGlob(word: Word, from: Reading): Promise<string> {
+    return this.pattern(await this.read(word, from), from.state);
   }
 
   /** `subject` against a `case` pattern. */
@@ -125,7 +216,11 @@ export class Expansion {
   }
 
   private evaluate(pieces: readonly Piece[], from: Reading): bigint {
-    return evaluate(this.join(pieces, from.state), this.bash, {
+    return this.integer(this.join(pieces, from.state), from);
+  }
+
+  integer(text: string, from: Reading): bigint {
+    return evaluate(text, this.bash, {
       get: (name) => {
         const value = this.value(name, from);
         this.lacks(name, value);
@@ -170,15 +265,29 @@ export class Expansion {
   }
 
   private *parameter(
-    { name, op, quoted }: Extract<Part, { kind: 'parameter' }>,
+    { name, op, quoted, element, keys }: Extract<Part, { kind: 'parameter' }>,
     from: Reading,
   ): Reader<readonly Piece[]> {
     const { state } = from;
     const all = name === '@' || name === '*';
     // dash: `${@…}` without parameters is an empty text.
     const none = all && !this.bash && op !== undefined && state.params.length === 0;
-    const list = all && !none ? state.params : undefined;
-    const value = none ? '' : list ? undefined : this.value(name, from);
+    let list: readonly string[] | undefined = all && !none ? state.params : undefined;
+    let indices: bigint[] | undefined;
+    let value: string | undefined;
+    if (element) {
+      const array = state.elements(name);
+      if (typeof element === 'string') {
+        indices = [...array.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        list = indices.map((i) => (keys ? String(i) : array.get(i)!));
+        name = element;
+      } else {
+        const index = state.index(name, yield* this.number(element, from));
+        name = `${name}[${element.raw}]`;
+        if (index < 0n) this.host.fail(`${name}: bad array subscript`, 1, from);
+        value = array.get(index);
+      }
+    } else value = none ? '' : list ? undefined : this.value(name, from);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
@@ -213,8 +322,8 @@ export class Expansion {
     if (op && (trims || (!list && text === undefined)))
       return [list ? { quoted, list, star: name === '*' } : { quoted, text: '' }];
     if (op?.kind === 'substring') {
-      const items = list ? [this.host.name, ...list] : [...(value ?? '')];
-      const cut = yield* this.slice(name, items, op, list !== undefined, from);
+      const items = list ? (indices ? list : [this.host.name, ...list]) : [...(value ?? '')];
+      const cut = yield* this.slice(name, items, op, list !== undefined, from, indices);
       return [list ? { quoted, list: cut, star: name === '*' } : { quoted, text: cut.join('') }];
     }
     if (op && list?.length === 0) return [{ quoted, list, star: name === '*' }];
@@ -286,10 +395,19 @@ export class Expansion {
     { offset, length }: Extract<ParameterOp, { kind: 'substring' }>,
     list: boolean,
     from: Reading,
+    indices?: bigint[],
   ): Reader<readonly string[]> {
     const clamp = (n: bigint): number => Number(n > 2n ** 31n ? 2n ** 31n : n);
-    const given = clamp(yield* this.number(offset, from, `${name}: `));
-    const start = given < 0 ? all.length + given : given;
+    const n = yield* this.number(offset, from, `${name}: `);
+    const given = clamp(n);
+    const sought = n < 0n ? (indices?.at(-1) ?? -1n) + 1n + n : n;
+    const start = indices
+      ? sought < 0n
+        ? -1
+        : indices.findIndex((i) => i >= sought)
+      : given < 0
+        ? all.length + given
+        : given;
     if (start < 0 || start > all.length) return [];
     if (length === undefined) return all.slice(start);
     const count = clamp(yield* this.number(length, from, `${name}: `));
@@ -476,3 +594,6 @@ function tildes(text: string, first: boolean, last: boolean, assigns: boolean): 
   }
   return [...out, text.slice(from)];
 }
+
+const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
+const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;

@@ -109,15 +109,15 @@ it.each([
   'echo $((BASH_VERSINFO))',
   'echo "$BASH_VERSINFO"',
   'echo "${BASH_VERSINFO[0]}"',
-  '[[ x ]]',
-  'x=(a)',
-  "trap '[[ -f cmd ]] && echo done' EXIT",
-  'eval "[[ x ]]"',
+  '[[ -v PPID ]]',
+  'x=("$BASH_VERSINFO")',
+  "trap '[[ -v PPID ]] && echo done' EXIT",
+  'eval "[[ -v PPID ]]"',
   'printf "%5s" a',
   'printf -v x a',
   'printf -vx a',
   'printf "%(%Y)T" -1',
-  'eval -- "[[ x ]]"',
+  'eval -- "[[ -v PPID ]]"',
   '[ -v no -o -v PPID ] && echo parent',
   "trap 'HOSTNAME=x' EXIT; echo $HOSTNAME",
   '[ -v PPID ] && echo parent',
@@ -220,7 +220,7 @@ it.runIf(process.platform === 'linux')(
 );
 
 it.each(
-  'BASHPID BASH_SUBSHELL BASH_COMMAND BASHOPTS SHELLOPTS HOSTNAME OSTYPE MACHTYPE HOSTTYPE GROUPS DIRSTACK EPOCHREALTIME SRANDOM PPID BASH_ARGV0 BASH_EXECUTION_STRING _'.split(
+  'BASHPID BASH_SUBSHELL BASH_COMMAND BASHOPTS SHELLOPTS HOSTNAME MACHTYPE HOSTTYPE GROUPS DIRSTACK EPOCHREALTIME SRANDOM PPID BASH_ARGV0 BASH_EXECUTION_STRING _'.split(
     ' ',
   ),
 )('refuses a missing bash-owned %s before effects', async (name) => {

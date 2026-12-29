@@ -67,7 +67,7 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
 
 /** A line's own commands that read or change the shell (line-builtins.ts). */
 export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  '. : [ break command continue eval exec exit export jobs kill local read return set shift source test trap unset wait'.split(
+  '. : [ break command continue declare eval exec exit export jobs kill local read return set shift source test trap unset wait'.split(
     ' ',
   ),
 );
@@ -75,7 +75,7 @@ export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
 export const JOB_COMMAND_NAMES = ['jobs', 'kill', 'wait'] as const;
 /** `source` is a program to dash. */
 export const isLineBuiltin = (name: string, bash: boolean): boolean =>
-  LINE_BUILTIN_NAMES.has(name) && (bash || name !== 'source');
+  LINE_BUILTIN_NAMES.has(name) && (bash || (name !== 'source' && name !== 'declare'));
 
 /**
  * POSIX shell builtins this shell lacks: a named refusal, never `command not found` (127 would
@@ -87,7 +87,7 @@ export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
 
 /** Bash's own on top, missing on a typed line only: to dash they are programs. */
 const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  'bg bind builtin caller compgen complete compopt declare dirs disown enable fc fg history let logout mapfile popd pushd readarray shopt suspend typeset'.split(
+  'bg bind builtin caller compgen complete compopt dirs disown enable fc fg history let logout mapfile popd pushd readarray shopt suspend typeset'.split(
     ' ',
   ),
 );
@@ -105,6 +105,7 @@ export function runsProgram(words: readonly string[]): boolean {
   return !(
     (DASH_SH_BUILTINS.has(name) && name !== 'chdir') ||
     name === 'source' ||
+    name === 'declare' ||
     name === 'help' ||
     MISSING_BASH_BUILTIN_NAMES.has(name)
   );

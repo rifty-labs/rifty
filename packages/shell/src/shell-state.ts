@@ -76,6 +76,7 @@ export interface ShellFunction {
 /** Variables as they were outside. */
 type Saved = ReadonlyMap<string, Variable>;
 interface Variable {
+  readonly array?: ReadonlyMap<bigint, string>;
   readonly value: string | undefined;
   readonly exported: boolean;
   /** One of `numbers`. */
@@ -288,6 +289,28 @@ export class State {
     return this;
   }
 
+  // Each mutation replaces the map. Subshells and saved locals share untouched arrays.
+  private arrays = new Map<string, ReadonlyMap<bigint, string>>();
+  elements(name: string): ReadonlyMap<bigint, string> {
+    const array = this.arrays.get(name);
+    if (array) return array;
+    const scalar = this.get(name);
+    return scalar === undefined ? new Map() : new Map([[0n, scalar]]);
+  }
+  index(name: string, n: bigint): bigint {
+    if (n >= 0n) return n;
+    let end = 0n;
+    for (const i of this.elements(name).keys()) if (i >= end) end = i + 1n;
+    return end + n;
+  }
+  setArray(name: string, values: ReadonlyMap<bigint, string>): void {
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
+    this.arrays.set(name, values);
+    const first = values.get(0n);
+    if (first === undefined) this.vars.delete(name);
+    else this.vars.set(name, first);
+  }
+
   /** `undefined`: unset. */
   get(name: string): string | undefined {
     if (!this.computed.has(name)) return this.vars.get(name);
@@ -339,7 +362,8 @@ export class State {
   /** Here only: a command's own assignment. */
   set(name: string, value: string): void {
     if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
-    if (this.computed.has(name)) this.give(name, value);
+    if (this.arrays.has(name)) this.setArray(name, new Map(this.elements(name)).set(0n, value));
+    else if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
       if (this.allexport) this.exported.add(name);
@@ -400,7 +424,7 @@ export class State {
 
   private variable(name: string): Variable {
     const [exported, computed] = [this.exported.has(name), this.computed.has(name)];
-    return { value: this.vars.get(name), exported, computed };
+    return { value: this.vars.get(name), exported, computed, array: this.arrays.get(name) };
   }
 
   /** `local name`; true: a new one, which bash starts unset. */
@@ -412,6 +436,7 @@ export class State {
     const { hidden } = called.at(-1)!;
     this.change(called, { hidden: new Map(hidden).set(name, this.variable(name)) });
     this.plain(name);
+    this.arrays.delete(name);
     // The value of `X=1 f` is `local X`'s too.
     return !holder.at(-1)?.assigned;
   }
@@ -423,9 +448,14 @@ export class State {
   unset(name: string): boolean {
     const path = this.upTo(({ hidden }) => hidden.has(name));
     const holder = path.at(-1);
-    const known = holder !== undefined || this.vars.has(name) || this.computed.has(name);
+    const known =
+      holder !== undefined ||
+      this.arrays.has(name) ||
+      this.vars.has(name) ||
+      this.computed.has(name);
     if (!holder || holder === this.called.at(-1)) {
       this.plain(name);
+      this.arrays.delete(name);
       this.vars.delete(name);
       this.exported.delete(name);
       return known;
@@ -438,7 +468,9 @@ export class State {
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {
-    for (const [name, { value, exported, computed }] of hidden) {
+    for (const [name, { value, exported, computed, array }] of hidden) {
+      if (array) this.arrays.set(name, array);
+      else this.arrays.delete(name);
       if (computed) this.computed = new Set([...this.computed, name]);
       if (value === undefined) this.vars.delete(name);
       else this.vars.set(name, value);
@@ -463,6 +495,7 @@ export class State {
     this.frame = { assigned, hidden, outer: this.frame };
     for (const [name, value] of assigned) {
       this.plain(name);
+      this.arrays.delete(name);
       this.vars.set(name, value);
       this.exported.add(name);
     }
@@ -551,6 +584,7 @@ export class State {
     if (!here && !own.inheritedTraps && (this.onExit || this.onInt))
       own.inheritedTraps = { onExit: this.onExit, onInt: this.onInt };
     if (this.exitTrap) own.exitTrap = here ? this.exitTrap : { ...this.exitTrap, active: false };
+    own.arrays = new Map(this.arrays);
     own.computed = this.computed;
     own.numbers = here ? this.numbers : this.numbers?.fork();
     own.readonly = this.readonly;
@@ -565,7 +599,7 @@ export class State {
     const own: (readonly [string, string])[] = [];
     for (const name of this.exported) {
       const value = this.vars.get(name);
-      if (value !== undefined) own.push([name, value]);
+      if (value !== undefined && !this.arrays.has(name)) own.push([name, value]);
     }
     // Defines each: a variable can be named `__proto__`.
     return Object.fromEntries([...own, ...extra]);

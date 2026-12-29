@@ -5,7 +5,7 @@
 import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
-import { expandBraces } from './brace-expand.ts';
+import { condition } from './bash-condition.ts';
 import type { Call, RunnerHost } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
@@ -160,7 +160,7 @@ export class Runner {
       }
       await run();
       const { kind } = stages[0]!;
-      if (stages.length > 1 || kind === 'simple' || kind === 'subshell' || kind === 'arithmetic')
+      if (stages.length > 1 || ['simple', 'subshell', 'arithmetic', 'condition'].includes(kind))
         this.failed(state);
     }
   }
@@ -321,7 +321,7 @@ export class Runner {
       else await this.list(command.otherwise, state, own, main);
     } else if (command.kind === 'for') {
       const words = command.words
-        ? (await this.words(command.words, { state, fds: own, at: command.at })).values()
+        ? (await this.expansion.words(command.words, { state, fds: own, at: command.at })).values()
         : state.params.values();
       let wrong = false;
       await this.loop(state, async () => {
@@ -381,6 +381,16 @@ export class Runner {
         return true;
       });
       if (wrong) state.status = 1;
+    } else if (command.kind === 'condition') {
+      const { at, test } = command;
+      state.status = await condition(
+        test,
+        this.expansion,
+        { state, fds: own, at },
+        this.host,
+        (message) => this.report(own, at, message),
+        this.xtrace,
+      );
     } else if (command.kind === 'arithmetic') {
       const { expression } = command;
       const value = await this.arithmetic(expression, { state, fds: own, at: expression.at });
@@ -481,24 +491,8 @@ export class Runner {
     const track = { status: 0 };
     const at = command.assignments[0]?.at ?? command.words[0]?.at ?? 0;
     const from: Reading = { state, fds, at, track };
-    const fields: string[] = [];
-    // `export` takes its `name=value` operands as assignments: not split.
-    let declaration = false;
-    const words = this.bash ? command.words.flatMap(expandBraces) : command.words;
-    for (const word of words) {
-      const assigns = (this.bash ? BASH_ASSIGNMENT : ASSIGNMENT).test(word.raw);
-      const split = !(declaration && assigns);
-      const read = this.expansion.read(word, from);
-      const pieces = read instanceof Promise ? await read : read;
-      // bash reads `~` in any `name=value` word as in an assignment.
-      const tilde = this.bash && assigns;
-      if (split)
-        for (const field of this.expansion.fields(pieces, state, tilde)) fields.push(field);
-      else fields.push(this.expansion.join(pieces, state, true));
-      // bash decides on the word as written, dash on the first field but `command`.
-      const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
-      declaration = leads === 'export' || leads === 'local';
-    }
+    const expanded = this.expansion.arguments(command.words, from);
+    const { fields, arrays } = expanded instanceof Promise ? await expanded : expanded;
     const [name, ...args] = fields;
     const called = name === undefined ? undefined : state.functions.get(name);
     const special = name !== undefined && !called && this.host.special(name);
@@ -547,6 +541,17 @@ export class Runner {
     }
     try {
       for (const word of command.assignments) {
+        if (word.elements || /^[a-zA-Z_]\w*\[/u.test(word.raw)) {
+          const values = this.expansion.arrayValue(word, {
+            ...from,
+            state: scope,
+            fds: redirected,
+          });
+          const array = values instanceof Promise ? await values : values;
+          scope.setArray(/^\w+/u.exec(word.raw)![0], array);
+          if (state.xtrace) await this.xtrace.line(word.raw, from);
+          continue;
+        }
         const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
         // Its value is not read.
         if (scope !== state && scope.readonly.has(key!)) {
@@ -599,7 +604,7 @@ export class Runner {
         (this.bash && state.exitTrap !== undefined);
       const where = named ? this.where(this.line(at)) : '';
       return {
-        ...{ name: name!, args, state, fds: on, assigned, env, search, where },
+        ...{ name: name!, args, arrays, state, fds: on, assigned, env, search, where },
         ...{ report, evaluate, value, keep: () => keep(fds, on) },
       };
     };
@@ -730,14 +735,6 @@ export class Runner {
     if (why.includes(' near ')) err.write(`${where}\`${text.split('\n')[at - 1]}'\n`);
   }
 
-  /** The fields of a `for`'s words. */
-  private async words(words: readonly Word[], from: Reading): Promise<string[]> {
-    const fields: string[] = [];
-    for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of await this.expansion.split(word, from)) fields.push(field);
-    return fields;
-  }
-
   /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */
   private async whole(
     input: readonly Redirect[],
@@ -795,5 +792,3 @@ export class Runner {
 
 const reason = ({ message }: { readonly message: string }): string =>
   message.replace(/^shell: /u, '');
-const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
-const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;

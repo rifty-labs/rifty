@@ -91,8 +91,6 @@ describe('Shell — multi-line input', () => {
   );
 
   it.each([
-    ['echo ${#a[@]}', 'shell.array'],
-    ['echo ${#a[0]}', 'shell.array'],
     ['echo $((a[1] + 1))', 'shell.array'],
     ['echo $((a[1]=2))', 'shell.array'],
     ['for ((i=a[0]; i<1; i++)); do :; done', 'shell.array'],

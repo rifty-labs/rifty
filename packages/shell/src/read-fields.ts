@@ -49,7 +49,11 @@ export async function readRecord(
 }
 
 /** `count` fields: each but the last ends at a separator, the last takes the rest. */
-export function readFields(text: readonly ReadChar[], count: number, ifs: string): string[] {
+export function readFields(
+  text: readonly ReadChar[],
+  count: number | undefined,
+  ifs: string,
+): string[] {
   const separates = (at: number): boolean =>
     at < text.length && !text[at]!.quoted && ifs.includes(text[at]!.char);
   const blank = (at: number): boolean => separates(at) && ' \t\n'.includes(text[at]!.char);
@@ -69,6 +73,10 @@ export function readFields(text: readonly ReadChar[], count: number, ifs: string
   };
   blanks();
   const fields: (readonly ReadChar[])[] = [];
+  if (count === undefined) {
+    while (at < text.length) fields.push(field());
+    return fields.map((chars) => chars.map(({ char }) => char).join(''));
+  }
   while (fields.length < count - 1) fields.push(field());
   const from = at;
   let last = field();

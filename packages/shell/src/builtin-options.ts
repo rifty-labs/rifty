@@ -20,14 +20,19 @@ export const OPTIONS: Readonly<Record<string, Options>> = {
     usage: 'unset [-f] [-v] [-n] [name ...]',
   },
   read: {
-    bash: { runs: 'rd:p:', lacks: 'Eesa:i:n:N:t:u:' },
+    bash: { runs: 'ra:d:p:', lacks: 'Eesi:n:N:t:u:' },
     dash: { runs: 'rp:', lacks: '' },
     usage:
       'read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]',
   },
+  declare: {
+    bash: { runs: 'a', lacks: 'AEFGIfgilnprtux' },
+    dash: { runs: '', lacks: '' },
+    usage: 'declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFgilnrtux] [name ...]',
+  },
   // dash has no options here: `-r` is a bad name to it.
   local: {
-    bash: { runs: '', lacks: 'AEFGIafgilnprtux' },
+    bash: { runs: 'a', lacks: 'AEFGIfgilnprtux' },
     dash: { runs: '', lacks: '' },
     usage: 'local [option] name[=value] ...',
   },
@@ -157,14 +162,18 @@ export function missingOption(
     }
     return undefined;
   }
+  if (name === 'declare') {
+    if (!bash) return;
+    if (args[0] !== '-a' || args.length === 1) return `declare ${args[0] ?? ''}`;
+  }
   if (!Object.hasOwn(OPTIONS, name)) return undefined;
   const { options, rest } = optionsOf(name, args, bash);
   const { runs, lacks } = spec(name, bash);
   const found = options.find(({ letter }) => letter !== ':' && lacks.includes(letter));
   if (found) return `${name} ${found.on ? '-' : '+'}${found.letter}`;
-  // No arrays (`shell.array`): an element is no variable's name.
+  // read and local still require plain names.
   const element = args.slice(rest).find((word) => word && /^[a-zA-Z_]\w*\[/u.test(word));
-  if (bash && element && ['read', 'unset', 'local'].includes(name)) return `${name} ${element}`;
+  if (bash && element && ['read', 'local'].includes(name)) return `${name} ${element}`;
   // Lists the exported variables, the function's own in bash.
   const lists = (name === 'export' || (name === 'local' && bash)) && rest >= args.length;
   return lists && options.every(({ letter }) => runs.includes(letter)) ? name : undefined;

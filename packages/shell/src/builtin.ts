@@ -15,6 +15,7 @@ export interface Call {
   readonly fds: Fds;
   /** The command's own assignments: a builtin's go with it, but those `export` takes out. */
   readonly assigned: Map<string, string>;
+  readonly arrays?: ReadonlyMap<number, ReadonlyMap<bigint, string>>;
   /** The shell's exported variables and `assigned`. */
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
@@ -39,6 +40,7 @@ export interface RunnerHost {
   readonly name: string;
   readonly fs: FsSync;
   readonly guard?: VfsMutationGuard;
+  program(path: string): boolean;
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
   special(name: string): boolean;
   /** Throws for a command that may not run; none of its effects happened. */
