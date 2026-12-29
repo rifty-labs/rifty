@@ -30,11 +30,12 @@ parentPort.on('message', ({ port, cell, waits, count, size, ahead }) => {
 const MB = 1 << 20;
 const sizes = () => logs.map((log) => log.deref()?.byteLength ?? 0);
 // \`deref\` keeps its buffer until the job ends: the collector gets a job of its own.
+// It has no stack to scan there: \`gc()\` alone takes a stale word on it for a reference.
 const collected = async () => {
   const left = () => logs.filter((log) => log.deref()).length;
   for (let i = 0; i < 50 && left() > 0; i++) {
     await new Promise((done) => setTimeout(done, 20));
-    globalThis.gc();
+    await globalThis.gc({ type: 'major', execution: 'async' });
     await new Promise((done) => setTimeout(done, 0));
   }
   return left();

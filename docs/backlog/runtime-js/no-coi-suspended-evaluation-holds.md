@@ -53,6 +53,12 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   continuation due during the flush still writes, and after a flush that fails (the realm stays, for
   the files) it can write into the next run.
 
+A fatal error at a top-level await ends the run at once and the evaluation resumes later: it writes over the next
+command's file (2026-12-28, Chromium, memory and OPFS; main a80d05aca0 too, before #1726 nothing landed late).
+`main.mjs` = `process.nextTick(() => { throw Error('x') }); await new Promise((r) => {
+AbortSignal.timeout(300).onabort = r }); fs.writeFileSync('/p/late', 'program')`, line `node main.mjs; echo next >
+late; sleep 0.8; cat late` prints `program`. A timer's throw and a rejection do the same.
+
 Why not end it as Node on no-COI (PR #735 review round 2, 2026-12-09): ending the run with the
 evaluation suspended lets it resume after the run's end. Same-line repro, `main.mjs` =
 `await new Promise((r) => { AbortSignal.timeout(200).onabort = r; }); fs.writeFileSync('late.txt',

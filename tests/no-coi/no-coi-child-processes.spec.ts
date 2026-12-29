@@ -221,7 +221,7 @@ for (const coi of [false, true]) {
         await sandbox.fs.writeFile(
           '/children/child.cjs',
           `const { execSync, spawnSync } = require('node:child_process');
-for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' })])
+for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' }), () => spawnSync(process.execPath, ['x.cjs'])])
   try { call(); } catch (error) { console.log(error.name, error.feature, error.message.includes('kernelWorkers')); }`,
         );
         const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
@@ -231,8 +231,9 @@ for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cj
       }
     }, root);
     expect(stdout).toBe(
-      'NotImplementedError child_process.execSync false\n' +
-        'NotImplementedError child_process.spawnSync false\n',
+      ['execSync', 'spawnSync', 'spawnSync']
+        .map((form) => `NotImplementedError child_process.${form} false\n`)
+        .join(''),
     );
   });
 }
@@ -290,8 +291,8 @@ test('no SW refuses children while ordinary SDK functions remain usable', async 
       await sandbox.fs.writeFile(
         '/without-sw/probe.cjs',
         `
-try { require('node:child_process').spawn('node', ['child.cjs']); }
-catch(error) { console.log(error.name, error.feature); }
+require('node:child_process').spawn('node', ['child.cjs'])
+  .on('error', error => console.log(error.name, error.feature));
 `,
       );
       const project = sandbox.project({ root: '/without-sw' });

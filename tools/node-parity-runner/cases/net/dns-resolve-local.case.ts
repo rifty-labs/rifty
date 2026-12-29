@@ -14,6 +14,9 @@ export default {
       for (const args of [[], [5, cb], [5], ['localhost'], ['localhost', {}, 5], ['localhost', cb, undefined]])
         told('resolve4 ' + args.length, () => dns.resolve4(...args));
       told('promise of a number', () => dns.promises.resolve4(5));
+      for (const type of ['A', 'AAAA'])
+        console.log(type, await dns.promises.resolve('localhost', type), await new Promise((ok) => dns.resolve('localhost', type, (...args) => ok(args))));
+      console.log(await dns.promises.resolve('localhost'), await new Promise((ok) => dns.resolve('localhost', (...args) => ok(args))));
       for (const key of ['resolve4', 'resolve6']) {
         for (const options of [[], [{ ttl: true }], [{}], [null], ['x']]) {
           const heard = await new Promise((ok) => {

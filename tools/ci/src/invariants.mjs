@@ -262,9 +262,9 @@ export function i2(model, verdicts) {
 export function i3(model) {
   /** @type {number[]} */
   const walls = [];
-  /** @type {number[]} green heavy PR runs: full runs before the queue, never a candidate's */
+  /** @type {number[]} green heavy PR runs: a ready PR's, or full runs before the queue */
   const prWalls = [];
-  /** @type {number[]} green candidates whose browser lanes a probe stood for: no full run */
+  /** @type {number[]} green candidates whose browser lanes a run of the head stood for: no full run */
   const probed = [];
   for (const r of model.runs) {
     // the candidate's run is the merge queue's (ADR-0588); a PR run is not one, nor a main push
@@ -292,7 +292,7 @@ export function i3(model) {
     caveats: [
       "Full run = the candidate's: a `merge_group` (merge queue, ADR-0588) gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation; a queue run's wall excludes its wait in the queue.",
       `Not candidates, not counted: green heavy \`pull_request\` runs ${prWalls.length}${spread(prWalls)}.`,
-      `Candidates resting on a browser probe, not counted: ${probed.length}${spread(probed)} — static, build, node and packed only; what I3 should measure for them is the goal owner's call (map Open questions).`,
+      `Candidates resting on a browser run of the PR's head, not counted: ${probed.length}${spread(probed)} — static, build, node and packed only; what I3 should measure for them is the goal owner's call (map Open questions).`,
     ],
     details: [],
     missing: [],

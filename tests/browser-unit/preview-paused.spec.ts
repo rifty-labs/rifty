@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { answerInPause, pausedAnswers, slowRoute } from '../fixtures/preview-paused.ts';
 import {
   bootOwner,
   closeOwner,
@@ -12,7 +13,9 @@ const channelUrl = `/@fs${process.cwd().replaceAll('\\', '/')}/packages/net/src/
 const COUNT = 20;
 const MAIN = `const http = require('node:http');
 const { createHash } = require('node:crypto');
+const ran = [];
 const server = http.createServer((req, res) => {
+  ${slowRoute}
   res.setHeader('content-type', 'text/html');
   res.end('<!doctype html><title>paused</title><body>');
 });
@@ -124,3 +127,10 @@ test('a socket made while a debugger pauses the host opens after it', async ({ p
     expect((await (await heard).jsonValue())[0]).not.toBe('open');
   });
 });
+
+for (const { method, ...said } of pausedAnswers)
+  test(`a ${method} whose answer comes while a debugger pauses the host`, async ({ page }) => {
+    await withServer(page, async () => {
+      expect(await answerInPause(page, `/preview/${PORT}/`, PORT, method)).toEqual(said);
+    });
+  });
