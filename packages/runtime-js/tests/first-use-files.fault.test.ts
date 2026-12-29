@@ -145,7 +145,8 @@ describe('node-comparisons.js', () => {
 
 describe('node-options.js', () => {
   const FILE = at('../internal/node-options/generated/node-options.js');
-  const NAME = 'an option of node, NODE_OPTIONS or process.allowedNodeEnvironmentFlags';
+  const NAME =
+    'an option of node, NODE_OPTIONS, process.allowedNodeEnvironmentFlags or a .env file';
   const open = async () => {
     const line = await import('../src/internal/node-command-line.ts');
     const { classifyNodeInvocation } = await import('../src/node-cli-invocation.ts');
@@ -156,6 +157,7 @@ describe('node-options.js', () => {
       'node -e': () => classifyNodeInvocation(['-e', '1']),
       NODE_OPTIONS: () => line.parseNodeCommandLine(['a.js'], '--no-warnings'),
       'execArgv of a Worker': () => line.parseWorkerExecArgv(['--no-warnings']),
+      'util.parseEnv': () => (load('util') as typeof import('node:util')).parseEnv('A=1'),
       'NODE_OPTIONS of a Worker': () => line.parseWorkerNodeOptions('--no-warnings'),
       has: () => flags.has('--no-warnings'),
       size: () => flags.size,

@@ -4,7 +4,7 @@ import type { nodeOptions } from './options.ts';
 
 const FILE: AssetFile = {
   name: 'node-options.js',
-  neededBy: 'an option of node, NODE_OPTIONS or process.allowedNodeEnvironmentFlags',
+  neededBy: 'an option of node, NODE_OPTIONS, process.allowedNodeEnvironmentFlags or a .env file',
   sibling: atLoad(nodeOptionsAssetUrl),
 };
 
