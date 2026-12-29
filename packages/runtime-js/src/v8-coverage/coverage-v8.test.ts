@@ -68,8 +68,8 @@ async function ours(source: string, run: Run, drive: (made: never) => unknown) {
       this.ª = value;
     }
   };
-  cell({ k, j, l, v });
-  const { body } = applyEdits(source, [edits]);
+  cell({ k, j, l, v, h: [] });
+  const { body } = applyEdits(source, edits);
   await drive(run(body, 'ours') as never);
   return collectCoverage(functions, k, 0, new Set());
 }
@@ -220,6 +220,42 @@ describe('small', () => {
       extra: [],
     });
   });
+  it('code V8 sees is never reached has no functions', async () => {
+    const F = 'F(function d1() {})';
+    const rest = 'F(function d2() {})';
+    for (const code of [
+      `if (false) { ${F} } else ${rest}`,
+      `if (!1) ${F}; if (1 > 2) ${rest}`,
+      `if (n && false) ${F}; false && ${rest}; true || ${F}; null ?? ${rest}; 1 ?? ${F}; false ? ${F} : ${rest}`,
+      `return 1; ${F}; function d3() {} class d4 { m() {} }`,
+      `{ throw 1 } ${F}`,
+      `if (n) return; else return; ${F}`,
+      `if (n) return; ${rest}; if (1) return; ${F}`,
+      `a: { break a; ${F} } ${rest}`,
+      `for (;;) { break; ${F} } ${rest}; for (;;) { return } ${F}`,
+      `while (1) { if (n) break; return } ${rest}`,
+      `b: while (1) { while (1) { if (!n) break b; return } ${F} } ${rest}`,
+      `while (false) { ${F} } for (; 0; ${F}) { ${F} } ${rest}`,
+      `do { return } while (${rest})`,
+      `try { return } finally { ${rest} } ${F}`,
+      `try { return } catch { ${F} } ${rest}`,
+      `try { return } catch { return } ${F}`,
+      `switch (n) { case 0: return; ${F} } ${rest}`,
+      `switch (n) { case 1: case 0: return; default: return } ${F}`,
+      `switch (n) { case 0: break; default: return } ${rest}`,
+      `for (const k in { a: 1 }) { continue; ${F} } ${rest}`,
+      `if (n === 0) { throw 1 } ${rest}`,
+    ]) {
+      const source = `(function f(n) { const F = () => 0; ${code} })`;
+      const drive = (f: (n: number) => unknown) => {
+        try {
+          f(0);
+        } catch {}
+      };
+      const { differ, extra } = await compare(source, drive as never);
+      expect({ code, differ, extra }).toEqual({ code, differ: [], extra: [] });
+    }
+  });
   it.each([
     'const f = (a) => (b) => { return a + b }\n(function () { log(1) })()\nlog(typeof f)',
     'const f = (a) => (b) => { return b }\n[1, 2].forEach(log)\nlog(typeof f)',
@@ -251,10 +287,10 @@ describe('small', () => {
         this.ª = value;
       }
     };
-    cell({ k: new Float64Array(counters), j: counter, l: counter, v: counter });
+    cell({ k: new Float64Array(counters), j: counter, l: counter, v: counter, h: [] });
     const native = said(source);
     expect(native).not.toEqual([]);
-    expect(said(applyEdits(source, [edits]).body)).toEqual(native);
+    expect(said(applyEdits(source, edits).body)).toEqual(native);
   });
   it('a script keeps its value', () => {
     for (const source of [
@@ -272,7 +308,7 @@ describe('small', () => {
         0,
       );
       cell({ k: new Float64Array(counters) });
-      expect([source, vm.runInThisContext(applyEdits(source, [edits]).body)]).toEqual([
+      expect([source, vm.runInThisContext(applyEdits(source, edits).body)]).toEqual([
         source,
         vm.runInThisContext(source),
       ]);

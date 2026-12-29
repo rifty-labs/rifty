@@ -39,7 +39,7 @@ it('two of one millisecond are two files, and none is written after the stop', (
       .map(({ name }) => name)
       .sort(),
   ).toEqual(['coverage-7-1000-0.json', 'coverage-7-1001-0.json']);
-  expect(coverage).toEqual({ edits: undefined, process: undefined });
+  expect(coverage).toMatchObject({ edits: undefined, of: undefined, process: undefined });
 });
 
 it('a directory that cannot be made is told of, and the program goes on', () => {

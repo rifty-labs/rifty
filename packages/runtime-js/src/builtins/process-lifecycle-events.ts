@@ -329,10 +329,9 @@ export class NodeProcessExit {
     )
       throw signal;
 
-    const { process: measured } = coverage;
-    if (measured?.of === this.#host.process) {
-      measured.write();
-      measured.stop();
+    if (coverage.of === this.#host.process) {
+      coverage.process?.write();
+      coverage.process = coverage.edits = undefined; // its realm may run another
     }
     this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;

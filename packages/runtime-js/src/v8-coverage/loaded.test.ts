@@ -1,8 +1,11 @@
 // Counters in what the module loader compiles: offsets of the file, its value and its functions' texts.
+import { asyncContext } from '@riftydev/io/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { installToStringMask } from '../builtins/host-async-hold.ts';
 import '../index.ts';
+import { analyzedCjsSource } from '../module-loader/cjs-source-rewrite.ts';
+import { analyzeCjsSource } from '../module-loader/cjs.ts';
 import { createModuleLoader } from '../module-loader/loader.ts';
 import { startPreciseCoverage, stopPreciseCoverage, takePreciseCoverage } from './profiler.ts';
 
@@ -85,4 +88,74 @@ it('an expression too deep for the parser runs, uncounted', async () => {
   );
   expect((loaded.default as unknown as string).length).toBe(6000);
   expect(functions).toEqual([]);
+});
+
+const run = (made: unknown): unknown => typeof made === 'function' && made();
+/** What a program logs, by the engine itself and counted, through the loader's own rewriting. */
+const logs = async (source: string) => {
+  const own: unknown[] = [];
+  const log = (...given: unknown[]) => void own.push(given);
+  const [module, ...rest] = [{ exports: {} as unknown }, 0];
+  await new Function('module', 'log', source)(module, log);
+  await run(module.exports);
+  const ours: unknown[] = [];
+  Reflect.set(globalThis, '__log', (...given: unknown[]) => void ours.push(given));
+  const entry = `/run-${rest.length}-${source.length}.cjs`;
+  const { loaded } = await load({ [entry]: `const log = __log;${source}` }, entry);
+  await run(loaded.default);
+  return { own, ours };
+};
+it.each([
+  'module.exports=async()=>log(42)',
+  'module.exports=async x=>{log(await 5)}',
+  'module.exports=async x=>{try{await 1}finally{log(await 2)}}',
+  'module.exports=async()=>(await 1,log(2))',
+  'const f=async a=>a&&await a;module.exports=async()=>log(await f(3))',
+  'module.exports=async()=>{if(1)await 1\nelse await 2\nfor(const x of [1])await x\nlog(await 3)}',
+  "module.exports = async () => { const f = Promise.resolve(function () { 'use strict'; return this === undefined; }); log((await f)(), (await f)?.(), (await f)``); }",
+  "function* g() { 'use strict'; log((yield 1)()); } const i = g(); i.next(); i.next(function () { 'use strict'; return this === undefined; });",
+  'let n = 0\nfunction* g() {\n  yield\n  [1].forEach(() => n++)\n}\n[...g()]\nlog(n)',
+  'const f = (...all) => all.length\nlog(f?.(), f?.(...[1, 2]), f?.(1))',
+  "log(new (class A { [null] = () => 3 })()['null'].name)",
+])('a counted program does what it did: %#', async (source) => {
+  const { own, ours } = await logs(source);
+  expect(own).not.toEqual([]);
+  expect(ours).toEqual(own);
+});
+
+it("a program's own array methods are not asked", () => {
+  const { filter } = Array.prototype;
+  const iterate = Array.prototype[Symbol.iterator];
+  let asked = 0;
+  const counted = <T extends (...all: never[]) => unknown>(real: T) =>
+    function (this: unknown, ...all: never[]) {
+      asked++;
+      return real.apply(this as never, all);
+    } as never;
+  const analysis = analyzeCjsSource('module.exports = () => import("node:path");', '/own.cjs');
+  const call = new Function('ª', 'const f = () => 1; return f?.(...(0, ª.h));');
+  stopPreciseCoverage();
+  try {
+    Array.prototype.filter = counted(filter);
+    analyzedCjsSource('module.exports = () => import("node:path");', analysis, '/own.cjs');
+    Array.prototype[Symbol.iterator] = counted(iterate);
+    call(asyncContext);
+  } finally {
+    Array.prototype.filter = filter;
+    Array.prototype[Symbol.iterator] = iterate;
+    startPreciseCoverage();
+  }
+  expect(asked).toBe(0);
+});
+
+it('a text of imports or comments alone ran', async () => {
+  for (const [entry, source] of [
+    ['/only.mjs', 'import "node:path";'],
+    ['/comment.cjs', '// nothing'],
+  ] as const) {
+    const { functions } = await load({ [entry]: source }, entry);
+    expect(functions.map(({ ranges }) => ranges[0])).toEqual([
+      { startOffset: 0, endOffset: source.length, count: 1 },
+    ]);
+  }
 });

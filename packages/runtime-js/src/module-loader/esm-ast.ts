@@ -127,11 +127,9 @@ export function renderEsmTransform(
   id: string,
 ): TransformResult {
   const counters = coverage.edits?.(source, id, true);
-  // Inside an export's own text: `__slots.default = (counted)`.
-  const [declarations = [], ...others] = plan.producers;
   const applied = applyEdits(
     source,
-    counters ? [declarations, counters, ...others] : plan.producers,
+    counters ? [counters[0], ...plan.producers, counters[1]] : plan.producers,
   );
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);

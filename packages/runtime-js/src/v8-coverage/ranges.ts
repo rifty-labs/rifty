@@ -6,6 +6,7 @@
  * one counts, `src/interpreter/bytecode-generator.cc`.
  */
 import { type Options, Parser, type Token } from 'acorn';
+import type { CoverageEdits } from '../module-loader/coverage-edits.ts';
 import type { EsmEdit } from '../module-loader/esm-edits.ts';
 
 interface Node {
@@ -34,9 +35,11 @@ export interface CoveredFunction {
 }
 
 export interface CoveragePlan {
-  readonly edits: readonly EsmEdit[];
+  readonly edits: CoverageEdits;
   readonly functions: readonly CoveredFunction[];
   readonly counters: number;
+  /** No statement stands in it. */
+  readonly silent: boolean;
 }
 
 /** A line end JSON leaves in a string would move the text's lines. */
@@ -44,7 +47,7 @@ const quoted = (text: string): string =>
   JSON.stringify(text).replace(/[\u2028\u2029]/g, (end) => `\\u${end.charCodeAt(0).toString(16)}`);
 const FUNCTION = /^(?:Arrow)?Function/;
 /** Around each insertion, a space of JavaScript's no source has: `Function.prototype.toString` drops what is between two. */
-const EDGE = '\v';
+const EDGE = '\f\v';
 
 /** `base`: the first counter's place among the realm's. */
 export function planCoverage(
@@ -59,14 +62,34 @@ export function planCoverage(
     onToken: tokens,
     preserveParens: true,
   }) as unknown as Node;
-  const edits: EsmEdit[] = [];
+  /** Of statements, outside every other edit of the same range, and of expressions, inside. */
+  const outer: EsmEdit[] = [];
+  const inner: EsmEdit[] = [];
   const functions: CoveredFunction[] = [];
   const claimed = new Set<number>();
+  /** What a call or a tagged template calls. */
+  const called = new Set<Node>();
   /** Where a function starts that V8 takes for one called on the spot. */
   const eager = new Set<number>();
   let counters = 0;
   /** Functions, classes and calls of `eval` so far. */
   let closures = 0;
+  /** Above 0: in code V8 sees is never reached; it compiles none of it, and lists none of its functions. */
+  let dead = 0;
+  const unreached = (never: boolean, read: () => void): void => {
+    if (never) dead++;
+    read();
+    if (never) dead--;
+  };
+  /** What a `break` here may leave, and whether one does. */
+  const targets: { readonly label?: string; left: boolean }[] = [];
+  const leaving = (label: string | undefined, read: () => void): boolean => {
+    const target = { ...(label !== undefined && { label }), left: false };
+    targets.push(target);
+    read();
+    targets.pop();
+    return target.left;
+  };
   /** Its value is what the program's own completion value is: a script's top level. */
   let completes = options.sourceType !== 'module';
   let own: CoveredFunction;
@@ -129,8 +152,8 @@ export function planCoverage(
     completes ? `{let ${mark}z=${count(at)}}` : `${count(at)};`;
   const edge = source.includes(EDGE) ? '' : EDGE;
   const inserted = (text: string): string => text && `${edge}${text}${edge}`;
-  const wrap = (start: number, end: number, open: string, close: string): void => {
-    edits.push({ start, end, open: inserted(open), close: inserted(close) });
+  const wrap = (start: number, end: number, open: string, close: string, to = outer): void => {
+    to.push({ start, end, open: inserted(open), close: inserted(close) });
   };
   const slot = (start: number, end: number): number => {
     own.slots.push({ start, end, at: counters });
@@ -143,12 +166,12 @@ export function planCoverage(
   };
   const enter = (name: string, start: number, end: number): CoveredFunction => {
     own = { name, start, end, at: counters++, slots: [] };
-    functions.push(own);
+    if (dead === 0) functions.push(own);
     return own;
   };
   /** Around an expression: `(count,expression)`. */
   const counted = (node: Node, at: number): void =>
-    wrap(node.start, node.end, `(${count(at)},`, ')');
+    wrap(node.start, node.end, `(${count(at)},`, ')', inner);
 
   /**
    * What a line end closes stays closed: a `)` of ours at its end would take the next line's `(` or `[` for its own.
@@ -161,29 +184,50 @@ export function planCoverage(
   const after = (node: Node, position: number, last: boolean): void => {
     if (claim(position) && !last) wrap(node.start, node.end, '', `;${counts(slot(position, -1))}`);
   };
-  const list = (statements: readonly Node[], last: boolean): void => {
+  /** Whether nothing after it is reached. */
+  const list = (statements: readonly Node[], last: boolean): boolean => {
     let end: Node | undefined;
     // V8 hoists a declaration out of its list, and drops `;`.
     for (const node of statements)
       if (node.type !== 'EmptyStatement' && node.type !== 'FunctionDeclaration') end = node;
-    for (const node of statements) statement(node, last && node === end);
+    let over = false;
+    for (const node of statements) {
+      if (over && node.type !== 'FunctionDeclaration') dead++;
+      const ended = statement(node, last && node === end);
+      if (over && node.type !== 'FunctionDeclaration') dead--;
+      over ||= ended;
+    }
+    return over;
   };
-  const body = (node: Node, at: number): void => {
+  const body = (node: Node, at: number, never = false): boolean => {
     wrap(node.start, node.end, `{${counts(at)}`, '}');
-    statement(node, false);
+    let over = false;
+    unreached(never, () => {
+      over = statement(node, false);
+    });
+    return over;
   };
+
+  /** What V8 knows of a condition before it runs: a literal, or `!` of one. */
+  function truth(node: Node): boolean | undefined {
+    const own = bare(node);
+    if (own.type === 'Literal' && !own.regex) return Boolean(own.value ?? own.bigint);
+    if (own.type !== 'UnaryExpression' || own.operator !== '!') return undefined;
+    const known = truth(own.argument);
+    return known === undefined ? undefined : !known;
+  }
 
   const expression = (node: Node | null): void => naming(() => visit(node));
 
-  function statement(node: Node, last: boolean): void {
+  /** Whether what follows it is never reached, as V8 sees it. */
+  function statement(node: Node, last: boolean): boolean {
     if (/^(?:Expression|Return|Throw)Statement$|^VariableDeclaration$/.test(node.type)) ends(node);
     switch (node.type) {
       case 'EmptyStatement':
-        return;
+        return false;
       case 'BlockStatement':
         after(node, node.end, last);
-        list(node.body, true);
-        return;
+        return list(node.body, true);
       case 'IfStatement': {
         const { consequent, alternate } = node;
         const { end } = alternate ?? consequent;
@@ -192,9 +236,10 @@ export function planCoverage(
         const other = alternate ? slot(consequent.end, alternate.end) : 0;
         if (continues) wrap(node.start, node.end, '', `;${counts(slot(end, -1))}`);
         expression(node.test);
-        body(consequent, then);
-        if (alternate) body(alternate, other);
-        return;
+        const known = truth(node.test);
+        const one = body(consequent, then, known === false);
+        const two = alternate ? body(alternate, other, known === true) : false;
+        return known === undefined ? one && two : known ? one : two;
       }
       case 'ForStatement':
       case 'ForInStatement':
@@ -213,34 +258,51 @@ export function planCoverage(
         visit(node.init);
         visit(node.left);
         expression(node.right);
+        const known = node.test
+          ? truth(node.test)
+          : node.type === 'ForStatement'
+            ? true
+            : undefined;
+        const never = known === false && node.type !== 'DoWhileStatement';
         expression(node.test);
-        expression(node.update);
-        body(node.body, round);
-        if (!continues) return;
+        unreached(never, () => expression(node.update));
+        const over =
+          !leaving(undefined, () => void body(node.body, round, never)) && known === true;
+        if (!continues) return over;
         const less = `${mark}.k[${base + left}]--`;
         // V8 goes past the count of what follows.
         if (node.type === 'ForInStatement')
-          wrap(node.right.start, node.right.end, `new(${mark}.v)(${base + left},(`, `))?.${'ª'}`);
+          wrap(
+            node.right.start,
+            node.right.end,
+            `new(${mark}.v)(${base + left},(`,
+            `))?.${'ª'}`,
+            inner,
+          );
         // With a binding for each round V8 counts what follows by the round, not by the exit.
         else if (node.type === 'ForStatement' && blocked && closures > before) {
           const { test, update } = node;
-          if (test) wrap(test.start, test.end, '(', `)||(${less},!1)`);
+          if (test) wrap(test.start, test.end, '(', `)||(${less},!1)`, inner);
           if (update) counted(update, left);
           else {
             const paren = tokens[index(node.body.start) - 1] as Token;
             wrap(paren.start, paren.end, count(left), '');
           }
         }
-        return;
+        return over;
       }
+      case 'BreakStatement':
       case 'ReturnStatement':
       case 'ThrowStatement':
-      case 'BreakStatement':
       case 'ContinueStatement':
         // Never counted.
         if (claim(node.end) && !last) slot(node.end, -1);
+        if (node.type === 'BreakStatement' && dead === 0) {
+          const target = targets.findLast(({ label }) => label === node.label?.name);
+          if (target) target.left = true;
+        }
         expression(node.argument);
-        return;
+        return true;
       case 'SwitchStatement': {
         // Of one that declares, V8 makes a block, whose last statement it is.
         const declares = (node.cases as Node[]).some(({ consequent }) =>
@@ -251,21 +313,27 @@ export function planCoverage(
         );
         after(node, node.end, last && !declares);
         expression(node.discriminant);
-        for (const clause of node.cases as Node[]) {
-          const at = slot(clause.start, clause.end);
-          expression(clause.test);
-          let colon = next(clause.test ? clause.test.end : clause.start + 7) as Token;
-          while (colon.type.label !== ':') colon = next(colon.end) as Token;
-          wrap(colon.start, colon.end, '', counts(at));
-          list(clause.consequent, true);
-        }
-        return;
+        let over = false;
+        let every = false;
+        const left = leaving(undefined, () => {
+          for (const clause of node.cases as Node[]) {
+            const at = slot(clause.start, clause.end);
+            expression(clause.test);
+            let colon = next(clause.test ? clause.test.end : clause.start + 7) as Token;
+            while (colon.type.label !== ':') colon = next(colon.end) as Token;
+            wrap(colon.start, colon.end, '', counts(at));
+            over = list(clause.consequent, true);
+            every ||= !clause.test;
+          }
+        });
+        return every && over && !left;
       }
       case 'TryStatement': {
         const handler = node.handler as Node | null;
         const finalizer = node.finalizer as Node | null;
         after(node, (finalizer ?? (handler as Node)).end, last);
         let final = 0;
+        let over: boolean;
         if (finalizer) {
           const keyword = next((handler ?? (node.block as Node)).end) as Token;
           final = slot(keyword.start, finalizer.end);
@@ -276,37 +344,41 @@ export function planCoverage(
             wrap(node.start, handler.end, 'try{', `;${counts(slot(handler.end, -1))}}`);
           const at = slot(handler.start, handler.end);
           claim(node.block.end);
-          list(node.block.body, true);
+          over = list(node.block.body, true);
           visit(handler.param);
-          entered(handler.body, at);
+          over = entered(handler.body, at) && over;
         } else {
           claim(node.block.end);
-          list(node.block.body, true);
+          over = list(node.block.body, true);
         }
-        if (finalizer) entered(finalizer, final);
-        return;
+        return (finalizer ? entered(finalizer, final) : false) || over;
       }
-      case 'LabeledStatement':
-        statement(node.body, last);
-        return;
+      case 'LabeledStatement': {
+        let over = false;
+        const left = leaving(node.label.name, () => {
+          over = statement(node.body, last);
+        });
+        return over && !left;
+      }
       case 'DebuggerStatement':
-        return;
+        return false;
       case 'WithStatement':
         expression(node.object);
         statement(node.body, false);
-        return;
+        return false;
       case 'ExpressionStatement':
         expression(node.expression);
-        return;
+        return false;
       default:
         visit(node);
+        return false;
     }
   }
   /** A `catch` or `finally` block, counted as entered. */
-  function entered(block: Node, at: number): void {
+  function entered(block: Node, at: number): boolean {
     claim(block.end);
     wrap(block.start, block.start + 1, '', counts(at));
-    list(block.body, true);
+    return list(block.body, true);
   }
 
   /** V8's `ParseAssignmentExpression`: a scope of names of its own. */
@@ -330,7 +402,12 @@ export function planCoverage(
         visit(node.left);
         const at = slot((next(node.left.end) as Token).start, node.right.end);
         counted(node.right, at);
-        visit(node.right);
+        const known = truth(node.left);
+        const never =
+          node.operator === '??'
+            ? known !== undefined && bare(node.left).raw !== 'null'
+            : known === (node.operator === '||');
+        unreached(never, () => visit(node.right));
         return;
       }
       case 'ConditionalExpression': {
@@ -338,9 +415,10 @@ export function planCoverage(
         while (alternate.type === 'ConditionalExpression') alternate = alternate.alternate;
         visit(node.test);
         counted(node.consequent, slot((next(node.test.end) as Token).start, node.consequent.end));
-        visit(node.consequent);
+        const known = truth(node.test);
+        unreached(known === false, () => visit(node.consequent));
         counted(node.alternate, slot((next(node.consequent.end) as Token).start, alternate.end));
-        visit(node.alternate);
+        unreached(known === true, () => visit(node.alternate));
         return;
       }
       case 'AwaitExpression':
@@ -348,7 +426,14 @@ export function planCoverage(
         const token = next(node.end);
         const position = token?.type.label === ';' ? token.end : node.end;
         if (claim(position))
-          wrap(node.start, node.end, `new(${mark}.j)(${base + slot(position, -1)},`, `)?.${'ª'}`);
+          // Called, it is a value: `x.ª()` would be a method's call.
+          wrap(
+            node.start,
+            node.end,
+            `${called.has(node) ? '(0,' : ''}new(${mark}.j)(${base + slot(position, -1)},`,
+            `)?.${'ª'}${called.has(node) ? ')' : ''}`,
+            inner,
+          );
         visit(node.argument);
         return;
       }
@@ -409,11 +494,17 @@ export function planCoverage(
           const at = slot((next(node.object.end) as Token).start, node.end);
           const { property } = node;
           if (property.type === 'PrivateIdentifier')
-            wrap(node.object.start, node.object.end, `new(${mark}.l)(${base + at},`, `)?.${'ª'}`);
+            wrap(
+              node.object.start,
+              node.object.end,
+              `new(${mark}.l)(${base + at},`,
+              `)?.${'ª'}`,
+              inner,
+            );
           else if (node.computed) counted(property, at);
           // The name stays the source's, between the quotes.
           else
-            edits.push({
+            inner.push({
               start: property.start,
               end: property.end,
               open: `${edge}[(${count(at)},"`,
@@ -437,15 +528,19 @@ export function planCoverage(
           if (first) counted(first.type === 'SpreadElement' ? first.argument : first, at);
           else {
             const paren = next(link.end) as Token;
-            wrap(paren.start, paren.end, '', `...(${count(at)},[])`);
+            wrap(paren.start, paren.end, '', `...(${count(at)},${mark}.h)`, inner);
           }
         }
+        called.add(bare(node.callee));
         if (node.callee.type === 'FunctionExpression') eager.add(node.callee.start);
         if (node.callee.name === 'eval') closures++;
         visit(node.callee);
         visitAll(node.arguments);
         if (open > 0) unnamed.pop();
         return;
+      case 'TaggedTemplateExpression':
+        called.add(bare(node.tag));
+        break;
       case 'Property':
         naming(() => {
           if (node.computed) visit(node.key);
@@ -546,7 +641,7 @@ export function planCoverage(
       // It takes the field's name.
       else if (!computed || bare(key).type === 'Literal') {
         const name = quoted(keyText(bare(key)));
-        wrap(value.start, value.end, `(${count(at)},{[${name}]:`, `}[${name}])`);
+        wrap(value.start, value.end, `(${count(at)},{[${name}]:`, `}[${name}])`, inner);
       } else wrap(first.start, first.end, `#${mark}f=${count(at)};`, '');
     });
     initializer('<static_initializer>', statics, (first, at) =>
@@ -597,5 +692,5 @@ export function planCoverage(
   if (directive) wrap(directive.start, directive.end, '', `;${counts(own.at)}`);
   else if (first) wrap(first.start, first.end, counts(own.at), '');
   list(program.body, true);
-  return { edits, functions, counters };
+  return { edits: [outer, inner], functions, counters, silent: !directive && !first };
 }

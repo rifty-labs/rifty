@@ -23,11 +23,10 @@ export function coverProcess(process: CoveredProcess): void {
   // A child in its parent's realm: the counters are one realm's.
   if (coverage.edits)
     throw new NotImplementedError('NODE_V8_COVERAGE', 'one measured program of a realm at a time');
-  startPreciseCoverage();
+  startPreciseCoverage(process.of);
   let last = 0;
   const { pid } = process.of;
   coverage.process = {
-    of: process.of,
     write() {
       const { vfs, directory, threadId, sourceMaps, tell } = process;
       // Two of one millisecond are two files.
