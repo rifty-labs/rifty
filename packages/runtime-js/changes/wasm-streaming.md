@@ -1,0 +1,1 @@
+- `WebAssembly.compileStreaming()` and `WebAssembly.instantiateStreaming()` work on a `fetch` or a `Response`, with Node's refusals; every call was refused (`NotImplementedError`), so a wasm loader fell back or failed.

@@ -67,7 +67,7 @@ Fetch/web-global bootstrap before guest code" → new short ADR citing it):
 
 - kernel host keeps `HOST_FETCH` capture (`install.ts:17-23`),
   `installFetchPlatformBindings()` (must run before any `Response` shadowing,
-  `platform.ts:30`), WebAssembly streaming ceilings (`fetch-keepalive.ts:15`),
+  `platform.ts:30`), WebAssembly streaming calls (`fetch-keepalive.ts:15`),
   and a call-time thunk for `NODE_NETWORK_FETCH`
   (`packages/io/src/host-fetch.ts:12-15`);
 - Fetch classes install moves into the guest-running bundles

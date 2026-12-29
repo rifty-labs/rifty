@@ -19,6 +19,7 @@ import { baseBuiltins } from '../groups/base.ts';
 import { webStreamsBuiltins } from '../groups/web-streams.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { publicNodeProcess } from '../process-public.ts';
+import { setStreamingResponse } from '../wasm-streaming.ts';
 import { nodeWebSocketUrl } from './generated/asset-url.ts';
 import createFetchClasses, { type FetchClasses, type UndiciBindings } from './generated/classes.js';
 import {
@@ -123,6 +124,7 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
     FormData: classes.FormData,
     fetch: createGuestFetch(classes, bindings, nativeFetch),
   });
+  setStreamingResponse(classes.Response as unknown as typeof Response);
   if (target !== globalThis) return;
   captureRealmWebClasses();
   openWebSockets(bindings);

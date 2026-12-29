@@ -135,6 +135,7 @@ import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
 import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
+import { wasmStreamingProgram } from './wasm-streaming-program.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts';
@@ -537,6 +538,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': activeResourcesProgram },
     argv: ['main.js'],
   },
+  { name: 'wasm-streaming', files: { 'main.js': wasmStreamingProgram }, argv: ['main.js'] },
   {
     name: 'dns-result-order-option',
     files: {

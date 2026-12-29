@@ -13,11 +13,7 @@ import {
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '@riftydev/kernel';
-import {
-  type NodeFetch,
-  installFetchGlobals,
-  installWebAssemblyStreamingCeilings,
-} from '../builtins/fetch-globals.ts';
+import { type NodeFetch, installFetchGlobals } from '../builtins/fetch-globals.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import {
@@ -29,6 +25,7 @@ import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-ide
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
+import { installWebAssemblyStreaming } from '../builtins/wasm-streaming.ts';
 import {
   awaitDrain,
   drainProgramEntry,
@@ -208,7 +205,7 @@ export function installNoCoiChildWorker({
       refreshRuntimeJsProcessBuiltin();
       installTimerGlobals();
       installEventLoopKeepalive();
-      installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
+      installWebAssemblyStreaming(globalThis.WebAssembly);
       installFetchGlobals(fetch);
       installHostAsyncKeepalive();
       installConsole({
