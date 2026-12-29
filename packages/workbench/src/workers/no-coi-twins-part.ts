@@ -10,7 +10,7 @@ import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
 export const nativeTwins: NoCoiTwinsPart<() => Promise<NoCoiTwinsModule>> = {
   capability: 'native-twins',
-  owner: () => import('./no-coi-twin-preparation.ts'),
+  owner: undefined as never,
   launch: async (call, cwd, entry) => {
     const [{ invocationTwins }] = await Promise.all([
       import('./no-coi-twin-rules.ts'),

@@ -12,8 +12,11 @@ import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import type { NoCoiNodeComposition } from './no-coi-owner-composition.ts';
 import { noCoiNet } from './no-coi-net.ts';
-import { noCoiShell } from './no-coi-project-shell.ts';
-import { nativeTwins } from './no-coi-twins-part.ts';
+import { realmHeld } from '@riftydev/net/internal/builtins';
+import { noCoiCaller, noCoiNpmImageUrl } from '@riftydev/runtime-js/internal';
+import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
+import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
+import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
 /**
  * Stock's Node list, every capability's part (ADR-0622): one list for both Node realms. Child realms
@@ -32,10 +35,38 @@ export const composition: NoCoiNodeComposition = {
     nodeTestBuiltins,
     netBuiltins,
   ],
-  shell: noCoiShell,
+  shell: {
+    capability: 'shell',
+    install: installProjectShell,
+    enterProgram: async (entry, call) => {
+      if (originalNpm() || !isNpmEntry(entry)) return undefined;
+      const { enterNpm } = await import('./npm-process.ts');
+      const mount = () => {
+        while (call(NPM_MOUNT, {}) === 'pending');
+      };
+      return enterNpm(entry, globalThis.process, {
+        install: (message) => call(NPM_INSTALL, { ...message, caller: noCoiCaller() }),
+        ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
+      });
+    },
+  },
   fetch: nodeFetch,
   net: noCoiNet,
-  twins: nativeTwins,
+  twins: {
+    capability: 'native-twins',
+    owner: undefined as never,
+    launch: async (call, cwd, entry) => {
+      const [{ invocationTwins }] = await Promise.all([import('./no-coi-twin-rules.ts'), realmHeld()]);
+      return invocationTwins((name, version) => {
+        let request: unknown = { cwd, entry, name, version };
+        for (;;) {
+          const reply = call('twin.prepare', request) as PreparedTwins | number;
+          if (typeof reply !== 'number') return reply;
+          request = reply;
+        }
+      });
+    },
+  },
 };
 
 /**
