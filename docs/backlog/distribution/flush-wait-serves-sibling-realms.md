@@ -36,7 +36,11 @@ Nor is a child's port free at once: one that waits for a file answer when the ow
 2 s, its reply file unmarked), and past the stop every child that asks the fs waits. Measured 2026-12-29 (Chromium,
 one run each, a child that writes on a timer and serves a port, `stopResident()`): the port free 2.1 s after the
 call settled; 0.5 s on main (1653727519, no stop: the child is seldom waiting; there it lost 249 of the 767
-writes it saw done, reported `false`). Ended ahead of the owner's own end they would
+writes it saw done, reported `false`). A dev server's own case did not show it (2026-12-29, 130 stop-and-start-again
+rounds on each side, head 1290012fde and main ed695c133b: a program that forks a listening, `fs.watch`ing child, idle
+and with 1 or 50 files saved at the call; `vite`, which listens in the owner's realm; `npm run dev`): the same port
+every time, no `EADDRINUSE`, the first port free at most 10 ms after the call on both. How many rounds caught the
+child waiting was not read; `restart()` leaves it only ms. Ended ahead of the owner's own end they would
 meet ADR-0548's retention: the same measurement as below.
 
 What would close it: one state "past the stop no serving", the children's and the owner's. The owner ends
