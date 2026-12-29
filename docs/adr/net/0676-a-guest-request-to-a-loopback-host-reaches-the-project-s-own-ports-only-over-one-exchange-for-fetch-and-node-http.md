@@ -57,11 +57,20 @@ flattened to an object, a server process's death unseen.
   another name (tests: `outside.localhost`).
 - Silence refuses nothing: the table of ports (ADR-0671), in no-COI a Web Lock, tells who holds the
   port, so a server busy in synchronous code (a build) is waited for, as its backlog is in Node. The
-  client asks for the holder every 500 ms until it is accepted, and the holder by a `probe` frame. One
+  client asks for the holder every 500 ms until it has the answer's head, and the holder by a `probe` frame. One
   that let go is `read ECONNRESET`; the run that has the port but never heard the request (it opened
   its channel after) gets it again, as in ADR-0671; without the table that is a reset too. Nobody
   there: `ECONNREFUSED`, at once with the table, after 500 ms without. Rejected: one waiting request for the lock instead of the
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
+- **No request runs twice for a lost frame.** A page loses the `BroadcastChannel` messages that come while a debugger
+  pauses it; a Worker loses none. A realm numbers its first frames; the server keeps, for a client's realm, the number
+  of the first one it heard: all behind it were heard. The number of a realm that is gone goes as the next client comes. To a `probe` it says `accept` again while it
+  works, `answered` once the head is out, `unseen` only before that number. `answered` without a head is `socket
+  hang up`. A `head` names its realm as an `accept` does, which may be the one lost. The preview's bridge then asks a `GET` or `HEAD` of a page once more, as a browser does where a connection
+  it had ends without an answer; Node's client repeats nothing. Rejected: the ids of the requests that ran, for a
+  time (a pause has no end), or until the client confirms (a frame more for each request).
+  Not cured (`backlog/net/preview-messages-in-a-debugger-pause.md`): a `chunk` or `end` lost behind the head, a server
+  that closed as its answer without a body was lost, and a port that changes hands without a table.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.
 - npm `undici` goes over a socket of its own (ADR-0689). undici's connection pool is not carried. A streamed upload
@@ -69,7 +78,9 @@ flattened to an object, a server process's death unseen.
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 
-- Correlation: none added; the sibling route leaves the preview's request ids.
+- Correlation: none added; the sibling route leaves the preview's request ids. The number of a first frame is that of
+  `connectionName` (ADR-0707), counted per realm; the ended sockets of a port (`serveUpgrades`) are kept by id, as an
+  `open` has no number.
 - Lock: `navigator.locks` guards OPFS owners elsewhere; here it signals a realm's death and a bound
   port, guards no state.
 - Backpressure: credit in bytes; the WebSocket bridge and the preview have none to share.

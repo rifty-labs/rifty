@@ -1,8 +1,29 @@
-// ADR-0623's check as one ES module program, so each host runs it over the builtins it ships
-// (workbench in process, the isolate guest in a sandbox). `main.mjs` exports `differ`:
-// each Node v24.16.0 name whose named import or namespace read differs from the default export's
-// property, or that the namespace lacks. `missing`: per module, the names that read `undefined`; `threw`: whose read throws.
-import { nodeBuiltinExports } from '@riftydev/io';
+// ADR-0623's check as one ES module program, so each host runs it over the builtins it ships (workbench
+// in process, the isolate guest in a sandbox, both browser hosts). `main.mjs` exports `differ`: each Node
+// v24.16.0 name whose named import or namespace read differs from the default export's property, or that
+// the namespace lacks. Per module: `lacked`, the names its object has no key of; `missing`, those that
+// read `undefined`. `threw`: whose read throws.
+// The file, not the package: Playwright cannot compile io's root.
+import { nodeBuiltinExports } from '../../packages/io/src/generated/node-builtin-exports.ts';
+
+/**
+ * Of the loader's list (`runtime-js/src/module-loader/builtin-names.ts`), what the isolate guest's objects
+ * alone lack: its test holds each still lacking, the in-process one every other name.
+ */
+export const ISOLATE_LACKS = {
+  crypto:
+    'Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify diffieHellman generateKey generateKeyPair generateKeyPairSync generateKeySync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt scrypt scryptSync sign verify',
+  perf_hooks: 'eventLoopUtilization',
+  url: 'URLPattern',
+};
+/** Of `names`, those the objects have after all; `lacked`: the program's export. */
+export const staleOn = (names: Record<string, string>, lacked: Record<string, string[]>) =>
+  Object.entries(names).flatMap(([module, list]) =>
+    list
+      .split(' ')
+      .filter((name) => !lacked[module]?.includes(name))
+      .map((name) => `node:${module} ${name}`),
+  );
 
 const CHECK = `
 const THREW = Symbol('threw');
@@ -34,8 +55,11 @@ const same = (a, b) => {
 export const differ = [];
 export const missing = {};
 export const threw = [];
+export const lacked = {};
 for (const [module, list, m] of modules) {
   const named = m.named();
+  const own = new Set(Object.keys(m.def));
+  lacked[module] = list.filter((name) => !own.has(name));
   for (const [j, name] of list.entries()) {
     // A missing name reads undefined either way: the namespace must still carry it.
     if (!(name in m.ns)) differ.push(\`node:\${module} \${name} (not in ns)\`);

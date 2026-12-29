@@ -297,16 +297,14 @@ const PROGRAM_IO = {
   'streams/host.ts': /["']fs\.streams["']/u,
   'streams/node/generated/node-streams.js': /"internal\/streams\/duplexify":\s*function/u,
   'streams/node/generated/node-webstreams.js': /"internal\/webstreams\/util"/u,
-  'generated/node-builtin-exports.ts': /AssertionError CallTracker ok fail/u,
 };
 
 /**
- * Nothing before a Node program runs uses io past `NO_COI_START_IO`: Node's streams, a builtin's Node
- * names, events, `Buffer`, primordials come with what runs one, never in the no-COI owner's start set
- * (ADR-0620). By the source maps of io's packed `dist`: the files the packed consumer's toolchain start
+ * Nothing before a Node program runs uses io past `NO_COI_START_IO`: Node's streams, events, `Buffer`,
+ * primordials come with what runs one, never in the no-COI owner's start set (ADR-0620). By the source maps of io's packed `dist`: the files the packed consumer's toolchain start
  * set (`eager`) takes from it, and those its `internal/primitives` entry (what that start graph imports
  * of io) reaches, are built from `NO_COI_START_IO` alone: a host loading `dist` unbundled fetches the
- * rest with the program too. And Node's streams and names are in one file of the runner (one instance).
+ * rest with the program too. And Node's streams are in one file of the runner (one instance).
  */
 export async function provePackedProgramIoOutOfStartSet(root, report) {
   const dist = resolve(root, 'node_modules/@riftydev/io/dist');
@@ -352,6 +350,12 @@ export async function provePackedProgramIoOutOfStartSet(root, report) {
       1,
       `io's ${module} is not in exactly one file fetched with the no-COI owner's program`,
     );
+  // The table of Node's names is the tests' (ADR-0623): a program's loader has the lacking ones.
+  assert.deepEqual(
+    await servedHolding(root, row.runner.eager, /AssertionError CallTracker ok fail/u),
+    [],
+    "io's generated/node-builtin-exports.ts is fetched with the no-COI owner's program",
+  );
 }
 
 /**

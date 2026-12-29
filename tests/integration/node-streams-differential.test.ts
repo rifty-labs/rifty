@@ -95,9 +95,6 @@ const HOST_TARGET = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // This realm tells no place of a throw, as the isolate; the browser hosts do.
 // TODO(backlog: runtime-js/isolate-fatal-report-header)
 const NO_PLACE = 'runtime-js/isolate-fatal-report-header';
-// `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
-// TODO(backlog: runtime-js/process-argv0-in-warning-hint)
-const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 // TODO(backlog: runtime-js/file-url-host-error-platform)
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/process-stdio-writable-end-surface)
@@ -145,14 +142,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       NO_PLACE,
       "\nError [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js v24.16.0\n",
       "Error: Unhandled error. ('str') {\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js v24.16.0\n",
-    ),
-  },
-  // The `(Use `rifty --trace-warnings …`)` hint; the warnings' text and classes are Node's.
-  'e3-max-listeners': {
-    stderr: pin(
-      IDENTITY,
-      '(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 end listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 data listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n',
-      '(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 end listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n(Use `rifty --trace-warnings ...` to show where the warning was created)\n(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 data listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n',
     ),
   },
   'f1-file-url': {
@@ -225,13 +214,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced isInteger called',
-    ),
-  },
-  'p4-binding-paths': {
-    stderr: pin(
-      IDENTITY,
-      '(node:<pid>) [DEP0135] DeprecationWarning: ReadStream.prototype.open() is deprecated\n(Use `node --trace-deprecation ...` to show where the warning was created)\n',
-      '(node:<pid>) [DEP0135] DeprecationWarning: ReadStream.prototype.open() is deprecated\n(Use `rifty --trace-deprecation ...` to show where the warning was created)\n',
     ),
   },
   't1-tick-order: Readable.map().toArray() beside 12 promise jobs': {

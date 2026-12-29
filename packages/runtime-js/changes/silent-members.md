@@ -1,0 +1,4 @@
+- `process.abort()`, `process.ref()`, `process.unref()`, `process.availableMemory()`, `process.threadCpuUsage()`, `util.getCallSites()` and `module.findPackageJSON()` work as in Node; they read `undefined`. `process.resourceUsage()` and `new crypto.X509Certificate()` refuse by name.
+- `process.versions.openssl` is there on every host but `isolate-host`: the version `node:crypto` is built from. `npm install ssh2` failed without it.
+- `import.meta.resolve()` of a path, or of an `exports` or `imports` target, that is not there gives its URL, as Node; it threw. It takes a `URL`. `import` of such a target fails with Node's `ERR_MODULE_NOT_FOUND`.
+- `async_hooks.createHook().enable()` and `.disable()` return the hook, as in Node (its callbacks still never run); a program that kept what `enable()` gives failed on `undefined`.

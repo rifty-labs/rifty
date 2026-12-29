@@ -22,6 +22,7 @@ const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const OPENSSL = `${ROOT}packages/runtime-js/src/node-crypto/generated/openssl-version.ts`;
 const HTTP_PARSER = `${ROOT}packages/runtime-js/src/node-http-parser/load.ts`;
 const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts`;
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
@@ -97,6 +98,7 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
+  [OPENSSL]: () => ({ contents: 'export const OPENSSL_VERSION = undefined;\n', loader: 'ts' }),
   // Nor `http-parser.wasm`: a request over a program's own socket is refused by name.
   [HTTP_PARSER]: () => ({
     contents: `import { NotImplementedError } from '@riftydev/io';

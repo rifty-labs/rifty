@@ -1,0 +1,2 @@
+- Which names of a builtin an `import` links is settled when the program first loads the module, as in Node: a name deleted before that, by a `--require` file for one, is a `SyntaxError`, and one added after it is not in the namespace. Both used to link.
+- `process.getBuiltinModule(id)` calls no `module.registerHooks()` hook and does not settle those names, as Node's.

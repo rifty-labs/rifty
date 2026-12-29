@@ -1,11 +1,37 @@
 import { type NextCommit, makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
-import { alternate, checkIndex, reserveIndex } from '../index-lock.ts';
+import { checkIndex, prefix } from '../index-lock.ts';
+import type { Repository } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
 import { commandFileSystem, lstatOrNull } from './_shared.ts';
-import { gitFs } from './_sync-vfs.ts';
+import { alternate, gitFs } from './_sync-vfs.ts';
+
+/** Once per commit, inside a turn after checkIndex. The owner releases it before post-commit; an
+ * abort does at once, for the hook may go on. A commit already being written holds the turn. */
+async function reserveIndex(repo: Repository, parent: string, name: string, signal?: AbortSignal) {
+  let release!: () => void;
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const exited = navigator.locks.request(`${prefix(repo)}${parent}:${name}`, {}, () => {
+    entered();
+    return done;
+  });
+  signal?.addEventListener('abort', release, { once: true });
+  if (signal?.aborted) release();
+  await Promise.race([ready, exited]);
+  return async () => {
+    signal?.removeEventListener('abort', release);
+    release();
+    await exited;
+  };
+}
 
 export function commitIndex(ctx: CommandContext, root: string) {
   const fs = commandFileSystem(ctx);

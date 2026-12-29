@@ -4,7 +4,7 @@ status: draft
 title: node:dns resolve* browser-safe fetch/DoH subset
 created: 2026-06-19
 why: dns.resolve* is only tracked inside the aggregate loud-stub backlog, but fetch-backed DNS lookups can unblock HTTP/WebSocket-oriented packages without pretending to provide OS resolver semantics
-user_story: As a developer running a package that calls `dns.resolve4()`, `dns.resolve6()`, or `dns.promises.resolve*()` before choosing an HTTP/WebSocket endpoint, I want those DNS lookups to work in the browser, but today all non-localhost resolve calls throw `NotImplementedError`.
+user_story: As a developer running a package that calls `dns.resolve4()`, `dns.resolve6()`, or `dns.promises.resolve*()` before choosing an HTTP/WebSocket endpoint, I want those DNS lookups to work in the browser, but today every `resolve*` call answers `NotImplementedError` in its callback or promise.
 sources: [docs/backlog/runtime-js/node-builtins-loud-stub-capability-gaps.md, docs/backlog/process-meta/compat-matrix-coverage-debt.md, "subagent audit 2026-06-19"]
 code: [packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
@@ -12,7 +12,8 @@ code: [packages/runtime-js/src/builtins/null-net-stubs.ts]
 ## Context
 
 `dns.lookup('localhost')` is intentionally supported for Vite-style local bind
-selection, while `dns.resolve*` and promise variants are loud stubs. The broad
+selection, while `dns.resolve*` and promise variants refuse by name where Node
+tells a DNS failure (2026-12-28: a throw in the call kept browser-sync from starting). The broad
 `node-builtins-loud-stub-capability-gaps` item records the absence and says a
 DoH-backed `dns.resolve` would need promotion to its own work item. This file is
 that promoted item.
