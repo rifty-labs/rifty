@@ -143,3 +143,7 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   Together −7.4 KB gzipped of the start set. The isolate guest has the class in its bundle: its `structuredClone` needs it at start.
   Rejected: the codec of `serialization: 'advanced'` (−2 KB): it takes built-ins before a program's code, and carries a Worker's
   fatal error to its parent: without the file the parent would be told another one.
+- 2026-12-29 — the parser of `.env` files into `node-options.js` (9 KB gzipped): `--env-file` has read it by then.
+  A client's WebSocket upgrade is a chunk net `import()`s, as its `strict.ts`: opening one is asynchronous anyway.
+  Rejected: that upgrade in `node-sockets.js`, handed to net through io: net alone, which opens one today, could not.
+  `spawnSync` and its two follow the work on them.

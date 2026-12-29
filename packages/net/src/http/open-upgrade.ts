@@ -1,14 +1,17 @@
-import { nodeNetwork } from '@riftydev/io';
+import { hasPortTable, nodeNetwork } from '@riftydev/io';
 import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import { type PortAnswer, checkTarget } from '../port-exchange.ts';
+import { localServer } from '../port-registrations.ts';
 import { isPortBound } from '../registry.ts';
+import { connResetException } from './client-connection.ts';
 import { socketRefusal } from './client-socket.ts';
 import {
+  type ClientUpgrades,
   type UpgradeOptions,
   connRefusedError,
-  openNativeWebSocketClientUpgrade,
-  openWebSocketClientUpgrade,
+  loadUpgrades,
+  upgradesHere,
 } from './client-upgrade.ts';
 import { CROSS_REALM_PROBE_MS } from './exchange.ts';
 
@@ -24,6 +27,16 @@ export interface Handshake extends UpgradeOptions {
   /** As the program gave them. */
   readonly sent: readonly (readonly [string, string])[];
   readonly signal: AbortSignal;
+}
+
+/** A server that began to listen on `port` while the file came is not the one asked for. */
+async function loadFor(port: number | undefined, address: string): Promise<ClientUpgrades> {
+  if (port === undefined) return loadUpgrades();
+  const holder = async () => localServer(port) ?? (await portHolder(port, hasPortTable()));
+  const [asked, upgrades] = await Promise.all([holder(), loadUpgrades()]);
+  if ((await holder()) !== asked)
+    throw asked === 0 ? connRefusedError(address, port) : connResetException('socket hang up');
+  return upgrades;
 }
 
 /**
@@ -48,11 +61,13 @@ export async function openUpgrade(
     checkTarget(opts.target);
     nodeNetwork()?.upgradeHeaders?.(opts.url, opts.headers);
   }
+  const upgrades = upgradesHere() ?? (await loadFor(port, address));
+  signal.throwIfAborted();
   return new Promise((onResponse) => {
     const opened =
       port === undefined
-        ? openNativeWebSocketClientUpgrade(opts)
-        : openWebSocketClientUpgrade({
+        ? upgrades.openNativeWebSocketClientUpgrade(opts)
+        : upgrades.openWebSocketClientUpgrade({
             ...opts,
             port,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,

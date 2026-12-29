@@ -1,0 +1,1 @@
+- The code of a client's WebSocket handshake comes with the first one, as a chunk of its own: the start bundle is smaller. A handshake whose chunk does not come ends in the request's `error`.
