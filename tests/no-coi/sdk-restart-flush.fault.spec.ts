@@ -197,7 +197,7 @@ for (const writer of [true, false])
   }) => {
     await page.goto('/no-coi-harness.html');
     const value = await withSandbox<
-      { report: unknown; status: string; seen: number; saved: number; out: string },
+      { report: unknown; status: string; seen: number; saved: number; out: string; more: string },
       string
     >(
       page,
@@ -208,7 +208,7 @@ for (const writer of [true, false])
       sandbox.runtime.on((event) => {
         if (event.type === 'stdout') for (const [, n] of event.chunk.matchAll(/W (\\d+)/g)) seen = Number(n);
       });
-      const held = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: 1000 })));");
+      const held = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: 2000 })));");
       if (!held.ok) throw new Error('native boundary patch failed');
       if (${writer}) {
         const writing = await sandbox.runtime.eval("const fs = require('node:fs'); let n = 0; setInterval(() => { fs.writeFileSync('/n.txt', String(++n)); console.log('W ' + n); }, 10); 1");
@@ -216,12 +216,16 @@ for (const writer of [true, false])
       }
       const project = sandbox.project({ root: '/cmd' });
       await project.fs.writeFile('package.json', '{"name":"cmd","version":"1.0.0"}');
-      const active = project.run('echo written > out.txt && echo ENTERED && sleep 0.3');
+      const active = project.run('echo written > out.txt && echo ENTERED');
       await new Promise((entered) => active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); }));
       const status = active.completion.then((outcome) => outcome.status);
+      // The command is done but for its own flush, held 2 s; the restart's waits for one write more, so
+      // the command's outcome comes first.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      sandbox.runtime.writeFile('/more.txt', 'more');
       const { report } = await restart();
       const saved = await sandbox.fs.readFile('/n.txt', 'utf8').then(Number, () => 0);
-      return { report, status: await status, seen, saved, out: await project.fs.readFile('out.txt', 'utf8') };
+      return { report, status: await status, seen, saved, out: await project.fs.readFile('out.txt', 'utf8'), more: await sandbox.fs.readFile('/more.txt', 'utf8') };
       `,
     );
     console.log(`a command ends during the flush: ${JSON.stringify(value)}`);
@@ -229,6 +233,7 @@ for (const writer of [true, false])
       report: { unflushedWrites: true, resident: null },
       status: 'exited', // before the Worker went
       out: 'written\n',
+      more: 'more',
     });
     // What the report is for: the writer's last writes are not there.
     if (writer) expect(value.saved).toBeLessThan(value.seen);
