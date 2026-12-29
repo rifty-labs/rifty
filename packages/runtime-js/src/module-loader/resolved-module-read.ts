@@ -236,9 +236,9 @@ export function readResolvedModule(
       tscTwinSource(scope, filePath, twinHook) ??
       twinEntrySource(scope, filePath, text, twinHook))
     : text;
-  // `raw` has lost a BOM, `cjs` a hashbang: the source equal to both is all of the file.
+  // `raw` has lost a BOM, `cjs` has `//` for a `#!`: the source equal to both is all of the file.
   if (kind === 'esm' && !typescript && source === raw && source === cjs)
-    store?.decoded(filePath, source, bytes);
+    store?.decoded?.(filePath, source, bytes);
   return {
     id: filePath,
     twinCandidate,

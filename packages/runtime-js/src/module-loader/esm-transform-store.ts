@@ -23,9 +23,9 @@ export const ESM_STORE_MAX_FRAME = 1024 * 1024 - 64 * 1024;
 export interface EsmTransformStore {
   /**
    * The module file `id` was read: `source` is what a replacing UTF-8 decoder gives for `bytes`, all
-   * of them. Its key may be made from them.
+   * of them. Its key may be made from them; a store that makes none so has no use for this.
    */
-  decoded(id: string, source: string, bytes: Uint8Array): void;
+  decoded?(id: string, source: string, bytes: Uint8Array): void;
   /** The record stored for `source` loaded as `id`, or `undefined`. */
   get(id: string, source: string, markTopLevelAwaits: boolean): EsmPlanRecord | undefined;
   /** Offers the record this realm just made from `source`. */
@@ -108,7 +108,7 @@ export function decodeEsmStorePut(
 
 export function createEsmTransformStoreClient(
   options: EsmTransformStoreClientOptions,
-): EsmTransformStore {
+): Required<EsmTransformStore> {
   const { call, callBinary, admits } = options;
   const codeId = options.codeId ?? CODE_ID;
   let on = true;

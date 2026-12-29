@@ -79,8 +79,12 @@ describe('one file: the key of its source', () => {
     'no last line end': [utf8(text.trimEnd()), text.trimEnd(), 0],
     // The source is not all of the file.
     'a BOM': [bytes([0xef, 0xbb, 0xbf], text), text, 1],
-    'a hashbang': [utf8(`#!/usr/bin/env node\n${text}`), `\n${text}`, 1],
-    'a BOM and a hashbang': [bytes([0xef, 0xbb, 0xbf], `#!node\n${text}`), `\n${text}`, 1],
+    'a hashbang, read as a comment of its length': [
+      utf8(`#!/usr/bin/env node\n${text}`),
+      `///usr/bin/env node\n${text}`,
+      1,
+    ],
+    'a BOM and a hashbang': [bytes([0xef, 0xbb, 0xbf], `#!node\n${text}`), `//node\n${text}`, 1],
     // The source is all of the file and need not encode to it.
     'U+FFFD of its own': [utf8(big('\ufffd')), big('\ufffd'), 1],
     'a byte that starts nothing': [bytes('//', [0x80], `\n${text}`), `//\ufffd\n${text}`, 1],
@@ -94,12 +98,23 @@ describe('one file: the key of its source', () => {
   };
   for (const [name, [file, source, encodes]] of Object.entries(rows))
     it(name, async () => {
-      expect(new TextDecoder().decode(file).endsWith(source)).toBe(true);
+      expect(new TextDecoder().decode(file).replace(/^#!/, '//')).toBe(source);
       const { keys, load } = program({ 'm.mjs': file });
       expect((await load('m.mjs')).v).toBe(/v = '(.*)'/.exec(source)?.[1]);
       expect(keys).toEqual([keyOf(source)]);
       expect(encoded).toBe(encodes);
     });
+
+  it('a file with a hashbang is as long as its source, and its bytes make no key', async () => {
+    const file = utf8(`#!node\n${text}`);
+    const source = `//node\n${text}`;
+    expect(file.length).toBe(utf8(source).length);
+    const { keys, load } = program({ 'm.mjs': file });
+    await load('m.mjs');
+    expect(encoded).toBe(1);
+    expect(keys).toEqual([keyOf(source)]);
+    expect(keys[0]).not.toContain(createHash('sha512').update(file).digest('hex'));
+  });
 
   it('asks from the floor of source units, whatever the bytes', async () => {
     const at = (units: number) => `//${'é'.repeat(units - 2)}`;
