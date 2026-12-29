@@ -50,7 +50,9 @@ export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from 
 export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
+  isOwnTarget,
   openHostBroadcastChannel,
+  ownTarget,
 } from './host-broadcast-channel.ts';
 export {
   DEFAULT_GUEST_MAX_CPUS,

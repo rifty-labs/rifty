@@ -6,6 +6,7 @@ import {
   Buffer,
   NotImplementedError,
   openHostBroadcastChannel,
+  ownTarget,
   unpooledFromString,
 } from '@riftydev/io';
 import {
@@ -244,7 +245,7 @@ export function openWebSocketClientUpgrade(
     }
   };
 
-  for (const channel of channels) channel.addEventListener('message', onMessage);
+  for (const channel of channels) ownTarget(channel).addEventListener('message', onMessage);
   void holdRealm().then(() => {
     if (closed) return;
     post({
@@ -369,7 +370,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): ClientUp
   };
 
   native.addEventListener('open', onOpen);
-  native.addEventListener('message', onMessage);
+  ownTarget(native).addEventListener('message', onMessage);
   native.addEventListener('close', onClose);
   native.addEventListener('error', onError);
   socket.once('close', cleanup);

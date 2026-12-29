@@ -3,6 +3,7 @@ import {
   type StdinState,
   deferPool,
   deferTask,
+  ownTarget,
   sleepSync,
   unpooledCopy,
 } from '@riftydev/io';
@@ -40,6 +41,8 @@ interface InputHandle {
 export interface NodeStdin extends EventEmitter {
   isTTY: boolean;
   fd: number;
+  /** The installed stream's; the bare emitter before it has none. */
+  readonly readableEnded?: boolean;
   setEncoding(encoding?: string | null): NodeStdin;
   resume(): NodeStdin;
   pause(): NodeStdin;
@@ -436,6 +439,7 @@ export function makeStdinReader(
         })
       : null;
   const fd: StdinFdSource = {
+    isFile,
     get closed() {
       return closed;
     },
@@ -504,7 +508,7 @@ export function makeStdinReader(
   };
   Object.defineProperty(stdin, STDIN_FD, { value: fd });
   if (port) {
-    port.onmessage = (ev: MessageEvent): void => {
+    ownTarget(port).onmessage = (ev: MessageEvent): void => {
       const data = ev.data;
       if (typeof data === 'string' || data instanceof Uint8Array) push(data);
       else if (isStdinEofFrame(data)) end();

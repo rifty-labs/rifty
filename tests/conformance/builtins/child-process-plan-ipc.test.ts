@@ -50,10 +50,25 @@ describe('child_process validated stdio + optional default-JSON IPC plan', () =>
     const after = globalProcessManager.list().length;
 
     expect(error).toMatchObject({
-      name: 'TypeError',
-      code: 'ERR_INVALID_ARG_VALUE',
+      name: 'Error',
+      code: 'ERR_IPC_ONE_PIPE',
+      message: 'Child process can have only one IPC pipe',
     });
     expect(after).toBe(before);
+  });
+
+  it('refuses IPC over a standard stream and extra pipes by name', () => {
+    for (const fd of [0, 1, 2]) {
+      const stdio = ['pipe', 'pipe', 'pipe'];
+      stdio[fd] = 'ipc';
+      expect(() => spawn('node', ['kid.js'], { stdio })).toThrow(/child_process.spawn.stdio/);
+    }
+    // Node skips holes but passes the original fd to the child. Sending there fails.
+    const sparse = ['pipe', 'pipe', 'pipe'];
+    sparse[4] = 'ipc';
+    expect(() => spawn('node', ['kid.js'], { stdio: sparse })).toThrow(/child_process.spawn.stdio/);
+    const stdio = ['pipe', 'pipe', 'pipe', 'ipc', 'pipe'];
+    expect(() => spawn('node', ['kid.js'], { stdio })).toThrow(/pipe at fd 4/);
   });
 
   it('keeps plain spawn IPC-absent and gives nodemon fork four null stdio slots', () => {
@@ -134,6 +149,21 @@ describe('child_process finite ps/kill gap siblings', () => {
     ),
   );
   afterAll(() => installChildCommandExecutor(null));
+
+  it('refuses an IPC fd for a non-Node command at spawn', () => {
+    writeFileSync('/run.sh', '#!/bin/sh\necho bad');
+    const stdio = ['pipe', 'pipe', 'pipe', 'ipc'];
+    for (const [file, ...args] of [
+      ['sh', '-c', 'echo bad'],
+      ['sh', '/run.sh'],
+      ['/run.sh'],
+      ['git', 'status'],
+    ] as const) {
+      expect(() => spawn(file, args, { cwd: '/', stdio })).toThrow(
+        /child_process.spawn.ipc-command/,
+      );
+    }
+  });
 
   it.each(['ps -ef', 'ps -A -o pid,comm', 'ps aux'])(
     'keeps unsupported exec form %s loud instead of reporting ENOENT',

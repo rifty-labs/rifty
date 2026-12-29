@@ -23,6 +23,10 @@
     "esm-entry-facts": "node",
     "process-active-resources": "node",
     "dns-result-order-option": "node",
+    "own-listener-upgrade-server": "node",
+    "own-listener-upgrade-server-data": "node",
+    "own-listener-upgrade-client": "node",
+    "own-listener-upgrade-client-data": "node",
     "http-connection-close-then-exit": "node",
     "http-connection-close-then-throw": "node",
     "http-connection-close-beside-timers": "node",
@@ -41,6 +45,59 @@
     "util-aborted-stop-propagation": "node",
     "global-classes-of-modules": "node",
     "event-target-through-proxy": "node",
+    "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": "node",
+    "abort-signal-timeout-unhandled": "node",
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "DOMException [TimeoutError]: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-worker": {
+      "exitCode": null,
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:2:16) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "stdout": ""
+    },
+    "abort-signal-timeout-warning": "node",
+    "abort-signal-timeout-holds-nothing": "node",
+    "abort-signal-timeout-many": "node",
+    "abort-signal-timeout-consumers": "node",
+    "abort-signal-timeout-http": "node",
+    "abort-signal-timeout-replaced-clock": "node",
+    "abort-signal-timeout-context": "node",
+    "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-of-a-list": "node",
+    "dom-exception-of-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:10:16) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": null
+    },
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-class": "node",
+    "dom-exception-of-a-message": {
+      "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-left": {
+      "stdout": "clone false\ncalled [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Please use the 'new' operator, this DOM object constructor cannot be called as a function.\"]\nsymbol message [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\nsymbol name [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\ninspect \"[Function: DOMException] {\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": "node",
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": "node",
     "abort-signal-by-prototype": "node",
     "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
@@ -125,11 +182,7 @@
       "exitCode": 0
     },
     "events-once-signal-stop-propagation": "node",
-    "events-add-abort-listener-throw": {
-      "stdout": "uncaughtException: from listener\nafter abort\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-add-abort-listener-throw": "node",
     "timeout-state-module-global": "node",
     "timeout-state-id-lazy": "node",
     "timeout-state-id-inside": "node",
@@ -467,35 +520,31 @@
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
-      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n",
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:ERR_INVALID_ARG_TYPE\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-locked-slot": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-non-extensible": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-sealed": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-frozen": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
-    "stack-domexception-message": {
-      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-domexception-message": "node",
     "stack-hide-frames-limit-deleted": {
       "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
@@ -673,6 +722,17 @@
     "report-kept-error-in-microtask": "node",
     "report-kept-error-rejects": "node",
     "report-event-target-listener": "node",
+    "report-event-target-listeners-async": "node",
+    "report-event-target-listeners-heard": "node",
+    "report-event-target-listener-async": "node",
+    "report-event-target-listener-held": "node",
+    "report-event-target-listener-taken-after": "node",
+    "report-event-target-listeners-order": "node",
+    "report-event-target-listener-then-exit": "node",
+    "report-event-target-listener-then-throws": "node",
+    "report-event-target-listener-in-handler": "node",
+    "report-event-target-listener-same-error": "node",
+    "report-event-target-listener-then-throw": "node",
     "report-module-through-finally": "node",
     "report-crlf": "node",
     "report-hashbang": "node",
@@ -1101,6 +1161,10 @@
     "net-end-then-reset": "node",
     "worker-environment-data": "node",
     "dns-result-order-option": "node",
+    "own-listener-upgrade-server": "node",
+    "own-listener-upgrade-server-data": "node",
+    "own-listener-upgrade-client": "node",
+    "own-listener-upgrade-client-data": "node",
     "http-connection-close-then-exit": "node",
     "http-connection-close-then-throw": "node",
     "http-connection-close-beside-timers": "node",
@@ -1119,6 +1183,51 @@
     "util-aborted-stop-propagation": "node",
     "global-classes-of-modules": "node",
     "event-target-through-proxy": "node",
+    "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": "node",
+    "abort-signal-timeout-unhandled": "node",
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "DOMException [TimeoutError]: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-worker": "node",
+    "abort-signal-timeout-warning": "node",
+    "abort-signal-timeout-holds-nothing": "node",
+    "abort-signal-timeout-many": "node",
+    "abort-signal-timeout-consumers": "node",
+    "abort-signal-timeout-http": "node",
+    "abort-signal-timeout-replaced-clock": "node",
+    "abort-signal-timeout-context": "node",
+    "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-of-a-list": "node",
+    "dom-exception-of-a-worker": "node",
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-class": "node",
+    "dom-exception-of-a-message": {
+      "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-left": {
+      "stdout": "clone false\ncalled [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Please use the 'new' operator, this DOM object constructor cannot be called as a function.\"]\nsymbol message [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\nsymbol name [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\ninspect \"[Function: DOMException] {\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": "node",
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": "node",
     "abort-signal-by-prototype": "node",
     "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
@@ -1196,11 +1305,7 @@
       "exitCode": 0
     },
     "events-once-signal-stop-propagation": "node",
-    "events-add-abort-listener-throw": {
-      "stdout": "uncaughtException: from listener\nafter abort\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "events-add-abort-listener-throw": "node",
     "timeout-state-module-global": "node",
     "timeout-state-id-lazy": "node",
     "timeout-state-id-inside": "node",
@@ -1525,35 +1630,31 @@
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
-      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n",
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\",\"eventsArgType:HOOK\",\"eventsRange:HOOK\",\"eventsUnhandled:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:ERR_INVALID_ARG_TYPE\",\"invalidThis:undefined\",\"illegalConstructor:undefined\",\"eventsArgType:ERR_INVALID_ARG_TYPE\",\"eventsRange:ERR_OUT_OF_RANGE\",\"eventsUnhandled:ERR_UNHANDLED_ERROR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\",\"eventsArgType:<error>\",\"eventsRange:<error>\",\"eventsUnhandled:Error\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\",\"eventsArgType:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"listener\\\" argument must be of type function. Received type number (1)\",\"eventsRange:RangeError [ERR_OUT_OF_RANGE]: The value of \\\"setMaxListeners\\\" is out of range. It must be >= 0. Received -1\",\"eventsUnhandled:Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-locked-slot": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-non-extensible": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-sealed": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
     "stack-node-errors-frozen": {
-      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\",\"eventsArgType:TypeError\",\"eventsRange:RangeError\",\"eventsUnhandled:Error\"]\n",
       "stderr": "",
       "exitCode": 0
     },
-    "stack-domexception-message": {
-      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-domexception-message": "node",
     "stack-hide-frames-limit-deleted": {
       "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
@@ -1614,7 +1715,16 @@
       "stderr": "worker (tid = 1) sent an error! unreachable\nError [RuntimeError]: unreachable\n    at wasm://wasm/e30a2672:wasm-function[0]:0x1e\n    at Object.wasm (<root>/thread.js:42:69)\n    at Object.<anonymous> (<root>/thread.js:77:49)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "worker-error-unlistened": "node",
+    "worker-error-unlistened": "invariant",
+    "worker-error-of-a-listener-then-event-target": "node",
+    "worker-error-of-a-listener-after-event-target-online": "node",
+    "worker-error-of-a-listener-after-event-target-error": "node",
+    "own-listener-signal-heard": "node",
+    "own-listener-signal-fatal": {
+      "stdout": "1 up\nexit 1\n\n",
+      "stderr": "Error: signal\n    at fail (<root>/child.js:4:9)\n    at process.<anonymous> (<root>/child.js:8:54)\n\nNode.js v24.16.0\n\n",
+      "exitCode": 0
+    },
     "worker-error-preload": "node",
     "worker-error-terminate-race": "invariant",
     "worker-error-sibling-survives": "node",
@@ -1666,6 +1776,10 @@
     "worker-threads-port-listeners": "node",
     "worker-threads-port-turns": "node",
     "worker-threads-port-fatal-listener": "node",
+    "worker-threads-port-listener-errors": "node",
+    "worker-threads-port-listener-ends": "node",
+    "worker-threads-port-listener-object": "node",
+    "worker-threads-port-listener-errors-unheard": "node",
     "message-port-events": "node",
     "worker-threads-receive-message-refusals": {
       "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort\nbefore it went on to a third thread here\nand from there undefined\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\none end by constructor after a post, the other by postMessage goes\none end by constructor, the other by constructor goes\none end by postMessage, the other by constructor goes\none end by constructor, the other by postMessage goes\none end by a getter of the other go\none end in a post, the other by its getter goes\ninside DataCloneError\nthe same after a post inside that failed goes\nan end without its prototype goes\na constructor stopped by its getter Error undefined\nthen the end it left goes\nan end structuredClone moved, then the other goes\nboth ends to one Worker go\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker starts\non('close') object\non('close') of a kept end function\nan end moved after its pair's on('close') NotImplementedError MessagePort.close-event\n",
@@ -1902,6 +2016,17 @@
     "report-kept-error-in-microtask": "node",
     "report-kept-error-rejects": "node",
     "report-event-target-listener": "node",
+    "report-event-target-listeners-async": "node",
+    "report-event-target-listeners-heard": "node",
+    "report-event-target-listener-async": "node",
+    "report-event-target-listener-held": "node",
+    "report-event-target-listener-taken-after": "node",
+    "report-event-target-listeners-order": "node",
+    "report-event-target-listener-then-exit": "node",
+    "report-event-target-listener-then-throws": "node",
+    "report-event-target-listener-in-handler": "node",
+    "report-event-target-listener-same-error": "node",
+    "report-event-target-listener-then-throw": "node",
     "report-module-through-finally": "node",
     "report-crlf": "node",
     "report-hashbang": "node",
@@ -2290,6 +2415,82 @@
     }
   },
   "isolate": {
+    "abort-signal-timeout": "node",
+    "abort-signal-timeout-uncaught": {
+      "stdout": "unhandledRejection false Error undefined TimeoutError: The operation was aborted due to timeout\nuncaughtException true TimeoutError 23 TimeoutError: The operation was aborted due to timeout\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-timeout-unhandled": {
+      "stdout": "",
+      "stderr": "TimeoutError: The operation was aborted due to timeout\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-unhandled-fetch": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:1:32)\n    at [eval]:1:341 {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:2:16)\n    at [eval]:1:1977 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-holds-nothing": "node",
+    "abort-signal-timeout-many": "node",
+    "abort-signal-timeout-consumers": "node",
+    "abort-signal-timeout-http": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:10:21)\n    at [eval]:1:1104 {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "abort-signal-timeout-replaced-clock": "node",
+    "abort-signal-timeout-context": "node",
+    "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-of-a-list": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:11:26)\n    at [eval]:1:1903 {\n  feature: 'isolate-host.MessageChannel'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-of-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:10:16)\n    at [eval]:1:1035 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:288\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-class": {
+      "stdout": "new [\"X\",true,true,true,\"string\",\"[object DOMException]\"]\nstructuredClone [\"DataCloneError\",true,true,true,\"string\",\"[object DOMException]\"]\nabort [\"AbortError\",true,true,true,\"string\",\"[object DOMException]\"]\natob [\"InvalidCharacterError\",true,true,true,\"string\",\"[object DOMException]\"]\nmeasure [\"SyntaxError\",true,true,true,\"string\",\"[object DOMException]\"]\nclone [\"X\",true,true]\nclass [\"DOMException\",0,false,20,\"X: m\",\"function\"]\nDOMException [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nconstructor [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nprototype [true,{\"writable\":false,\"enumerable\":false,\"configurable\":false}]\nfetch [\"NotImplementedError\",false,false,true,\"string\",\"[object Error]\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-of-a-message": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:10:19)\n    at [eval]:1:992 {\n  feature: 'isolate-host.MessageChannel'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-left": "node",
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": {
+      "stdout": "unhandledRejection Error mine false\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:237\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": {
+      "stdout": "",
+      "stderr": "X: mine\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at [eval]:1:209\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "first-line-html-close": "node",
     "stack-vm-script-assigns-hook": "node",
     "stack-vm-script-frame-owners": "node",
@@ -2865,6 +3066,21 @@
       "exitCode": 1
     },
     "report-event-target-listener": "node",
+    "report-event-target-listeners-async": "node",
+    "report-event-target-listeners-heard": "node",
+    "report-event-target-listener-async": "node",
+    "report-event-target-listener-held": "node",
+    "report-event-target-listener-taken-after": "node",
+    "report-event-target-listeners-order": "node",
+    "report-event-target-listener-then-exit": "node",
+    "report-event-target-listener-then-throws": "node",
+    "report-event-target-listener-in-handler": "node",
+    "report-event-target-listener-same-error": "node",
+    "report-event-target-listener-then-throw": {
+      "stdout": "",
+      "stderr": "Error: own\n    at Object.<anonymous> (<root>/main.js:4:7)\n    at [eval]:1:326\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "report-module-through-finally": {
       "stdout": "a\nmain\n",
       "stderr": "RangeError: deep\n    at f (<root>/lib/b.js:2:8)\n    at Object.<anonymous> (<root>/lib/b.js:4:1)\n    at Object.<anonymous> (<root>/lib/a.js:2:3)\n\nNode.js v24.16.0\n",

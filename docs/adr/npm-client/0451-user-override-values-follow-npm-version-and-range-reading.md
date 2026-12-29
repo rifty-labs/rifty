@@ -123,3 +123,8 @@ Each is pre-existing or outside I1; npm's side is in the probe output:
 for range-less aliases, with case-insensitive npm prefix; closes the recorded
 alias-placement/range/classification divergences.
 Version/range interpretation and rifty replacement extensions remain active.
+
+2026-12-29 — decision 3 retired: `$name` and nested objects go to npm's Arborist (ADR-0665) as they stand, in
+package.json's order (npm takes the first rule that fits); decisions 1, 2, 4–6 are for strings of the top level only.
+A nested rule for a twin's name leaves rifty's own edge to the twin alone, as one of the top level does. An install with
+nested rules does not ask Eddy, whose request carries strings.

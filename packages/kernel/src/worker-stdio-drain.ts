@@ -1,4 +1,4 @@
-import { SIGNALS, type SignalName, signalName } from '@riftydev/io';
+import { SIGNALS, type SignalName, ownTarget, signalName } from '@riftydev/io';
 import {
   MAX_CHUNKS,
   TOTAL_CHUNK_CEILING,
@@ -635,7 +635,7 @@ export function bindWorkerStdioOutputReceiver(
 
   for (const stream of ['stdout', 'stderr'] as const) {
     const port = ports[stream];
-    port.addEventListener('message', (event) => acceptRaw(stream, event.data));
+    ownTarget(port).addEventListener('message', (event) => acceptRaw(stream, event.data));
     port.addEventListener('messageerror', () => {
       fail(new Error('Worker stdio failed to deserialize a frame'));
     });

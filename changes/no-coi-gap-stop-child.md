@@ -1,0 +1,1 @@
+- CI checks that the no-COI writer process ends while the project's final OPFS write is held. The page can keep its preview Worker until teardown (#2038).
