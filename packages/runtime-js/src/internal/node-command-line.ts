@@ -47,10 +47,9 @@ interface Accumulator {
 const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
 /** Where only these values say what rifty does (`localhost` is 127.0.0.1, the one name it looks up). */
 const DELIVERED: Readonly<Record<string, readonly string[]>> = {
-  '--unhandled-rejections': ['throw'],
   '--dns-result-order': ['ipv4first', 'verbatim'],
 };
-const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
+const REJECTION_MODES = ['warn-with-error-code', 'throw', 'strict', 'warn', 'none'];
 
 /** A child has its parent's NODE_OPTIONS: from there `--watch` would start watchers without end (Node 24 does). */
 const WATCHES = new Set(['--watch', '--watch-path']);
