@@ -27,6 +27,30 @@ const namespace = () =>
   Object.create(null, Object.getOwnPropertyDescriptors(WebAssembly)) as typeof WebAssembly;
 
 describe('WebAssembly streaming calls', () => {
+  it("ask nothing of a program's Promise.prototype.then", async () => {
+    const target = { fetch, WebAssembly: namespace() };
+    installWebAssemblyStreaming(target.WebAssembly);
+    nodeFetch(target, fetch);
+    const own = new Error('source');
+    const { then } = Promise.prototype;
+    const calls = [
+      () => target.WebAssembly.compileStreaming(Promise.reject(own)),
+      () => target.WebAssembly.instantiateStreaming(Promise.reject(own), {}),
+    ];
+    for (const call of calls) {
+      let made: Promise<unknown>;
+      try {
+        Promise.prototype.then = () => {
+          throw new Error("the program's then");
+        };
+        made = call();
+      } finally {
+        Promise.prototype.then = then;
+      }
+      await expect(made).rejects.toBe(own);
+    }
+  });
+
   it("are this Node's over rifty's Response", async () => {
     const target = { fetch, WebAssembly: namespace() };
     installWebAssemblyStreaming(target.WebAssembly);

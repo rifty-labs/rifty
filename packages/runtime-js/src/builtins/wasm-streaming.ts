@@ -73,7 +73,7 @@ async function bytesOf(
 ): Promise<Uint8Array<ArrayBuffer>> {
   // `await`, not `Promise.resolve`/`then`: no replacement of the program's reaches it.
   const response = await source;
-  if (gone()) return never();
+  if (gone()) return await never();
   if (!NodeResponse) throw absent;
   if (!(response instanceof NodeResponse))
     throw new ERR_INVALID_ARG_TYPE(
@@ -117,7 +117,7 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
     const owner = sameRealmCallbacks();
     const gone = ended();
     const call = async <T>(run: () => Promise<T>): Promise<T> => {
-      if (gone()) return never();
+      if (gone()) return await never();
       let told: () => T;
       try {
         const value = await hold(run(), true, owner);
@@ -127,7 +127,7 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
           throw error;
         };
       }
-      return gone() ? never() : told();
+      return gone() ? await never() : told();
     };
     return { call, gone };
   };
@@ -152,8 +152,9 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
     }
   };
   const calls = {
+    // `await` at each return of a promise: `return` alone would ask it for the program's `then`.
     compileStreaming: async ([source, options]: unknown[], absent: Error) =>
-      compile('compileStreaming', source, readOptions(options), absent, calling()),
+      await compile('compileStreaming', source, readOptions(options), absent, calling()),
     instantiateStreaming: async ([source, imports, options]: unknown[], absent: Error) => {
       if (imports !== undefined && !isObject(imports))
         throw new TypeError('WebAssembly.instantiateStreaming(): Argument 1 must be an object');
