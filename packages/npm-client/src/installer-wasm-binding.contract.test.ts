@@ -436,6 +436,27 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
     expect(app.warnings).toEqual([expect.stringMatching(/^rolldown will not run on this page: /)]);
   });
 
+  it('keeps a lock of version 2 without the builds', async () => {
+    const app = await project({ dependencies: { parser: '1.2.3' } });
+    await app.run();
+    const three = JSON.parse(await app.vfs.readFileText(LOCK));
+    await app.vfs.rm(`${CWD}/node_modules`, { recursive: true });
+    await app.vfs.writeFile(LOCK, JSON.stringify({ ...three, lockfileVersion: 2 }, null, 2));
+    await app.run();
+    const text = await app.vfs.readFileText(LOCK);
+    const two = JSON.parse(text);
+    expect(two.lockfileVersion).toBe(2);
+    expect(two.packages).toEqual(three.packages);
+    expect(text).not.toContain('wasm32');
+    expect(await app.has('@parser/binding-wasm32-wasi')).toBe(true);
+    app.registry.asked.length = 0;
+    await app.run({ packumentCache: new Map() });
+    expect(app.registry.asked).toEqual([]);
+    await app.run({ frozenLockfile: true });
+    expect(await app.has('@parser/binding-wasm32-wasi')).toBe(true);
+    expect(await app.vfs.readFileText(LOCK)).toBe(text);
+  });
+
   it('that npm does not have is not asked for again beside a linked folder', async () => {
     const app = await project({ dependencies: { late: '3.0.0' }, workspaces: ['packages/*'] });
     await app.vfs.mkdir(`${CWD}/packages/tool`, { recursive: true });
