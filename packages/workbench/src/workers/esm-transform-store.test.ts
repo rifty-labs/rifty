@@ -3,6 +3,7 @@
  * and store client) over real SAB sync-RPC rings to the production owner store on this thread.
  * Every child's outcome is compared with a child without a store (main's path).
  */
+import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { SyncRpcDispatcher, createSabRing, encodeBinaryRequest } from '@riftydev/kernel';
 import {
@@ -610,6 +611,7 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     return {
       client,
       frames,
+      named,
       /** A record that encodes to `length` bytes; `fill` marks all of it, no two parts alike. */
       sized: (length: number, fill = 'a') => {
         const words = Array.from({ length: Math.ceil(length / 8) }, (_, i) =>
@@ -620,6 +622,7 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     };
   }
   const SOURCE = 'x'.repeat(70_000);
+  const sha512 = (bytes: string | Uint8Array) => createHash('sha512').update(bytes).digest('hex');
   const sent = (frames: readonly Uint8Array[]) =>
     frames.map((frame) => decodeEsmStorePut(frame) ?? { key: '', record: new Uint8Array(0) });
 
@@ -627,16 +630,25 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     const { client, frames, sized } = await clients();
     expect(ESM_STORE_MAX_FRAME).toBe(983_040);
     const store = createOwnerEsmTransformStore();
-    const key = `1\n70000\n${'0'.repeat(128)}\ncode`;
-    const fits = ESM_STORE_MAX_FRAME - 4 - key.length;
-    client(store).put('/m', SOURCE, true, sized(fits));
-    const [whole, ...more] = sent(frames);
-    expect(more.length).toBe(0);
-    expect(whole?.key).toMatch(/^1\n70000\n[0-9a-f]{128}\ncode$/);
-    expect(frames[0]?.length).toBe(ESM_STORE_MAX_FRAME);
-    const record = new TextDecoder().decode(whole?.record);
-    expect(Buffer.compare(frames[0]!, encodeEsmStorePut(whole!.key, record))).toBe(0);
-    frames.length = 0;
+    // The frame by hand, not by the codec under test: u32 LE key length, key, the record's JSON.
+    const key = `1\n70000\n${sha512(SOURCE)}\ncode`;
+    const head = Buffer.alloc(4 + key.length);
+    head.writeUInt32LE(key.length);
+    head.write(key, 4);
+    const fits = ESM_STORE_MAX_FRAME - head.length;
+    for (const [length, into] of [
+      [fits - 1, createOwnerEsmTransformStore()],
+      [fits, store],
+    ] as const) {
+      client(into).put('/m', SOURCE, true, sized(length));
+      const [frame, ...more] = frames.splice(0) as [Uint8Array];
+      expect(more.length).toBe(0);
+      expect(frame.length).toBe(head.length + length);
+      expect(Buffer.compare(frame.subarray(0, head.length), head)).toBe(0);
+      const json = Buffer.from(frame.subarray(head.length)).toString();
+      expect(JSON.stringify(JSON.parse(json)) === json).toBe(true);
+      expect(client(into).get('/m', SOURCE, true)).toStrictEqual(sized(length));
+    }
     const other = `y${SOURCE}`.slice(0, SOURCE.length);
     client(store).put('/m', other, true, sized(fits + 1));
     expect(sent(frames).map(({ record }) => record.length)).toEqual([
@@ -644,7 +656,6 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
       fits + 1 - ESM_STORE_PART,
       2 * 129 + 1,
     ]);
-    expect(client(store).get('/m', SOURCE, true)).toStrictEqual(sized(fits));
     expect(client(store).get('/m', other, true)).toStrictEqual(sized(fits + 1));
   }, 60_000);
 
@@ -658,6 +669,18 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     client(store).put('/m', SOURCE, true, sized(ESM_STORE_MAX_RECORD));
     expect(new Set(sent(frames).map(({ key }) => key)).size).toBe(9);
     expect(client(store).get('/m', SOURCE, true)).toStrictEqual(sized(ESM_STORE_MAX_RECORD));
+  }, 60_000);
+
+  it('a character cut by the end of a part comes back whole', async () => {
+    const { client, frames, named } = await clients();
+    // Two bytes each: the end of the first part cuts one, with or without the byte before them.
+    for (const before of ['', 'x']) {
+      const record = named(before + 'é'.repeat(ESM_STORE_MAX_FRAME / 2));
+      const store = createOwnerEsmTransformStore();
+      client(store).put('/m', SOURCE, true, record);
+      expect(sent(frames.splice(0)).length).toBe(3);
+      expect(client(store).get('/m', SOURCE, true)).toStrictEqual(record);
+    }
   }, 60_000);
 
   it('a part’s name is never a record’s key', async () => {
@@ -689,7 +712,7 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     }
   }, 60_000);
 
-  it('corrupt-input: a part that is not its name’s, a list too long: a miss', async () => {
+  it('corrupt-input: a part that is not its name’s or too long, a list too long: a miss', async () => {
     const { client, frames, sized } = await clients();
     const record = sized(ESM_STORE_MAX_FRAME);
     client(createOwnerEsmTransformStore()).put('/m', SOURCE, true, record);
@@ -706,8 +729,23 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     lie[ESM_STORE_PART >> 1] = 0x62;
     expect(read([{ key: first.key, record: lie }, second, list])).toBeUndefined();
     expect(read([first, { key: second.key, record: first.record }, list])).toBeUndefined();
-    const names = new TextEncoder().encode(Array(9).fill(first.key).join('\n'));
-    expect(read([first, { key: list.key, record: names }])).toBeUndefined();
+    // Each part its name's, together a record: what refuses these is the bound on a part, on a list.
+    const listed = (...parts: Uint8Array[]) => {
+      const named = parts.map((part) => ({ key: `p${sha512(part)}`, record: part }));
+      const names = named.map((part) => part.key).join('\n');
+      return [...named, { key: list.key, record: new TextEncoder().encode(names) }];
+    };
+    expect(read(listed(first.record, second.record))).toStrictEqual(record);
+    expect(read(listed(Buffer.concat([first.record, second.record])))).toBeUndefined();
+    frames.length = 0;
+    const largest = sized(ESM_STORE_MAX_RECORD);
+    client(createOwnerEsmTransformStore()).put('/m', SOURCE, true, largest);
+    const eight = sent(frames)
+      .slice(0, 8)
+      .map((part) => part.record);
+    expect(read(listed(...eight))).toStrictEqual(largest);
+    // JSON takes a space after it.
+    expect(read(listed(...eight, new TextEncoder().encode(' ')))).toBeUndefined();
   }, 60_000);
 
   it('quota: what killed putters leave stays inside the 16 MiB', async () => {

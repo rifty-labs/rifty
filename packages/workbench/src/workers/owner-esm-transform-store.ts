@@ -34,7 +34,7 @@ export function createOwnerEsmTransformStore(
   return {
     admit(key, record) {
       const size = sizeOf(key, record);
-      // A held key's record stays and counts as used: a refill does not evict its own older parts.
+      // A held key's record stays and counts as used: a refill does not evict the parts it has put.
       if (read(key) !== undefined || size > maxBytes) return;
       for (const [oldKey, old] of records) {
         if (bytes + size <= maxBytes) break;
