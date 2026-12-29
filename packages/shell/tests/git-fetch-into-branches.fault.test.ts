@@ -1,5 +1,6 @@
 /** A server whose refs change between two of rifty's reads of them. */
 import { join } from 'node:path';
+import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
@@ -38,6 +39,42 @@ it.runIf(gitHttpBackendAvailable())(
         "fatal: refusing to fetch into branch 'refs/heads/new' checked out at '/r'\n",
       );
       expect((await shell.run('git rev-parse new')).stdout.trim()).toBe(tip);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);
+
+it.runIf(gitHttpBackendAvailable())(
+  '[fault: provenance-lie] a branch another terminal goes to after the refs were mapped is not written',
+  async () => {
+    const up = new Repo(join(root, 'switch'));
+    up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
+    up.git('commit', '-qm', 'one');
+    const { server, port } = await startGitServer(root);
+    try {
+      installMemoryFs();
+      syncMirror().mkdirSync('/r', { recursive: true });
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      await shell.run(`git clone -q http://localhost:${port}/switch/.git .`);
+      await shell.run('git branch work');
+      await shell.run('git config remote.origin.fetch +refs/heads/main:refs/heads/work');
+      const tip = (await shell.run('git rev-parse work')).stdout;
+      up.write('a', '2\n').git('commit', '-qam', 'two');
+      const { promises } = vfsToGitFs(syncMirror());
+      const switched: number[] = [];
+      // The index of the pack: after the map, before the refs.
+      const writeFile: typeof promises.writeFile = async (at, ...rest) => {
+        if (at.endsWith('.idx')) switched.push((await shell.run('git checkout work')).exitCode);
+        return promises.writeFile(at, ...rest);
+      };
+      const fs = { promises: Object.assign(Object.create(promises), { writeFile }) };
+      await expect(makeGit({ fs, dir: '/r' }).fetch()).rejects.toThrow(
+        "refusing to fetch into branch 'refs/heads/work' checked out at '/r'",
+      );
+      expect(switched).toEqual([0]);
+      expect((await shell.run('git rev-parse work')).stdout).toBe(tip);
+      expect((await shell.run('git status --short')).stdout).toBe('');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

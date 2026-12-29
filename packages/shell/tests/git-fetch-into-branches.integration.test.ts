@@ -22,6 +22,9 @@ const MIRROR = '+refs/heads/*:refs/heads/*';
 const WORK = ['checkout -b work', 'commit --allow-empty -m mine', 'checkout main'];
 interface Row {
   branches?: string[];
+  /** On the server, before the clone and after its new commits. */
+  first?: string[];
+  later?: string[];
   linked?: string;
   /** At the end of `.git/config`. */
   config?: string;
@@ -167,6 +170,65 @@ const ROWS: Record<string, Row> = {
     setup: MAPS('+refs/heads/*:mirror/*'),
     lines: ['fetch'],
   },
+  'pruned: every ref into its own name, the server has a tag and a note': {
+    first: ['tag v1', 'update-ref refs/notes/commits HEAD'],
+    setup: [
+      'fetch origin refs/notes/commits:refs/notes/commits',
+      'branch gone',
+      'tag mine',
+      'checkout --detach',
+      ...MAPS('+refs/*:refs/*'),
+    ],
+    lines: ['fetch --prune'],
+  },
+  'pruned: tags by a line, not asked for': {
+    first: ['tag v1'],
+    setup: ['tag mine', ...MAPS(TRACKED, '+refs/tags/*:refs/tags/*')],
+    lines: ['fetch --prune'],
+  },
+  'pruned: the current branch where the server has none such': {
+    setup: ['checkout -b feature', 'commit --allow-empty -m mine', ...MAPS(MIRROR)],
+    lines: ['fetch --prune'],
+  },
+  'pruned: the branch another worktree is on where the server has none such': {
+    linked: 'feature',
+    setup: [
+      'checkout -b feature',
+      'commit --allow-empty -m mine',
+      'checkout --detach main',
+      ...MAPS(MIRROR),
+    ],
+    lines: ['fetch --prune'],
+  },
+  'a pattern whose name on this side is none: the current branch': {
+    branches: ['pre/main'],
+    setup: ['commit --allow-empty -m mine', ...MAPS('refs/heads/pre*:refs/heads/*')],
+    lines: ['fetch'],
+  },
+  'a pattern whose name on this side is none: another branch': {
+    branches: ['pre/work'],
+    setup: [...WORK, ...MAPS('+refs/heads/pre*:refs/heads/*')],
+    lines: ['fetch'],
+  },
+  'tags into branches, one is the current': {
+    setup: [...WORK, ...MAPS('+refs/heads/side:refs/heads/work', 'refs/tags/*:refs/heads/*')],
+    later: ['tag main'],
+    lines: ['fetch'],
+  },
+  'a tag and a branch into one': {
+    setup: [...WORK, ...MAPS('+refs/heads/side:refs/heads/work', 'refs/tags/*:refs/heads/*')],
+    later: ['tag work'],
+    lines: ['fetch'],
+  },
+  'a ref that is no branch of the server into the current branch': {
+    first: ['update-ref refs/pull/7 HEAD'],
+    setup: [
+      'checkout -b pull/7',
+      'commit --allow-empty -m mine',
+      ...MAPS(TRACKED, 'refs/pull/*:refs/heads/pull/*'),
+    ],
+    lines: ['fetch --prune'],
+  },
   'the branch to merge left out': {
     setup: MAPS(MIRROR, '^refs/heads/main'),
     lines: ['fetch', 'pull'],
@@ -226,12 +288,16 @@ const encode = (text: string) => new TextEncoder().encode(text);
 describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
   it.each(Object.entries(ROWS))(
     '%s',
-    async (name, { branches = [], linked, config = '', setup, still, lines }) => {
+    async (
+      name,
+      { branches = [], first = [], later = [], linked, config = '', setup, still, lines },
+    ) => {
       const at = `into${Object.keys(ROWS).indexOf(name)}`;
       const up = new Repo(join(root, at));
       up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
       up.git('commit', '-qm', 'one').git('branch', 'side');
       for (const branch of branches) up.git('branch', branch);
+      for (const line of first) up.git(...line.split(' '));
       const { server, port } = await startGitServer(root);
       try {
         const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];
@@ -272,6 +338,7 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
           for (const branch of branches) up.git('branch', '-f', branch);
           up.git('checkout', '-q', 'main');
         }
+        for (const line of later) up.git(...line.split(' '));
         for (const line of lines) {
           const git = native(host, line.split(' '));
           const run = await shell.run(`git ${line}`);
@@ -322,6 +389,7 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
       await shell.run('git config --add remote.origin.fetch refs/pull/*:refs/heads/pull/*');
       await shell.run('git checkout -b pull/7 origin/main; git commit --allow-empty -m mine');
       const mine = await shell.run('git rev-parse HEAD');
+      await shell.run('git checkout --detach');
       expect((await shell.run('git fetch --prune')).exitCode).toBe(0);
       expect((await shell.run('git rev-parse pull/7')).stdout).toBe(mine.stdout);
       const line = '+refs/pull/*/head:refs/remotes/origin/pr/*';
