@@ -77,7 +77,7 @@
       "sourcesKey": "version"
     },
     "packages/runtime-js/src/builtins/url-legacy/generated": {
-      "files": ["legacy.js", "node.LICENSE"],
+      "files": ["querystring.js", "lib-url.js", "node.LICENSE"],
       "name": "node",
       "version": "v24.16.0",
       "license": "MIT",

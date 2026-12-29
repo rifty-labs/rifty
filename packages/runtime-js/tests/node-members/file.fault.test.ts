@@ -48,6 +48,28 @@ describe('node-members.js', () => {
     expect(util.toUSVString('\ud800')).toBe('\ufffd');
   });
 
+  it('`new url.Url()` reads no file; a method, `url.parse` and `url.format` do, and say which is missing', async () => {
+    const { loadBuiltin } = await import('../../src/builtins/index.ts');
+    const url = loadBuiltin('url') as unknown as typeof import('node:url');
+    const Url = (url as unknown as { Url: new () => { parse(text: string): void; path: unknown } })
+      .Url;
+    const made = new Url();
+    expect(made.path).toBe(null);
+    const failure = `could not load node-members.js (${at}): ENOENT`;
+    for (const use of [
+      () => made.parse('/a?b'),
+      () => url.parse('/a'),
+      () => url.format({ pathname: '/a' }),
+      () => url.resolve('/a', 'b'),
+    ])
+      expect(use).toThrow(failure);
+    writeFileSync(at, FILE);
+    made.parse('/a?b');
+    expect(made.path).toBe('/a?b');
+    rmSync(at); // not asked for again
+    expect(url.resolve('/a', 'b')).toBe('/b');
+  });
+
   // webpack and Rspack minify every `.js` they emit (ADR-0640).
   it('gives the names of Node once a host has minified it', async () => {
     writeFileSync(at, transformSync(FILE.toString(), { minify: true }).code);
