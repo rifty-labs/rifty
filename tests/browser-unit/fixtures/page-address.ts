@@ -1265,8 +1265,8 @@ export const FORM_SUBMITS_AT_ONCE: [string, string][] = [
     "form.addEventListener('submit', () => form.remove(), { once: true }); form.requestSubmit(); document.body.append(form); form.requestSubmit(); form.word.value = 'late'; new FormData(form)",
   ],
   [
-    'an event of the program first',
-    "form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); form.submit(); form.word.value = 'late'",
+    'an event of the program next',
+    "form.submit(); form.word.value = 'late'; form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))",
   ],
 ];
 

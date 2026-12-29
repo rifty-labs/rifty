@@ -71,10 +71,12 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * the server reads another page in `Referer`. `how`, its attributes, and `data`, what it sends, are taken at the first
  * `formdata` once the handlers of `submit` are done: they set both, a caller of `submit()` may put them back. As
  * `navigate` comes, a task later, Chromium collects the form again and names UTF-8 in `_charset_`: not what it sends.
- * Of several submits at once it sends the last to collect; one cancelled, or an event of the program (`sends`), sends
- * nothing. Ours goes without fields, they would hide its methods, and gets that data at its own `formdata`, which the
- * program does not hear. `onnavigate` that returns false has no other trace on an event already cancelled. The address
- * the page is at replaces its entry: `navigate` says `push` of it, as the program named another origin.
+ * Of several submits at once it sends the last to collect. A form has one attempt that waits for its data, and those
+ * whose handlers still run; one cancelled, or an event of the program, gets none (`sends`), one that has it is sent,
+ * cancelled later or not. Ours goes without fields, they would hide its methods, and gets that data at its own
+ * `formdata`, which the program does not hear. `onnavigate` that returns false has no other trace on an event already
+ * cancelled. The address the page is at replaces its entry: `navigate` says `push` of it, as the program named another
+ * origin.
  *
  * Two ports of a project share the frame's history, and no address says which entry is whose: a page names
  * its own ones as it starts and leaves, and where it goes when it goes back (`returns`).
@@ -118,7 +120,7 @@ const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key, own: e.sameDocument })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
-const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
+const fresh = (it) => now() - it.at < 1e4 && (it.data || !it.event?.defaultPrevented);
 const waits = (it) => fresh(it) && attempt(() => !it.win.closed && it.win.document === it.doc);
 const told = (it) => [it.first, it.then ?? it.first, it.read()];
 const known = (it) => told(it).map(({ url }) => url);
@@ -131,10 +133,11 @@ seen = seen.filter(fresh).concat(it);
 const attribute = (node, name) => node ? Element.prototype.getAttribute.call(node, name) : null;
 const addLink = (link, event) => add(() => resolve(attribute(link, 'href'), link), link.ownerDocument, link, event);
 const addForm = (form, event) => {
+for (const it of seen) if (it.form === form && !it.event?.eventPhase) it.data ??= 0;
 const by = event?.submitter ?? form, says = (name) => attribute(by, 'form' + name) ?? attribute(form, name);
 add(() => /^dialog$/i.test(says('method')) ? undefined : resolve(says('action') || form.ownerDocument.URL, form), form.ownerDocument, by, event, form);
 };
-const sends = ({ event }) => !event || (event.isTrusted && !event.eventPhase && !event.defaultPrevented);
+const sends = ({ data, event }) => data || !event || (event.isTrusted && !event.eventPhase && !event.defaultPrevented);
 const leads = (it, url) => known(it).some((to) => to === url || it.form && to?.split('?')[0] === url.split('?')[0]);
 const howOf = (by, form) => form ? [['enctype', attribute(by, 'formenctype') ?? attribute(form, 'enctype')], ['accept-charset', attribute(form, 'accept-charset')], ['target', attribute(by, 'formtarget') ?? attribute(form, 'target')], ['rel', attribute(form, 'rel')]] : ['target', 'rel', 'referrerpolicy'].map((name) => [name, attribute(by, name)]);
 const isLink = (node) => node.matches?.('a[href],area[href]');
@@ -183,7 +186,7 @@ committed.catch(() => {});
 return;
 }
 const form = make(doc, 'form', [['method', 'post'], ['action', url], ...how]), root = doc.documentElement;
-sending = { form, formData, charset: how.charset ?? 'UTF-8' };
+sending = { form, formData };
 root.append(form);
 submitForm.call(form);
 root.removeChild(form);
@@ -204,15 +207,15 @@ on('contextmenu', click);
 on('submit', (e) => addForm(e.target, e));
 on('formdata', (e) => {
 if (e.target !== sending?.form) {
-const it = seen.filter((it) => it.form === e.target && !it.data && sends(it)).pop();
+const it = seen.filter((it) => it.form === e.target && it.data === undefined && sends(it)).pop();
 if (!it) return;
 it.data = e.formData;
-it.how = Object.assign(howOf(it.by, it.form), { charset: e.formData.get('_charset_') });
+it.how = howOf(it.by, it.form);
 seen = seen.filter((other) => other !== it).concat(it);
 return;
 }
 e.stopImmediatePropagation();
-for (const [name, value] of sending.formData) e.formData.append(name, name === '_charset_' && value === 'UTF-8' ? sending.charset : value);
+for (const [name, value] of sending.formData) e.formData.append(name, value);
 });
 on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); hide(child); } }, doc);
 if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left = left.filter(waits).concat({ win, doc, at: now() }); });
