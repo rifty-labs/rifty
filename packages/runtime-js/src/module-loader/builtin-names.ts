@@ -2,19 +2,15 @@ import { primordials } from '@riftydev/io';
 
 /**
  * The names an import of a builtin links (ADR-0623): the keys its object has when a program first
- * loads it, as Node takes them, but for rifty's own, and those of Node's that rifty's object lacks.
+ * loads it, as Node takes them, and those of Node's that rifty's object lacks.
  */
 
 // A guest may replace the intrinsics before an import reads the names.
 const { ObjectKeys, SafeMap, SafeWeakMap } = primordials;
 
-function rows(names: Record<string, string>) {
-  return Object.entries(names).map(([name, list]) => [`node:${name}`, list.split(' ')] as const);
-}
-
 /** Names of Node 24.16.0 the object lacks in some host: the page, a same-realm child, the isolate. */
 export const LACKED = new SafeMap<string, readonly string[]>(
-  rows({
+  Object.entries({
     async_hooks: 'asyncWrapProviders executionAsyncResource triggerAsyncId',
     child_process: '_forkChild',
     console: 'context createTask profile profileEnd timeStamp',
@@ -42,17 +38,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     vm: 'createScript measureMemory',
     worker_threads:
       'SHARE_ENV isInternalThread locks moveMessagePortToContext postMessageToThread resourceLimits threadName',
-  }),
-);
-
-/** Names rifty's objects have beside Node's: none links, as in Node. */
-export const EXTRA = new SafeMap<string, readonly string[]>(
-  rows({
-    constants: 'UV_UDP_REUSEADDR',
-    diagnostics_channel: 'TracingChannel',
-    net: 'HttpFramedSocket',
-    'util/types': 'isWeakRef',
-  }),
+  }).map(([name, names]) => [`node:${name}`, names.split(' ')] as const),
 );
 
 /** By object: the programs of one realm share it. */
@@ -65,23 +51,10 @@ export function takeBuiltinNames<T extends object>(builtin: T): T {
 }
 
 export function addBuiltinNames(to: Set<string>, id: string, builtin: object): void {
-  const names = taken.get(builtin) ?? [];
-  const extra = EXTRA.get(id) ?? [];
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i] as string;
-    if (!has(extra, name) && !(id === 'node:process' && withoutIpc(builtin, name))) to.add(name);
-  }
-  const lacked = LACKED.get(id) ?? [];
-  for (let i = 0; i < lacked.length; i++) to.add(lacked[i] as string);
+  addAll(to, taken.get(builtin));
+  addAll(to, LACKED.get(id));
 }
 
-const IPC = ['send', 'disconnect', 'connected', 'channel'];
-/** Ours has them at all times, `undefined`; Node's `process` under IPC alone. */
-const withoutIpc = (process: object, name: string): boolean =>
-  has(IPC, name) && (process as Record<string, unknown>)[name] === undefined;
-
-/** `includes` is a program's to replace. */
-function has(names: readonly string[], name: string): boolean {
-  for (let i = 0; i < names.length; i++) if (names[i] === name) return true;
-  return false;
+function addAll(to: Set<string>, names: readonly string[] = []): void {
+  for (let i = 0; i < names.length; i++) to.add(names[i] as string);
 }

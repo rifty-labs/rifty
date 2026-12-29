@@ -17,7 +17,6 @@ export const constants: Readonly<Record<string, NodeConstantValue>> = Object.fre
   ...osConstants.errno,
   ...osConstants.priority,
   ...osConstants.dlopen,
-  UV_UDP_REUSEADDR: osConstants.UV_UDP_REUSEADDR,
   ...cryptoConstants,
 } satisfies Record<string, NodeConstantValue>);
 

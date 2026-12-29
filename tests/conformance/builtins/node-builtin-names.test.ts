@@ -6,14 +6,13 @@
 import { readFileSync } from 'node:fs';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
-import { listBuiltins, loadBuiltin, registerBuiltins } from '../../../packages/io/src/index.ts';
+import { listBuiltins, registerBuiltins } from '../../../packages/io/src/index.ts';
 // Its public entry registers every runtime-js group.
 import '@riftydev/runtime-js';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
-import { nodeBuiltinExports } from '../../../packages/io/src/generated/node-builtin-exports.ts';
-import { EXTRA, LACKED } from '../../../packages/runtime-js/src/module-loader/builtin-names.ts';
+import { LACKED } from '../../../packages/runtime-js/src/module-loader/builtin-names.ts';
 import {
   ISOLATE_LACKS,
   nodeBuiltinNamesProgram,
@@ -82,16 +81,6 @@ process.stdout.write(JSON.stringify({ differ, lacked }));`,
     either[module]?.push(...names.split(' '));
   const list = [...LACKED].map(([id, names]) => [id.slice(5), names.join(' ')]);
   expect(staleOn(Object.fromEntries(list), either)).toEqual([]);
-});
-
-// The program above reds a name that links and is not Node's; this one, a name listed as rifty's own for nothing.
-it("each name the loader keeps from linking is an object's, and none of Node's", () => {
-  const stale = [...EXTRA].flatMap(([id, names]) => {
-    const node = nodeBuiltinExports[id.slice(5)]?.split(' ') ?? [];
-    const object = Object.keys(loadBuiltin(id.slice(5)) ?? {});
-    return names.filter((name) => node.includes(name) || !object.includes(name));
-  });
-  expect(stale).toEqual([]);
 });
 
 const OWN = ['process', 'fs', 'child_process', 'os', 'util', 'stream', 'timers', 'console'];

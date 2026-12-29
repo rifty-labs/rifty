@@ -304,10 +304,10 @@ export class NodeProcess extends EventEmitter {
   getBuiltinModule = getBuiltinModule;
 
   /** Fork-IPC (ADR-0045) — present only when seeded with a spec ipc port. */
-  send?: (message: unknown, ...rest: unknown[]) => boolean;
-  disconnect?: () => void;
-  connected?: boolean;
-  channel?: NodeIpcChannel | null;
+  declare send?: (message: unknown, ...rest: unknown[]) => boolean;
+  declare disconnect?: () => void;
+  declare connected?: boolean;
+  declare channel?: NodeIpcChannel | null;
 
   readonly #stdinPush: (data: string | Uint8Array) => void;
   #ipcPort: MessagePort | null = null;

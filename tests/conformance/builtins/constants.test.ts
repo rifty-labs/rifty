@@ -21,7 +21,7 @@ describe('node:constants', () => {
     expect(constants.ENOENT).toBe(osConstants.errno.ENOENT);
     expect(constants.PRIORITY_HIGHEST).toBe(osConstants.priority.PRIORITY_HIGHEST);
     expect(constants.RTLD_NOW).toBe(osConstants.dlopen.RTLD_NOW);
-    expect(constants.UV_UDP_REUSEADDR).toBe(osConstants.UV_UDP_REUSEADDR);
+    expect(constants).not.toHaveProperty('UV_UDP_REUSEADDR'); // `os.constants` alone has it
     expect(constants.RSA_PKCS1_PADDING).toBe(cryptoModule.constants.RSA_PKCS1_PADDING);
     expect(constants.defaultCoreCipherList).toBe(cryptoModule.constants.defaultCoreCipherList);
   });

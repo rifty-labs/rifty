@@ -1,6 +1,6 @@
 - An `import` of a name the module does not export fails in Node's words and shows its place: file, line, source and carets. A CommonJS module's gets Node's hint (`import pkg from './file.cjs'`), two `export *` that collide say so, and of several faults the one Node tells is told. Said `(imported by …)` and an absolute path.
 - `import { a } from './data.json' with { type: 'json' }` is the `SyntaxError` it is in Node, and a JSON module's namespace has `default` alone.
-- A builtin links only Node's names: `isWeakRef` of `node:util/types`, `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net` linked too, and `send`, `disconnect`, `connected`, `channel` of `node:process` without IPC. `require('timers')` in a `node` child of a program in the same realm has no `queueMicrotask`, as in Node.
+- A builtin has only Node's names, to read and to import: gone are `isWeakRef` of `node:util/types`, `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants` (`os.constants` has it), `queueMicrotask` of `node:timers` in a same-realm `node` child, and `send`, `disconnect`, `connected`, `channel` of a `process` without IPC (`'send' in process` is `false`).
 - A broken JSON file fails its importer before anything runs; the modules beside it ran first.
 - `import { '*' as star }` reads the export named `'*'`, not the whole namespace.
 - `import` of a JSON file asks no `require.extensions['.json']`.
