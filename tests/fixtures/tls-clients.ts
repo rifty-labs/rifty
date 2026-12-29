@@ -86,8 +86,7 @@ export const tlsClients = {
   },
   unhandled: { line: `node pinned.cjs ${ORIGIN}/ms`, gap: 'tls.TLSSocket.getPeerCertificate' },
   /**
-   * COI only: without isolation its `process.memoryUsage()` refuses (compat `process.md`). Its report
-   * has times in it: the exit code is what counts.
+   * Its report has times in it: the exit code is what counts.
    */
   yarn: 'cd clean && ../node_modules/.bin/yarn install --non-interactive',
   /** The same without yarn in the project; the terminal is in `clean`. */
