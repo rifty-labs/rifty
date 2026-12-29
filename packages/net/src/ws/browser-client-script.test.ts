@@ -553,6 +553,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly url?: string;
     readonly protocols?: readonly string[];
     readonly headers?: readonly string[];
+    readonly tls?: boolean;
   }
 
   function ackingPeer(guestPort: number): {
@@ -925,8 +926,9 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         ws.close();
       }
       const headers = ['Origin', 'http://localhost:9042'];
+      // The scheme of the site: it tells nothing of the server.
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers, tls: false }),
       ]);
       expect(other.opens).toEqual([
         expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
@@ -939,7 +941,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
   });
 
   // webpack-dev-server writes it into its client with `--server-type https`.
-  it('takes `wss:` to a port of the project on a site without TLS', async () => {
+  it('tells the server of `wss:` on a site without TLS', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9046/' });
     const [own, other] = [ackingPeer(9046), ackingPeer(9056)];
 
@@ -951,8 +953,8 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         await expect(openOrClose(ws), url).resolves.toBe('open');
         ws.close();
       }
-      expect(own.opens.map((f) => f.url)).toEqual(['ws://localhost:9046/ws']);
-      expect(other.opens.map((f) => f.url)).toEqual(['ws://localhost:9056/ws']);
+      expect(own.opens).toMatchObject([{ url: 'ws://localhost:9046/ws', tls: true }]);
+      expect(other.opens).toMatchObject([{ url: 'ws://localhost:9056/ws', tls: true }]);
     } finally {
       own.close();
       other.close();

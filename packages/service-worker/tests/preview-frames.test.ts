@@ -932,6 +932,38 @@ describe('a redirect to `http://localhost:3000/x` by the program at 5173', () =>
   });
 });
 
+describe('a redirect to `https:` by the program at 5173', () => {
+  const location = async (path: string, tls: boolean) => {
+    const asked: string[] = [];
+    const shell: FakeClient = {
+      ...host(),
+      postMessage(message, transfer = []) {
+        const { url } = (message as { request: { url: string } }).request;
+        asked.push(url);
+        const [status, headers] = !url.startsWith('https:')
+          ? [302, { location: 'https://localhost:3000/x' }]
+          : [tls ? 204 : 502, {}];
+        (transfer[0] as MessagePort).postMessage({ status, statusText: '', headers, body: null });
+      },
+    };
+    const sw = install([shell]);
+    sw.ready(shell, [3000, 5173]);
+    const answer = await sw.fetchEvent(path, { clientId: 'host' });
+    return [answer?.headers.get('location'), ...asked];
+  };
+  const link = `/preview/5173/?rifty-localhost=${encodeURIComponent('https://localhost:3000/x')}`;
+
+  it('leads to that port in the preview where the server there has TLS, as in a browser', async () => {
+    const [sent, question] = ['http://localhost:5173/a', 'https://localhost:3000/'];
+    const into = 'http://x/preview/3000/x';
+    expect(await location('/preview/5173/a', true)).toEqual([into, sent, question]);
+    expect(await location(link, true)).toEqual([into, question]);
+    const left = 'https://localhost:3000/x';
+    expect(await location('/preview/5173/a', false)).toEqual([left, sent, question]);
+    expect(await location(link, false)).toEqual([left, question]);
+  });
+});
+
 describe('the mark a page takes its prefix off by', () => {
   const marks = async (scope: string, destination: RequestDestination): Promise<string | null> => {
     const shell = host();

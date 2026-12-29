@@ -60,6 +60,25 @@ test('HTTPS inside a project: clients of another process as in Node, Vite with `
     );
     await writeOwnerFile(page, '/scratch/text.js', "export const text = 'second';\n");
     await expect(text).toHaveText('second', { timeout: 30_000 });
+    // A page that names the server by `https:` and `wss:` finds it: it has TLS.
+    const body = page.frameLocator('iframe[src="/preview/5199/"]').locator('body');
+    const opened = body.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const socket = new WebSocket('wss://localhost:5199/', 'vite-ping');
+          socket.onopen = () => resolve('open');
+          socket.onerror = () => resolve('error');
+        }),
+    );
+    expect(await opened).toBe('open');
+    await body.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = 'https://localhost:5199/?again';
+      document.body.append(link);
+      link.click();
+    });
+    await expect.poll(() => body.evaluate(() => location.search).catch(() => '')).toBe('?again');
+    await expect(text).toHaveText('second', { timeout: 30_000 });
   } finally {
     await closeOwner(page);
   }
