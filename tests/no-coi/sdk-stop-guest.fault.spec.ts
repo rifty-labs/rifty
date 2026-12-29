@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import {
   RESTART_FLUSH_TIMEOUT_MS,
   RESTART_LIVENESS_TIMEOUT_MS,
 } from '../../packages/rifty/src/sandbox-restart.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -26,6 +28,7 @@ const HELD_BOUND = 'tests/no-coi/fixtures/sdk-held-bound-worker.ts';
 const PORT = 5197;
 const SIDE = 5198;
 const EGRESS = 5199;
+const BLUEBIRD = 'nocoi-bluebird-3.7.2';
 const callers = ['restart', 'stopResident', 'dispose'] as const;
 type Caller = (typeof callers)[number];
 const call = (caller: Caller) =>
@@ -536,7 +539,7 @@ for (const [kind, rest] of Object.entries(RESTING))
   }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
-    // A wait counted as a write in flight would hold the flush to the 30 s bound: `true`.
+    // A wait counted as a write in flight would hold the program to its 1 s bound: `true`.
     const cli = `const fs = require('node:fs');
 ${rest}
 require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('UP'));`;
@@ -589,6 +592,7 @@ require('node:http').createServer((q, s) => {
     inWait: string[];
     lastSeen: number;
     told: number;
+    toldAtStop: number;
     disk: string;
     later: string;
   }>(
@@ -612,6 +616,7 @@ require('node:http').createServer((q, s) => {
     while (!events.includes('ports 0')) await new Promise((resolve) => setTimeout(resolve, 5));
     const stopped = out.length;
     const closedAt = performance.now();
+    const toldAtStop = await client.ask('console.log(told)');
     const side = await client.ask(\`${probe(PORT)}\`);
     const report = await waiting;
     const ms = (await settled) - called;
@@ -626,7 +631,7 @@ require('node:http').createServer((q, s) => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     const later = await again.fs.readFile('/res/n.txt', 'utf8');
     await again.dispose();
-    return { report, ms, closedFor, side, printed: out.slice(stopped).length, inWait, lastSeen, told, disk, later };
+    return { report, ms, closedFor, side, printed: out.slice(stopped).length, inWait, lastSeen, told, toldAtStop, disk, later };
     `,
   );
   console.log(`without a pause: ${JSON.stringify(observed)}`);
@@ -642,6 +647,8 @@ require('node:http').createServer((q, s) => {
   expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
   // Closed at the stop, not at its death a bound later.
   expect(observed.closedFor).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS / 2);
+  // It runs on and sends in the wait: more was told than when its ports went.
+  expect(observed.told).toBeGreaterThan(observed.toldAtStop);
   // Every write that called back before the bound is in, as far as it was told; nothing lands past the flush.
   expect(Number(observed.disk)).toBeGreaterThanOrEqual(Math.max(observed.lastSeen, observed.told));
   expect(observed.later).toBe(observed.disk);
@@ -1460,6 +1467,64 @@ http.createServer((q, s) => {
     expect(observed).toEqual(WINDOW_EXPECTED[mode as keyof typeof WINDOW]);
   });
 
+// Past the death nothing rifty runs may wait on what the dead program put in a global's place.
+for (const [kind, replace] of [
+  ['bluebird as its global Promise', "globalThis.Promise = require('/bb/node_modules/bluebird');"],
+  [
+    'timers and a queueMicrotask of its own that never call back',
+    "for (const name of ['setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask', 'clearTimeout']) globalThis[name] = () => 0;",
+  ],
+] as const)
+  test(`stopResident(): a program with ${kind} is saved as any`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const bluebird = kind.startsWith('bluebird');
+    const cli = `const fs = require('node:fs');
+${bluebird ? replace : ''}
+require('node:http').createServer((q, s) => {
+  if (q.url === '/go') {
+    fs.writeFileSync('/res/own.txt', 'own');
+    ${bluebird ? '' : replace}
+  }
+  s.end('ok');
+}).listen(${PORT});`;
+    const files = bluebird
+      ? {
+          'package.json': readFileSync(
+            `${root}/tests/registry-locks/${BLUEBIRD}/package.json`,
+            'utf8',
+          ),
+          ...registryLockFile('package-lock.json', BLUEBIRD),
+        }
+      : {};
+    const observed = await inPage<{ report: unknown; ms: number; disk: Record<string, string> }>(
+      page,
+      `kit-stop-own-${bluebird ? 'promise' : 'timers'}`,
+      cli,
+      `
+      const files = ${JSON.stringify(files)};
+      for (const [name, text] of Object.entries(files)) await sandbox.fs.writeFile('/bb/' + name, text);
+      if ('package.json' in files) await sandbox.toolchain.install({ cwd: '/bb', registryUrl: '/npm-registry' });
+      await start();
+      ${client(`kit-stop-own-${bluebird ? 'promise' : 'timers'}-client`)}
+      if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'ok')
+        throw new Error('not written');
+      const called = performance.now();
+      const report = await sandbox.stopResident();
+      const ms = performance.now() - called;
+      void client.dispose();
+      return { report, ms, disk: await read(sandbox, ['/res/own.txt']) };
+      `,
+    );
+    console.log(`a program with ${kind}: ${observed.ms.toFixed(0)} ms`);
+    expect(observed).toMatchObject({
+      report: { unflushedWrites: false, resident: null },
+      disk: { '/res/own.txt': 'own' },
+    });
+    // No bound ended it: neither its own nor the page's.
+    expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
+  });
+
 // The wait rows' ends on the shipped bound; the page passes on the stop as it hears it.
 for (const [end, how, exit] of [
   ['exits', 'process.exit(3);', 'exit 3'],
@@ -1499,6 +1564,88 @@ require('node:http').createServer((q, s) => {
       disk: { '/res/heard.txt': 'heard', '/res/exit.txt': exit },
     });
   });
+
+test("stopResident(): a runBin that ends by itself in the wait rejects as the Worker's end, its writes saved", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // Its result is the death's making: past the stop only the page's own file answers pass.
+  const observed = await inPage<{ report: unknown; outcome: string; disk: Record<string, string> }>(
+    page,
+    'kit-stop-run-bin-ends',
+    '',
+    `
+    await sandbox.fs.writeFile('/res/node_modules/h/ends.js', ${JSON.stringify(`const fs = require('node:fs');
+(function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
+new BroadcastChannel('stopped').onmessage = () => { fs.writeFileSync('/res/end.txt', 'end'); process.exit(0); };
+require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('RUNS'));`)});
+    await sandbox.fs.writeFile('/res/node_modules/.bin/h', "#!/usr/bin/env node\\nimport('../h/ends.js');\\n");
+    let outcome = 'pending';
+    sandbox.toolchain.runBin({ cwd: '/res', binPath: '/res/node_modules/.bin/h', args: [] }).then(
+      (result) => { outcome = 'resolved ' + JSON.stringify(result); },
+      (error) => { outcome = error.name + ': ' + error.message; },
+    );
+    while (!out.includes('RUNS')) await new Promise((resolve) => setTimeout(resolve, 10));
+    ${cueAtTheStop}
+    const report = await sandbox.stopResident();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { report, outcome, disk: await read(sandbox, ['/res/end.txt']) };
+    `,
+  );
+  expect(observed).toEqual({
+    report: { unflushedWrites: false, resident: null },
+    outcome: 'WorkerTerminated: Worker was disposed',
+    disk: { '/res/end.txt': 'end' },
+  });
+});
+
+test('stopResident(): in the wait a program reaches its child and starts another', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // The wait rows' sends to a child on the shipped bound. Each child tells the page itself; held flush
+  // writes (3 s) keep the Worker, and its children, past the program's end.
+  const observed = await inPage<{ heard: string[] }>(
+    page,
+    'kit-stop-child-in-wait',
+    `const fs = require('node:fs');
+const { fork, spawn } = require('node:child_process');
+const kid = fork('/res/kid.js');
+kid.once('message', () => console.log('KID'));
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/go') return s.end('ok');
+  (function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
+  new BroadcastChannel('stopped').onmessage = () => {
+    kid.send('sent');
+    spawn(process.execPath, ['-e', "new BroadcastChannel('kids').postMessage('started')"]);
+  };
+  s.end('going');
+}).listen(${PORT});`,
+    `
+    await sandbox.fs.writeFile('/res/kid.js', "process.on('message', (m) => new BroadcastChannel('kids').postMessage(m)); process.send('up');");
+    await start();
+    while (!out.includes('KID')) await new Promise((resolve) => setTimeout(resolve, 10));
+    ${client('kit-stop-child-in-wait-client')}
+    await hold(3000);
+    const heard = [];
+    const both = new Promise((resolve) => {
+      const kids = new BroadcastChannel('kids');
+      kids.onmessage = ({ data }) => { heard.push(data); if (heard.length === 2) resolve(); };
+    });
+    if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
+      throw new Error('not going');
+    ${cueAtTheStop}
+    const waiting = sandbox.stopResident();
+    await Promise.race([both, waiting]);
+    await waiting;
+    void client.dispose();
+    return { heard: heard.sort() };
+    `,
+  );
+  expect(observed).toEqual({ heard: ['sent', 'started'] });
+});
 
 for (const caller of callers)
   test(`${caller}(): a runBin in flight ends as on main, never as a clean exit`, async ({
@@ -1604,7 +1751,7 @@ test("stopResident(): a server an eval binds in the wait goes at the death, not 
     const inWait = settledAt === null;
     const report = await waiting;
     void client.dispose();
-    return { unflushed: report.unflushedWrites, ports, after, inWait, heldPast: settledAt - emptiedAt >= 2500 };
+    return { unflushed: report.unflushedWrites, ports, after, inWait, heldPast: settledAt - emptiedAt >= 1500 };
     `,
   );
   expect(observed).toEqual({
