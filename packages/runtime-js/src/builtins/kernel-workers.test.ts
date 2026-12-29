@@ -30,11 +30,11 @@ describe('child_process without the kernel Worker code', () => {
       kernel.publishKernelSyncApi({ call: () => null, callBinary: () => new Uint8Array() });
     if (kernelUrl) kernel.setKernelWorkerUrl('/kernel.js');
     expect(groupHooks.kernelWorkers).toBeUndefined();
-    for (const method of ['spawnSync', 'execFileSync'] as const) {
-      expect(() => childProcess[method]('node', ['a.js'])).toThrow(
-        expect.objectContaining({ feature: `child_process.${method}` }),
-      );
-    }
+    for (const method of ['spawnSync', 'execFileSync'] as const)
+      for (const file of ['node', '/usr/local/bin/node'])
+        expect(() => childProcess[method](file, ['a.js'])).toThrow(
+          expect.objectContaining({ feature: `child_process.${method}` }),
+        );
     // No shell in this realm: `/bin/sh` is absent, as on a machine without it.
     expect(() => childProcess.execSync('node a.js')).toThrow('spawnSync /bin/sh ENOENT');
   });

@@ -1,13 +1,6 @@
 /** `git pull` under its settings and flags, beside the host's git, over real smart HTTP. */
 import { spawnSync } from 'node:child_process';
-import {
-  appendFileSync,
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
@@ -86,13 +79,10 @@ async function clones() {
     writeFileSync(join(home, 'r', name), content);
     disk.writeFileSync(`/r/${name}`, new TextEncoder().encode(content));
   };
-  /** `git add` of rifty passes over a mode alone: staged, it is the host's index. */
-  const makeExecutable = (name: string, staged: boolean) => {
+  const makeExecutable = async (name: string, staged: boolean) => {
     chmodSync(join(home, 'r', name), 0o755);
     disk.chmodSync(`/r/${name}`, 0o755);
-    if (!staged) return;
-    expect(oracle('add', name)).toMatchObject({ status: 0 });
-    disk.writeFileSync('/r/.git/index', readFileSync(join(home, 'r/.git/index')));
+    if (staged) await both('add', name);
   };
   /** Subjects and parents of every commit, and the changes no commit has. */
   const seen = async (does: (...args: Args) => unknown) => {
@@ -302,11 +292,14 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
   ])('a rebase over a new mode, %j, staged: %j', async (config, staged) => {
     const repo = await clones();
     repo.configure(`${rebase('true')}\n${config}`);
-    repo.makeExecutable('b', staged);
-    await repo.expectSameVerdict();
-    // `git status` of rifty says nothing of a mode.
-    const [mine, real] = [await repo.seen(repo.rifty), await repo.seen(repo.oracle)];
-    expect(mine.log).toBe(real.log);
+    await repo.makeExecutable('b', staged);
+    await repo.expectSame();
+  });
+
+  it.each(['a', 'b'])('pull beside a mode-only change to %s', async (name) => {
+    const repo = await clones();
+    await repo.makeExecutable(name, false);
+    await repo.expectSame('--ff-only');
   });
 
   it.each([

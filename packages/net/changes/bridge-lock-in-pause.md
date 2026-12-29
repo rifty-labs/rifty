@@ -1,0 +1,1 @@
+- A preview page that loads while a debugger has the host's page paused gets no more `502 The provided callback is no longer runnable.`; after some of these every page did until the host's page was loaded again. It can still get `502 read ECONNRESET` there. A debugger pauses it at a breakpoint; Playwright does at each window a page opens.

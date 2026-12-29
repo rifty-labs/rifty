@@ -21,9 +21,11 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
   let open: readonly number[] = [];
   let told = '';
   const tear = (port: number): void => {
-    mounts.get(port)?.tear();
+    const preview = mounts.get(port);
+    // First: one that cannot say goodbye is gone all the same.
     mounts.delete(port);
     routed.delete(port);
+    preview?.tear();
   };
   /** The set as it is now, once each URL in it works; what it was meanwhile is not told. */
   const tell = (): void => {
@@ -37,7 +39,8 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
   const mount = (port: number): ToolchainPreview => {
     const mounted = mounts.get(port);
     if (mounted !== undefined) return mounted;
-    const preview = mountToolchainPreview(port, ownerToken);
+    // `mounts` is the sandbox's own, whatever Worker it runs.
+    const preview = mountToolchainPreview(port, ownerToken, mounts);
     mounts.set(port, preview);
     void preview.routed.then(() => {
       if (mounts.get(port) !== preview) return;

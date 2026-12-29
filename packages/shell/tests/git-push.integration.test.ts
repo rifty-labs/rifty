@@ -57,8 +57,9 @@ async function both(setup: (r: Repo, up: Repo) => unknown, lines: readonly strin
   const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
   const plain = (value: string): string => value.replaceAll(up, 'UP').replaceAll(url, 'UP');
   for (const line of lines) {
+    // One pass: the address holds a random directory name, which may have `VA` in it.
     const to = (address: string) =>
-      line.map((arg) => arg.replace('UP', address).replace('VA', TAG));
+      line.map((arg) => arg.replace(/UP|VA/g, (word) => (word === 'UP' ? address : TAG)));
     const git = native(host, to(up));
     // git prints its whole option table after the synopsis.
     const err = git.err.replace(/\n\n {4}-[\s\S]*$/, '\n');

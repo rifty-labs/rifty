@@ -8,7 +8,7 @@ export default {
   setup: {
     files: {
       'project/show.js': `console.log(JSON.stringify([process.execArgv, process.argv.slice(2),
-        globalThis.PRE, process.title === process.argv0 || process.title, Error.stackTraceLimit]));`,
+        globalThis.PRE, process.title, process.argv0, Error.stackTraceLimit]));`,
       'project/pre.js': 'globalThis.PRE = (globalThis.PRE ?? 0) + 1;',
       'project/main.mjs': 'console.log("ran");',
       'project/-x.js': 'globalThis.PRE = "dash";',

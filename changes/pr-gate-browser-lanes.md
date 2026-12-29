@@ -1,0 +1,1 @@
+- CI: marking a PR ready runs every lane, browser ones included, and only that run carries the required `CI gate`; a draft's run ends in `CI draft gate`. flake-sentry files a test off a ready PR's run whose one red test it is, so `pnpm ci:rerun` can take it (ADR-0588 correction 2026-12-28b).

@@ -34,8 +34,9 @@ export function v8Module(): Record<string, unknown> {
 }
 
 export const async_hooks = {
-  createHook(_handlers: unknown): { enable(): void; disable(): void } {
-    return { enable() {}, disable() {} };
+  createHook(_handlers: unknown): object {
+    const hook = { enable: () => hook, disable: () => hook };
+    return hook;
   },
   executionAsyncId(): number {
     return 0;

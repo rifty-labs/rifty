@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // `require('module')` is Node's `Module` function. Node members rifty does not implement stay
 // absent, as on main (compat modules.md "node:module"): a package detecting one by presence keeps
 // its fallback. This list pins them.
-const ABSENT = ['_initPaths', '_debug', 'findPackageJSON', '_readPackage', '_stat'];
+const ABSENT = ['_initPaths', '_debug', '_readPackage', '_stat'];
 
 const c: ParityCase = {
   code: `

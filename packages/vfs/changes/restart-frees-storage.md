@@ -1,0 +1,1 @@
+- `OpfsFsSync.release()` lets the next writer in before the realm ends; `false` while a native write or read is under way.

@@ -80,8 +80,17 @@ return exports;
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
 const VALIDATORS = ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'];
 const HOST = {
-  '@riftydev/io': ['NotImplementedError', 'loadBuiltin', 'netHandles', 'primordials'],
-  '@riftydev/io/internal': ['loopTime', 'asyncContext'],
+  '@riftydev/io': [
+    'NO_OWN_TLS',
+    'NotImplementedError',
+    'checkSecureContext',
+    'deferTick',
+    'loadBuiltin',
+    'netHandles',
+    'primordials',
+  ],
+  '@riftydev/io/internal': ['asyncContext', 'loopTime'],
+  '../../internal/error-stack-hook.ts': ['errorSites'],
   acorn: ['Parser'],
   '../module-loader/async-context-rewrite.ts': ['installMark', 'markOf'],
   '../module-loader/coverage-edits.ts': ['coverage'],
@@ -90,6 +99,7 @@ const HOST = {
   '../../internal/node-validators.ts': VALIDATORS,
   '../internal/node-validators.ts': VALIDATORS,
   '../../repl/inspect.ts': ['inspect'],
+  '../cpu-usage.ts': ['cpuUsage'],
   '../util.ts': ['deprecate'],
 };
 const { outputFiles, metafile } = await build({
@@ -122,7 +132,7 @@ const { outputFiles, metafile } = await build({
 const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
 if (
   inputs.sort().join() !==
-  '../../v8-coverage/collect.ts,../../v8-coverage/profiler.ts,../../v8-coverage/ranges.ts,../../v8-coverage/session.ts,cluster.ts,http2-constants.ts,members.ts,system-errors.ts,tls-classes.ts'
+  '../../v8-coverage/collect.ts,../../v8-coverage/profiler.ts,../../v8-coverage/ranges.ts,../../v8-coverage/session.ts,call-sites.ts,cluster.ts,members.ts,process-members.ts,system-errors.ts,tls-classes.ts'
 )
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');
