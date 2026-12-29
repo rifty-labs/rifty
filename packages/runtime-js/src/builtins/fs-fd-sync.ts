@@ -324,8 +324,8 @@ export function writeBytesAt(
 }
 
 /**
- * An open for writing in one exchange with a remote store, or `null`: links, directories, `.`/`..`, a
- * slashed name and every refusal that comes before a change are {@link openPreflight}'s.
+ * An open for writing in one exchange with a remote store, or `null`: {@link openPreflight}'s are a path
+ * with a link, `..`, a final `.` or `/`, `O_DIRECTORY`, and one no writable mount shows.
  */
 function openInOneCall(p: PathLike, parsed: ParsedOpenFlags, mode: number): OpenFile | null {
   if (!parsed.writable || parsed.directory) return null;

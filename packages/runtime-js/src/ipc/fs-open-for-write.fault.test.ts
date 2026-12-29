@@ -247,10 +247,10 @@ describe('under the owner’s guard', () => {
       'opened: ',
       'opened: ',
       'EEXIST: ',
-      'separate calls: ',
-      'separate calls: ',
+      'EISDIR: ',
       'ENOENT: ',
-      'separate calls: ',
+      'ENOENT: ',
+      'ENOTDIR: ',
     ]);
     expect([store.statSync('/n').mode, read(store, '/f')]).toEqual([0o640, '']);
   });
@@ -291,12 +291,15 @@ describe('under the owner’s guard', () => {
     }
   });
 
-  it('held while a directory comes there: the separate calls answer, nothing changed', async () => {
+  it('held while a directory comes there: `EISDIR`; a link: the separate calls, nothing changed', async () => {
     const { store, held, guest, free } = guarded();
-    const made = guest().open('/n', { truncate: true });
+    const { open } = guest();
+    const [directory, link] = [open('/n', { truncate: true }), open('/l', { truncate: true })];
     store.mkdirSync('/n', {});
+    store.symlinkSync('/f', '/l');
     free();
-    expect([await made, held]).toEqual([null, []]);
+    await expect(directory).rejects.toMatchObject({ code: 'EISDIR', path: '/n' });
+    expect([await link, read(store, '/f'), held]).toEqual([null, 'OLD', []]);
   });
 
   it('refused after the change (a publication that failed): its error, no file left open', async () => {
@@ -329,7 +332,7 @@ describe('a store that refuses one step', () => {
     ['openFileSync', 'EIO', '/f', 'w', 'OLD'],
     // The truncate: the file as it was.
     ['change', 'EPERM', '/f', 'w', 'OLD'],
-    // The look: the separate calls ask again.
+    // The look.
     ['statSync', 'EIO', '/f', 'w', 'OLD'],
   ])(
     '%s: %s of %s with %s is the program’s, no file left open',
@@ -338,6 +341,9 @@ describe('a store that refuses one step', () => {
       const { fs: view, open } = guest();
       setSyncMirror(view);
       expect(code(() => fs.openSync(path, flags))).toBe(`${error} open`);
+      // The owner's answer to the one request, not found by a second look.
+      const write = { exclusive: flags === 'wx', truncate: true };
+      expect(code(() => open(path, write))).toBe(`${error} undefined`);
       // A handle the guest let go of goes with its next open.
       code(() => open('/d', {}));
       expect([read(store, path), held]).toEqual([left, []]);

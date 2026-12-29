@@ -75,12 +75,40 @@ it('a plain path: one exchange, whether the file is made, emptied or taken', asy
   }
 });
 
-it('`x` refused: that exchange; another refusal or a link: then the separate calls', async () => {
+it('a path with no link: one exchange whatever the answer, so nothing comes between', async () => {
+  const flags = ['r+', 'w', 'w+', 'wx', 'wx+', 'a', 'a+', 'ax', 'ax+'];
+  const rows = ['/p/f', '/p/d', '/p/none/x', '/p/f/x'].flatMap((p) =>
+    flags.map((f) => `${p} ${f}`),
+  );
+  rows.push('/p/none r+');
+  for (const [name, open] of Object.entries(OPENS))
+    expect([name, await calls(open, rows)]).toEqual([
+      name,
+      Object.fromEntries(rows.map((row) => [row, 'fs.openForWrite'])),
+    ]);
+});
+
+it('every set of flags on a path with no link: the owner answers, never the separate calls', async () => {
+  const C = fs.constants;
+  const bits = [C.O_CREAT, C.O_EXCL, C.O_TRUNC, C.O_APPEND, C.O_NOFOLLOW];
+  const others: string[] = [];
+  for (const access of [C.O_WRONLY, C.O_RDWR])
+    for (let set = 0; set < 32; set++)
+      for (const path of ['/p/f', '/p/d', '/p/new', '/p/none/x', '/p/f/x', '/p/a..b']) {
+        const flags = bits.reduce((all, bit, i) => (set & (1 << i) ? all | bit : all), access);
+        fs.rmSync('/p/new', { force: true });
+        fs.rmSync('/p/a..b', { force: true });
+        log.length = 0;
+        try {
+          fs.closeSync(fs.openSync(path, flags));
+        } catch {}
+        if (log.join() !== 'fs.openForWrite') others.push(`${path} ${flags}: ${log.join()}`);
+      }
+  expect(others).toEqual([]);
+});
+
+it('a link: that exchange, then the separate calls', async () => {
   const rows = {
-    '/p/f wx': 'fs.openForWrite',
-    '/p/none r+': 'fs.openForWrite,fs.stat',
-    '/p/d r+': 'fs.openForWrite,fs.stat',
-    '/p/none/x wx': 'fs.openForWrite',
     '/p/lf r+':
       'fs.openForWrite,fs.stat,fs.stat,fs.readlink,fs.stat,fs.open,fs.open,fs.readlink,fs.open',
     '/p/ld/n w':

@@ -52,14 +52,13 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 - `FsSync` breaks: every implementation gains the method. `fs.open`/`fs.fdRead`/`fs.fdWrite`/`fs.fd` join the RPC.
 - `w` takes the file, then empties it by handle.
 - Correction 2026-12-29: a guest's open for writing is one exchange: `fs.openForWrite` looks at the path, creates or
-  empties, and takes the file in one turn of the owner, under the guard asked as for the separate calls. The owner does it for a
-  plain file or a free name. For the rest (a link, a directory, another refusal before a change) it answers `null`, having changed
-  nothing, and the guest's separate calls give today's answer: one walk of links, one order of errors, for one exchange more.
-  `EEXIST` and `ENOENT` of an exclusive create are the owner's own answer: left to the separate calls, a lock file let go between
-  the refusal and their look was made twice. A refusal after the change began is the program's error, never retried. Through a
-  link the steps stay separate (`runtime-js/fs-open-create-in-one-step`). A method of its own: nothing checks that
-  an owner and a guest are of one build (stable Worker URLs, a redeploy under an open page), and an older owner's `fs.open` would
-  drop the flags, `wx` over a file included; it refuses this one by name.
+  empties, and takes the file in one turn of the owner, under the guard asked as for the separate calls. On a path with no link
+  its answer is final, refusals too, in open(2)'s order: a caller that looks again after a refusal can meet the path free and make
+  its file over another program's (a lock file let go was held by two). `null`, nothing changed, is for a link alone: the guest
+  follows it in its own namespace by the separate calls, for one exchange more (`runtime-js/fs-open-create-in-one-step`). The guest
+  does not ask for `..`, a final `.` or `/`, `O_DIRECTORY`, nor where it can create nothing (read-only, outside the mounts,
+  `.rifty`). A method of its own: nothing checks that an owner and a guest are of one build (stable Worker URLs, a redeploy under
+  an open page), and an older owner's `fs.open` would drop the flags, `wx` over a file included; it refuses this one by name.
 
 ## Alternatives rejected
 

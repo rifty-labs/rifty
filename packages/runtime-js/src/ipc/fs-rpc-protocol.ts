@@ -70,9 +70,8 @@ export interface FsOpenRequest {
   readonly closed: readonly number[];
 }
 /**
- * `fs.openForWrite`: the look, the create or the truncate, and the open; `null` = anything but a plain
- * file or a free name is there: nothing changed, the caller's separate calls answer. `O_EXCL` refused is
- * the answer itself. Its own method: an owner of an older build refuses it, `fs.open` would drop `write`.
+ * `fs.openForWrite`: the look, the create or the truncate, and the open; `null` = a link is on
+ * the path: nothing changed, the caller follows it by the separate calls. Any refusal is the answer itself. Its own method: an owner of an older build refuses it, `fs.open` would drop `write`.
  */
 export interface FsOpenForWriteRequest extends FsOpenRequest {
   readonly write: FsOpenForWrite;

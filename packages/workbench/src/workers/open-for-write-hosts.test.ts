@@ -10,7 +10,13 @@
 import { loadBuiltin } from '@riftydev/io';
 import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import type { VfsMutationGuard } from '@riftydev/vfs';
-import { MemoryFsSync, dirname, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import {
+  MemoryFsSync,
+  VfsError,
+  dirname,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installStampPath } from '../glue/install-stamp.ts';
 import { createGuestLayout, guestPrivateRoot } from './guest-layout.ts';
@@ -43,7 +49,12 @@ async function guest(oneExchange: boolean) {
 
   const events: string[] = [];
   const owned = (text: string) => text.replaceAll(dirname(h.root), '<owner>');
+  /** Thrown by the guard at its next question. */
+  const refusal: { next?: Error } = {};
   const guard: VfsMutationGuard = (intents, apply) => {
+    const { next } = refusal;
+    refusal.next = undefined;
+    if (next) throw next;
     events.push(`guard ${owned(JSON.stringify(intents))}`);
     return h.guard(intents, apply);
   };
@@ -61,13 +72,23 @@ async function guest(oneExchange: boolean) {
     guard,
   );
   let exchanges = 0;
+  /** Another program, after each exchange of this one; its own exchanges are not counted. */
+  const other: { after?: ((exchange: number) => void) | undefined } = {};
   const answer = (method: string, request: unknown, binary: boolean): unknown => {
-    exchanges++;
+    const exchange = ++exchanges;
     const { run, decode } = handlers.get(method) as Entry;
-    const reply = run(binary && decode ? decode(request as Uint8Array) : request);
-    // ADR-0667: with nothing ahead the owner answers in the call's turn.
-    if (reply instanceof Promise) throw new Error(`${method} answered later`);
-    return reply;
+    try {
+      const reply = run(binary && decode ? decode(request as Uint8Array) : request);
+      // ADR-0667: with nothing ahead the owner answers in the call's turn.
+      if (reply instanceof Promise) throw new Error(`${method} answered later`);
+      return reply;
+    } finally {
+      const { after } = other;
+      other.after = undefined;
+      after?.(exchange);
+      other.after = after;
+      exchanges = exchange;
+    }
   };
   const client = new SyncRpcFsSync(
     (method, request) => answer(method, request, false),
@@ -94,6 +115,9 @@ async function guest(oneExchange: boolean) {
     h,
     fs,
     view,
+    refusal,
+    other,
+    client,
     events,
     take: () => {
       const taken = exchanges;
@@ -272,4 +296,126 @@ it('a plain name of each writable mount opens in one exchange, the owner asked n
   // The open file is named in the guest's namespace, not by its owner path.
   const write = { create: true, exclusive: false, truncate: false, mode: 0o644 };
   expect(g.view.openForWriteSync('/tmp/n', write)?.pathSync()).toBe('/tmp/n');
+});
+
+it('the mount of a first open cannot be made: that error, not a second try', async () => {
+  for (const oneExchange of [false, true]) {
+    const g = await guest(oneExchange);
+    const view = new ProjectTerminalFsSync(
+      g.client,
+      createGuestLayout('/home/project', g.h.root, true),
+    );
+    if (!oneExchange) Object.defineProperty(view, 'openForWriteSync', { value: undefined });
+    setSyncMirror(view);
+    g.h.authority.rmSync(`${guestPrivateRoot(g.h.root)}/tmp`, { recursive: true });
+    g.refusal.next = new VfsError('EIO', '/tmp');
+    expect(() => g.fs.openSync('/tmp/n', 'w')).toThrow(expect.objectContaining({ code: 'EIO' }));
+  }
+});
+
+type Store = Awaited<ReturnType<typeof guest>>['h']['authority'];
+interface Race {
+  before(store: Store, at: string): void;
+  /** What another program does, its writes admitted already: at the owner's store. */
+  readonly steps: readonly [(store: Store, at: string) => void, (store: Store, at: string) => void];
+  /** This program's open and what it finds. */
+  open(fs: Fs): string;
+  /** What no order of the three leads to in Node. */
+  readonly wrong: string;
+}
+const RACED = '/home/project/race';
+const code = (run: () => string): string => {
+  try {
+    return run();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code as string;
+  }
+};
+const taking = (fs: Fs) =>
+  code(() => {
+    fs.closeSync(fs.openSync(`${RACED}/lock`, 'wx'));
+    return 'made';
+  });
+/** `wx` of the other program: false when the lock is there. */
+const take = (store: Store, at: string) => {
+  if (store.existsSync(`${at}/lock`)) throw new VfsError('EEXIST', `${at}/lock`);
+  store.writeFileSync(`${at}/lock`, encoder.encode('THEIRS'));
+};
+const becomeDirectory = (store: Store, at: string) => {
+  store.rmSync(at, {});
+  store.mkdirSync(at, {});
+};
+const RACES: Record<string, Race> = {
+  'a lock file is let go, then taken': {
+    before: (store, at) => {
+      store.mkdirSync(at, {});
+      store.writeFileSync(`${at}/lock`, encoder.encode('HELD'));
+    },
+    steps: [(store, at) => store.rmSync(`${at}/lock`, {}), take],
+    open: taking,
+    wrong: 'made',
+  },
+  'a file becomes the directory of the lock file, that is taken': {
+    before: (store, at) => store.writeFileSync(at, encoder.encode('')),
+    steps: [becomeDirectory, take],
+    open: taking,
+    wrong: 'made',
+  },
+  'a directory goes, then a file is renamed over the one made': {
+    before: (store, at) => {
+      store.mkdirSync(at, {});
+      store.writeFileSync(`${at}.next`, encoder.encode('OTHER'));
+    },
+    steps: [
+      (store, at) => store.rmSync(at, { recursive: true }),
+      (store, at) => {
+        if (!store.existsSync(at)) throw new VfsError('ENOENT', at);
+        store.renameSync(`${at}.next`, at);
+      },
+    ],
+    open: (fs) =>
+      code(() => {
+        fs.writeSync(fs.openSync(RACED, 'w'), 'Z');
+        return fs.readFileSync(RACED, 'utf8');
+      }),
+    wrong: 'ZTHER',
+  },
+  'a file comes, then turns into a directory': {
+    before: () => {},
+    steps: [(store, at) => store.writeFileSync(at, encoder.encode('')), becomeDirectory],
+    open: (fs) =>
+      code(() => (fs.fstatSync(fs.openSync(RACED, 'r+')).isFile() ? 'file' : 'directory opened')),
+    wrong: 'directory opened',
+  },
+};
+
+it.each(Object.keys(RACES))('while a program opens, at any two moments %s', async (name) => {
+  const { before, steps, open, wrong } = RACES[name] as Race;
+  const found: string[] = [];
+  let acted = 0;
+  for (let first = 1; first <= 5; first++)
+    for (let second = first; second <= 6; second++) {
+      const g = await guest(true);
+      const at = `${g.h.root}/race`;
+      before(g.h.authority, at);
+      await nextTask();
+      g.take();
+      const due = [first, second];
+      g.other.after = (exchange) => {
+        while (due[0] === exchange) {
+          due.shift();
+          // Not possible at that moment: it did nothing.
+          if (
+            code(() => String(steps[due.length === 1 ? 0 : 1](g.h.authority, at))) === 'undefined'
+          )
+            acted++;
+          else due.push(Number.NaN);
+        }
+      };
+      const answer = open(g.fs);
+      g.other.after = undefined;
+      if (answer === wrong && due.length === 0) found.push(`${first} ${second}`);
+    }
+  expect(acted).toBeGreaterThan(0);
+  expect(found).toEqual([]);
 });

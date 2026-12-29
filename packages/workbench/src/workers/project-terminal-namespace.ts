@@ -181,21 +181,16 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource, WriteO
     });
   }
 
-  /**
-   * One exchange of the inner store's; `null`: it is no remote one, or no writable mount has `path`.
-   * A refusal of the path itself is the separate calls' too: they meet it in their own order.
-   */
+  /** One exchange of the inner store's; `null`: it is no remote one, or no writable mount shows `path`. */
   openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null {
-    let owner: string;
-    try {
-      const resolved = this.resolve(path);
-      if (resolved.kind !== 'mount' || isReadOnly(resolved.mount)) return null;
-      owner = resolved.owner;
-    } catch {
-      return null;
-    }
-    const file = this.run(() => openForWrite(this.inner, owner, write));
-    return file && this.shown(file);
+    return this.run(() => {
+      const guest = normalizePath(path);
+      const at = resolveGuestPath(this.layout, guest);
+      if (at.kind !== 'mount' || isReadOnly(at.mount)) return null;
+      if (at.mount.area === 'project' && projectReserved(at.mount, guest)) return null;
+      const file = openForWrite(this.inner, this.existing(guest).owner, write);
+      return file && this.shown(file);
+    });
   }
 
   /** `readOnly`: judged at the open — its file is never renamed out, and the path is an exchange in a guest. */

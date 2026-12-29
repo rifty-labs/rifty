@@ -52,32 +52,29 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
 }
 
 /**
- * What an open for writing meets: a plain file it may take, a free name it may make, or anything else
- * (a link, a socket's too; a directory; a refusal). `O_EXCL`'s `EEXIST` and `ENOENT` are thrown: were they the
- * caller's to find, a name let go meanwhile would be made by it over another program's new file.
+ * What an open for writing meets: a plain file it takes, or a free name it makes; `null`: a link (a socket is
+ * one too), which the caller follows in its own namespace. Every refusal is thrown, the answer itself: were the
+ * caller to look again, the path may be free by then and another program's file on it the next moment.
  */
 function writeTarget(
   vfs: FsSync,
   path: string,
   { create, exclusive }: FsOpenForWrite,
-): 'file' | 'free' | 'other' {
-  const missing = (error: unknown) => error instanceof VfsError && error.code === 'ENOENT';
+): 'file' | 'free' | null {
   let there: FsStat;
   try {
     there = vfs.statSync(path);
   } catch (error) {
-    if (!create || !missing(error)) return 'other';
-    if (!exclusive) return 'free';
+    const code = error instanceof VfsError ? error.code : undefined;
+    if (code === 'ELINK') return null;
+    if (code !== 'ENOENT' || !create) throw error;
     // `O_EXCL` walks to its directory before the guard is asked.
-    try {
-      return vfs.lstatSync(dirname(path)).isDirectory ? 'free' : 'other';
-    } catch (refusal) {
-      if (missing(refusal)) throw new VfsError('ENOENT', path);
-      return 'other';
-    }
+    if (exclusive) vfs.lstatSync(dirname(path));
+    return 'free';
   }
   if (exclusive) throw new VfsError('EEXIST', path);
-  return there.isFile ? 'file' : 'other';
+  if (!there.isFile) throw new VfsError('EISDIR', path);
+  return 'file';
 }
 
 export function installFsFdHandlers(
@@ -139,7 +136,7 @@ export function installFsFdHandlers(
         return file && put(file);
       }
       const target = writeTarget(vfs, path, write);
-      if (target === 'other') return null;
+      if (target === null) return null;
       try {
         let done: FsOpenReply | null | Promise<FsOpenReply | null>;
         if (target === 'file') {
@@ -155,7 +152,7 @@ export function installFsFdHandlers(
             caller?.detached?.throwIfAborted();
             // Another program may have made the file while the guard held this open: that one is taken.
             const now = writeTarget(vfs, path, write);
-            if (now === 'other') return null;
+            if (now === null) return null;
             if (now === 'free') vfs.writeFileSync(path, new Uint8Array(), write.mode);
             const file = vfs.openFileSync(path);
             const reply = put(file);
