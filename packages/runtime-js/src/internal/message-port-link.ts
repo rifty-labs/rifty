@@ -8,7 +8,9 @@
 /** Messages each side posted. */
 const POSTED = 0;
 const OVER = 2;
-const WORDS = 4;
+/** 1: the program of the thread it was sent to has it. */
+const GIVEN = 4;
+const WORDS = 6;
 
 /** It closed, or its thread ended. */
 const ENDED = 1;
@@ -20,7 +22,7 @@ type WaitAsync = (
   index: number,
   value: number,
 ) => { readonly async: boolean; readonly value: Promise<string> | string };
-const { add, load, compareExchange, notify } = Atomics;
+const { add, load, store, compareExchange, notify } = Atomics;
 const waitAsync =
   typeof (Atomics as { waitAsync?: unknown }).waitAsync === 'function'
     ? (Atomics as unknown as { waitAsync: WaitAsync }).waitAsync
@@ -46,6 +48,9 @@ export interface MovedPort extends PortEnd {
   readonly writes?: SharedArrayBuffer | null;
   readonly reads?: SharedArrayBuffer | null;
 }
+
+/** Posts kept by ports read before they came: a wait for their answer would never end, an exit lose them. */
+export const latePosts = { unsent: 0 };
 
 const SWEEP_FROM = 64;
 /** Ends of ports. A thread may be handed one with each call, so it drops those that are `gone` each time it has doubled. */
@@ -83,6 +88,10 @@ export const isOver = ({ cells, side }: PortEnd): boolean => load(cells, OVER + 
 /** Over or lost: its words change no more. */
 export const isSettled = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) !== 0;
 export const isLost = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) === LOST;
+
+export const isGiven = ({ cells, side }: PortEnd): boolean => load(cells, GIVEN + side) === 1;
+export const setGiven = ({ cells, side }: PortEnd, given: boolean): number =>
+  store(cells, GIVEN + side, given ? 1 : 0);
 
 const settle = ({ cells, side }: PortEnd, how: number): void => {
   if (compareExchange(cells, OVER + side, 0, how) === 0) notify(cells, OVER + side);

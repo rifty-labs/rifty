@@ -170,6 +170,73 @@ wake();
   a.close();
   end();`,
   ),
+  // Declared: an exit would lose what is not sent yet.
+  row(
+    'exit',
+    `const { port1, port2 } = new MessageChannel();
+port1.on('message', (m) => log('main got', m));
+tasks.postMessage({ port: port2 }, [port2]);
+wake();
+`,
+    `process.on('exit', (code) => console.log('ends', code));
+  message.port.postMessage('result');
+  attempt('at once', () => process.exit(0));
+  await turn();
+  console.log(lines.join('\\n'));
+  process.exit(0);`,
+  ),
+  // The carrier closes with the message unread: its port ends, and lets the program end.
+  {
+    name: 'worker-threads-late-carrier-closed',
+    files: {
+      'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
+const worker = new Worker('./thread.cjs');
+const { port1, port2 } = new MessageChannel();
+const unread = new MessageChannel(), after = new MessageChannel();
+const closed = [];
+unread.port1.on('message', () => {});
+unread.port1.on('close', () => closed.push('unread'));
+after.port1.on('message', () => {});
+worker.on('message', (m) => {
+  if (m === 'closed') port1.postMessage({ x: after.port2 }, [after.port2]);
+  worker.unref();
+});
+worker.postMessage(port2, [port2]);
+port1.postMessage({ x: unread.port2 }, [unread.port2]);
+process.on('exit', (code) => console.log('main ends', code, closed.sort().join()));
+`,
+      'thread.cjs': `const { parentPort } = require('node:worker_threads');
+parentPort.on('message', (port) => setTimeout(() => { port.close(); parentPort.postMessage('closed'); }, 50));
+`,
+    },
+    argv: ['main.js'],
+  },
+  // A linked port one thread hands on to another: its messages stay the program's.
+  {
+    name: 'worker-threads-late-third-thread',
+    files: {
+      'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
+const a = new Worker('./thread.cjs'), b = new Worker('./thread.cjs');
+const between = new MessageChannel(), c = new MessageChannel(), reply = new MessageChannel();
+b.postMessage({ to: between.port2 }, [between.port2]);
+a.postMessage({ on: c.port2, by: between.port1 }, [c.port2, between.port1]);
+c.port1.postMessage({ shared: new Int32Array(new SharedArrayBuffer(8)) });
+c.port1.postMessage({ reply: reply.port2 }, [reply.port2]);
+reply.port1.once('message', (m) => { console.log(m); a.terminate(); b.terminate(); c.port1.close(); });
+`,
+      'thread.cjs': `const { parentPort } = require('node:worker_threads');
+parentPort.on('message', ({ on, by, to }) => {
+  if (on) return by.postMessage(on, [on]);
+  const keys = [];
+  to.once('message', (port) => port.on('message', (m) => {
+    keys.push(...Object.keys(m));
+    m.reply?.postMessage(keys.join());
+  }));
+});
+`,
+    },
+    argv: ['main.js'],
+  },
   // Each event is told from the next one's: only the second brings memory.
   row(
     'after-plain',

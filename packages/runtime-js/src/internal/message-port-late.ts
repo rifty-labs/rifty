@@ -9,6 +9,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { runtimeProxy } from '@riftydev/io/internal';
 import { LateMember } from '../builtins/v8-serdes/deserializer.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { latePosts } from './message-port-link.ts';
 import { cloneLeaving } from './message-port-ref.ts';
 import { type LateMessage, type PortMessageCodec, latePorts } from './message-port-sync.ts';
 
@@ -42,14 +43,12 @@ interface StandIn {
 }
 const standIns = new WeakMap<object, StandIn>();
 
-/** Posts kept in stand-ins: whoever waits for their answer would wait for ever. */
-let unsent = 0;
 let guard: typeof Atomics.wait | null = null;
 /** Each keeps what it stands before: the program may have kept or wrapped one. */
 const guarded = (native: typeof Atomics.wait): typeof Atomics.wait =>
   ({
     wait(cells: Int32Array, index: number, value: number, timeout?: number) {
-      if (unsent > 0 && (timeout === undefined || !(timeout < Number.POSITIVE_INFINITY)))
+      if (latePosts.unsent > 0 && (timeout === undefined || !(timeout < Number.POSITIVE_INFINITY)))
         throw new NotImplementedError(
           `${RECEIVE}.post`,
           'a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end',
@@ -59,13 +58,13 @@ const guarded = (native: typeof Atomics.wait): typeof Atomics.wait =>
   }).wait as typeof Atomics.wait;
 let wait = Atomics.wait;
 function keepPosts(count: number): void {
-  if (unsent === 0 && count > 0) {
+  if (latePosts.unsent === 0 && count > 0) {
     wait = Atomics.wait;
     guard = guarded(wait);
     Atomics.wait = guard;
   }
-  unsent += count;
-  if (unsent === 0 && guard !== null) {
+  latePosts.unsent += count;
+  if (latePosts.unsent === 0 && guard !== null) {
     if (Atomics.wait === guard) Atomics.wait = wait;
     guard = null;
   }

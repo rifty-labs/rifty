@@ -43,14 +43,15 @@ since ADR-0647; the answer sat in a port no one could read.
 8. A port may refuse what was just recorded (a value too deep for the browser). The record is taken back and the log ends;
    one the reader took already has no event to drop, so an event is compared with what was posted too.
 9. Since 2026-12-29 a message may hold ports and shared memory (piscina's loop hands them to a sleeping thread: Angular's
-   compiler). Its bytes have a number in their place; the port carries `{ pair, value, late, ports }`, told from a program's
-   value by the pair's id. Read synchronously, a port is a stand-in that keeps its calls until the event comes, then passes
+   compiler). Its bytes have a number in their place; the port carries an envelope `{ value, late, ports }`, told from a program's
+   value by a key of rifty's in every thread, for a port may go on with messages on their way. Read synchronously, a port is a stand-in that keeps its calls until the event comes, then passes
    each to the real one; a member with shared memory is an accessor that throws until then. Nothing hands a blocked thread
    either one, so what would wait for them for ever throws: `Atomics.wait` is replaced only while a stand-in has a post to
    send. `close()` of the port they came by waits for the event, or the browser would drop it; until then it does not move on,
-   and closed first it gives no such message. A clone of that port, of no pair, still takes the envelope off by the pair's id.
+   and closed first it gives no such message. `process.exit()` throws while something is unsent.
 10. A port posted through a linked port to a thread its poster made keeps its link and its logs (before: lost), so it tells
-   its `'close'` and answers `receiveMessageOnPort` there.
+   its `'close'` and answers `receiveMessageOnPort` there. A word of the pair says that the program was given it: one
+   whose carrier closed before ends, as Node ends the ports of a message nobody takes.
 
 ## Alternatives
 

@@ -59,10 +59,11 @@ interface Outbox {
   readonly writer: PortLogWriter;
 }
 
+/** Tells one from a program's value, in every thread. */
+export const LADEN = 'rifty.worker_threads.laden';
 /** A message of a linked port that holds ports or shared memory, as the port itself carries it. */
 export interface Laden {
-  /** The pair's id, which no program knows. */
-  readonly pair: string;
+  readonly [LADEN]: true;
   readonly value: unknown;
   readonly late: readonly unknown[];
   readonly ports: readonly MovedPort[];
@@ -109,8 +110,6 @@ export interface PortRealm {
   frame(port: object): typeof asyncContext.c;
   /** Its `'close'` event was: `ref` holds nothing any more. */
   over(port: object): void;
-  /** A pair split between threads that this one had an end of. */
-  knows(pair: string): boolean;
   /** Before the program gets the message they came in. */
   adopt(ports: readonly MovedPort[]): void;
   /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
@@ -133,11 +132,17 @@ interface AddOptions {
 const addOptions = (options: unknown): AddOptions =>
   typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
 
+interface Held {
+  readonly data: unknown;
+  readonly ports: readonly MessagePort[];
+  /** Theirs of a linked pair, the program's once it has the message. */
+  readonly moved: readonly MovedPort[];
+}
 interface PortState {
   /** `on`'s listeners, and `addEventListener`'s of `'message'` and `'close'`: one list, as in Node. */
   readonly added: Added[];
   /** Messages that arrived and no listener or synchronous read has taken yet. */
-  readonly held: MessageEvent[];
+  readonly held: Held[];
   /** Turns posted for them. */
   due: number;
   /** Messages that arrived. */
@@ -218,11 +223,9 @@ export function installMessagePortSync(
     set(this: MessagePort, value: unknown): void;
   };
 
-  // On a port of no pair too: `structuredClone` moved it, its messages on their way.
-  const ladenOf = ({ data }: MessageEvent): Laden | undefined => {
-    const pair = (data as Laden | null)?.pair;
-    return typeof pair === 'string' && realm.knows(pair) ? data : undefined;
-  };
+  // On a port of no pair too: it went on, its messages on their way.
+  const ladenOf = ({ data }: MessageEvent): Laden | undefined =>
+    (data as Laden | null)?.[LADEN] === true ? data : undefined;
   const listeners = (port: MessagePort, state: PortState): number =>
     state.added.filter(({ type }) => type === 'message').length +
     (onmessage.get.call(port) === null ? 0 : 1);
@@ -250,11 +253,13 @@ export function installMessagePortSync(
       if (!event.isTrusted) return; // the program's own, or a held one's turn
       created.arrived += 1;
       const laden = ladenOf(event as MessageEvent);
-      if (laden) realm.adopt(laden.ports);
       if (inbox?.delivered() === false) {
         event.stopImmediatePropagation(); // read synchronously already
         const late = created.late.shift();
-        if (laden) late?.arrive(laden.late);
+        if (laden) {
+          realm.adopt(laden.ports);
+          late?.arrive(laden.late);
+        }
         const { closing } = created;
         if (closing && !created.late.some(Boolean)) {
           created.closing = null;
@@ -266,12 +271,8 @@ export function installMessagePortSync(
       const hear = listeners(port, created);
       if (hear === 0 && created.flowing) return;
       const next = () => give(port, created);
-      const given = laden
-        ? new NativeMessageEvent('message', {
-            data: laden.value,
-            ports: [...(event as MessageEvent).ports],
-          })
-        : (event as MessageEvent);
+      const { data, ports } = event as MessageEvent;
+      const given = { data: laden ? laden.value : data, ports, moved: laden?.ports ?? [] };
       const first = created.held.push(given) === 1;
       const waits = hear === 0 || !first || turnMustWait(next);
       if (!waits && hear === 1 && !laden) {
@@ -299,11 +300,12 @@ export function installMessagePortSync(
     const heard = listened(port, state);
     if (realm.detached(port) || !(heard || state.flowing)) return;
     const held = state.held.shift();
-    if (held !== undefined && heard)
-      dispatchEvent.call(
-        port,
-        new NativeMessageEvent('message', { data: held.data, ports: [...held.ports] }),
-      );
+    if (held === undefined || !heard) return;
+    realm.adopt(held.moved);
+    dispatchEvent.call(
+      port,
+      new NativeMessageEvent('message', { data: held.data, ports: [...held.ports] }),
+    );
   };
 
   /** It hears that its other end closed. */
@@ -598,7 +600,8 @@ export function installMessagePortSync(
           'it reads a port whose pair worker_threads split between threads before the other end posted, while there is memory for its messages',
         );
       if (state.held.length > 0) {
-        const { data } = state.held.shift() as MessageEvent;
+        const { data, moved } = state.held.shift() as Held;
+        realm.adopt(moved);
         endIfClosed(port);
         return { value: data };
       }
