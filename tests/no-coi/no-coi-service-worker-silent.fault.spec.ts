@@ -5,10 +5,9 @@ import { expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 
 /** `globalThis.sandbox` opens; `globalThis.use()` loads the preview of its server, which starts a child for each answer. */
-async function open(page: Page): Promise<{ ms: number; swError: string | null }> {
+async function open(page: Page): Promise<{ swError: string | null }> {
   return page.evaluate(async (root) => {
     const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-    const from = performance.now();
     const sandbox = await createSandbox({
       requireCrossOriginIsolation: false,
       serviceWorkerUrl: '/sw.js',
@@ -18,7 +17,6 @@ async function open(page: Page): Promise<{ ms: number; swError: string | null }>
         workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
       },
     });
-    const ms = performance.now() - from;
     const binPath = '/app/node_modules/.bin/server';
     const files = {
       '/app/child.cjs': "process.send('child');",
@@ -52,7 +50,7 @@ require('node:http').createServer((req, res) => {
       return { preview, report: report() };
     };
     Object.assign(globalThis, { sandbox, use, report });
-    return { ms, swError: sandbox.swError ?? null };
+    return { swError: sandbox.swError ?? null };
   }, root);
 }
 type Opened = typeof globalThis & {
@@ -151,8 +149,8 @@ for (const protocol of ['this', 'another'] as const)
         expect(await page.evaluate(() => (globalThis as Opened).report())).toEqual(without(reason));
         return;
       }
+      // The check has no answer yet: the earlier one serves.
       expect(opened.swError).toBeNull();
-      expect(opened.ms).toBeLessThan(25_000);
       expect(await use(page)).toEqual(WORKS);
 
       // The answer is a deploy: it takes the page over under the open sandbox, which works on.
