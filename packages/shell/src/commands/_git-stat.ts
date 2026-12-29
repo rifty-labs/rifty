@@ -437,11 +437,13 @@ export function namesText(files: ChangedName[], names: 'only' | 'status', page: 
 }
 
 async function unmergedIn(g: Git, pathspecs: DiffPaths) {
-  const asked = (path: string): boolean =>
+  const asked = (path: string, submodule: boolean): boolean =>
     typeof pathspecs === 'function'
-      ? pathspecs(path)
+      ? pathspecs(path, submodule)
       : pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
-  return (await g.unmergedPaths()).filter(asked);
+  return [...(await g.indexStages())].flatMap(([path, { mask, submodule }]) =>
+    mask && asked(path, submodule) ? [path] : [],
+  );
 }
 
 export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {

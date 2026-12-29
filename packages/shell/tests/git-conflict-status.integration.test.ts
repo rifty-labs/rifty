@@ -114,3 +114,18 @@ it('after a real merge conflict, resolution removes the U row but patch output r
   );
   expect(rifty.said.slice(4)).toEqual(git.said.slice(4));
 });
+it('a conflict of a submodule answers to `sub/`', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      const input = [1, 2, 3].map((n) => `160000 ${`${n}`.repeat(40)} ${n}\tsub\n`).join('');
+      execFileSync('git', ['update-index', '--index-info'], { cwd: r.dir, input });
+    },
+    [['sub'], ['sub/'], ['.', ':!sub/']].flatMap((paths) => [
+      ['status', '--', ...paths],
+      ['status', '--porcelain', '--', ...paths],
+      ['diff', '--name-only', '--diff-filter=U', '--', ...paths],
+      ['diff', '--cached', '--name-status', '--diff-filter=U', '--', ...paths],
+    ]),
+  );
+  expect(rifty.said).toEqual(git.said);
+});

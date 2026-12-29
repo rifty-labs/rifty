@@ -13,7 +13,7 @@ import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { readPaths, relative } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
-import { renameOptions, warnSkipped } from './_git-stat.ts';
+import { renameOptions } from './_git-stat.ts';
 import { commandFileSystem } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -121,10 +121,10 @@ async function statusRows(
   };
   const tracked: StatusRows['tracked'] = [];
   const untracked = new Set<string>();
-  for (const [path, mask] of files)
-    if (mask && specs.matches(path)) tracked.push({ xy: CONFLICT[mask]!, path });
+  for (const [path, { mask, submodule }] of files)
+    if (mask && specs.matches(path, submodule)) tracked.push({ xy: CONFLICT[mask]!, path });
   for (const { filepath, status } of requireSupportedStatusEntries(await g.status())) {
-    if (!specs.matches(filepath) || files.get(filepath)) continue;
+    if (!specs.matches(filepath) || files.get(filepath)?.mask) continue;
     for (const xy of porcelainStatusLines(status)) {
       if (xy !== '??') tracked.push({ xy, path: filepath });
       else {
@@ -141,7 +141,7 @@ async function statusRows(
 }
 
 /** Pair only the staged sides. A later edit at the destination keeps its own column. */
-async function pairRenames(g: Git, rows: StatusRows, plan: StatusPlan, ctx: CommandContext) {
+async function pairRenames(g: Git, rows: StatusRows, plan: StatusPlan) {
   if (plan.renames === false) return;
   const added = new Set(
     rows.tracked.filter((r) => r.xy[0] === 'A' && !UNMERGED[r.xy]).map((r) => r.path),
@@ -151,12 +151,12 @@ async function pairRenames(g: Git, rows: StatusRows, plan: StatusPlan, ctx: Comm
   if (!deleted.size) return;
   const { limit } = await renameOptions(g, plan.renames === true ? 'force' : 'status');
   if (limit === false) return;
-  const { files, skipped } = await g.stagedNames(
+  // Past the limit git's status, unlike its diff, does not warn.
+  const { files } = await g.stagedNames(
     undefined,
     (path) => added.has(path) || deleted.has(path),
     limit,
   );
-  warnSkipped(ctx, skipped);
   const from = new Map<string, string>();
   const removed = new Set<string>();
   for (const { filepath, oldPath } of files) {
@@ -350,7 +350,7 @@ export async function doStatus(
     );
     const untracked = plan.untracked ?? configured;
     const rows = await statusRows(g, specs, untracked === 'all');
-    await pairRenames(g, rows, plan, ctx);
+    await pairRenames(g, rows, plan);
     if (untracked === 'no') rows.untracked.length = 0;
     const high = await quotesHigh(g);
     const from = format === 'porcelain' ? '.' : mapPathspec('.').replace(/\/$/, '');

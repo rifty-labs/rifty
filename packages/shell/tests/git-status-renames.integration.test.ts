@@ -76,3 +76,15 @@ it('an unmerged path is separate from renamed, staged and unstaged rows', async 
   );
   expect(rifty.said).toEqual(git.said);
 });
+it('past the rename limit status lists both sides without a word', async () => {
+  const { git, rifty } = await session(
+    (r) => r.rm('gone').rm('dir/old').write('n1', 'x\n').write('n2', 'y\n').git('add', '-A'),
+    [
+      ['config', 'diff.renameLimit', '1'],
+      ['status'],
+      ['status', '--porcelain'],
+      ['diff', '--cached', '--name-status'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});

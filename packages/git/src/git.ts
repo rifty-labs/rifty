@@ -195,7 +195,7 @@ export interface Git {
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
-  indexStages(): Promise<Map<string, number>>;
+  indexStages(): ReturnType<typeof indexStages>;
   mergeBases(oneOid: string, twoOid: string): Promise<string[]>;
   /** What `git diff one...two` starts from. */
   mergeBase(one: string, two: string): Promise<string>;

@@ -64,8 +64,11 @@ function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {
   if (farInSize(a.size, b.size)) return 0;
   let bytes = 0;
   for (const [span, count] of a.counts) bytes += Math.min(count, b.counts.get(span) ?? 0);
-  return (100 * bytes) / Math.max(a.size, b.size);
+  return percent(bytes, a.size, b.size);
 }
+
+const percent = (common: number, a: number, b: number) =>
+  farInSize(a, b) ? 0 : (100 * common) / Math.max(a, b);
 
 const regular = (b: BlobRef) => (b.mode & 0o170000) === 0o100000;
 const sameName = (a: BlobRef, b: BlobRef) => basename(a.filepath) === basename(b.filepath);
@@ -160,12 +163,28 @@ export async function stagedNames(
   const skipped =
     limit > 0 && added.size * deleted.size > limit * limit ? Math.max(added.size, deleted.size) : 0;
   if (skipped) return finish(skipped);
+  // By span, who has it: files with nothing in common are never compared.
+  const sources: { src: BlobRef; size: number }[] = [];
+  const holders = new Map<string, [at: number, bytes: number][]>();
+  for (const src of deleted) {
+    if (!regular(src)) continue;
+    const { counts, size } = await measure(src);
+    const at = sources.push({ src, size }) - 1;
+    for (const [span, bytes] of counts) {
+      const list = holders.get(span);
+      if (list) list.push([at, bytes]);
+      else holders.set(span, [[at, bytes]]);
+    }
+  }
   for (const dst of added) {
     if (!regular(dst)) continue;
+    const { counts, size } = await measure(dst);
+    const common = new Float64Array(sources.length);
+    for (const [span, bytes] of counts)
+      for (const [at, held] of holders.get(span) ?? []) common[at]! += Math.min(bytes, held);
     const best: Match[] = [];
-    for (const src of deleted) {
-      if (!regular(src)) continue;
-      const score = similarity(await measure(src), await measure(dst));
+    for (const [at, { src, size: before }] of sources.entries()) {
+      const score = common[at] ? percent(common[at], before, size) : 0;
       if (score >= 50) best.push({ src, dst, score, name: Number(sameName(src, dst)) });
     }
     candidates.push(...best.sort(better).slice(0, 4));

@@ -1,1 +1,2 @@
 - Read the stages of each index entry, including conflicts with a missing side.
+- Rename detection over hundreds of deleted and added files is several times faster, with the same answers.

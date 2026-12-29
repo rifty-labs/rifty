@@ -35,7 +35,11 @@ code: [packages/shell/src/commands/_git-status.ts]
 - `status u/ u/x`: git `u/`, rifty `u/x`, and what else is in `u`. `status new/x/`, `new/x` an untracked file: git warns `could not
   open directory 'new/x/': Not a directory`, rifty is silent.
 - A repository git has just staged (`git add sub`): git `A  sub`, rifty nothing.
-- A merge or rebase git has begun is not named in the long text.
+- A rebase, cherry-pick or revert git has begun is not named in the long text; git leaves out the `restore --staged` hint there.
+- A bad `diff.renames`, `status.renameLimit` or `diff.renameLimit` stops git with 128 also where nothing was staged; rifty
+  reads them only with a deletion beside an addition. `-c status.renames=…` is refused by name.
+- git's similarity can count different lines as one (64 `x` and 64 `y`: `R100`), rifty: `D` and `A`. `diff` has it too.
+- A tracked file deleted on disk beside a conflicted file of the same content: git does not show the deletion, rifty ` D a`.
 - Names past U+FFFF sort before U+E000–U+FFFF: rifty compares UTF-16 units, git bytes.
 - `git update-index --assume-unchanged a` by another git, then an edit or `chmod +x a`: git reports nothing and `add -A`
   leaves `a`, rifty reports ` M a` and stages it (`commit -a` passes over it).

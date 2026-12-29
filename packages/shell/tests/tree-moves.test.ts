@@ -71,8 +71,8 @@ describe('mv / cp -rp / git mv keep kind, link target and mode', () => {
       expect(fs.existsSync(`/repo/${name}`)).toBe(false);
       // Staged as the entry itself: nothing left unstaged.
       const status = (await sh.run('git status --porcelain')).stdout;
-      expect(status).toMatch(new RegExp(`^A  moved-${name}(/.*)?$`, 'm'));
-      expect(status).not.toMatch(/^.[MD] /m);
+      const inner = name === 'dir-700' ? '/inner' : '';
+      expect(status).toBe(`R  ${name}${inner} -> moved-${name}${inner}\n`);
     });
   }
 });
