@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -512,6 +512,35 @@ describe('the members of `workspaces`', () => {
       ],
     ],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
+
+  it('are not told to Eddy: it sees no directory', ROW, async () => {
+    const { vfs } = createMemoryFs();
+    const asked: string[] = [];
+    const { fetch } = globalThis;
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { a: '*' } }),
+      ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/${path}`), { recursive: true });
+      await vfs.writeFile(`/${path}`, textOf(content));
+    }
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL) => {
+      asked.push(String(url));
+      return new Response(null, { status: 503 });
+    });
+    try {
+      await install({
+        ...{ vfs, cwd: '/app', runtimeTier: 'coi', ignoreScripts: true, onWarning: () => {} },
+        registry: new RegistryClient({ baseUrl: origin, maxRetries: 0, fetch }),
+        resolverUrl: 'https://eddy.invalid/resolve',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(asked).toEqual([]);
+    expect(await vfs.exists('/app/node_modules/leaf/package.json')).toBe(true);
+  });
 
   it("two of one name are refused in npm's words", ROW, async () => {
     for (const host of [await onNode(), onRifty()]) {

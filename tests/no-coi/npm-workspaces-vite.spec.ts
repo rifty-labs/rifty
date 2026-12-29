@@ -29,7 +29,13 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
       });
       const project = sandbox.project({ root: '/app' });
       for (const [path, text] of Object.entries(files)) await project.fs.writeFile(path, text);
-      return { sandbox, project };
+      // What opens a project: nobody has typed an npm yet.
+      await sandbox.toolchain.install({
+        cwd: '/app',
+        registryUrl: '/npm-registry',
+      });
+      const linked = (await project.fs.readdir('node_modules/@mono/core')).length;
+      return { sandbox, project, linked };
     },
     {
       root: process.cwd().replaceAll('\\', '/'),
@@ -38,6 +44,7 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
     },
   );
   try {
+    expect(await session.evaluate(({ linked }) => linked)).toBeGreaterThan(0);
     for (const line of LINES) {
       const { exitCode, stdout, stderr, error } = await session.evaluate(
         async ({ project }, line) => {

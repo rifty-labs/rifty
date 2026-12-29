@@ -68,3 +68,34 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({ pa
     await closeOwner(page);
   }
 });
+
+test('a monorepo opens with its packages, and its members build', async ({ page }) => {
+  test.setTimeout(180_000);
+  const files = Object.entries(monorepo('bu-vite-7.3.6-dev')).map(([path, text]) => [
+    `/${path}`,
+    text,
+  ]);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-npm-workspaces-opened',
+    persistence: 'ephemeral',
+    plan: {
+      kind: 'vite',
+      id: 'scratch',
+      starterId: 'npm-workspaces',
+      templateId: 'browser-unit:npm-workspaces',
+      files: Object.fromEntries(files),
+      firstMaterialization: { kind: 'install' },
+      port: 5174,
+    },
+  });
+  try {
+    const { exit, out } = await execLine(page, 'cat node_modules/@mono/core/dist/index.js');
+    expect(exit, out).toBe(0);
+    const built = await execLine(page, 'cd apps/web && npm run build');
+    expect(built.exit, built.out).toBe(0);
+    expect(built.out).toContain('built in');
+  } finally {
+    await closeOwner(page);
+  }
+});

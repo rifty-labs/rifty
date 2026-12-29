@@ -1,0 +1,1 @@
+- `npm install`, `npm ci`, `npm install <package>`, `npm uninstall` at the root of a project with `workspaces`, and such a project opens with its packages. In a member's directory they still stop at `npm.workspaces`.
