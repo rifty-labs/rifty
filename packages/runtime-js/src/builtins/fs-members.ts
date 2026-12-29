@@ -18,8 +18,9 @@ import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
 import { statfsPromise } from './fs-statfs.ts';
 import { setTimes, timeOf } from './fs-times.ts';
+import { hold } from './host-async-hold.ts';
 import { newGlob } from './node-glob/index.ts';
-import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 // A program may put a clock of its own over it later.
 const { now } = Date;
@@ -127,8 +128,24 @@ export function glob(pattern: unknown, options: unknown, callback?: unknown): vo
   const owner = sameRealmCallbacks();
   const call: typeof cb = owner ? (...args) => owner.invoke(() => cb(...args)) : cb;
   // As Node: a throw in the callback is an unhandled rejection; a same-realm child's, its uncaught exception.
-  allOf(newGlob(pattern, o).glob()).then((found) => call(null, found), call);
+  // Its steps ask of the realm: a same-realm child's loop waits for the whole of it (B04).
+  const all = allOf(newGlob(pattern, o).glob());
+  (owner ? hold(all, false, owner) : all).then((found) => call(null, found), call);
 }
+/** `fs.promises.glob` of the process `ownerOf` names: a same-realm child's loop waits for each step. */
+export const globOf = (ownerOf?: () => SameRealmCallbacks | undefined) =>
+  async function* glob(
+    pattern: unknown,
+    options?: unknown,
+  ): AsyncGenerator<unknown, void, unknown> {
+    const found = newGlob(pattern, options).glob() as AsyncGenerator<unknown, void, unknown>;
+    const owner = ownerOf?.();
+    if (owner) {
+      const next = found.next.bind(found);
+      found.next = () => hold(next(), false, owner);
+    }
+    yield* found;
+  };
 /** `ArrayFromAsync`, which Chromium 108 lacks. */
 async function allOf(found: AsyncIterable<unknown>): Promise<unknown[]> {
   const all: unknown[] = [];
@@ -158,9 +175,7 @@ export const promisesMembers = {
       code: 'ERR_METHOD_NOT_IMPLEMENTED',
     });
   },
-  async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
-    yield* newGlob(pattern, options).glob();
-  },
+  glob: globOf(),
   statfs: statfsPromise,
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
   watch: refuse(

@@ -2,9 +2,11 @@ import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from
 import { groupHooks } from '../internal/group-hooks.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { isFileHandle, kRef, kUnref, openForStreams } from './fs-filehandle.ts';
+import { globOf } from './fs-members.ts';
 import fsModule, { promises } from './fs.ts';
 import { wrapFunction } from './host-async-hold.ts';
 import type { InProcess } from './node-members/file-handle.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -41,24 +43,19 @@ function streamsFs(fs: Namespace) {
 
 /**
  * A same-realm child's fs functions run as its process whenever called: past an await the realm's
- * active process is another's, and a request asked there joins that one's pool (B04).
+ * active process is another's, and a request asked there joins that one's pool (B04). Not the
+ * classes, nor what is over at its return: a wrapper's frames would push the program's out of an
+ * error's stack. `opendirSync` gives a `Dir`, which asks later.
  */
-function bindToProcess(namespaces: Namespace[], run: InProcess): void {
-  const bound = new Map<unknown, unknown>(); // `fs` and `fs.promises` share some functions
-  for (const namespace of namespaces)
-    for (const key of Reflect.ownKeys(namespace)) {
-      const descriptor = Object.getOwnPropertyDescriptor(namespace, key);
-      const value = descriptor?.value;
-      if (typeof value !== 'function') continue;
-      if (!bound.has(value))
-        bound.set(
-          value,
-          wrapFunction(value, {
-            apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
-          }),
-        );
-      Object.defineProperty(namespace, key, { ...descriptor, value: bound.get(value) });
-    }
+function boundTo(run: InProcess, functions: PropertyDescriptorMap): PropertyDescriptorMap {
+  for (const [name, descriptor] of Object.entries(functions)) {
+    if (typeof descriptor.value !== 'function') continue;
+    if (/^[A-Z]|Sync$/.test(name) && name !== 'opendirSync') continue;
+    descriptor.value = wrapFunction(descriptor.value, {
+      apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
+    });
+  }
+  return functions;
 }
 
 export function processStreams(
@@ -68,9 +65,12 @@ export function processStreams(
 ): ProcessCore {
   const previous = cores.get(process);
   if (previous?.child) return previous;
+  const own = (functions: object) => {
+    const descriptors = Object.getOwnPropertyDescriptors(functions) as PropertyDescriptorMap;
+    return run ? boundTo(run, descriptors) : descriptors;
+  };
   const fs: Namespace =
-    previous?.fs ??
-    (invoke ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule)) : fsModule);
+    previous?.fs ?? (invoke ? Object.defineProperties({}, own(fsModule)) : fsModule);
   // Node's streams ask `fd instanceof FileHandle` only.
   const filePromises = { FileHandle: { [Symbol.hasInstance]: isFileHandle }, kRef, kUnref };
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
@@ -119,18 +119,13 @@ export function processStreams(
     Object.defineProperties(fs, descriptors);
     const childPromises = Object.defineProperties(
       {},
-      {
-        ...Object.getOwnPropertyDescriptors(promises),
-        open: {
-          value: openForStreams(fs as { ReadStream: Class; WriteStream: Class }),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        },
-      },
+      own({
+        ...promises,
+        open: openForStreams(fs as { ReadStream: Class; WriteStream: Class }),
+        glob: globOf(() => sameRealmCallbacks(process)),
+      }),
     );
     Object.defineProperty(fs, 'promises', { get: () => childPromises });
-    if (run) bindToProcess([fs, childPromises], run);
   }
   const core = {
     child: !!invoke,

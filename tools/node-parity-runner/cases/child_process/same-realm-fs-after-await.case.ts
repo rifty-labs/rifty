@@ -3,9 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // A same-realm child's fs calls made after an await are still its own: its loop waits for them,
 // its file and stdout are whole at its close (B04). FileHandle members, module promises, the
 // callback form, a handle's readFile and stream, a directory's entries and a glob, each in its own child.
-const listed = Object.fromEntries(
-  Array.from({ length: 40 }, (_, i) => [`project/d/${i}`, '']),
-);
+const listed = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`project/d/${i}`, '']));
 export default {
   patchesSharedRealm: true,
   cwd: '/project',
