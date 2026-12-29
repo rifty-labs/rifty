@@ -119,7 +119,7 @@ import { type PlaygroundTerminalUi, createPlaygroundTerminalUi } from './playgro
 import type { TerminalSessionSnapshot } from './playground-terminal-ui.ts';
 import { createPlaygroundStoreToastDismissal } from './playground-toast-policy.ts';
 import type { PlaygroundTsDevHooksHandle } from './playground-ts-dev-hooks.ts';
-import { PaneToggle, PlaygroundWorkspace } from './playground-workspace.tsx';
+import { PlaygroundWorkspace, TerminalToggle, WorkspaceViews } from './playground-workspace.tsx';
 import { useLayout } from './useLayout.ts';
 import { useMode } from './useMode.ts';
 
@@ -1363,7 +1363,12 @@ export function App(props: AppProps) {
     ))
       items.push(item);
     items.push(
-      ...starterItems(projectAdmissionBlocked, onPickStarter),
+      ...starterItems(
+        store.scratch(),
+        store.activeId() === 'scratch',
+        projectAdmissionBlocked,
+        onPickStarter,
+      ),
       ...archiveItems(archiveBlocked, exportArchive, chooseArchive),
     );
     return items;
@@ -1543,6 +1548,7 @@ export function App(props: AppProps) {
         name={activeName()}
         dirty={workspaceAtRisk()}
         hasProject={!!bound()}
+        views={hasPreview() && layout.mode() !== 'terminal' && <WorkspaceViews layout={layout} />}
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
         port={activePreview()?.port}
@@ -1651,11 +1657,6 @@ export function App(props: AppProps) {
                       ? activePreview()?.url
                       : undefined
                   }
-                  actions={
-                    <Show when={hasPreview()}>
-                      <PaneToggle pane="editor" layout={layout} />
-                    </Show>
-                  }
                   onOpenPreviewTab={() => openPreviewTab(activePreview()?.url)}
                   onError={flashError}
                 />
@@ -1664,7 +1665,6 @@ export function App(props: AppProps) {
           }
           preview={
             <PreviewPanel
-              actions={<PaneToggle pane="preview" layout={layout} />}
               initialPort={previewPorts()[0]?.port}
               onOpenTab={openPreviewTab}
               onNotify={flashToast}
@@ -1674,7 +1674,7 @@ export function App(props: AppProps) {
           }
           terminal={
             <BottomPanel
-              actions={<PaneToggle pane="terminal" layout={layout} />}
+              actions={<TerminalToggle layout={layout} />}
               maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}
               sessions={sessions()}

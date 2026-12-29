@@ -33,6 +33,7 @@ export interface PaletteItem {
   /** Dim mono hint on the right (e.g. a path or shortcut). */
   readonly hint?: string;
   readonly keyword?: string;
+  readonly enter?: string;
   readonly starter?: Preset;
   readonly sectionNote?: string;
   readonly icon?: IconName;
@@ -161,12 +162,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     if (e.key === 'PageDown' && listEl?.hasAttribute('data-more')) {
       e.preventDefault();
       moreResults();
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setCursor((c) => Math.min(c + 1, Math.max(matches().items.length - 1, 0)));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setCursor((c) => Math.max(c - 1, 0));
+      // A focused result would handle Enter itself, even after the highlight moves.
+      inputEl?.focus({ preventScroll: true });
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      setCursor((c) => Math.max(0, Math.min(c + delta, matches().items.length - 1)));
     } else if (e.key === 'Enter' && e.target === inputEl && !e.isComposing) {
       e.preventDefault();
       const item = active();
@@ -241,7 +242,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           title={item.hint}
                           data-active={isActive(item)}
                           disabled={item.disabled?.()}
-                          onPointerMove={() => highlight(item)}
+                          onPointerMove={() => {
+                            if (document.activeElement === inputEl) highlight(item);
+                          }}
                           onFocus={() => highlight(item)}
                           onClick={() => activatePaletteItem(item, props.onClose)}
                         >
@@ -296,9 +299,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
               <kbd>↑</kbd>
               <kbd>↓</kbd> Navigate
             </span>
-            <span>
-              <kbd>Enter</kbd> Select
-            </span>
+            <Show when={active() && !active()?.disabled?.()}>
+              <span>
+                <kbd>Enter</kbd>{' '}
+                {active()?.enter ?? (active()?.icon === 'file' ? 'Open file' : 'Select')}
+              </span>
+            </Show>
             <span>
               <kbd>Esc</kbd> Close
             </span>

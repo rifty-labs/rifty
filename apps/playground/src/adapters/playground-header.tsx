@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { type JSX, Show } from 'solid-js';
 import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
@@ -8,6 +8,7 @@ export function PlaygroundHeader(props: {
   name: string;
   dirty: boolean;
   hasProject: boolean;
+  views?: JSX.Element;
   launcherOpen: boolean;
   status: string;
   port?: number;
@@ -57,10 +58,13 @@ export function PlaygroundHeader(props: {
         title={COMMAND_SEARCH}
       >
         <Icon name="search" size={16} />
-        <span class="rf-cmdbar__hint">Search workspace and starters</span>
+        <span class="rf-cmdbar__hint">
+          Search workspace<span> and starters</span>
+        </span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">
+        {props.views}
         <Show when={props.showStop}>
           <button
             type="button"

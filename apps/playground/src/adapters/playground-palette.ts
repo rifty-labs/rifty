@@ -1,7 +1,7 @@
 import type { PaletteItem } from '../components/CommandPalette.tsx';
 import { starterGroups } from '../components/StartersTab.tsx';
 import { projectFileName } from '../glue/download.ts';
-import { scratchDisplayName } from '../glue/project-display-name.ts';
+import { scratchDisplayName, starterAction } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { PRESETS } from '../presets.ts';
 import type { LayoutController } from './useLayout.ts';
@@ -42,11 +42,17 @@ export function projectFileItems(
   }));
 }
 
-export function starterItems(disabled: () => boolean, pick: (id: string) => void): PaletteItem[] {
+export function starterItems(
+  scratch: Scratch | null,
+  editing: boolean,
+  disabled: () => boolean,
+  pick: (id: string) => void,
+): PaletteItem[] {
   return starterGroups(PRESETS.filter((p) => !p.hidden)).flatMap((group) =>
     group.items.map((preset) => ({
       id: `preset:${preset.id}`,
-      section: group.label,
+      section: `${group.label} starters`,
+      enter: starterAction(preset.id, scratch, editing),
       sectionNote: group.note,
       label: preset.label,
       hint: preset.blurb,
@@ -84,6 +90,7 @@ export function projectItems(
       section: 'Projects',
       label: project.name,
       currentProject: activeId === project.id,
+      enter: activeId === project.id ? 'Return to editor' : 'Open project',
       hint: glyph.port ? `${glyph.label} · :${glyph.port}` : glyph.label,
       keyword: 'saved project',
       glyph,
@@ -98,6 +105,7 @@ export function projectItems(
       section: 'Projects',
       label: scratchDisplayName(glyph.label),
       currentProject: activeId === 'scratch',
+      enter: activeId === 'scratch' ? 'Return to editor' : 'Open scratch',
       hint: 'Scratch',
       glyph,
       disabled,

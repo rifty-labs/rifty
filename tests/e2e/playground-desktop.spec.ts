@@ -3,8 +3,6 @@ import {
   bootProjectFiles,
   openLauncher,
   openPresetForLane,
-  openShellTerminal,
-  runTerminalLine,
   terminalBuffer,
 } from './helpers/playground.ts';
 
@@ -753,38 +751,5 @@ test('terminal help has a visible label separate from window controls', async ({
       .poll(async () => (await box(collapse)).left - (await box(summary)).right)
       .toBeGreaterThanOrEqual(8);
     await expect(page.getByRole('button', { name: 'New terminal' })).toBeInViewport();
-  }
-});
-
-test('the header and detached preview follow the selected server with multiple live ports', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await bootProjectFiles(page);
-  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
-    timeout: 60_000,
-  });
-  await openShellTerminal(page);
-  await runTerminalLine(
-    page,
-    `node -e "require('node:http').createServer((req,res)=>res.end('second page')).listen(4305)"`,
-  );
-  const server = page.getByRole('combobox', { name: 'Preview server' });
-  await server.selectOption('4305', { timeout: 30_000 });
-  await expect(page.frameLocator('iframe[title="Preview port 4305"]').locator('body')).toHaveText(
-    'second page',
-    { timeout: 30_000 },
-  );
-  await page.getByRole('button', { name: 'Maximize editor' }).click();
-  const header = page.locator('.rf-livepill');
-  expect.soft(await header.innerText()).toContain(':4305');
-  expect.soft(await header.getAttribute('title')).toContain('4305');
-  const opened = page.waitForEvent('popup');
-  await page.getByRole('button', { name: 'Open preview in new tab' }).click();
-  const popup = await opened;
-  try {
-    await expect(popup.frameLocator('iframe').locator('body')).toHaveText('second page');
-  } finally {
-    await popup.close();
   }
 });

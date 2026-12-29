@@ -114,7 +114,10 @@ export function StartersTab(props: {
           {(group) => (
             <>
               <div class="rf-starters__head">
-                <span class="rf-starters__headlabel">{group.label}</span>
+                <span class="rf-starters__headlabel">
+                  {group.label}
+                  {lq() && ' starters'}
+                </span>
                 <span class="rf-starters__headnote">{group.note}</span>
               </div>
               <For each={group.items}>

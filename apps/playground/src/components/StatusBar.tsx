@@ -126,7 +126,7 @@ export function StatusBar(props: {
               disabled={props.saveDisabled}
               onClick={() => props.onSaveScratch?.()}
             >
-              Save
+              Save<span> project</span>
             </button>
           </Show>
         </span>
@@ -149,11 +149,12 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <Show when={props.exportDisabled} fallback="Export">
-          <span>
-            <span class="rf-status__stop">Stop to </span>export
-          </span>
-        </Show>
+        <span>
+          Export
+          <Show when={props.exportDisabled}>
+            <span class="rf-status__stop"> (stop first)</span>
+          </Show>
+        </span>
       </button>
       <span
         class="rf-status__item rf-status__badge"

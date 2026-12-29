@@ -2,7 +2,7 @@
  * Editor tab strip (ADR-0075). Presentational: editor tabs render a dirty dot +
  * close affordance; state lives in {@link ./editor-tab-state.ts}.
  */
-import { For, type JSX, Show, createMemo } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
 import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
@@ -13,7 +13,6 @@ export function EditorTabs(props: {
   activeId: string;
   onSelect(id: string): void;
   onClose(id: string): void;
-  actions?: JSX.Element;
   previewUrl?: string;
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
@@ -148,7 +147,6 @@ export function EditorTabs(props: {
           </button>
         </div>
       )}
-      {props.actions}
     </div>
   );
 }

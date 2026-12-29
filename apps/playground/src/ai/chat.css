@@ -81,8 +81,6 @@
   border-top: 1px solid var(--rf-divider);
   margin-top: 6px;
   padding-top: 16px;
-  font-size: 13px;
-  color: var(--rf-text-dim);
 }
 .rf-ai .rf-ai__settings summary {
   display: flex;
@@ -117,8 +115,8 @@
   color: var(--rf-placeholder);
 }
 .rf-ai__field-heading:has(+ input:required) small {
-  color: var(--rf-text-dim);
-  font-weight: 550;
+  color: var(--rf-text-faint);
+  font-weight: 480;
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;

@@ -26,7 +26,6 @@
 import {
   type Accessor,
   For,
-  type JSX,
   Show,
   createEffect,
   createMemo,
@@ -68,7 +67,6 @@ type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 export function PreviewPanel(props: {
   initialPort?: number;
-  actions?: JSX.Element;
   onOpenTab?: (url: string) => void;
   /** Toast bridge for copy-URL feedback. */
   onNotify?: (message: string, tone: 'error' | 'success') => void;
@@ -305,7 +303,6 @@ export function PreviewPanel(props: {
           </button>
           <PreviewLinks onCopy={() => void copyUrl()} onOpen={openTab} />
         </Show>
-        {props.actions}
       </div>
       <div class="rf-pane__body">
         <Show when={selectedEntry() !== undefined}>

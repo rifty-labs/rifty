@@ -498,7 +498,7 @@ export function TerminalPanel(props: {
           <span>
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <small>In this shell, running programs own stdin.</small>
+          <small>While running programs own stdin, they receive what you type.</small>
         </div>
       </details>
       <Show when={findOpen()}>

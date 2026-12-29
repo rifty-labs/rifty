@@ -1,11 +1,11 @@
 /** One chooser for project management and searchable starters (ADR-0165/0747). */
-import { Show, createEffect, createMemo, onCleanup } from 'solid-js';
-import { scratchDisplayName } from '../glue/project-display-name.ts';
+import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { scratchDisplayName, starterAction } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import type { StarterGroup } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
-import { StartersTab, matchesStarter } from './StartersTab.tsx';
+import { StartersTab, matchesStarter, starterGroups } from './StartersTab.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 import { trackListScroll } from './list-scroll.ts';
@@ -42,8 +42,8 @@ export function Launcher(props: {
   const count = (): number => props.projects.length + (props.scratch ? 1 : 0);
   const query = () => props.q.trim().toLowerCase();
   const category = () => (query() ? 'all' : props.cat);
-  const starterCount = createMemo(
-    () => props.presets.filter((p) => matchesStarter(p, query(), category())).length,
+  const starters = createMemo(() =>
+    props.presets.filter((p) => matchesStarter(p, query(), category())),
   );
   const projects = createMemo(() =>
     !query()
@@ -58,11 +58,37 @@ export function Launcher(props: {
       ? props.scratch
       : null;
   const matchesProject = () => projects().length > 0 || !!scratch();
-  const resultCount = () => starterCount() + projects().length + (scratch() ? 1 : 0);
+  const resultCount = () => starters().length + projects().length + (scratch() ? 1 : 0);
+  const [focused, setFocused] = createSignal<HTMLElement>();
   let search: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
+  const enterLabel = createMemo(() => {
+    if (props.ownerBlocked) return;
+    const target = focused();
+    const editing = !props.firstRun && props.activeId === 'scratch';
+    if (target && list?.contains(target)) {
+      if (target.dataset.preset)
+        return starterAction(target.dataset.preset, props.scratch, editing);
+      if (target.dataset.project)
+        return target.dataset.active === 'true' ? 'Return to editor' : 'Open project';
+      return target.innerText;
+    }
+    if (query() || props.tab === 'projects') {
+      if (scratch()) return editing ? 'Return to editor' : 'Open scratch';
+      const first = projects()[0];
+      if (first)
+        return !props.firstRun && props.activeId === first.id ? 'Return to editor' : 'Open project';
+    }
+    if (!query() && props.tab === 'projects') return;
+    const preset = starterGroups(starters())[0]?.items[0];
+    return preset && starterAction(preset.id, props.scratch, editing);
+  });
   function clearSearch() {
     props.onSearch('');
+    search?.focus();
+  }
+  function switchTab(tab: 'starters' | 'projects') {
+    props.onTab(tab);
     search?.focus();
   }
 
@@ -96,7 +122,11 @@ export function Launcher(props: {
     const current = rows.indexOf(e.target as HTMLElement);
     if (e.target !== search && current === -1) return;
     if (e.key === 'Enter') {
-      if (e.target === search) rows[0]?.click();
+      if (e.target === search) {
+        // Closing restores focus synchronously. Don't also activate the opener.
+        e.preventDefault();
+        rows[0]?.click();
+      }
       return;
     }
     e.preventDefault();
@@ -120,6 +150,7 @@ export function Launcher(props: {
           role="dialog"
           aria-label="Project launcher"
           aria-modal="true"
+          onFocusIn={(event) => setFocused(event.target as HTMLElement)}
           onKeyDown={move}
           onClick={(e) => {
             if (props.menuFor) props.onMenu(null);
@@ -169,7 +200,7 @@ export function Launcher(props: {
                 class="rf-launcher__tab"
                 data-active={props.tab === 'starters'}
                 aria-pressed={props.tab === 'starters'}
-                onClick={() => props.onTab('starters')}
+                onClick={() => switchTab('starters')}
               >
                 Starters
               </button>
@@ -178,7 +209,7 @@ export function Launcher(props: {
                 class="rf-launcher__tab"
                 data-active={props.tab === 'projects'}
                 aria-pressed={props.tab === 'projects'}
-                onClick={() => props.onTab('projects')}
+                onClick={() => switchTab('projects')}
               >
                 Projects<span class="rf-launcher__count">{count()}</span>
               </button>
@@ -233,7 +264,7 @@ export function Launcher(props: {
                   onSave={props.onSave}
                   onMenu={props.onMenu}
                   onMenuAction={props.onMenuAction}
-                  onNewFromStarter={() => props.onTab('starters')}
+                  onNewFromStarter={() => switchTab('starters')}
                   onResetSandbox={props.onResetSandbox}
                 />
               </Show>
@@ -246,7 +277,10 @@ export function Launcher(props: {
                   ownerBlocked={props.ownerBlocked}
                   onPick={props.onPickStarter}
                   onSearch={clearSearch}
-                  onCat={props.onCat}
+                  onCat={(category) => {
+                    props.onCat(category);
+                    search?.focus();
+                  }}
                 />
               </Show>
             </div>
@@ -256,9 +290,9 @@ export function Launcher(props: {
               <kbd>↑</kbd>
               <kbd>↓</kbd> Navigate
             </span>
-            <Show when={query() || props.tab === 'starters' || matchesProject()}>
+            <Show when={enterLabel()}>
               <span>
-                <kbd>Enter</kbd> Select
+                <kbd>Enter</kbd> {enterLabel()}
               </span>
             </Show>
             <Show when={props.q || !props.firstRun}>
@@ -268,7 +302,7 @@ export function Launcher(props: {
             </Show>
             <Show when={!query() && props.tab === 'starters'}>
               <span class="rf-launcher__total">
-                {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
+                {starters().length} {starters().length === 1 ? 'starter' : 'starters'}
               </span>
               <button
                 class="rf-launcher__more"
