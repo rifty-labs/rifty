@@ -13,6 +13,7 @@ code: [packages/shell/src/commands/git.ts]
 Evidence §git verbs. A flag git has and rifty lacks must refuse by name, in every verb.
 `rev-parse --abbrev-ref heads/main` and `tags/v1` keep the prefix git drops; with a tag named as the
 branch git answers `heads/main` for `HEAD`, rifty `main` (PR #1226 review). Then the missing verbs.
+In `git-rev-parse.test.ts` with both dates `1798510219 +0000`, tag `v1` starts with `cafe2472`. For `git rev-parse --abbrev-ref HEAD cafe`, Git 2.56.1 warns `warning: refname 'cafe' is ambiguous.` and rifty omits the warning (#2022).
 
 An option git itself does not have is answered with git's words and 129 in `status`, `init`,
 `commit`, `tag`, `mv`, `clone`, `push` and before the verb (`_git-options.ts`); the other verbs
