@@ -109,11 +109,19 @@ if (me === 'a') {
 console.log(won, alone);
 \`);
 fs.writeFileSync('count', '0');
+const racers = [];
 const run = (name) => new Promise((done) => {
-  const child = spawn('node', ['racer.js', name], { stdio: ['ignore', 'pipe', 'inherit'] });
-  let out = '';
+  const child = spawn('node', ['racer.js', name], { stdio: ['ignore', 'pipe', 'pipe'] });
+  racers.push(child);
+  let out = '', failure = '';
   child.stdout.on('data', (c) => { out += c; });
-  child.on('close', (code) => done([code, ...out.trim().split(' ').map(Number)]));
+  child.stderr.on('data', (c) => { failure += c; });
+  child.on('close', (code) => {
+    // The other one would wait for it for ever.
+    if (code !== 0) for (const racer of racers) racer.kill('SIGKILL');
+    if (failure) console.log(name, /^E?[A-Z]\\w*: .*/m.exec(failure)?.[0]);
+    done([code, ...out.trim().split(' ').map(Number)]);
+  });
 });
 Promise.all([run('a'), run('b')]).then(([a, b]) => {
   console.log('exits', a[0], b[0]);
