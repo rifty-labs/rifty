@@ -190,6 +190,9 @@ export function BottomPanel(props: {
                 </Index>
               </select>
               <span aria-hidden="true">All {props.sessions.length}</span>
+              <span aria-hidden="true" class="rf-switcher__kind">
+                terminals
+              </span>
               <Icon name="chevron-down" size={15} />
             </span>
           </Show>
@@ -204,6 +207,7 @@ export function BottomPanel(props: {
             }}
           >
             <Icon name="plus" size={17} />
+            <span>New terminal</span>
           </button>
         </div>
         <Show when={!props.maximized}>

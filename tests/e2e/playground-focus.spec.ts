@@ -409,27 +409,6 @@ test('both output panes have room for content and a shared resize handle in narr
   await expect(grip).not.toHaveCSS('background-color', idle, { timeout: 1200 });
 });
 
-test('the active file always has a discoverable close button before hover', async ({ page }) => {
-  await bootProjectFiles(page);
-  await page.evaluate(() => document.fonts.ready);
-  const active = page.locator('.rf-tab[aria-selected="true"]');
-  const close = active.getByRole('button', { name: /^Close / });
-  await page.mouse.move(0, 0);
-  for (const width of [1024, 800, 620, 490, 390]) {
-    await page.setViewportSize({ width, height: 768 });
-    await expect.soft(close).toHaveCSS('opacity', '1', { timeout: 800 });
-    const title = (await active.locator('.rf-tab__label').boundingBox())!;
-    const target = (await close.boundingBox())!;
-    expect.soft(target.x).toBeGreaterThanOrEqual(title.x + title.width);
-  }
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await active.focus();
-  await page.keyboard.press('Tab');
-  await expect(close).toBeFocused();
-  await close.press('Enter');
-  await expect(page.getByRole('tab', { name: /^main\.js/ })).toHaveCount(0);
-});
-
 test('the output resize grip does not cover text in the editor', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);

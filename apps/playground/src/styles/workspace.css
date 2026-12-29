@@ -425,11 +425,13 @@ body.rf-resizing iframe {
 .rf-tab-action strong {
   font: inherit;
 }
-.rf-editorslot {
+.rf-editorslot,
+.rf-pane {
   container-type: inline-size;
 }
 @container (min-width: 466px) and (max-width: 664px) {
-  .rf-editorhost:has(.rf-tab-action) {
+  .rf-editorhost:has(.rf-tab-action),
+  .rf-editorarea[data-surface="preview"] .rf-preview__chrome {
     --rf-tabbar-h: 50px;
   }
   .rf-tabs__actions {
