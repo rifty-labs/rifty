@@ -51,6 +51,9 @@ it.each([true, false])(
     const { git, rifty } = await session(
       (r) => stages(r, present),
       [
+        ['status'],
+        ['status', '-uno'],
+        ...names.map((path) => ['status', '--', path]),
         ['status', '--porcelain'],
         ['status', '--porcelain', '-uno'],
         ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all'],

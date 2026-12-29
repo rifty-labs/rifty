@@ -18,11 +18,12 @@ const inspect = [
   'git diff --name-only --diff-filter=U',
   'git diff --cached --name-status --diff-filter=U',
 ].join(' && ');
+const rename = 'git commit -qm resolved && git mv f renamed && git status --porcelain';
 const resolve = 'git add f && git diff --name-only --diff-filter=U';
 
 for (const coi of [true, false]) {
   test(`agents see the conflict until git add resolves it (COI ${coi})`, async ({ page }) => {
-    const steps = [prepare, 'git stash apply --quiet --index 0', inspect, resolve];
+    const steps = [prepare, 'git stash apply --quiet --index 0', inspect, resolve, rename];
     await page.goto(
       coi
         ? `http://localhost:${process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412}/unit-harness.html`
@@ -76,8 +77,9 @@ for (const coi of [true, false]) {
     expect(
       results.map((r) => r.exit),
       JSON.stringify(results),
-    ).toEqual([0, 1, 0, 0]);
+    ).toEqual([0, 1, 0, 0, 0]);
     expect(results[2]?.out.replaceAll('\r\n', '\n')).toBe('UU f\nf\nU\tf\n');
     expect(results[3]?.out).toBe('');
+    expect(results[4]?.out.trimEnd()).toBe('R  f -> renamed');
   });
 }

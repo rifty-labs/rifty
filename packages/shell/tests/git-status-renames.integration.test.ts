@@ -1,0 +1,78 @@
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, session } from './_host-git.ts';
+
+const text = 'one\ntwo\nthree\nfour\nfive\n';
+beforeAll(() => {
+  const r = new Repo(base).mkdir('.').git('init', '-qb', 'main');
+  r.write('a b', 'space\n')
+    .write('dir/old', text)
+    .write('empty', '')
+    .write('gone', '1\n')
+    .git('add', '.')
+    .git('commit', '-qm', 'base');
+});
+const move = (r: Repo) =>
+  r
+    .git('mv', 'dir/old', 'dir/new')
+    .git('mv', 'a b', 'new name')
+    .git('mv', 'empty', 'moved')
+    .git('mv', 'gone', 'tab\tname');
+const views = [
+  ['status'],
+  ['status', '-s'],
+  ['status', '--porcelain'],
+  ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all'],
+  ['status', '-uno'],
+  ['status', '-s', '--no-renames'],
+];
+it('status after git mv, a further edit, a removal and a recreation', async () => {
+  const { git, rifty } = await session(
+    (r) => move(r).write('new name', 'edit\n').rm('tab\tname').write('gone', 'untracked\n'),
+    [
+      ...views,
+      ['status', '-s', '--', 'dir/new'],
+      ['status', '--porcelain', '--', 'empty'],
+      ['status', '--porcelain', '--', 'dir'],
+      ['status', '--porcelain', '--', '.', ':!dir/new'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+it('relative to a nested cwd, with a staged edit in the destination', async () => {
+  const { git, rifty } = await session(
+    (r) => move(r).write('dir/new', `${text}extra\n`).git('add', 'dir/new'),
+    views,
+    'dir',
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+it('diff.renames, status.renames and --no-renames take precedence in that order', async () => {
+  const { git, rifty } = await session(move, [
+    ['config', 'diff.renames', 'false'],
+    ['status', '-s'],
+    ['config', 'status.renames', 'true'],
+    ['status', '-s'],
+    ['status', '-s', '--no-renames'],
+    ['config', 'status.renames', 'false'],
+    ['status', '--porcelain'],
+    ['status', '--porcelain', '--renames'],
+  ]);
+  expect(rifty.said).toEqual(git.said);
+});
+it('an unmerged path is separate from renamed, staged and unstaged rows', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('checkout', '-qb', 'topic')
+        .write('gone', 'theirs\n')
+        .git('commit', '-qam', 'theirs')
+        .git('checkout', '-q', 'main')
+        .write('gone', 'ours\n')
+        .git('commit', '-qam', 'ours')
+        .fails('merge', 'topic')
+        .git('mv', 'dir/old', 'dir/new')
+        .write('a b', 'edit\n');
+    },
+    [...views, ['status', '--', 'gone'], ['status', '--', 'dir'], ['add', 'gone'], ['status']],
+  );
+  expect(rifty.said).toEqual(git.said);
+});

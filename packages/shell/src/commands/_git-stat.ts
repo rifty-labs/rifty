@@ -382,13 +382,21 @@ export async function diffNamesText(
   return namesText(filterNames(filter)?.(files) ?? files, names, page, z);
 }
 
-export async function renameOptions(g: Git) {
-  const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
+export async function renameOptions(g: Git, mode: 'diff' | 'status' | 'force' = 'diff') {
+  const status = mode === 'status' ? await g.getConfig('status.renames', 'true') : undefined;
+  const renames =
+    mode === 'force' ? 'true' : (status ?? (await g.getConfig('diff.renames', 'true')) ?? 'true');
   const copies = /^cop(y|ies)$/i.test(renames);
   const detect = copies || configBoolean(renames);
   if (detect === undefined)
-    throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
-  const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
+    throw new GitUsageError(
+      `bad boolean config value '${renames}' for '${status === undefined ? 'diff' : 'status'}.renames'`,
+      128,
+    );
+  const wanted =
+    (mode === 'diff' ? undefined : await g.getConfig('status.renameLimit')) ??
+    (await g.getConfig('diff.renameLimit')) ??
+    '1000';
   const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
   return { copies, limit: detect ? limit : (false as const) };
 }

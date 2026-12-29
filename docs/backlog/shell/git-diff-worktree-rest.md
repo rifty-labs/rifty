@@ -30,8 +30,7 @@ Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/te
 
   Same output in all.
 
-- Storybook 11.1.2 (change detection) asks `status --porcelain`: after `git mv a b` git `R  a -> b`, rifty `D  a` and `A  b`
-  (`shell/git-status-other-forms`). A file another git took with `add -N` makes an index of version 3: `diff`, `ls-files --others`
+- A file another git took with `add -N` makes an index of version 3: `diff`, `ls-files --others`
   and `status` refuse (`git.index.version-3`, 128). rifty's own `add -N` refuses (`git.add.N`).
 
 ## Question
