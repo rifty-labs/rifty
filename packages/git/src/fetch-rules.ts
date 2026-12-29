@@ -1,12 +1,17 @@
 /**
- * What git does with a ref isomorphic-git's `fetch` would write: judged on the very refs it writes, so
- * no other reading of the server or of a name can differ from them.
+ * Which refs a fetch moves, by git's reading of a remote's `fetch` lines. isomorphic-git brings only the
+ * server's answer: its own reading differs where lines overlap, `HEAD` is mapped or a `^` line meets a
+ * prune.
  */
+import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
+import { headsOf } from './branch.ts';
 import { configBoolean } from './config-text.ts';
 import { CheckedOutBranchError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSetting, getSettings } from './repo-config.ts';
+import { mergeBases } from './merge-base.ts';
+import { readRefs, refsNamed } from './refs.ts';
+import { getSettings, getSwitch } from './repo-config.ts';
 import { mapRef, refspecOf } from './switch-ref.ts';
 
 interface Repo {
@@ -14,72 +19,165 @@ interface Repo {
   readonly dir: string;
 }
 
-export interface Verdict {
-  readonly is: 'write' | 'reject';
-  /** The server's ref a `fetch` line brings into this one; none for a tag brought, the remote's `HEAD`. */
-  readonly source?: string | undefined;
+export interface Asked {
+  /** None for an address: no line, no ref. */
+  readonly remote: string | undefined;
+  /** The branch to merge, or the one ref asked for. */
+  readonly remoteRef?: string | undefined;
+  /** The user named `remoteRef`; else the lines say which refs come. */
+  readonly named?: boolean | undefined;
+  readonly prune?: boolean | undefined;
+  readonly tags?: boolean | undefined;
+  /** Of `git pull`, which may move the branch HEAD is on. */
+  readonly pull?: boolean | undefined;
 }
 
-/** Throws where the branch HEAD is on would be written. */
-export async function fetchRules(
+interface Move {
+  readonly source: string;
+  readonly oid: string;
+  /** What the ref here names now. */
+  readonly old: string | undefined;
+  readonly force: boolean;
+}
+
+export interface FetchMap {
+  readonly moves: ReadonlyMap<string, Move>;
+  /** `remoteRef` is one a `^` line takes out: nothing to merge. */
+  readonly leftOut: boolean;
+  /** Refs of a pattern whose source the server has no longer. */
+  readonly stale: readonly string[];
+  /** `refs/remotes/<remote>/HEAD`, as isomorphic-git writes it. */
+  readonly head: readonly [ref: string, text: string] | undefined;
+}
+
+/** A name of this side, as a `fetch` line may shorten it. */
+const fullName = (kept: string): string => {
+  if (kept === '' || kept.startsWith('refs/')) return kept;
+  return /^(heads|tags|remotes)\//.test(kept) ? `refs/${kept}` : `refs/heads/${kept}`;
+};
+
+/**
+ * `there` is the server's one answer: its refs, `HEAD` as `ref: <name>` where it is one. Refuses as git
+ * does, before an object is written.
+ */
+export async function mapFetched(
   repo: Repo,
-  /** None for an address. */
-  remote: string | undefined,
-): Promise<(ref: string, value: string) => Promise<Verdict>> {
-  const { fs, dir } = repo;
+  { remote, remoteRef = 'HEAD', named, prune, tags, pull }: Asked,
+  there: ReadonlyMap<string, string>,
+): Promise<FetchMap> {
   const lines =
     remote === undefined
       ? []
-      : (await getSettings(fs, dir, `remote.${remote}.fetch`)).map((line) => ({
-          ...refspecOf(remote, line),
-          force: line.startsWith('+'),
-        }));
-  const current = (await git.currentBranch({ ...repo, fullname: true })) || undefined;
+      : (await getSettings(repo.fs, repo.dir, `remote.${remote}.fetch`)).map((line) => {
+          const { branch, kept, not } = refspecOf(remote, line);
+          return { branch, kept: fullName(kept), not, force: line.startsWith('+') };
+        });
+  const pairs = lines.filter(({ not, kept }) => !not && kept);
+  // For a ref the user named git reads no `^` line.
+  const leftOut = (source: string) =>
+    !named && lines.some(({ not, branch }) => not && mapRef(branch, branch, source) !== undefined);
+  const refs = await readRefs(repo);
+
+  const asked = refsNamed(there, remoteRef).slice(0, 1);
+  const sources = named ? asked : [...there.keys()];
+  const moves = new Map<string, Move>();
+  for (const { branch, kept, force } of pairs) {
+    for (const source of sources) {
+      const ref = leftOut(source) ? undefined : mapRef(branch, kept, source);
+      const value = there.get(source);
+      const oid = value?.startsWith('ref: ') ? there.get(value.slice('ref: '.length)) : value;
+      if (ref === undefined || oid === undefined) continue;
+      const first = moves.get(ref);
+      if (first && first.source !== source)
+        throw new Error(`fatal: Cannot fetch both ${first.source} and ${source} to ${ref}`);
+      // Of two lines for one pair the first counts, its `+` too.
+      if (!first) moves.set(ref, { source, oid, old: refs.get(ref)?.oid, force });
+    }
+  }
+  for (const { branch, dir } of await headsOf(repo)) {
+    const ref = `refs/heads/${branch}`;
+    const move = moves.get(ref);
+    if (move && !pull) throw new CheckedOutBranchError(ref, dir);
+    // git moves the files after the branch. TODO(backlog: shell/git-fetch-other-forms)
+    if (move && move.oid !== move.old)
+      throw new NotImplementedError('git.pull.into-current-branch', ref);
+  }
+
+  const isStale = (ref: string) => {
+    const from = pairs.flatMap(({ branch, kept }) =>
+      kept.includes('*') ? (mapRef(kept, branch, ref) ?? []) : [],
+    );
+    // Unasked, isomorphic-git tells of no tag.
+    const isKept = (source: string) =>
+      there.has(source) || leftOut(source) || (!tags && source.startsWith('refs/tags/'));
+    return from.length > 0 && !from.some(isKept);
+  };
+  const stale = [...refs].flatMap(([ref, { target }]) =>
+    prune && target === undefined && isStale(ref) ? [ref] : [],
+  );
+
+  const head = there.get('HEAD');
+  const target = head?.startsWith('ref: ') ? head.slice('ref: '.length) : undefined;
+  const to =
+    target === undefined || leftOut(target)
+      ? undefined
+      : pairs.flatMap(({ branch, kept }) => mapRef(branch, kept, target) ?? []).at(-1);
+  const text = to === undefined ? (target === undefined ? head : there.get(target)) : `ref: ${to}`;
+  return {
+    moves,
+    leftOut: asked.some(leftOut),
+    stale,
+    head: remote === undefined || !text ? undefined : [`refs/remotes/${remote}/HEAD`, text],
+  };
+}
+
+/** Once the objects are here: the refs to write, and git's lines of those it would not move. */
+export async function judgeMoves(
+  repo: Repo,
+  moves: FetchMap['moves'],
+): Promise<{ written: [ref: string, oid: string][]; rejected: string[] }> {
   // Unasked, git takes each update for a fast-forward.
-  const looks = await getSetting(fs, dir, 'fetch.showForcedUpdates');
+  const looks = await getSwitch(repo.fs, repo.dir, 'fetch.showForcedUpdates');
   const asks = looks === undefined || configBoolean(looks) !== false;
-  return async (ref, value) => {
-    if (ref === current) throw new CheckedOutBranchError(ref, dir);
-    // isomorphic-git leaves out what a `^` line does.
-    const from = lines.flatMap(({ branch, kept, force, not }) => {
-      const source = not || !kept ? undefined : mapRef(kept, branch, ref);
-      return source === undefined ? [] : [{ source, force }];
-    });
-    const source = from[0]?.source;
-    // A tag here: git's own rule (`would clobber existing tag`), not judged here.
-    const unforced = asks && !from.some(({ force }) => force) && !ref.startsWith('refs/tags/');
-    if (source === undefined || !unforced || value.startsWith('ref: '))
-      return { is: 'write', source };
-    const old = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
-      if (isGitNotFound(error)) return undefined;
-      throw error;
-    });
-    const oid = value.trim();
-    if (old === undefined || old === oid) return { is: 'write', source };
-    const ahead = await git.isDescendent({ ...repo, oid, ancestor: old, depth: -1 });
-    return { is: ahead ? 'write' : 'reject', source };
+  const written: [ref: string, oid: string][] = [];
+  const rejected: [source: string, ref: string][] = [];
+  // Of the column of sources. git leaves out a pair too long for 80 columns.
+  let width = 10;
+  for (const [ref, { source, oid, old, force }] of moves) {
+    if (oid === old) continue;
+    const [from, to] = [short(source), short(ref)];
+    if (source !== 'HEAD' && from.length + to.length + 25 < 80)
+      width = Math.max(width, from.length);
+    // A tag here: git's own rule (`would clobber existing tag`), not judged.
+    const free = force || !asks || old === undefined || ref.startsWith('refs/tags/');
+    if (free || (await isAhead(repo, oid, old))) written.push([ref, oid]);
+    else rejected.push([from, to]);
+  }
+  return {
+    written,
+    // Since git 2.56 a fetch with one of these pads no summary.
+    rejected: rejected.map(
+      ([from, to]) => ` ! [rejected] ${from.padEnd(width)} -> ${to}  (non-fast-forward)`,
+    ),
   };
 }
 
 /** A ref as git names it in a fetch's lines. */
 const short = (ref: string): string => ref.replace(/^refs\/(heads|tags|remotes)\//, '');
 
-/**
- * git's lines of refs it would not move; `brought` holds every ref a line maps, for the column. Since
- * git 2.56 a fetch with one of them pads no summary.
- */
-export function rejectedLines(
-  rejected: readonly (readonly [source: string, ref: string])[],
-  brought: readonly (readonly [source: string, ref: string])[],
-): string[] {
-  let width = 10;
-  for (const [source, ref] of brought) {
-    // Past 80 columns git leaves a pair out of the width.
-    if (21 + short(source).length + short(ref).length <= 80)
-      width = Math.max(width, short(source).length);
-  }
-  return rejected.map(
-    ([source, ref]) =>
-      ` ! [rejected] ${short(source).padEnd(width)} -> ${short(ref)}  (non-fast-forward)`,
-  );
+/** Also where one of them is no commit, or lost: git has nothing to compare. */
+async function isAhead(repo: Repo, oid: string, old: string): Promise<boolean> {
+  const [ours, theirs] = [await commitOf(repo, old), await commitOf(repo, oid)];
+  if (ours === undefined || theirs === undefined) return true;
+  return (await mergeBases(repo, ours, theirs)).includes(ours);
 }
+
+/** The commit of a tag, too. */
+const commitOf = (repo: Repo, oid: string): Promise<string | undefined> =>
+  git.readCommit({ ...repo, oid }).then(
+    (read) => read.oid,
+    (error: unknown) => {
+      if (isGitNotFound(error) || error instanceof git.Errors.ObjectTypeError) return undefined;
+      throw error;
+    },
+  );

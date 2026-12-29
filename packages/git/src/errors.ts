@@ -258,10 +258,7 @@ export class StashRefusal extends Error {
 /** A fetch would put a branch of the server where HEAD is. */
 export class CheckedOutBranchError extends Error {
   override readonly name = 'CheckedOutBranchError';
-  constructor(
-    readonly ref: string,
-    dir: string,
-  ) {
+  constructor(ref: string, dir: string) {
     super(`refusing to fetch into branch '${ref}' checked out at '${dir}'`);
   }
 }

@@ -1,13 +1,6 @@
 /** `git fetch`, and what `git pull` merges. */
-import { NotImplementedError } from '@riftydev/io';
 import type { AuthCallback, AuthFailureCallback, HttpClient } from 'isomorphic-git';
-import {
-  CheckedOutBranchError,
-  FetchRejectedError,
-  assertOneLogin,
-  escapedLogin,
-  withoutLogins,
-} from './errors.ts';
+import { FetchRejectedError, assertOneLogin, escapedLogin, withoutLogins } from './errors.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
 import { isMissingThere, planFetch } from './fetch-plan.ts';
 import { dropTagsBut, fetchWhole } from './fetch-store.ts';
@@ -63,32 +56,27 @@ export async function fetchFrom(
   const net = {
     http: tellsWhatIsHere(http, repo.fs, repo.dir, last?.oid),
     ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth, relative: args.relative },
+    pull: args.pull,
   };
   // A fetch that fails leaves nothing of the one before.
   await writeFetchHead(repo, '');
-  const whole: typeof fetchWhole = (...at) =>
-    fetchWhole(...at).catch((error: unknown) => {
-      // git moves the files after the branch. TODO(backlog: shell/git-fetch-other-forms)
-      if (args.pull && error instanceof CheckedOutBranchError)
-        throw new NotImplementedError('git.pull.into-current-branch', error.ref);
-      throw error;
-    });
   const there =
     dropTags && url !== undefined ? await serverRefs({ url, prefix: 'refs/tags/' }) : undefined;
   // Once the fetch is sure to succeed.
   const settle =
     there && (() => dropTagsBut(repo, new Map(there.map(({ ref, oid }) => [ref, oid]))));
-  const before = also ? (await whole(repo, { ...net, ...also })).rejected : [];
+  const before = also ? (await fetchWhole(repo, { ...net, ...also })).rejected : [];
   let gone: string | undefined;
-  const { fetchHead, fetchHeadDescription, rejected } = await whole(
+  const { fetchHead, fetchHeadDescription, leftOut, rejected } = await fetchWhole(
     repo,
     { ...net, tags, ...main },
     settle,
   ).catch((error: unknown) => {
     if (!otherwise || !isMissingThere(error, main.remoteRef)) throw error;
     gone = main.remoteRef;
-    return whole(repo, { ...net, tags, ...otherwise }, settle);
+    return fetchWhole(repo, { ...net, tags, ...otherwise }, settle);
   });
+  if (leftOut && plan.forMerge) gone ??= main.remoteRef;
   const forMerge = plan.forMerge && gone === undefined;
   // The address as git writes it: history is shared, a password in it would be too.
   const description = withoutLogins(String(fetchHeadDescription), await addresses(args.url))

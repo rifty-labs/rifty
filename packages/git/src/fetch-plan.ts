@@ -25,6 +25,8 @@ interface Request {
   /** None for an address. */
   readonly remote: string | undefined;
   readonly remoteRef: string;
+  /** By the user; else by the settings. */
+  readonly named: boolean;
   readonly singleBranch: boolean;
   readonly prune: boolean;
 }
@@ -67,6 +69,7 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   const request = (remoteRef: string, singleBranch: boolean): Request => ({
     remote: url === undefined || asked.remote ? remote : undefined,
     remoteRef,
+    named: named !== undefined,
     singleBranch,
     // git prunes where the branches asked for go: beside a named one that is nowhere.
     prune: named === undefined && prune === true,

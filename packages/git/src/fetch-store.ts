@@ -3,7 +3,7 @@ import git, { type FetchResult, type FsClient } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
-import { fetchRules, rejectedLines } from './fetch-rules.ts';
+import { type Asked, type FetchMap, judgeMoves, mapFetched } from './fetch-rules.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
@@ -21,14 +21,20 @@ interface Repo {
  * never come: git reads it as one with its whole history. So refs wait until what they name is here;
  * `shallow` has the old and the new lines while the pack is written, and the new ones after that.
  *
- * Without a `remote`, for an address, no `refs/remotes/` moves. `settle` runs before the refs do.
- * Refs git would not move stay, told in `rejected`.
+ * isomorphic-git tells here what the server has; which refs move for it is `fetch-rules.ts`'s. Refs git
+ * would not move stay, told in `rejected`. `settle` runs before the refs do.
  */
 export async function fetchWhole(
   repo: Repo,
-  { remote, ...args }: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'dir'>,
+  {
+    remote,
+    named,
+    prune,
+    pull,
+    ...args
+  }: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'dir'> & Asked,
   settle?: () => Promise<void>,
-): Promise<FetchResult & { readonly rejected: readonly string[] }> {
+): Promise<FetchResult & Pick<FetchMap, 'leftOut'> & { readonly rejected: readonly string[] }> {
   const { fs, dir } = repo;
   const inner = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
@@ -37,20 +43,26 @@ export async function fetchWhole(
   let after: string | undefined;
   // A name no remote has.
   const nowhere = `rifty-${crypto.randomUUID()}`;
-  const refs = new Map<string, string | undefined>();
-  const packed = `${gitdir}/packed-refs`;
-  const isRef = (at: string) => at.startsWith(`${gitdir}/refs/`) || at === packed;
+  const told = `refs/remotes/${nowhere}/`;
+  /** The server's refs. */
+  const there = new Map<string, string>();
+  /** Tags that are new here. */
+  const tags = new Map<string, string>();
+  const map = () => mapFetched(repo, { ...args, remote, named, prune, pull }, there);
+  let mapped: FetchMap | undefined;
   const own: Pick<GitFs['promises'], 'readFile' | 'writeFile' | 'unlink' | 'rmdir'> = {
-    // isomorphic-git writes by a remote's `fetch` setting: here is one whose refs go nowhere.
+    // isomorphic-git writes by a remote's `fetch` setting: this one brings all it is told.
     async readFile(at, opts) {
       const data = await inner.readFile(at, opts);
-      if (remote !== undefined || typeof data !== 'string' || !at.endsWith('/config')) return data;
-      return `${data}\n[remote "${nowhere}"]\n\tfetch = +refs/heads/*:refs/remotes/${nowhere}/*\n`;
+      if (typeof data !== 'string' || !at.endsWith('/config')) return data;
+      return `${data}\n[remote "${nowhere}"]\n\tfetch = +refs/*:${told}refs/*\n\tfetch = ^refs/*^{}\n`;
     },
     async writeFile(at, data, opts) {
-      if (at.includes(`/refs/remotes/${nowhere}/`)) return;
-      if (isRef(at)) {
-        refs.set(at, String(data));
+      const ref = at.startsWith(`${gitdir}/refs/`) && at.slice(gitdir.length + 1);
+      if (ref) {
+        const text = String(data).trim();
+        if (ref.startsWith(told)) there.set(ref.slice(told.length), text.replace(told, ''));
+        else tags.set(ref, text);
         return;
       }
       if (at === path) {
@@ -59,6 +71,7 @@ export async function fetchWhole(
       }
       // isomorphic-git writes what came, also half a pack: with it no object could be read again.
       if (at.endsWith('.pack') && !(await isWholePack(data as Uint8Array))) throw brokenOff();
+      if (at.endsWith('.pack')) mapped = await map();
       if (at.endsWith('.pack') && after !== undefined) {
         const lines = new Set(linesOf(`${before}\n${after}`));
         if (lines.size > 0) await inner.writeFile(path, `${[...lines].join('\n')}\n`);
@@ -67,7 +80,6 @@ export async function fetchWhole(
     },
     async unlink(at) {
       if (at === path) after = '';
-      else if (isRef(at)) refs.set(at, undefined);
       else await inner.unlink(at);
     },
     async rmdir(at) {
@@ -76,27 +88,17 @@ export async function fetchWhole(
     },
   };
   const to = { promises: Object.assign(Object.create(inner), own) } as unknown as FsClient;
-  const rule = await fetchRules(repo, remote);
-  const result = await git.fetch({ ...args, remote: remote ?? nowhere, fs: to, dir });
+  const result = await git.fetch({ ...args, remote: nowhere, fs: to, dir });
+  const { moves, leftOut, stale, head } = mapped ?? (await map());
 
   const cache = {};
   const here = async (oid: string) => {
     if (!(await isHere(repo, oid, cache))) throw brokenOff();
   };
   if (result.fetchHead) await here(result.fetchHead);
-  const written: [at: string, text: string][] = [];
-  const brought: [source: string, ref: string][] = [];
-  const rejected: [source: string, ref: string][] = [];
-  for (const [at, text] of refs) {
-    if (text === undefined || at === packed) continue;
-    const is = await inner.readFile(at, 'utf8').catch(() => undefined);
-    if (is !== text && !text.startsWith('ref: ')) await here(text.trim());
-    const ref = at.slice(gitdir.length + 1);
-    const { is: verdict, source } = await rule(ref, text);
-    if (source !== undefined) brought.push([source, ref]);
-    if (verdict === 'reject' && source !== undefined) rejected.push([source, ref]);
-    if (verdict === 'write' && is !== text) written.push([at, text]);
-  }
+  for (const oid of [...tags.values(), ...[...moves.values()].map((move) => move.oid)])
+    await here(oid);
+  const { written, rejected } = await judgeMoves(repo, moves);
   if (after !== undefined) {
     const left = linesOf(after);
     for (const oid of linesOf(before)) {
@@ -108,17 +110,17 @@ export async function fetchWhole(
     else await inner.unlink(path).catch(absentOnProbe);
   }
 
-  const left = refs.get(packed);
-  if (left !== undefined) await inner.writeFile(packed, left);
-  for (const [at, text] of refs) {
-    if (text === undefined) await inner.unlink(at).catch(absentOnProbe);
+  if (stale.length > 0) {
+    const drop = await refDeleter(repo, await readRefs(repo));
+    for (const ref of stale) await drop(ref);
   }
   await settle?.();
-  for (const [at, text] of written) {
+  for (const [ref, text] of new Map([...tags, ...written, ...(head ? [head] : [])])) {
+    const at = `${gitdir}/${ref}`;
     await clearDirectory(fs, at);
-    await new FileSystem(fs).write(at, text);
+    await new FileSystem(fs).write(at, `${text}\n`);
   }
-  return { ...result, rejected: rejectedLines(rejected, brought) };
+  return { ...result, leftOut, rejected };
 }
 
 const isHere = (repo: Repo, oid: string, cache = {}): Promise<boolean> =>
