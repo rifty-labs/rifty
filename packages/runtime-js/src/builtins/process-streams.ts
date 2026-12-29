@@ -6,7 +6,7 @@ import { globOf } from './fs-members.ts';
 import fsModule, { promises } from './fs.ts';
 import { wrapFunction } from './host-async-hold.ts';
 import type { InProcess } from './node-members/file-handle.ts';
-import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -43,16 +43,23 @@ function streamsFs(fs: Namespace) {
 
 /**
  * A same-realm child's fs functions run as its process whenever called: past an await the realm's
- * active process is another's, and a request asked there joins that one's pool (B04). Not the
- * classes, nor what is over at its return: a wrapper's frames would push the program's out of an
- * error's stack. `opendirSync` gives a `Dir`, which asks later.
+ * active process is another's, and a request asked there joins that one's pool, a `writeSync(1)`
+ * its stdout (B04). Asked as the child, straight on: each frame here pushes one of the program's out
+ * of an error's stack.
  */
-function boundTo(run: InProcess, functions: PropertyDescriptorMap): PropertyDescriptorMap {
+function boundTo(
+  process: object,
+  run: InProcess,
+  functions: PropertyDescriptorMap,
+): PropertyDescriptorMap {
   for (const [name, descriptor] of Object.entries(functions)) {
     if (typeof descriptor.value !== 'function') continue;
-    if (/^[A-Z]|Sync$/.test(name) && name !== 'opendirSync') continue;
+    if (/^[A-Z]/.test(name)) continue; // a class: `dirent.constructor === fs.Dirent`
     descriptor.value = wrapFunction(descriptor.value, {
-      apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
+      apply: (target, self, args) =>
+        readActiveNodeProcess() === process
+          ? Reflect.apply(target, self, args)
+          : run(() => Reflect.apply(target, self, args)),
     });
   }
   return functions;
@@ -67,7 +74,7 @@ export function processStreams(
   if (previous?.child) return previous;
   const own = (functions: object) => {
     const descriptors = Object.getOwnPropertyDescriptors(functions) as PropertyDescriptorMap;
-    return run ? boundTo(run, descriptors) : descriptors;
+    return run ? boundTo(process, run, descriptors) : descriptors;
   };
   const fs: Namespace =
     previous?.fs ?? (invoke ? Object.defineProperties({}, own(fsModule)) : fsModule);
@@ -119,11 +126,11 @@ export function processStreams(
     Object.defineProperties(fs, descriptors);
     const childPromises = Object.defineProperties(
       {},
-      own({
-        ...promises,
-        open: openForStreams(fs as { ReadStream: Class; WriteStream: Class }),
-        glob: globOf(() => sameRealmCallbacks(process)),
-      }),
+      {
+        ...own(promises), // descriptors: a getter its parent put there is not read
+        ...own({ open: openForStreams(fs as { ReadStream: Class; WriteStream: Class }) }),
+        ...Object.getOwnPropertyDescriptors({ glob: globOf(() => sameRealmCallbacks(process)) }),
+      },
     );
     Object.defineProperty(fs, 'promises', { get: () => childPromises });
   }
