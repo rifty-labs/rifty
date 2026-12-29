@@ -6,14 +6,16 @@ import { installWebAssemblyStreaming } from '../src/builtins/wasm-streaming.ts';
 
 type Realm = Record<'WebAssembly' | 'Response' | 'Headers' | 'fetch', unknown>;
 
+/** The hosts' own (`node-file-parity.spec.ts`): their fetch to the program's server, their `Function#toString`. */
+const HOSTS = ['fetched', 'not found', 'text'];
+
 /** The program's lines in this Node, over the realm's own names. */
 const run = (realm: Realm): Promise<string[]> =>
   new Promise((resolve) => {
     const lines: string[] = [];
     const console = {
       log: (...parts: unknown[]) => {
-        // The server's rows are the browser's (`node-file-parity.spec.ts`): no host fetch reaches it here.
-        if (parts[0] !== 'fetched' && parts[0] !== 'not found') lines.push(parts.join(' '));
+        if (!HOSTS.includes(String(parts[0]))) lines.push(parts.join(' '));
         if (parts[0] === 'last') resolve(lines);
       },
     };

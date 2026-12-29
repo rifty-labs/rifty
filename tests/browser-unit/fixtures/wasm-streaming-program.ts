@@ -82,6 +82,7 @@ const say = (name, promise) => promise.then(
   for (const name of ['compileStreaming', 'instantiateStreaming']) {
     const { value, ...how } = Object.getOwnPropertyDescriptor(WebAssembly, name);
     console.log(value.name, value.length, JSON.stringify(how));
+    console.log('text', String(value));
     try { new value(of(EMPTY)); } catch (error) { console.log(error.name); }
   }
 

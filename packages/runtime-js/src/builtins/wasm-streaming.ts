@@ -5,8 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
-import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { installWebAssemblyHold, isObject } from './host-async-hold.ts';
+import { installWebAssemblyHold, isObject, wrapFunction } from './host-async-hold.ts';
 
 const ERR_WEBASSEMBLY_RESPONSE = nodeError(
   TypeError,
@@ -108,7 +107,7 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
     if (typeof descriptor?.value !== 'function') continue;
     Object.defineProperty(namespace, name, {
       ...descriptor,
-      value: runtimeProxy(descriptor.value as object, {
+      value: wrapFunction(descriptor.value as object, {
         // Made at the call, for the program's frames.
         apply: (_target, _this, args: unknown[]) =>
           calls[name](args, new NotImplementedError(`WebAssembly.${name}`)),
