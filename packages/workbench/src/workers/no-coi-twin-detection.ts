@@ -15,8 +15,8 @@ export const matchesWithoutThreads = (path: string, name: string | undefined) =>
   matchesBrowserTwin(path, name) || matchesThreaded(path, name);
 
 /**
- * Runs in place of a file that works in threads: the program ends as by an uncaught error. Thrown,
- * the refusal would be lost: rolldown 1.0.3 catches what its binding throws and reports another.
+ * Runs in place of a file that works in threads. For rolldown the program ends as by an uncaught
+ * error: 1.0.3 catches what its binding throws and reports another.
  */
 export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor']> = (
   path,
@@ -29,11 +29,13 @@ export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor'
     'worker_threads.Worker.shared-memory',
     threadsRefused(`${name}@${version}`),
   );
+  const error = `Object.assign(new Error(${JSON.stringify(refusal.message)}), ${JSON.stringify({ name: refusal.name, feature: refusal.feature })})`;
+  // rolldown would lose what is thrown, and waits for ever once started; sharp tells it.
+  const end = name.startsWith('@rolldown/')
+    ? `require('node:fs').writeSync(2, ${JSON.stringify(`${refusal}\n`)});\nprocess.exit(1);\n`
+    : '';
   // The file's own text stays behind, never reached: `import { parse }` finds its names there.
-  return `require('node:fs').writeSync(2, ${JSON.stringify(`${refusal}\n`)});
-process.exit(1);
-throw new Error(${JSON.stringify(refusal.message)});
-${text}`;
+  return `${end}throw ${error};\n${text}`;
 };
 
 /**

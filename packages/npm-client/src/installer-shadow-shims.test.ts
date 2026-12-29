@@ -1171,32 +1171,25 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
   });
 
   it.each([
-    [
-      'no-coi',
-      [
-        'rolldown will not run on this page: @rolldown/binding-wasm32-wasi shares memory with its threads, and the page is not cross-origin isolated',
-      ],
-    ],
-    ['coi', []],
-  ] as const)('%s: says at install that rolldown needs isolation', async (runtimeTier, said) => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const binding = '@rolldown/binding-wasm32-wasi';
-    const registry = new FakeRegistry(
-      db(
-        [
-          'rolldown',
-          await makeEntry('rolldown', '1.6.0', {}, {}, undefined, { [binding]: '1.6.0' }),
-        ],
-        [binding, await makeEntry(binding, '1.6.0')],
-      ),
-    );
-    const warnings: string[] = [];
-    const onWarning = (line: string) => void warnings.push(line);
-    const options = { vfs, cwd: '/proj', registry, runtimeTier, onWarning };
-    await install('root', '1.0.0', { rolldown: '1.6.0' }, options);
-    expect(warnings).toEqual(said);
-  });
+    ['rolldown', '@rolldown/binding-wasm32-wasi', 'no-coi'],
+    ['sharp', '@img/sharp-wasm32', 'no-coi'],
+    ['rolldown', '@rolldown/binding-wasm32-wasi', 'coi'],
+    ['sharp', '@img/sharp-wasm32', 'coi'],
+  ] as const)(
+    'says at install that %s needs isolation: %s, %s',
+    async (name, wasm, runtimeTier) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj', { recursive: true });
+      const entry = await makeEntry(name, '1.6.0', {}, {}, undefined, { [wasm]: '1.6.0' });
+      const registry = new FakeRegistry(db([name, entry], [wasm, await makeEntry(wasm, '1.6.0')]));
+      const warnings: string[] = [];
+      const onWarning = (line: string) => void warnings.push(line);
+      const options = { vfs, cwd: '/proj', registry, runtimeTier, onWarning };
+      await install('root', '1.0.0', { [name]: '1.6.0' }, options);
+      const said = `${name} will not run on this page: ${wasm} shares memory with its threads, and the page is not cross-origin isolated`;
+      expect(warnings).toEqual(runtimeTier === 'coi' ? [] : [said]);
+    },
+  );
 
   it('attests and replays the registry-backed lightningcss recipe', async () => {
     const vfs = new MemoryVfs();

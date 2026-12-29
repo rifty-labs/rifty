@@ -1,5 +1,5 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
-import { isThreadedPackage, threadsRefused } from '@riftydev/shadow-registry/runtime/twin-triggers';
+import { runsOnThreads, threadsRefused } from '@riftydev/shadow-registry/runtime/twin-triggers';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -189,7 +189,7 @@ export function omissionOf(
   return undefined;
 }
 
-/** The install passes: what needs no rolldown runs (`rolldown-wasm-shared-memory-ceiling`). */
+/** The install passes: what needs none of them runs (`rolldown-wasm-shared-memory-ceiling`). */
 export function warnThreaded(
   { root }: InstallTree,
   { runtimeTier }: TreePolicy,
@@ -197,10 +197,12 @@ export function warnThreaded(
 ): void {
   if (runtimeTier !== 'no-coi') return;
   const names = placedPackages(root).flatMap(({ inert, packageName }) =>
-    !inert && isThreadedPackage(packageName) ? [packageName] : [],
+    inert ? [] : [packageName],
   );
-  for (const name of new Set(names))
-    onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
+  for (const name of new Set(names)) {
+    const user = runsOnThreads(name);
+    if (user) onWarning?.(`${user} will not run on this page: ${threadsRefused(name)}`);
+  }
 }
 
 /** npm says nothing of them; rifty has reasons of its own. */

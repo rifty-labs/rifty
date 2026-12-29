@@ -20,7 +20,7 @@ afterEach(() => {
   resetSyncMirror();
 });
 
-async function run(file: string, source: string) {
+async function run(file: string, source: string, files: Record<string, string> = {}) {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/project', { recursive: true });
   fs.loadFixture({
@@ -28,6 +28,7 @@ async function run(file: string, source: string) {
     [`/project/node_modules/${NAME}/package.json`]: JSON.stringify({
       ...{ name: NAME, version: '1.6.0', main: 'rolldown-binding.wasi.cjs' },
     }),
+    ...files,
     [BINDING]: "console.log('started');\nmodule.exports.parse = () => {};\n",
   });
   setSyncMirror(fs);
@@ -98,4 +99,24 @@ describe('rolldown’s WASI binding without isolation', () => {
 it('only a page without isolation looks at the binding', () => {
   expect(browserTwinHooks.matches(BINDING, NAME)).toBe(false);
   expect(browserTwinHooks.matches(BINDING, undefined)).toBe(false);
+});
+
+describe('sharp without isolation', () => {
+  const WASM = '@img/sharp-wasm32';
+  const at = '/project/node_modules/@img/sharp-wasm32';
+  // Where 0.33 and 0.34, then 0.35 have what `sharp.node` exports.
+  it.each(['lib/sharp-wasm32.node.js', 'index.cjs'])(
+    'a program that catches the refusal goes on: %s',
+    async (main) => {
+      const files = {
+        [`${at}/package.json`]: JSON.stringify({ name: WASM, version: '0.35.6', main }),
+        [`${at}/${main}`]: "console.log('started');",
+      };
+      const source = `try { require('${WASM}') } catch ({ name, feature, message }) { console.log(name, feature, message) }`;
+      expect(await run('a.cjs', source, files)).toEqual({
+        ...{ status: 'exited', exitCode: 0, stderr: '' },
+        stdout: `NotImplementedError worker_threads.Worker.shared-memory Not implemented: worker_threads.Worker.shared-memory (${WASM}@0.35.6 shares memory with its threads, and the page is not cross-origin isolated)\n`,
+      });
+    },
+  );
 });
