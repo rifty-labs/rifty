@@ -558,7 +558,7 @@ export function dispatchUnhandledRejection(
     );
   if (mode === 'strict') {
     const outcome = uncaught();
-    if (outcome.kind !== 'handled' || active.exit.alreadyDead) return outcome;
+    if (outcome.kind !== 'handled') return outcome;
   }
   const restoreThrow = keepThrow();
   let taken: boolean;

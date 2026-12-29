@@ -43,8 +43,10 @@ for (const reason of [new Error('x'), { a: 1 }, { __proto__: null, stack: 'its o
   await run(['--unhandled-rejections=none', '-p', 'Promise.reject(5); 1'], { show });
   await run(['--unhandled-rejections=none', '--input-type=module', '-e', 'await Promise.reject(new Error("main"))'], { show });
   await run(['--unhandled-rejections=warn-with-error-codes', 'plain.cjs'], { show });
+  // Node reads each source for itself: a bad value stays bad under a good one.
+  await run(['--unhandled-rejections=none', 'plain.cjs'], { show, env: { NODE_OPTIONS: '--unhandled-rejections=bad' } });
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 35,
+  expectedPhysicalWorkers: 36,
 } satisfies ParityCase;

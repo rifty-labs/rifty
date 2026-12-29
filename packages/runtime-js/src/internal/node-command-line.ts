@@ -281,7 +281,11 @@ export function parseNodeCommandLine(
   nodeOptions?: string,
 ): NodeCommandLine {
   const into = accumulator();
-  if (nodeOptions) readEnvironment(nodeOptions, false, into);
+  if (nodeOptions) {
+    readEnvironment(nodeOptions, false, into);
+    // For itself, as Node: the line may give the same option a good value.
+    into.error ??= check(into, false);
+  }
   const { options, positionals } = read(args, { environment: false, worker: false }, into);
   const error = into.error ?? check(into, false);
   return {

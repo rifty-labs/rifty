@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** A Worker's own `--unhandled-rejections` (Yarn 4 starts its pool with `strict`): from its
- * `execArgv`, its `NODE_OPTIONS` and the thread that made it. */
+/** A Worker's own `--unhandled-rejections` (Yarn 4 starts its pool with `strict`), in its
+ * `execArgv` or its `NODE_OPTIONS`. What it inherits: `exec-argv-startup`. */
 export default {
   cwd: '/project',
   setup: {
