@@ -1,0 +1,324 @@
+diff --git a/packages/io/changes/preview-empty-query.md b/packages/io/changes/preview-empty-query.md
+new file mode 100644
+index 0000000000..fc9246ceed
+--- /dev/null
++++ b/packages/io/changes/preview-empty-query.md
+@@ -0,0 +1 @@
++- **Added:** `queryOf(url)`: the query a client sends, with the `?` of an empty one.
+diff --git a/packages/io/src/index.ts b/packages/io/src/index.ts
+index 74e21c49e2..523add38bf 100644
+--- a/packages/io/src/index.ts
++++ b/packages/io/src/index.ts
+@@ -27,6 +27,7 @@ export {
+   httpExchange,
+   isLoopbackHost,
+   isLoopbackUrl,
++  queryOf,
+   registerHttpExchange,
+   type HttpExchange,
+   type HttpExchangeAnswer,
+diff --git a/packages/io/src/loopback.ts b/packages/io/src/loopback.ts
+index 1750836cc7..d8f121086f 100644
+--- a/packages/io/src/loopback.ts
++++ b/packages/io/src/loopback.ts
+@@ -30,6 +30,11 @@ export function isLoopbackUrl(url: URL): boolean {
+   return url.protocol === 'http:' && isLoopbackHost(url.hostname);
+ }
+ 
++/** The query a client sends: `search`, or the `?` of an empty one, of which `search` says nothing. */
++export function queryOf({ search, href }: URL): string {
++  return search || (/^[^?#]*\?/.test(href) ? '?' : '');
++}
++
+ export interface HttpExchangeRequest {
+   readonly url: string;
+   readonly method: string;
+diff --git a/packages/net/changes/preview-empty-query.md b/packages/net/changes/preview-empty-query.md
+new file mode 100644
+index 0000000000..48b9efbf34
+--- /dev/null
++++ b/packages/net/changes/preview-empty-query.md
+@@ -0,0 +1 @@
++- **Fixed:** an address with an empty query keeps its `?`: a server reads `/x?` of a page's navigation, empty GET form, `fetch`, redirect and WebSocket and of a program's `fetch`, as from Node's; it read `/x`. So do `Referer` and `location.href` of a page in the preview. `http.get('…/x?')` still asks for `/x`, as Node's does.
+diff --git a/packages/net/src/cross-realm/preview-address-script.ts b/packages/net/src/cross-realm/preview-address-script.ts
+index 8da96c2008..513d000590 100644
+--- a/packages/net/src/cross-realm/preview-address-script.ts
++++ b/packages/net/src/cross-realm/preview-address-script.ts
+@@ -77,7 +77,7 @@ if (!nav || !sw) return;
+ const own = ${JSON.stringify(own)}, path = location.pathname;
+ if ((path + '/').startsWith(own + '/') && performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) {
+ const state = nav.currentEntry?.getState();
+-history.replaceState(history.state, '', location.origin + (path.slice(own.length) || '/') + location.search + location.hash);
++history.replaceState(history.state, '', location.origin + '/' + location.href.slice(location.origin.length + own.length).replace(/^\\//, ''));
+ if (state !== undefined) nav.updateCurrentEntry({ state });
+ }
+ const now = Date.now, later = setTimeout;
+diff --git a/packages/net/src/cross-realm/preview-request-headers.test.ts b/packages/net/src/cross-realm/preview-request-headers.test.ts
+index d81abc5f1c..fcacb0c2e9 100644
+--- a/packages/net/src/cross-realm/preview-request-headers.test.ts
++++ b/packages/net/src/cross-realm/preview-request-headers.test.ts
+@@ -32,6 +32,7 @@ describe('browserHeaders', () => {
+   it.each([
+     ['an address with the prefix', PAGE, '/shop/item?id=7'],
+     ['the page’s address, prefix off', `${SITE}/shop/item?id=7`, '/shop/item?id=7'],
++    ['an empty query', `${SITE}/preview/3000/shop?`, '/shop?'],
+     ['the root without its slash', `${SITE}/preview/3000`, '/'],
+     ['another port’s number that begins alike', `${SITE}/preview/30001/a`, '/preview/30001/a'],
+   ])('the page’s own server reads the whole referrer: %s', (_, referrer, path) => {
+diff --git a/packages/net/src/cross-realm/preview-request-headers.ts b/packages/net/src/cross-realm/preview-request-headers.ts
+index 51a5b8bdd0..5c7282b7cb 100644
+--- a/packages/net/src/cross-realm/preview-request-headers.ts
++++ b/packages/net/src/cross-realm/preview-request-headers.ts
+@@ -3,7 +3,7 @@
+  * tells whose the request is, its own `Request` names the site instead. Fetch standard, "append a
+  * request `Origin` header" and the referrer policies; between two ports of localhost nothing downgrades.
+  */
+-import { buildPreviewPath } from '@riftydev/io';
++import { buildPreviewPath, queryOf } from '@riftydev/io';
+ 
+ export interface PreviewRequestFacts {
+   readonly mode: string;
+@@ -40,12 +40,14 @@ export function browserHeaders(
+   const own = `http://localhost:${from}`;
+   const across = from !== port;
+   if (referrer && !(across && policy === 'same-origin')) {
+-    const { pathname, search } = new URL(referrer);
++    const page = new URL(referrer);
++    const { pathname } = page;
+     const root = buildPreviewPath(from, prefix);
+     const path = `${pathname}/`.startsWith(root)
+       ? pathname.slice(root.length - 1) || '/'
+       : pathname;
+-    headers.referer = own + (across && !FULL_ACROSS.includes(policy ?? '') ? '/' : path + search);
++    headers.referer =
++      own + (across && !FULL_ACROSS.includes(policy ?? '') ? '/' : path + queryOf(page));
+   }
+   // `sent`: a form, a module, whatever an element asks for by CORS says it itself, `null` where its page
+   // shows no referrer. A `fetch` has it from the network, below the Service Worker.
+diff --git a/packages/net/src/http/registry-route.ts b/packages/net/src/http/registry-route.ts
+index 731d0dfc17..15372c4c1c 100644
+--- a/packages/net/src/http/registry-route.ts
++++ b/packages/net/src/http/registry-route.ts
+@@ -1,4 +1,4 @@
+-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
++import { NotImplementedError, fetchNodeNetwork, queryOf } from '@riftydev/io';
+ 
+ type Mapping = { origin: string; base: string };
+ let mapping: Mapping | undefined;
+@@ -53,7 +53,7 @@ export async function fetchHttp(
+     }
+     const base = new URL(mapped.base);
+     base.pathname = base.pathname.replace(/\/$/, '') + target.pathname;
+-    base.search = target.search;
++    base.search = queryOf(target);
+     destination = base.href;
+     // The program's is of the address it asked, not of the one its request goes to.
+     init.headers = init.headers.filter(([name]) => name.toLowerCase() !== 'host');
+diff --git a/packages/net/src/http/request.ts b/packages/net/src/http/request.ts
+index d386f9ea93..9d2c956538 100644
+--- a/packages/net/src/http/request.ts
++++ b/packages/net/src/http/request.ts
+@@ -9,7 +9,14 @@
+  * pushed individually so chunked uploads work end-to-end.
+  */
+ 
+-import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
++import {
++  NotImplementedError,
++  Readable,
++  deferTask,
++  deferTick,
++  queryOf,
++  unpooledCopy,
++} from '@riftydev/io';
+ import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
+ import { Headers } from '@riftydev/io/internal/web-classes';
+ import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
+@@ -330,7 +337,7 @@ export function receive(
+   const u = new URL(request.url, 'http://localhost/');
+   msg.method = request.method;
+   const written = 'signal' in request && request.target !== undefined ? request : undefined;
+-  msg.url = request.target ?? u.pathname + u.search;
++  msg.url = request.target ?? u.pathname + queryOf(u);
+   msg.httpVersion = '1.1';
+   msg.httpVersionMajor = msg.httpVersionMinor = 1;
+   msg.upgrade = 'upgrade' in request && request.upgrade === true;
+diff --git a/packages/net/src/http/server.ts b/packages/net/src/http/server.ts
+index 17bfb55d2e..f3d0e985d1 100644
+--- a/packages/net/src/http/server.ts
++++ b/packages/net/src/http/server.ts
+@@ -14,6 +14,7 @@ import {
+   callProgram,
+   deferTick,
+   openHostBroadcastChannel,
++  queryOf,
+   rootStreamTick,
+ } from '@riftydev/io';
+ import { runTurn } from '@riftydev/io/internal';
+@@ -489,7 +490,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
+     }
+     const key = isValidWebSocketKey(sent) ? sent : createWebSocketKey();
+     const protocols = normaliseProtocols(frame.protocols);
+-    const target = frame.target ?? url.pathname + url.search;
++    const target = frame.target ?? url.pathname + queryOf(url);
+     const rawHeaders =
+       key === sent ? own : createWebSocketUpgradeHeaders({ host: url.host, own, key, protocols });
+     let connection: ReturnType<typeof openConnection>;
+diff --git a/packages/net/src/net.ts b/packages/net/src/net.ts
+index 0be430f950..16e1a1962b 100644
+--- a/packages/net/src/net.ts
++++ b/packages/net/src/net.ts
+@@ -14,6 +14,7 @@ import {
+   getDefaultHighWaterMark,
+   hasPortTable,
+   primordials,
++  queryOf,
+   resistingOnceOptions,
+   takePort,
+   unpooledConcat,
+@@ -613,7 +614,7 @@ function defineServer(): ServerConstructor {
+       const headers: string[] = [];
+       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
+       const u = new URL(request.url);
+-      const head = `${request.method} ${request.target ?? u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
++      const head = `${request.method} ${request.target ?? u.pathname + queryOf(u)} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
+       runTurn(() => socket.push(raw ? raw.head(head) : UTF8_ENCODER.encode(head)));
+       const upload = (raw ?? request).body?.getReader();
+       const over = new Promise<undefined>((resolve) => {
+diff --git a/packages/service-worker/changes/preview-empty-query.md b/packages/service-worker/changes/preview-empty-query.md
+new file mode 100644
+index 0000000000..aa5b7de9dd
+--- /dev/null
++++ b/packages/service-worker/changes/preview-empty-query.md
+@@ -0,0 +1 @@
++- **Fixed:** a page's request with an empty query reaches its server with the `?`: `/x?` came as `/x`.
+diff --git a/packages/service-worker/src/route-preview.ts b/packages/service-worker/src/route-preview.ts
+index b5177152ef..f1ffa56fd0 100644
+--- a/packages/service-worker/src/route-preview.ts
++++ b/packages/service-worker/src/route-preview.ts
+@@ -15,7 +15,7 @@
+  * misroutes are visible in production.
+  */
+ 
+-import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
++import { PREVIEW_TRANSPORT_ERROR_HEADER, queryOf, synthesizePreviewUrl } from '@riftydev/io';
+ import { downloadUrl } from './preview-download.ts';
+ import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
+ import { type PreviewAddressOf, askedRedirect, redirectIntoPreview } from './preview-redirect.ts';
+@@ -157,7 +157,7 @@ export async function routePreview(
+   // scheme on both peers in lockstep.
+   const serialised: SerializedRequest = {
+     port: match.port,
+-    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? ownUrl).search}`,
++    url: `${synthesizePreviewUrl(match.path, match.port)}${queryOf(file ?? ownUrl)}`,
+     method: request.method,
+     headers,
+     body: bodyBytes,
+diff --git a/tests/fixtures/preview-requests/main.mjs b/tests/fixtures/preview-requests/main.mjs
+index 9b64000107..6c191daf7c 100644
+--- a/tests/fixtures/preview-requests/main.mjs
++++ b/tests/fixtures/preview-requests/main.mjs
+@@ -21,6 +21,9 @@ const answer = (req, res) => {
+   if (url.pathname === '/leave')
+     return res.writeHead(307, { location: url.searchParams.get('to') }).end();
+   const { host, origin, referer, ...rest } = req.headers;
++  // By the whole target: an empty query is one.
++  if (req.url.startsWith('/empty/') || req.url === '/?') seen[req.url] = named(referer) ?? '-';
++  if (url.pathname === '/empty/moved') return res.writeHead(307, { location: '/empty/to?' }).end();
+   if (kind)
+     seen[kind] = [
+       req.method,
+@@ -40,5 +43,9 @@ const answer = (req, res) => {
+ };
+ const second = http.createServer(answer).listen(0, () => {
+   other = second.address().port;
+-  http.createServer(answer).listen(Number(page), () => console.log('up'));
++  const first = http.createServer(answer).listen(Number(page), () => console.log('up'));
++  first.on('upgrade', (req, socket) => {
++    seen[`WebSocket ${req.url}`] = '-';
++    socket.destroy();
++  });
+ });
+diff --git a/tests/fixtures/preview-requests/page.html b/tests/fixtures/preview-requests/page.html
+index cf7f86963d..b7e77bf54c 100644
+--- a/tests/fixtures/preview-requests/page.html
++++ b/tests/fixtures/preview-requests/page.html
+@@ -100,10 +100,29 @@
+     kinds.push('moved-frame');
+     const moved = add('iframe', (node) => { node.src = '/a'; });
+     moved.onload = () => { moved.onload = null; moved.contentWindow.location.href = '/a?k=moved-frame'; };
++    // An empty query is sent with its `?`, as an empty form does, and `Referer` and the address keep it.
++    const empty = (target, ask) => {
++      kinds.push(target);
++      return ask(target);
++    };
++    for (const path of ['/empty/fetch?', '/empty/two??', '/?']) await empty(path, fetch);
++    await empty('/empty/hash?', (path) => fetch(`${path}#h`));
++    await empty('/empty/other?', (path) => fetch(there + path, { mode: 'no-cors' }));
++    kinds.push('/empty/moved?', '/empty/to?');
++    await fetch('/empty/moved?');
++    kinds.push('WebSocket /empty/socket?');
++    new WebSocket(`${location.origin.replace('http', 'ws')}/empty/socket?`);
++    const holder = await shown(empty('/empty/frame?', (path) => `${path}#h`));
++    kinds.push('/empty/form?', '/empty/from?');
++    const inner = window[holder].document;
++    const address = window[holder].location.href.slice(location.origin.length);
++    await window[holder].fetch('/empty/from?');
++    const none = inner.body.appendChild(Object.assign(inner.createElement('form'), { action: '/empty/form' }));
++    none.submit();
+     for (;;) {
+       const seen = await (await fetch('/seen')).json();
+       globalThis.missing = [...kinds, 'font', 'video', 'preload', 'modulepreload'].filter((kind) => !seen[kind]);
+-      if (globalThis.missing.length === 0) return void (globalThis.result = seen);
++      if (globalThis.missing.length === 0) return void (globalThis.result = { ...seen, 'address of /empty/frame?#h': address });
+       await new Promise((resolve) => setTimeout(resolve, 50));
+     }
+   })();
+diff --git a/tools/node-parity-runner/cases/http/empty-query.case.ts b/tools/node-parity-runner/cases/http/empty-query.case.ts
+new file mode 100644
+index 0000000000..8d67679560
+--- /dev/null
++++ b/tools/node-parity-runner/cases/http/empty-query.case.ts
+@@ -0,0 +1,42 @@
++/**
++ * `req.url` of an address with an empty query. `fetch` sends its `?`; `http.get` drops it from an address
++ * (`urlToHttpOptions` reads `search`) and sends a `path` as written.
++ */
++import type { ParityCase } from '../../src/types.ts';
++
++const c: ParityCase = {
++  kind: 'http',
++  nodeFetch: true,
++  code: `
++    const http = require('node:http');
++    let told;
++    const server = http.createServer((req, res) => {
++      told(req.url);
++      res.end();
++    });
++    server.listen(0, '127.0.0.1', async () => {
++      const { port } = server.address();
++      const base = '127.0.0.1:' + port;
++      const get = (...to) => new Promise((done) => http.get(...to, (res) => res.resume().on('end', done)));
++      const ways = {
++        fetch: (path) => fetch('http://' + base + path),
++        'fetch(URL)': (path) => fetch(new URL('http://' + base + path)),
++        'fetch(Request)': (path) => fetch(new Request('http://' + base + path)),
++        'http.get(string)': (path) => get('http://' + base + path),
++        'http.get(URL)': (path) => get(new URL('http://' + base + path)),
++        'http.get({ path })': (path) => get({ port, host: '127.0.0.1', path }),
++      };
++      for (const [way, ask] of Object.entries(ways))
++        for (const path of ['/x?', '/x?#h', '/?', '/x??', '/x?a', '/x'])
++          if (way !== 'http.get({ path })' || !path.includes('#'))
++            {
++              const asked = new Promise((done) => (told = done));
++              await ask(path);
++              console.log(way, path, await asked);
++            }
++      server.closeAllConnections();
++      server.close();
++    });
++  `,
++};
++export default c;
