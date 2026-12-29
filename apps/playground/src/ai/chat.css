@@ -67,7 +67,15 @@
 .rf-ai__session-actions .rf-btn:disabled,
 .rf-ai__more-models .rf-ai__add:disabled {
   opacity: 1;
-  color: var(--rf-text-muted);
+  color: var(--rf-disabled);
+}
+.rf-ai__more-models .rf-ai__add:enabled {
+  color: var(--rf-text);
+  border-color: var(--rf-control-line);
+  background: var(--rf-chip-active);
+}
+.rf-ai__add:enabled svg {
+  color: var(--rf-accent);
 }
 .rf-ai__session-actions .rf-btn:enabled:hover,
 .rf-ai__more-models .rf-ai__add:enabled:hover {

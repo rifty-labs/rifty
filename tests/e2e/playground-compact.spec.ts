@@ -286,6 +286,10 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   expect(await bounds(saved)).toEqual(tile);
   expect(await bounds(toolbar)).toEqual(reset);
   expect(await bounds(launcher)).toEqual(panel);
+  await expect(launcher.locator('[data-project][data-active=true]')).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press('Enter');
+  await expect(launcher).toBeHidden();
+  await expect(page.locator('.rf-project-save')).toHaveCount(0);
 });
 
 test('each terminal shows its own shell controls in Help', async ({ page }) => {
@@ -711,6 +715,7 @@ test('compact file glyphs stay separate from labels and the new tab action names
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
       expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);
+      expect.soft(width - (await bounds(action.locator('span'))).right).toBeGreaterThanOrEqual(10);
     }
   }
 });

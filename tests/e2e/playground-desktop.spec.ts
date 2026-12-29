@@ -742,11 +742,14 @@ test('model setup states its required fields and keeps additional models below t
   await expect(apply).toHaveAccessibleDescription('Enter a base URL and model ID to apply.');
   await expect(add).toBeDisabled();
   await expect(add).toHaveAccessibleDescription(/base URL and model ID/i, { timeout: 1000 });
+  const surface = () => add.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const disabled = await surface();
   await panel.getByLabel('Base URL', { exact: true }).fill('/v1');
   await panel.getByLabel('Model', { exact: true }).fill('local');
   await expect(apply).toBeEnabled();
   await expect(apply).toHaveAccessibleDescription('Applies this setup and starts a new chat.');
   await expect(add).toHaveAccessibleDescription('More models (optional)');
+  await expect.poll(surface, { timeout: 1200 }).not.toBe(disabled);
   await add.click();
   await expect(panel.getByLabel('Edit model', { exact: true })).toBeVisible();
 });

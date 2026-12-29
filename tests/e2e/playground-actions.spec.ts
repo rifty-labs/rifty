@@ -234,6 +234,7 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     const tab = tabs.getByRole('tab', { name });
     await expect(tab).toBeInViewport({ ratio: 0.99 });
     await tab.click();
+    await expect.soft(tab.locator('.rf-file-glyph')).toBeVisible({ timeout: 500 });
     const label = tab.locator('.rf-tab__label');
     expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect.soft(label).toHaveCSS('font-size', '13px', { timeout: 600 });

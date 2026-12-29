@@ -2960,6 +2960,10 @@ button.rf-status__item:disabled {
 .rf-pcard[data-active="true"] {
   background: var(--rf-accent-row);
 }
+.rf-pcard[role="button"]:focus {
+  background: #343c26;
+  box-shadow: inset 3px 0 var(--rf-accent);
+}
 .rf-pcard:has(.rf-pcard__return) {
   grid-template-columns: minmax(0, 1fr) auto auto 30px;
 }

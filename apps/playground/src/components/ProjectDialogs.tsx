@@ -41,11 +41,21 @@ export function ProjectDialogs(props: {
               class="rf-dialog"
               ref={(el) => {
                 const previous = document.activeElement;
+                const launcher = previous?.closest('.rf-launcher');
                 queueMicrotask(() =>
                   el.querySelector<HTMLElement>('input, button:not(:disabled)')?.focus(),
                 );
                 onCleanup(() => {
-                  if (previous instanceof HTMLElement) queueMicrotask(() => previous.focus());
+                  queueMicrotask(() => {
+                    if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+                    // Saving replaces the scratch row, including the button that opened us.
+                    else if (launcher?.isConnected) {
+                      const saved = launcher.querySelector<HTMLElement>(
+                        '[data-project][data-active=true]',
+                      );
+                      (saved ?? launcher.querySelector('input'))?.focus();
+                    }
+                  });
                 });
               }}
               aria-labelledby="rf-dialog-title"
