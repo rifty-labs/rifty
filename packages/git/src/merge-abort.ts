@@ -14,14 +14,7 @@ import { readHead } from './refs.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { type IndexEdits, writeStaged } from './stash-index.ts';
 import { type Entry, changedPaths, insideOf, same } from './switch-tree.ts';
-import {
-  GITLINK,
-  entryAt,
-  placeEntry,
-  removeEntries,
-  removeFile,
-  worktreeMode,
-} from './worktree-entry.ts';
+import { GITLINK, entryAt, placeEntry, removeEntries, worktreeMode } from './worktree-entry.ts';
 
 interface Image {
   bytes: Uint8Array;
@@ -134,6 +127,7 @@ export async function abortMerge(repo: MergeRepo, recovery: GitFs, cwd?: string)
     if (bytes) await io.writeFile(path, bytes);
     else await io.unlink(path);
   };
+  const kept = { cwd: insideOf(dir, cwd) };
   try {
     for (const [path] of edits) {
       const was = before.get(path);
@@ -141,14 +135,14 @@ export async function abortMerge(repo: MergeRepo, recovery: GitFs, cwd?: string)
       undo.push([
         abs(path),
         async () => {
-          if (!was) return removeFile(restore, abs, path);
+          if (!was) return removeEntries(restore, abs, [path], kept);
           await placeEntry(restore, abs, path, was.mode, was.bytes, true);
           if (was.mode !== 0o120000 && was.permissions !== undefined)
             await restore.chmod(abs(path), was.permissions);
         },
       ]);
       if (next) await placeEntry(io, abs, path, next.mode, next.bytes, true);
-      else await removeEntries(io, abs, [path], { cwd: insideOf(dir, cwd) });
+      else await removeEntries(io, abs, [path], kept);
     }
     if (prepared) await metadata('index', prepared);
     await metadata('ORIG_HEAD', new TextEncoder().encode(`${oid}\n`));

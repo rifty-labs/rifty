@@ -12,7 +12,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { pendingOperation } from './merge-state.ts';
+import { clearOperation, pendingOperation } from './merge-state.ts';
 import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
 import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
@@ -253,7 +253,7 @@ export async function nextCommit(
     if (head.commit.parent.slice(1).includes(other.oid))
       throw new NotImplementedError(
         'git.commit.already-merged',
-        'MERGE_HEAD remains after a completed merge',
+        'the merge is committed, git merge --abort ends it',
       );
     parents.push(other.oid);
   }
@@ -298,9 +298,6 @@ To keep staged changes outside commit ${oid}, recover the prepared index from '$
   }
 }
 
-/** What git takes away after a commit: the state of a revert or a merge that ended with it. */
-const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
-
 /**
  * Writes the commit and the index beside the one there is, moves the branch, and puts the index in
  * its place: until the branch moves, a write that fails changes nothing.
@@ -337,8 +334,7 @@ export async function makeCommit(
     throw madeBut(oid, error);
   }
   try {
-    if (mergeHead) await io.unlink(joinPath(gitdir, 'MERGE_HEAD'));
-    for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
+    await clearOperation(repo);
   } catch (error) {
     throw madeBut(oid, error);
   }

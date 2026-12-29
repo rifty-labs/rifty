@@ -43,7 +43,7 @@ import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { abortMerge } from './merge-abort.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
-import { pendingOperation } from './merge-state.ts';
+import { assertNoSoftReset, clearOperation, pendingOperation } from './merge-state.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch, specMatches } from './pathspec.ts';
@@ -648,7 +648,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     async reset(input) {
       // Before a write: a broken branch cannot be moved.
-      await readHead(repo);
+      const head = await readHead(repo);
+      if (input.mode === 'soft') await assertNoSoftReset(repo);
+      // Before the first commit there is no HEAD to move.
+      if (input.mode === 'mixed' && input.target === 'HEAD' && !head.oid) {
+        await resetIndex(repo, undefined);
+        return clearOperation(repo);
+      }
       const oid = await resolveRevision(input.target);
       if (input.mode === 'hard') {
         await preflightTreeUnion([oid], oid);
@@ -658,6 +664,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
       if (input.mode === 'mixed') await resetIndex(repo, oid);
       await moveHeadTo(oid);
+      await clearOperation(repo);
     },
     async show(rev) {
       const colon = rev.indexOf(':');

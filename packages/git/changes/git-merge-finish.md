@@ -1,2 +1,2 @@
 - A resolved merge keeps both parents. `abortMerge` restores the index and affected files while preserving unrelated local edits.
-- Reject overlapping merges before fetching or moving a branch. A successful branch checkout clears the previous merge or cherry-pick state.
+- Reject overlapping merges before fetching or moving a branch. A successful branch checkout, `reset` and stash push clear the previous merge, cherry-pick or revert state. A soft reset refuses during a merge.

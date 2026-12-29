@@ -8,6 +8,7 @@ import { isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
+import { clearOperation } from './merge-state.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import {
   type Conflicts,
@@ -366,6 +367,7 @@ export async function stashChanges(
     if ((index && !restoreIndex) || conflicts.size) staged.set(path, target);
   }
   await writeStaged(repo, staged, conflicts);
+  if (op === 'push') await clearOperation(repo);
   await retire();
   if (conflicts.size) throw new StashRefusal('Index was not unstashed.', 1, op === 'pop');
   return saved;

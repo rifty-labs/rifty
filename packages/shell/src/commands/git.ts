@@ -167,8 +167,12 @@ async function stageStatusEntries(
   entries: readonly SupportedStatusEntry[],
   opts: { force?: boolean } = {},
 ): Promise<void> {
+  // Status sees no change in a conflict with the version of HEAD on the disk.
+  const unmerged = new Set(await g.unmergedPaths());
   // `100` is out of the index already: `remove` would take the files staged under that name.
-  const changed = entries.filter((e) => e.status !== '111' && e.status !== '100');
+  const changed = entries.filter(
+    (e) => unmerged.has(e.filepath) || (e.status !== '111' && e.status !== '100'),
+  );
   for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
   const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
   if (there.length > 0) await g.add(there, opts);
@@ -572,8 +576,6 @@ async function doReset(
   }
 
   try {
-    // A plain reset is one of every path: before the first commit there is no HEAD to move.
-    if (pathspecs.length === 0 && mode === 'mixed' && target === 'HEAD') pathspecs = ['.'];
     if (pathspecs.length === 0) await g.reset({ target, mode, cwd: ctx.cwd });
     else await g.unstage(pathspecs);
     if (mode === 'hard') {
@@ -1425,7 +1427,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   // A new branch where HEAD is.
   if (args.length === 3 && /^(checkout -b|switch (-c|--create))$/.test(`${sub} ${args[1]}`))
     return { kind: 'metadata', path: 'refs' };
-  if (sub === 'checkout') return args.length > 1 ? { kind: 'worktree' } : null;
+  if (sub === 'checkout') return { kind: 'worktree' };
   if (sub === 'restore') {
     const staged = args.some((arg) => arg === '--staged' || arg === '-S');
     const worktree = args.some((arg) => arg === '--worktree' || arg === '-W');

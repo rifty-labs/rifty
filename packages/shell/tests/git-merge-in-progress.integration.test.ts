@@ -108,3 +108,90 @@ it('distinguishes an am session in rebase-apply', async () => {
   expect(real.status).toBe(128);
   expect(await rifty('switch', 'main')).toEqual(real);
 });
+
+// A merge left behind would give the next ordinary commit a second parent.
+for (const verb of ['merge', 'cherry-pick']) {
+  it.each([
+    ['reset', '--hard'],
+    ['reset', '--hard', 'HEAD~1'],
+    ['reset'],
+    ['reset', 'HEAD~1'],
+    ['stash', 'push'],
+    ['checkout'],
+    ['checkout', '-f'],
+  ])(`the commit after ${verb} and %s %s %s has one parent`, async (...args: string[]) => {
+    const repo = await started(verb, true);
+    const { oracle, rifty, reread, write } = repo;
+    expect(oracle(...args).status).toBe(0);
+    expect(await rifty(...args)).toMatchObject({ status: 0 });
+    for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'AUTO_MERGE'])
+      expect(repo.disk.existsSync(`/r/.git/${name}`), name).toBe(false);
+    write('note', 'later\n');
+    for (const next of [
+      ['add', 'note'],
+      ['commit', '-m', 'unrelated'],
+    ])
+      expect((await rifty(...next)).status).toBe(oracle(...next).status);
+    const query = ['show', '-s', '--format=%P%n%T%n%B'];
+    expect(reread(...query)).toEqual(oracle(...query));
+  });
+}
+
+it.each([
+  ['reset', '--', 'a'],
+  ['reset', '--', '.'],
+  ['restore', '--staged', '.'],
+  ['stash', 'create'],
+])('the merge goes on after %s %s %s', async (...args: string[]) => {
+  const { oracle, rifty, disk } = await started('merge', true);
+  expect(oracle(...args).status).toBe(0);
+  expect(oracle('rev-parse', 'MERGE_HEAD').status).toBe(0);
+  expect((await rifty(...args)).status).toBe(0);
+  expect(disk.existsSync('/r/.git/MERGE_HEAD')).toBe(true);
+});
+
+it.each([false, true])('reset --soft during a merge, resolved: %s', async (resolved) => {
+  const { oracle, rifty, state } = await started('merge', resolved);
+  const before = state();
+  const args = ['reset', '--soft', 'HEAD~1'];
+  expect(await rifty(...args)).toEqual(oracle(...args));
+  expect(state()).toEqual(before);
+});
+
+it.each([['checkout', 'same'], ['reset', '--hard'], ['checkout']])(
+  'switch works after a revert of the host and %s %s',
+  async (...args: string[]) => {
+    const { oracle, write, takeOver, rifty } = await pair();
+    const run = (...a: string[]) => expect(oracle(...a), a.join(' ')).toMatchObject({ status: 0 });
+    run('branch', 'same');
+    write('a', 'more\n');
+    run('commit', '-am', 'more');
+    run('branch', '-f', 'same');
+    run('revert', '--no-commit', 'HEAD');
+    takeOver();
+    expect(await rifty(...args)).toEqual(oracle(...args));
+    expect(await rifty('switch', '-c', 'new')).toEqual(oracle('switch', '-c', 'new'));
+  },
+);
+
+it.each([
+  ['commit', '-m', 'step'],
+  ['checkout', '-b', 'new'],
+  ['checkout', 'HEAD'],
+])('%s %s %s works among several reverts of the host', async (...args: string[]) => {
+  const { oracle, write, takeOver, rifty, reread } = await pair();
+  const run = (...a: string[]) => expect(oracle(...a), a.join(' ')).toMatchObject({ status: 0 });
+  for (const word of ['one', 'two', 'three']) {
+    write('a', `${word}\n`);
+    run('commit', '-am', word);
+  }
+  expect(oracle('revert', 'HEAD~1', 'HEAD~2').status).toBe(1);
+  write('a', 'resolved\n');
+  run('add', 'a');
+  takeOver();
+  expect(oracle(...args).status).toBe(0);
+  expect(await rifty(...args)).toMatchObject({ status: 0 });
+  expect(reread('show', '-s', '--format=%P%n%T%n%B')).toEqual(
+    oracle('show', '-s', '--format=%P%n%T%n%B'),
+  );
+});

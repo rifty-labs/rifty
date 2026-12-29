@@ -613,7 +613,10 @@ export async function prepareCheckout(
 
   const { positionals, force } = plan;
   if (positionals.length === 0) {
-    return force ? { kind: 'switch', ref: 'HEAD', force, create: false } : { kind: 'noop' };
+    // On an unborn branch there is nothing to check out.
+    return force || (await commitExists(g, 'HEAD'))
+      ? { kind: 'switch', ref: 'HEAD', force, create: false }
+      : { kind: 'noop' };
   }
   if (positionals.length === 1) {
     const arg = positionals[0] as string;
@@ -688,8 +691,8 @@ export async function doCheckout(
       // `--detach` asked for it: no advice.
       const silent = plan.detach || (advice === false && plan.ref !== 'HEAD');
       if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, silent ? 'switch' : 'checkout');
-      if (res.op === 'switch' && res.cancelledPick)
-        ctx.stderr.write('warning: cancelling a cherry picking in progress\n');
+      if (res.op === 'switch' && res.cancelled)
+        ctx.stderr.write(`warning: cancelling a ${res.cancelled} in progress\n`);
       return 0;
     }
 

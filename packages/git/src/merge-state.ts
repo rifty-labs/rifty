@@ -25,10 +25,11 @@ export async function pendingOperation(
   const exists = (name: string) => io.lstat(at(name)).catch(absentOnProbe);
   const refuse = (reason: string) => new NotImplementedError(`git.${verb}.${reason}`);
   if (await exists('MERGE_AUTOSTASH')) throw refuse('autostash');
-  if (await exists('sequencer')) throw refuse('sequencer');
   const merge = await exists('MERGE_HEAD');
   const pick = await exists('CHERRY_PICK_HEAD');
   const file = merge || pick;
+  // A row of reverts goes on after a commit or a checkout.
+  if ((file || verb === 'switch') && (await exists('sequencer'))) throw refuse('sequencer');
   if (!file) return;
   if (merge && pick) throw refuse('state');
   const head = merge ? 'MERGE_HEAD' : 'CHERRY_PICK_HEAD';
@@ -39,11 +40,45 @@ export async function pendingOperation(
   return { kind: merge ? 'merge' : 'cherry-pick', head, oid };
 }
 
-export async function clearOperation({ fs, dir }: Repo, state: PendingOperation) {
+const STATE = [
+  'MERGE_HEAD',
+  'CHERRY_PICK_HEAD',
+  'REVERT_HEAD',
+  'MERGE_RR',
+  'MERGE_MSG',
+  'MERGE_MODE',
+  'SQUASH_MSG',
+  'AUTO_MERGE',
+];
+
+/**
+ * A commit, a reset of every path, a stash and a checkout of a branch end what was in progress, else
+ * the next commit gets a parent of a merge that is gone. Edits in MERGE_AUTOSTASH keep it all.
+ */
+export async function clearOperation({ fs, dir }: Repo): Promise<void> {
   const gitdir = await gitdirOf(fs, dir);
-  const files = ['MERGE_MSG', 'AUTO_MERGE', state.head];
-  if (state.kind === 'merge') files.push('MERGE_MODE');
-  for (const name of files) await fs.promises.unlink(joinPath(gitdir, name)).catch(absentOnProbe);
+  const io = fs.promises;
+  if (await io.lstat(joinPath(gitdir, 'MERGE_AUTOSTASH')).catch(absentOnProbe)) return;
+  for (const name of STATE) await io.unlink(joinPath(gitdir, name)).catch(absentOnProbe);
+}
+
+/** What a checkout of a branch says it cancels. */
+export async function cancelledBy({
+  fs,
+  dir,
+}: Repo): Promise<'cherry picking' | 'revert' | undefined> {
+  const gitdir = await gitdirOf(fs, dir);
+  const has = (name: string) => fs.promises.lstat(joinPath(gitdir, name)).catch(absentOnProbe);
+  if (await has('CHERRY_PICK_HEAD')) return 'cherry picking';
+  return (await has('REVERT_HEAD')) ? 'revert' : undefined;
+}
+
+export async function assertNoSoftReset({ fs, dir }: Repo): Promise<void> {
+  const merging = await fs.promises
+    .lstat(joinPath(await gitdirOf(fs, dir), 'MERGE_HEAD'))
+    .catch(absentOnProbe);
+  if (merging || (await unmergedPaths(fs, dir)).length)
+    throw new Error('Cannot do a soft reset in the middle of a merge.');
 }
 
 /** Check before even a no-op merge. Pull checks the index and MERGE_HEAD before fetch. */

@@ -156,3 +156,31 @@ it.each(['scissors', 'whitespace'])(
     expect(state()).toEqual(before);
   },
 );
+
+it.each([
+  ['add', 'ours'],
+  ['add', '.'],
+  ['add', '-A'],
+  ['add', '-u'],
+])('%s %s takes our name of a file both sides renamed', async (...args: string[]) => {
+  const repo = await pair();
+  const { oracle, takeOver, rifty, reread } = repo;
+  const run = (...a: string[]) => expect(oracle(...a), a.join(' ')).toMatchObject({ status: 0 });
+  run('checkout', '-b', 'side');
+  run('mv', 'a', 'theirs');
+  run('commit', '-m', 'side');
+  run('checkout', 'main');
+  run('mv', 'a', 'ours');
+  run('commit', '-m', 'ours');
+  expect(oracle('merge', 'side').status).toBe(1);
+  run('rm', 'a', 'theirs');
+  takeOver();
+  for (const step of [args, ['commit', '-m', 'merged']]) {
+    const real = oracle(...step);
+    expect(real.status, real.stderr).toBe(0);
+    expect(await rifty(...step)).toMatchObject({ status: 0 });
+  }
+  const query = ['show', '-s', '--format=%P%n%T'];
+  expect(reread(...query)).toEqual(oracle(...query));
+  checkOperation(repo);
+});
