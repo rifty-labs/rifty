@@ -402,15 +402,25 @@ export function createPlaygroundFileMutations(
     await mirror.ensureFile(to);
   };
 
+  // Create/rename never replace: the owner commit itself refuses an occupied target
+  // (expected version null), so a name taken after this check is refused too.
+  const assertAbsent = (path: string): void => {
+    if (mirror.existsSync(path)) throw new Error(`Project path already exists: ${path}`);
+  };
+
   return {
     async createFile(path) {
-      await write(path, new Uint8Array());
+      const logical = projectPath(path);
+      assertAbsent(logical);
+      await beforeMutation([logical]);
+      await files.writeFile(logical, new Uint8Array(), { expectedVersion: null });
+      await mirror.ensureFile(logical);
     },
 
     async createDir(path) {
       const logical = projectPath(path);
       await beforeMutation([logical]);
-      if (mirror.existsSync(logical)) throw new Error(`Project path already exists: ${logical}`);
+      assertAbsent(logical);
       await files.mkdir(logical, { expectedVersion: null });
     },
 
@@ -427,11 +437,12 @@ export function createPlaygroundFileMutations(
     async renamePath(from, to) {
       const sourcePath = projectPath(from);
       const target = projectPath(to);
+      assertAbsent(target);
       await beforeMutation([sourcePath, target]);
       const source = requiredEntry(mirror, sourcePath);
       await files.rename(source.path, target, {
         expectedSourceVersion: source.version,
-        expectedTargetVersion: mirror.version(target),
+        expectedTargetVersion: null,
       });
     },
 
