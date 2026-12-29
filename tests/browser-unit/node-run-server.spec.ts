@@ -44,7 +44,7 @@ test('npm start through node --run serves, Ctrl+C ends it and frees the port; sp
       page,
       '/scratch/sync.js',
       `const { status, stdout, stderr } = require('child_process').spawnSync(process.execPath, ['--run', 'nope']);
-console.log(status, String(stdout), String(stderr).split('\\n')[0].replace(__dirname, ''));`,
+console.log(String(status), String(stdout), String(stderr).split('\\n')[0].replace(__dirname, ''));`,
     );
     expect((await execLine(page, 'node sync.js')).out.trim()).toBe(
       '1  Missing script: "nope" for /package.json',
