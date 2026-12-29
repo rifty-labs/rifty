@@ -20,7 +20,7 @@ export interface SpawnOptions {
   signal?: AbortSignal;
   gid?: number;
   uid?: number;
-  /** Internal flag set by `fork()` to enable IPC. */
+  /** Internal flag for fork startup arguments and stdio defaults. */
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
   __execArgv?: readonly string[];

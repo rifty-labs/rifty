@@ -157,15 +157,7 @@ function spawnProcess(
   if (fork && invocation.kind !== 'entry') {
     // A line Node refuses: its child says so over fork's own stdio and channel, and exits 9.
     if (invocation.kind === 'usageError')
-      return spawnNodeEntry(
-        launch,
-        command,
-        argv,
-        { ...opts, serialization },
-        stdio,
-        ipc,
-        execArgv,
-      );
+      return spawnNodeEntry(launch, command, argv, opts, stdio, ipc, execArgv);
     throw new NotImplementedError(
       'child_process.fork.execArgv',
       `node ${execArgv.map((token) => `'${token}'`).join(' ')}: no program file for the fork to run`,
@@ -176,7 +168,7 @@ function spawnProcess(
       launch,
       command,
       [invocation.arg, ...invocation.scriptArgs],
-      { ...opts, serialization },
+      opts,
       stdio,
       ipc,
       invocation.execArgv ?? [],
@@ -245,7 +237,7 @@ function spawnHostProgram(
   if (ipc !== null) {
     throw new NotImplementedError(
       'child_process.spawn.ipc-command',
-      `an IPC channel to '${command}' is not wired; rifty carries IPC to node children only`,
+      `an IPC channel to '${command}' is not wired; rifty carries IPC to node programs only`,
     );
   }
   const parent = activeChildProcessContext();
@@ -347,9 +339,6 @@ function spawnNodeEval(
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  if (ipc !== null) {
-    throw new NotImplementedError('child_process.spawn.eval-ipc', 'an eval child has no IPC lane');
-  }
   const terminal = childTerminalOf(stdio);
   if (invocation.fromStdin && terminal?.bootstrap.stdinIsTTY) {
     throw new NotImplementedError('child_process.spawn.node-repl', NODE_REPL_GAP);
@@ -365,12 +354,12 @@ function spawnNodeEval(
       spawnNoCoiChild(command, [...invocation.scriptArgs], {
         cwd: opts.cwd,
         env: opts.env,
-        ipc: 'none',
+        ipc: ipc ?? 'none',
         execArgv: [],
         terminal: terminal?.bootstrap,
         eval: evaluation,
       }),
-      null,
+      ipc,
       stdio,
     );
   }
@@ -383,11 +372,11 @@ function spawnNodeEval(
   const handle = kernelWorkers().spawnChild(command, [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,
-    ipc: 'none',
+    ipc: ipc ?? 'none',
     terminal: terminal?.bootstrap,
     eval: evaluation,
   });
-  return wrapWorkerChild(handle, null, stdio, terminal);
+  return wrapWorkerChild(handle, ipc, stdio, terminal);
 }
 
 function wrapNoCoiChild(
@@ -510,7 +499,7 @@ function spawnViaSameRealm(
         childProcessBuiltin: launch.builtin,
         command: 'node',
         args: resolvedArgs,
-        opts: { ...opts, cwd: execution.cwd, env },
+        opts: { cwd: execution.cwd, env, ipc },
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,

@@ -14,7 +14,8 @@ export const TTY_STEP = '__RIFTY_TTY_STEP__';
  * chunk; `toggle` raw then cooked (libuv: back to the mode before raw), one chunk; `late`
  * leaves the mode alone and exits once its parent went raw; `resize` its size after the
  * next resize; `sigint` waits for a cooked Ctrl+C; `ref` raw, `unref()`/`ref()`, one key, then
- * ends on `unref()` alone (parity `process/tty-stdin-ref`).
+ * ends on `unref()` alone (parity `process/tty-stdin-ref`); `prompt` one question over
+ * `tty.WriteStream(0)`; `winch` that writer's size, refreshed on SIGWINCH.
  *
  * `!!x.isTTY`: a non-TTY stdio stream has no `isTTY` in Node 24.16.0 (undefined; rifty: own
  * false, `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `x.isTTY` when it
@@ -48,6 +49,25 @@ if (mode === 'late') {
     setTimeout(() => console.log('C done'), 10);
   });
   process.stdout.write('${TTY_STEP}\\n');
+} else if (mode === 'winch') {
+  const w = new tty.WriteStream(0);
+  const hold = setInterval(() => {}, 1000);
+  process.once('SIGWINCH', () => {
+    w._refreshSize();
+    console.log('C winch ' + w.getWindowSize() + ' ' + new tty.WriteStream(0).columns);
+    clearInterval(hold);
+  });
+  process.stdout.write('${TTY_STEP}\\n');
+} else if (mode === 'prompt') {
+  // consola's: fd 0's writer is readline's output, its bytes go to stdout.
+  const output = new tty.WriteStream(0);
+  output._write = (chunk, encoding, done) => process.stdout.write(chunk, encoding, done);
+  const rl = require('node:readline').createInterface({ input: s, output, terminal: false });
+  rl.question('C sure? ', (answer) => {
+    console.log('C answer ' + answer);
+    rl.close();
+  });
+  process.stdout.write('${TTY_STEP}\\n');
 } else if (mode === 'sigint') {
   setInterval(() => {}, 1000);
   process.stdout.write('${TTY_STEP}\\n');
@@ -66,7 +86,8 @@ if (mode === 'late') {
 /**
  * `node parent.cjs <via> <mode>`: child.cjs on the inherited terminal (`sh`: through
  * sh -c; `sh-pipe`: sh -c with the child's stdout into `cat`; `sh-out-pipe`/`sh-err-pipe`:
- * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL (`term`: SIGTERM) on its
+ * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `pipe-out`: fds 1 and 2 piped;
+ * `writers`: fds 1 and 2 this process's own `tty.WriteStream`s; `ipc`: forked, SIGKILL (`term`: SIGTERM) on its
  * message;
  * `raw-parent`: this process raw first; `sh-file`/`launcher`/`pnpm`: a sh file, a `#!/bin/sh`
  * launcher, pnpm's `.bin` launcher, each `exec node` on child.cjs; `sh-pre <exit|exec>`: a sh
@@ -76,12 +97,15 @@ if (mode === 'late') {
  */
 const PARENT = `const fs = require('node:fs');
 const { fork, spawn } = require('node:child_process');
+const { WriteStream } = require('node:tty');
 const [via, mode] = process.argv.slice(2);
 if (via === 'raw-parent' || via === 'raw-launcher') process.stdin.setRawMode(true);
 fs.rmSync('sh.go', { force: true });
 fs.rmSync('late.ready', { force: true });
 fs.rmSync('late.go', { force: true });
 const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit']
+  : via === 'pipe-out' ? ['inherit', 'pipe', 'pipe']
+  : via === 'writers' ? ['inherit', new WriteStream(0), new WriteStream(1)]
   : via === 'sh-out-pipe' ? ['inherit', 'pipe', 'inherit']
   : via === 'sh-err-pipe' ? ['inherit', 'inherit', 'pipe']
   : via === 'sh-pre' ? ['inherit', 'pipe', 'inherit'] : 'inherit';
@@ -98,7 +122,8 @@ if (via === 'sh-pre') child.stdout.once('data', () => {
   process.stdin.setRawMode(true);
   fs.writeFileSync('sh.go', '');
 });
-if (via === 'sh-out-pipe') child.stdout.pipe(process.stdout);
+if (via === 'pipe-out') child.stderr.pipe(process.stdout);
+if (via === 'sh-out-pipe' || via === 'pipe-out') child.stdout.pipe(process.stdout);
 if (via === 'ipc') child.on('message', () => child.kill(mode === 'term' ? 'SIGTERM' : 'SIGKILL'));
 if (mode === 'late') {
   const wait = setInterval(() => {
@@ -220,6 +245,12 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   { argv: 'ipc term', steps: keys('k', 'ab\r') },
   // A piped fd 0 is not a TTY; inherited fds 1/2 still are.
   { argv: 'pipe-in shape', steps: [] },
+  // Only fd 0 is the terminal: a writer opens on it, the question goes where the program sends it.
+  { argv: 'pipe-out prompt', steps: keys('yes\r') },
+  // It hears the terminal's resize as well.
+  { argv: 'pipe-out winch', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
+  // A tty.WriteStream as a child's stdio is its terminal fd.
+  { argv: 'writers shape', steps: [] },
   // Under a raw parent, a child's setRawMode(false) is a no-op: its key arrives raw.
   { argv: 'raw-parent cooked', steps: keys('k\r') },
   // Raw then cooked under a raw parent: back to the mode before its raw, raw (libuv).
