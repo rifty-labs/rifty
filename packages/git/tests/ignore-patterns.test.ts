@@ -162,7 +162,12 @@ describe.each([false, true])('ignorecase = %s', (ignorecase) => {
 });
 
 it('each file is read once, also by questions side by side', async () => {
-  const { disk, rules } = memory({ '.gitignore': 'a', 'd/.gitignore': 'b', 'e/.gitignore': 'c' });
+  const { disk, rules } = memory({
+    '.git/config': '',
+    '.gitignore': 'a',
+    'd/.gitignore': 'b',
+    'e/.gitignore': 'c',
+  });
   const read = vi.spyOn(disk, 'readFileBytesSync');
   await Promise.all(Array.from({ length: 50 }, (_, i) => rules.cover(`d/f/${i}`, false)));
   expect(read.mock.calls.map(([path]) => path).sort()).toEqual([

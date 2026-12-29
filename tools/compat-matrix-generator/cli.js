@@ -533,7 +533,7 @@ const matrices = [
       [
         'Settings stored but ignored',
         '⚠️',
-        'No alias expansion, `core.editor` or `credential.helper`. Git uses URLs as given, ignoring `url.<base>.insteadOf`. Thus an HTTPS address stays usable in the browser even if the rule would rewrite it to SSH. Other configuration differences are tracked in `shell/git-config-other-forms` and `shell/git-config-isomorphic-readers`.',
+        'No alias expansion, `core.editor`, `core.excludesFile` or `credential.helper`. Commits take neither a name nor `commit.gpgsign` from a file named by `include.path` or `includeIf`, and say nothing. `git init` writes `core.ignorecase = false` to `.git/config`, which goes before a user file. Git uses URLs as given, ignoring `url.<base>.insteadOf`. Thus an HTTPS address stays usable in the browser even if the rule would rewrite it to SSH. Other configuration differences are tracked in `shell/git-config-other-forms` and `shell/git-config-isomorphic-readers`.',
       ],
       [
         '`config [--local] <key> [<value>]` / `--get` / `--add` / `--get-all` / `--get-regexp` / `--list`',

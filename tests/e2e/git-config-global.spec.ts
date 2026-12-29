@@ -85,12 +85,14 @@ test('terminal and Source Control share the saved project’s Git identity acros
   const warning = page.locator('[data-health-scope="scm"]');
   await expect(warning).toContainText('Source control refresh failed', { timeout: 90_000 });
   await page.locator('[data-action="recover-scm"]').click();
-  await expect(
-    page.locator('.rf-toast[data-tone="error"]').filter({ hasText: '/home/rifty/.gitconfig' }),
-  ).toContainText('bad config line');
+  const failure = page.locator('.rf-toast[data-tone="error"]');
+  await expect(failure).toContainText('bad config line');
+  await expect(failure).toContainText('/home/rifty/.gitconfig');
   shell = await openShellTerminal(page);
   await run('cp ~/good ~/.gitconfig');
   await expect(warning).toHaveCount(0, { timeout: 30_000 });
+  // `pickStarter` takes any error on the screen for its own.
+  await expect(failure).toHaveCount(0);
   await pickStarter(page, 'node-worker');
   shell = await openShellTerminal(page);
   await run('git config --global user.name; echo lookup=$?');
