@@ -1,0 +1,50 @@
+/** A fresh monorepo: a Vite app over a library of its own, which a script builds. */
+const json = (value: object) => `${JSON.stringify(value, null, 2)}\n`;
+export const MONOREPO: Readonly<Record<string, string>> = {
+  'package.json': json({
+    name: 'monorepo',
+    private: true,
+    workspaces: ['apps/*', 'packages/*'],
+    scripts: {
+      build: 'npm run build --workspaces --if-present',
+      dev: 'npm run dev -w apps/web --',
+    },
+  }),
+  'packages/core/package.json': json({
+    name: '@mono/core',
+    version: '1.0.0',
+    type: 'module',
+    exports: './dist/index.js',
+    scripts: { prepare: 'node build.mjs', build: 'node build.mjs' },
+  }),
+  'packages/core/build.mjs': `import { copyFileSync, mkdirSync } from 'node:fs';
+mkdirSync('dist', { recursive: true });
+copyFileSync('src.js', 'dist/index.js');
+console.log('core is built');
+`,
+  'packages/core/src.js': 'export const answer = (n) => `built ${n * 2}`;\n',
+  'packages/docs/package.json': json({ name: 'docs', version: '1.0.0' }),
+  'apps/web/package.json': json({
+    name: 'web',
+    version: '1.0.0',
+    private: true,
+    type: 'module',
+    scripts: { dev: 'vite --host 127.0.0.1 --port 5174 --strictPort', build: 'vite build' },
+    dependencies: { '@mono/core': '*' },
+    devDependencies: { vite: '^7.3.8' },
+  }),
+  'apps/web/index.html':
+    '<!doctype html><main id="app"></main><script type="module" src="/main.ts"></script>\n',
+  'apps/web/main.ts': `import { answer } from '@mono/core';
+const n: number = 21;
+document.querySelector('#app')!.textContent = answer(n);
+`,
+};
+
+/** In turn, each from the root, exit 0; `npm run dev` comes after them. */
+export const LINES = [
+  'npm install',
+  'npm ci',
+  'npm run build',
+  'grep -l "built" apps/web/dist/assets/*.js',
+] as const;
