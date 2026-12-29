@@ -75,6 +75,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/builtins/node-sockets/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/parcel-watcher/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/builtins/node-test/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/vm/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/module-loader/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/fs-cp/generated/asset-url.ts': 'import.meta.url',

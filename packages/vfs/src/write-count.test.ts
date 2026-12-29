@@ -48,6 +48,7 @@ const STORE = {
   // OPFS: when bytes reach the disk; `persistMutation` runs one of the writes above.
   flush: 'read',
   fence: 'read',
+  release: 'read',
   holdSaving: 'read',
   hasPendingInside: 'read',
   readBarrier: 'read',

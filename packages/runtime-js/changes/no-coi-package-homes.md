@@ -1,0 +1,2 @@
+- A bare import of `./install-process`, as its header writes it, keeps the pre-entry hook: a bundler dropped it from sources and from `dist`.
+- A bare import of `./worker` is kept by a bundler from the package's sources too: `sideEffects` lists `./src/worker-entry.ts` beside its `dist` file.

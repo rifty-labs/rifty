@@ -223,14 +223,16 @@ const knocks = () => {
   const channel = new BroadcastChannel(portName(PORT));
   onTestFinished(() => channel.close());
   const heard: string[] = [];
+  const numbers: number[] = [];
   const first = new Promise<string>((resolve) => {
-    channel.onmessage = ({ data: { connection } }) => {
+    channel.onmessage = ({ data: { connection, sent } }) => {
       if (connection === undefined) return;
       heard.push(connection);
+      numbers.push(sent);
       resolve(connection);
     };
   });
-  return { heard, first };
+  return { heard, numbers, first };
 };
 
 /** `node:net` of another process. */
@@ -347,7 +349,7 @@ it('a server that closes as it lets a client in refuses no `listen` behind that 
 it('a socket its last owner let in knocks no more', async () => {
   await realmWith('setTimeout', 'clearTimeout');
   onTestFinished(holdPort(PORT));
-  const { heard, first } = knocks();
+  const { heard, numbers, first } = knocks();
   const other: typeof net = (await import('../net.ts')).default;
   const socket = other.connect(PORT, '127.0.0.1');
   onTestFinished(() => void socket.destroy());
@@ -364,7 +366,7 @@ it('a socket its last owner let in knocks no more', async () => {
   });
   while (!over) await new Promise((resolve) => setImmediate(resolve));
   vi.advanceTimersByTime(LAST_FRAMES_MS * 2);
-  tell(id, { type: 'unseen', sent: 1 });
+  tell(id, { type: 'unseen', sent: numbers[0] });
   await turns();
   expect(heard).toHaveLength(1);
 });

@@ -4,7 +4,7 @@ status: draft
 title: "TLS between two programs of the project"
 created: 2026-12-27
 why: a mail server that offers STARTTLS, an `https.createServer` and its own client, a dev server with a self-signed certificate work in Node and are refused here by name
-sources: [docs/adr/net/0707-programs-of-a-project-meet-at-a-port-with-bytes-of-any-protocol.md]
+sources: [docs/adr/net/0739-tls-between-a-project-s-programs-and-to-its-pages-is-node-s-own-over-openssl.md, docs/adr/net/0707-programs-of-a-project-meet-at-a-port-with-bytes-of-any-protocol.md]
 code: [packages/net/src/https.ts, packages/net/src/net.ts]
 ---
 
@@ -22,7 +22,7 @@ the browser gives a page no TLS of its own. Node 24.16.0 and rifty (COI and no-C
 | `tls.createServer().listen()` | listens | `NotImplementedError` `tls.createServer` |
 | a dev server with a self-signed certificate (`vite` with `server.https`, `next dev --experimental-https`) | serves | the refusal of `https.createServer`; not run |
 
-## Question
+## Next
 
-How many programs need the encryption itself, not the port it stands on: does the project want a TLS stack between its own programs
-(records and handshake in wasm or over WebCrypto), or a declared stand-in that hands the bytes over in the clear?
+Real TLS, Node's own over OpenSSL (ADR-0739): this item is its step 2. Numbers, the build that gives them and the programs
+measured: `reference/tls/`.

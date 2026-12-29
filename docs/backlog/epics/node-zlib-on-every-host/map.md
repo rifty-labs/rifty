@@ -46,7 +46,7 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
   `process.umask`, `NODE_SKIP_FLAG_CHECK`) 2/47 pass. First stops, none in zlib: `test/common`'s
   global-leak check 20 (`distribution/isolate-guest-global-descriptors`); `util.getCallSites` 6
   (`runtime-js/util-surface-completions`); brotli/zstd 6 (Brotli delivered, ADR-0692; `runtime-js/zlib-zstd`); `node:test` 4
-  (`runtime-js/node-test-runner-built-in`); `assert.throws` with a RegExp 1
+  (absent on this host, compat `test.md`); `assert.throws` with a RegExp 1
   (since 2026-12-27 Node's own `assert`); `buffer.kMaxLength` patch 1
   (fixed: PR #743); `--expose-gc` and `test/common/gc.js` 2 (`exec` takes no Node
   flags; no item); `zlib.constants` read-only 1 (fixed in unit 3). Unit 3's parity rides on its own

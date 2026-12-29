@@ -1,0 +1,2 @@
+- `node:test`, `node:test/reporters` and `node --test` work: Node 24.16.0's own runner, read when a program first asks for it (a new file, `node-test.js`). Coverage, snapshots, `--watch`, `mock.module` and `--test-rerun-failures` are refused by name (`docs/public/compat/test.md`).
+- `node:sqlite` is a builtin only with `node:`, as in Node: `require('sqlite')` is a package's name, `builtinModules` lists `node:sqlite`.
