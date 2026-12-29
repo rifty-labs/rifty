@@ -16,8 +16,11 @@ const NAME = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.\d+$/;
 /** Longer than a browser keeps a page for the back button. */
 const STALE_MS = 60 * 60_000;
 const HEAD = 12;
-/** Written once at its start: a full quota is told then, and the way is the Service Worker's. */
-const IDLE_BYTES = 64 * 1024;
+/**
+ * A living child's file is never shorter: with no room left on the disk most answers, and any error, still fit.
+ * Taken at its start: refused then, the way is the Service Worker's.
+ */
+const KEPT_BYTES = 64 * 1024;
 const GREETING = new TextEncoder().encode('rifty child replies/1');
 const MODE = 'readwrite-unsafe';
 
@@ -49,7 +52,9 @@ const aligned = (bytes: Uint8Array): Uint8Array =>
 
 function writeAll(handle: Handle, bytes: Uint8Array, at: number): void {
   const wrote = handle.write(bytes as Uint8Array<ArrayBuffer>, { at });
-  if (wrote !== bytes.length) throw new Error(`wrote ${wrote} of ${bytes.length} bytes`);
+  // Without room Chromium 148 throws nothing: it says 4294967288, which is -8.
+  if (wrote !== bytes.length)
+    throw new Error(`the browser's private storage did not take ${bytes.length} bytes: no room?`);
 }
 
 function writeAnswer(handle: Handle, number: number, answer: Uint8Array): void {
@@ -107,7 +112,7 @@ async function own(): Promise<Owned> {
 /**
  * Of the realms that are gone: theirs is a name of ours whose lock nobody holds. To ask for a lock, or
  * for the list of them, ends a page the browser keeps for the back button: so only for a file that has
- * an answer in it, or that nobody has touched for long.
+ * an answer in it (no question is number 0), or that nobody has touched for long.
  */
 async function removeDead(files: FileSystemDirectoryHandle, own: string): Promise<void> {
   const entries = (
@@ -117,8 +122,9 @@ async function removeDead(files: FileSystemDirectoryHandle, own: string): Promis
     const realm = NAME.exec(name)?.[1];
     if (realm === undefined || realm === own) continue;
     try {
-      const { size, lastModified } = await (handle as FileSystemFileHandle).getFile();
-      if (size === 0 && Date.now() - lastModified < STALE_MS) continue;
+      const file = await (handle as FileSystemFileHandle).getFile();
+      const [answered] = new Uint8Array(await file.slice(0, 4).arrayBuffer()).filter(Boolean);
+      if (!answered && Date.now() - file.lastModified < STALE_MS) continue;
       await navigator.locks.request(lockName(realm), { ifAvailable: true }, async (lock) => {
         if (lock) await files.removeEntry(name);
       });
@@ -148,7 +154,7 @@ async function makeBox(): Promise<Box> {
   };
   try {
     if (handle.mode !== MODE) throw new Error(`no '${MODE}' file access in this browser`);
-    writeAll(handle, new Uint8Array(IDLE_BYTES), 0);
+    writeAll(handle, new Uint8Array(KEPT_BYTES), 0);
     writeAnswer(handle, 0, GREETING);
     return { file, handle, number: 0, remove };
   } catch (error) {
@@ -280,7 +286,17 @@ export async function openReplyFile(
     offer.port.close();
     return 'the file does not show what the owner wrote';
   }
-  handle.truncate(0);
+  const zeros = new Uint8Array(KEPT_BYTES);
+  /** An answer it gave up on may still have come, of any length. */
+  let late = false;
+  /** Nothing of a project stays on the disk. */
+  const empty = (length: number): void => {
+    const all = late || HEAD + length > KEPT_BYTES;
+    if (all) handle.truncate(KEPT_BYTES);
+    handle.write(all ? zeros : zeros.subarray(0, HEAD + length), { at: 0 });
+    late = false;
+  };
+  empty(GREETING.length);
   return (question) => {
     number += 1;
     send({ number, bytes: question });
@@ -288,12 +304,15 @@ export async function openReplyFile(
     for (;;) {
       const answer = take();
       if (answer) {
-        // The owner writes next for the next question: nothing of a project stays on the disk.
-        handle.truncate(0);
+        // The owner writes next for the next question.
+        empty(answer.length);
         return answer;
       }
       const waited = now() - began;
-      if (waited > timeoutMs) return undefined;
+      if (waited > timeoutMs) {
+        late = true;
+        return undefined;
+      }
       // An idle owner answers within the first; a busy one costs a look a millisecond.
       if (waited > 0.2) wait(sleeping, 0, 0, Math.min(1, waited / 8));
     }

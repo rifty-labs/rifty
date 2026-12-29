@@ -30,7 +30,8 @@ isolation (Chromium 108, 148).
    (without the hash 17–19 % of 1 000 torn frames are taken).
 3. The child waits by looking: 0.2 ms without a pause, then naps up to 1 ms. An owner silent for 1 s
    costs about 2 % of a processor.
-4. The child empties the file as it takes an answer (+0.013 ms). What a dead tab can leave: one answer
+4. The child writes zeros over an answer as it takes it, and keeps 64 KB: on a full disk the usual answer and any
+   error still fit (Chromium 148 then throws nothing, its `write` says 4294967288). What a dead tab can leave: one answer
    for each child it had. The file is removed after its child.
    A store at the root of the origin skips the directory in its look for an old layout. A host's own files in a
    directory of that name stay; a host's file of that name means the Service Worker's way.
@@ -40,8 +41,8 @@ isolation (Chromium 108, 148).
    realms whose lock is free, and nothing else in there. To ask for a lock, or `locks.query()`, throws a
    page out of the back/forward cache: so only for a file with an answer in it, or an hour old.
 6. The way is chosen once, at the child's start. No `readwrite-unsafe` (Chromium < 121), no storage, a
-   full quota: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
-   why. A quota that fills later: that answer is an error, its outcome unknown.
+   full disk: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
+   why. A disk that fills later: an answer over 64 KB is an error, its outcome unknown.
 
 ## Why a third carrier (fault-classes §Class-kill)
 

@@ -73,7 +73,7 @@ async function open(page: Page, home = '/no-coi-harness.html') {
   };
 }
 
-/** The reply files in the origin's private storage: name and size. */
+/** The reply files in the origin's private storage: name, and how many bytes of an answer it holds. */
 const stored = (page: Page) =>
   page.evaluate(async () => {
     const top = await navigator.storage.getDirectory();
@@ -82,7 +82,9 @@ const stored = (page: Page) =>
     for await (const [name, file] of (
       replies as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }
     ).entries())
-      found[name] = (await file.getFile()).size;
+      found[name] = new Uint8Array(await (await file.getFile()).arrayBuffer()).filter(
+        Boolean,
+      ).length;
     return found;
   });
 
@@ -109,7 +111,7 @@ test('a tab killed while its child waits: the next tab removes what it left, ano
     const replies = await top.getDirectoryHandle('.rifty-child-replies');
     const name = '00000000-0000-4000-8000-000000000001.1';
     const file = await (await replies.getFileHandle(name, { create: true })).createWritable();
-    await file.write('text of a project');
+    await file.write('\u0001\0\0\0 text of a project');
     await file.close();
   });
   const cdp = await context.newCDPSession(killed);
@@ -171,13 +173,16 @@ test('the disk is full: a child under way gets an error, one started then has th
   try {
     await expect.poll(tab.out, { timeout: 30_000 }).toContain('failed');
     expect(await tab.out()).toMatch(
-      /failed child filesystem transport failed \(QuotaExceededError: .*\); mutation outcome unknown 3000000\n/,
+      /\nfailed child filesystem transport failed \(Error: .* did not take \d+ bytes: no room\?\); mutation outcome unknown 3000000\n/,
     );
+    await tab.reading();
     const second = await context.newPage();
     const late = await open(second);
     await late.start();
     await late.reading();
-    expect(await late.out()).toMatch(/^way service-worker QuotaExceededError: .*\n(reads \d+\n)+$/);
+    expect(await late.out()).toMatch(
+      /^way service-worker Error: .* did not take 65536 bytes: no room\?\n(reads \d+\n)+$/,
+    );
     await second.close();
   } finally {
     await cdp.send('Storage.overrideQuotaForOrigin', { origin });

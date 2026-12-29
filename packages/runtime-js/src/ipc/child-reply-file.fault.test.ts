@@ -7,7 +7,7 @@ import { decodeReply } from '@riftydev/kernel';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 class PrivateFile {
-  bytes = new Uint8Array(0);
+  bytes: Uint8Array = new Uint8Array(0);
   open = 0;
   lastModified = Date.now();
   /** What the next looks at the file find, before what it holds. */
@@ -16,8 +16,12 @@ class PrivateFile {
     this.open += 1;
     return new SyncAccessHandle(this);
   }
-  getFile = async () => ({ size: this.bytes.length, lastModified: this.lastModified });
+  getFile = async () =>
+    Object.assign(new Blob([this.bytes as Uint8Array<ArrayBuffer>]), {
+      lastModified: this.lastModified,
+    });
 }
+const KEPT = 64 * 1024;
 let quota = Number.POSITIVE_INFINITY;
 class SyncAccessHandle {
   constructor(private readonly file: PrivateFile) {}
@@ -33,7 +37,8 @@ class SyncAccessHandle {
   };
   write = (from: Uint8Array, { at }: { at: number }) => {
     const size = Math.max(this.file.bytes.length, at + from.length);
-    if (size > quota) throw new DOMException('no room', 'QuotaExceededError');
+    // As Chromium 148 says it.
+    if (size > this.file.bytes.length && size > quota) return 2 ** 32 - 8;
     const bytes = new Uint8Array(size);
     bytes.set(this.file.bytes);
     bytes.set(from, at);
@@ -117,40 +122,46 @@ it('a child takes only a whole answer to the question it asked, and leaves nothi
   const port = { postMessage() {}, close() {} } as unknown as MessagePort;
   const ask = await made.openReplyFile({ ...made.offer, port }, 40);
   if (typeof ask === 'string') throw new Error(ask);
-  expect(file.bytes).toHaveLength(0);
+  expect(file.bytes).toEqual(new Uint8Array(KEPT));
   expect(ask(bytes('one'))).toBeUndefined();
   // It comes too late, and is found by the next question.
-  await framed(made, 1, bytes('one'));
+  await framed(made, 1, bytes('one, and longer than the answer taken next'));
   expect(ask(bytes('two'))).toBeUndefined();
   const whole = await framed(made, 3, bytes('the third answer'));
   const torn = whole.slice();
-  torn[torn.length - 1] = 0;
-  file.looks.push(new Uint8Array(0), whole.slice(0, 12), torn, whole.slice(0, -1), whole);
+  torn[20] = 0;
+  file.looks.push(new Uint8Array(0), whole.slice(0, 12), torn, whole.slice(0, 20), whole);
   expect(ask(bytes('three'))).toEqual(bytes('the third answer'));
-  expect([file.looks, file.bytes.length]).toEqual([[], 0]);
+  expect([file.looks, file.bytes.filter(Boolean)]).toEqual([[], new Uint8Array(0)]);
+  file.looks.push(await framed(made, 4, new Uint8Array(2 * KEPT).fill(7)));
+  expect(ask(bytes('four'))).toHaveLength(2 * KEPT);
+  expect(file.bytes).toEqual(new Uint8Array(KEPT));
 });
 
 it('an answer without room is an error whose outcome is unknown; without room for that, the child ends', async () => {
   const failed = vi.fn();
-  const made = await realm(async () => new Uint8Array(1000), failed);
+  const made = await realm(async ([length]) => new Uint8Array((length as number) * KEPT), failed);
   if ('refused' in made.offer) throw new Error(made.offer.refused);
-  // As a child empties it at its start.
-  (made.offer.file as unknown as PrivateFile).bytes = new Uint8Array(0);
-  quota = 500;
-  const error = decodeReply((await framed(made, 1, bytes('q'))).slice(12));
+  quota = KEPT;
+  const frame = await framed(made, 1, Uint8Array.of(2));
+  const error = decodeReply(frame.slice(12, 12 + (new Uint32Array(frame.buffer)[1] as number)));
   expect(error).toMatchObject({
     ok: false,
-    error: { message: expect.stringMatching(/QuotaExceededError.*mutation outcome unknown/) },
+    error: { message: expect.stringMatching(/no room\?\); mutation outcome unknown/) },
   });
   expect(failed).not.toHaveBeenCalled();
+  // The user cleared the site's data.
   quota = 0;
-  made.offer.port.postMessage({ number: 2, bytes: bytes('q') });
+  (made.offer.file as unknown as PrivateFile).bytes = new Uint8Array(0);
+  made.offer.port.postMessage({ number: 2, bytes: Uint8Array.of(0) });
   await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
 });
 
 it('no room at the start, the name taken, or no such handles: the child is told why and leaves no file', async () => {
   quota = 1000;
-  expect((await realm()).offer).toEqual({ refused: 'QuotaExceededError: no room' });
+  expect((await realm()).offer).toEqual({
+    refused: "Error: the browser's private storage did not take 65536 bytes: no room?",
+  });
   await vi.waitFor(() => expect(files.size).toBe(0));
   // The host page's own file by the directory's name.
   taken = true;
@@ -191,8 +202,8 @@ it('a new tab removes what a dead one left, and nothing of a living one or of an
   const living = await realm();
   const [living1] = files.keys();
   const dead = (n: number) => `00000000-0000-4000-8000-00000000000${n}.1`;
-  left(dead(1), 'an answer');
-  left(dead(2), '');
+  left(dead(1), '\u0001\0\0\0 an answer');
+  left(dead(2), '\0\0\0\0');
   left(dead(3), '', 61 * 60_000);
   left('notes.txt', 'not ours');
   await realm();
