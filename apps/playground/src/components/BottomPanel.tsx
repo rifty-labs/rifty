@@ -80,6 +80,7 @@ export function BottomPanel(props: {
     <section
       class="rf-console rf-card"
       data-collapsed={props.collapsed}
+      data-maximized={props.maximized}
       data-testid="terminal-panel"
     >
       <div class="rf-console__head">
@@ -164,7 +165,7 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          ×
+                          <Icon name="x" size={14} />
                         </button>
                       </div>
                     )}
@@ -183,10 +184,9 @@ export function BottomPanel(props: {
               props.onCreateSession();
             }}
           >
-            +
+            <Icon name="plus" size={17} />
           </button>
         </div>
-        {props.actions}
         <Show when={!props.maximized}>
           <button
             type="button"
@@ -196,9 +196,10 @@ export function BottomPanel(props: {
             aria-label={props.collapsed ? 'Expand panel' : 'Collapse panel'}
             onClick={() => props.onToggleCollapse()}
           >
-            <Icon name={props.collapsed ? 'chevron-up' : 'chevron-down'} size={16} />
+            <Icon name={props.collapsed ? 'chevron-up' : 'minus'} size={16} />
           </button>
         </Show>
+        {props.actions}
       </div>
       <div class="rf-console__body">
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +

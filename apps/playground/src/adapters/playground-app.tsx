@@ -590,7 +590,7 @@ export function App(props: AppProps) {
       await machine.loadPreset(preset);
       setBound(() => project);
       const run = terminal.startProject(
-        activeName(),
+        'Terminal',
         context.plan.kind === 'node-cli'
           ? { kind: 'node-cli', displayName: preset.label }
           : undefined,
@@ -1252,26 +1252,7 @@ export function App(props: AppProps) {
   }
 
   function paletteItems(): readonly PaletteItem[] {
-    const items: PaletteItem[] = PRESETS.filter((preset) => !preset.hidden).map((preset) => ({
-      id: `preset:${preset.id}`,
-      section: 'Starters',
-      label: preset.label,
-      hint: preset.blurb,
-      icon: preset.icon,
-      disabled: projectAdmissionBlocked,
-      run: () => onPickStarter(preset.id),
-    }));
-    for (const path of bound()?.mirror.filePaths() ?? []) {
-      items.push({
-        id: `file:${path}`,
-        section: 'Files',
-        label: projectFileName(path),
-        hint: path,
-        icon: 'file',
-        run: () => void openEditorFile(path),
-      });
-    }
-    items.push(
+    const items: PaletteItem[] = [
       createSidebarTogglePaletteItem(layout),
       {
         id: 'act:new-terminal',
@@ -1289,9 +1270,39 @@ export function App(props: AppProps) {
         disabled: () => bound() === undefined || runState() === 'stopped',
         run: () => void stopPrimaryProject(),
       },
+    ];
+    const project = bound();
+    const paths = project?.mirror.filePaths() ?? [];
+    const open = new Set(project?.editorTabs.tabs().map((tab) => tab.path));
+    for (const path of [
+      ...paths.filter((p) => open.has(p)),
+      ...paths.filter((p) => !open.has(p)),
+    ]) {
+      items.push({
+        id: `file:${path}`,
+        section: 'Files',
+        label: projectFileName(path),
+        hint: path,
+        icon: 'file',
+        run: () => void openEditorFile(path),
+      });
+    }
+    for (const preset of PRESETS) {
+      if (preset.hidden) continue;
+      items.push({
+        id: `preset:${preset.id}`,
+        section: 'Starters',
+        label: preset.label,
+        hint: preset.blurb,
+        glyph: glyphFor(preset.id),
+        disabled: projectAdmissionBlocked,
+        run: () => onPickStarter(preset.id),
+      });
+    }
+    items.push(
       {
         id: 'act:export-workspace',
-        section: 'Commands',
+        section: 'Workspace',
         label: 'Download workspace archive',
         icon: 'file-output',
         disabled: archiveBlocked,
@@ -1299,7 +1310,7 @@ export function App(props: AppProps) {
       },
       {
         id: 'act:import-workspace',
-        section: 'Commands',
+        section: 'Workspace',
         label: 'Import workspace archive',
         icon: 'folder-open',
         disabled: archiveBlocked,

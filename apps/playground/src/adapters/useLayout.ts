@@ -49,14 +49,17 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
     const { width, height } = size();
     const rail = compact() || collapsed();
     const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
+    const minEditor = chat ? 500 : 426;
+    const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
+    const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
     const maxSidebar = clampSize(
-      width - chat - (hasPreview() ? 712 : 392),
+      width - chat - (reservePreview ? minSplit : minEditor) - 2,
       ...LAYOUT_BOUNDS.sidebarW,
     );
     const side = rail ? 46 : Math.min(sidebarW(), maxSidebar);
     // Each splitter owns a single track, with a wider pointer target on top of its neighbours.
     const available = width - chat - side - 2;
-    const maxPreview = clampSize(available - 390, ...LAYOUT_BOUNDS.previewW);
+    const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     return {
       chat,
@@ -66,7 +69,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
       maxConsole,
       preview: Math.min(previewW(), maxPreview),
       bottom: Math.min(consoleH(), maxConsole),
-      canSplit: available >= 710,
+      canSplit: available >= minSplit,
     };
   });
   const mode = createMemo(() => {

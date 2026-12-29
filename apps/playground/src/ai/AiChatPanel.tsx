@@ -11,6 +11,7 @@ import {
 } from '@riftydev/agent';
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
+import { Icon } from '../components/icons.tsx';
 import { downloadBlob } from '../glue/download.ts';
 import { CatalogSettings } from './CatalogSettings.tsx';
 import { ResourceReport } from './ResourceReport.tsx';
@@ -231,6 +232,11 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
     }
   }
 
+  function toggleSettings() {
+    setDraft({ ...settings() });
+    setSettingsOpen((open) => !open);
+  }
+
   function reset() {
     if (running()) return;
     active?.agent.reset();
@@ -367,54 +373,63 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
             {busy() ? 'preparing…' : status() === 'budget-exceeded' ? 'budget exceeded' : status()}
           </span>
         </div>
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          aria-label="Close chat"
-          title="Stop and close this conversation"
-          onClick={props.onClose}
-        >
-          ×
-        </button>
+        <div class="rf-ai__controls">
+          <button
+            type="button"
+            class="rf-iconbtn"
+            aria-label="Settings"
+            title="Model settings"
+            aria-expanded={settingsOpen()}
+            disabled={running()}
+            onClick={toggleSettings}
+          >
+            <Icon name="sliders" size={17} />
+          </button>
+          <button
+            type="button"
+            class="rf-iconbtn"
+            aria-label="Reset"
+            title="Reset conversation"
+            disabled={running()}
+            onClick={reset}
+          >
+            <Icon name="rotate-ccw" size={16} />
+          </button>
+          <button
+            type="button"
+            class="rf-iconbtn"
+            aria-label="Export session"
+            title="Export session"
+            disabled={!hasSession() || busy()}
+            onClick={() => void exportSession()}
+          >
+            <Icon name="file-arrow-down" size={16} />
+          </button>
+          <button
+            type="button"
+            class="rf-iconbtn"
+            aria-label="Close chat"
+            title="Stop and close this conversation"
+            onClick={props.onClose}
+          >
+            <Icon name="x" size={17} />
+          </button>
+        </div>
       </header>
-      <div class="rf-ai__controls">
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          disabled={running()}
-          onClick={() => {
-            setDraft({ ...settings() });
-            setSettingsOpen((open) => !open);
-          }}
-        >
-          Settings
-        </button>
-        <button type="button" class="rf-btn rf-btn--ghost" disabled={running()} onClick={reset}>
-          Reset
-        </button>
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          disabled={!hasSession() || busy()}
-          onClick={() => void exportSession()}
-        >
-          Export session
-        </button>
-      </div>
-      <label class="rf-ai__model">
-        Chat model
-        <select
-          aria-label="Chat model"
-          value={settings().model}
-          onChange={(event) => pickModel(event.currentTarget.value)}
-        >
-          <For each={settings().models}>
-            {(model) => (
-              <option value={model.id}>{model.name || model.id || 'Configure a model'}</option>
-            )}
-          </For>
-        </select>
-      </label>
+      <Show when={settings().model && !settingsOpen()}>
+        <label class="rf-ai__model">
+          <select
+            aria-label="Chat model"
+            value={settings().model}
+            onChange={(event) => pickModel(event.currentTarget.value)}
+          >
+            <For each={settings().models}>
+              {(model) => <option value={model.id}>{model.name || model.id}</option>}
+            </For>
+          </select>
+          <Icon name="chevron-down" size={16} />
+        </label>
+      </Show>
       <Show when={settingsOpen()}>
         <CatalogSettings
           value={draft()}
@@ -473,10 +488,26 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
         }}
       >
         <Show when={items().length === 0}>
-          <p class="rf-ai__empty">
-            Edit this project with an agent. Configure your endpoint and model in Settings, then
-            send a request.
-          </p>
+          <div class="rf-ai__empty">
+            <span class="rf-ai__mark">
+              <Icon name="chat" size={22} />
+            </span>
+            <Show
+              when={settings().model}
+              fallback={
+                <>
+                  <strong>Connect a model</strong>
+                  <p>Set up your endpoint and model to edit this project in chat.</p>
+                  <button type="button" class="rf-btn rf-btn--lime" onClick={toggleSettings}>
+                    <Icon name="sliders" size={16} /> Set up model
+                  </button>
+                </>
+              }
+            >
+              <strong>Start a conversation</strong>
+              <p>Ask about a file, request an edit or run a command in this project.</p>
+            </Show>
+          </div>
         </Show>
         <For each={items()}>
           {(item) =>
@@ -554,16 +585,6 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
           void send();
         }}
       >
-        <label>
-          Attach files
-          <input
-            type="file"
-            multiple
-            aria-label="Attach files"
-            disabled={running()}
-            onChange={(event) => void attach(event)}
-          />
-        </label>
         <div data-testid="ai-attachments" class="rf-ai__attachments">
           <For each={attachments()}>
             {(attachment) => (
@@ -571,14 +592,14 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
                 {attachment.path ?? attachment.name}
                 <button
                   type="button"
-                  class="rf-btn rf-btn--ghost"
+                  class="rf-iconbtn"
                   aria-label={`Remove ${attachment.name}`}
                   disabled={running()}
                   onClick={() =>
                     setAttachments((current) => current.filter((item) => item !== attachment))
                   }
                 >
-                  ×
+                  <Icon name="x" size={14} />
                 </button>
               </span>
             )}
@@ -598,17 +619,27 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
             }
           }}
         />
-        <div>
-          <small>Enter to send · Shift+Enter for newline</small>
+        <div class="rf-ai__sendbar">
+          <label class="rf-ai__attach" title="Attach files">
+            <Icon name="attach" size={16} /> <span>Attach files</span>
+            <input
+              type="file"
+              multiple
+              aria-label="Attach files"
+              disabled={running()}
+              onChange={(event) => void attach(event)}
+            />
+          </label>
           <Show
             when={status() === 'running'}
             fallback={
               <button
                 type="submit"
-                class="rf-btn"
+                class="rf-btn rf-btn--lime"
+                title="Send (Enter)"
                 disabled={running() || (!input().trim() && !attachments().length)}
               >
-                Send
+                Send <Icon name="send" size={15} />
               </button>
             }
           >
@@ -617,6 +648,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
             </button>
           </Show>
         </div>
+        <small class="rf-ai__keys">Enter to send · Shift+Enter for a new line</small>
       </form>
     </section>
   );

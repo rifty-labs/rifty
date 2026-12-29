@@ -144,7 +144,7 @@ export function ProjectsTab(props: {
                       props.onMenu(p.id);
                     }}
                   >
-                    <Icon name="ellipsis" size={16} />
+                    <Icon name="ellipsis" size={19} />
                   </button>
                 </div>
                 <div class="rf-pcard__meta">
@@ -172,7 +172,8 @@ export function ProjectsTab(props: {
                       disabled={props.ownerBlocked}
                       onClick={() => props.onMenuAction(p.id, 'switch')}
                     >
-                      <Icon name="play" size={13} /> Switch to project
+                      <Icon name={active() ? 'code' : 'play'} size={14} />{' '}
+                      {active() ? 'Return to editor' : 'Switch to project'}
                     </button>
                     <button
                       type="button"
@@ -189,7 +190,12 @@ export function ProjectsTab(props: {
                       <Icon name="arrow-rotate-left" size={13} /> Reset to starter…
                     </button>
                     {/* M13 (§11): Export-archive logic stays live in the owner; only this SURFACE is disabled with a soon pill. */}
-                    <span class="rf-rowmenu__item" data-disabled="true" aria-disabled="true">
+                    <span
+                      class="rf-rowmenu__item"
+                      data-disabled="true"
+                      aria-disabled="true"
+                      title="Project export from this list is unavailable. Open a project and use Export in the status bar to download the workspace."
+                    >
                       <Icon name="file-arrow-down" size={13} /> Export archive
                       <span class="rf-pill rf-pill--soon">soon</span>
                     </span>
@@ -219,6 +225,7 @@ export function ProjectsTab(props: {
       </div>
       <Show when={!props.filtered}>
         <div class="rf-projects__toolbar">
+          <span>All local projects and packages</span>
           <button
             type="button"
             class="rf-btn rf-btn--danger-outline"

@@ -1,6 +1,6 @@
 import { createEffect, onCleanup } from 'solid-js';
 
-/** Keep the active tab in view and mark only edges with more tabs beyond them. */
+/** A row of editors or a horizontally scrolling set of terminal sessions. */
 export function followActiveTab(strip: HTMLElement, selection: () => string, count: () => number) {
   function edges() {
     strip.toggleAttribute('data-before', strip.scrollLeft > 1);
@@ -10,6 +10,9 @@ export function followActiveTab(strip: HTMLElement, selection: () => string, cou
     );
   }
   function reveal() {
+    // Measure without the picker, or it can keep the last tab on a second row by itself.
+    strip.removeAttribute('data-rows');
+    strip.toggleAttribute('data-rows', strip.scrollHeight > strip.clientHeight);
     strip
       .querySelector('[data-active="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });

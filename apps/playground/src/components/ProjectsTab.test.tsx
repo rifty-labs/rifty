@@ -36,6 +36,12 @@ describe('ProjectsTab', () => {
     expect(html).toContain('rf-rowmenu rf-projects__rowmenu');
   });
 
+  it('offers to return to an already active project without switching to it again', () => {
+    const html = renderToString(() => ProjectsTab({ ...baseProps, activeId: 'p1', menuFor: 'p1' }));
+    expect(html).not.toContain('Switch to project');
+    expect(html).toContain('Return to editor');
+  });
+
   it('hides the scratch banner when there is no scratch', () => {
     const html = renderToString(() => ProjectsTab({ ...baseProps, scratch: null }));
     expect(html).not.toContain('Node API scratch');

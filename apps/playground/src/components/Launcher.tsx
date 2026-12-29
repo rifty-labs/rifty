@@ -2,7 +2,7 @@
 import { Show, createEffect, createMemo, onCleanup } from 'solid-js';
 import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
-import type { StarterGroup } from '../glue/starter.ts';
+import { type StarterGroup, groupForPreset } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
 import { StartersTab } from './StartersTab.tsx';
@@ -37,6 +37,10 @@ export function Launcher(props: {
   onResetSandbox(): void;
 }) {
   const count = (): number => props.projects.length + (props.scratch ? 1 : 0);
+  const starterCount = () =>
+    props.presets.filter(
+      (p) => !p.hidden && (props.cat === 'all' || groupForPreset(p) === props.cat),
+    ).length;
   const query = () => props.q.trim().toLowerCase();
   const projects = createMemo(() =>
     !query()
@@ -225,6 +229,20 @@ export function Launcher(props: {
               />
             </Show>
           </div>
+          <Show when={!query() && props.tab === 'starters'}>
+            <footer class="rf-launcher__footer">
+              <span>
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> Navigate
+              </span>
+              <span>
+                <kbd>Enter</kbd> Open
+              </span>
+              <span>
+                {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
+              </span>
+            </footer>
+          </Show>
         </div>
       </div>
     </Show>

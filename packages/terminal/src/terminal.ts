@@ -905,7 +905,8 @@ export class RiftyTerminal {
     this.suggestion = null;
     this.term.write(cursorMoveByOffset(buffer, cursorPos, 0, this.term.cols));
     this.term.write(clearWrappedInputRegion(buffer, this.term.cols));
-    this.term.write(text);
+    // The input starts after the prompt. Async output replaces both, even on blank lines.
+    this.term.write(`\r${CLEAR_TO_EOL}${text}`);
     if (!endedAtLineStart) this.term.write('\r\n');
     this.term.write(`${PROMPT}${this.renderInputBuffer(buffer)}`);
     const tail = buffer.slice(cursorPos);

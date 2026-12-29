@@ -507,26 +507,28 @@ export function TerminalPanel(props: {
             <summary title="Shell input help" aria-label="Shell input help">
               <Icon name="info" size={15} />
             </summary>
-            <span class="rf-terminal-modehint__label">{hint().label}</span>
-            <span class="rf-terminal-modehint__detail">{hint().detail}</span>
-            <Show when={hint().actions?.length}>
-              <span class="rf-terminal-modehint__actions">
-                <For each={hint().actions ?? []}>
-                  {(action) => (
-                    <button
-                      type="button"
-                      class="rf-terminal-modehint__action"
-                      aria-label={action.title}
-                      title={action.title}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => chooseModeHintAction(action)}
-                    >
-                      {action.label}
-                    </button>
-                  )}
-                </For>
-              </span>
-            </Show>
+            <div class="rf-terminal-modehint__body">
+              <span class="rf-terminal-modehint__label">{hint().label}</span>
+              <span class="rf-terminal-modehint__detail">{hint().detail}</span>
+              <Show when={hint().actions?.length}>
+                <span class="rf-terminal-modehint__actions">
+                  <For each={hint().actions ?? []}>
+                    {(action) => (
+                      <button
+                        type="button"
+                        class="rf-terminal-modehint__action"
+                        aria-label={action.title}
+                        title={action.title}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => chooseModeHintAction(action)}
+                      >
+                        {action.label}
+                      </button>
+                    )}
+                  </For>
+                </span>
+              </Show>
+            </div>
           </details>
         )}
       </Show>

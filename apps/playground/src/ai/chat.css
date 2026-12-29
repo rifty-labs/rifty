@@ -11,19 +11,33 @@
   opacity: 1;
 }
 .rf-ai__controls {
-  padding: 2px 12px 14px;
-  flex-wrap: wrap;
-  justify-content: start;
+  gap: 2px;
 }
-.rf-ai__controls .rf-btn {
-  font-size: 12px;
-  padding: 5px 8px;
+.rf-ai__controls .rf-iconbtn[aria-expanded="true"] {
+  background: var(--rf-accent-row);
+  color: var(--rf-accent-text);
+}
+.rf-ai__controls .rf-iconbtn:disabled {
+  color: #797e8b;
+  cursor: default;
+  background: none;
+}
+.rf-ai__controls .rf-iconbtn:last-child {
+  margin-left: 6px;
 }
 .rf-ai__settings {
-  padding: 0 12px 12px;
-  max-height: 55vh;
+  flex: 1;
+  min-height: 0;
+  padding: 0 15px 16px;
   overflow-y: auto;
-  flex-shrink: 0;
+}
+.rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
+  display: none;
+}
+.rf-ai__settings button[type="submit"] {
+  background: var(--rf-accent);
+  color: var(--rf-accent-ink);
+  justify-content: center;
 }
 .rf-ai fieldset {
   border: 0;
@@ -68,13 +82,43 @@
 }
 .rf-ai__messages {
   flex: 1;
-  min-height: 60px;
+  min-height: 0;
   overflow: auto;
   padding: 0 12px 12px;
 }
 .rf-ai__empty {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px 12px;
+  text-align: center;
+}
+.rf-ai__mark {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--rf-accent-sel);
+  color: var(--rf-accent);
+  border-radius: 13px;
+  margin-bottom: 16px;
+}
+.rf-ai__empty strong {
+  font: 600 17px / 1.3 var(--rf-font-sans);
+  letter-spacing: -.025em;
+}
+.rf-ai__empty p {
+  margin: 8px 0 20px;
+  max-width: 240px;
   color: var(--rf-text-faint);
-  line-height: 1.6;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+.rf-ai__empty button {
+  font-size: 13px;
+  height: 34px;
 }
 .rf-ai__message {
   margin: 10px 0;
@@ -120,38 +164,71 @@
   opacity: 0.75;
 }
 .rf-ai__compose {
-  padding: 12px;
-  border-top: 1px solid #ffffff16;
-}
-.rf-ai input[type="file"] {
-  padding: 0;
-  border: none;
-  color: var(--rf-text-faint);
-  background: transparent;
-}
-.rf-ai input::file-selector-button {
-  margin-right: 8px;
-  padding: 6px 10px;
-  border-radius: var(--rf-r-sm);
+  flex: none;
+  margin: 0 12px 36px;
+  position: relative;
   border: 1px solid var(--rf-line-strong);
-  background: var(--rf-hover);
-  color: var(--rf-text);
-  font: inherit;
-  cursor: pointer;
+  border-radius: 12px;
+  background: var(--rf-inset);
 }
-.rf-ai input::file-selector-button:hover {
-  background: var(--rf-hover-2);
+.rf-ai__compose:focus-within {
+  border-color: var(--rf-accent-border);
+}
+.rf-ai__compose textarea {
+  display: block;
+  resize: none;
+  field-sizing: content;
+  min-height: 76px;
+  max-height: min(180px, 25dvh);
+  padding: 13px;
+  background: transparent;
+  border: none;
+  line-height: 1.5;
+}
+.rf-ai__compose textarea:focus {
+  outline: none;
 }
 .rf-ai__compose textarea::placeholder {
   color: var(--rf-text-faint);
 }
-.rf-ai__compose textarea {
-  resize: vertical;
-  min-height: 70px;
-  max-height: 180px;
+.rf-ai__sendbar {
+  padding: 5px 9px 9px;
 }
-.rf-ai__compose > div {
-  margin-top: 8px;
+.rf-ai .rf-ai__attach {
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  color: var(--rf-text-dim);
+  border-radius: var(--rf-r-sm);
+}
+.rf-ai__attach:is(:hover, :focus-within) {
+  background: var(--rf-hover);
+}
+.rf-ai__attach:focus-within {
+  outline: 2px solid var(--rf-accent);
+}
+.rf-ai .rf-ai__attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+.rf-ai__sendbar .rf-btn:disabled {
+  opacity: 1;
+  background: var(--rf-hover-2);
+  color: var(--rf-text-faint);
+}
+.rf-ai .rf-ai__keys {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
 }
 .rf-ai__resources {
   margin: 0 12px 10px;
@@ -174,14 +251,52 @@
 }
 
 .rf-ai__model {
-  padding: 0 12px 8px;
+  margin: 0 12px 10px;
+  position: relative;
+}
+.rf-ai__model select {
+  appearance: none;
+  padding-right: 32px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rf-ai__model svg {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 10px;
+  pointer-events: none;
+  color: var(--rf-text-faint);
+}
+.rf-ai select option {
+  background: var(--rf-pop);
+  color: var(--rf-text);
 }
 .rf-ai__image {
   max-width: 100%;
   max-height: 180px;
   object-fit: contain;
 }
-.rf-ai__attachments {
+.rf-ai__compose .rf-ai__attachments {
   flex-wrap: wrap;
+  justify-content: flex-start;
+  max-height: 20vh;
+  overflow: auto;
+  gap: 5px;
+}
+.rf-ai__attachments:not(:empty) {
+  padding: 10px 10px 0;
+}
+.rf-ai__attachments span {
+  display: flex;
+  align-items: center;
+  background: var(--rf-hover);
+  border-radius: 5px;
   overflow-wrap: anywhere;
+  padding-left: 8px;
+  font-size: 12px;
+}
+.rf-ai__attachments button {
+  flex: none;
+  height: 24px;
+  width: 24px;
 }

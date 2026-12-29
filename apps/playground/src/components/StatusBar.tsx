@@ -40,10 +40,15 @@ export function StatusBar(props: {
     !memory() && props.storagePersisted === true ? 'ok' : 'warn';
   const storageTitle = (): string => {
     if (props.storageReason) return props.storageReason;
+    const scope = memory()
+      ? 'Files are kept in this session only'
+      : props.storagePersisted === false
+        ? 'Browser storage (OPFS) can be cleared when disk space runs low'
+        : 'Origin private file system (OPFS) in this browser';
     if (props.storageUsage !== undefined && props.storageQuota !== undefined) {
-      return `${props.storageUsage} / ${props.storageQuota} bytes`;
+      return `${scope} · ${props.storageUsage} / ${props.storageQuota} bytes`;
     }
-    return '';
+    return scope;
   };
 
   return (

@@ -3,6 +3,7 @@
 // arrives, and a chunk that fails to load is named there — never a click answered by nothing.
 import { type JSX, Suspense, lazy } from 'solid-js';
 import type { AiChatPanel as LoadedPanel } from '../ai/AiChatPanel.tsx';
+import { Icon } from '../components/icons.tsx';
 import './playground-chat-slot.css';
 
 type ChatPanelProps = Parameters<typeof LoadedPanel>[0];
@@ -46,12 +47,12 @@ function ChatShell(props: {
         </div>
         <button
           type="button"
-          class="rf-btn rf-btn--ghost"
+          class="rf-iconbtn"
           aria-label="Close chat"
           title="Close chat"
           onClick={props.onClose}
         >
-          ×
+          <Icon name="x" size={17} />
         </button>
       </header>
       {props.children}

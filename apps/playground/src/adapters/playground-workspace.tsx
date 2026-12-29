@@ -25,6 +25,7 @@ export function PaneToggle(props: {
     <button
       type="button"
       class="rf-iconbtn rf-pane-toggle"
+      data-switch={single()}
       title={label()}
       aria-label={label()}
       onClick={() => props.layout.toggleFocus(single() ? 'preview' : props.pane)}
@@ -155,8 +156,8 @@ export function PlaygroundWorkspace(props: {
           <button
             type="button"
             class="rf-iconbtn"
-            aria-label="Hide files panel"
-            title="Hide files panel"
+            aria-label={layout.view() === 'scm' ? 'Hide Git panel' : 'Hide files panel'}
+            title={layout.view() === 'scm' ? 'Hide Git panel' : 'Hide files panel'}
             onClick={layout.toggleSidebar}
           >
             <Icon name={layout.compact() ? 'x' : 'sidebar'} size={16} />

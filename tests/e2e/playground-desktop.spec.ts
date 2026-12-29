@@ -215,3 +215,92 @@ test('single-column pane switches keep the running document and code intact', as
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
 });
+
+test('chat leaves room for code and offers a direct path to model setup', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  await expect(editor).toBeVisible({ timeout: 60000 });
+  const initial = await box(editor);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const chat = page.getByTestId('ai-panel');
+  await expect(chat).toBeVisible();
+  await expect.poll(async () => (await box(editor)).width).toBeGreaterThanOrEqual(500);
+  await chat.getByRole('button', { name: 'Set up model' }).click();
+  await expect(chat.getByLabel('Base URL', { exact: true })).toBeVisible();
+  await chat.getByRole('button', { name: 'Settings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await chat.getByText('Attach files', { exact: true }).click();
+  expect((await chooser).isMultiple()).toBe(true);
+  await chat.getByRole('button', { name: 'Close chat', exact: true }).click();
+  await expect.poll(() => box(editor)).toEqual(initial);
+  await expect(page.getByTestId('preview')).toBeVisible();
+});
+
+test('the command palette opens on useful actions and project files, with searchable starters', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-palette]').click();
+  const palette = page.getByTestId('command-palette');
+  await expect(palette.getByRole('button', { name: 'New terminal', exact: true })).toBeInViewport();
+  await expect(palette.getByRole('button', { name: /main\.js/ })).toBeInViewport();
+  const input = palette.getByRole('textbox');
+  await input.fill('Express');
+  await expect(palette.getByRole('button', { name: /Express \+ SQLite/ })).toBeInViewport();
+  await input.press('Escape');
+});
+
+test('the running terminal has one prompt and its help lives outside the output', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const buffer = page.getByTestId('terminal-buffer').first();
+  await expect(buffer).toHaveAttribute('data-terminal-buffer', /localhost:5174/, {
+    timeout: 90000,
+  });
+  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  const visible = (await rows.allTextContents()).map((line) => line.trim());
+  expect(visible.filter((line) => line.startsWith('>'))).toEqual(['>']);
+  const tab = page.getByRole('tab', { name: 'Terminal', exact: true });
+  await expect(tab).toBeInViewport();
+  const hint = page.locator('[data-testid="terminal-mode-hint"] summary').first();
+  expect((await box(hint)).bottom).toBeLessThanOrEqual(
+    (await box(page.getByTestId('terminal'))).top,
+  );
+  await hint.click();
+  await expect(page.getByText(/running programs own stdin/).first()).toBeVisible();
+});
+
+test('editor tab rows expose whole targets while keyboard selection moves between rows', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await bootProjectFiles(page);
+  const list = page.getByRole('tablist', { name: 'Open editors' });
+  const active = list.locator('[aria-selected=true]');
+  await expect(active).toBeVisible({ timeout: 60000 });
+  const clipped = () =>
+    list.evaluate((row) => {
+      const { left, right, top, bottom } = row.getBoundingClientRect();
+      return Array.from(row.children)
+        .filter((tab) => {
+          const r = tab.getBoundingClientRect();
+          const intersection =
+            Math.max(0, Math.min(r.right, right) - Math.max(r.left, left)) *
+            Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top));
+          return intersection > 1 && intersection < r.width * r.height - 1;
+        })
+        .map((el) => el.textContent);
+    });
+  await expect.poll(clipped).toEqual([]);
+  await active.press('End');
+  await expect(active).toContainText('workspace.css');
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+  await active.press('ArrowRight');
+  await expect(active).toContainText('main.js');
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(clipped).toEqual([]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByRole('combobox', { name: 'Switch editor' })).toBeHidden();
+});

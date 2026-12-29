@@ -2,7 +2,7 @@
  * Editor tab strip (ADR-0075). Presentational: editor tabs render a dirty dot +
  * close affordance; state lives in {@link ./editor-tab-state.ts}.
  */
-import { For, type JSX, Show } from 'solid-js';
+import { For, type JSX, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
 import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
@@ -21,6 +21,31 @@ export function EditorTabs(props: {
   const canOpenPreview = () => Boolean(props.previewUrl && props.onOpenPreviewTab);
   const persistenceAtRisk = (tab: EditorTab): boolean =>
     tab.kind === 'file' && props.persistenceAtRisk === true;
+  const repeated = createMemo(() => {
+    const names = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const tab of props.tabs) {
+      if (names.has(tab.title)) duplicates.add(tab.title);
+      names.add(tab.title);
+    }
+    return duplicates;
+  });
+
+  function navigate(event: KeyboardEvent & { currentTarget: HTMLDivElement }, index: number) {
+    if (event.target !== event.currentTarget) return;
+    const n = props.tabs.length;
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % n;
+    else if (event.key === 'ArrowLeft') next = (index + n - 1) % n;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = n - 1;
+    else if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    const tab = props.tabs[next];
+    const strip = event.currentTarget.parentElement;
+    if (tab) props.onSelect(tab.id);
+    strip?.querySelector<HTMLElement>('[aria-selected=true]')?.focus();
+  }
 
   return (
     <div class="rf-tabsbar">
@@ -37,11 +62,11 @@ export function EditorTabs(props: {
         aria-label="Open editors"
       >
         <For each={props.tabs}>
-          {(tab) => (
+          {(tab, index) => (
             <div
               class="rf-tab"
               role="tab"
-              tabIndex={0}
+              tabIndex={props.activeId === tab.id ? 0 : -1}
               data-tab={tab.kind}
               title={tab.path}
               data-active={props.activeId === tab.id}
@@ -49,12 +74,7 @@ export function EditorTabs(props: {
               data-persistence-risk={persistenceAtRisk(tab)}
               aria-selected={props.activeId === tab.id}
               onClick={() => props.onSelect(tab.id)}
-              onKeyDown={(e) => {
-                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  props.onSelect(tab.id);
-                }
-              }}
+              onKeyDown={(e) => navigate(e, index())}
               onAuxClick={(e) => {
                 // Middle-click closes editor tabs (VSCode parity).
                 if (e.button === 1) {
@@ -78,6 +98,7 @@ export function EditorTabs(props: {
               <button
                 type="button"
                 class="rf-tab__close"
+                tabIndex={props.activeId === tab.id ? 0 : -1}
                 aria-label={`Close ${tab.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -100,12 +121,13 @@ export function EditorTabs(props: {
             <For each={props.tabs}>
               {(tab) => (
                 <option value={tab.id} title={tab.path}>
-                  {tab.title}
+                  {repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title}
                 </option>
               )}
             </For>
           </select>
-          <Icon name="chevron-down" size={16} />
+          <Icon name="list" size={16} />
+          <span aria-hidden="true">{props.tabs.length}</span>
         </span>
       </Show>
       {canOpenPreview() && (

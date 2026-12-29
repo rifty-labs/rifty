@@ -7,7 +7,11 @@ import type { RiftyTerminalOptions } from '@riftydev/terminal';
  * unobservable under the solid server runtime.
  */
 export const TERMINAL_APPEARANCE = {
+  minimumContrastRatio: 7,
   fontSize: 13,
   lineHeight: 18 / 13,
   cursorStyle: 'bar',
-} as const satisfies Pick<RiftyTerminalOptions, 'fontSize' | 'lineHeight' | 'cursorStyle'>;
+} as const satisfies Pick<
+  RiftyTerminalOptions,
+  'fontSize' | 'lineHeight' | 'cursorStyle' | 'minimumContrastRatio'
+>;

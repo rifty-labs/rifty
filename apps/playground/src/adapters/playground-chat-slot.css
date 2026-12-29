@@ -13,7 +13,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 8px 0 16px;
   height: var(--rf-tabbar-h);
   flex: none;
   margin-bottom: 12px;
@@ -21,8 +21,8 @@
 }
 .rf-ai__status {
   margin-left: 10px;
-  opacity: 0.65;
-  font-size: 11px;
+  color: var(--rf-text-faint);
+  font-size: 12px;
 }
 .rf-ai__notice,
 .rf-ai__error {

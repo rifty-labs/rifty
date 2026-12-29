@@ -799,7 +799,7 @@ export function FileExplorer(props: {
               disabled={busy()}
               onClick={() => beginCreate('create-file', root(), 0)}
             >
-              <Icon name="file-plus" size={13} />
+              <Icon name="file-plus" size={15} />
             </button>
             <button
               type="button"
@@ -809,7 +809,7 @@ export function FileExplorer(props: {
               disabled={busy()}
               onClick={() => beginCreate('create-dir', root(), 0)}
             >
-              <Icon name="folder-plus" size={13} />
+              <Icon name="folder-plus" size={15} />
             </button>
           </Show>
           <button
@@ -819,7 +819,7 @@ export function FileExplorer(props: {
             aria-label="Refresh"
             onClick={refresh}
           >
-            <Icon name="rotate-ccw" size={13} />
+            <Icon name="rotate-ccw" size={15} />
           </button>
         </span>
       </div>

@@ -13,10 +13,12 @@ with chat open. The terminal shortened the page even when only code needed more 
 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
-- Keep the lime mark. Inter for controls, JetBrains Mono for code, paths and terminal.
+- Keep the lime mark. Inter for controls, JetBrains Mono for project names, code,
+  paths and terminal.
   Supersedes ADR-0140 for chrome only. Both families are local.
 - Bound splitters by available space. On narrower screens Files/Git open from a
-  rail. Below two usable columns, switch panes. Keep Monaco, xterm and the preview
+  rail. Below two usable columns, switch panes. An open chat reserves 500 px for
+  the editor before splitting with the page. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.

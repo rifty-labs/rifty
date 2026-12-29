@@ -18,6 +18,7 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { FileGlyph } from './FileGlyph.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon, type IconName } from './icons.tsx';
 
@@ -29,6 +30,7 @@ export interface PaletteItem {
   /** Dim mono hint on the right (e.g. a path or shortcut). */
   readonly hint?: string;
   readonly icon?: IconName;
+  readonly glyph?: { text: string; color: string };
   /** Live admission predicate; checked again for keyboard activation. */
   readonly disabled?: () => boolean;
   run(): void;
@@ -128,7 +130,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setCursor((c) => Math.max(c - 1, 0));
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && e.target === inputEl && !e.isComposing) {
       e.preventDefault();
       const item = active();
       if (item) activatePaletteItem(item, props.onClose);
@@ -151,8 +153,8 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             ref={inputEl}
             class="rf-palette__input"
             type="text"
-            placeholder="Search files, starters and commands"
-            aria-label="Search files, starters and commands"
+            placeholder="Search commands, files and starters"
+            aria-label="Search commands, files and starters"
             value={query()}
             onInput={(e) => {
               batch(() => {
@@ -161,7 +163,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
               });
             }}
           />
-          <span class="rf-kbd">esc</span>
+          <span class="rf-palette__count" aria-live="polite">
+            {matches().items.length} {matches().items.length === 1 ? 'result' : 'results'}
+          </span>
         </div>
         <div ref={listEl} class="rf-palette__list">
           <For each={matches().sections}>
@@ -182,7 +186,15 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                       onClick={() => activatePaletteItem(item, props.onClose)}
                     >
                       <span class="rf-palette__item-ico" aria-hidden="true">
-                        <Icon name={item.icon ?? 'terminal'} size={14} />
+                        {item.glyph ? (
+                          <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
+                            {item.glyph.text}
+                          </span>
+                        ) : item.icon === 'file' ? (
+                          <FileGlyph name={item.label} />
+                        ) : (
+                          <Icon name={item.icon ?? 'terminal'} size={16} />
+                        )}
                       </span>
                       <span class="rf-palette__item-label">{item.label}</span>
                       {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
@@ -196,6 +208,18 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
           </Show>
         </div>
+        <footer class="rf-palette__footer">
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> Navigate
+          </span>
+          <span>
+            <kbd>Enter</kbd> Select
+          </span>
+          <span>
+            <kbd>Esc</kbd> Close
+          </span>
+        </footer>
       </dialog>
     </div>
   );
