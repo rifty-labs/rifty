@@ -12,6 +12,7 @@
 import { deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import { type SafeMapLike, primordials } from '../primordials/node-primordials.ts';
+import { queueMicrotask } from '../util/realm-timers.ts';
 import type { Readable, ReadableState } from './readable.ts';
 
 type Listener = (...args: unknown[]) => void;

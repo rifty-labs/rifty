@@ -47,6 +47,16 @@ parity `http/client-request-cork`):
 
 A request that has sent nothing yet (`http.request()` alone, or `cork()` and a write) to a port nobody listens on: Node
 emits `ECONNREFUSED` and `'close'`, rifty stays silent until the request sends (2026-12-28).
+Tried on branch `t3/http-refused-unsent` (`dialPort`: the socket asks who has the port as it connects), not merged: three reviews in a row found a
+live server refused. The cause: the exchange decides who answers as the request goes (`askPort`, `openUpgrade`), and the socket decided it once more,
+earlier. In between the port changes hands, a `listen` is given up, headers make the request an upgrade. What would do: one decision, the exchange
+connects and later sends on the way it found. Programs that must hold: no-COI, a `listen(p)` given up at once beside another process's server; inside
+`listen(p, cb)` a request, then `server.close().listen(p)`; upgrade headers set 60 ms after the call, the server listening by its address alone;
+`server.close()` in the socket's `'connect'` and a `listen` again 80 ms later; a request alone in its process.
+
+`net.connect()` to an `http.Server` of the same process, `write(request, callback)`: Node calls back, then the server has
+the request; rifty the reverse (2026-12-28). A `ClientRequest` that goes as bytes, so behind a program's own `connect`
+with a `lookup`, has it too.
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
@@ -142,6 +152,9 @@ A client request publishes nothing on `diagnostics_channel`: Node's `http.client
 `.start`, `.error` and `http.client.response.finish` (2026-12-25), so Sentry opens no span for an
 outgoing `http.request`. Over a socket of the program's own (ADR-0705) `.error` and
 `http.client.response.finish` come, the other two do not. The server's three are Node's (parity `http/server-diagnostics-channels`).
+
+An answer of 1 MB (`agent: false`) whose client reads it 400 ms late, the connection long closed: Node tells the response's `'end'`, then
+the request's `'close'`; in one process rifty the other way round, the bytes came as one read there (2026-12-28; between two processes as Node).
 
 ## Next
 

@@ -3,8 +3,15 @@
  * `toUnixTimestamp` in JS, then libuv's `uv__fs_to_timespec` (ADR-0029). The
  * VFS stores ms and never a non-finite time.
  */
+import { isDate } from '@riftydev/io/internal';
 import type { OpenFile } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
+
+// A program may put a clock of its own over it later.
+const { now } = Date;
+const { getTime } = Date.prototype;
+/** As Node: a `getTime` of the date's own is not asked. */
+export const timeOf = (date: Date): number => getTime.call(date);
 
 /** The largest time a 64-bit nanosecond clock holds (libuv/macOS saturate there). */
 const MAX_TIME_MS = 9223372036854.775;
@@ -17,16 +24,16 @@ const MAX_TIME_MS = 9223372036854.775;
  * is a loud ERR_INVALID_ARG_TYPE.
  */
 function toMs(t: number | string | Date): number {
-  if (t instanceof Date) return t.getTime();
+  if (isDate(t)) return timeOf(t);
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
   if (typeof t === 'string' && +t == (t as unknown as number)) {
     const n = +t;
-    if (!Number.isFinite(n)) return Date.now();
+    if (!Number.isFinite(n)) return now();
     // Below -2^63 s libuv's tv_sec saturates at INT64_MIN and the negative nanosecond
     // remainder borrows one more second: it wraps to INT64_MAX (darwin stores the top).
     return n < -(2 ** 63) ? MAX_TIME_MS : Math.floor(n * 1000);
   }
-  if (typeof t === 'number' && Number.isFinite(t)) return t < 0 ? Date.now() : Math.floor(t * 1000);
+  if (typeof t === 'number' && Number.isFinite(t)) return t < 0 ? now() : Math.floor(t * 1000);
   const e = new TypeError('The "time" argument must be of type number, string, or Date.');
   (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
   throw e;

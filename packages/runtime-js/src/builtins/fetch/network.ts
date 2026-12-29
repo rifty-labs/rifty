@@ -1,9 +1,11 @@
 import {
   type HttpExchange,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
   browserGlobals,
+  exchangeOver,
   isLoopbackUrl,
   primordials,
   uploadingFetch,
@@ -136,10 +138,17 @@ async function redirectedOutside(
   }
 }
 
-const fetchCaller = (): FetchCaller => {
+export const fetchCaller = (): FetchCaller => {
   const owner = sameRealmCallbacks();
   return { owner, end: commandHttpEnd() ?? owner?.end };
 };
+
+const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+const realm = globalThis as typeof globalThis & { [DISPATCHER]?: Dispatcher };
+const hostDispatcher = realm[DISPATCHER];
+/** The one the program gave undici for all its requests, if it did. */
+export const programDispatcher = (): Dispatcher | undefined =>
+  realm[DISPATCHER] === hostDispatcher ? undefined : realm[DISPATCHER];
 
 /**
  * The first loopback `fetch` loads undici's algorithm: 10 KB
@@ -150,8 +159,12 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses, browser:
   let algorithm: FetchAlgorithm | undefined;
   let transport: FetchTransport | undefined;
   /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
-  return async (request: Request, given?: Dispatcher): Promise<Response> => {
-    const caller = fetchCaller();
+  return async (
+    request: Request,
+    given?: Dispatcher,
+    over?: HttpExchangeOver,
+  ): Promise<Response> => {
+    const caller = { ...fetchCaller(), over };
     let release = algorithm === undefined ? holdHostIo(caller.owner, 'TCPSocketWrap') : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
@@ -166,6 +179,7 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses, browser:
       if (!caller.end?.aborted)
         return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
+      over?.drop();
       release?.();
     }
     return new Promise(() => {}); // Its process ended meanwhile.
@@ -328,9 +342,6 @@ export function createGuestFetch(
   // Read once, before a program can define one.
   const browser = browserGlobals().location !== undefined;
   const loopbackFetch = lazyTransport(bindings, classes, browser);
-  const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
-  const realm = globalThis as typeof globalThis & { [dispatcherKey]?: unknown };
-  const hostDispatcher = realm[dispatcherKey];
   const guestFetch = async function fetch(
     input: RequestInfo | URL,
     init: RequestInit | undefined = undefined,
@@ -350,11 +361,12 @@ export function createGuestFetch(
       cancel?.(signal.reason);
       return rejected;
     }
-    const chosen = classes.getRequestDispatcher(requestObject) ?? realm[dispatcherKey];
-    if (chosen !== undefined && chosen !== hostDispatcher)
-      return loopbackFetch(requestObject, chosen as Dispatcher);
+    const chosen = classes.getRequestDispatcher(requestObject) ?? programDispatcher();
+    if (chosen !== undefined) return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) return loopbackFetch(requestObject);
+    const over = exchangeOver?.(url);
+    if ((over && (await over.taken)) || isLoopbackUrl(url))
+      return loopbackFetch(requestObject, undefined, over);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(url, request.headersList.entriesList);
     const referrer = transportReferrer(request);

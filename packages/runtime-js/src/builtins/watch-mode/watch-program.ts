@@ -77,14 +77,15 @@ export function runWatchMode(host: WatchHost): void {
   /** Says so when the process takes more than 500 ms to stop. */
   function reportGracefulTermination(): () => void {
     let reported = false;
-    clearTimeout(graceTimer);
-    graceTimer = setTimeout(() => {
+    // The global's, as in `files-watcher.ts`.
+    globalThis.clearTimeout(graceTimer);
+    graceTimer = globalThis.setTimeout(() => {
       reported = true;
       say(`${blue}Waiting for graceful termination...${white}\n`);
     }, 500);
     graceTimer.unref();
     return () => {
-      clearTimeout(graceTimer);
+      globalThis.clearTimeout(graceTimer);
       if (reported) say(`${clear}${green}Gracefully restarted ${name}${white}\n`);
     };
   }
