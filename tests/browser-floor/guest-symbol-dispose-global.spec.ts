@@ -408,9 +408,10 @@ async function buildWorkerEntryBundle(): Promise<string> {
   return buildEntryFileBundle(resolve(root, 'packages/runtime-js/src/worker-entry.ts'));
 }
 
+/** The Worker entry: it starts the owner module, which starts nothing itself (ADR-0622 2026-12-29). */
 async function buildNoCoiToolchainOwnerBundle(): Promise<string> {
   return buildEntryFileBundle(
-    resolve(root, 'packages/workbench/src/workers/no-coi-toolchain-owner.ts'),
+    resolve(root, 'packages/workbench/src/workers/no-coi-toolchain-worker.ts'),
   );
 }
 
