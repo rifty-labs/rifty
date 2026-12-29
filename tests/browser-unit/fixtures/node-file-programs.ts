@@ -53,6 +53,7 @@ import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
+import writeDataKindsCase from '../../../tools/node-parity-runner/cases/fs/write-data-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
@@ -779,6 +780,11 @@ console.log('done');
   {
     name: 'events-once-signal',
     files: { 'main.js': onceSignalCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-write-data-kinds',
+    files: { 'main.js': writeDataKindsCase.code },
     argv: ['main.js'],
   },
   {

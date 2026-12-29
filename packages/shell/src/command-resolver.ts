@@ -80,7 +80,8 @@ export class CommandResolver {
     exec = false,
   ): CommandResolution {
     if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
-    const command = this.registered.get(name);
+    // bash is a file on PATH: a project's own may come first, and `$BASH` is the one found.
+    const command = name === 'bash' ? undefined : this.registered.get(name);
     if (command) return { kind: 'registered', command };
 
     if (name.includes('/')) return this.resolveDirect(name, cwd);
@@ -145,6 +146,8 @@ export class CommandResolver {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file')
         return { kind: 'file', path: reached.path, spelled, source: 'path' };
+      if (name === 'bash' && reached.kind === 'missing' && programDirName(reached.path ?? ''))
+        return { kind: 'registered', command: this.registered.get(name)!, spelled };
     }
     return null;
   }
@@ -201,7 +204,11 @@ export class CommandResolver {
     const { path } = reached;
     const program = path && (this.registered.get(path) ?? this.program(programDirName(path) ?? ''));
     return program
-      ? { kind: 'registered', command: program }
+      ? {
+          kind: 'registered',
+          command: program,
+          ...(programDirName(path!) === 'bash' && { spelled: name }),
+        }
       : { kind: 'miss', reason: 'missing-path' };
   }
 }

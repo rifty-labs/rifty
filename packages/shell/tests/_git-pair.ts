@@ -38,7 +38,15 @@ export async function pair() {
     const { status, stdout, stderr } = spawnSync('git', args, {
       cwd,
       encoding: 'utf8',
-      env: { ...env, PATH: process.env.PATH, HOME: home, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1' },
+      env: {
+        ...env,
+        PATH: process.env.PATH,
+        HOME: home,
+        LC_ALL: 'C',
+        GIT_CONFIG_NOSYSTEM: '1',
+        // After 2 s of work (a loaded machine) `reset --hard` tells "Updating files" on stderr.
+        GIT_PROGRESS_DELAY: '100000',
+      },
     });
     return { status, stdout, stderr };
   };

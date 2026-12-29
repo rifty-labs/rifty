@@ -118,9 +118,8 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
 - ⚠️ pnpm 11's default `#!/bin/sh` launchers run (`pnpm exec`, the `.bin` path, the bare name),
   node options of the bin's `#!` line included; with 11.5.2 `pnpm run`, `pnpm dlx` and `pnpx` too.
-  11.29.1's `pnpm run` needs `trap` and `kill` in its own sh line (`shell.builtin`), its `pnpm dlx`
-  and `pnpx` start the bin with `NODE_OPTIONS=--import=data:…`, a module rifty refuses
-  (`UNSUPPORTED_PROTOCOL`, `backlog/runtime-js/process-module-loader-surface`). The direct Node loader (local `npx`) still refuses the launchers
+  11.29.1's `pnpm run` needs `trap` and `kill` in its own sh line (`shell.builtin`); its `pnpm dlx`
+  runs (by hand, 2026-12-29). The direct Node loader (local `npx`) still refuses the launchers
   (`runtime-js.bin-launcher`, `backlog/shell/shell-script-support-surface`).
 - ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
   the npm kernel Worker probe. Awaited builds matched Node on both layouts

@@ -5,10 +5,11 @@ import { statSync as guestStat } from '@riftydev/runtime-js/builtins/fs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
+import { withBash } from './owner-npm-image.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
 const ownerRoot = '/.rifty/workbench/v2/projects/stats/tree';
-const paths = ['/', '/home', '/home/project', '/tmp', '/home/rifty'];
+const paths = ['/', '/bin', '/usr', '/usr/bin', '/home', '/home/project', '/tmp', '/home/rifty'];
 const fields = [
   'ino',
   'nlink',
@@ -35,8 +36,9 @@ it('exposes Node directory stats with owner-stable identity across guest namespa
     const oracle = paths.map((path) => facts(nativeFs.statSync(join(nativeRoot, path))));
     const { fsSync } = createMemoryFs();
     fsSync.mkdirSync(ownerRoot, { recursive: true });
+    const mounted = withBash(fsSync, ownerRoot);
     const view = () =>
-      new ProjectTerminalFsSync(fsSync, createGuestLayout('/home/project', ownerRoot));
+      new ProjectTerminalFsSync(mounted, createGuestLayout('/home/project', ownerRoot));
     const first = view();
     setSyncMirror(first);
     expect(paths.map((path) => facts(guestStat(path)))).toEqual(oracle);
