@@ -25,7 +25,7 @@ const projects = [
     total: 'Tests:       15 failed, 9 passed, 24 total',
   },
 ];
-const commands = ['npx jest', 'npx jest --runInBand'];
+const commands = ['npx jest', 'npx jest --runInBand', 'npx jest --coverage --coverageProvider=v8'];
 
 interface Run {
   readonly exitCode: number;

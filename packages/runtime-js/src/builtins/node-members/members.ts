@@ -14,7 +14,10 @@ import {
 import { loopTime } from '@riftydev/io/internal';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
+import { spawnSyncBinding } from '../../internal/spawn-methods.ts';
 import { inspect } from '../../repl/inspect.ts';
+import { coverProcess } from '../../v8-coverage/process.ts';
+import { sessionClass } from '../../v8-coverage/session.ts';
 import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
@@ -240,6 +243,13 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  coverProcess,
+  get inspector() {
+    return { Session: sessionClass(false) };
+  },
+  get inspectorPromises() {
+    return { Session: sessionClass(true) };
+  },
   /** `util.parseArgs` of one process, over its `argv` and the source its `-e` runs (`''`: a file). */
   parseArgs: (process: { readonly argv: unknown }, evalSource: () => string) =>
     nodeParseArgs(
@@ -338,6 +348,10 @@ export const members = {
         return constants;
       }
       if (name === 'natives') return natives();
+      if (name === 'spawn_sync') {
+        loadBuiltin('child_process'); // its `spawn`
+        return spawnSyncBinding;
+      }
       if (bindingNames().includes(name)) throw new NotImplementedError(`process.binding.${name}`);
       throw new Error(`No such module: ${name}`);
     },
