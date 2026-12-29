@@ -76,6 +76,8 @@ export const prismaEngines = () => nodeMembers().namePrismaEngines;
 export const coverProcess = (process: CoveredProcess): void => nodeMembers().coverProcess(process);
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => nodeMembers().cluster.cluster();
+export const missingExportError: Members['missingExportError'] = (...asked) =>
+  nodeMembers().missingExportError(...asked);
 
 /**
  * `names` of what `take` finds in the file, functions one factory call hands out: each the function itself for all a program

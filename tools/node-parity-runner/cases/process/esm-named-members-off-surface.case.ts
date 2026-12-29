@@ -16,17 +16,21 @@ const offSurface = [
   'pushStdin',
 ];
 
+/** Without IPC. */
+const ipc = ['send', 'disconnect', 'connected', 'channel'];
+const unlinked = [...offSurface, ...ipc];
+
 const c: ParityCase = {
   kind: 'esm',
   setup: {
     files: Object.fromEntries(
-      offSurface.map((name) => [`off-${name}.mjs`, `import { ${name} } from 'node:process';\n`]),
+      unlinked.map((name) => [`off-${name}.mjs`, `import { ${name} } from 'node:process';\n`]),
     ),
   },
   code: `
     import process from 'node:process';
     const out = [];
-    for (const name of ${JSON.stringify(offSurface)}) {
+    for (const name of ${JSON.stringify(unlinked)}) {
       try {
         await import('./off-' + name + '.mjs');
         out.push(name + ':linked');

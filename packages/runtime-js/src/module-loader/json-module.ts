@@ -1,3 +1,5 @@
+import type { CjsExtensionHook } from './cjs.ts';
+
 // Captured at load: a guest's later `JSON.parse` is not Node's either.
 const jsonParse = JSON.parse;
 
@@ -9,4 +11,13 @@ export function parseJsonModule(text: string, file: string): unknown {
     (error as Error).message = `${file}: ${(error as Error).message}`;
     throw error;
   }
+}
+
+/** Node's `import` parses JSON itself: no `require.extensions`. */
+export function importedJsonDeps<T extends { readonly defaultJsonExtension: CjsExtensionHook }>(
+  deps: T,
+) {
+  const extensions: Record<string, CjsExtensionHook> = Object.create(null);
+  extensions['.json'] = deps.defaultJsonExtension;
+  return { ...deps, extensions };
 }

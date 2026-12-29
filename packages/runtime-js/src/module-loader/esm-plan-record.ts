@@ -26,13 +26,7 @@ const HELPER_KEYS: readonly (keyof TransformHelperNames)[] = [
   'dynamicImport',
   'importStatic',
   'slots',
-  'importMeta',
-  'importMetaUrl',
-  'metaDirname',
-  'metaFilename',
-  'metaMain',
   'assetPath',
-  'metaResolve',
   'runtimeObject',
   'topLevelAwait',
 ];

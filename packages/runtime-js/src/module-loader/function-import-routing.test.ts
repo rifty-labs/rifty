@@ -27,9 +27,9 @@ describe('Function constructor import routing', () => {
     const load = new Routed(
       'specifier',
       `
-        const __riftyDynamicImport = 'guest-binding';
+        const ªmport = 'guest-binding';
         return eval('(specifier) => import(specifier)')(specifier).then((namespace) => ({
-          binding: __riftyDynamicImport,
+          binding: ªmport,
           value: namespace.value,
         }));
       `,

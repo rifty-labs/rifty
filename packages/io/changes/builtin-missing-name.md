@@ -1,0 +1,1 @@
+- `util.types` has no `isWeakRef`, as in Node.
