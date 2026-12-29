@@ -1,1 +1,1 @@
-- Every worker needs one more unhashed file beside it, `node-options.js` (README): the first `node` with an option reads it.
+- **Hosts: serve one more unhashed file beside every worker, `node-options.js`** (README), where your bundler does not emit it. Without it a `node` line with an option fails, naming the file and its URL.
