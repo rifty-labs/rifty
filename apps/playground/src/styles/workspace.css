@@ -120,7 +120,7 @@
 /* Keep source full width when there is only room for the two outputs side by side. */
 .rf-editorarea[data-output-row="true"] {
   --rf-tabbar-h: var(--rf-consolehead-h);
-  grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
+  grid-template-rows: minmax(0, 1fr) 7px var(--rf-console-h);
   & .rf-preview__chrome {
     height: var(--rf-consolehead-h);
   }
@@ -136,9 +136,9 @@
   }
   & .rf-main > .rf-splitter .rf-splitter__grip {
     inset-block: 1px;
-    inset-inline: calc(50% - 15px);
+    inset-inline: calc(50% - 26px);
     border-radius: 3px;
-    --rf-grip-bg: var(--rf-control-line);
+    --rf-grip-bg: var(--rf-text-muted);
   }
   & .rf-console {
     grid-area: 3 / 1;
@@ -150,7 +150,7 @@
     grid-area: 3 / 3;
   }
   &:has(.rf-main[data-console="collapsed"]) {
-    grid-template-rows: minmax(0, 1fr) 5px calc(var(--rf-console-h) - var(--rf-consolehead-h)) var(
+    grid-template-rows: minmax(0, 1fr) 7px calc(var(--rf-console-h) - var(--rf-consolehead-h)) var(
         --rf-consolehead-h
       );
     & .rf-console {
@@ -339,6 +339,10 @@ body.rf-resizing iframe {
   white-space: nowrap;
 }
 .rf-tab__label {
+  /* Preserve the ink that extends beyond the last character's advance. */
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 2px;
   padding-right: 1px;
 }
 .rf-tab__dot[data-dirty="false"] {
@@ -375,7 +379,7 @@ body.rf-resizing iframe {
   cursor: pointer;
 }
 .rf-tab__close {
-  opacity: 0;
+  opacity: 0.65;
   width: 20px;
 }
 .rf-tab:hover .rf-tab__close,
@@ -426,15 +430,20 @@ body.rf-resizing iframe {
 }
 @container (min-width: 466px) and (max-width: 664px) {
   .rf-editorhost:has(.rf-tab-action) {
-    --rf-tabbar-h: 48px;
+    --rf-tabbar-h: 50px;
   }
   .rf-tabs__actions {
     padding-left: 6px;
   }
   .rf-tab-action {
-    height: 35px;
-    gap: 7px;
-    font: 480 11.5px / 14px var(--rf-font-sans);
+    height: 37px;
+    gap: 8px;
+    padding-inline: 10px;
+    font: 450 11.5px / 13px var(--rf-font-sans);
+  }
+  .rf-tab-action svg {
+    width: 15px;
+    height: 15px;
   }
   .rf-tab-action > span {
     width: 58px;
@@ -442,8 +451,11 @@ body.rf-resizing iframe {
     text-align: left;
   }
   .rf-tab-action strong {
-    font-size: 12.5px;
-    font-weight: 570;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .rf-tab-action:enabled strong {
+    color: var(--rf-text);
   }
 }
 .rf-file-glyph {
@@ -648,9 +660,6 @@ body.rf-resizing iframe {
 .rf-tabs[data-packed] .rf-tab__close {
   width: 17px;
 }
-.rf-tabs[data-packed] .rf-tab[data-active="false"]:not(:hover, :focus-within) .rf-tab__close {
-  opacity: 0.65;
-}
 .rf-tabs[data-packed] .rf-file-glyph {
   width: 14px;
   font-size: 11px;
@@ -660,26 +669,28 @@ body.rf-resizing iframe {
 }
 @container (max-width: 530px) {
   .rf-tabs[data-packed] .rf-tab {
-    padding-inline: 6px 2px;
-    font-variation-settings: "opsz" 26;
+    padding-inline: 6px 3px;
+    gap: 4px;
+    font-variation-settings: "opsz" 30;
     letter-spacing: normal;
   }
   .rf-tabs[data-packed] .rf-file-glyph {
     width: 13px;
+    margin-right: 1px;
     font-variation-settings: normal;
   }
   .rf-tabs[data-packed] .rf-tab__close {
     width: 14px;
   }
+  .rf-tabs[data-packed] .rf-tab__close svg {
+    width: 13px;
+  }
 }
 @container (max-width: 499px) {
   .rf-tabs[data-packed] .rf-tab {
-    gap: 4px;
+    padding-inline: 6px 2px;
     font-variation-settings: "opsz" 32;
     letter-spacing: -.01em;
-  }
-  .rf-tabs[data-packed] .rf-file-glyph {
-    margin-right: 1px;
   }
 }
 @container (max-width: 475px) {

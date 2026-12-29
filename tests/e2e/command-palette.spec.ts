@@ -1,5 +1,43 @@
 import { expect, test } from '@playwright/test';
-import { pickStarter } from './helpers/playground.ts';
+import { bootProjectFiles, pickStarter } from './helpers/playground.ts';
+
+test('the palette opens on whole rows and Page Down selects the first hidden command or file', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  const palette = page.getByTestId('command-palette');
+  const list = palette.locator('.rf-palette__list');
+  await expect(palette.getByRole('textbox')).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [
+    [1440, 900],
+    [620, 720],
+    [800, 720],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const cut = await list.evaluate((el) => {
+      const bottom = el.getBoundingClientRect().bottom;
+      return Array.from(el.querySelectorAll('.rf-palette__item')).some((item) => {
+        const row = item.getBoundingClientRect();
+        return row.top < bottom - 1 && row.bottom > bottom + 1;
+      });
+    });
+    expect.soft(cut, `${width} × ${height}`).toBe(false);
+  }
+  const next = await list.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom;
+    return Array.from(el.querySelectorAll<HTMLButtonElement>('.rf-palette__item:enabled')).find(
+      (item) => item.getBoundingClientRect().top >= bottom,
+    )?.innerText;
+  });
+  expect(next).toBeTruthy();
+  await page.keyboard.press('PageDown');
+  const active = list.locator('button[data-active=true]');
+  await expect(active).toBeInViewport({ ratio: 0.99 });
+  expect(await active.innerText()).toBe(next);
+});
 
 test('Ctrl+K scrolls the active command, restores focus and reopens unfiltered', async ({
   page,

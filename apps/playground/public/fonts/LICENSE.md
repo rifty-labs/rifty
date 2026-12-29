@@ -8,7 +8,7 @@ SIL Open Font License 1.1 — full text: <https://scripts.sil.org/OFL>.
 | --- | --- | --- |
 | `inter.woff2`, `inter-cyr.woff2` | Inter (weight and optical size, Latin and Cyrillic) | © 2016 The Inter Project Authors (<https://github.com/rsms/inter>) |
 | `jetbrains-mono.woff2`, `jetbrains-mono-cyr.woff2` | JetBrains Mono (variable; latin + cyrillic subsets) | © 2020 The JetBrains Mono Project Authors (<https://github.com/JetBrains/JetBrainsMono>) |
-| `iosevka.woff2`, `iosevka-cyr.woff2` | Iosevka Regular (Latin and Cyrillic from `@fontsource/iosevka@6.0.1`) | © 2015–2026 Renzhi Li ([license](./iosevka-OFL.txt)) |
+| `cascadia-mono.woff2`, `cascadia-mono-cyr.woff2`, `cascadia-mono-symbols.woff2` | Cascadia Mono Regular (Latin, Cyrillic and extra from `@fontsource/cascadia-mono@6.0.1`) | © 2019–present Microsoft Corporation ([license](./cascadia-mono-OFL.txt)) |
 
 The OFL permits use, study, modification and redistribution (including
 embedding) provided the fonts are not sold by themselves and the original

@@ -349,8 +349,9 @@ export function TerminalPanel(props: {
       onBusyInput: showBusyNotice,
       theme: preferredTerminalTheme(),
       ...TERMINAL_APPEARANCE,
-      fontFamily: (width) => (narrowSplit(width) ? `Iosevka, ${MONO_FONT_STACK}` : MONO_FONT_STACK),
-      fontSize: (width) => (narrowSplit(width) ? 12 : TERMINAL_APPEARANCE.fontSize),
+      fontFamily: (width) =>
+        narrowSplit(width) ? `"Cascadia Mono", ${MONO_FONT_STACK}` : MONO_FONT_STACK,
+      fontSize: (width) => (narrowSplit(width) ? 11 : TERMINAL_APPEARANCE.fontSize),
       letterSpacing: (width) => (narrowSplit(width) ? 0 : TERMINAL_APPEARANCE.letterSpacing(width)),
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,

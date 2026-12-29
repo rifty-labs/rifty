@@ -436,6 +436,8 @@ test('the output resize grip does not cover text in the editor', async ({ page }
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const handle = page.getByRole('separator', { name: 'Resize console and preview' });
   const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
+  expect.soft(grip.width).toBeGreaterThanOrEqual(48);
+  expect.soft(grip.height).toBeGreaterThanOrEqual(4);
   const code = (await page.getByTestId('editor').boundingBox())!;
   const preview = (await page.getByTestId('preview').boundingBox())!;
   expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
@@ -546,6 +548,11 @@ test('compact tabs retain file types and space on either side of the filename', 
   for (const width of [1280, 1024, 800, 620]) {
     await page.setViewportSize({ width, height: 768 });
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+    // A glyph can overhang its advance even when scrollWidth equals clientWidth.
+    const strip = page.getByRole('tablist', { name: 'Open editors' });
+    const rendered = await strip.screenshot();
+    const unclipped = await strip.screenshot({ style: '.rf-tab__label { overflow: visible; }' });
+    expect.soft(rendered.equals(unclipped), `whole glyphs at ${width}px`).toBe(true);
     for (const tab of await tabs.all()) {
       const glyph = tab.locator('.rf-file-glyph');
       const label = tab.locator('.rf-tab__label');
@@ -678,6 +685,13 @@ test('a build keeps each output size together beside the page and reflows on exp
   await runTerminalLineSettled(page, 'vite build', 60000);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
+  const markWidth = await rows.first().evaluate((el) => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const style = getComputedStyle(el);
+    ctx.font = `${style.fontSize} ${style.fontFamily}`;
+    return ctx.measureText('✓').width / ctx.measureText('0').width;
+  });
+  expect.soft(markWidth).toBeLessThanOrEqual(1);
   const complete = async () =>
     (await rows.allTextContents()).filter((row) => /^dist\/.*gzip:\s*\d+\.\d+ kB\s*$/.test(row))
       .length;
