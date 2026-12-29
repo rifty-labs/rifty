@@ -1,7 +1,7 @@
-TypeError | fetch failed |  | no answer from https://site.invalid can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached; the browser does not say which
-TypeError | fetch failed |  | no answer from https://site.invalid can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached; the browser does not say which
-TypeError | fetch failed |  | no answer from https://site.invalid can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached, or its answer is not what the request's `redirect` or `integrity` lets through; the browser does not say which
+TypeError | fetch failed |  | no answer from https://site.invalid can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached; the browser does not say which
+TypeError | fetch failed |  | no answer from https://site.invalid can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached; the browser does not say which
+TypeError | fetch failed |  | no answer from https://site.invalid can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached, or its answer is not what the request's `redirect` or `integrity` lets through; the browser does not say which
 file:///tmp/x.wasm TypeError | fetch failed |  | not implemented... yet...
 foo:bar TypeError | fetch failed |  | unknown scheme
-true
-RIFTY_FETCH_FAILED fetch: no answer from https://site.invalid can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached; the browser does not say which
+my reason
+RIFTY_FETCH_FAILED fetch: no answer from https://site.invalid can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached; the browser does not say which

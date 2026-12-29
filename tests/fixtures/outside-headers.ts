@@ -6,7 +6,16 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 /** Each program, and the headers it is told of. */
 const PROGRAMS = {
-  proxies: ['cookie', 'host', 'origin', 'referer', 'sec-fetch-site'],
+  proxies: [
+    'content-length',
+    'cookie',
+    'cookie, referer, sec-fetch-site', // `fetch`: once a site
+    'host',
+    'origin',
+    'referer',
+    'sec-fetch-site',
+    'user-agent',
+  ],
   clients: ['authorization', 'cookie', 'expect', 'host'],
   jsdom: ['referer'],
 };
@@ -30,7 +39,7 @@ export const outsideHeaders = (scenario: string, programs: readonly Program[]) =
 
 /** The headers a program was told of; the clients order them. */
 export const warned = (stderr: string): string[] =>
-  [...stderr.matchAll(/\[RIFTY_FETCH_HEADER\] Warning: [\w.]+: the '([\w-]+)' header/g)]
+  [...stderr.matchAll(/\[RIFTY_FETCH_HEADER\] Warning: [\w.]+: the '([\w, -]+)' header/g)]
     .map(([, name]) => name as string)
     .sort();
 

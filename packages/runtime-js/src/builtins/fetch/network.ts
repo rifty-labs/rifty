@@ -33,17 +33,16 @@ const browserOwnHeaders = new Set([
   'host',
   'user-agent',
 ]);
+/** What a proxy passes on of a page's request (the user's choice, 2026-12-29): sent without them, and told. */
+const pageHeaders = new Set(['cookie', 'origin', 'referer', 'sec-fetch-site']);
 /** The browser drops these too, and with them what the caller means. */
 const forbiddenHeaders = new Set([
   'access-control-request-headers',
   'access-control-request-method',
-  'cookie',
   'cookie2',
   'date',
   'expect',
   'keep-alive',
-  'origin',
-  'referer',
   'set-cookie',
   'te',
   'trailer',
@@ -54,10 +53,15 @@ const forbiddenHeaders = new Set([
 
 /**
  * What a browser request can carry of the caller's headers. SDKs always set `user-agent`: dropping
- * one of `browserOwnHeaders` warns once per name; any other the browser drops is a loud ceiling.
+ * one of `browserOwnHeaders` warns once per name, `pageHeaders` once per site; other `sec-*` are the
+ * browser's own (ADR-0704 §3); any other it drops is a loud ceiling.
  */
-function browserHeaders(entries: Iterable<readonly [string, string]>): [string, string][] {
+function browserHeaders(
+  { origin }: URL,
+  entries: Iterable<readonly [string, string]>,
+): [string, string][] {
   const sent: [string, string][] = [];
+  const lost: string[] = [];
   for (const [originalName, value] of entries) {
     const name = originalName.toLowerCase();
     if (browserOwnHeaders.has(name)) {
@@ -67,10 +71,14 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
       );
       continue;
     }
+    if (pageHeaders.has(name)) {
+      if (value) lost.push(name);
+      continue;
+    }
+    if (name.startsWith('sec-')) continue;
     if (
       forbiddenHeaders.has(name) ||
       name.startsWith('proxy-') ||
-      name.startsWith('sec-') ||
       (['x-http-method', 'x-http-method-override', 'x-method-override'].includes(name) &&
         /\b(CONNECT|TRACE|TRACK)\b/iu.test(value))
     ) {
@@ -78,6 +86,11 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
     }
     sent.push([originalName, value]);
   }
+  if (lost.length > 0)
+    warnOnce(
+      `fetch headers ${origin}`,
+      `fetch: the '${lost.join(', ')}' ${lost.length > 1 ? 'headers are' : 'header is'} not sent to ${origin}: a browser sends no 'cookie' of the program's (a login kept in it does not reach the server) and its own 'origin', 'referer' and 'sec-fetch-site'`,
+    );
   return sent;
 }
 
@@ -94,6 +107,7 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
     ['accept-encoding', ['gzip, deflate', 'br, gzip, deflate']],
   ]);
   return browserHeaders(
+    new URL(url),
     headers.filter(
       ([name, value]) =>
         name !== 'content-length' &&
@@ -273,14 +287,14 @@ function noAnswer(
   const failed = (why: string) => new HostTypeError('fetch failed', { cause: new Error(why) });
   if (!/^https?:$/.test(url.protocol)) return failed(NO_SITE[url.protocol] ?? 'unknown scheme');
   const mixed =
-    url.protocol === 'http:' && browserGlobals().location?.protocol === 'https:'
+    url.protocol === 'http:' && browserGlobals().location?.origin.startsWith('https:')
       ? ', or is http: under an https: page'
       : '';
   const own =
     asked.redirect === 'error' || asked.integrity
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
-  const why = `no answer from ${url.origin} can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
+  const why = `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
   owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
   return failed(why);
 }
@@ -320,7 +334,7 @@ export function createGuestFetch(
     const url = request.urlList[request.urlList.length - 1] as URL;
     if (isLoopbackUrl(url)) return loopbackFetch(requestObject);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
-    const headers = browserHeaders(request.headersList.entriesList);
+    const headers = browserHeaders(url, request.headersList.entriesList);
     const referrer = transportReferrer(request);
     return holdNetwork(async (release, holdRead, end, owner) => {
       signal.throwIfAborted();
@@ -369,7 +383,7 @@ function holdNetwork(
     release: () => void,
     holdRead: HoldRead | undefined,
     end: AbortSignal | undefined,
-    /** Runs as the process that asked; not at all once it has ended. */
+    /** Runs as the process that asked; a same-realm child's not at all once it has ended. */
     owner: (run: () => void) => void,
   ) => Promise<Response>,
   request?: Request,

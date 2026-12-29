@@ -5,9 +5,9 @@ import { installNodeFetch } from '../../src/builtins/fetch/install.ts';
 import { writeFileSync } from '../../src/builtins/fs.ts';
 import { riftyProcess } from '../../src/builtins/process.ts';
 
-// A browser's end of it; a program over it in Chromium: tests/fixtures/byte-clients/no-answer.mjs.
+// A browser's end of it, as a Worker of a `blob:` URL sees it; a program over it in Chromium: tests/fixtures/byte-clients/no-answer.mjs.
 const original = globalThis.fetch;
-vi.stubGlobal('location', { protocol: 'https:' });
+vi.stubGlobal('location', { protocol: 'blob:', origin: 'https://app.test' });
 let refuse: (() => void) | undefined;
 globalThis.fetch = () =>
   new Promise((_, reject) => {

@@ -1,4 +1,4 @@
-// What a browser refuses and Node does not, and what both refuse: `site.invalid` has no address.
+// Requests Node fails too (`site.invalid` has no address), in rifty's words; a site without CORS: no-cors.mjs.
 process.removeAllListeners('warning');
 const told = [];
 process.on('warning', ({ code, message }) => told.push(`${code} ${message}`));
@@ -13,5 +13,5 @@ const mine = new TypeError('mine');
 const own = new AbortController();
 const asked = fetch('https://site.invalid/late', { signal: own.signal });
 own.abort(mine);
-console.log(await asked.catch((error) => error === mine));
+console.log(await asked.catch((error) => (error === mine ? 'my reason' : error)));
 console.log(told.join('\n'));

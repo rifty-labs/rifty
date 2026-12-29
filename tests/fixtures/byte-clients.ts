@@ -21,6 +21,7 @@ export const byteClients = {
     'outside.mjs': from('outside.mjs'),
     'rebound.mjs': from('rebound.mjs'),
     'no-answer.mjs': from('no-answer.mjs'),
+    'no-cors.mjs': from('no-cors.mjs'),
   },
   commands: {
     'node main.mjs own': from('own.txt'),
