@@ -52,8 +52,8 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
 }
 
 /**
- * What an open for writing meets: a plain file it takes, or a free name it makes; `null`: a link (a socket is
- * one too), which the caller follows in its own namespace. Every refusal is thrown, the answer itself: were the
+ * What an open for writing meets: a plain file it takes, or a free name it makes; `null`: a link to follow (a
+ * socket is one too), which the caller does in its own namespace. Every refusal is thrown, the answer itself: were the
  * caller to look again, the path may be free by then and another program's file on it the next moment.
  */
 function writeTarget(
@@ -65,9 +65,11 @@ function writeTarget(
   try {
     there = vfs.statSync(path);
   } catch (error) {
-    const code = error instanceof VfsError ? error.code : undefined;
-    if (code === 'ELINK') return null;
-    if (code !== 'ENOENT' || !create) throw error;
+    if (!(error instanceof VfsError)) throw error;
+    // `O_EXCL` follows no link at the name itself.
+    if (error.code === 'ELINK' && !(exclusive && error.path === path)) return null;
+    if (error.code === 'ELINK') throw new VfsError('EEXIST', path);
+    if (error.code !== 'ENOENT' || !create) throw error;
     // `O_EXCL` walks to its directory before the guard is asked.
     if (exclusive) vfs.lstatSync(dirname(path));
     return 'free';

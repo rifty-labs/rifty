@@ -18,9 +18,9 @@ On a path with no link the owner's answer is final, a refusal too. Left, on the 
 `fs.lstat`; the create `fs.writeChunk`; the open), between which another process can rename a file over the name, rename it away, or
 make it (`wx` succeeds twice):
 
-- a link on the path or at its end: the guest follows links in its own namespace (ADR-0596), the owner cannot (`/p/ld/n` with
+- a link on the path, or at its end without `O_EXCL`: the guest follows links in its own namespace (ADR-0596), the owner cannot (`/p/ld/n` with
   `w`: 13 exchanges, `fs-open-owner-calls.test.ts`);
-- a socket at its end: a link in the store;
+- a socket at its end, without `O_EXCL`: a link in the store;
 - a `..` component: taken after the links before it, by the same walk.
 
 An `open` with `O_CREAT` that does not write (`O_RDONLY|O_CREAT`), `writeFile` with `wx`, and `copyFile` with `COPYFILE_EXCL`

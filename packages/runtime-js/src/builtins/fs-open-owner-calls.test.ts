@@ -80,7 +80,7 @@ it('a path with no link: one exchange whatever the answer, so nothing comes betw
   const rows = ['/p/f', '/p/d', '/p/none/x', '/p/f/x'].flatMap((p) =>
     flags.map((f) => `${p} ${f}`),
   );
-  rows.push('/p/none r+');
+  rows.push('/p/none r+', '/p/lf wx', '/p/lf ax+');
   for (const [name, open] of Object.entries(OPENS))
     expect([name, await calls(open, rows)]).toEqual([
       name,

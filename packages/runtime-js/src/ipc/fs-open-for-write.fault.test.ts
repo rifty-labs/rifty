@@ -163,6 +163,7 @@ describe('another guest between any two exchanges of an open', () => {
   // A lock file: `wx` is refused, its holder lets go, another takes it. The refusal is the answer.
   it.each([
     ['held by a third', (s: FsSync) => s.writeFileSync('/dir/lock', bytes('HELD'))],
+    ['held as a link', (s: FsSync) => s.symlinkSync('host:123', '/dir/lock')],
     ['in no directory yet', (s: FsSync) => s.rmSync('/dir', { recursive: true })],
   ])("'wx' of a name %s, free and taken by another meanwhile: exactly one has it", (_, before) => {
     const rows: string[] = [];
@@ -313,6 +314,20 @@ describe('under the owner’s guard', () => {
     await expect(emptied).rejects.toThrow('not published');
     expect(held).toEqual([]);
   });
+});
+
+it('the handles a guest closed go with its next open for writing, whatever that answers', () => {
+  const { store, held, guest } = owner();
+  store.symlinkSync('/f', '/l');
+  const { fs: view } = guest();
+  const write = { create: true, exclusive: false, truncate: false, mode: 0o644 };
+  const answers = ['/n', '/l', '/d'].map((path) => {
+    view.openFileSync('/f').closeSync();
+    const before = held.join();
+    const answer = code(() => view.openForWriteSync(path, write)?.closeSync());
+    return `${before} -> ${held.join()} ${answer}`;
+  });
+  expect(answers).toEqual(['/f -> /n ok', '/f ->  ok', '/f ->  EISDIR undefined']);
 });
 
 describe('a store that refuses one step', () => {
