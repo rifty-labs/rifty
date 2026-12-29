@@ -4,10 +4,15 @@ import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import {
   browserTwinHooks,
   matchesBrowserTwin,
+  matchesThreaded,
   needsBrowserTwin,
   needsThreads,
   threadsRefused,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
+
+/** A page without isolation looks at what works in threads too. */
+export const matchesWithoutThreads = (path: string, name: string | undefined) =>
+  matchesBrowserTwin(path, name) || matchesThreaded(path, name);
 
 /**
  * Runs in place of a file that works in threads: the program ends as by an uncaught error. Thrown,
@@ -34,7 +39,7 @@ export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor'
 export function detectTwins(missing: (name: string, version: string) => never): TwinSubstitution {
   const { accepts } = browserTwinHooks;
   return (vfs) => ({
-    matches: matchesBrowserTwin,
+    matches: matchesWithoutThreads,
     sourceFor: threadsSource,
     mainSource: (id, dir) => browserTwinHooks.mainSource(vfs, id, dir),
     redirect(path, owner, bytes): undefined {

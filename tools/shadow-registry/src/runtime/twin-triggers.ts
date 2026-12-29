@@ -29,12 +29,14 @@ export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && t
 export const browserTwinLauncher = (fs: FsSync, path: string) =>
   esbuildLauncher(fs, path) ?? typescriptLauncher(fs, path);
 
-export function matchesBrowserTwin(path: string, name: string | undefined) {
-  for (const [key, paths] of [...triggers, ...threaded])
+const matcher = (of: ReadonlyMap<string, readonly string[]>) => (path: string, name?: string) => {
+  for (const [key, paths] of of)
     if ((name === undefined || key === name) && paths.some((p) => path.endsWith(`/${p}`)))
       return true;
   return false;
-}
+};
+export const matchesBrowserTwin = /* @__PURE__ */ matcher(triggers);
+export const matchesThreaded = /* @__PURE__ */ matcher(threaded);
 
 export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Array) {
   return (

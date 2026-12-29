@@ -1,4 +1,5 @@
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { browserTwinHooks } from '@riftydev/shadow-registry/runtime/twin-triggers';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
@@ -83,4 +84,10 @@ describe('rolldown’s WASI binding without isolation', () => {
       ...{ status: 'exited', exitCode: 0, stdout: `${path}\n`, stderr: '' },
     });
   });
+});
+
+// With isolation it runs: a match there costs a synchronous question to the owner.
+it('only a page without isolation looks at the binding', () => {
+  expect(browserTwinHooks.matches(BINDING, NAME)).toBe(false);
+  expect(browserTwinHooks.matches(BINDING, undefined)).toBe(false);
 });
