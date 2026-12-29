@@ -1,0 +1,1 @@
+- Workbench and an SDK sandbox on one origin, each in its own tab, may both serve one port: a preview's request reaches only its own project's server. Before, both servers took it (a `POST /save` changed both projects) and the page got the first answer, which could be the other project's.

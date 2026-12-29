@@ -35,3 +35,4 @@ Rejected:
 ## Corrections
 
 - 2026-12-28 (issue #1923): §7, untyped text waits for its 1024th byte or its end, as Chromium does with one from the network; one that breaks before gives an error and no byte.
+- 2026-12-29 (C01): §3 holds within a project only: a realm without a table owns every port, so an SDK sandbox's Worker took Workbench's preview requests on its port, and Workbench's server the SDK's. A table names its project (`PortTable.project`); its realms' port channels carry it, another project's on that port hears none. Proof: `tests/browser-unit/preview-two-projects.spec.ts`.
