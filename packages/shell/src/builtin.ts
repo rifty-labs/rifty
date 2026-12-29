@@ -30,6 +30,8 @@ export interface Call {
   keep(): void;
   /** A variable's or a parameter's value. */
   value(name: string): string | undefined;
+  /** Of an array's element, its subscript given as text. */
+  index(array: string, text: string): Promise<bigint>;
   /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
   evaluate(source: Source): Promise<void>;
 }

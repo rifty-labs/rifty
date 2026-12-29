@@ -48,6 +48,15 @@ export class Runner {
     private readonly clock = { turned: now() },
   ) {
     this.bash = host.dialect === 'bash';
+    const parse = (text: string, { fds, at }: Reading) => {
+      try {
+        return host.parsePrompt!(text);
+      } catch (error) {
+        if (!(error instanceof ScriptSyntaxError)) throw error;
+        this.report(fds, at, reason(error));
+        throw new Exit(2, false);
+      }
+    };
     this.expansion = new Expansion({
       ...host,
       place: (name, { state, at }) => {
@@ -59,20 +68,13 @@ export class Runner {
         );
       },
       substitute: (body, from) => this.substitute(body, from),
+      parse,
       fail: (message, status, { fds, at }) => {
         this.report(fds, at, message);
         throw new Exit(status, false);
       },
     });
-    this.xtrace = new Xtrace(host.dialect, this.expansion, (text, { fds, at }) => {
-      try {
-        return host.parsePrompt!(text);
-      } catch (error) {
-        if (!(error instanceof ScriptSyntaxError)) throw error;
-        this.report(fds, at, reason(error));
-        throw new Exit(2, false);
-      }
-    });
+    this.xtrace = new Xtrace(host.dialect, this.expansion, parse);
     this.redirects = new Redirects(host, this.expansion, (...told) => this.report(...told));
   }
 
@@ -592,6 +594,8 @@ export class Runner {
       const source = this.bash ? this.source : { text };
       const report = (message: string): void => this.report(on, at, message, source);
       const value = (each: string) => this.expansion.value(each, { state, at });
+      const index = (array: string, text: string) =>
+        this.expansion.subscript(array, text, { state, fds: on, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
       const named =
@@ -601,7 +605,7 @@ export class Runner {
       const where = named ? this.where(this.line(at)) : '';
       return {
         ...{ name: name!, args, arrays, state, fds: on, assigned, env, search, where },
-        ...{ report, evaluate, value, keep: () => keep(fds, on) },
+        ...{ report, evaluate, value, index, keep: () => keep(fds, on) },
       };
     };
     const whole = input && (await this.whole(input, state, callOn, at));

@@ -12,6 +12,12 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 
 - `declare -A`, `mapfile`, `pushd/popd` and process substitution.
 - Conditional regex back-references and diagnostics, array declaration tracing.
+- Not bash's in arrays and `[[ … ]]`: under `set -u`, `${#a[@]}` of an array never given a value is 0, not an error;
+  `[[ -N f ]]` on a file that is there (refused: a read leaves no time);
+  `${a[-9]}` before the first element ends the program, `unset 'a[-9]'` is silent; `a[ ${#a[@]} ]=x`, blanks around a
+  subscript in a subscript, is a command name; `a[$((i))]=~/x` keeps `~`; `a=([1]={x,y})` expands the braces; a prefix `a[0]=x cmd` gives
+  no diagnostic; quoted `]` or `.` inside a regex's `[…]` is read with a backslash; `*a`, `a{`, `a|*b` pass as regexes; a
+  few captures of nested repeats with empty branches, a few `!()` and `*()` nested in each other.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.
 - Not bash's yet: `SHLVL` of the last program (one more), `$?` after a profile's `return n`, `$SHELL`, `$TERM`, `$HISTCMD`

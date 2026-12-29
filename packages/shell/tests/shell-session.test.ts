@@ -1,4 +1,5 @@
 /** What a terminal's shell keeps from line to line, and what ends it. */
+import { spawnSync } from 'node:child_process';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import type { VfsMutationGuard } from '@riftydev/vfs';
@@ -38,6 +39,24 @@ describe('the terminal shell across lines', () => {
     expect((await sh.run('false; echo no')).stdout).toBe('');
     expect((await sh.run('false; echo yes')).stdout).toBe('yes\n');
   });
+
+  it.runIf(process.platform === 'linux')(
+    'an array without its element 0 stays for the next line, as in bash',
+    async () => {
+      const lines = [
+        "X=(a b c); command unset 'X[0]'; echo $?",
+        'echo "${X[@]}|${!X[@]}|${#X[@]}|${X[0]-none}"; X+=(d)',
+        'echo "${X[*]}|${!X[*]}"',
+      ];
+      const env = { PATH: '/bin:/usr/bin' };
+      const real = spawnSync('/bin/bash', ['-c', lines.join('\n')], { encoding: 'utf8', env });
+      const sh = shell();
+      let stdout = '';
+      for (const line of lines) stdout += (await sh.run(line)).stdout;
+      expect(real.stdout).toBe('0\nb c|1 2|2|none\nb c d|1 2 3\n');
+      expect(stdout).toBe(real.stdout);
+    },
+  );
 
   it('an unset variable under `set -u` ends the line, not the shell (status: `bash -c`)', async () => {
     const sh = shell();
@@ -158,7 +177,6 @@ describe('the terminal shell across lines', () => {
 
   it.each([
     ["echo no; read 'a[0]' < f", undefined],
-    ["echo no; command unset 'X[0]'", undefined],
     ['echo no; set -s', 'sh'],
     ['echo no; command set -ep', 'sh'],
     ['echo no; set -i', 'sh'],

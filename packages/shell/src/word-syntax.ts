@@ -140,6 +140,9 @@ export abstract class WordSyntax {
     }
   }
 
+  /** Where a subscript's blanks end no word: `a[1 + 2]=x` before the command's name, `[1 + 2]=x` in `(…)`. */
+  protected place: 'command' | 'operand' | 'element' = 'command';
+
   protected word(inside?: Inside): Word {
     const at = this.i;
     const parts: Part[] = [];
@@ -150,9 +153,11 @@ export abstract class WordSyntax {
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
     const sums = inside?.kind === 'arithmetic';
     const pattern = inside?.kind === 'regex' || inside?.kind === 'pattern';
+    const indexed =
+      this.place === 'command' ? /^[a-zA-Z_]\w*\[[^\]\n;]*\]\+?=/u : /^\[[^\]\n;]*\]\+?=/u;
     const indexEnd =
-      !inside && this.dialect === 'bash'
-        ? /^[a-zA-Z_]\w*\[[^\]\n;]*\]\+?=/u.exec(this.source.slice(at))?.[0].length
+      !inside && this.place !== 'operand' && this.dialect === 'bash'
+        ? indexed.exec(this.source.slice(at))?.[0].length
         : undefined;
     let bracket = false;
     let inner = false;

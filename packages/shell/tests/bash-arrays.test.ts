@@ -51,6 +51,12 @@ const cases = [
   'IFS=: read -ra parts <<< "one:two words::end"; printf "<%s>" "${parts[@]}"',
   'RANDOM=42; a=(a b c); echo "${a[$RANDOM % ${#a[@]}]}"',
   'x=a:b:c; IFS=: a=($x); printf "<%s>" "${a[@]}"',
+  'a=(1 2 3); a[${#a[@]}]=4; a[4]="run ${a[*]}"; a[5]="x[@]"; printf "<%s>" "${a[@]}"',
+  'set -u; a=([3]=x); ((a[0]++)); ((a[b[0]=1] += 2)); [[ a[2] -eq 0 ]] && echo "${a[*]}"',
+  "a=(1 2 3 4); i=1; unset 'a[${#a[@]}-1]' 'a[$i]'; echo \"${a[*]}\"; [[ -v 'a[$((i+1))]' ]] && echo kept",
+  'a=([2 + 1]="PPID x" $(echo 7) [4 + 1]=y); a[1 + 1]=z; echo "${!a[*]}|${a[*]}"; echo $(b[0 + 1]=q; echo ${b[1]}) a[1 + 2]=x',
+  'echo a[1 && echo b]=foo; for i in 1 2; do echo a[i | cat; echo x]=1; done',
+  'a=(); for ((k=0;k<20000;k++)); do a[k]=$k; done; for ((i=0;i<${#a[@]};i++)); do :; done; echo $i',
 ];
 function shell() {
   const fileSystem = new MemoryFsSync();
@@ -84,3 +90,41 @@ it.each(['declare -A index', 'mapfile -t names', 'a=( <(echo unsafe) )'])(
     expect(fileSystem.existsSync('/work/made')).toBe(false);
   },
 );
+it
+  .runIf(process.platform === 'linux')
+  .each([
+    'set -u; a=(); echo $((a[3])); declare -a b; echo $((b[0])); echo never',
+    'a=(1 2); unset "a[x y]"; echo never',
+    'set -u; a=(1 2); unset "a[i]"; echo never',
+  ])('bash 5, an error that ends the program: %s', async (line) => {
+  const env = { PATH: '/bin:/usr/bin' };
+  const r = spawnSync('/bin/bash', ['-c', line], { argv0: 'bash', encoding: 'utf8', env });
+  const { stdout, stderr, exitCode } = await shell().sh.run(`bash -c '${line}'`);
+  expect([exitCode, stdout, stderr]).toEqual([r.status, r.stdout, r.stderr]);
+});
+it("unset 'a[…]' with text that closes the subscript's sum ends the program in the shell's words", async () => {
+  const line = 'a=(1 2); unset "a[1)) x ((2]"; echo never';
+  const { stdout, stderr, exitCode } = await shell().sh.run(`bash -c '${line}'`);
+  expect([exitCode, stdout]).toEqual([1, '']);
+  expect(stderr).toBe('bash: line 1: 1)) x ((2: arithmetic syntax error in expression\n');
+});
+it.runIf(process.platform === 'linux')('sh: `declare` is a name like any other', async () => {
+  const line = `declare() { printf '<%s>' "$@"; }; x='a b'; declare v=$x v=~`;
+  const real = spawnSync('/bin/dash', ['-c', line], { encoding: 'utf8', env: { HOME: '/h' } });
+  const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { HOME: '/h' }, shName: 'sh' });
+  expect(real.stdout).toBe('<v=a><b><v=~>');
+  expect((await sh.run(line)).stdout).toBe(real.stdout);
+});
+it.each(['a[PPID]=x', 'a["PPID"]=x', 'a=([PPID]=x)'])(
+  '%s is refused before any action',
+  async (text) => {
+    const { sh, fileSystem } = shell();
+    const { stderr } = await sh.run(`bash -c 'echo bad > made; ${text}'`);
+    expect(stderr).toContain('Not implemented: shell.special-parameter');
+    expect(fileSystem.existsSync('/work/made')).toBe(false);
+  },
+);
+it('[[ -N ]] refuses by name: a read leaves no time here', async () => {
+  const { stderr } = await shell().sh.run("bash -c '[[ -N file ]] && echo unread'");
+  expect(stderr).toContain('Not implemented: shell.test (-N');
+});

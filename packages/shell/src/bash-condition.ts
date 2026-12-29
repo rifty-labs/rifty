@@ -52,7 +52,7 @@ export async function condition(
         if (m) {
           const array = state.elements(m[1]!);
           if (m[2] === '@' || m[2] === '*') return Number(!array.size);
-          return Number(!array.has(state.index(m[1]!, expand.integer(m[2]!, from))));
+          return Number(!array.has(await expand.subscript(m[1]!, m[2]!, from)));
         }
       }
       return Number(!unary(op, left, context));

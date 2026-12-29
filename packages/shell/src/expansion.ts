@@ -41,6 +41,8 @@ export interface ExpansionHost {
   /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
   place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
+  /** Text with expansions. */
+  parse(text: string, from: Reading): Word;
   /** Writes the diagnostic; the line ends. */
   fail(message: string, status: number, from: Reading): never;
 }
@@ -117,7 +119,7 @@ export class Expansion {
       else fields.push(this.join(pieces, state, true));
       // bash decides on the word as written, dash on the first field but `command`.
       const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
-      declaration = leads === 'export' || leads === 'local' || leads === 'declare';
+      declaration = leads === 'export' || leads === 'local' || (this.bash && leads === 'declare');
     }
     return { fields, arrays };
   }
@@ -226,11 +228,20 @@ export class Expansion {
       get: (name, index) => {
         const value = index === undefined ? this.value(name, from) : from.state.get(name, index);
         this.lacks(name, value);
-        // dash reads an unset name as 0 under `set -u` too.
-        return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
+        // Under `set -u` dash reads an unset name as 0 too, bash an element an array lacks.
+        const lacking = this.bash && from.state.nounset && !from.state.has(name);
+        return value ?? (lacking ? this.unset(name, from) : undefined);
       },
       set: (name, value, index) => from.state.assign(name, value, index),
     });
+  }
+
+  /** A subscript a command was given as text: `unset 'a[$i]'`. */
+  async subscript(name: string, text: string, from: Reading): Promise<bigint> {
+    const sum = await this.text(this.host.parse(`$((${text}))`, from), from);
+    if (!/^-?\d+$/u.test(sum))
+      this.host.fail(`${text}: arithmetic syntax error in expression`, 1, from);
+    return from.state.index(name, BigInt(sum));
   }
 
   private *number(expression: Word, from: Reading, of = ''): Reader<bigint> {
@@ -280,6 +291,7 @@ export class Expansion {
     if (element) {
       const array = state.elements(name);
       if (typeof element === 'string') {
+        if (op?.kind === 'length') return [{ quoted, text: String(array.size) }];
         indices = [...array.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
         list = indices.map((i) => (keys ? String(i) : array.get(i)!));
         name = element;

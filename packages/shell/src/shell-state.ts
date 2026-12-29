@@ -311,6 +311,10 @@ export class State {
     const scalar = this.get(name);
     return scalar === undefined ? new Map() : new Map([[0n, scalar]]);
   }
+  /** An array without elements too. */
+  has(name: string): boolean {
+    return this.arrays.has(name) || this.vars.has(name);
+  }
   index(name: string, n: bigint): bigint {
     if (n >= 0n) return n;
     return (this.arrays.get(name)?.next ?? BigInt(this.vars.has(name))) + n;

@@ -231,7 +231,6 @@ interface Found {
   readonly mode?: number;
   readonly size?: number;
   readonly mtime?: number;
-  readonly atime?: number;
   readonly socket?: string;
 }
 const DEVICE = /^\/dev\/(?:null|std(?:in|out|err)|fd\/\d+)$/u;
@@ -286,7 +285,7 @@ export function unary(op: string, operand: string, at: TestContext): boolean {
   if (found === undefined) return false;
   switch (op) {
     case '-N':
-      return found.mtime !== undefined && found.atime !== undefined && found.mtime > found.atime;
+      return gap(op, 'a read leaves no time here');
     case '-f':
       return found.kind === 'file';
     case '-d':

@@ -14,6 +14,7 @@ import {
   type Condition,
   type Dialect,
   type Join,
+  type Part,
   type Program,
   type Redirect,
   type Word,
@@ -251,6 +252,7 @@ class Parser extends WordSyntax {
   }
   protected substitution(): Program {
     this.substituting++;
+    this.place = 'command';
     // The bodies asked for before it start after it, at the next newline outside.
     const outer = this.heredocs.splice(0);
     const body = this.list([')'], true);
@@ -469,6 +471,7 @@ class Parser extends WordSyntax {
     const assignments: Word[] = [];
     const words: Word[] = [];
     for (;;) {
+      this.place = words.length ? 'operand' : 'command';
       const token = this.peek();
       if ('parts' in token) {
         this.take();
@@ -484,6 +487,7 @@ class Parser extends WordSyntax {
         }
       } else if (!this.redirect(redirects)) break;
     }
+    this.place = 'command';
     if (!words.length && !assignments.length && !redirects.length) this.unexpected();
     const first = words[0];
     if (first) {
@@ -634,20 +638,39 @@ class Parser extends WordSyntax {
     const { raw, at } = token;
     if (!command || DECLARES.has(command)) {
       if (/^[a-zA-Z_]\w*\[.*\]\+?=/su.test(raw)) {
-        if (command || /\[[@*]\]/u.test(raw)) this.gap('array', raw, at);
+        if (command || /^\w+\[[@*]\]/u.test(raw)) this.gap('array', raw, at);
+        this.subscript(token);
       } else if (/^[a-zA-Z_]\w*\+?=$/u.test(raw) && this.char === '(') {
         if (command && command !== 'local' && command !== 'declare') this.gap('array', raw, at);
         this.i++;
         token.elements = [];
+        this.place = 'element';
         this.lines();
         while (!this.eat(')')) {
-          token.elements.push(this.readWord());
+          const element = this.readWord();
+          if (/^\[.*\]\+?=/su.test(element.raw)) this.subscript(element);
+          token.elements.push(element);
+          // A substitution in it left another.
+          this.place = 'element';
           this.lines();
         }
         token.raw = this.source.slice(at, this.i);
       }
     }
     if (/^\{[a-zA-Z_]\w*\}$/u.test(raw) && /[<>]/u.test(this.char)) this.gap('fd', raw, at);
+  }
+
+  /** Checks the names in `a[i]=x`'s or `[i]=x`'s subscript, not in the value. */
+  private subscript({ raw, at, parts }: Word): void {
+    const read: Part[] = [];
+    for (const part of parts) {
+      if (part.kind !== 'literal') continue;
+      const text = part.text.replace(/^\w*\[/u, '');
+      const end = text.search(/\]\+?=/u);
+      read.push({ ...part, text: end < 0 ? text : text.slice(0, end) });
+      if (end >= 0) break;
+    }
+    this.checkedExpression({ raw, at, parts: read }, at);
   }
 
   private checkBuiltin(words: Word[]): void {

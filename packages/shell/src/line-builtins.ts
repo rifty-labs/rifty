@@ -5,7 +5,6 @@
  */
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
-import { ArithmeticError, evaluate as arithmetic } from './arithmetic.ts';
 import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
@@ -99,7 +98,7 @@ const exportCommand: Builtin = (call, { bash }) => {
   return status;
 };
 
-const unset: Builtin = (call, { bash }) => {
+const unset: Builtin = async (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   let status = 0;
@@ -116,9 +115,9 @@ const unset: Builtin = (call, { bash }) => {
       const sub = element[2]!;
       try {
         if (sub === '*' || sub === '@') state.setArray(key, new Map());
-        else state.unsetElement(key, state.index(key, arithmetic(sub, true, state)));
+        else state.unsetElement(key, await call.index(key, sub));
       } catch (error) {
-        if (!(error instanceof ArithmeticError || error instanceof Unassignable)) throw error;
+        if (!(error instanceof Unassignable)) throw error;
         call.report(`unset: ${error.message}`);
         status = 1;
       }
@@ -255,7 +254,7 @@ const local: Builtin = (call, { bash }) => {
     if (bash) return 1;
     throw new Exit(2, false);
   }
-  const parsed = bash ? parse(call, bash) : { rest: call.args, flags: undefined };
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
   let status = 0;
   for (const [i, operand] of parsed.rest.entries()) {
@@ -282,10 +281,8 @@ const local: Builtin = (call, { bash }) => {
     if (state.inFunction && state.local(name!) && bash) state.vars.delete(name!);
     const array = call.arrays?.get(call.args.length - parsed.rest.length + i);
     if (array) state.setArray(name!, array, !!append);
-    else {
-      if (parsed.flags?.has('a')) state.setArray(name!, state.elements(name!));
-      if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);
-    }
+    else if (value !== undefined)
+      state.assign(name!, append ? state.appended(name!, value) : value);
   }
   return status;
 };
