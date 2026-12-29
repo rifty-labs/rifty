@@ -384,8 +384,8 @@ export interface RiftyTerminalOptions {
   theme?: ITheme;
   fontFamily?: string;
   fontSize?: number;
-  /** Extra space per cell in CSS pixels. */
-  letterSpacing?: number;
+  /** Extra CSS pixels per cell, optionally based on the mount width. */
+  letterSpacing?: number | ((width: number) => number);
   /** xterm line-height multiplier override (e.g. 19/12). Defaults to xterm's 1. */
   lineHeight?: number;
   cursorStyle?: ITerminalOptions['cursorStyle'];
@@ -478,7 +478,7 @@ export class RiftyTerminal {
       cursorBlink: true,
       fontFamily: opts.fontFamily ?? 'ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: opts.fontSize ?? 13,
-      letterSpacing: opts.letterSpacing ?? 0,
+      letterSpacing: typeof opts.letterSpacing === 'number' ? opts.letterSpacing : 0,
       lineHeight: opts.lineHeight ?? 1,
       theme: opts.theme ?? { background: '#0f1115', foreground: '#e6e6e6' },
       convertEol: true,
@@ -541,7 +541,7 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    this.fit = fitViewport(this.term);
+    this.fit = fitViewport(this.term, this.opts.letterSpacing);
     this.disposables.push(this.fit);
     this.loadWebglAddon();
     this.fit.fit();

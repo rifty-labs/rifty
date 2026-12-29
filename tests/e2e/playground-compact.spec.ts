@@ -348,6 +348,10 @@ test('the compact editor fits source lines through the list markup at a readable
   expect(
     await lines.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
   ).toBeGreaterThanOrEqual(13);
+  await expect.soft(lines).toHaveCSS('font-size', '14px', { timeout: 1500 });
+  expect
+    .soft(await lines.evaluate((el) => getComputedStyle(el).letterSpacing))
+    .toMatch(/^(normal|0px)$/);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(lines).toHaveCSS('font-size', '14px');
   await page.setViewportSize({ width: 800, height: 768 });

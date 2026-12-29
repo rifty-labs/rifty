@@ -4,6 +4,48 @@ import { gotoHarness } from './fixtures.ts';
 // An unmounted xterm has no viewport. Its scrollLines is a no-op in Node.
 const update = '[dev] rebuilt /components/section/controls.tsx';
 
+test('playground terminals use normal character widths again after a narrow split', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await page.addStyleTag({ path: 'apps/playground/node_modules/@xterm/xterm/css/xterm.css' });
+  const widths = await page.evaluate(
+    async (root) => {
+      const { RiftyTerminal } = await import(`/@fs${root}/packages/terminal/src/index.ts`);
+      const { TERMINAL_APPEARANCE } = await import(
+        `/@fs${root}/apps/playground/src/components/terminal-appearance.ts`
+      );
+      const mount = (options: typeof TERMINAL_APPEARANCE) => {
+        const el = document.createElement('div');
+        el.style.cssText = 'width:390px;height:140px';
+        document.body.append(el);
+        const term = new RiftyTerminal({ onInput: () => {}, ...options, webgl: false });
+        term.mount(el);
+        return { term, el };
+      };
+      const responsive = mount(TERMINAL_APPEARANCE);
+      const normal = mount({ ...TERMINAL_APPEARANCE, letterSpacing: 0 });
+      const columns = () => ({ responsive: responsive.term.cols, normal: normal.term.cols });
+      try {
+        const narrow = columns();
+        for (const { el } of [responsive, normal]) el.style.width = '720px';
+        // Measure after the browser delivers the mounts' ResizeObserver records.
+        await new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        );
+        return { narrow, wide: columns() };
+      } finally {
+        responsive.term.dispose();
+        normal.term.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(widths.narrow.responsive).toBeGreaterThan(widths.narrow.normal);
+  expect(widths.wide.normal).toBeGreaterThan(widths.narrow.normal);
+  expect(widths.wide.responsive).toBe(widths.wide.normal);
+});
+
 for (const action of ['follow', 'widen', 'read history'] as const) {
   test(`a narrow terminal keeps a wrapped update above the prompt, then can ${action}`, async ({
     page,

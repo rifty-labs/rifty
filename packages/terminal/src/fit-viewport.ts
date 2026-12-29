@@ -6,10 +6,12 @@ import type { IDisposable, Terminal } from '@xterm/xterm';
  * After a clear, this can push the start of a wrapped line above a nearly
  * empty screen. Borrow only blank rows below the cursor. Never move a reader.
  */
-export function fitViewport(term: Terminal): IDisposable & { fit(): void } {
+export function fitViewport(
+  term: Terminal,
+  tracking?: number | ((width: number) => number),
+): IDisposable & { fit(): void } {
   const addon = new FitAddon();
   term.loadAddon(addon);
-  const spacing = term.options.letterSpacing ?? 0;
   let adjustedTop: number | undefined;
 
   function release() {
@@ -45,9 +47,14 @@ export function fitViewport(term: Terminal): IDisposable & { fit(): void } {
     fit() {
       if (term.buffer.active.type === 'normal') release();
       // xterm measures tracking in physical pixels, unlike fontSize.
-      if (spacing) {
+      if (tracking !== undefined) {
+        const spacing =
+          typeof tracking === 'function'
+            ? tracking(term.element?.parentElement?.clientWidth ?? 0)
+            : tracking;
         const dpr = term.element?.ownerDocument.defaultView?.devicePixelRatio ?? 1;
-        term.options.letterSpacing = Math.sign(spacing) * Math.round(Math.abs(spacing) * dpr);
+        const pixels = Math.sign(spacing) * Math.round(Math.abs(spacing) * dpr);
+        if (pixels !== term.options.letterSpacing) term.options.letterSpacing = pixels;
       }
       addon.fit();
       adjust();

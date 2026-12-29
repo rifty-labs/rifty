@@ -146,21 +146,21 @@ export function EditorHost(props: EditorHostProps) {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
-    // Use the workbench width so switching panes keeps the same type.
-    const metrics = (compact: boolean | undefined): monaco.editor.IEditorOptions => ({
-      fontSize: compact ? 13 : 14,
-      lineHeight: compact ? 20 : 23,
-      letterSpacing: compact ? -1.05 : 0,
-      lineDecorationsWidth: compact ? 4 : 10,
-      scrollbar: { verticalScrollbarSize: compact ? 8 : 10, horizontalScrollbarSize: 10 },
-      padding: compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
+    // Condense glyphs only for the opt-in split below the normal two-pane width.
+    const metrics = (): monaco.editor.IEditorOptions => ({
+      fontSize: props.narrowSplit ? 13 : 14,
+      lineHeight: props.narrowSplit ? 20 : props.compact ? 21 : 23,
+      letterSpacing: props.narrowSplit ? -1.05 : 0,
+      lineDecorationsWidth: props.compact ? 4 : 10,
+      scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
+      padding: props.compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
     editor = monaco.editor.create(container, {
       model: null,
       theme: 'rifty-dark',
       automaticLayout: true,
       minimap: { enabled: false },
-      ...metrics(props.compact),
+      ...metrics(),
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
       lineNumbersMinChars: 3,
@@ -182,7 +182,7 @@ export function EditorHost(props: EditorHostProps) {
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
     });
-    createEffect(() => editor?.updateOptions(metrics(props.compact)));
+    createEffect(() => editor?.updateOptions(metrics()));
     // Monaco can cache fallback glyph widths during the first layout.
     void document.fonts.ready.then(() => {
       if (container?.isConnected) monaco.editor.remeasureFonts();
