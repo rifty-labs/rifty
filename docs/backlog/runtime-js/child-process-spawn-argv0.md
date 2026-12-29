@@ -18,3 +18,6 @@ lookup already carries an `argv0` (`ChildCommandExecutor.lookup` `at.argv0`, the
 names `$0` from it). The synchronous forms
 refuse the option by name (`child_process.<form>.argv0`); `exec` and `execFile` check and drop it, as Node. Owner: runtime-js. Trigger: a program spawning with `argv0`. Dedup: no
 `argv0` item in `docs/backlog`.
+
+The same with no option: a node child started by a path has that path as `process.argv0` and `process.title` in
+Node; rifty's are always `node` (2026-12-28).

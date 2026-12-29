@@ -45,12 +45,37 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
+  it('util.transferableAbortSignal checks its argument as Node, then both throw by name', () => {
+    const util = loadBuiltin('node:util');
+    const transferable = member(util, 'transferableAbortSignal');
+    expect(() => transferable({})).toThrow(
+      'The "signal" argument must be an instance of AbortSignal. Received an instance of Object',
+    );
+    const { signal } = new AbortController();
+    expectNamedThrow(() => transferable(signal), 'util.transferableAbortSignal');
+    const make = member(util, 'transferableAbortController');
+    expectNamedThrow(() => make(), 'util.transferableAbortController');
+    expect([transferable.name, transferable.length, make.length]).toEqual([
+      'transferableAbortSignal',
+      1,
+      0,
+    ]);
+  });
+
   it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
     expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
     const heapSpaces = member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics');
     expectNamedThrow(heapSpaces, 'v8.getHeapSpaceStatistics');
     // prom-client 15.1.3 leaves its heap-space metric out by this name (`cpu-usage.spec.ts`).
     expect(thrownBy(heapSpaces)).toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
+  });
+
+  it('process.resourceUsage and threadCpuUsage throw by name', () => {
+    const process = loadBuiltin('node:process') as Record<string, unknown>;
+    expectNamedThrow(member(process, 'resourceUsage'), 'process.resourceUsage');
+    expectNamedThrow(member(process, 'threadCpuUsage'), 'process.threadCpuUsage');
+    // Yarn 4 and others go on without a report where there is none, and would die of a refusal.
+    expect('report' in process).toBe(false);
   });
 
   it('v8.setFlagsFromString throws by name for any flag', () => {

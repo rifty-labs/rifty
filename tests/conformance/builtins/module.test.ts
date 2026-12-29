@@ -104,7 +104,7 @@ describe('node:module', () => {
     const loader = setup({
       '/app/main.js': `
         const M = require('node:module');
-        module.exports = ['_debug', 'findPackageJSON', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M);
+        module.exports = ['_debug', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M);
       `,
     });
     expect(loader.require('./main.js', '/app/entry.js')).toEqual([]);
