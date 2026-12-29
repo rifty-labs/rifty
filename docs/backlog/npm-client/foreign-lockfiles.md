@@ -21,6 +21,8 @@ rifty hides the first two from it (`createNpm`, the marker is there) and refuses
 `NotImplementedError('npm-client.lockfile.v1')`. Every other reader of the project's lock
 (restore on open, snapshots, `npm uninstall`, Eddy) knows `package-lock.json` v2 and v3 (Eddy: v3) alone. A v2
 without `packages` npm reads by its `dependencies`, as v1; rifty refuses it (`…v2`).
+Measured beside npm 11.21.3, 2026-12-29: with conflict markers npm merges a lock and keeps its version, rifty
+resolves anew and writes v3; `lockfile-version` in `.npmrc` changes nothing in rifty.
 
 ## Next
 

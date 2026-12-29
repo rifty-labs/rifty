@@ -169,6 +169,30 @@ describe('a lock of version 2', () => {
     }
   });
 
+  // npm refuses these; rifty installs them (compat: `package.json#overrides`), whatever the lock.
+  it.each<[string, object]>([
+    ['a direct dependency', { leaf: '2.0.0' }],
+    ['`parent>name`', { 'tool>leaf': '2.0.0' }],
+    ['another package', { leaf: 'inner' }],
+  ])('overrides rifty alone takes, %s: as with version 3', ROW, async (_, overrides) => {
+    const dependencies = { leaf: '1.0.0', tool: '1.0.0' };
+    const { own } = await both.npm({ 'package.json': manifest({ dependencies }) }, LOCK);
+    const { dependencies: __, ...rest } = JSON.parse(own['package-lock.json']!);
+    const [two, three] = await Promise.all(
+      [own['package-lock.json']!, JSON.stringify({ ...rest, lockfileVersion: 3 })].map((lock) =>
+        both.riftyOn('coi')(
+          { 'package.json': manifest({ dependencies, overrides }), 'package-lock.json': lock },
+          'npm install',
+        ),
+      ),
+    );
+    expect([two!.code, three!.code]).toEqual([0, 0]);
+    expect(two!.installed).toEqual(three!.installed);
+    const { dependencies: section, ...left } = JSON.parse(two!.own['package-lock.json']!);
+    expect({ ...left, lockfileVersion: 3 }).toEqual(JSON.parse(three!.own['package-lock.json']!));
+    expect(section.leaf.version).toContain(left.packages['node_modules/leaf'].version);
+  });
+
   it('without `packages` it is refused by name, and nothing changes', ROW, async () => {
     const theirs = await both.npmProject();
     await theirs.write({ 'package.json': manifest({ dependencies: { leaf: '1.0.0' } }) });
