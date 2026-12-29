@@ -456,11 +456,16 @@ function collectResponse(res) {
 function webSocketRoundTrip(url, payload) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
+    const began = Date.now();
+    let opened = 'never';
     const timer = setTimeout(() => {
+      reject(new Error('WebSocket timeout: readyState ' + ws.readyState + ', opened after ' + opened + ' ms'));
       ws.close();
-      reject(new Error('WebSocket timeout'));
     }, 1200);
-    ws.on('open', () => ws.send(payload));
+    ws.on('open', () => {
+      opened = String(Date.now() - began);
+      ws.send(payload);
+    });
     ws.on('message', (data) => {
       clearTimeout(timer);
       const message = bufferToText(data);

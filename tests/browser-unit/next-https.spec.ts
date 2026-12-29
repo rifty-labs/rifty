@@ -12,11 +12,13 @@ import {
 } from './fixtures.ts';
 
 const PAGE = (title: string) => `'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 export default function Page() {
   const [n, setN] = useState(0);
+  const [alive, setAlive] = useState(false);
+  useEffect(() => setAlive(true), []);
   return (
-    <main>
+    <main data-alive={alive}>
       <h1>${title}</h1>
       <button onClick={() => setN(n + 1)}>pressed {n}</button>
       <img src="/dot.svg" alt="dot" />
@@ -90,15 +92,14 @@ test('Next with `--experimental-https`: script, style, picture and hot update in
     await expect
       .poll(() => frame.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth))
       .toBe(20);
-    await expect(async () => {
-      await button.click();
-      await expect(button).not.toHaveText('pressed 0', { timeout: 500 });
-    }).toPass({ timeout: 30_000 });
-    const pressed = (await button.textContent()) as string;
+    // Its script runs: until then a press is lost, in Node too.
+    await expect(frame.locator('main')).toHaveAttribute('data-alive', 'true', { timeout: 30_000 });
+    await button.click();
+    await expect(button).toHaveText('pressed 1');
     await writeOwnerFile(page, '/scratch/app/page.js', PAGE('second'));
     await expect(frame.locator('h1')).toHaveText('second', { timeout: 30_000 });
     // The same page, not a new one.
-    await expect(button).toHaveText(pressed);
+    await expect(button).toHaveText('pressed 1');
   } finally {
     await closeOwner(page);
   }
