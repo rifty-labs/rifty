@@ -47,7 +47,6 @@ import {
   readNodeEntryBootstrapIfPresent,
   snapshotNodeEntryTerminalBootstrap,
 } from './node-entry-runtime-config.ts';
-import { lateMembers } from './node-members/index.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   readActiveNodeProcessBootstrap,
@@ -73,6 +72,7 @@ import {
   defineNodeProcessIdentity,
   defineNodeProcessRelease,
 } from './process-own-identity.ts';
+import { rareMembers } from './process-rare-members.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { defineSourceMaps } from './process-source-maps.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
@@ -190,13 +190,6 @@ function emptyEnv(): Record<string, string | undefined> {
   return Object.create(prototype) as Record<string, string | undefined>;
 }
 
-const { binding, getActiveResourcesInfo } = lateMembers(
-  'process',
-  'binding getActiveResourcesInfo',
-);
-/** Node's answer where nothing limits the process: no page can read a limit. */
-const constrainedMemory = (): number => 2 ** 64;
-
 /**
  * The unified Node `process`. `instanceof EventEmitter` holds so user code doing
  * `process instanceof require('events')` keeps working.
@@ -292,9 +285,6 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
-  constrainedMemory = constrainedMemory;
-  getActiveResourcesInfo = getActiveResourcesInfo;
-  binding = binding;
   loadEnvFile = envFileLoader(this);
   allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
   getuid = getuid; // The account os.userInfo() reports (account.ts).
@@ -345,6 +335,7 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
+    Object.assign(this, rareMembers);
     defineSourceMaps(this);
     defineHostBridge(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, (terminal: unknown): void =>
       this.#applyTerminalBootstrap(terminal),
@@ -472,6 +463,7 @@ export class NodeProcess extends EventEmitter {
     },
   });
   kill = this.#signals.kill;
+  abort = this.#signals.abort;
 
   /** Host bridge: deliver terminal/process stdin into this realm's process. */
   pushStdin(data: string | Uint8Array): void {

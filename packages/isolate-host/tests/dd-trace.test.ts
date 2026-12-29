@@ -46,12 +46,13 @@ beforeAll(async () => {
 
 /** The isolate has no poll phase (backlog/runtime-js/loop-phase-of-current-turn): the socket closes first. */
 const HERE = new Map([['node order.cjs', 'sent\nimmediate\nclose\n']]);
+/** `sent.cjs` forks its agent, which the isolate refuses by name (`ceiling-modules.test.ts`). */
+const RUNS = DD_TRACE_RUNS.filter(([line]) => line !== 'node sent.cjs');
 
-it.each(DD_TRACE_RUNS)('%s', { timeout: 120_000 }, async (line, stdout) => {
+it.each(RUNS)('%s', { timeout: 120_000 }, async (line, stdout) => {
   const program = line.replace('node ', '');
   const node = inNode(files, program, '');
   expect(node).toMatchObject({ stdout, stderr: '', exitCode: 0 });
-  expect(await inSandboxRuns(files, program, [[]])).toEqual([
-    { stdout: HERE.get(line) ?? stdout, stderr: '', exitCode: 0 },
-  ]);
+  const here = await inSandboxRuns(files, program, [[]]);
+  expect(here).toEqual([{ stdout: HERE.get(line) ?? stdout, stderr: '', exitCode: 0 }]);
 });

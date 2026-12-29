@@ -36,6 +36,8 @@ const reflectApplyPrimordial = Reflect.apply;
 
 interface KeepaliveState {
   refCount: number;
+  /** Times it came down to 0: no hold taken before that stands now. */
+  emptied: number;
   /** The same, by Node's name for what holds. */
   holds: Record<string, number>;
   /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
@@ -90,6 +92,7 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        emptied: 0,
         holds: {},
         tickHops: 0,
         onHopsDone: [],
@@ -140,7 +143,7 @@ export function name(kind: string, by: 1 | -1): void {
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(kind?: string): void {
   const state = keepaliveState();
-  if (state.refCount > 0) state.refCount -= 1;
+  if (state.refCount > 0 && --state.refCount === 0) state.emptied += 1;
   if (kind !== undefined) name(kind, -1);
 }
 
@@ -418,7 +421,10 @@ export function releaseNodeEvalDrainOwnership(): void {
 }
 
 export interface DrainOptions {
-  /** Rejects a loop that lives longer. Absent: none, as in Node. */
+  /**
+   * Rejects a loop held this long without a moment it was held by nothing: a hang or a leaked
+   * handle, not a program whose awaits follow each other. Absent: none, as in Node.
+   */
   capMs?: number;
   /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
   hasRef?: () => boolean;
@@ -471,8 +477,7 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
 
 /**
  * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
- * rejection, with the active process's exit terminal, or once a given `capMs`
- * elapses without draining.
+ * rejection, with the active process's exit terminal, or at a given `capMs`.
  *
  * The first check runs on the MACROTASK queue so all pending microtasks (e.g. a
  * detached `import(...).then(run)` chain whose loader reads are microtask-driven)
@@ -496,6 +501,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     });
   const now = opts.now ?? hostNow;
   let start = now();
+  let { emptied } = initialState;
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
@@ -605,7 +611,10 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         beforeExitDue = true;
         loop.goOn();
       }
-      if (opts.entryPending?.()) start = now();
+      if (state.emptied !== emptied || opts.entryPending?.()) {
+        emptied = state.emptied;
+        start = now();
+      }
       if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;

@@ -21,7 +21,7 @@ What remains:
    `TypeError: … is not a function`, not loud: ADR-0623): keys, signatures, ciphers, password hashing,
    key generation, ECDH/DH, `publicEncrypt` and its family. Loud `NotImplementedError` there: every hash
    name but the five, `outputLength`, `crypto.hash`'s options object.
-2. Absent on every host, no C++ compiled in: `X509Certificate`, `Certificate`, argon2,
+2. On no host, no C++ compiled in: `X509Certificate` (refuses by name); absent: `Certificate`, argon2,
    `encapsulate`/`decapsulate`, primes, `secureHeapUsed`, `setEngine`.
 3. A `CryptoKey` as a key (loud); a `KeyObject` through structured clone arrives as `{}`.
 

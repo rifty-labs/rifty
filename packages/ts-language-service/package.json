@@ -23,7 +23,7 @@
     "lsp",
     "diagnostics"
   ],
-  "sideEffects": ["./dist/worker/entry.js"],
+  "sideEffects": ["./src/worker/entry.ts", "./dist/worker/entry.js"],
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",

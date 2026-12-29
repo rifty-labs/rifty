@@ -281,6 +281,11 @@ export class OpfsFsSync implements FsSync {
     return handle;
   }
 
+  /** Lets the next writer in before the realm ends; `false` with native I/O under way: only that end tells it is over. */
+  release(): boolean {
+    return this.scheduler.idle && this.replica?.release?.() === true;
+  }
+
   /** Per-file native prewarm; ordinary reads use the eager content cache. */
   async openSync(path: string, create = false): Promise<void> {
     if (this.replica)

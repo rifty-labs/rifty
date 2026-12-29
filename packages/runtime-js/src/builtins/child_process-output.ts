@@ -142,8 +142,8 @@ export function collectChildProcessOutput(
 
   // Node's: a child of the killed one that holds the pipes does not hold the callback.
   const destroyPipes = (): void => {
-    child.stdout?.destroy();
     child.stderr?.destroy();
+    child.stdout?.destroy();
   };
 
   const kill = (): void => {

@@ -250,4 +250,94 @@ else {
     nodeStdout:
       'workerData url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\nworkerData signal thread {} Object\nworkerData encoder thread {} Object\npostMessage url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\npostMessage signal sent\npostMessage encoder sent\nthread parentPort url DOMException DataCloneError 25 "Cannot clone object of unsupported type."\nthread got signal {}\nthread got encoder {}\nexit 0\n',
   },
+  {
+    // What a clone refuses once the realm has tagged objects, and what it lets through.
+    name: 'worker-clone-tagged-graphs',
+    files: {
+      'main.js': `const { MessageChannel, Worker, markAsUncloneable, markAsUntransferable } = require('node:worker_threads');
+const thread = new Worker(require('node:path').join(__dirname, 'thread.js'));
+const tag = (value) => { markAsUncloneable(value); return value; };
+const tagged = tag({ inside: 1 });
+const { port1, port2 } = new MessageChannel();
+const ways = {
+  clone: (value, list) => structuredClone(value, { transfer: list }),
+  port: (value, list) => port1.postMessage(value, list),
+  thread: (value, list) => thread.postMessage(value, list),
+};
+const rows = {
+  plain: () => ({ a: 1, list: [{ b: null }] }),
+  direct: () => tagged,
+  nested: () => ({ deep: [1, { list: [tagged] }] }),
+  'null prototype': () => Object.assign(Object.create(null), { tagged }),
+  'null prototype, clean': () => Object.assign(Object.create(null), { a: { b: 1 } }),
+  'map key': () => new Map([[tagged, 1]]),
+  'map value': () => new Map([['k', { tagged }]]),
+  set: () => new Set([[tagged]]),
+  'map without its prototype': () => Object.setPrototypeOf(new Map([['k', tagged]]), null),
+  'set as an object': () => ({ s: Object.setPrototypeOf(new Set([tagged]), Object.prototype) }),
+  'error cause': () => new Error('x', { cause: { tagged } }),
+  'error property': () => Object.assign(new Error('x'), { tagged }),
+  'date property': () => ({ d: Object.assign(new Date(5), { tagged }) }),
+  'date property, then itself': () => ({ d: Object.assign(new Date(5), { tagged }), tagged }),
+  'tagged date, list, map': () => [tag(new Date(5)), tag([1]), tag(new Map())],
+  hidden: () => Object.defineProperty({}, 'h', { value: tagged }),
+  symbol: () => ({ [Symbol('s')]: tagged }),
+  inherited: () => Object.create({ tagged }),
+  cycle: () => { const a = { list: [] }; a.self = a; a.list.push(a, new Map([[a, a]])); return a; },
+  'cycle to it': () => { const a = { list: [] }; a.self = a; a.list.push(a, tagged); return a; },
+  request: () => ({ r: new Request('http://a/') }),
+  response: () => [new Response('x')],
+  headers: () => new Map([['h', new Headers()]]),
+  'form data': () => new FormData(),
+  'stream, not listed': () => ({ s: new ReadableStream() }),
+};
+for (const [name, make] of Object.entries(rows)) for (const [way, send] of Object.entries(ways)) {
+  try { send(make()); console.log(name, way, 'ok'); }
+  catch (e) { console.log(name, way, e.constructor.name, e.name, e.code, e.message); }
+}
+let reads = 0;
+const read = { get a() { reads++; return { b: 1 }; }, list: [{ get c() { reads++; return 1; } }] };
+for (const [way, send] of Object.entries(ways)) { reads = 0; send(read); console.log('getters', way, reads); }
+const pinned = new ArrayBuffer(8); markAsUntransferable(pinned);
+for (const [way, send] of Object.entries(ways)) {
+  try { send({ pinned }, [pinned]); console.log('untransferable', way, 'ok'); }
+  catch (e) { console.log('untransferable', way, e.name, e.message, pinned.byteLength); }
+  const moved = new ArrayBuffer(8); send({ moved }, [moved]); console.log('moved', way, moved.byteLength);
+  const kept = new ArrayBuffer(8);
+  try { send({ kept, tagged }, [kept]); } catch (e) { console.log('refused with a list', way, e.name, kept.byteLength); }
+}
+port1.close();
+const stopped = new Worker('setInterval(() => {}, 1000)', { eval: true });
+stopped.on('online', () => {
+  void stopped.terminate();
+  for (const [name, value] of Object.entries({ tagged: { tagged }, plain: { a: 1 } })) {
+    const listed = new ArrayBuffer(8);
+    try { stopped.postMessage(value, [listed]); console.log('stopped thread', name, 'ok', listed.byteLength); }
+    catch (e) { console.log('stopped thread', name, e.name, e.message, listed.byteLength); }
+  }
+  let told;
+  thread.on('message', (message) => { told = message; });
+  // Its own output came before its end.
+  thread.on('exit', () => console.log('the thread', told));
+  thread.postMessage('end');
+});
+`,
+      'thread.js': `const { parentPort, markAsUncloneable } = require('node:worker_threads');
+let count = 0;
+parentPort.on('message', (message) => {
+  if (message !== 'end') { count++; return; }
+  const tagged = {};
+  markAsUncloneable(tagged);
+  const kept = new ArrayBuffer(8);
+  const refused = () => {
+    try { parentPort.postMessage({ tagged }, [kept]); return 'ok'; } catch (e) { return e.name + ' ' + e.message + ' ' + kept.byteLength; }
+  };
+  parentPort.postMessage('got ' + count + ', ' + refused());
+  parentPort.close();
+  process.stdout.write('its closed port ' + refused() + '\\n');
+});
+`,
+    },
+    argv: ['main.js'],
+  },
 ];

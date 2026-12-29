@@ -61,8 +61,12 @@ before `exit` in both.
 COI, the same review, `child.stdin` (whether before #1441 too: not measured). A child that exits with a
 write under way: Node gives the stream's `error` and `close` before the child's `exit`, here after. `stdin.end(cb)`
 inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not call it.
-A `fork` that cannot start: `error`, `disconnect`, `close` as in Node, but `connected` is already false in
-the `error` listener (Node: true).
+A launch that fails, in-process against Node 24.16.0 (2026-12-28, PR #1871): after the parent's own
+`disconnect()` the child still emits `close` (Node: none); a `stdin.write` callback gets `EPIPE` after `close`
+(Node: right after `error`); `for await` over `stdout` ends after `stderr`'s `end` (Node: before it); an order
+of its own when the program destroys a pipe itself; `connected` is already false in a pending `send`'s callback
+(Node: true); after `stdin.end()` without data stdin closes at once (Node: last); of two failed launches in a row
+the second's `close` comes later than Node's. The last two are main's too.
 
 2026-12-28, Chromium COI Workbench, after the exit status change. Run
 `fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.

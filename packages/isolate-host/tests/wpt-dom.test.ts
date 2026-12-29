@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
-import { type Report, coverageProblems, differences, runWpt } from './wpt-guest.ts';
+import { coverageProblems, differences, runWpt } from './wpt-guest.ts';
 
 /** Files run, with the subtests excluded from the comparison (none). */
 const FILES: Readonly<Record<string, readonly string[]>> = {
@@ -29,9 +29,7 @@ const WARNS = new Set([
   'dom/events/AddEventListenerOptions-passive.any.js',
   'dom/events/EventTarget-addEventListener.any.js',
 ]);
-/** The warning hint names `process.argv0`, `'rifty'` in the guest (compat `isolate-host.md` Identity row). */
-const RIFTY_HINT = '(Use `rifty --trace-warnings ...`';
-const NODE_HINT = '(Use `node --trace-warnings ...`';
+const HINT = '(Use `node --trace-warnings ...`';
 /**
  * `.any.js` files not run, each with guest code printing `gap` while its reason holds. Not run
  * either: every `.html`/`.window.js`/`.worker.js` file (Node skips them).
@@ -43,11 +41,6 @@ const NOT_RUN: Readonly<Record<string, { readonly why: string; readonly gap: str
   },
 };
 
-function declaredHint(guest: Report): Report {
-  if (guest.stderr === undefined) return guest;
-  return { ...guest, stderr: guest.stderr.split(RIFTY_HINT).join(NODE_HINT) };
-}
-
 describe("WPT dom/abort, dom/events: the guest gives every subtest live Node's result", () => {
   for (const [test, excluded] of Object.entries(FILES)) {
     it(test, { timeout: 180_000 }, async () => {
@@ -56,9 +49,9 @@ describe("WPT dom/abort, dom/events: the guest gives every subtest live Node's r
       expect(node.subtests.length).toBeGreaterThan(0);
       if (WARNS.has(test)) {
         expect(node.stderr).toContain('AddEventListenerArgumentTypeWarning');
-        expect(guest.stderr).toContain(RIFTY_HINT);
+        expect(guest.stderr).toContain(HINT);
       }
-      expect(differences(node, declaredHint(guest), excluded)).toEqual([]);
+      expect(differences(node, guest, excluded)).toEqual([]);
     });
   }
 });

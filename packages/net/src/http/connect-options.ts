@@ -8,6 +8,7 @@
 import {
   Buffer,
   NotImplementedError,
+  isLoopbackHost,
   loadBuiltin,
   normalizeEncoding,
   tlsDefaults,
@@ -94,6 +95,7 @@ const hostOf = (o: { readonly host?: unknown }): string =>
   String(o.host || 'localhost').toLowerCase();
 /** `net.js:1415`: an IP-literal host skips the lookup and every key it reads. */
 const named = (o: Options): boolean => !isIP(hostOf(o));
+/** `net.js` `socketToDnsFamily`. */
 export const dnsFamily = (v: unknown): unknown => (v === 'IPv4' ? 4 : v === 'IPv6' ? 6 : v);
 const truthy = (v: unknown): boolean => !!v;
 const given = (v: unknown): boolean => v != null;
@@ -472,11 +474,13 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
       if (hints & ~(32 | 16 | 8)) argValue('hints', hints);
     },
   ),
-  // net.js:1429 socketToDnsFamily → dns.js lookup validateOneOf(0, 4, 6)
+  // net.js:1429 socketToDnsFamily → dns.js lookup validateOneOf(0, 4, 6). A project's server is one
+  // at either address; outside, the browser picks.
   row(
     'family',
     'both',
-    (v, o) => [4, 6].includes(dnsFamily(v) as number) && named(o),
+    (v, o, { host }) =>
+      [4, 6].includes(dnsFamily(v) as number) && named(o) && !isLoopbackHost(host),
     (v, o) => {
       const family = dnsFamily(v);
       if (family != null && named(o) && !o.lookup && ![0, 4, 6].includes(family as number))
@@ -538,8 +542,7 @@ export function connectRefusal(
   const r = rows.find((r) => {
     if (pipe) return r.key === 'path';
     if (socket && ['highWaterMark', 'signal', 'allowHalfOpen'].includes(r.key)) return false;
-    // Loopback is one address here, whichever family is asked for.
-    if (socket === 'loopback' && /^(family|autoSelectFamily|lookup$)/.test(r.key)) return false;
+    if (socket === 'loopback' && /^(autoSelectFamily|lookup$)/.test(r.key)) return false;
     if (socket && r.key === 'ALPNProtocols') {
       // The server may choose: the socket speaks HTTP/1.1, and says so by naming none.
       const list = options.ALPNProtocols;

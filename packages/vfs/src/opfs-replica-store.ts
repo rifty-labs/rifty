@@ -257,6 +257,14 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     });
   }
 
+  release(): boolean {
+    if (this.#readers.size > 0) return false;
+    this.#closing = true;
+    this.#guard?.close();
+    this.#guard = null;
+    return true;
+  }
+
   async commit(
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],

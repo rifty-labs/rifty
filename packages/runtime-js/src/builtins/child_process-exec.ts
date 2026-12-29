@@ -47,6 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { Http2ServerRequest, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -418,6 +419,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       hrtime: ownHrtime(),
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
+      title: NODE_PROCESS_IDENTITY.title,
       execPath: NODE_PROCESS_IDENTITY.execPath,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
@@ -591,6 +593,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return zlib;
     };
     const childWeb = childWebStreams(getZlib);
+    // Its `constants` take a key of the program's.
+    let http2: Record<string, unknown> | undefined;
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:perf_hooks', perf.builtin],
@@ -636,6 +640,13 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
+          if (
+            id === 'node:http2' &&
+            loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
+          ) {
+            http2 ??= createHttp2();
+            return http2;
+          }
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };
@@ -648,9 +659,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           throw new TypeError('require specifier must be a string');
         const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
         const local = builtins.get(id);
-        if (local) return local;
-        if (isBuiltinSpecifier(specifier))
-          return loader ? loader.require(specifier) : loadBuiltin(specifier);
+        if (local || isBuiltinSpecifier(specifier))
+          return loader ? loader.require(specifier) : (local ?? loadBuiltin(specifier));
         throw new NotImplementedError(
           'child_process.same-realm.require',
           `same-realm child cannot require non-builtin ${specifier}`,

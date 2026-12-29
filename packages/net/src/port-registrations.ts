@@ -1,5 +1,6 @@
 import { loopTurns } from '@riftydev/io';
 import type { Inflow } from './pipe.ts';
+import type { PortRequest } from './port-exchange.ts';
 
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
@@ -54,7 +55,7 @@ export function localServer(port: number): PortRegistration | undefined {
 }
 
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
-export const connectionClosed = new WeakMap<Request, Promise<void>>();
+export const connectionClosed = new WeakMap<PortRequest, Promise<void>>();
 
 /** An `http.Server`'s side of the connection that brought a request. */
 export interface ServedRequest {
@@ -65,7 +66,7 @@ export interface ServedRequest {
   /** How long it waits for the next request; 0: for ever. */
   readonly keepMs: () => number;
 }
-export const servedRequests = new WeakMap<Request, ServedRequest>();
+export const servedRequests = new WeakMap<PortRequest, ServedRequest>();
 
 /** A client's connection between its requests, for a server that ends those (`closeIdleConnections`). */
 export interface KeptConnection {
@@ -115,7 +116,7 @@ export function holdLoop(hasRef: () => boolean = () => true, kind = 'TCPSocketWr
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
-export const bridgeHold = new WeakMap<Request, () => void>();
+export const bridgeHold = new WeakMap<PortRequest, () => void>();
 
 /** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {

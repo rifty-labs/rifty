@@ -141,10 +141,11 @@ describe('stream compat docs', () => {
 });
 
 describe('http compat docs', () => {
-  it('caveats rawHeaders as fetch-normalized rather than Node-raw', () => {
-    expect(httpCompatSrc).toContain('| Request headers / `rawHeaders` | ⚠️ |');
-    expect(httpCompatSrc).toContain('derived from Fetch-normalized headers');
-    expect(httpCompatSrc).toContain('raw casing/order/duplicates are not claimed');
+  it('tells whose rawHeaders are as sent, and whose are fetch-normalized', () => {
+    expect(httpCompatSrc).toContain('headers and `rawHeaders` with their case, order and repeats');
+    expect(httpCompatSrc).toContain(
+      "The program's `fetch` and the preview ask by a fetch `Request`: the path normalised, header names lower-cased and sorted",
+    );
   });
 
   it('tells a dev server that checks Origin that its page is on localhost', () => {

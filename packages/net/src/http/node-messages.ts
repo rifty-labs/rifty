@@ -19,6 +19,8 @@ import {
 import { debuglog, isUint8Array, setTimeout } from '@riftydev/io/internal';
 import createNodeHttp from './generated/node-http.js';
 
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+
 export type HeaderValue = string | number | readonly string[];
 type Callback = (err?: Error | null) => void;
 export type WriteHeadHeaders = Record<string, HeaderValue | undefined> | readonly unknown[];
@@ -94,6 +96,7 @@ export interface ServerResponse extends OutgoingMessage {
   readonly req: { readonly method?: string | null };
   statusCode: number;
   statusMessage: string | undefined;
+  _expect_continue: boolean;
   assignSocket(socket: MessageSocket): void;
   detachSocket(socket: MessageSocket): void;
   writeHead(
@@ -133,6 +136,12 @@ export interface IncomingMessage extends Readable {
   _dumped: boolean;
   setTimeout(msecs: number, callback?: () => void): this;
   _addHeaderLines(headers: string[], count: number): void;
+  _addHeaderLine(
+    this: { readonly joinDuplicateHeaders?: boolean },
+    name: string,
+    value: string,
+    into: IncomingMessage['headers'],
+  ): void;
   _dump(): void;
 }
 
@@ -198,9 +207,10 @@ const bindings: Record<string, () => unknown> = {
     stopPerf: () => gap('perf_hooks.PerformanceObserver.http'),
   }),
   'internal/streams/state': () => ({ getDefaultHighWaterMark }),
+  // Resets the realm's `Date` header: the host's, no program's, whose end would leave the date standing.
   'internal/timers': () => ({
     setUnrefTimeout: (run: () => void, ms: number) => {
-      (setTimeout(run, ms) as { unref?: () => void }).unref?.();
+      (hostSetTimeout(run, ms) as { unref?: () => void }).unref?.();
     },
   }),
   'internal/util/debuglog': () => ({ debuglog }),
@@ -267,8 +277,7 @@ export const validateHeaderValue = /* @__PURE__ */ node<(name: string, value: un
 );
 /** `res[kUniqueHeaders]`: the names the server's `uniqueHeaders` option joins with `; `. */
 export const kUniqueHeaders = /* @__PURE__ */ node<symbol>('_http_outgoing', 'kUniqueHeaders');
-export const parseUniqueHeadersOption = /* @__PURE__ */ node<(names: unknown) => object | null>(
-  '_http_outgoing',
-  'parseUniqueHeadersOption',
-);
+export const parseUniqueHeadersOption = /* @__PURE__ */ node<
+  (names: unknown) => { has(name: string): boolean } | null
+>('_http_outgoing', 'parseUniqueHeadersOption');
 export const kNeedDrain = /* @__PURE__ */ node<symbol>('internal/http', 'kNeedDrain');
