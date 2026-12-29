@@ -21,6 +21,10 @@ const bin = (name: string) =>
 const PACKAGES: Readonly<
   Record<string, { readonly fields: object; readonly files: Readonly<Record<string, string>> }>
 > = {
+  'optional-build@1.0.0': {
+    fields: { scripts: { install: 'node ../../a.js' } },
+    files: {},
+  },
   'plain@1.0.0': {
     fields: { bin: { plain: 'bin/plain.js' } },
     files: { 'bin/plain.js': bin('plain 1') },
