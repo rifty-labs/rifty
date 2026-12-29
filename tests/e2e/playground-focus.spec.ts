@@ -119,3 +119,77 @@ test('opening a file does not preselect all textual matches before the first cur
   await page.keyboard.press('ArrowRight');
   await expect(matches.first()).toBeVisible();
 });
+
+test('search shows literal matches in the launcher and the command palette', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  const search = launcher.getByRole('searchbox');
+  await search.fill('  eXpReSs  ');
+  const item = launcher.locator('[data-preset=express-sqlite]');
+  await expect(item).toBeVisible();
+  await expect.soft(item.locator('mark')).toHaveText(['Express', 'Express'], { timeout: 1200 });
+  await search.fill('+ SQLite');
+  await expect.soft(item.locator('mark')).toHaveText('+ SQLite', { timeout: 1200 });
+  await search.fill('');
+  await expect(item.locator('mark')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  const cmd = palette.getByRole('textbox');
+  await cmd.fill('ExPrEsS');
+  await expect.soft(palette.locator('mark')).toHaveText(['Express', 'Express'], { timeout: 1200 });
+  await cmd.fill('main.js');
+  const file = palette.getByRole('button', { name: /main\.js/ }).first();
+  await expect.soft(file.locator('mark')).toHaveText(['main.js', 'main.js'], { timeout: 1200 });
+  await cmd.fill('[');
+  await expect(palette.locator('mark')).toHaveCount(0);
+});
+
+test('a clicked folder has a focus outline distinct from the current file', async ({ page }) => {
+  await bootProjectFiles(page);
+  const src = page.getByRole('treeitem', { name: /^src\b/ });
+  await src.locator('.rf-row__name').click();
+  await expect(src).toBeFocused();
+  await expect(src).toHaveCSS('outline-style', 'solid', { timeout: 1200 });
+  await expect(page.getByRole('treeitem', { name: /^main\.js/ })).toHaveCSS(
+    'outline-style',
+    'none',
+  );
+});
+
+test('a laptop header uses spare width to explain the search scope', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const search = page.locator('[data-action=open-palette]');
+  expect(await search.innerText()).toContain('Search workspace');
+  expect(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
+  const name = page.locator('.rf-chip__name');
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('a narrow split leaves a full row for the tabs and indents wrapped imports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const lines = page.getByTestId('editor').locator('.view-line');
+  await expect(lines.first()).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  await expect(tabs).toHaveCount(4);
+  await expect
+    .configure({ soft: true })
+    .poll(
+      () =>
+        tabs.evaluateAll(
+          (rows) => new Set(rows.map((row) => row.getBoundingClientRect().top)).size,
+        ),
+      { timeout: 1500 },
+    )
+    .toBe(1);
+  const path = lines.filter({ hasText: './project-summary.js' });
+  await expect.soft(path).toHaveText(/^\s+'\.\/project-summary\.js'/, { timeout: 1500 });
+});

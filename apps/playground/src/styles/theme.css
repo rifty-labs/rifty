@@ -419,6 +419,10 @@ body {
     --rf-search-width: clamp(146px, 100vw - 1016px, 324px);
     gap: 8px;
   }
+  .rf-header:not(:has(a, .rf-project-save)),
+  .rf-header:not(:has(.rf-views, .rf-project-save)) {
+    --rf-search-width: clamp(214px, 100vw - 950px, 324px);
+  }
   .rf-header__actions {
     gap: 5px;
   }
@@ -429,13 +433,17 @@ body {
     margin-left: 3px;
   }
 }
-@media (max-width: 1329px) {
+/* Reserve the shortcut before adding detail to the prompt. */
+.rf-cmdbar {
+  container-type: inline-size;
+}
+@container (max-width: 267px) {
   .rf-cmdbar__hint span:last-child {
     display: none;
   }
 }
-@media (max-width: 1249px) {
-  .rf-cmdbar__hint span {
+@container (max-width: 193px) {
+  .rf-cmdbar__hint span:first-child {
     display: none;
   }
 }
@@ -471,7 +479,7 @@ body {
   }
   .rf-header:not(:has(.rf-views)) {
     display: grid;
-    --rf-search-width: 146px;
+    --rf-search-width: 232px;
   }
   .rf-header:not(:has(.rf-views)) .rf-cmdbar {
     width: 100%;
@@ -495,23 +503,25 @@ body {
     padding-inline: 6px;
   }
   .rf-cmdbar {
-    width: 92px;
+    flex: 1 0 92px;
+    max-width: 232px;
+    margin-inline: auto;
+    padding-inline: 8px;
+    justify-content: flex-start;
     gap: 6px;
   }
   .rf-cmdbar__hint {
     display: inline;
   }
-  .rf-cmdbar__hint span {
-    display: none;
+  @container (min-width: 119px) {
+    .rf-cmdbar .rf-kbd {
+      display: inline;
+    }
   }
 }
 @media (min-width: 990px) and (max-width: 1080px) {
   .rf-cmdbar {
-    width: 141px;
-    padding-inline: 8px;
-  }
-  .rf-cmdbar .rf-kbd {
-    display: inline;
+    flex-basis: 141px;
   }
 }
 @media (max-width: 470px) {
@@ -584,8 +594,18 @@ body {
     justify-content: flex-end;
     gap: 8px;
   }
-  .rf-header__actions .rf-views {
+  .rf-header__actions .rf-views,
+  .rf-header__actions .rf-tab-picker {
     margin-right: auto;
+  }
+  .rf-header__actions:has(.rf-tab-picker) {
+    gap: 5px;
+  }
+  .rf-header__actions .rf-views:has(+ .rf-tab-picker) {
+    margin-right: 1px;
+  }
+  .rf-header__actions .rf-tab-picker {
+    height: 30px;
   }
   .rf-header__project .rf-stop {
     border-left: 1px solid var(--rf-line-strong);
@@ -869,13 +889,20 @@ body {
   font-size: 13px;
 }
 .rf-scm__commitbtn:enabled {
-  color: var(--rf-accent-text);
-  background: var(--rf-accent-sel);
-  border-color: var(--rf-accent-border);
-}
-.rf-scm__commitbtn:enabled:hover {
   background: var(--rf-accent);
   color: var(--rf-accent-ink);
+  font-weight: 600;
+}
+.rf-scm__commitbtn:enabled:hover {
+  background: var(--rf-accent-hover);
+}
+.rf-app:has([data-sidebar="open"] .rf-scm__commitbtn:enabled) .rf-project-save:enabled {
+  color: var(--rf-text);
+  background: var(--rf-hover);
+  box-shadow: inset 0 0 0 1px var(--rf-control-line);
+}
+.rf-app:has([data-sidebar="open"] .rf-scm__commitbtn:enabled) .rf-project-save:enabled:hover {
+  background: var(--rf-hover-2);
 }
 .rf-scm__hint {
   text-align: center;
@@ -1124,7 +1151,7 @@ body {
 .rf-row[data-dim="true"] .rf-row__ico {
   color: rgba(255, 255, 255, 0.25);
 }
-.rf-row:focus-visible {
+.rf-row:focus {
   outline: 1px solid var(--rf-accent);
   outline-offset: -1px;
 }
@@ -1191,11 +1218,13 @@ body {
   color: var(--rf-text-dim);
   font-size: 12px;
   font-weight: 540;
+  text-decoration: underline;
+  text-decoration-color: var(--rf-text-muted);
+  text-underline-offset: 3px;
 }
 .rf-reveal-file:hover > :last-child {
   color: var(--rf-accent-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-color: currentColor;
 }
 .rf-row__name {
   flex: 1;
@@ -2091,13 +2120,13 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--rf-accent-text);
+  color: var(--rf-text-dim);
   border: 0;
   cursor: pointer;
   font: 540 12px / 20px var(--rf-font-sans);
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--rf-accent-sel);
+  background: var(--rf-hover);
 }
 .rf-launcher__more:hover,
 .rf-palette__more:hover {
@@ -2582,8 +2611,8 @@ button.rf-status__item:disabled {
 }
 .rf-btn--outline {
   background: transparent;
-  border-color: var(--rf-line-strong);
-  color: var(--rf-text-dim);
+  border-color: var(--rf-control-line);
+  color: var(--rf-text);
 }
 .rf-btn--outline:hover {
   background: var(--rf-hover);
@@ -2834,6 +2863,12 @@ button.rf-status__item:disabled {
 .rf-pcard[data-switch-disabled="false"]:hover,
 .rf-pcard--new:hover {
   background: var(--rf-hover);
+}
+.rf-launcher mark,
+.rf-palette__item mark {
+  color: #ffedbd;
+  background: #684f22;
+  border-radius: 2px;
 }
 /* The first available result is what Enter opens from search. */
 .rf-palette__item[data-active="true"]:enabled,

@@ -154,8 +154,11 @@ export function EditorHost(props: EditorHostProps) {
       lineHeight: props.compact ? 21 : 23,
       letterSpacing: props.narrowSplit ? -1.15 : 0,
       lineDecorationsWidth: props.narrowSplit ? 2 : props.compact ? 4 : 10,
-      wrappingIndent: props.narrowSplit ? 'same' : 'indent',
-      scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
+      lineNumbersMinChars: props.narrowSplit ? 2 : 3,
+      scrollbar: {
+        verticalScrollbarSize: props.narrowSplit ? 6 : props.compact ? 8 : 10,
+        horizontalScrollbarSize: 10,
+      },
       padding: props.compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
     editor = monaco.editor.create(container, {
@@ -166,13 +169,13 @@ export function EditorHost(props: EditorHostProps) {
       ...metrics(),
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
-      lineNumbersMinChars: 3,
       wordWrap: 'on',
-      // Prefer breaking at spaces over splitting paths, member expressions and calls.
+      wrappingIndent: 'indent',
+      // Break at spaces or before tags, keeping paths, members and calls intact.
       wordWrapBreakAfterCharacters:
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
       wordWrapBreakBeforeCharacters:
-        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', ''),
+        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', '<'),
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',

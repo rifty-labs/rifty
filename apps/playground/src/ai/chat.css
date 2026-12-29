@@ -277,6 +277,9 @@
   outline: 1px solid var(--rf-accent);
   outline-offset: -1px;
 }
+.rf-ai__compose[data-draft="true"]:focus-within {
+  outline-color: var(--rf-text-muted);
+}
 .rf-ai__compose[data-draft="true"] textarea {
   min-height: 58px;
 }

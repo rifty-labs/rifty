@@ -24,6 +24,7 @@ import { StarterContent } from './StartersTab.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { trackListScroll } from './list-scroll.ts';
+import { searchMatch } from './search-match.tsx';
 
 export interface PaletteItem {
   readonly id: string;
@@ -251,6 +252,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           {item.starter ? (
                             <StarterContent
                               preset={item.starter}
+                              query={query()}
                               action={query().trim() ? item.enter : undefined}
                             />
                           ) : (
@@ -267,12 +269,16 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                                 )}
                               </span>
                               <span class="rf-palette__item-label">
-                                <span>{item.label}</span>
+                                <span>{searchMatch(item.label, query())}</span>
                                 <Show when={item.currentProject}>
                                   <span class="rf-badge rf-badge--active">ACTIVE</span>
                                 </Show>
                               </span>
-                              {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
+                              {item.hint && (
+                                <span class="rf-palette__item-hint">
+                                  {searchMatch(item.hint, query())}
+                                </span>
+                              )}
                             </>
                           )}
                         </button>

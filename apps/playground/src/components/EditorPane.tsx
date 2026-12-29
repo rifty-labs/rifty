@@ -11,6 +11,7 @@ export function EditorPane(props: EditorHostProps) {
   return (
     <div class="rf-editorhost rf-card">
       <EditorTabs
+        pickerInToolbar={props.narrowSplit}
         tabs={props.tabState.tabs()}
         activeId={props.tabState.activeId()}
         onSelect={props.tabState.select}

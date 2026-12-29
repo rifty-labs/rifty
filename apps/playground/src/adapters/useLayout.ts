@@ -142,6 +142,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     headerTools,
     drawer,
     mode,
+    narrowSplit: () => geometry().optionalSplit && mode() === 'split',
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),
     toggleFocus,
     showView,

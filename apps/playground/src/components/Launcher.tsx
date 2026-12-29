@@ -250,7 +250,7 @@ export function Launcher(props: {
               <Show when={query() ? matchesProject() : props.tab === 'projects'}>
                 <ProjectsTab
                   projects={projects()}
-                  filtered={!!query()}
+                  query={query()}
                   inEditor={!props.firstRun}
                   scratch={scratch()}
                   activeId={props.activeId}

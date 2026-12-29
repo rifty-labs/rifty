@@ -4,6 +4,7 @@ import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { Icon } from './icons.tsx';
 import { moveMenuFocus } from './menu-keys.ts';
+import { searchMatch } from './search-match.tsx';
 
 export type RowAction = 'switch' | 'rename' | 'reset' | 'delete' | 'export';
 type Glyph = { text: string; color: string; label: string; port: number };
@@ -24,7 +25,7 @@ function EditedAt(props: { value: string }) {
 
 export function ProjectsTab(props: {
   projects: readonly Project[];
-  filtered?: boolean;
+  query?: string;
   inEditor?: boolean;
   scratch: Scratch | null;
   activeId: ActiveId;
@@ -61,7 +62,7 @@ export function ProjectsTab(props: {
               </span>
               <div class="rf-scratch__body">
                 <div class="rf-scratch__title">
-                  {scratchDisplayName(g.label)}
+                  <span>{searchMatch(scratchDisplayName(g.label), props.query)}</span>
                   <Show when={sc.dirty}>
                     <span class="rf-scratch__dot" aria-hidden="true" />
                   </Show>
@@ -70,7 +71,7 @@ export function ProjectsTab(props: {
                   </Show>
                 </div>
                 <div class="rf-scratch__sub">
-                  from {g.label} starter ·{' '}
+                  from {searchMatch(g.label, props.query)} starter ·{' '}
                   {sc.dirty ? 'edited just now · not yet saved' : 'no edits yet'}
                 </div>
               </div>
@@ -101,7 +102,7 @@ export function ProjectsTab(props: {
 
       <Show when={props.projects.length}>
         <div class="rf-projects__label">
-          Saved projects<Show when={props.filtered}> · {props.projects.length}</Show>
+          Saved projects<Show when={props.query}> · {props.projects.length}</Show>
         </div>
       </Show>
 
@@ -140,7 +141,7 @@ export function ProjectsTab(props: {
                     {g.text}
                   </span>
                   <span class="rf-pcard__name" title={p.name}>
-                    {p.name}
+                    {searchMatch(p.name, props.query)}
                   </span>
                   <Show when={active()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
@@ -160,7 +161,7 @@ export function ProjectsTab(props: {
                   </button>
                 </div>
                 <div class="rf-pcard__meta">
-                  {g.label}
+                  {searchMatch(g.label, props.query)}
                   {g.port ? ` · Port ${g.port}` : ''}
                 </div>
                 <Show when={active() && props.inEditor && !props.ownerBlocked}>
@@ -296,7 +297,7 @@ export function ProjectsTab(props: {
             );
           }}
         </For>
-        <Show when={!props.filtered}>
+        <Show when={!props.query}>
           <button
             type="button"
             class="rf-pcard rf-pcard--new"
@@ -306,7 +307,7 @@ export function ProjectsTab(props: {
           </button>
         </Show>
       </div>
-      <Show when={!props.filtered}>
+      <Show when={!props.query}>
         <div class="rf-projects__toolbar">
           <button
             type="button"

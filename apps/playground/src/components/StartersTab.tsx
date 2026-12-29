@@ -5,6 +5,7 @@ import { REPLACE_SCRATCH } from '../glue/project-display-name.ts';
 import { type StarterGroup, groupForPreset } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { Icon } from './icons.tsx';
+import { searchMatch } from './search-match.tsx';
 
 const FALLBACK_GLYPH_COLOR = 'rgba(255,255,255,0.7)';
 const NODE_RUNTIME_NOTE = `Node ${NODE_PROCESS_IDENTITY.versions.node.split('.')[0]} runtime`;
@@ -35,7 +36,7 @@ export function starterGroups(presets: readonly Preset[]) {
   })).filter((group) => group.items.length);
 }
 
-export function StarterContent(props: { preset: Preset; action?: string }) {
+export function StarterContent(props: { preset: Preset; query?: string; action?: string }) {
   const p = props.preset;
   return (
     <>
@@ -47,12 +48,12 @@ export function StarterContent(props: { preset: Preset; action?: string }) {
         {p.glyph?.text ?? p.label.slice(0, 1).toUpperCase()}
       </span>
       <span class="rf-starters__label">
-        {p.label}
+        <span>{searchMatch(p.label, props.query)}</span>
         <Show when={props.action === REPLACE_SCRATCH}>
           <small>Replaces scratch</small>
         </Show>
       </span>
-      <span class="rf-starters__blurb">{p.blurb}</span>
+      <span class="rf-starters__blurb">{searchMatch(p.blurb, props.query)}</span>
       <Show
         when={p.setup === 'instant'}
         fallback={
@@ -137,7 +138,11 @@ export function StartersTab(props: {
                     disabled={props.ownerBlocked}
                     onClick={() => props.onPick(p.id)}
                   >
-                    <StarterContent preset={p} action={lq() ? props.action?.(p.id) : undefined} />
+                    <StarterContent
+                      preset={p}
+                      query={lq()}
+                      action={lq() ? props.action?.(p.id) : undefined}
+                    />
                   </button>
                 )}
               </For>

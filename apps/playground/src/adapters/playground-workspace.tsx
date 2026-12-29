@@ -1,6 +1,8 @@
 import { type JSX, Show, createEffect } from 'solid-js';
+import { EditorSwitcher } from '../components/EditorTabs.tsx';
 import { Splitter } from '../components/Splitter.tsx';
 import { containTab } from '../components/contain-tab.ts';
+import type { EditorTabState } from '../components/editor-tab-state.ts';
 import { Icon } from '../components/icons.tsx';
 import { LAYOUT_BOUNDS, LAYOUT_DEFAULTS, type SidebarView } from '../glue/layout-store.ts';
 import { SidebarRecoveryAffordance } from './playground-sidebar-recovery.tsx';
@@ -23,7 +25,12 @@ export function TerminalToggle(props: { layout: LayoutController }) {
   );
 }
 
-export function WorkspaceViews(props: { layout: LayoutController; focusEditor(): void }) {
+export function WorkspaceViews(props: {
+  layout: LayoutController;
+  hasPreview: boolean;
+  tabs?: EditorTabState;
+  focusEditor(): void;
+}) {
   const { mode, geometry } = props.layout;
   const offerSplit = () =>
     geometry().splitWithRail || geometry().canSplit || geometry().optionalSplit;
@@ -43,42 +50,53 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
   }
 
   return (
-    <fieldset class="rf-views" aria-label="Workspace view" data-split={offerSplit() || undefined}>
-      <button
-        type="button"
-        aria-label={editorLabel()}
-        title={editorLabel()}
-        aria-pressed={view() === 'editor'}
-        onClick={(event) => switchTo('editor', event)}
-      >
-        <span>Editor</span>
-      </button>
-      <Show when={offerSplit()}>
+    <Show when={props.hasPreview && mode() !== 'terminal'}>
+      <fieldset class="rf-views" aria-label="Workspace view" data-split={offerSplit() || undefined}>
         <button
           type="button"
-          aria-label={splitLabel()}
-          title={
-            geometry().splitWithRail && !geometry().temporaryRail
-              ? 'Temporarily hide the sidebar to show both panes'
-              : splitLabel()
-          }
-          aria-pressed={view() === 'split'}
-          onClick={(event) => switchTo('split', event)}
+          aria-label={editorLabel()}
+          title={editorLabel()}
+          aria-pressed={view() === 'editor'}
+          onClick={(event) => switchTo('editor', event)}
         >
-          <span>Split</span>
+          <span>Editor</span>
         </button>
+        <Show when={offerSplit()}>
+          <button
+            type="button"
+            aria-label={splitLabel()}
+            title={
+              geometry().splitWithRail && !geometry().temporaryRail
+                ? 'Temporarily hide the sidebar to show both panes'
+                : splitLabel()
+            }
+            aria-pressed={view() === 'split'}
+            onClick={(event) => switchTo('split', event)}
+          >
+            <span>Split</span>
+          </button>
+        </Show>
+        <button
+          type="button"
+          aria-label={previewLabel()}
+          aria-controls="rf-preview"
+          title={previewLabel()}
+          aria-pressed={view() === 'preview'}
+          onClick={(event) => switchTo('preview', event)}
+        >
+          <span>Preview</span>
+        </button>
+      </fieldset>
+      <Show when={props.layout.narrowSplit() && props.tabs}>
+        {(tabs) => (
+          <EditorSwitcher
+            tabs={tabs().tabs()}
+            activeId={tabs().activeId()}
+            onSelect={(id) => tabs().select(id)}
+          />
+        )}
       </Show>
-      <button
-        type="button"
-        aria-label={previewLabel()}
-        aria-controls="rf-preview"
-        title={previewLabel()}
-        aria-pressed={view() === 'preview'}
-        onClick={(event) => switchTo('preview', event)}
-      >
-        <span>Preview</span>
-      </button>
-    </fieldset>
+    </Show>
   );
 }
 
