@@ -78,16 +78,27 @@ interface ClonePlan {
   readonly depth?: number;
   readonly singleBranch: boolean;
   readonly noTags: boolean;
+  readonly noCheckout: boolean;
+  readonly recurseSubmodules: boolean;
+  readonly ref?: string;
 }
 
 export function parseClone(args: readonly string[]): ClonePlan {
   const { options, operands } = parseOptions(CLONE, args.slice(1));
-  const on: Record<string, boolean> = { quiet: false, tags: true };
+  const on: Record<string, boolean> = { quiet: false, tags: true, checkout: true };
   let depth: number | undefined;
-  for (const { name, value = '' } of options) {
+  let ref: string | undefined;
+  let recurseSubmodules = false;
+  for (const { name, value } of options) {
     const bare = name.replace(/^no-/, '');
     if (bare === 'single-branch' || Object.hasOwn(on, bare)) on[bare] = bare === name;
-    else if (name === 'depth') {
+    else if (bare === 'recursive' || bare === 'recurse-submodules') {
+      if (value !== undefined) throw lacking(CLONE, 'recurse-submodules');
+      recurseSubmodules = name === bare;
+    } else if (name === 'branch') {
+      if (!value) throw lacking(CLONE, 'branch');
+      ref = value;
+    } else if (name === 'depth' && value !== undefined) {
       if (!/^-?\d+$/.test(value))
         throw new GitUsageError(`transport: invalid depth option '${value}'`, 128);
       depth = Number(value);
@@ -103,6 +114,9 @@ export function parseClone(args: readonly string[]): ClonePlan {
     quiet: on.quiet === true,
     singleBranch: on['single-branch'] ?? depth !== undefined,
     noTags: !on.tags,
+    noCheckout: !on.checkout,
+    recurseSubmodules,
+    ...(ref === undefined ? {} : { ref }),
     ...(dir === undefined ? {} : { dir }),
     ...(depth === undefined ? {} : { depth }),
   };
@@ -194,6 +208,9 @@ export async function doClone(
     if (!quiet) ctx.stderr.write(`Cloning into '${display}'...\n`);
     const { empty } = await gitAt(target).clone({
       url,
+      ...(plan.ref && { ref: `refs/heads/${plan.ref}` }),
+      ...(plan.recurseSubmodules && { recurseSubmodules: true }),
+      ...(plan.noCheckout && { noCheckout: true }),
       ...(depth !== undefined ? { depth } : {}),
       ...(singleBranch ? { singleBranch } : {}),
       ...(noTags ? { noTags } : {}),

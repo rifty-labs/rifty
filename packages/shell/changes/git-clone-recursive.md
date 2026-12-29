@@ -1,0 +1,1 @@
+- `git clone` supports `--recursive` and `--recurse-submodules` on trees without submodules, `-b <branch>` and `--no-checkout`.

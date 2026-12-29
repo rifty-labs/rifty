@@ -125,6 +125,7 @@ export interface CloneArgs {
   depth?: number;
   noTags?: boolean;
   noCheckout?: boolean;
+  recurseSubmodules?: boolean;
 }
 
 /** Args for `fetch()` — `url`/`remote` optional (fall back to the remote's config). */

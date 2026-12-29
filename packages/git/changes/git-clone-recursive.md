@@ -1,0 +1,1 @@
+- Clone records submodule activation and checks the selected tree for gitlinks before writing working files. An explicit heads ref selects the branch even beside a tag with the same name.

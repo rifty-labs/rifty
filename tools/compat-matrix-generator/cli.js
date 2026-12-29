@@ -536,6 +536,11 @@ const matrices = [
         'Over rifty `node:http` egress; real `git http-backend` clone integration-tested (canonical objects end-to-end). `clone` writes a NEW subdirectory (url basename or explicit `<dir>`), not the cwd; no URL exits 129 with usage; a non-empty destination is refused (`fatal: destination path … already exists…`, exit 128). `fetch`/`pull`/`push` accept a remote NAME (`git push origin main`) resolved from config — not mistaken for a URL transport; `clone`/`fetch` parse `--depth` and `--single-branch`; `clone` parses `--no-tags`; `fetch --deepen=<n>` extends a shallow clone by n commits. `fetch` parses single `src:dst` refspecs plus `--tags`/`--prune`/`--prune-tags`; without `--tags` it brings no new tags, and `src:dst` makes no local branch (backlog `shell/git-fetch-tags`); `FETCH_HEAD` holds the one branch asked for; multi/wildcard refspecs stay loud ceilings; where `remote.<name>.fetch` names the current branch `fetch` is refused as in git, and so is `pull`, which in git moves the branch and the files (`git.pull.into-current-branch`); `push`: see Limitations',
       ],
       [
+        '`clone --recursive` / `--recurse-submodules`, `-b` / `--branch`, `-n` / `--no-checkout`',
+        '⚠️',
+        'Recursion writes `submodule.active = .`. An explicit branch wins over a tag of the same name. A tag alone is refused (`git.clone.branch`). With `-n` the clone has HEAD but no index or working files. Recursive clone refuses a submodule pathspec or a gitlink in the selected tree before writing working files, even with `-n` (`git.clone.recurse-submodules`, 128). It removes a destination it created. Git skips submodules with `-n` and keeps the parent after a submodule download fails (1).',
+      ],
+      [
         '`corsProxy`',
         '✅',
         '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` given with `-c`, then that in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the variable, not that of `-c` or the realm, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
