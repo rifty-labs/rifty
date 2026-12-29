@@ -3,24 +3,27 @@
  * command line's options, read once from the process it was given (`process.execArgv`, `argv`,
  * `env`) — whichever launcher made it. The one place an option takes effect.
  */
+import { loadBuiltin } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type NodeCommandLine,
   nodeOptionGap,
   parseNodeCommandLine,
-  refuseNodeCoverage,
 } from '../internal/node-command-line.ts';
 import {
   installNodeStartupOptions,
   nodeStartupOptions,
   tellUndelivered,
 } from '../internal/node-startup-options.ts';
-import { startSourceMaps } from '../source-maps/index.ts';
+import { sourceMapCache, startSourceMaps } from '../source-maps/index.ts';
 import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
+import { coverProcess } from './node-members/index.ts';
 import { exitStateOf } from './process-lifecycle-events.ts';
 
 interface StartingProcess {
+  readonly pid?: number;
   readonly argv?: readonly string[];
   readonly execArgv?: readonly string[];
   readonly env?: Record<string, string | undefined>;
@@ -71,13 +74,24 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
     process?.exit?.(9);
   }
   if (gap !== null) throw nodeOptionGap(gap);
-  // Before the files: Node writes no coverage for a setting it reads from one.
-  if (!worker) refuseNodeCoverage(env);
   // The program is behind the line's options (`classifyNodeInvocation`); a Worker takes no `--watch`.
   const [program] = worker || values.get('--watch') !== true ? [] : positionals;
   // Named after the program only, a file gives its NODE_OPTIONS and nothing else (Node). A watcher
   // leaves them to its child, which reads them anew.
   const named = values.has('--env-file') || values.has('--env-file-if-exists');
+  // Before the files: Node writes no coverage for a setting it reads from one. A watcher runs no program.
+  if (env.NODE_V8_COVERAGE && process !== undefined && program === undefined) {
+    const directory = env.NODE_V8_COVERAGE;
+    env.NODE_V8_COVERAGE = normalizePath(directory[0] === '/' ? directory : `${cwd}/${directory}`);
+    coverProcess({
+      of: process,
+      vfs,
+      directory: env.NODE_V8_COVERAGE,
+      threadId: () => (loadBuiltin('worker_threads') as { threadId: number }).threadId,
+      sourceMaps: sourceMapCache,
+      tell: (text) => process.stderr?.write(text),
+    });
+  }
   if (named && program === undefined) assignMissing(env, found);
   // Node runs a Worker's program whatever `--check` says.
   installNodeStartupOptions(

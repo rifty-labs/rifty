@@ -9,4 +9,6 @@ export const coverage: {
   edits:
     | ((source: string, file: string, module: boolean, head?: number) => readonly EsmEdit[])
     | undefined;
-} = { edits: undefined }; // its own: a guest may lend one through `Object.prototype`
+  /** `NODE_V8_COVERAGE`'s: the file of what ran since the last one; after `stop` there is none. */
+  process: { readonly of: object; write(): void; stop(): void } | undefined;
+} = { edits: undefined, process: undefined }; // its own: a guest may lend one through `Object.prototype`

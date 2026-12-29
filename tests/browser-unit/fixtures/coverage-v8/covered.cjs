@@ -1,0 +1,36 @@
+const mode = process.argv[2];
+function f(x) {
+  return x ? 1 : 2;
+}
+f(1);
+const { NODE_V8_COVERAGE: dir } = process.env;
+if (dir !== require('node:path').resolve('cov')) console.log('not absolute', dir);
+if (mode === 'child') {
+  const { spawnSync } = require('node:child_process');
+  process.stdout.write(spawnSync(process.execPath, ['pick.cjs'], { env: {} }).stdout);
+}
+if (mode === 'thread') new (require('node:worker_threads').Worker)('./pick.cjs');
+if (mode === 'thread without')
+  new (require('node:worker_threads').Worker)('./pick.cjs', { env: {} });
+if (mode === 'exit') process.exit(3);
+if (mode === 'throw') throw new Error('x');
+if (mode === 'reject') Promise.reject(new Error('y'));
+if (mode === 'reallyExit') process.reallyExit(4);
+if (mode === 'take') {
+  const v8 = require('node:v8');
+  // Node writes two of one millisecond over each other.
+  const later = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  console.log(v8.takeCoverage());
+  f();
+  later();
+  v8.takeCoverage();
+  f(0);
+  later();
+}
+if (mode === 'delete') process.env.NODE_V8_COVERAGE = undefined;
+if (mode === 'on exit') {
+  process.on('exit', () => {
+    f();
+    require('./pick.cjs');
+  });
+}

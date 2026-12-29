@@ -8,6 +8,7 @@ import { setInternalPrepareStackTrace } from '../internal/error-stack-hook.ts';
 import { validators } from '../internal/node-validators.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { magicComment } from './mapping-url.ts';
 import type {
   MappedFile,
@@ -166,6 +167,12 @@ export function findSourceMap(sourceURL: unknown): object | undefined {
   return known === undefined && pending.size === 0 ? undefined : node().findSourceMap(sourceURL);
 }
 
+/** What Node's reader keeps, for the file of `NODE_V8_COVERAGE`. */
+export function sourceMapCache(): object | undefined {
+  const { node: known, pending } = record();
+  return known === undefined && pending.size === 0 ? undefined : node().cache();
+}
+
 /** A line of a source of `map`, {@link findSourceMap}'s. */
 export const getSourceLine: SourceMaps['getSourceLine'] = (map, source, line) =>
   node().getSourceLine(map, source, line);
@@ -185,11 +192,12 @@ const matches = (pattern: RegExp, text: string): boolean =>
 
 /**
  * A module compiled from `source` under `file`, its name in a stack: Node keeps its map while source
- * maps are on, for a CommonJS one as long as there is its `module`.
+ * maps are on or coverage is measured, for a CommonJS one as long as there is its `module`.
  */
 export function keepSourceMap(file: string, source: string, module?: object): void {
   const { pending, files, modules, esModules, support } = record();
-  if (!support.enabled || (!support.nodeModules && matches(UNDER_NODE_MODULES, file))) return;
+  if (!support.enabled && coverage.process === undefined) return;
+  if (!support.nodeModules && matches(UNDER_NODE_MODULES, file)) return;
   const sourceType = module === undefined ? 'module' : 'commonjs';
   const mappingURL = magicComment(source, 'sourceMappingURL', sourceType);
   if (mappingURL === undefined) return;

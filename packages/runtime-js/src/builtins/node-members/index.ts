@@ -20,6 +20,7 @@ import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { installMark, markOf } from '../../module-loader/async-context-rewrite.ts';
 import { coverage } from '../../module-loader/coverage-edits.ts';
 import { inspect } from '../../repl/inspect.ts';
+import type { CoveredProcess } from '../../v8-coverage/process.ts';
 import { cpuUsage } from '../cpu-usage.ts';
 import { nodeMembersOver } from './from-file.ts';
 import type { members as contents } from './members.ts';
@@ -65,6 +66,7 @@ function members(): Members {
   return file;
 }
 
+export const coverProcess = (process: CoveredProcess): void => members().coverProcess(process);
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => members().cluster.cluster();
 

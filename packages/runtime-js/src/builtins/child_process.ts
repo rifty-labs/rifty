@@ -491,7 +491,7 @@ function spawnViaSameRealm(
   const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
-  const env = snapshotChildEnvironment(opts.env, parent.env, true);
+  const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(parent.cwd, opts.cwd, args[0]);
   const resolvedArgs =
     execution.entryPath === undefined ? args.slice() : [execution.entryPath, ...args.slice(1)];

@@ -1,7 +1,6 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
-import { refuseNodeCoverage } from '../internal/node-command-line.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -194,7 +193,6 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
 export function snapshotChildEnvironment(
   supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
-  node = false,
 ): Record<string, string> {
   const pairs: [string, string][] = [];
   const env: Readonly<Record<string, unknown>> = supplied || inherited;
@@ -203,11 +201,11 @@ export function snapshotChildEnvironment(
     const value = env[key];
     if (value !== undefined) pairs.push([key, `${value as string}`]);
   }
+  // Node hands it down, to measure what a program starts with an environment of its own.
+  if (supplied && inherited.NODE_V8_COVERAGE && !Object.hasOwn(supplied, 'NODE_V8_COVERAGE'))
+    pairs.push(['NODE_V8_COVERAGE', inherited.NODE_V8_COVERAGE]);
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
-  const snapshot = Object.fromEntries(pairs);
-  // Fail before spawn: a coverage runner could report success even after a child's failure.
-  if (node) refuseNodeCoverage(snapshot);
-  return snapshot;
+  return Object.fromEntries(pairs);
 }
 
 function chunkBytes(chunk: unknown): Uint8Array {

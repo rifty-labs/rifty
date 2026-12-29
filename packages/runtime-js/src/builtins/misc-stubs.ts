@@ -6,6 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { getHeapSpaceStatistics, setFlagsFromString } from './loud-members.ts';
 import { lateMembers } from './node-members/index.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
@@ -27,9 +28,24 @@ function loudProxy(name: string): Record<string, unknown> {
   );
 }
 
+/** Without `NODE_V8_COVERAGE` they do nothing, as Node's. */
+function takeCoverage(): void {
+  coverage.process?.write();
+}
+function stopCoverage(): void {
+  coverage.process?.stop();
+}
+
 let v8: Record<string, unknown> | undefined;
 export function v8Module(): Record<string, unknown> {
-  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, setFlagsFromString, ...createSerdes() };
+  v8 ??= {
+    getHeapStatistics,
+    getHeapSpaceStatistics,
+    setFlagsFromString,
+    takeCoverage,
+    stopCoverage,
+    ...createSerdes(),
+  };
   return v8;
 }
 

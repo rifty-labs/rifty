@@ -15,6 +15,7 @@ import { loopTime } from '@riftydev/io/internal';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { inspect } from '../../repl/inspect.ts';
+import { coverProcess } from '../../v8-coverage/process.ts';
 import { sessionClass } from '../../v8-coverage/session.ts';
 import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
@@ -240,6 +241,7 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  coverProcess,
   get inspector() {
     return { Session: sessionClass(false) };
   },

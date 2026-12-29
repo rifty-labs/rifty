@@ -34,7 +34,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     url: 'URLPattern fileURLToPathBuffer',
     util: '_errnoException _exceptionWithHostPort convertProcessSignalToExitCode setTraceSigInt',
     'util/types': 'isExternal isFloat16Array',
-    v8: 'GCProfiler cachedDataVersionTag getCppHeapStatistics getHeapCodeStatistics getHeapSnapshot isStringOneByteRepresentation promiseHooks queryObjects setHeapSnapshotNearHeapLimit startCpuProfile startupSnapshot stopCoverage takeCoverage writeHeapSnapshot',
+    v8: 'GCProfiler cachedDataVersionTag getCppHeapStatistics getHeapCodeStatistics getHeapSnapshot isStringOneByteRepresentation promiseHooks queryObjects setHeapSnapshotNearHeapLimit startCpuProfile startupSnapshot writeHeapSnapshot',
     vm: 'createScript measureMemory',
     worker_threads:
       'SHARE_ENV isInternalThread locks moveMessagePortToContext postMessageToThread resourceLimits threadName',
