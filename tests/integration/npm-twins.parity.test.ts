@@ -123,7 +123,7 @@ const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
 
 interface Row {
   readonly title: string;
-  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: Strings }>[];
+  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: object }>[];
   /** The version asked for, where that is the replaced package's. */
   readonly wanted?: string;
 }
@@ -133,13 +133,20 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     Object.fromEntries(names.map((of) => [asker(of), '1.0.0']));
   const overridden = [name, twin].flatMap((of) =>
     VERSIONS[of]!.flatMap((version) =>
-      [{ [of]: version }, { [of]: `^${version}` }, { [`${of}@>=0.1`]: version }].flatMap(
-        (overrides) =>
-          [askFor(name), askFor(name, twin)].map((dependencies) => ({
+      [
+        { [of]: version },
+        { [of]: `^${version}` },
+        { [`${of}@>=0.1`]: version },
+        { [asker(name)]: { [of]: version } },
+      ].flatMap((overrides) =>
+        [askFor(name), askFor(name, twin)].map((dependencies) => {
+          const wanted = Object.values(overrides)[0]!;
+          return {
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
-            steps: [{ dependencies, overrides: overrides as Strings }],
-            ...(of === name && { wanted: Object.values(overrides)[0]! }),
-          })),
+            steps: [{ dependencies, overrides }],
+            ...(of === name && { wanted: typeof wanted === 'string' ? wanted : version }),
+          };
+        }),
       ),
     ),
   );

@@ -10,7 +10,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
 import { parseNpmAlias } from './npm-alias.ts';
-import type { OverrideMap } from './overrides.ts';
+import { type OverrideMap, withoutNested } from './overrides.ts';
 
 export interface NormalizedInstallRequest {
   readonly dependencies: Record<string, string>;
@@ -139,7 +139,7 @@ async function readRootPackageJson(
     dependencies: readStringRecord(raw, 'dependencies'),
     devDependencies: readStringRecord(raw, 'devDependencies'),
     optionalDependencies: readStringRecord(raw, 'optionalDependencies'),
-    overrides: readStringRecord(raw, 'overrides'),
+    overrides: readStringRecord({ overrides: withoutNested(raw.overrides) }, 'overrides'),
   };
 }
 
@@ -225,8 +225,6 @@ function isGithubShorthand(spec: string): boolean {
 }
 
 function unsupportedOverrideTargetSpec(target: string): string | null {
-  // npm resolves `$name` against the root manifest's dependencies (ADR-0451).
-  if (target.startsWith('$')) return 'override-reference';
   const raw = target.trim();
   const withoutAlias = /^npm:/i.test(raw) ? raw.slice(4) : raw;
   const direct = unsupportedDependencySpec(withoutAlias);

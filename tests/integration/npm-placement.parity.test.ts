@@ -239,8 +239,11 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-const manifest = (dependencies: Dependencies, bundleDependencies?: readonly string[]) =>
-  JSON.stringify({ name: 'app', version: '1.0.0', dependencies, bundleDependencies });
+const manifest = (
+  dependencies: Dependencies,
+  bundleDependencies?: readonly string[],
+  overrides?: object,
+) => JSON.stringify({ name: 'app', version: '1.0.0', dependencies, bundleDependencies, overrides });
 
 function runNpm(cwd: string, command: 'install' | 'ci'): Promise<void> {
   const env = {
@@ -288,6 +291,11 @@ async function project() {
   return {
     vfs,
     reinstall,
+    ci: () =>
+      install({
+        ...{ vfs, cwd: '/project', registry, runtimeTier: 'coi', onSubstitution },
+        frozenLockfile: true,
+      }),
     lock: () => vfs.readFileText('/project/package-lock.json'),
     async install(dependencies: Dependencies, bundles?: readonly string[]): Promise<Tree> {
       await vfs.writeFile('/project/package.json', manifest(dependencies, bundles));
@@ -681,5 +689,101 @@ describe('recorded sets', () => {
       'node_modules/express/node_modules/type-is needs content-type@^2.0.0, finds 1.0.5',
     ]);
     expect(wrongDependencies(step!, await app.install(step!))).toEqual([]);
+  });
+});
+
+/** Dependencies and `overrides` of each step. */
+type Overridden = readonly (readonly [Dependencies, object?])[];
+const errorOf = async (install: Promise<unknown>): Promise<string> =>
+  install.then(
+    () => 'installed',
+    (error: Error) => error.message,
+  );
+
+describe("npm's own `overrides`", () => {
+  it.each<[string, Overridden]>([
+    ['below one package', [[{ host: '1.0.0' }, { host: { tool: '2.0.0' } }]]],
+    ['two levels down', [[{ host: '1.0.0' }, { host: { tool: { zdep: '2.0.0' } } }]]],
+    [
+      'a package and what is below it',
+      [
+        [
+          { host: '1.0.0', left: '1.0.0' },
+          { tool: { '.': '1.0.0', zdep: '2.0.0' }, mid: '1.0.0' },
+        ],
+      ],
+    ],
+    ["the project's own version", [[{ host: '1.0.0', zdep: '1.0.0' }, { zdep: '$zdep' }]]],
+    [
+      'the same, below one package',
+      [[{ host: '1.0.0', zdep: '1.0.0' }, { host: { zdep: '$zdep' } }]],
+    ],
+    [
+      'a tag, an alias',
+      [[{ host: '1.0.0' }, { host: { tool: 'latest', zdep: 'npm:leaf@2.0.0' } }]],
+    ],
+    [
+      'a key with a range',
+      [
+        [
+          { host: '1.0.0', left: '1.0.0', right: '1.0.0' },
+          { right: { 'leaf@1': '2.0.0', 'mid@2': '1.0.0' } },
+        ],
+      ],
+    ],
+    [
+      'the first key that fits is the one',
+      [[{ host: '1.0.0' }, { 'zdep@2': { '.': '1.0.0' }, zdep: '2.0.0' }]],
+    ],
+    [
+      'the same, the other way round',
+      [[{ host: '1.0.0' }, { zdep: '2.0.0', 'zdep@2': { '.': '1.0.0' } }]],
+    ],
+    ['a peer', [[{ outer: '1.0.0', core: '2.0.0' }, { outer: { plugin: { core: '$core' } } }]]],
+    [
+      'added over a lock, changed, taken away',
+      [
+        [{ host: '1.0.0', left: '1.0.0' }],
+        [{ host: '1.0.0', left: '1.0.0' }, { host: { tool: '2.0.0' } }],
+        [
+          { host: '1.0.0', left: '1.0.0' },
+          { host: { zdep: '1.0.0' }, left: { mid: '1.0.0' } },
+        ],
+        [{ host: '1.0.0', left: '1.0.0' }],
+      ],
+    ],
+  ])('%s', ROW, async (_, steps) => {
+    const app = await project();
+    const cwd = await mkdtemp(join(scratch, 'npm-'));
+    for (const [dependencies, overrides] of steps) {
+      const text = manifest(dependencies, undefined, overrides);
+      await writeFile(join(cwd, 'package.json'), text);
+      await runNpm(cwd, 'install');
+      await app.vfs.writeFile('/project/package.json', text);
+      await app.reinstall();
+      const lock = await readFile(join(cwd, 'package-lock.json'), 'utf8');
+      expect(await app.lock()).toBe(lock);
+      const { '': _root, ...tree } = JSON.parse(lock).packages;
+      const onNode = versions(onDisk(tree));
+      expect(versions(await installed(app.vfs, ''))).toEqual(onNode);
+      await app.ci();
+      expect(versions(await installed(app.vfs, ''))).toEqual(onNode);
+    }
+  });
+
+  it.each<[string, Dependencies, object]>([
+    ['another version of a direct dependency', { host: '1.0.0' }, { host: { '.': '2.0.0' } }],
+    ['a reference to nothing', { host: '1.0.0' }, { zdep: '$absent' }],
+    ['a tag nobody has', { host: '1.0.0' }, { host: { zdep: 'nope' } }],
+  ])('refused in its words: %s', ROW, async (_, dependencies, overrides) => {
+    const text = manifest(dependencies, undefined, overrides);
+    const cwd = await mkdtemp(join(scratch, 'npm-'));
+    await writeFile(join(cwd, 'package.json'), text);
+    const theirs = await errorOf(runNpm(cwd, 'install'));
+    const app = await project();
+    await app.vfs.writeFile('/project/package.json', text);
+    const ours = await errorOf(app.reinstall());
+    expect(theirs).toContain(ours.split('\n')[0]);
+    expect(await app.vfs.exists('/project/package-lock.json')).toBe(false);
   });
 });
