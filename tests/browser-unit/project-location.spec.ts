@@ -209,13 +209,13 @@ for (const location of [
     label: 'default',
     publicProjectRoot: undefined,
     root: '/home/project',
-    rootListing: ['home', 'tmp'],
+    rootListing: ['bin', 'home', 'tmp', 'usr'],
   },
   {
     label: 'second',
     publicProjectRoot: '/srv/app',
     root: '/srv/app',
-    rootListing: ['home', 'srv', 'tmp'],
+    rootListing: ['bin', 'home', 'srv', 'tmp', 'usr'],
   },
 ] as const) {
   test(`${location.label} location: guest namespace and the Vite 7 starter at ${location.root}`, async ({

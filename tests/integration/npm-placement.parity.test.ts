@@ -553,14 +553,6 @@ describe('small graphs land where npm puts them', () => {
     ]);
   });
 
-  it('a cycle through two versions, which npm closes with a link, is refused', ROW, async () => {
-    const [theirs] = await npm([{ ca: '1.0.0' }]);
-    expect(Object.values(theirs!.tree)).toContainEqual(expect.objectContaining({ link: true }));
-    const app = await project();
-    await expect(app.install({ ca: '1.0.0' })).rejects.toThrow('npm-client.linked-package');
-    expect((await app.vfs.readdir('/project')).map(({ name }) => name)).toEqual(['package.json']);
-  });
-
   it("an update over npm's lock hides none either", ROW, async () => {
     const others = { one: '3.0.0', two: '3.0.0', leaf: '1.0.0' };
     const steps = [

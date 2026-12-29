@@ -56,6 +56,8 @@ const hosted = (cwd: string, env: Env) =>
       GIT_CONFIG_KEY_0: 'maintenance.auto',
       GIT_CONFIG_VALUE_0: 'false',
       LC_ALL: 'C',
+      // After 2 s of work (a loaded machine) `reset --hard` tells "Updating files" on stderr.
+      GIT_PROGRESS_DELAY: '100000',
       GIT_CEILING_DIRECTORIES: root,
       ...env,
     },

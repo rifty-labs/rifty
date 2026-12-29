@@ -499,6 +499,12 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     // Its host passes it on, with the cookies.
     if (frame.headers && !frame.passed) return;
     const sent = headerOf(own, 'sec-websocket-key');
+    // Reads bytes: an `https.Server`.
+    const tls = server[acceptBytes] !== undefined;
+    if (frame.tls && !tls) {
+      refuse(cid, 'no TLS here');
+      return;
+    }
     if (server.listenerCount('upgrade') === 0) {
       // A page has no other way to ask: it hears nobody at its `probe`.
       if (sent) channel.postMessage({ type: 'plain', cid } satisfies WebSocketBridgeFrame);
@@ -532,7 +538,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       cid,
       url: frame.url,
       protocols,
-      encrypted: url.protocol === 'wss:',
+      encrypted: tls || url.protocol === 'wss:',
       key,
       handle: connection.handle,
       sendBridgeFrame: (reply) => {

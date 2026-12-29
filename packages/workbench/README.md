@@ -422,7 +422,7 @@ you trust (compat: Registries and keys).
 ## Dependency snapshot production
 
 Node22+; only installed packages are needed. Supply a registry accessible to the
-CI environment and an npm v3 lockfile. No builder credential manager or new
+CI environment and an npm v2 or v3 lockfile. No builder credential manager or new
 package compatibility is implied.
 
 ```js
@@ -554,7 +554,7 @@ outside the project payload. See ADR-0394.
 ### First-install lockfile
 
 `firstMaterialization: { kind: 'install', lockfile }` supplies npm
-`package-lock.json` text (lockfileVersion 3) for the project's FIRST install
+`package-lock.json` text (lockfileVersion 2 or 3) for the project's FIRST install
 only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the

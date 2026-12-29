@@ -144,6 +144,16 @@ describe('extractTarGz — typeflag handling', () => {
   });
 });
 
+// `nopt` 1.0.10 of 2011 is 10240 bytes, most of them this; npm unpacks it.
+it.each([1, 9, 512, 7000])('leaves %i zeros behind the end of the gzip', async (length) => {
+  const body = enc.encode('text');
+  const bytes = await gzip(
+    concat(buildHeader('package/a', body.length), padToBlock(body), trailer),
+  );
+  const { files } = await extractPackageTarGz(concat(bytes, new Uint8Array(length)));
+  expect(files).toEqual({ a: body });
+});
+
 describe('extractPackageTarGz — modes as npm leaves them', () => {
   // `npm install ./pkg.tgz` (npm 11, Node 24.16.0, umask 022) on these tar modes, `stat -c %a`.
   const NPM: ReadonlyArray<readonly [number, number]> = [
