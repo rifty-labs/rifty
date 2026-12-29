@@ -17,8 +17,9 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Sync compile with an async importer | ⚠️ | Pure Sass throws a clean Exception; real sass-embedded deadlocks the event loop. Rifty preserves the loud throw and records the deliberate divergence. |
 | Direct Compiler and AsyncCompiler construction | ❌ | Exact embedded starts a refed Dart child before rejecting construction; the no-runtime-asset facade cannot reproduce that lifecycle. Throws `NotImplementedError('sass-embedded.compiler-construction-liveness')`. |
 | Initialized compiler internal reflection | ❌ | Exact embedded exposes live Dart process and dispatcher internals. The no-runtime facade does not fabricate those values; ownKeys and each get/has/own-descriptor access to the observed embedded-only names stay loud, while pure-only _disposed remains absent. Throws `NotImplementedError('sass-embedded.compiler-internal-reflection')`. |
+| The betas and the release candidate of 1.0.0 | ❌ | No `sass` of that version is published, or it lacks `compileString` (before 1.45): refused at install or where it is loaded. No range picks them; the first release after them is 1.49.7. Throws `NotImplementedError('sass-embedded.version')`. |
 | Sass CLI/bin | ❌ | The materialized sass bin is a loud gap; the acquired pure-Sass bin never leaks. Throws `NotImplementedError('sass-embedded.cli')`. |
-| Watch mode and @parcel/watcher | ❌ | Watch mode is outside the proven facade; @parcel/watcher is never acquired. Throws `NotImplementedError('sass-embedded.watch')`. |
+| Watch mode and @parcel/watcher | ❌ | Watch mode is outside the proven facade; `sass` gets no `@parcel/watcher` of its own (one the project asks for stays). Throws `NotImplementedError('sass-embedded.watch')`. |
 | TypeScript declaration surface | ❌ | No TypeScript declarations or types target are published; exact declaration materialization remains unsupported. |
 
 ## Test Sources
