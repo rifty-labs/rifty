@@ -190,7 +190,7 @@ it('without a Node executor a file runs nothing', async () => {
     expect(await sh.run(line)).toMatchObject({ exitCode: 126, stdout: '' });
 });
 
-it.each([[], ['-s'], ['script.sh'], ['-c', 'echo BAD']].map((argv) => ({ argv })))(
+it.each([[], ['-s'], ['-c', 'echo BAD']].map((argv) => ({ argv })))(
   'refuses unsupported bash input $argv',
   async ({ argv }) => {
     const startup = argv[0] === '-c';

@@ -6,11 +6,11 @@
  * package entries only, as a host on published packages writes it (map item 7): the Worker's
  * dispatch (`startNoCoiWorker`, stock's too), the owner core with the set's own composition
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
- * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in the
- * owner's rows. OPFS storage left with row 6, the project command with row 5 (an entry may hand it),
+ * (`no-coi-frontend-build-child.ts`), the child stage's, which the owner caches, so that module's
+ * imports count in the owner's rows. OPFS storage left with row 6, the project command with row 5 (an entry may hand it),
  * the npm installer and twin preparation with row 7 (the child module hands twin preparation's
- * absence too). The child module calls the shipped child starter (`installNoCoiChildWorker`) with
- * the set's list, as the stock child does.
+ * absence too). The child module exports a starter that calls the shipped one
+ * (`installNoCoiChildWorker`); the dispatch calls it with the set's list, as the stock child's.
  * Entries, each a static composition (I2: no code of an uncomposed capability in its artifacts):
  * `no-coi-frontend-build-worker.ts` (the set), `no-coi-frontend-build-no-zlib-worker.ts` (without
  * zlib: user, 2026-12-19, zlib is the host's choice), `no-coi-frontend-build-command-worker.ts` (with
@@ -49,48 +49,42 @@ export function startFrontendBuildSet(
   const shellPart = () => shell?.shell().then((module) => module.installProjectShell);
   return startNoCoiWorker({
     child: async () => {
-      const [{ startFrontendBuildChild }, group, installShell] = await Promise.all([
+      const [module, group, installShell] = await Promise.all([
         import('./no-coi-frontend-build-child.ts'),
         zlib(),
         shellPart(),
       ]);
-      startFrontendBuildChild(group, installShell);
+      return { ...module, composition: module.composition(group, installShell) };
     },
     owner: async () => {
-      const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+      const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
       // The core's static graph has loaded: what the owner requested before this is its start graph
       // (the set spec); its composition's `import()`s all come after.
       performance.mark('rifty-set-owner-static-graph');
-      startNoCoiOwner({
-        capabilities: ['child-process', 'worker-threads', ...capabilities],
-        program: async () => {
-          const [module, group, installShell] = await Promise.all([
-            import('./no-coi-frontend-build-program.ts'),
-            zlib(),
-            shellPart(),
-          ]);
-          return { ...module, list: module.list(group, installShell) };
-        },
-        childEntry: async () => {
-          const [{ composition }, group, installShell] = await Promise.all([
-            import('./no-coi-frontend-build-child.ts'),
-            zlib(),
-            shellPart(),
-          ]);
-          return { composition: composition(group, installShell) };
-        },
-        // No `install` (row 7): `toolchain.install` refuses naming 'npm-install'.
-        install: undefined,
-        // No `projectCommand` unless the entry composes the shell (row 5): `project.run` refuses naming 'shell'.
-        projectCommand: shell?.projectCommand,
-        // No twin preparation (row 7): its absence, refusing by name where a package needs a twin.
-        twins: Object.assign(
-          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
-          { absent: true } as const,
-        ),
-        // No `opfs` (row 6): storage runs in memory.
-        opfs: undefined,
-      });
+      return {
+        start: noCoiOwner({
+          capabilities: ['child-process', 'worker-threads', ...capabilities],
+          program: async () => {
+            const [module, group, installShell] = await Promise.all([
+              import('./no-coi-frontend-build-program.ts'),
+              zlib(),
+              shellPart(),
+            ]);
+            return { ...module, list: module.list(group, installShell) };
+          },
+          // No `install` (row 7): `toolchain.install` refuses naming 'npm-install'.
+          install: undefined,
+          // No `projectCommand` unless the entry composes the shell (row 5): `project.run` refuses naming 'shell'.
+          projectCommand: shell?.projectCommand,
+          // No twin preparation (row 7): its absence, refusing by name where a package needs a twin.
+          twins: Object.assign(
+            () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
+            { absent: true } as const,
+          ),
+          // No `opfs` (row 6): storage runs in memory.
+          opfs: undefined,
+        }),
+      };
     },
   });
 }

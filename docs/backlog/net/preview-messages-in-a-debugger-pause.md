@@ -20,6 +20,17 @@ no listener of the page runs. The reference script, a Worker that sends 400 mess
 | Playwright, two runs | 382, 384 | 400, 400 |
 | the same Chromium, no debugger, two runs | 400, 400 | 400, 400 |
 
+It takes a debugger. A Worker of another page sends 400 messages, 5 ms apart (Chromium 148, 2026-12-29; two runs each, the last two rows one):
+
+| The page meanwhile | heard by the page | by its Worker |
+|---|---|---|
+| `alert`/`confirm` for 1 s, of its own, of its frame or its parent; busy for 1 s; a synchronous `XMLHttpRequest` of 1 s; frozen for 1 s | 400 | 400 |
+| Playwright, 20 windows opened | 391, 395 | 400 |
+| frozen for 25 s (`Page.setWebLifecycleState`), a Web Lock held | 400 | 400 |
+| a breakpoint for 1 s | 200 | 400 |
+
+So a visitor loses none; a developer who stops the page in DevTools does. A computer's sleep is not measured.
+
 The page that bridges a port hears by a Worker of its own and loses none (ADR-0740): the requests of a preview and
 the `open` of its sockets come through a pause. Left is the page of the program: its `WebSocket` hears the server over a
 `BroadcastChannel` of its own (`browser-client-script.ts`). An `accept` or `open-ack` lost there leaves it CONNECTING, a

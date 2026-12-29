@@ -2,7 +2,7 @@ import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from 
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
   type NoCoiChildComposition,
-  installNoCoiChildWorker,
+  installNoCoiChildWorker as installChild,
   noCoiCaller,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
@@ -70,7 +70,8 @@ export const composition: NoCoiChildComposition = {
   },
 };
 
-/** A call, not module code: the owner's realm loads this module too. */
-export function startNoCoiChild(): void {
-  installNoCoiChildWorker(composition);
-}
+/**
+ * The starter, for the dispatch to call with `composition`: the owner's realm loads this module too.
+ * A binding, not a re-export: tsup's Rollup pass writes that as a second import of runtime-js.
+ */
+export const installNoCoiChildWorker: typeof installChild = installChild;
