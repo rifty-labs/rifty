@@ -4,7 +4,7 @@ status: draft
 title: Should the JS layer of node:fs be Node's own lib/fs.js over rifty bindings, as a goal of its own
 created: 2026-11-29
 why: "`fs` is hand-written and keeps yielding parity drafts one corner at a time (missing exports reading `undefined`, argument and option corners); the Node-sources conveyor is the project's chosen route for `events` and the stream core"
-sources: [docs/backlog/runtime-js/reference/fs-js-layer-from-node-sources/pr728-review-probe.cjs, docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
+sources: [docs/backlog/runtime-js/reference/fs-js-layer-from-node-sources/pr728-review-probe.cjs, docs/backlog/runtime-js/reference/fs-open-for-write-read-only-mount/run.ts, docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [packages/runtime-js/src/builtins/fs.ts]
 ---
 
@@ -40,6 +40,19 @@ the hand-written `FileHandle` over rifty's fd table ≈ 400–500.
 Open flags (unit 9-i, 2026-12-01, both fs streams × 28 flags × 3 targets, isolate vs Node; `fs-streams.test.ts`): `'zz'`, `''`, `1.5`, `{}` are
 `EINVAL` at the open where Node's `stringToFlags`/`parseFileMode` layer gives `ERR_INVALID_ARG_VALUE`/`ERR_OUT_OF_RANGE`; `-1` is `EINVAL`
 where Linux decides by the target. Loud on both sides.
+
+`openSync`, `open` and `promises.open` too (review of PR #2102, 2026-12-29; `reference/fs-open-for-write-read-only-mount/run.ts`, live
+Node v24.16.0 Linux; main the same):
+
+| `flags`, of a file that is there | Node | rifty |
+|---|---|---|
+| `'zz'`, `''`, `{}`, `true` | `ERR_INVALID_ARG_VALUE` (flags) | `EINVAL` `open` |
+| `1.5`, `NaN`, `2 ** 31` | `ERR_OUT_OF_RANGE` (flags) | `EINVAL` `open` |
+| `-1` | `ENOTDIR` `open` (a missing file: `ENOENT`) | `EINVAL` `open` |
+| `null`, `openSync` only | opens | `EINVAL` `open`: not loud on both sides, a call that works in Node fails |
+
+`open` with a callback throws the two `ERR_*` at the call in Node; rifty hands `EINVAL` to the callback.
+An invalid string flag of `open` is also among the declared cells of `fs-argument-checks-before-path`.
 
 More of the tail (PR #728 review rounds 1–4, 2026-12-09; probe `reference/…/pr728-review-probe.cjs`, Node v24.16.0
 Linux, stdout a pipe, vs rifty in-process at the PR head; on main, or a corner of a member the PR made real; the
