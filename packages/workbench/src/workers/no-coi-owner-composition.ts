@@ -1,16 +1,15 @@
 /**
- * What the no-COI owner core runs with, handed by its stock or set module (ADR-0622): the
- * capabilities it composes, the builtin groups and net (in `program`'s module) and every optional
- * part. An op whose part is left out refuses by name. Each loader is that module's `import()`,
- * called where the core called it before.
+ * What the no-COI owner core runs with, handed by its stock or set module (ADR-0622): the capabilities
+ * only the Node list has a part of, and the owner's own parts, each stating its capability. The Node
+ * list is the dispatch's child stage: one list for both Node realms. An op whose part is left out
+ * refuses by name. Each loader is that module's `import()`, called where the core called it before.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { SyncRpcHandler } from '@riftydev/kernel';
-import type { NoCoiCapability } from '@riftydev/runtime-js/internal';
+import type { NoCoiCapability, NoCoiChildComposition } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
-import type { check, install } from './no-coi-program-core.ts';
-import type { NoCoiOwnerProgramList } from './no-coi-program-core.ts';
+import type { NoCoiNet } from './no-coi-net.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 
 export type { NoCoiCapability };
@@ -22,27 +21,25 @@ export interface NoCoiTwins {
   readonly child: SyncRpcHandler;
 }
 
-/**
- * A program module: its list, and the program core's `install` and `check` it re-exports, so the
- * core reaches them through the one `import()` it awaits (ADR-0620).
- */
-export interface NoCoiProgramModule {
-  readonly list: NoCoiOwnerProgramList;
-  readonly install: typeof install;
-  readonly check: typeof check;
+/** The owner's half of `native-twins` (`NoCoiTwinsPart.owner` loads it): preparation or its absence. */
+export interface NoCoiTwinsModule {
+  readonly createTwinPreparation: (...args: Parameters<typeof createTwinPreparation>) => NoCoiTwins;
 }
 
+/** The Node list (`NoCoiChildComposition`), its owner halves typed. */
+export type NoCoiNodeComposition = NoCoiChildComposition<NoCoiNet, () => Promise<NoCoiTwinsModule>>;
+
+/** Stated by an owner part: `npm-install` by `install`, `shell` (and its `git`) by `projectCommand`, `opfs` by `opfs`. */
+type OwnerStated = 'npm-install' | 'shell' | 'git' | 'opfs';
+export type NoCoiListedCapability = Exclude<NoCoiCapability, OwnerStated>;
+
 /**
- * Each part is stated, `undefined` its absence where it has no absence of its own, so a part left out
- * is a compile error; a JS host's is checked against `capabilities` before ready. The child module is
- * no field: the dispatch hands the owner the Worker entry's child stage, which child realms
- * start; fetched beside the program and cached, checked unless it fails to load (its child reports that).
+ * Each part is stated, `undefined` its absence, so a part left out is a compile error. The Node list is
+ * no field: the dispatch hands the owner the Worker entry's child stage, which child realms start.
  */
 export interface NoCoiOwnerComposition {
-  /** Stated once: the owner's parts are checked against it before ready, the program's and the child's when they land. */
-  readonly capabilities: readonly NoCoiCapability[];
-  /** One `import()` of a module listing the builtin groups, the shell installer and net. */
-  readonly program: () => Promise<NoCoiProgramModule>;
+  /** The capabilities whose only parts are in the Node list: ready carries them before it lands. */
+  readonly capabilities: readonly NoCoiListedCapability[];
   /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
   readonly install:
     | {
@@ -50,26 +47,33 @@ export interface NoCoiOwnerComposition {
         readonly claims: () => Promise<typeof import('./no-coi-install-claims.ts')>;
       }
     | undefined;
-  /** `shell`: `project.run`, `npm run`. */
+  /** `shell` (and `git`, its command in this build): `project.run`, `npm run`. */
   readonly projectCommand:
     | (() => Promise<typeof import('./no-coi-project-command.ts')>)
     | undefined;
-  /**
-   * `native-twins`: twin preparation (`no-coi-twin-preparation.ts`), a native package's browser twin
-   * at each Node launch and on a child's `twin.prepare`; or its absence (the set's
-   * `no-coi-twins-absent.ts`, `absent: true`), which refuses by name where a package would need one.
-   * Required: only the trigger test names the need, and the core, in every start graph, holds neither.
-   */
-  readonly twins: (() => Promise<{
-    readonly createTwinPreparation: (
-      ...args: Parameters<typeof createTwinPreparation>
-    ) => NoCoiTwins;
-  }>) & { readonly absent?: true };
   /**
    * `opfs`: storage, a value ready awaits, so a static import of its module. Without it storage
    * omitted or `preferred` runs in memory (`vfsReason`), `required` rejects with `StorageCapabilityError`.
    */
   readonly opfs: OpfsStorage | undefined;
+}
+
+const OWNER_STATED: Readonly<Record<OwnerStated, string>> = {
+  'npm-install': 'install',
+  shell: 'projectCommand',
+  git: 'projectCommand',
+  opfs: 'opfs',
+};
+
+/** Every capability the composition has: the listed ones and those its owner parts state. */
+export function composedCapabilities(composition: NoCoiOwnerComposition): NoCoiCapability[] {
+  const { install, projectCommand, opfs } = composition;
+  return [
+    ...composition.capabilities,
+    ...(install ? (['npm-install'] as const) : []),
+    ...(projectCommand ? (['shell', 'git'] as const) : []),
+    ...(opfs ? (['opfs'] as const) : []),
+  ];
 }
 
 /** Op → feature, what is missing, capability (ADR-0621 §3 message). */
@@ -100,14 +104,12 @@ export function programLoadError(cause: unknown): Error {
 
 /**
  * Capability → what it cannot run without: net's http is built on Node's fetch classes, Node's
- * fetch's bodies on its web streams, git is a shell command. `shell` → `git` only until the shell
- * composes without git (goal Decisions, 2026-12-26: a shell without git answers `git` by name).
+ * fetch's bodies on its web streams. `git` is `projectCommand`'s too, until the shell composes
+ * without git (goal Decisions, 2026-12-26).
  */
 const REQUIRES = [
   ['net', 'needs', 'fetch'],
   ['fetch', 'needs', 'web-streams'],
-  ['git', 'needs', 'shell'],
-  ['shell', 'in this build includes', 'git'],
 ] as const;
 
 /** What a realm lists for a capability: 0 neither, 1 its absence, 2 its part, 3 both. */
@@ -135,22 +137,17 @@ export function mismatch(
   );
 }
 
-/** Before anything starts: what the list requires, and the owner's own parts against it. */
+/** Before anything starts: an id an owner part states written in the list, and what the list requires. */
 export function compositionError(composition: NoCoiOwnerComposition): TypeError | undefined {
-  const listed = new Set<string>(composition.capabilities);
+  for (const capability of composition.capabilities as readonly string[])
+    if (Object.hasOwn(OWNER_STATED, capability))
+      return new TypeError(
+        `capability '${capability}' is stated by the owner's '${OWNER_STATED[capability as OwnerStated]}': leave it out of the list`,
+      );
+  const listed = new Set<string>(composedCapabilities(composition));
   for (const [capability, phrase, needed] of REQUIRES)
     if (listed.has(capability) && !listed.has(needed))
       return new TypeError(
         `capability '${capability}' ${phrase} '${needed}': add it to the composition`,
       );
-  const twins = composition.twins;
-  const parts: [string, Lists][] = [
-    ['npm-install', composition.install ? 2 : 1],
-    ['shell', composition.projectCommand ? 2 : 1],
-    ['native-twins', twins ? (twins.absent ? 1 : 2) : 0],
-    ['opfs', composition.opfs ? 2 : 1],
-  ];
-  for (const [capability, lists] of parts)
-    if (lists !== (listed.has(capability) ? 2 : 1))
-      return mismatch(capability, listed.has(capability), 'the owner', lists);
 }

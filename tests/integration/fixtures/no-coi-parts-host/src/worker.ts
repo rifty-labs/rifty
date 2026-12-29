@@ -1,10 +1,10 @@
 /// <reference lib="webworker" />
 /**
  * A host's Worker over every no-COI part one can compose today: `?shell` with the shell and its
- * project command, without it exec's own part. `program.ts` and `child.ts` are the set's fixtures,
- * which the spec puts beside this file. Not here: `native-twins`, whose child part has no home yet.
+ * project command, without it exec's own part. `child.ts` is the set's Node list, which the spec puts
+ * beside this file.
  */
-import type { NoCoiCapability } from '@riftydev/workbench/internal/no-coi/owner';
+import type { NoCoiListedCapability } from '@riftydev/workbench/internal/no-coi/owner';
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -13,7 +13,7 @@ const withShell = new URL(self.location.href).searchParams.has('shell');
 const zlib = async () => (await import('@riftydev/runtime-js/internal/builtins/zlib')).zlibBuiltins;
 const shell = async () =>
   withShell
-    ? (await import('@riftydev/workbench/internal/no-coi/shell')).installProjectShell
+    ? (await import('@riftydev/workbench/internal/no-coi/shell')).noCoiShell
     : undefined;
 
 startNoCoiWorker({
@@ -23,20 +23,10 @@ startNoCoiWorker({
   },
   owner: async () => {
     const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
-    const capabilities: NoCoiCapability[] = [
-      'child-process',
-      'worker-threads',
-      'zlib',
-      'npm-install',
-      ...(withShell ? (['shell', 'git'] as const) : []),
-    ];
+    const capabilities: NoCoiListedCapability[] = ['child-process', 'worker-threads', 'zlib'];
     return {
       start: noCoiOwner({
         capabilities,
-        program: async () => {
-          const module = await import('./program.ts');
-          return { ...module, list: module.list(await zlib(), await shell()) };
-        },
         install: {
           installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
           claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
@@ -44,12 +34,6 @@ startNoCoiWorker({
         projectCommand: withShell
           ? () => import('@riftydev/workbench/internal/no-coi/project-command')
           : undefined,
-        twins: Object.assign(
-          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
-          {
-            absent: true,
-          } as const,
-        ),
         opfs: undefined,
       }),
     };

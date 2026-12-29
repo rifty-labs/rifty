@@ -1,6 +1,6 @@
 /**
- * The child of `no-coi-without-net-worker.ts`: the stock child's composition with `netAbsent` for
- * `netBuiltins` and none of net's parts.
+ * The Node list of `no-coi-without-net-worker.ts`: stock's with `netAbsent` for `netBuiltins` and no
+ * net value.
  */
 import { netAbsent } from '@riftydev/io';
 import {
@@ -12,9 +12,7 @@ import { composition as stock } from '../../../packages/workbench/src/workers/no
 export const composition: NoCoiChildComposition = {
   ...stock,
   builtins: stock.builtins.map((group) => (group.capability === 'net' ? netAbsent : group)),
-  installRegistry: undefined,
-  portsHoldLoop: undefined,
-  watchPorts: undefined,
+  net: undefined,
 };
 
 /** A binding: Rollup writes a re-export as another import of its chunk (`no-coi-child-entry.ts`). */

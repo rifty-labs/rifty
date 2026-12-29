@@ -17,6 +17,9 @@ export {
 export { noCoiChildPorts } from '../ipc/no-coi-child-host.ts';
 export {
   type NoCoiChildComposition,
+  type NoCoiNetPart,
+  type NoCoiShellPart,
+  type NoCoiTwinsPart,
   installNoCoiChildWorker,
 } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';

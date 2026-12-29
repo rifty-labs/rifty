@@ -6,7 +6,9 @@
 export { noCoiOwner } from './no-coi-owner-core.ts';
 export type {
   NoCoiCapability,
+  NoCoiListedCapability,
+  NoCoiNodeComposition,
   NoCoiOwnerComposition,
-  NoCoiProgramModule,
   NoCoiTwins,
+  NoCoiTwinsModule,
 } from './no-coi-owner-composition.ts';

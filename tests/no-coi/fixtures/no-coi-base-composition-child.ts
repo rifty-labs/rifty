@@ -1,15 +1,16 @@
 /**
- * The child of `no-coi-base-composition-worker.ts`: the stock child's composition, twin preparation's
- * absence, and the shell's absence unless the composition has the shell (`?command`); `?alone`: child
- * processes' and threads' absences too.
+ * The Node list of `no-coi-base-composition-worker.ts`: stock's, twin preparation's absence, and the
+ * shell's absence unless the composition has the shell (`?command`); `?alone`: child processes' and
+ * threads' absences too.
  */
 import { childProcessAbsent, workerThreadsAbsent } from '@riftydev/io';
 import {
   type NoCoiChildComposition,
   installNoCoiChildWorker as installChild,
 } from '@riftydev/runtime-js/internal';
+import { nativeTwinsAbsent } from '@riftydev/workbench/internal/no-coi/native-twins-absent-part';
+import { noCoiShellAbsent } from '@riftydev/workbench/internal/no-coi/shell-absent';
 import { composition as stock } from '../../../packages/workbench/src/workers/no-coi-child-entry.ts';
-import { execOnly } from './no-coi-exec-only.ts';
 
 const { searchParams } = new URL(self.location.href);
 const command = searchParams.has('command');
@@ -24,14 +25,8 @@ export const composition: NoCoiChildComposition = {
         ),
       }
     : {}),
-  ...(command ? {} : { installShell: execOnly }),
-  prepareTwins: Object.assign(
-    async () =>
-      (await import('@riftydev/workbench/internal/no-coi/native-twins-absent')).twinsAbsent,
-    {
-      absent: true,
-    } as const,
-  ),
+  ...(command ? {} : { shell: noCoiShellAbsent }),
+  twins: nativeTwinsAbsent,
 };
 
 /** A binding: Rollup writes a re-export as another import of its chunk (`no-coi-child-entry.ts`). */

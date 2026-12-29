@@ -20,10 +20,10 @@ import {
  * `stillEmitted`: uncomposed capabilities an entry still emits, pinned as the spec's `STILL_FETCHED`:
  * the PR that takes one out deletes it there; its row reds until then, and again if it comes back.
  */
-/** Both realms of an entry: the owner's core, the set's program and child modules. */
+/** Both realms of an entry: the owner's core, the program core, the set's Node list. */
 const BUILT = [
   'packages/workbench/src/workers/no-coi-owner-core.ts',
-  'tests/no-coi/fixtures/no-coi-frontend-build-program.ts',
+  'packages/workbench/src/workers/no-coi-program-core.ts',
   'tests/no-coi/fixtures/no-coi-frontend-build-child.ts',
 ];
 /**

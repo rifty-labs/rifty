@@ -49,7 +49,6 @@ const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-inst
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 /** What the set's entries share by import: on this dev server one more request per realm. */
 const START_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-start.ts';
-const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 const NO_ZLIB_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts';
 const COMMAND_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-command-worker.ts';
@@ -280,7 +279,6 @@ async function buildSet(
       'packages/workbench/src/workers/no-coi-owner-core.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
       'packages/workbench/src/workers/no-coi-program-core.ts',
-      PROGRAM_MODULE,
       CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
       set.worker,

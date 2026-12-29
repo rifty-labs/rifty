@@ -38,8 +38,11 @@ import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { installToolchainCloseSignal } from './no-coi-owner-close.ts';
 import {
+  type NoCoiCapability,
+  type NoCoiNodeComposition,
   type NoCoiOwnerComposition,
   type NoCoiTwins,
+  composedCapabilities,
   compositionError,
   mismatch,
   programLoadError,
@@ -61,6 +64,8 @@ declare const self: DedicatedWorkerGlobalScope;
 const send: (message: unknown) => void = self.postMessage.bind(self);
 
 let composition: NoCoiOwnerComposition;
+/** The listed ones and those the owner's parts state: ready carries them, the Node list is checked against them. */
+let capabilities: NoCoiCapability[];
 
 let opened!: () => void;
 const afterOpening = new Promise<void>((resolve) => {
@@ -95,22 +100,22 @@ let program: Promise<NoCoiOwnerProgram>;
 let programFailure: unknown;
 
 function fetchProgram(loadChild: () => Promise<NoCoiChildModule>): void {
-  // Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's
-  // module too, or the first child waits for the network; if it fails, that child reports it.
-  const fetched = Promise.all([composition.program(), loadChild().catch(() => null)]).then(
-    ([module, child]) => {
-      // Both realms' parts against the list, before anything installs: a mismatch fails every program.
-      const found = module.check(composition.capabilities, module.list, child);
+  // The program core and the Node list (the child stage's module, which child realms find cached),
+  // fetched from the start, beside opening; ready never waits for them (ADR-0620).
+  const fetched = Promise.all([import('./no-coi-program-core.ts'), loadChild()]).then(
+    ([core, child]) => {
+      // The list against the capabilities, before anything installs: a mismatch fails every program.
+      const found = core.check(capabilities, child);
       if (found) throw mismatch(...found);
-      return module;
+      return { core, list: child.composition as NoCoiNodeComposition };
     },
     (cause: unknown) => {
       throw programLoadError(cause);
     },
   );
-  installed = Promise.race([fetched, deadline]).then(async (module) => {
+  installed = Promise.race([fetched, deadline]).then(async ({ core, list }) => {
     await afterOpening;
-    const ready = module.install(module.list);
+    const ready = core.install(list);
     ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
     return ready;
   });
@@ -149,7 +154,8 @@ let twinHost: ReturnType<typeof captureTwinHost>;
 let twins: NoCoiTwins | undefined;
 async function ownerTwins() {
   if (twins) return twins;
-  const { createTwinPreparation } = await composition.twins();
+  // Every caller runs after the list landed: a launch, a command's, a child's `twin.prepare`.
+  const { createTwinPreparation } = await (await installed).twins.owner();
   twins ??= createTwinPreparation(
     syncMirror(),
     installContext.fs,
@@ -735,6 +741,7 @@ export function noCoiOwner(
       return;
     }
     composition = entryComposition;
+    capabilities = composedCapabilities(entryComposition);
     fetchProgram(child);
     runtimeWorker = bootRuntimeWorker(
       { load: async () => (await ownerProgram()).runtime },
@@ -788,7 +795,7 @@ export function noCoiOwner(
         protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
         vfsBackend,
         ...(reason === undefined ? {} : { vfsReason: reason }),
-        capabilities: composition.capabilities,
+        capabilities,
       });
     });
   };

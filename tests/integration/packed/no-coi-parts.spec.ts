@@ -26,7 +26,7 @@ test('a Worker and a service worker composed from the packed parts install a pac
   await cp(resolve(repoRoot, 'tests/integration/fixtures/no-coi-parts-host'), host, {
     recursive: true,
   });
-  for (const part of ['program', 'child'])
+  for (const part of ['child'])
     await copyFile(
       resolve(repoRoot, `tests/no-coi/fixtures/no-coi-frontend-build-${part}.ts`),
       join(host, `src/${part}.ts`),

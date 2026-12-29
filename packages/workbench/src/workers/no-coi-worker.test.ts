@@ -69,12 +69,10 @@ describe('the child module is stated once', () => {
   it('the owner has no field for one', () => {
     const composition = (): NoCoiOwnerComposition => ({
       capabilities: [],
-      program: () => Promise.reject(new Error('never loaded')),
       // @ts-expect-error: the dispatch hands the owner the child stage
       childEntry: another,
       install: undefined,
       projectCommand: undefined,
-      twins: () => Promise.reject(new Error('never loaded')),
       opfs: undefined,
     });
     expect(composition).toBeTypeOf('function');

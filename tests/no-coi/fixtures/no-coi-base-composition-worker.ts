@@ -1,13 +1,12 @@
 /// <reference lib="webworker" />
 /**
  * A no-COI toolchain whose owner composition lists no optional part (ADR-0622): no npm installer,
- * no project command, no OPFS storage, twin preparation's absence; and so no shell (nor its git): the
- * stock program and child with the shell's absence, the child with twin preparation's absence
- * (`no-coi-base-composition-program.ts`, `-child.ts`). `?command` in the Worker URL composes the
+ * no project command, no OPFS storage; and so no shell (nor its git): the stock Node list with the
+ * shell's and twin preparation's absences (`no-coi-base-composition-child.ts`). `?command` in the Worker URL composes the
  * shell, its git and the project command, still without the installer; `?alone` leaves child processes
  * and threads out too.
  */
-import type { NoCoiCapability } from '@riftydev/workbench/internal/no-coi/owner';
+import type { NoCoiListedCapability } from '@riftydev/workbench/internal/no-coi/owner';
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -27,7 +26,7 @@ startNoCoiWorker({
     const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
     const { searchParams } = new URL(self.location.href);
     const command = searchParams.has('command');
-    const capabilities: NoCoiCapability[] = [
+    const capabilities: NoCoiListedCapability[] = [
       ...(searchParams.has('alone') ? [] : (['child-process', 'worker-threads'] as const)),
       'readline',
       'web-streams',
@@ -36,22 +35,14 @@ startNoCoiWorker({
       'zlib',
       'net',
       'fetch',
-      ...(command ? (['shell', 'git'] as const) : []),
     ];
     return {
       start: noCoiOwner({
         capabilities,
-        program: () => import('./no-coi-base-composition-program.ts'),
         install: undefined,
         projectCommand: command
           ? () => import('@riftydev/workbench/internal/no-coi/project-command')
           : undefined,
-        twins: Object.assign(
-          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
-          {
-            absent: true,
-          } as const,
-        ),
         opfs: undefined,
       }),
     };

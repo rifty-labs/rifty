@@ -1,12 +1,13 @@
 /**
- * Net in the no-COI owner (capability `net`: network, server, preview): what the program core
- * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
- * has no registry route, no resident bin and no port to wait for.
+ * Net in both Node realms (capability `net`: network, server, preview), one value in the Node list
+ * (ADR-0622): a child's registry route and ports, and `program`, what the owner's program core
+ * reaches. A list without it has no registry route, no resident bin and no port to wait for.
  */
-import { installHttpRegistry, listPorts, onRegistryChange } from '@riftydev/net';
+import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { openProgramNet, realmHeld } from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
+  type NoCoiNetPart,
   type RunNodeEntryOptions,
   type ToolchainRequest,
   installConsole,
@@ -18,7 +19,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { watchPorts } from './port-watch.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = {
+const program = {
   installHttpRegistry,
   openProgramNet,
   realmHeld,
@@ -26,7 +27,15 @@ export const noCoiNet = {
   tellPorts,
 };
 
-export type NoCoiNet = typeof noCoiNet;
+export type NoCoiNet = typeof program;
+
+export const noCoiNet: NoCoiNetPart<NoCoiNet> = {
+  capability: 'net',
+  installRegistry: installHttpRegistry,
+  portsHoldLoop,
+  watchPorts: (tell) => watchPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
+  program,
+};
 
 /** The page shows what any program here serves, a process of one too (ADR-0706). */
 function tellPorts(post: (ports: readonly number[]) => void): void {

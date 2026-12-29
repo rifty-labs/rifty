@@ -1,9 +1,10 @@
 /**
- * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts`'s list, less what
- * the cut took out. The set's owner caches it as the child stage's module and checks it, so every
- * group it lists is in the owner's requests; each item 5 cut deletes its line, or puts its absence
- * group there, here too. zlib's group, or `zlibAbsent`, and the shell where the set has it, come from
- * the set's entry.
+ * The Node list of the frontend-build set (`no-coi-frontend-build-start.ts`), one for both Node
+ * realms: base, child processes, threads, zlib (or its absence), the absences of readline, web
+ * streams, vm, WASI, net and Node's fetch, the shell's absence (or the shell, where the entry has it)
+ * and twin preparation's. Child realms start with it; the owner loads it beside the program core,
+ * checks it and runs its programs on it, so every group it lists is in the owner's requests. Each
+ * capability once: a group carries its id, every other value is the package's, carrying its own.
  */
 import {
   type BuiltinGroup,
@@ -21,16 +22,17 @@ import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/wo
 // Apart from the groups: sorted in, it would evaluate before them.
 import {
   type NoCoiChildComposition,
+  type NoCoiShellPart,
   installNoCoiChildWorker as installChild,
-  installChildCommandExecutor,
-  noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
-import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
+import { nativeTwinsAbsent } from '@riftydev/workbench/internal/no-coi/native-twins-absent-part';
+import type { NoCoiNodeComposition } from '@riftydev/workbench/internal/no-coi/owner';
+import { noCoiShellAbsent } from '@riftydev/workbench/internal/no-coi/shell-absent';
 
 export function composition(
   zlib: BuiltinGroup,
-  shell: NoCoiChildComposition['installShell'] | undefined,
-): NoCoiChildComposition {
+  shell: NoCoiShellPart | undefined,
+): NoCoiNodeComposition {
   return {
     builtins: [
       baseBuiltins,
@@ -43,27 +45,14 @@ export function composition(
       zlib,
       netAbsent,
     ],
-    // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
-    installShell:
-      shell ??
-      Object.assign(
-        () =>
-          installChildCommandExecutor(
-            createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
-          ),
-        { absent: true } as const,
-      ),
-    // No net: no registry route to install. No Node fetch: its globals' stand-ins. No twin
-    // preparation (row 7): its absence, at each launch where the stock child takes its rules module.
-    installRegistry: undefined,
+    // No shell (row 5): a file still execs; `sh` and sh's commands refuse naming 'shell'.
+    shell: shell ?? noCoiShellAbsent,
+    // No Node fetch (cut U1): its globals are stand-ins naming 'fetch'.
     fetch: fetchAbsent,
-    portsHoldLoop: undefined,
-    watchPorts: undefined,
-    prepareTwins: Object.assign(
-      async () =>
-        (await import('@riftydev/workbench/internal/no-coi/native-twins-absent')).twinsAbsent,
-      { absent: true } as const,
-    ),
+    // No net: no registry route, no resident bin, no port.
+    net: undefined,
+    // No twin preparation (row 7): its absence, refusing by name where a package needs a twin.
+    twins: nativeTwinsAbsent,
   };
 }
 

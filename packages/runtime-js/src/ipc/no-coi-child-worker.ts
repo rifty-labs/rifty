@@ -75,53 +75,68 @@ export interface NoCoiChildInit {
   readonly vmEngine: string;
 }
 
-/** A part a composition may hand as its absence instead (ADR-0622): the absence says so. */
-type OrAbsence<F> = F & { readonly absent?: true };
+/**
+ * A capability's Node part or its absence (ADR-0622), as the package that ships it exports it: its id
+ * on it, `absent` on an absence. A host hands the value; it never labels one.
+ */
+interface Part<C extends string> {
+  readonly capability: C;
+  readonly absent?: true;
+}
+
+/** `shell`: this realm's child-process commands, `#!`/PATH exec, with `sh` where the shell is. */
+export interface NoCoiShellPart extends Part<'shell'> {
+  readonly install: () => void;
+  /** An entry the shell sends to node (`npm` → `node …/npm-cli.js`) that the host answers: its exit code. */
+  readonly enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>;
+}
+
+/** `net` in both Node realms: the child's registry route and ports, the owner program's `program`. */
+export interface NoCoiNetPart<Program = unknown> extends Part<'net'> {
+  readonly installRegistry: (config: string) => void;
+  readonly portsHoldLoop: () => boolean;
+  /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
+  readonly watchPorts: (tell: (ports: readonly number[]) => void) => void;
+  readonly program: Program;
+}
+
+/** `native-twins`: each child launch's twin substitution, and the owner's preparation (`owner`). */
+export interface NoCoiTwinsPart<Owner = unknown> extends Part<'native-twins'> {
+  readonly launch: (
+    call: KernelSyncApi['call'],
+    cwd: string,
+    entry?: string,
+  ) => Promise<TwinSubstitution>;
+  readonly owner: Owner;
+}
 
 /**
- * The no-COI child realm's composition (ADR-0622): what its entry lists, every part a value. Each
- * part but `enterProgram` is stated, `undefined` included, so a part left out is a compile error, as
- * with positional parameters. The owner checks it against its capabilities before any program: a
- * group carries its capability, an absence `absent`, every other part is its field's capability (net:
- * `installRegistry`, `portsHoldLoop`, `watchPorts`, `undefined` its absence). `fetch`, Node's
- * (`nodeFetch`) or its absence (`fetchAbsent`).
+ * The Node list (ADR-0622): one for both Node realms, the owner's programs and every child. The
+ * owner checks it against its capabilities before any program. Each capability once: a group carries
+ * its id, every other part is a shipped value carrying its own. `fetch`, Node's (`nodeFetch`) or its
+ * absence (`fetchAbsent`); `net` `undefined`: its absence (`netAbsent` in `builtins` refuses by name).
  */
-export interface NoCoiChildComposition {
+export interface NoCoiChildComposition<Program = unknown, Owner = unknown> {
   /** The realm's builtin groups or their absences, in `module.builtinModules`' order (ADR-0616). */
   readonly builtins: readonly BuiltinGroup[];
-  /** `shell`: this realm's child-process commands, `#!`/PATH exec, with `sh` where the entry has it. */
-  readonly installShell: OrAbsence<() => void>;
-  readonly installRegistry: ((config: string) => void) | undefined;
+  readonly shell: NoCoiShellPart;
   readonly fetch: NodeFetch;
-  readonly portsHoldLoop: (() => boolean) | undefined;
-  /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
-  readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
-  /** `native-twins`: each launch's twin substitution, twin preparation's or its absence; `undefined`: none, for a realm no owner checks. */
-  readonly prepareTwins:
-    | OrAbsence<
-        (call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>
-      >
-    | undefined;
-  /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
-  readonly enterProgram?: (
-    entry: string,
-    call: KernelSyncApi['call'],
-  ) => Promise<number | undefined>;
+  readonly net: NoCoiNetPart<Program> | undefined;
+  readonly twins: NoCoiTwinsPart<Owner>;
 }
 
 /** The child starter: stock's child entry and every set's call it with their list. */
 export function installNoCoiChildWorker({
   builtins,
-  installShell,
-  installRegistry,
+  shell,
   fetch,
-  portsHoldLoop,
-  watchPorts,
-  prepareTwins,
-  enterProgram,
+  net,
+  twins: { launch: prepareTwins },
 }: NoCoiChildComposition): void {
+  const { installRegistry, portsHoldLoop, watchPorts } = net ?? {};
+  const { enterProgram } = shell;
   registerBuiltins(builtins);
-  installShell();
+  shell.install();
   const scope = browserGlobals() as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
@@ -190,15 +205,9 @@ export function installNoCoiChildWorker({
       };
       // The process starts the IPC port. Finish lazy imports first so an immediate
       // send and disconnect stay queued until the entry can attach its listener.
-      const twins = prepareTwins
-        ? {
-            twinSubstitution: await prepareTwins(
-              api.call,
-              init.cwd,
-              init.eval ? undefined : init.argv[1],
-            ),
-          }
-        : {};
+      const twins = {
+        twinSubstitution: await prepareTwins(api.call, init.cwd, init.eval ? undefined : init.argv[1]),
+      };
       publishKernelProcessSpec(spec);
       inheritPageMemory(init.pageMemory);
       await installNodeRuntime(spec, fetch);
