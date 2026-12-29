@@ -696,6 +696,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     builtin,
     start(file, args, options) {
       const call = normalizeSpawnCall(file, args, options, false);
+      const found = handed.get(options);
+      if (found) handed.set(call.options, found);
       const child = new ChildProcess();
       spawnProcess({ ...launch, child }, call.file, call.args, call.options);
       Object.assign(child, { spawnfile: call.file, spawnargs: [call.file, ...call.args] });

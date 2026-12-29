@@ -25,7 +25,11 @@ t('input read once', () => { let asked = 0; const r = cp.spawnSync(N, ['-e', 'pr
 const kept = binding.spawn;
 binding.spawn = function (o) { o.stdio[1].type = 'ignore'; o.encoding = 'utf8'; return ownSync.call(this, o); };
 t('changed stdio', () => { const r = cp.spawnSync(N, ['-e', 'console.log(1); console.error(2)']); return JSON.stringify([r.stdout, r.stderr]); });
+binding.spawn = function (o) { o.stdio[1].fd = require('fs').openSync('out.txt', 'w'); return ownSync.call(this, o); };
+t('changed fd', () => { cp.spawnSync(N, ['-e', 'console.log(1)'], { stdio: ['ignore', 'inherit', 'ignore'] }); return JSON.stringify(require('fs').readFileSync('out.txt', 'utf8')); });
 binding.spawn = kept;
+t('options read once', () => { const n = {}; const once = (all) => Object.defineProperties({}, Object.fromEntries(Object.entries(all).map(([key, value]) => [key, { enumerable: true, get() { n[key] = (n[key] ?? 0) + 1; return value; } }])));
+  cp.spawnSync(N, ['-e', '0'], once({ cwd: '.', env: {}, stdio: 'ignore', timeout: 9000 })); cp.spawn('nope', once({ argv0: 'x', shell: false, detached: false })).on('error', () => {}); return JSON.stringify(n); });
 t('missing', () => { const r = cp.spawnSync('nope', ['x']); return [Object.keys(r).join(), r.error.message, r.error.errno, r.error.spawnargs, r.pid].join(' | '); });
 const run = (n, c) => new Promise((ok) => { let out = ''; c.stdout?.on('data', (d) => { out += d; }); c.on('message', (m) => console.log(n, m)); c.on('error', (e) => console.log(n, e.code, e.spawnargs)); c.on('close', (code) => { console.log(n, code, out.trim(), text(c.spawnfile), JSON.stringify(c.spawnargs.map(text))); ok(); }); });
 (async () => {
@@ -49,6 +53,6 @@ const run = (n, c) => new Promise((ok) => { let out = ''; c.stdout?.on('data', (
           "console.log(process.env.ADDED, process.argv.slice(2).join());\nprocess.send?.('up');\n",
       },
     },
-    expectedPhysicalWorkers: 7,
+    expectedPhysicalWorkers: 9,
   },
 );

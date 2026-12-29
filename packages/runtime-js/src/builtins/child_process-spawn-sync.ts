@@ -163,7 +163,7 @@ const spawnStdio = (stdio: readonly SyncStdio[]): unknown[] =>
   stdio.map((entry) => {
     const { type, fd } = entry;
     const { given, shown } = givenStdio.get(entry) ?? {};
-    return shown?.type === type && shown.fd === fd ? given : type === 'fd' ? fd : type;
+    return shown?.type === type && shown.fd === fd ? given : (fd ?? type);
   });
 
 /** The stdio plan of `spawn`; a number names this process's own fd. */
