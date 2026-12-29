@@ -7,6 +7,12 @@ export default {
   setup: {
     files: {
       'project/job.cjs': `const { parentPort, workerData: { form, hook } } = require('node:worker_threads');
+        // Takes the next listener off while the message is told: Node does not call that one.
+        if (form === 'removed') {
+          process.on('unhandledRejection', () => {});
+          parentPort.on('message', (message) => { if (message === 'bad') parentPort.off('message', job); });
+        }
+        const seen = [];
         const job = async (message) => {
           if ((message.data ?? message) === 'bad') throw new Error('the job');
           parentPort.postMessage('done');
@@ -14,7 +20,8 @@ export default {
         };
         if (hook) process.on(hook, (error, origin) => parentPort.postMessage([hook, error.message, typeof origin === 'string' ? origin : null]));
         if (form === 'onmessage') parentPort.onmessage = job;
-        else parentPort[form]('message', job);
+        else parentPort[form === 'once' ? 'once' : 'on']('message', job);
+        if (form === 'removed') parentPort.on('message', (message) => { seen.push(message); if (message === 'good') { parentPort.postMessage(seen); parentPort.close(); } });
         if (form === 'once') parentPort.on('message', () => parentPort.close());`,
     },
   },
@@ -36,8 +43,9 @@ export default {
         if (form !== 'once') await run('none', { form, hook: 'uncaughtException' });
         await run('throw', { form, hook: 'unhandledRejection' });
       }
+      await run('throw', { form: 'removed' });
     })();
   `,
   kind: 'worker-env',
-  expectedPhysicalWorkers: 8,
+  expectedPhysicalWorkers: 9,
 } satisfies ParityCase;
