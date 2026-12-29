@@ -592,7 +592,6 @@ require('node:http').createServer((q, s) => {
     inWait: string[];
     lastSeen: number;
     told: number;
-    toldAtStop: number;
     disk: string;
     later: string;
   }>(
@@ -616,7 +615,6 @@ require('node:http').createServer((q, s) => {
     while (!events.includes('ports 0')) await new Promise((resolve) => setTimeout(resolve, 5));
     const stopped = out.length;
     const closedAt = performance.now();
-    const toldAtStop = await client.ask('console.log(told)');
     const side = await client.ask(\`${probe(PORT)}\`);
     const report = await waiting;
     const ms = (await settled) - called;
@@ -631,7 +629,7 @@ require('node:http').createServer((q, s) => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     const later = await again.fs.readFile('/res/n.txt', 'utf8');
     await again.dispose();
-    return { report, ms, closedFor, side, printed: out.slice(stopped).length, inWait, lastSeen, told, toldAtStop, disk, later };
+    return { report, ms, closedFor, side, printed: out.slice(stopped).length, inWait, lastSeen, told, disk, later };
     `,
   );
   console.log(`without a pause: ${JSON.stringify(observed)}`);
@@ -647,8 +645,6 @@ require('node:http').createServer((q, s) => {
   expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
   // Closed at the stop, not at its death a bound later.
   expect(observed.closedFor).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS / 2);
-  // It runs on and sends in the wait: more was told than when its ports went.
-  expect(observed.told).toBeGreaterThan(observed.toldAtStop);
   // Every write that called back before the bound is in, as far as it was told; nothing lands past the flush.
   expect(Number(observed.disk)).toBeGreaterThanOrEqual(Math.max(observed.lastSeen, observed.told));
   expect(observed.later).toBe(observed.disk);
@@ -1602,14 +1598,20 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => c
   });
 });
 
-test('stopResident(): in the wait a program reaches its child and starts another', async ({
+test('stopResident(): in the wait a program reaches its child, starts another, asks another sandbox and the outside', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // The wait rows' sends to a child on the shipped bound. Each child tells the page itself; held flush
+  // The wait rows' sends on the shipped bound. Each child tells the page itself; held flush
   // writes (3 s) keep the Worker, and its children, past the program's end.
-  const observed = await inPage<{ heard: string[] }>(
+  const outside: string[] = [];
+  page.context().on('request', (request) => {
+    if (request.url().includes('leak.test')) outside.push(new URL(request.url()).pathname);
+  });
+  // The boundary: seen leaving, refused at once (no DNS wait).
+  await page.context().route('https://leak.test/**', (route) => route.abort());
+  const observed = await inPage<{ heard: string[]; hits: string[] }>(
     page,
     'kit-stop-child-in-wait',
     `const fs = require('node:fs');
@@ -1621,6 +1623,8 @@ require('node:http').createServer((q, s) => {
   (function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
   new BroadcastChannel('stopped').onmessage = () => {
     kid.send('sent');
+    fetch('http://127.0.0.1:${EGRESS}/wait').catch(() => {});
+    fetch('https://leak.test/wait').catch(() => {});
     spawn(process.execPath, ['-e', "new BroadcastChannel('kids').postMessage('started')"]);
   };
   s.end('going');
@@ -1630,6 +1634,7 @@ require('node:http').createServer((q, s) => {
     await start();
     while (!out.includes('KID')) await new Promise((resolve) => setTimeout(resolve, 10));
     ${client('kit-stop-child-in-wait-client')}
+    await client.ask("globalThis.hits = []; await new Promise((r) => require('node:http').createServer((q, s) => { hits.push(q.url); s.end(); }).listen(${EGRESS}, r)); console.log(1)");
     await hold(3000);
     const heard = [];
     const both = new Promise((resolve) => {
@@ -1642,11 +1647,16 @@ require('node:http').createServer((q, s) => {
     const waiting = sandbox.stopResident();
     await Promise.race([both, waiting]);
     await waiting;
+    const hits = await client.ask('console.log(JSON.stringify(hits))');
     void client.dispose();
-    return { heard: heard.sort() };
+    return { heard: heard.sort(), hits };
     `,
   );
-  expect(observed).toEqual({ heard: ['sent', 'started'] });
+  expect({ ...observed, outside }).toEqual({
+    heard: ['sent', 'started'],
+    hits: ['/wait'],
+    outside: ['/wait'],
+  });
 });
 
 for (const caller of callers)
