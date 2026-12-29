@@ -3,3 +3,4 @@
   of rifty no longer ends `npm install`: the package is left out, as npm leaves it.
 - Without cross-origin isolation `require('sharp')` throws an error that names shared memory; it was
   `sharp.libvipsVersion is not a function`.
+- When the install script of `puppeteer` fails, `npm install` names `PUPPETEER_SKIP_DOWNLOAD=1`.

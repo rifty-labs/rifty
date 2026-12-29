@@ -202,6 +202,11 @@ export function reportAsNpm(error: unknown, context: NpmOutput): number | undefi
     context.stderr.write(
       `npm: ${packageOf(script.path)} builds a native addon: there is no compiler here, and no .node file would load (docs/public/compat/incompatible-packages.md)\n`,
     );
+  // Before 25 its script ends by the refusal of the platform; later ones go on without.
+  if (packageOf(script.path) === 'puppeteer' && context.env.PUPPETEER_SKIP_DOWNLOAD === undefined)
+    context.stderr.write(
+      'npm: puppeteer downloads a browser, and none starts here: set PUPPETEER_SKIP_DOWNLOAD=1 to install it without\n',
+    );
   return exit.code ?? 1;
 }
 

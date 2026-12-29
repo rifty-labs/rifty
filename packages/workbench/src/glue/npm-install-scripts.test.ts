@@ -197,4 +197,29 @@ describe('the report of a failed package script', () => {
       );
     },
   );
+
+  it('tells how puppeteer installs, unless told already', () => {
+    const report = (env: Readonly<Record<string, string>>, name = 'puppeteer') => {
+      let said = '';
+      const stderr = {
+        write(text: string | Uint8Array) {
+          said += text;
+        },
+      };
+      const script = { command: 'node install.mjs', path: `/app/node_modules/${name}` };
+      const exit = { code: 1, signal: null, stdout: '', stderr: '' } as const;
+      reportAsNpm(new InstallScriptError(script, exit), {
+        cwd: '/app',
+        env,
+        stdout: stderr,
+        stderr,
+      });
+      return said.split('\n').filter((line) => line.startsWith('npm: '));
+    };
+    expect(report({})).toEqual([
+      'npm: puppeteer downloads a browser, and none starts here: set PUPPETEER_SKIP_DOWNLOAD=1 to install it without',
+    ]);
+    expect(report({ PUPPETEER_SKIP_DOWNLOAD: '1' })).toEqual([]);
+    expect(report({}, 'other')).toEqual([]);
+  });
 });
