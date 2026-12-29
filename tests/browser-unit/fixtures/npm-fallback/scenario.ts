@@ -125,6 +125,8 @@ export async function withNpm<T>(
   files: Readonly<Record<string, string>>,
   registry: ((path: string) => Answer) | undefined,
   use: (node: (args: readonly string[]) => Promise<{ stdout: string }>) => Promise<T>,
+  /** `npm install -g` there: a prefix of its own, never this machine's Node. */
+  own = false,
 ): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'npm-fallback-'));
   const server = createServer((request, response) => {
@@ -154,7 +156,8 @@ export async function withNpm<T>(
     const env = {
       HOME: dir,
       NPM_CLI: cli,
-      PATH: `${bin}:${join(process.execPath, '..')}:/usr/bin:/bin`,
+      PATH: `${own ? `${dir}/global/bin:` : ''}${bin}:${join(process.execPath, '..')}:/usr/bin:/bin`,
+      ...(own && { npm_config_prefix: `${dir}/global` }),
       ...(registry && {
         npm_config_registry: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
       }),

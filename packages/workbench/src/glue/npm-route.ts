@@ -2,6 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { isReadSetting } from './npm-config.ts';
 import {
   NPM_ALIASES,
@@ -20,9 +21,17 @@ export type NpmRoute =
 const INSTALLS = new Set(['install', 'ci', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
+/** What rifty's npm throws, nothing changed yet, for a tree that is not a project's. */
+const GLOBAL = 'npm.global';
+export const globalInstall = () =>
+  new NotImplementedError(GLOBAL, 'a global install needs the npm image (npmImageUrl)');
+/** The original npm answers it, where there is one. */
+export const isGlobalInstall = (error: unknown): boolean =>
+  error instanceof NotImplementedError && error.feature === GLOBAL;
+
 /** They change the installed tree, which rifty's own install keeps the record of. */
 const REFUSED: Readonly<Record<string, string>> = {
-  update: 'run npm install <package>@<range>',
+  update: 'run npm install <package>@<range>, with -g <package>@latest for a global one',
   dedupe: 'delete node_modules and package-lock.json, then run npm install',
   prune: 'run npm install',
   rebuild: 'delete node_modules, then run npm install',
