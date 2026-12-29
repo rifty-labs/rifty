@@ -6,6 +6,7 @@
 import type { BashRead } from './bash-program.ts';
 import { missingOption } from './builtin-options.ts';
 import { isMissingBuiltin } from './command-names.ts';
+import { checkPrintf } from './commands/printf.ts';
 import {
   type Arm,
   type Branch,
@@ -110,6 +111,8 @@ const word = (raw: string): Word => ({
 const errToOut = (): Redirect => ({ fd: 2, op: '>&', target: word('1') });
 
 class Parser extends WordSyntax {
+  /** A profile's `return` was read: what follows may not run. */
+  private returns = false;
   /** Offsets of command names (words that are no assignment, redirect or argument). */
   readonly commands = new Set<number>();
   private pending?: Token;
@@ -313,7 +316,15 @@ class Parser extends WordSyntax {
         const { known } = this.bashProgram;
         known.delete('_'); // after the first command bash computes it
         const single = stages.length === 1 && stages[0]!;
-        if (single && single.kind === 'simple' && join === ';' && t.raw !== '&') {
+        // Counted only where it surely ran: no `return` in the file before it, no failed redirect.
+        if (
+          single &&
+          single.kind === 'simple' &&
+          !single.redirects.length &&
+          !this.returns &&
+          join === ';' &&
+          t.raw !== '&'
+        ) {
           const { words, assignments } = single;
           const vars = !words.length
             ? assignments
@@ -577,12 +588,32 @@ class Parser extends WordSyntax {
       const at = words[index]?.at ?? 0;
       if (name === undefined) return;
       if (isMissingBuiltin(name, bash)) this.gap(name === 'disown' ? name : 'builtin', name, at);
-      if (this.bashProgram && name === 'trap') checkBashTrap(texts.slice(index + 1));
+      if (this.bashProgram) this.checkBash(name, texts.slice(index + 1), at);
       const missing = missingOption(name, texts.slice(index + 1), bash);
       if (missing) this.gap('option', missing, at);
       if (name !== 'command' || /^-p*v/u.test(texts[index + 1] ?? '')) return;
       while (/^-p+$/u.test(texts[index + 1] ?? '')) index++;
       if (texts[index + 1] === '--') index++;
+    }
+  }
+
+  /** What a bash program's builtins read as code, a format or a name, where the text says it. */
+  private checkBash(name: string, args: (string | undefined)[], at: number): void {
+    if (name === 'return' && this.path !== '') this.returns = true;
+    if (name === 'printf') checkPrintf(args[0]);
+    if (name === '[' || name === 'test') {
+      const asked = args[args.indexOf('-v') + 1];
+      if (args.includes('-v') && asked) this.special(asked, `-v ${asked}`, at);
+    }
+    let code: string | undefined;
+    if (name === 'trap') code = checkBashTrap(args);
+    if (name === 'eval' && !args.includes(undefined)) code = args.join(' ');
+    if (!code) return;
+    try {
+      this.nested(code, at).parse();
+    } catch (error) {
+      // bash tells of it when it gets there.
+      if (!(error instanceof ScriptSyntaxError)) throw error;
     }
   }
 

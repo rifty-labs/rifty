@@ -175,6 +175,8 @@ let activeCommand: {
   force(): void;
   /** With the command's chunk, before anything runs. */
   installs?: NoCoiCommandInstalls;
+  /** The project's. */
+  readonly root: string;
   allowedCommands?: readonly string[];
 } | null = null;
 
@@ -188,16 +190,18 @@ const besideCommand = (): boolean => busy === 'command' && !mustTerminate;
 
 /** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
-let mountedBash = false;
+/** The project root the bash launchers are mounted for. */
+let bashFor: string | undefined;
 let npmAnalysis: Uint8Array | undefined;
 function mountNpm(url: string, signal: AbortSignal): Promise<void> {
+  const project = activeCommand?.root;
   npmMounting ??= (async () => {
     const beside = noCoiNpmFallback();
     const commands = beside === undefined;
     const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
     if (commands) assertFreshSandbox(installContext.fs);
     const image = await fetchNpmImage(url, signal, '', beside);
-    projectContext.mount(npmMount(installContext.fs, image.fs, '', commands));
+    projectContext.mount(npmMount(installContext.fs, image.fs, '', commands, project));
     npmAnalysis = image.analysis;
   })().catch((error) => {
     npmMounting = undefined;
@@ -539,6 +543,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       id: request.id,
       controller,
       force,
+      root: input.project.root,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     send({ type: 'toolchain-command-started', id: request.id });
@@ -559,9 +564,10 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       if (imageUrl !== undefined && fallback === undefined)
         await mountNpm(imageUrl, controller.signal);
       const { runNoCoiProjectCommand, createNoCoiCommandInstalls, bashMount } = await commandChunk;
-      if (!mountedBash && !npmAnalysis) {
-        projectContext.mount(bashMount(installContext.fs));
-        mountedBash = true;
+      const { root } = activeCommand;
+      if (bashFor !== root && !npmAnalysis) {
+        projectContext.mount(bashMount(installContext.fs, '', root));
+        bashFor = root;
       }
       installs = createNoCoiCommandInstalls(
         () => {

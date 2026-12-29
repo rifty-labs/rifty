@@ -80,7 +80,7 @@ export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {
 
 /** Bash always computes these, even when imported. The others may start as ordinary variables. */
 const dynamic =
-  /^(?:BASHPID|BASH_SUBSHELL|BASH_COMMAND|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
+  /^(?:BASHPID|BASH_ARGC|BASH_ARGV|BASH_LINENO|BASH_SUBSHELL|BASH_COMMAND|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
 const initial =
   /^(?:UID|EUID|HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
 export interface BashRead {

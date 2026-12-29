@@ -49,6 +49,28 @@ it('a project program on PATH wins over the image', async () => {
   store.loadFixture({ '/proj/bash': '#!/bin/sh\necho mine\n' });
   const controller = createNoCoiProjectFs(store);
   controller.mount(bashMount(store));
-  const sh = new Shell({ fileSystem: controller.fs, cwd: '/proj', env: { PATH: '/proj:/bin' } });
+  const sh = new Shell({
+    fileSystem: controller.fs,
+    cwd: '/proj',
+    env: { PATH: '/proj:/bin' },
+    execBin: async () => 0,
+  });
   expect((await sh.run('bash -c true')).stdout).toBe('mine\n');
+});
+
+it('a project whose own files hold /bin keeps it whole', () => {
+  const store = new MemoryFsSync();
+  store.loadFixture({ '/bin/cli.js': '', '/package.json': '{}' });
+  const controller = createNoCoiProjectFs(store);
+  for (const image of [
+    bashMount(store, '', '/'),
+    npmMount(store, emptyNpmImage(), '', false, '/'),
+  ]) {
+    controller.mount(image);
+    expect(controller.fs.readdirSync('/bin').map((entry) => entry.name)).toEqual(['cli.js']);
+    controller.fs.renameSync('/bin', '/tools');
+    controller.fs.renameSync('/tools', '/bin');
+  }
+  controller.fs.rmSync('/bin', { recursive: true });
+  expect(controller.fs.existsSync('/bin')).toBe(false);
 });

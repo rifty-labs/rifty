@@ -53,18 +53,20 @@ function trapOperands<T extends string | undefined>(
   return { words, show, action, names };
 }
 
-/** Check the static part even if the action or another operand needs expansion. */
-export function checkBashTrap(args: readonly (string | undefined)[]) {
+/** Check the static part even if the action or another operand needs expansion. Answers the action. */
+export function checkBashTrap(args: readonly (string | undefined)[]): string | undefined {
   const { options, rest } = trapLetters(args);
   for (const { letter } of options)
     if (letter === 'l' || letter === 'P')
       throw new NotImplementedError('shell.trap.option', `-${letter}`);
-  for (const word of trapOperands(args, rest, options.length > 0).names) {
+  const { action, names } = trapOperands(args, rest, options.length > 0);
+  for (const word of names) {
     if (word === undefined) continue;
     const signal = trapSignal(word, true);
     if (signal !== undefined && signal !== 0 && signal !== 2)
       throw new NotImplementedError('shell.trap.signal', word);
   }
+  return action;
 }
 
 export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {

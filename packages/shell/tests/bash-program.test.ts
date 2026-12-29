@@ -69,6 +69,9 @@ const cases = [
   ['--norc', '--noprofile', '--login', '-c', 'echo "$0"'],
   ['-c', 'echo "$unset"', 'cmd'],
   ['-c', 'echo "before"; trap "echo done" EXIT'],
+  ['-c', 'echo $((COLUMNS - 2)):$((LINES))'],
+  ['-c', `trap '[ -n "$x" ] && echo "$x"; fi' EXIT; x=1`],
+  ['-c', 'eval "fi"; [ -v UID ] && echo on'],
   ['-c'],
 ];
 
@@ -114,6 +117,12 @@ it.each([
   'echo "${BASH_VERSINFO[0]}"',
   '[[ x ]]',
   'x=(a)',
+  "trap '[[ -f cmd ]] && echo done' EXIT",
+  'eval "[[ x ]]"',
+  'printf "%5s" a',
+  'printf -v x a',
+  '[ -v PPID ] && echo parent',
+  'echo "$BASH_ARGC"',
 ])('preflights %s before the first profile or line effect', async (text) => {
   const result = await child(['-lc', `echo bad > cmd; ${text}`], 'bash', {
     '/etc/profile': 'echo bad > system',
@@ -140,6 +149,38 @@ it('a terminal, env and sh find bash on PATH, without inheriting its dialect or 
   );
   expect(result.stdout).toBe('<>\n5.3.9(1)-release\n/bin/bash\n1 2 3\na b\n{a,b}\n');
   expect(result.stderr).toBe('');
+});
+
+it('bash -e starts after the profiles', async () => {
+  const run = (profile: string) =>
+    child(['-lec', 'echo a; false; echo late'], 'bash', { '/home/u/.profile': profile });
+  expect(await run('false')).toMatchObject({ stdout: 'a\n', status: 1 });
+  expect(await run('set -e; false')).toMatchObject({ stdout: '', status: 1 });
+});
+
+it('an assignment that may not have run gives no value', async () => {
+  const profile = { '/home/u/.profile': '[ -f init ] || return 0; HOSTNAME=mine' };
+  const line = ['-lc', 'echo "${HOSTNAME:+set}"'];
+  expect((await child(line, 'bash', profile)).stderr).toContain('HOSTNAME');
+  const failed = 'export HOSTNAME=a >/no/file; echo "$HOSTNAME"';
+  expect((await child(['-c', failed])).stderr).toContain('special-parameter (HOSTNAME)');
+});
+
+it('a terminal finds bash as any file on PATH', async () => {
+  const own = { '/work/node_modules/.bin/bash': '#!/bin/sh\necho own\n' };
+  const at = (files: Record<string, string>, PATH: string) =>
+    new Shell({ ...machine(files), env: { ...env, PATH }, execBin: async () => 0 });
+  const line = "bash -c 'echo system'";
+  expect((await at(own, '/none').run(line)).stdout).toBe('own\n');
+  expect((await at({ '/first/bash': '#!/no/such\n' }, '/first:/bin').run(line)).stdout).toBe('');
+  const unset = await at({}, '/bin').run(`unset PATH; ${line}`);
+  expect([unset.exitCode, unset.stdout]).toEqual([127, '']);
+});
+
+it('without a Node executor a file runs nothing', async () => {
+  const sh = new Shell(machine({ '/work/a': '#!/bin/sh\necho ran\n' }));
+  for (const line of ['./a', 'env ./a'])
+    expect(await sh.run(line)).toMatchObject({ exitCode: 126, stdout: '' });
 });
 
 it.each([[], ['-s'], ['script.sh'], ['-c', 'echo BAD']].map((argv) => ({ argv })))(
@@ -200,6 +241,8 @@ it
     'trap "echo bye" EXIT; Z',
     'Z >/dev/null',
     'set -e; Z',
+    'trap "" EXIT; Z',
+    'trap "" INT; Z',
   ])('bash last command signal %s', async (command) => {
   const argv = ['-c', command.replace('Z', 'node -e "process.kill(process.pid,15)"')];
   const oracle = spawnSync('bash', argv, {

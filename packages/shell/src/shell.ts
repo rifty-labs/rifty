@@ -311,7 +311,13 @@ export class Shell {
     await Promise.all(jobs.map(([, done]) => done));
   }
 
-  /** Parse all inputs before the first effect. */
+  /**
+   * Execute one shell input: a line, or several with their heredocs, after a login bash's profiles.
+   * What the shell lacks and what is no syntax, in any of them, is told before anything runs.
+   *
+   * @param options per-call hooks (`onChunk` for live streaming — see {@link RunOptions})
+   * @returns exit code of the last executed command plus captured stdout/stderr
+   */
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     const { state } = this;
     const display = new Display(options);

@@ -70,7 +70,12 @@ export function reportMiss(
     return status;
   }
   const known = reason === 'bare' && message.endsWith(': command not found');
-  const like = known && suggestCommandName(name, names());
+  const like =
+    known &&
+    suggestCommandName(
+      name,
+      names().filter((each) => each !== name),
+    );
   const hint = like ? `Did you mean '${like}'?\n` : '';
   writerOf(fds, 2).write(`${where}${message}\n${hint}`);
   return status;

@@ -372,7 +372,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   let emitPackages: ((output: WorkbenchOwnerProjectRuntimeOutput) => void) | undefined;
-  const packageFs = followingOwnerAuthority(authority, ownerLinks);
+  const packageFs = followingOwnerAuthority(authority, ownerLinks); // through the user's links
   const packageState = createOwnerPackageState({
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,

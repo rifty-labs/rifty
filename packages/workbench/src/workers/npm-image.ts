@@ -94,7 +94,13 @@ export async function fetchNpmImage(
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.
-export function npmMount(store: FsSync, image: FsSync, base = '', commands = true) {
+export function npmMount(
+  store: FsSync,
+  image: FsSync,
+  base = '',
+  commands = true,
+  project?: string,
+) {
   const bin = base + BIN;
   const modules = base + MODULES;
   const roots = [`${modules}/npm`, ...(commands ? [`${bin}/npm`, `${bin}/npx`] : [])];
@@ -107,5 +113,5 @@ export function npmMount(store: FsSync, image: FsSync, base = '', commands = tru
     `${base}/usr/local/lib`,
     modules,
   ]);
-  return readonlyMount(store, image, base, parents, roots, label);
+  return readonlyMount(store, image, base, parents, roots, label, project);
 }

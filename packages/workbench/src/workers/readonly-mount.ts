@@ -2,10 +2,11 @@
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync, VfsError, dirname } from '@riftydev/vfs/internal';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
+import { contains } from './guest-layout.ts';
 
 /** The same command image with no npm prefix. */
-export function bashMount(store: FsSync, base = '') {
-  return readonlyMount(store, new MemoryFsSync(), base, new Set<string>(), [], 'bash');
+export function bashMount(store: FsSync, base = '', project?: string) {
+  return readonlyMount(store, new MemoryFsSync(), base, new Set<string>(), [], 'bash', project);
 }
 
 export function readonlyMount(
@@ -15,10 +16,13 @@ export function readonlyMount(
   parents: Set<string>,
   roots: string[],
   label: string,
+  /** Its root: a `/bin` inside it is the project's own, to list, commit and remove. */
+  project?: string,
 ) {
   for (const dir of ['/bin', '/usr/bin']) {
     const bin = base + dir;
     const file = `${bin}/bash`;
+    if (project !== undefined && contains(project, bin)) continue;
     // A project can own a program or an ancestor (including a symlink).
     const dirs = dir === '/bin' ? [bin] : [`${base}/usr`, bin];
     if (dirs.some((path) => lstatOrNull(store, path)?.isDirectory === false)) continue;

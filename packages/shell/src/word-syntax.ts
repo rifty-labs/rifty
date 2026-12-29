@@ -292,7 +292,7 @@ export abstract class WordSyntax {
   }
 
   /** Special parameters without a value here. */
-  private special(name: string, what: string, at: number): void {
+  protected special(name: string, what: string, at: number): void {
     if (this.bashProgram) checkBashVariable(name, this.bashProgram);
     if (this.bashProgram && name === 'BASH_VERSINFO') this.gap('array', what, at);
     if (name === '-') this.gap('special', what, at);

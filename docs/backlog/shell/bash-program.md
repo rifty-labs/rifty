@@ -15,6 +15,9 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 - `[[ … ]]`, `OSTYPE`, indexed arrays. Then `pushd/popd` and process substitution by program.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.
+- Not bash's yet: `SHLVL` of the last program (one more), `$?` after a profile's `return n`, `$SHELL`, `$TERM`, `$HISTCMD`
+  in an empty environment, `BASH_ARGV0=…` renaming `$0`, `trap … EXIT` when bash itself gets SIGTERM, a syntax
+  error in a profile (bash goes on), `bash --version`, `printf` widths and `%q`, `HOSTNAME` assigned inside `if`, `{ }` or a function.
 
 ## Original evidence
 

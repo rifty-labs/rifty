@@ -49,7 +49,7 @@ export class Runner {
   ) {
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
-      ...{ dialect: host.dialect, name: host.name, fs: host.fs },
+      ...{ dialect: host.dialect, name: host.name, fs: host.fs, bashProgram: host.bashProgram },
       place: (name, { state, at }) => {
         if (name === 'LINENO') return String(this.line(at));
         if (name === 'FUNCNAME') return state.running;
@@ -89,10 +89,12 @@ export class Runner {
     return `${name}: ${line}: ${file === undefined ? '' : `${file}: `}`;
   }
 
+  /** The shell's own diagnostic. */
   private report(fds: Fds, at: number, message: string, source = this.source): void {
     writerOf(fds, 2).write(`${this.where(this.line(at), source)}${message}\n`);
   }
 
+  /** The one that runs what stands in `source`. */
   private on(source: Source): Runner {
     return source === this.source ? this : new Runner(this.host, this.root, source, this.clock);
   }
@@ -108,16 +110,15 @@ export class Runner {
     if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
     if (!profiles?.length)
       return this.finish(() => this.list(program, state, fds, main), state, fds, main);
-    return this.finish(
-      async () => {
-        for (const { source, parsed } of profiles)
-          await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
-        await this.list(program, state, fds, main);
-      },
-      state,
-      fds,
-      main,
-    );
+    const all = async (): Promise<void> => {
+      const { errexit } = state;
+      state.errexit = false; // bash's `-e` waits for the profiles
+      for (const { source, parsed } of profiles)
+        await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
+      state.errexit ||= errexit;
+      await this.list(program, state, fds, main);
+    };
+    return this.finish(all, state, fds, main);
   }
 
   private finish(run: () => Promise<void>, state: State, fds: Fds, main: boolean): Promise<void> {
@@ -634,7 +635,7 @@ export class Runner {
         command === this.lastProgram &&
         forks &&
         !command.redirects.length &&
-        !state.onExit &&
+        state.onExit === undefined &&
         !state.onInt
       )
         throw new Exit(state.status, true, state.exit);
