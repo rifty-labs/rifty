@@ -83,8 +83,8 @@ throw new NotImplementedError('esbuild.cli');
     {
       path: 'lib/in-place.cjs',
       content: builtinInPlace.content,
-      sha256: 'bf1353429b6343ca388eb35189593507dbc356ac78cc2a188962c7133b58e920',
-      bytes: 5269,
+      sha256: 'a4fb661946f126ab7051a4a83f083ba6de23f68992b75130da6dd7c25f810b2d',
+      bytes: 5370,
     },
     {
       path: 'lib/main.cjs',

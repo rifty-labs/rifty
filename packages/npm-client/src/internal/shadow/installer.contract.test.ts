@@ -506,24 +506,28 @@ describe('a lock traced by an older shadow catalog', () => {
 });
 
 describe('esbuild-wasm registry-twin fault publication', () => {
+  // Its dependencies are the registry's to say (ADR-0543): one that cannot be had ends the install, as in npm.
   it.each([
-    ['dependencies', { dependencies: { forged: '1.0.0' } }],
-    ['optionalDependencies', { optionalDependencies: { forged: '1.0.0' } }],
-    ['peerDependencies', { peerDependencies: { forged: '1.0.0' } }],
-    ['bundleDependencies', { bundleDependencies: ['forged'] }],
+    ['dependencies', { dependencies: { forged: '1.0.0' } }, 'forged'],
+    ['bundleDependencies', { bundleDependencies: ['forged'] }, 'has no dependency range'],
   ] as const)(
-    '[fault: corrupt-input / provenance-lie] rejects %s projection drift before tarball or VFS work',
-    async (_field, projection) => {
+    '[fault: corrupt-input / provenance-lie] %s of the twin that cannot be had: nothing is written',
+    async (_field, projection, why) => {
       const vfs = new MemoryVfs();
       await vfs.mkdir('/project', { recursive: true });
       const registry = await esbuildRegistry(projection);
 
-      await expect(
-        install('fixture', '1.0.0', { esbuild: '^0.28.0' }, { vfs, cwd: '/project', registry }),
-      ).rejects.toMatchObject({ feature: 'esbuild.acquisition' });
+      const failure = await install(
+        'fixture',
+        '1.0.0',
+        { esbuild: '^0.28.0' },
+        { vfs, cwd: '/project', registry, onSubstitution: () => {} },
+      ).then(
+        () => 'installed',
+        (error: Error) => error.message,
+      );
 
-      expect(registry.packumentReads).toBe(2);
-      expect(registry.tarballReads).toBe(0);
+      expect(failure).toContain(why);
       expect(await vfs.exists('/project/node_modules')).toBe(false);
       expect(await vfs.exists('/project/package-lock.json')).toBe(false);
     },

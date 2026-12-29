@@ -9,7 +9,7 @@ PR #314 `df3cd222f`; source baseline `c64cb2ebb`. Node v24.16.0, Vitest 2.1.9.
 2026-10-20 correction: ADR-0539 retires the generated esbuild client from
 no-COI execution; ADR-0543 retires it from COI. Both use upstream Node entries.
 The 13 generated patches no longer belong to the active runtime inventory;
-exact no-COI admission remains an explicit ceiling.
+exact no-COI admission remains an explicit ceiling for lightningcss alone.
 
 ## Finite inventory
 
