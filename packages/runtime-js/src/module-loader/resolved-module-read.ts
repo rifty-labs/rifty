@@ -220,7 +220,7 @@ export function readResolvedModule(
     owner = findScope(owner.dir);
   }
   if (target !== undefined) {
-    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed, store);
+    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);

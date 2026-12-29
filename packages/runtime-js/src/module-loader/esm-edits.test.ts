@@ -237,12 +237,13 @@ describe('applyEdits: lines', () => {
     expect(cost('abc\n') / cost('abc \n')).toBeLessThan(20);
   });
   it('throws on a text with a line end of its own', () => {
-    for (const edit of [
-      { start: 0, end: 1, text: 'x\n' },
-      { start: 0, end: 1, open: '(\n', close: ')' },
-      { start: 0, end: 1, open: '(', close: '\n)' },
-    ])
-      expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/);
+    for (const end of ['\n', '\r', '\u2028', '\u2029'])
+      for (const edit of [
+        { start: 0, end: 1, text: `x${end}` },
+        { start: 0, end: 1, open: `(${end}`, close: ')' },
+        { start: 0, end: 1, open: '(', close: `${end})` },
+      ])
+        expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/s);
   });
 });
 

@@ -114,10 +114,17 @@ export function createEsmTransformStoreClient(
   let on = true;
   // The key of the last source asked: a miss's put follows its get for the same string.
   let last: { readonly source: string; readonly key: string } | undefined;
-  // The last file read and its bytes, the UTF-8 of `source`: until its key is made or another is read.
+  // The last large ES module read whole, `bytes` the UTF-8 of `source`: until its key is asked or the
+  // next one is read.
   let file: { readonly source: string; readonly bytes: Uint8Array } | undefined;
-  // A module loaded once and read again needs no key.
+  // Read again, a loaded module is cached: its bytes are not kept. If its text changed, it is encoded.
   const loaded = Object.create(null) as Record<string, true>;
+
+  /** For good: the transport refused or failed. */
+  const turnOff = (): void => {
+    on = false;
+    file = undefined;
+  };
 
   const keyOf = (id: string, source: string, tla: boolean): string | undefined => {
     // By text, the same string at once. Taken: the bytes go with the module's own load.
@@ -142,7 +149,7 @@ export function createEsmTransformStoreClient(
 
   return {
     decoded(id, source, bytes) {
-      if (source.length < ESM_STORE_MIN_SOURCE) return;
+      if (!on || source.length < ESM_STORE_MIN_SOURCE) return;
       // No U+FFFD: the decoder replaced nothing, so `bytes` are what `source` encodes to.
       const lossless = !reflectApply(stringIncludes, source, ['\ufffd']);
       file = lossless && !loaded[id] ? { source, bytes } : undefined;
@@ -154,11 +161,11 @@ export function createEsmTransformStoreClient(
       try {
         reply = call(ESM_STORE_GET, { key });
       } catch {
-        on = false;
+        turnOff();
         return undefined;
       }
       if (!(reply instanceof Uint8ArrayCtor)) {
-        on = false;
+        turnOff();
         return undefined;
       }
       return reply.length === 0
@@ -173,7 +180,7 @@ export function createEsmTransformStoreClient(
       try {
         callBinary(ESM_STORE_PUT, frame);
       } catch {
-        on = false;
+        turnOff();
       }
     },
   };

@@ -4,11 +4,10 @@
  * oracle. `encoded`: how many times a source was encoded.
  */
 import { createHash } from 'node:crypto';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync, copyOnReadFs } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { kept } from '../internal/collected.test-helper.ts';
 import { ESM_STORE_MIN_SOURCE, createEsmTransformStoreClient } from './esm-transform-store.ts';
 import { createModuleLoader } from './loader.ts';
 
@@ -204,6 +203,23 @@ describe('several files: never the key of another source', () => {
   });
 });
 
+/** A guest's file system, as its owner's reads are: each a copy of its own; the large ones watched. */
+function watched() {
+  const reads: WeakRef<Uint8Array>[] = [];
+  const wrap = (fs: FsSync): FsSync => {
+    const copies = copyOnReadFs(fs);
+    return {
+      ...copies,
+      readFileBytesSync(path) {
+        const data = copies.readFileBytesSync(path);
+        if (data.length >= ESM_STORE_MIN_SOURCE) reads.push(new WeakRef(data));
+        return data;
+      },
+    };
+  };
+  return { reads, wrap };
+}
+
 describe('the client’s bytes of a file', () => {
   const id = '/work/m.mjs';
 
@@ -220,21 +236,7 @@ describe('the client’s bytes of a file', () => {
   });
 
   it('are gone once its module is loaded, and when a loaded module is read again', async () => {
-    setFlagsFromString('--expose-gc');
-    const gc = runInNewContext('gc') as () => void;
-    const reads: WeakRef<Uint8Array>[] = [];
-    // As an owner's guest reads: each read a copy of its own.
-    const wrap = (fs: FsSync): FsSync => {
-      const copies = copyOnReadFs(fs);
-      return {
-        ...copies,
-        readFileBytesSync(path) {
-          const data = copies.readFileBytesSync(path);
-          if (data.length >= ESM_STORE_MIN_SOURCE) reads.push(new WeakRef(data));
-          return data;
-        },
-      };
-    };
+    const { reads, wrap } = watched();
     const files = {
       'm.mjs': big('m'),
       'same.mjs': big('m'),
@@ -252,12 +254,38 @@ describe('the client’s bytes of a file', () => {
       const { load } = program(files, { wrap, admits });
       for (const name of names) await load(name);
       expect(reads.length, names.join()).toBe(names.length);
-      await new Promise((resolve) => setImmediate(resolve));
-      gc();
-      expect(
-        reads.splice(0).filter((read) => read.deref()),
-        names.join(),
-      ).toEqual([]);
+      expect(await kept(reads.splice(0)), names.join()).toBe(0);
+    }
+  });
+
+  it('are not kept of a CommonJS module', async () => {
+    const { reads, wrap } = watched();
+    const text = `exports.v = 'c';\nexports.pad = '${'x'.repeat(ESM_STORE_MIN_SOURCE)}';\n`;
+    const { load } = program({ 'c.cjs': text }, { wrap });
+    expect((await load('c.cjs')).v).toBe('c');
+    expect(reads.length).toBeGreaterThan(0);
+    expect(await kept(reads)).toBe(0);
+  });
+
+  it('are let go when the transport fails, and none is kept after', async () => {
+    for (const call of [
+      () => {
+        throw new Error('no transport');
+      },
+      () => null,
+    ]) {
+      const store = createEsmTransformStoreClient({ call, callBinary: call, admits: () => true });
+      const reads: WeakRef<Uint8Array>[] = [];
+      const read = (name: string) => {
+        const data = utf8(big(name));
+        reads.push(new WeakRef(data));
+        store.decoded(`/work/${name}.mjs`, big(name), data);
+      };
+      read('a');
+      expect(store.get('/work/b.mjs', big('b'), true)).toBeUndefined();
+      expect(await kept(reads)).toBe(0);
+      read('c');
+      expect(await kept(reads)).toBe(0);
     }
   });
 });
