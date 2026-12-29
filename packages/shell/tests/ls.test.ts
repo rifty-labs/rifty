@@ -219,3 +219,18 @@ it('column width counts visible names, not SGR bytes (colored dir aligns like pl
   // NOT widened by the ~9 SGR bytes around 'bb'.
   expect(line).toBe('aa  \x1b[1;34mbb\x1b[0m  cc\n');
 });
+
+// /usr/bin/gnuls 9.7 in C, the two hooks directories and two file operands.
+it.each([
+  ['-A', 'a\nz\n\n.husky/_:\nh\n\n.my:\nm\n'],
+  ['-Ar', 'z\na\n\n.my:\nm\n\n.husky/_:\nh\n'],
+  ['-At', 'z\na\n\n.my:\nm\n\n.husky/_:\nh\n'],
+  ['-Atr', 'a\nz\n\n.husky/_:\nh\n\n.my:\nm\n'],
+])('orders file and directory operands separately with %s', async (flags, expected) => {
+  const fs = seed({ files: ['/d/.my/m', '/d/.husky/_/h', '/d/a', '/d/z'] });
+  for (const [i, name] of ['.husky/_', '.my', 'a', 'z'].entries())
+    fs.utimes(`/d/${name}`, i + 1, i + 1);
+  const { ctx, out } = makeCtx({ cwd: '/d' });
+  expect(await ls([flags, '.my', 'z', 'a', '.husky/_'], ctx)).toBe(0);
+  expect(out()).toBe(expected);
+});
