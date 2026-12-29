@@ -155,7 +155,7 @@ test('npx pnpm and npm install -g pnpm run pnpm 12 of the version the project pi
     // One download of the build: every command runs the same one.
     expect(asked.filter((key) => key.endsWith('.tgz') && key.includes('wasm'))).toHaveLength(1);
     for (const line of ['node install.js', 'npm run preinstall'])
-      expect(await run(`(cd mine && ${line} && cat pn && ls)`)).toMatch(
+      expect(await run(`(cd mine && ${line} && cat pn && ls | cat)`)).toMatch(
         /my installer\nmy fileinstall\.js\npackage\.json\npn\n$/,
       );
     for (const [dir, words] of [
