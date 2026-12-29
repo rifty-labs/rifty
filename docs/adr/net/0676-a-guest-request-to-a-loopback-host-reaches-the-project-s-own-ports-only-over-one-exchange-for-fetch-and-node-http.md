@@ -27,8 +27,8 @@ flattened to an object, a server process's death unseen.
    is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
    (`fetch failed`, `terminated` and their causes) and body rules are upstream's.
    npm `undici` is not on this route: its own `Agent` dials `net.connect` (ADR-0689).
-3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
-   first-acceptor rule stay). The request goes out on the port's own channel, everything after on
+3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the
+   first-acceptor rule stays). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
    reader's `pull`s, both directions: Node's kernel takes about that, and a process that gave a
    smaller answer ends without waiting for its reader (ADR-0644). Every bound port
@@ -74,7 +74,7 @@ flattened to an object, a server process's death unseen.
   Not cured (`backlog/net/preview-messages-in-a-debugger-pause.md`): a `chunk` or `end` lost behind the head, a server
   that closed as its answer without a body was lost, and a port that changes hands without a table.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
-  from another realm inside that 100 ms window is refused, where Node has bound already.
+  from another realm finds the lock asked for in that turn (ADR-0180 D2).
 - npm `undici` goes over a socket of its own (ADR-0689). undici's connection pool is not carried. A streamed upload
   connects once it has its first bytes: undici connects first, so its refusal does not wait.
 
