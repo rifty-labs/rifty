@@ -40,6 +40,9 @@ while guest `process.arch` is now `'wasm32'` (so real npm/pnpm reject
 `["wasm"]`). No inspected real npm package currently hits these rows, so starter
 install trees are unchanged.
 
+2026-12-29: the image's npm asks about a required package as Linux (`npmEdit`), about an optional one still as `rifty`: with
+`os: ["linux"]` and no `cpu` it leaves out, without a word, an optional package rifty's own installer takes.
+
 ## Question
 
 Owner: `npm-client`. Trigger: a real package declaring negated `cpu` constraints

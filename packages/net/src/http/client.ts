@@ -162,7 +162,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     // Not bound in this realm: a sibling's port, or refused.
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     const sent = { ...out, headers: [...out.headers, ...out.framing] };
-    return { response: await askPort(route.port, address, sent) };
+    return { response: await askPort(route.port, address, sent, out.socket) };
   }
   checkTarget(out.target);
   const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {
@@ -182,7 +182,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
       () => !out.begun() && req.listenerCount('continue') > 0,
       (error) => out.socket.destroy(error),
     );
-  const response = await fetchHttp(out.url, init).finally(() => waits && clearTimeout(waits));
+  const response = await fetchHttp(out.url, init, out.socket).finally(
+    () => waits && clearTimeout(waits),
+  );
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 

@@ -101,6 +101,7 @@ export {
   fetchNodeNetwork,
   nodeNetwork,
   type NodeNetworkFetch,
+  type SocketRef,
   uploadingFetch,
   wholeBody,
 } from './host-fetch.ts';

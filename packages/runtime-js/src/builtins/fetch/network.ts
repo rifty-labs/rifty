@@ -4,6 +4,7 @@ import {
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
+  type SocketRef,
   answeredAddress,
   browserGlobals,
   corsProxyAddress,
@@ -424,6 +425,24 @@ export function createGuestFetch(
 // disappear during a stalled read, leaving no other root for the abort listener.
 const activeRequests = new (primordials.SafeSet as SetConstructor)<Request>();
 
+/** `socket.unref()` lets the process end before the answer, `ref()` waits for it again. */
+function holdWhileRefed(socket: SocketRef | undefined, hold: () => () => void): () => void {
+  let release: (() => void) | undefined = !socket || socket.refed ? hold() : undefined;
+  let over = false;
+  const drop = (): void => {
+    release?.();
+    release = undefined;
+  };
+  socket?.follow(() => {
+    if (!socket.refed) drop();
+    else if (!over) release ??= hold();
+  });
+  return () => {
+    over = true;
+    drop();
+  };
+}
+
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
 function holdNetwork(
   run: (
@@ -434,13 +453,17 @@ function holdNetwork(
     owner: (run: () => void) => void,
   ) => Promise<Response>,
   request?: Request,
-  lifetime?: 'socket',
+  lifetime?: 'socket' | SocketRef,
 ): Promise<Response> {
   assertGuestAlive();
-  let child = lifetime ? undefined : sameRealmCallbacks();
-  const root = !lifetime && !child;
+  const own = lifetime === 'socket';
+  const socket = own ? undefined : lifetime;
+  let child = own ? undefined : sameRealmCallbacks();
+  const root = !own && !child;
   const end = child?.end;
-  if (root) ref('TCPSocketWrap');
+  const letGo = root
+    ? holdWhileRefed(socket, () => holdHostIo(undefined, 'TCPSocketWrap'))
+    : undefined;
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
   const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
@@ -453,7 +476,7 @@ function holdNetwork(
       end?.removeEventListener('abort', release);
       headers?.();
       child = undefined;
-      if (root) unref('TCPSocketWrap');
+      letGo?.();
     }
   };
   end?.addEventListener('abort', release, { once: true });
@@ -538,14 +561,14 @@ export function createNodeNetworkFetch(
           ? {
               ...asked,
               headers: outsideHeaders(
-                lifetime ? 'net.Socket' : 'http.request',
+                lifetime === 'socket' ? 'net.Socket' : 'http.request',
                 new URL(url),
                 headerPairs(asked.headers),
               ),
             }
           : asked;
         // A socket (net, `http/socket.ts`) owns both the loop ref and the exchange abort controller.
-        const end = lifetime ? undefined : commandHttpEnd();
+        const end = lifetime === 'socket' ? undefined : commandHttpEnd();
         const receive = (response: Response, finish: () => void) =>
           responseFromHost(
             response,

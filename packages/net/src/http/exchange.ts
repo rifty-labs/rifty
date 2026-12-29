@@ -4,6 +4,7 @@
  */
 import {
   type HttpExchange,
+  type SocketRef,
   answeredAddress,
   deferTask,
   hasPortTable,
@@ -51,12 +52,12 @@ export async function askPort(
   port: number,
   address: string,
   request: PortRequest,
-  refed?: () => boolean,
+  socket?: SocketRef,
 ): Promise<PortAnswer> {
   const handler = getHandler(port) ?? ((await bindWon(port)) ? getHandler(port) : null);
   if (handler) return askHandler(handler, arriving(request));
   const refused = connRefusedError(address, port);
-  return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
+  return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, socket);
 }
 
 /** `askPort` for a client that has fetch's classes. */

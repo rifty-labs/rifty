@@ -34,6 +34,10 @@ are `rifty`/`wasm32`/`v24.16.0` on every host (ADR-0601 amended `arch` from
 read `Node.js/24`, `Rifty wasm32`. Compat process.md row "Guest `navigator`
 (browser hosts)" ⚠️.
 
+2026-12-29, COI Workbench: `npx expo start --web` and `npx expo export` of `create-expo-app`'s default template stop at
+it. `expo-constants` finds `chrome` in `navigator.userAgent` and reads `window`: `ReferenceError: window is not defined`,
+status 500. Node: the page and the export.
+
 ## Question
 
 Which `navigator` does a guest Node program see on the browser hosts: the
