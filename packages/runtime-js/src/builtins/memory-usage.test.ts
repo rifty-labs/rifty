@@ -20,13 +20,19 @@ function expectGap(call: () => unknown, feature: string, reason: RegExp): void {
 
 afterEach(() => installEngineMemoryUsage(null));
 
-it('without a reading names the call, the reason and the way out; bound and kernel-seeded forms too', () => {
+it('without a reading every number is NaN; bound and kernel-seeded forms too', () => {
   const memoryUsage = guest();
-  const isolated = /cross-origin isolated page.*COOP and COEP/;
-  expectGap(memoryUsage, 'process.memoryUsage', isolated);
-  expectGap(memoryUsage.bind({}), 'process.memoryUsage', isolated);
-  expectGap(new NodeProcess().memoryUsage, 'process.memoryUsage', isolated);
-  expectGap(() => memoryUsage.rss(), 'process.memoryUsage.rss', isolated);
+  const none = {
+    rss: Number.NaN,
+    heapTotal: Number.NaN,
+    heapUsed: Number.NaN,
+    external: Number.NaN,
+    arrayBuffers: Number.NaN,
+  };
+  for (const read of [memoryUsage, memoryUsage.bind({} as never), new NodeProcess().memoryUsage])
+    expect(read()).toEqual(none);
+  expect(Object.keys(memoryUsage())).toEqual(Object.keys(none));
+  expect(memoryUsage.rss()).toBeNaN();
 });
 
 it('a host that reads none of its guest memory says so', () => {

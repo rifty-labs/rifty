@@ -1,7 +1,8 @@
 /**
  * `process.memoryUsage()` (ADR-0639): the host's own reading where it installed one (the isolate
- * host: its isolate; the parity harness: `node:process`), else the browser tab's. The tab's
- * measurement does not tell buffers from the JavaScript heap, so those fields are `NaN`.
+ * host: its isolate; the parity harness: `node:process`), else the browser tab's. `NaN` where the page has
+ * no number: all of it on a page that cannot measure its tab; the buffers always, a measurement does not
+ * tell them from the JavaScript heap.
  */
 import { NotImplementedError, pageMemoryForWorker, readTabMemory } from '@riftydev/io';
 
@@ -31,8 +32,9 @@ function read(feature: string): MemoryUsage {
     return { rss, heapTotal, heapUsed, external, arrayBuffers };
   }
   const tab = readTabMemory(pageMemoryForWorker()?.tab);
-  if (typeof tab === 'string') throw new NotImplementedError(feature, tab);
-  return { ...tab, external: Number.NaN, arrayBuffers: Number.NaN };
+  const none = Number.NaN;
+  const measured = typeof tab === 'string' ? { rss: none, heapTotal: none, heapUsed: none } : tab;
+  return { ...measured, external: none, arrayBuffers: none };
 }
 
 export function memoryUsage(): MemoryUsage {
