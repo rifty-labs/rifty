@@ -161,6 +161,8 @@ function BigIntStats(
   this.birthtimeNs = birthtimeNs;
 }
 
+// A program may replace the global's.
+const HostDate = Date;
 const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'] as const;
 function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
   const ms = `${field}Ms` as const;
@@ -168,7 +170,7 @@ function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
     enumerable: true,
     configurable: true,
     get(this: Stats | BigIntStats) {
-      const value = new Date(Math.round(Number(this[ms])));
+      const value = new HostDate(Math.round(Number(this[ms])));
       this[field] = value;
       return value;
     },
