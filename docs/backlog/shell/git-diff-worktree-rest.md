@@ -15,7 +15,7 @@ code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell
   `-diff` prints its lines, git `Binary files … differ`. `-U3` is refused.
 - Among equal lines git may mark another one as changed (about 2% of patches of random texts with many equal
   lines). After a formatter `apply` then can put such a line elsewhere: 12 of 15,540, all of that kind.
-- Refused, git goes on: `.gitattributes` with a macro (`[attr]rust`, rust-lang/rust); `eol=crlf`.
+- Refused before lint-staged hides an edit, git goes on: `eol=crlf`, `ident`, `filter`; CRLF under `text`.
 
 Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/tests/_host-git.ts`).
 

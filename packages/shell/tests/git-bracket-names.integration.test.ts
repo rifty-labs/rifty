@@ -77,6 +77,9 @@ const ROWS: Row[] = [
 ];
 
 describe('names with brackets, beside git', () => {
+  const ignoredBeside = (r: Repo): Repo =>
+    r.write('.gitignore', 'app/s/\n').write('app/s/page.tsx', '0\n');
+
   for (const [setup, line, cwd] of ROWS) {
     it(`git ${line.join(' ')}${cwd ? ` in ${cwd}` : ''}`, async () => {
       const { git, rifty } = await session(setup, [line, STATUS], cwd);
@@ -102,7 +105,6 @@ describe('names with brackets, beside git', () => {
 
   it('a pattern that fits another name too is refused before anything is written', async () => {
     const lines: [setup: (r: Repo) => Repo, line: string[]][] = [
-      [dirty, ['add', PAGE]],
       [clean, ['rm', PAGE]],
       [dirty, ['checkout', '--', PAGE]],
       [dirty, ['checkout', PAGE]],
@@ -119,6 +121,23 @@ describe('names with brackets, beside git', () => {
         { code: 128, out: '', err: expect.stringContaining(`git.${line[0]}.glob-pathspec`) },
       ]);
       expect(after).toEqual(before);
+    }
+  });
+
+  it('add takes the other files that the name fits too', async () => {
+    const lines: [setup: (r: Repo) => Repo, line: string[]][] = [
+      [(r) => dirty(beside(r)), ['add', PAGE]],
+      [(r) => dirty(beside(r)).write('app/s/page.tsx', '5\n'), ['add', '--', PAGE]],
+      [(r) => dirty(r).write('app/s/page.tsx', 'new\n'), ['add', PAGE]],
+      [(r) => dirty(r).write('app/s/page.tsx', 'new\n'), ['add', '-u', PAGE]],
+      [(r) => dirty(beside(r)).rm('app/s/page.tsx'), ['add', PAGE]],
+      [users('r'), ['add', USER]],
+      [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', PAGE]],
+      [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', '-f', '--', PAGE]],
+    ];
+    for (const [setup, line] of lines) {
+      const { git, rifty } = await session(setup, [line, STATUS]);
+      expect([line, rifty]).toEqual([line, git]);
     }
   });
 
@@ -140,8 +159,6 @@ describe('names with brackets, beside git', () => {
     beside(r).git('rm', '-q', `:(literal)${PAGE}`).git('commit', '-qm', 'moved');
   const submodule = (r: Repo): Repo =>
     r.mkdir('app/s').git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},app/s`);
-  const ignoredBeside = (r: Repo): Repo =>
-    r.write('.gitignore', 'app/s/\n').write('app/s/page.tsx', '0\n');
   const WIDER: [setup: (r: Repo) => Repo, line: string[], named: string][] = [
     [(r) => r.write('src/a.ts', '0\n'), ['add', '*.ts'], 'add.glob-pathspec'],
     [(r) => r.write('lib/x/a.ts', '0\n'), ['add', '--', 'lib/*'], 'add.glob-pathspec'],
@@ -150,10 +167,8 @@ describe('names with brackets, beside git', () => {
     [other, ['reset', '--', 'app/[!x]/f'], 'reset.pathspec-magic'],
     [(r) => other(beside(r)), ['reset', '--', PAGE, 'app/[!x]/f'], 'reset.pathspec-magic'],
     [moved, ['checkout', PAGE], 'checkout.glob-pathspec'],
-    [users('r'), ['add', USER], 'add.glob-pathspec'],
     [users('r'), ['commit', '-qm', 'c', USER], 'commit.glob-pathspec'],
     [users('r'), ['log', '--format=%s', '--', USER], 'log.glob-pathspec'],
-    [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', '-f', '--', PAGE], 'add.glob-pathspec'],
   ];
   for (const [setup, line, named] of WIDER)
     it(`git ${line.join(' ')} takes more: refused by name`, async () => {

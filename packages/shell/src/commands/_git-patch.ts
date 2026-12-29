@@ -85,7 +85,7 @@ function isNoTime(raw: string): boolean {
   return (day === '1970-01-01' ? 0 : -1440) + Number(hour) * 60 + Number(minute) === east;
 }
 
-function unquote(raw: string): string {
+export function unquote(raw: string): string {
   if (!raw.startsWith('"')) return raw;
   if (!raw.endsWith('"')) throw new NotImplementedError('git.apply.path');
   const bytes: number[] = [];

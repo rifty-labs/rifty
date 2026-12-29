@@ -112,6 +112,10 @@ it.each([
   'x -diff -merge',
   'x binary',
   'x -diff\nx diff',
+  'x unknown',
+  '[attr]mine -diff\n"x" mine',
+  'x ident\nx -ident',
+  'x -diff\nsrc/ diff\nx/ diff',
 ])('raw staged paths and recovery with %s', async (rules) => {
   const { git, rifty } = await session(
     (r) =>
@@ -163,27 +167,104 @@ it.each([
   ['pages/[id].js', 'pages/i.js'],
   ['a*b', 'x'],
   ['a\\b', 'x'],
-])(
-  'refuses %s, which add takes for a pattern, before any edits can be hidden',
-  async (name, other) => {
-    const { rifty } = await session(
-      (r) => r.write(name, '1\n').write(other, '1\n').git('add', '-A').write('x', '2\n'),
-      [['diff', '--staged', '--raw', '-z']],
-    );
-    expect(rifty.said).toMatchObject([
-      { code: 128, out: '', err: expect.stringContaining('git.add.glob-pathspec') },
-    ]);
-  },
-);
-it('takes a staged pages/[id].js', async () => {
+])('refuses a partial %s, a pattern too, before any edits can be hidden', async (name, other) => {
+  const { rifty } = await session(
+    (r) => r.write(name, '1\n').write(other, '1\n').git('add', '-A').write(name, '2\n'),
+    [['diff', '--staged', '--raw', '-z']],
+  );
+  expect(rifty.said).toMatchObject([
+    { code: 128, out: '', err: expect.stringContaining('.glob-pathspec') },
+  ]);
+});
+it('goes on with pages/[id].js beside pages/i.js, also one that the task makes', async () => {
   const { git, rifty } = await session(
-    (r) => r.write('pages/[id].js', '1\n').git('add', '-A').write('x', '2\n'),
+    (r) => r.write('pages/[id].js', '1\n').git('add', '-A').write('pages/i.js', '1\n'),
     [
       ['diff', '--staged', '--raw', '-z'],
       ['add', '--', 'pages/[id].js'],
+      ['diff', '--staged', '--raw', '-z'],
     ],
   );
   expect(rifty).toEqual(git);
+});
+it('a deleted pages/[id].js beside pages/i.js stops nothing', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('pages/[id].js', '1\n')
+        .write('pages/i.js', '1\n')
+        .git('add', '-A')
+        .git('commit', '-qm', 'pages')
+        .rm('pages/[id].js')
+        .git('add', '-A')
+        .write('x', '2\n'),
+    [['diff', '--diff-filter=ACMR', '--staged', '--raw', '-z']],
+  );
+  expect(rifty).toEqual(git);
+});
+it('the rules in the index count too: they stand while the edits are hidden', async () => {
+  const rules = (inIndex: string, onDisk: string) => (r: Repo) =>
+    r
+      .write('.gitattributes', `${inIndex}\n`)
+      .write('x', '1\n')
+      .git('add', '-A')
+      .write('x', '2\n')
+      .write('.gitattributes', `${onDisk}\n`);
+  const raw = ['diff', '--staged', '--raw', '-z'];
+  const hidden = await session(rules('x ident', '# none'), [raw]);
+  expect(hidden.rifty.said).toMatchObject([
+    { code: 128, out: '', err: expect.stringContaining('git.diff.raw') },
+  ]);
+  const { git, rifty } = await session(rules('"a b.js" -diff', '# none'), [
+    raw,
+    ['restore', '--worktree', '--', '.gitattributes', 'x'],
+    ['diff', '--binary', '--raw', '--patch', '-z', '--no-renames', '--no-textconv'],
+  ]);
+  expect(rifty).toEqual(git);
+});
+
+// Next.js, SvelteKit, Nuxt and Remix name files so. The calls of lint-staged 16.4.0 and 17.7.1.
+const ROUTES = [
+  'app/(group)/page.tsx',
+  'app/@modal/(.)photo/[id]/page.tsx',
+  'app/[[...rest]]/page.tsx',
+  'app/[slug]/page.tsx',
+  'app/[user-id]/page.tsx',
+  'pages/[...slug].js',
+  'pages/[id].js',
+  'routes/$id.tsx',
+  'routes/[[lang=lang]]/+page.svelte',
+  'src/@types/x.d.ts',
+];
+it.each([
+  [16, ['--unified=0'], ['checkout', '--force', '--'], ['--unidiff-zero']],
+  [17, [], ['restore', '--worktree', '--'], []],
+])('the calls of lint-staged %i on the files of routes', async (_, context, hide, zero) => {
+  const text = (first: string, last: string) => `${first}\n${'x\n'.repeat(9)}${last}\n`;
+  const { git, rifty } = await session(
+    (r) => {
+      for (const name of ROUTES) r.write(name, text('one', 'end'));
+      r.git('add', '-A').git('commit', '-qm', 'routes');
+      for (const name of ROUTES) r.write(name, text('two', 'end'));
+      r.git('add', '-A');
+      for (const name of ROUTES) r.write(name, text('two', name));
+    },
+    [
+      ['diff', '--diff-filter=ACMR', '--staged', '--raw', '-z'],
+      ['status', '-z'],
+      ['diff', '--binary', ...context, '--patch', '--output', '.git/p', '--', ...ROUTES],
+      ['stash', 'create'],
+      [...hide, ...ROUTES],
+      ['add', '--', ...ROUTES],
+      ['apply', '-v', '--whitespace=nowarn', '--recount', ...zero, '.git/p'],
+    ],
+  );
+  expect(git.said).toMatchObject(Array(7).fill({ code: 0 }));
+  expect(git.files).toContain(`pages/[id].js ${text('two', 'pages/[id].js')}`);
+  // `stash create` prints a commit of its own time.
+  const timeless = (said: unknown[]) =>
+    said.map((one, at) => (at === 3 ? { ...(one as object), out: 'oid' } : one));
+  expect({ ...rifty, said: timeless(rifty.said) }).toEqual({ ...git, said: timeless(git.said) });
 });
 it('diff --patch names a binary file that changed, appeared or went', async () => {
   const { git, rifty } = await session(
@@ -207,8 +288,8 @@ it.each([
   '* filter=lfs',
   '* ident',
   '* eol=crlf',
-  '[attr]special ident',
-  'x unknown',
+  '[attr]special ident\nx special',
+  'x crlf',
 ])('rejects %s before any edits can be hidden', async (rules) => {
   const { rifty } = await session(
     (r) =>

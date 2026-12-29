@@ -5,3 +5,4 @@
 ### Fixed
 
 - `git apply` writes through no symbolic link, as git: it changed the file behind the link.
+- `git add 'pages/[id].js'` also takes `pages/i.js`, as git. It was refused.

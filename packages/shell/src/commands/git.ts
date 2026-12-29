@@ -72,6 +72,7 @@ import {
   readPatch,
 } from './_git-patch.ts';
 import {
+  alsoNamed,
   assertNoPattern,
   assertOnlyNamed,
   assertRepoPaths,
@@ -323,9 +324,17 @@ async function doAdd(
   try {
     for (const path of plan.pathspecs) assertNoPattern(path, 'add');
     pathspecs = plan.pathspecs.map(mapPathspec);
-    await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
+    const others = await alsoNamed(g, 'add', plan.pathspecs, mapPathspec, {
       disk: plan.force ? 'ignored' : true,
     });
+    if (others.length) {
+      const known = await g.listNamed();
+      for (const [typed, other] of others) {
+        if (known.includes(`${other}/`))
+          throw new NotImplementedError('git.add.glob-pathspec', `${typed} is also ${other}`);
+        if (!plan.update || known.includes(other)) pathspecs.push(other);
+      }
+    }
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }

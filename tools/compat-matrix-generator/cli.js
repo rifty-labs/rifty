@@ -569,13 +569,13 @@ const matrices = [
       [
         '`-c submodule.recurse=false`, `diff --staged --raw` and worktree `diff --binary`',
         '⚠️',
-        'Staged raw output refuses, before edits are hidden, submodules, file/directory swaps, attributes that could change bytes and staged names that `add` refuses (`git.add.glob-pathspec`). A file with `-diff` or `binary` gets a binary patch, always whole (`literal`). Both `--ita-…-in-index` forms work on v2 indexes, actual intent-to-add needs v3. `add` and `restore` accept `--pathspec-from-file=- --pathspec-file-nul`.',
+        'Staged raw output refuses, before edits are hidden, submodules, file/directory swaps, attributes that could change bytes (as on the disk and as in the index), names with `*`, `?` or `\\` and a partly staged `pages/[id].js` beside `pages/i.js` (`….glob-pathspec`). A file with `-diff` or `binary` gets a binary patch, always whole (`literal`). Both `--ita-…-in-index` forms work on v2 indexes, actual intent-to-add needs v3. `add` and `restore` accept `--pathspec-from-file=- --pathspec-file-nul`.',
       ],
       [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
         '⚠️',
         "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `--build-options` prints the version, default ref format and hash. `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; `clone -b`, `--bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
-          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Writers take bracketed names such as `app/[slug]/page.tsx` literally and refuse patterns that would also take another path (`git.<verb>.glob-pathspec`, `git.reset.pathspec-magic`). Output paths remain repo-root-relative like the existing porcelain surface',
+          'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Writers take bracketed names such as `app/[slug]/page.tsx` literally; `add` takes `app/s/page.tsx` with it, as git, the others refuse patterns that would also take another path (`git.<verb>.glob-pathspec`, `git.reset.pathspec-magic`). Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [
         'Shallow `depth` / `singleBranch` / tag flags',

@@ -1,7 +1,7 @@
 import { configBoolean, isBinary, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { joinPath } from '@riftydev/vfs/internal';
-import { attributesOf } from './_git-attributes.ts';
+import { basename, joinPath } from '@riftydev/vfs/internal';
+import { type Attributes, attributesOf } from './_git-attributes.ts';
 import { assertNoPattern, assertOnlyNamed } from './_git-pathspec.ts';
 import { type commandFileSystem, lstatOrNull } from './_shared.ts';
 
@@ -19,11 +19,12 @@ export async function checkPatchRoundTrip(
     refuse('core.autocrlf');
   if ((await g.getConfig('core.attributesfile', 'true')) !== undefined)
     refuse('core.attributesFile');
+  if ((await g.getConfig('core.eol', 'true')) === 'crlf') refuse('core.eol');
   const files = new Set(await g.listNamed());
   const changed = new Set<string>();
   // An old path that no longer occurs in the index can still obstruct a backup.
-  for (const { before, filepath } of (await g.stagedNames(undefined, [], false)).files) {
-    changed.add(filepath);
+  for (const { before, after, filepath } of (await g.stagedNames(undefined, [], false)).files) {
+    if (after) changed.add(filepath);
     if (before?.mode === 0o160000) refuse('git.stash.submodule');
     if (before) files.add(before.filepath);
   }
@@ -40,38 +41,59 @@ export async function checkPatchRoundTrip(
   for (const name of files)
     if (lstatOrNull(fs, joinPath(root, name))?.isDirectory)
       refuse('git.stash.directory-replacement');
-  // The task's fixes are added by name.
-  for (const name of changed) assertNoPattern(name, 'add');
-  await assertOnlyNamed(g, 'add', [...changed], (path) => path, { disk: true });
-  const indexed = new Map<string, Uint8Array | undefined>();
-  for (const { filepath, before } of await g.worktreeChanges()) {
-    changed.add(filepath);
-    indexed.set(filepath, before?.bytes);
-  }
-  const hasCRLF = (data: Uint8Array) => {
-    for (let i = data.indexOf(13); i >= 0; i = data.indexOf(13, i + 1))
-      if (data[i + 1] === 10) return true;
-    return false;
-  };
-  for (const [file, settings] of await attributesOf(g, fs, root, changed, files, refuse)) {
-    let converted: 'text' | 'auto' | 'no' | undefined;
-    let eol = false;
-    for (const key of settings) {
-      if (key === '-text' || key === 'binary') converted = 'no';
-      else if (key === 'text=auto') converted = 'auto';
-      else if (key === 'text') converted = 'text';
-      else if (key === 'eol=lf') eol = true;
-      else if (
-        !/^(?:[-!]?(?:diff|merge|linguist-[\w-]+|export-[\w-]+|whitespace)(?:=.+)?)$/.test(key)
-      )
-        refuse('.gitattributes');
-    }
-    if (eol) converted ??= 'text';
-    if (!converted || converted === 'no') continue;
+  const local = await g.worktreeChanges();
+  // Its own `add` and `restore` name the files, after the edits are hidden.
+  for (const name of [...changed, ...local.map(({ filepath }) => filepath)])
+    assertNoPattern(name, 'add');
+  await assertOnlyNamed(
+    g,
+    'restore',
+    local.map(({ filepath }) => filepath),
+    (path) => path,
+  );
+  const indexed = new Map(local.map(({ filepath, before }) => [filepath, before?.bytes] as const));
+  const paths = [...new Set([...changed, ...indexed.keys()])];
+  const rules = local.filter(({ filepath }) => basename(filepath) === '.gitattributes');
+  for (const { filepath, after } of rules) if (after && after.mode >> 12 !== 8) refuse(filepath);
+  const said = [...(await attributesOf(g, fs, root, paths))];
+  // The rules of the index stand while the edits are hidden.
+  if (rules.length)
+    said.push(
+      ...(await attributesOf(
+        g,
+        fs,
+        root,
+        paths,
+        new Map(rules.map(({ filepath, before }) => [filepath, before?.bytes])),
+      )),
+    );
+  for (const [file, attributes] of said) {
+    const change = conversion(attributes);
+    if (change === 'other') refuse(`.gitattributes: ${file}`);
+    if (change === 'none') continue;
     const path = joinPath(root, file);
     const disk = lstatOrNull(fs, path)?.isFile ? fs.readFileBytesSync(path) : undefined;
     for (const bytes of [indexed.get(file), disk])
-      if (bytes && hasCRLF(bytes) && !(converted === 'auto' && isBinary(bytes)))
-        refuse('.gitattributes');
+      if (bytes && hasCRLF(bytes) && !(change === 'auto' && isBinary(bytes)))
+        refuse(`.gitattributes: ${file}`);
   }
+}
+
+const hasCRLF = (data: Uint8Array) => {
+  for (let i = data.indexOf(13); i >= 0; i = data.indexOf(13, i + 1))
+    if (data[i + 1] === 10) return true;
+  return false;
+};
+
+/** What git does with CRLF of such a file; `other`: it may write other bytes to the disk or the index. */
+function conversion(attributes: Attributes): 'none' | 'lf' | 'auto' | 'other' {
+  if (attributes.get('ident') === true) return 'other';
+  if (['filter', 'working-tree-encoding'].some((name) => typeof attributes.get(name) === 'string'))
+    return 'other';
+  if (attributes.has('crlf')) return 'other'; // the old name of `text`
+  const [text, eol] = [attributes.get('text'), attributes.get('eol')];
+  if (text === false || (text === undefined && eol === undefined)) return 'none';
+  if ((eol !== undefined && eol !== 'lf') || (typeof text === 'string' && text !== 'auto'))
+    return 'other';
+  return text === 'auto' ? 'auto' : 'lf';
 }

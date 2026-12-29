@@ -406,16 +406,9 @@ export async function worktreeOutput(
   const files = await g.worktreeChanges(input.pathspecs);
   const opaque = new Set<string>();
   if (binary) {
-    const refuse = (why: string): never => {
-      throw new NotImplementedError('git.diff.binary', why);
-    };
     const paths = files.map(({ filepath }) => filepath);
-    const indexed = new Set(await g.listNamed());
-    const settings = await attributesOf(g, commandFileSystem(ctx), root, paths, indexed, refuse);
-    for (const [path, words] of settings) {
-      const last = words.filter((word) => /^(?:binary|[-!]?diff(?:=.+)?)$/.test(word)).at(-1);
-      if (last === '-diff' || last === 'binary') opaque.add(path);
-    }
+    for (const [path, said] of await attributesOf(g, commandFileSystem(ctx), root, paths))
+      if (said.get('diff') === false) opaque.add(path);
   }
   return worktreeText(
     files,
