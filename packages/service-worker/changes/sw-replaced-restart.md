@@ -1,0 +1,1 @@
+- `registerServiceWorker` ends its wait for `register()`: with the active service worker of the same script and protocol version after 5 s, else with a `ServiceWorkerRegistrationTimeoutError` after `timeout` (30 s), whose `late` is the answer if it still comes. `registerInTime` is that wait alone.

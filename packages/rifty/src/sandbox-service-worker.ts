@@ -11,6 +11,7 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type ServiceWorkerRegistrationResult,
+  ServiceWorkerRegistrationTimeoutError,
   type SyncFsBridge,
   awaitServiceWorkerReplacement,
   connectSyncFsBridge,
@@ -22,6 +23,8 @@ export interface SandboxServiceWorker {
   readonly active: boolean;
   readonly swError?: string;
   readonly registration?: ServiceWorkerRegistration;
+  /** `register()` did not answer in time. `late`, when it does: preview works once it controls the page, children with the next Worker. */
+  readonly silent?: { readonly reason: string; readonly late: Promise<SandboxServiceWorker> };
   /** `serviceWorkerScope` was given (#914): the page need not be controlled. */
   readonly hasOwnScope?: boolean;
 }
@@ -69,9 +72,19 @@ export async function bootServiceWorker(
       await awaitServiceWorkerReplacement(navigator.serviceWorker, registration, window);
     return { active: true, registration, hasOwnScope: scope !== undefined };
   } catch (err) {
-    const swError = err instanceof Error ? err.message : String(err);
+    const reason = err instanceof Error ? err.message : String(err);
+    const silent = err instanceof ServiceWorkerRegistrationTimeoutError;
+    const swError = silent
+      ? `${reason}: no preview and no child processes until it does; children then need a restart()`
+      : reason;
     logger.warn(`[rifty] service worker registration failed: ${swError}`);
-    return { active: false, swError };
+    if (!silent) return { active: false, swError };
+    const late = err.late.then((registration) => ({
+      active: true,
+      registration,
+      hasOwnScope: scope !== undefined,
+    }));
+    return { active: false, swError, silent: { reason, late } };
   }
 }
 
@@ -146,8 +159,7 @@ export function previewCapability<T extends { readonly feature: string }>(
     return {
       feature: row.feature,
       status: 'degraded',
-      warning:
-        'the rifty service worker does not control this page: a dev server runs, its preview does not load',
+      warning: `${sw.silent?.reason ?? 'the rifty service worker does not control this page'}: a dev server runs, its preview does not load`,
     };
   }
   return {

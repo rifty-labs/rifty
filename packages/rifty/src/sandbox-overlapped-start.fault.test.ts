@@ -215,3 +215,21 @@ it('generic mode keeps starting its Worker after the registration', async () => 
   expect(BoundaryWorker.instances).toHaveLength(1);
   sandbox.dispose();
 });
+
+it('[fault: observable-order] a registration slower than the whole startup deadline: the Worker keeps the part of it readiness left', async () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    const { opening, registration } = open();
+    now = 1_000;
+    worker().ready();
+    await idle();
+    now = 30_000;
+    registration.reject(new Error('no SW'));
+    const sandbox = await opening;
+    expect(worker().sent).toContainEqual({ type: 'toolchain-program', withinMs: 9_000 });
+    sandbox.dispose();
+  } finally {
+    clock.mockRestore();
+  }
+});

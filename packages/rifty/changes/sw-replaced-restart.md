@@ -1,0 +1,2 @@
+- `createSandbox` no longer waits for ever where the server or a proxy takes the request for the service worker script and never answers. After 5 s it goes on under the active service worker of the same script and protocol version; without one it opens after 30 s without preview and child processes, and `swError`, a warning and `capabilityReport` say why. An answer that comes later still brings them (children with the next `restart()`).
+- A service worker that took longer than `startupTimeoutMs` to register no longer makes every program fail with `SandboxProgramLoadError`.

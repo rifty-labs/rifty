@@ -7,6 +7,14 @@ Date: 2026-12
 > (`registration.update()`) and waits until it controls the page, at most 5 s,
 > before it proves control and starts Workers.
 
+> Correction 2026-12-29 (#1909): `register()` has an end too. Chromium queues it behind an unanswered check, and a script nobody
+> answers never settles it: `createSandbox` and a Workbench open waited for ever, the Workbench with the page's lease. Now
+> (`register-in-time.ts`) after 5 s the active service worker of the same script serves on, if it answers a ping of this protocol
+> version; without one the wait ends after 30 s in a `ServiceWorkerRegistrationTimeoutError`. A Workbench open rejects with it, a
+> sandbox opens without preview and children and says so. Chromium goes on with the request: an answer that comes later takes the
+> page as any deploy does; an open sandbox works on under it, one that opened without gets its preview then and children with a `restart()`.
+> The consequence below on "the page's next `register()`" no longer holds.
+
 ## Context
 
 The first open after a deploy could hang and fail a minute later: the owner

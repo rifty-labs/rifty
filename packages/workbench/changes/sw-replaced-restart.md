@@ -1,0 +1,1 @@
+- `openWorkbench` no longer waits for ever, holding the page's lease, where nobody answers the request for the service worker script: beside an active one of the same script and protocol version it goes on after 5 s, without one it rejects after 30 s with a `ServiceWorkerRegistrationTimeoutError`.
