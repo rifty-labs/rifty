@@ -1,11 +1,4 @@
-/**
- * Launcher Projects tab (design §2a; ADR-0165). Scratch banner (Starter scratch +
- * dirty dot 7x7 #FFBE5C + ACTIVE badge + Save-as-project lime), SAVED PROJECTS
- * label, 2-col project cards (glyph tile / name / ACTIVE / ellipsis menu / meta
- * =Starter·:port / clock+editedAt / storage OPFS-green or memory-#FFCE84). Row
- * menu: Switch / Rename... / Reset... / Export-archive DISABLED+soon (M13, §11) /
- * Delete (red). New-from-starter dashed tile -> Starters tab.
- */
+/** Project rows and the active scratch share the launcher search (ADR-0747). */
 import { For, Show } from 'solid-js';
 import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
@@ -14,8 +7,23 @@ import { Icon } from './icons.tsx';
 export type RowAction = 'switch' | 'rename' | 'reset' | 'delete';
 type Glyph = { text: string; color: string; label: string; port: number };
 
+function EditedAt(props: { value: string }) {
+  const timestamp = () => Date.parse(props.value);
+  return (
+    <Show when={Number.isFinite(timestamp())} fallback={props.value}>
+      <time datetime={props.value} title={props.value}>
+        {new Date(timestamp()).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })}
+      </time>
+    </Show>
+  );
+}
+
 export function ProjectsTab(props: {
   projects: readonly Project[];
+  filtered?: boolean;
   scratch: Scratch | null;
   activeId: ActiveId;
   ownerBlocked: boolean;
@@ -67,32 +75,25 @@ export function ProjectsTab(props: {
               >
                 {scratchActive() ? 'Open' : 'Switch to'}
               </button>
-              <button
-                type="button"
-                class="rf-btn rf-btn--lime"
-                data-action="save-scratch"
-                onClick={() => props.onSave()}
-              >
-                <Icon name="circle-check" size={14} /> Save as project
-              </button>
+              <Show when={scratchActive()}>
+                <button
+                  type="button"
+                  class="rf-btn rf-btn--lime"
+                  data-action="save-scratch"
+                  disabled={props.ownerBlocked}
+                  onClick={() => props.onSave()}
+                >
+                  <Icon name="circle-check" size={14} /> Save as project
+                </button>
+              </Show>
             </div>
           );
         }}
       </Show>
 
-      <div class="rf-projects__toolbar">
-        <button
-          type="button"
-          class="rf-btn rf-btn--danger-outline"
-          data-action="reset-browser-sandbox"
-          title="Delete browser sandbox state and reload"
-          onClick={() => props.onResetSandbox()}
-        >
-          <Icon name="trash-bin" size={13} /> Reset sandbox
-        </button>
-      </div>
-
-      <div class="rf-projects__label">SAVED PROJECTS · {props.projects.length}</div>
+      <Show when={props.projects.length}>
+        <div class="rf-projects__label">Saved projects · {props.projects.length}</div>
+      </Show>
 
       <div class="rf-projects__grid">
         <For each={props.projects}>
@@ -104,6 +105,7 @@ export function ProjectsTab(props: {
               <div
                 class="rf-pcard"
                 role={props.ownerBlocked ? undefined : 'button'}
+                aria-label={p.name}
                 tabIndex={props.ownerBlocked ? -1 : 0}
                 data-switch-disabled={props.ownerBlocked}
                 data-project={p.id}
@@ -112,7 +114,11 @@ export function ProjectsTab(props: {
                   if (!props.ownerBlocked) props.onSwitch(p.id);
                 }}
                 onKeyDown={(e) => {
-                  if (!props.ownerBlocked && (e.key === 'Enter' || e.key === ' ')) {
+                  if (
+                    e.target === e.currentTarget &&
+                    !props.ownerBlocked &&
+                    (e.key === 'Enter' || e.key === ' ')
+                  ) {
                     e.preventDefault();
                     props.onSwitch(p.id);
                   }
@@ -122,7 +128,9 @@ export function ProjectsTab(props: {
                   <span class="rf-pcard__tile" style={{ color: g.color }} aria-hidden="true">
                     {g.text}
                   </span>
-                  <span class="rf-pcard__name">{p.name}</span>
+                  <span class="rf-pcard__name" title={p.name}>
+                    {p.name}
+                  </span>
                   <Show when={active()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
                   </Show>
@@ -130,6 +138,7 @@ export function ProjectsTab(props: {
                     type="button"
                     class="rf-pcard__menu"
                     aria-label="Project actions"
+                    aria-expanded={props.menuFor === p.id}
                     onClick={(e) => {
                       e.stopPropagation();
                       props.onMenu(p.id);
@@ -139,11 +148,12 @@ export function ProjectsTab(props: {
                   </button>
                 </div>
                 <div class="rf-pcard__meta">
-                  ={g.label} · :{g.port}
+                  {g.label}
+                  {g.port ? ` · :${g.port}` : ''}
                 </div>
                 <div class="rf-pcard__foot">
                   <span class="rf-pcard__edited">
-                    <Icon name="clock" size={12} /> {p.editedAt}
+                    <Icon name="clock" size={12} /> <EditedAt value={p.editedAt} />
                   </span>
                   <span class="rf-pcard__store" style={{ color: storeColor() }}>
                     <Icon name="database" size={12} /> {storeLabel()}
@@ -151,7 +161,11 @@ export function ProjectsTab(props: {
                 </div>
                 <Show when={props.menuFor === p.id}>
                   {/* biome-ignore lint/a11y/useKeyWithClickEvents: container only stops bubbling into the card's switch handler; its real actions are the <button> rows below (each keyboard-accessible). */}
-                  <div class="rf-rowmenu rf-projects__rowmenu" onClick={(e) => e.stopPropagation()}>
+                  <div
+                    class="rf-rowmenu rf-projects__rowmenu"
+                    ref={(el) => queueMicrotask(() => el.scrollIntoView({ block: 'nearest' }))}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       type="button"
                       class="rf-rowmenu__item"
@@ -193,14 +207,29 @@ export function ProjectsTab(props: {
             );
           }}
         </For>
-        <button
-          type="button"
-          class="rf-pcard rf-pcard--new"
-          onClick={() => props.onNewFromStarter()}
-        >
-          <Icon name="plus" size={16} /> New from starter
-        </button>
+        <Show when={!props.filtered}>
+          <button
+            type="button"
+            class="rf-pcard rf-pcard--new"
+            onClick={() => props.onNewFromStarter()}
+          >
+            <Icon name="plus" size={16} /> New from starter
+          </button>
+        </Show>
       </div>
+      <Show when={!props.filtered}>
+        <div class="rf-projects__toolbar">
+          <button
+            type="button"
+            class="rf-btn rf-btn--danger-outline"
+            data-action="reset-browser-sandbox"
+            title="Delete browser sandbox state and reload"
+            onClick={() => props.onResetSandbox()}
+          >
+            <Icon name="trash-bin" size={13} /> Reset sandbox
+          </button>
+        </div>
+      </Show>
     </div>
   );
 }

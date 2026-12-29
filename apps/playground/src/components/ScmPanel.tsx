@@ -167,9 +167,13 @@ export function ScmPanel(props: {
   return (
     <div class="rf-scm" aria-label="Git">
       <div class="rf-explorer__head">
-        <span class="rf-explorer__title">GIT</span>
+        <Icon name="branch" size={16} class="rf-explorer__title" />
         <Show when={props.branch}>
-          {(branch) => <span class="rf-scm__branch">{branch()}</span>}
+          {(branch) => (
+            <span class="rf-scm__branch" title={`GIT · ${branch()}`}>
+              {branch()}
+            </span>
+          )}
         </Show>
       </div>
 
@@ -184,6 +188,7 @@ export function ScmPanel(props: {
           <textarea
             class="rf-scm__message"
             aria-label="Commit message"
+            placeholder="Commit message"
             rows={3}
             value={commitMessage()}
             disabled={commitPending()}

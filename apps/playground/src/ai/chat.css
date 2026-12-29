@@ -11,12 +11,12 @@
   opacity: 1;
 }
 .rf-ai__controls {
-  padding: 4px 12px 10px;
+  padding: 2px 12px 14px;
   flex-wrap: wrap;
   justify-content: start;
 }
 .rf-ai__controls .rf-btn {
-  font-size: 11px;
+  font-size: 12px;
   padding: 5px 8px;
 }
 .rf-ai__settings {
@@ -36,7 +36,7 @@
 .rf-ai label {
   display: grid;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   min-width: 0;
 }
 .rf-ai input,
@@ -54,7 +54,7 @@
 }
 .rf-ai input:focus,
 .rf-ai textarea:focus {
-  outline: 2px solid #718cff;
+  outline: 2px solid var(--rf-accent);
   outline-offset: 1px;
 }
 .rf-ai__limits {
@@ -63,8 +63,8 @@
   gap: 8px;
 }
 .rf-ai small {
-  opacity: 0.65;
-  font-size: 11px;
+  color: var(--rf-text-faint);
+  font-size: 12px;
 }
 .rf-ai__messages {
   flex: 1;
@@ -73,7 +73,7 @@
   padding: 0 12px 12px;
 }
 .rf-ai__empty {
-  opacity: 0.6;
+  color: var(--rf-text-faint);
   line-height: 1.6;
 }
 .rf-ai__message {
@@ -106,7 +106,7 @@
 .rf-ai pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 11px / 1.5 monospace;
+  font: 12px / 1.5 var(--rf-font-mono);
   max-height: 220px;
   overflow: auto;
 }
@@ -116,12 +116,34 @@
 }
 .rf-ai summary {
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.75;
 }
 .rf-ai__compose {
   padding: 12px;
   border-top: 1px solid #ffffff16;
+}
+.rf-ai input[type="file"] {
+  padding: 0;
+  border: none;
+  color: var(--rf-text-faint);
+  background: transparent;
+}
+.rf-ai input::file-selector-button {
+  margin-right: 8px;
+  padding: 6px 10px;
+  border-radius: var(--rf-r-sm);
+  border: 1px solid var(--rf-line-strong);
+  background: var(--rf-hover);
+  color: var(--rf-text);
+  font: inherit;
+  cursor: pointer;
+}
+.rf-ai input::file-selector-button:hover {
+  background: var(--rf-hover-2);
+}
+.rf-ai__compose textarea::placeholder {
+  color: var(--rf-text-faint);
 }
 .rf-ai__compose textarea {
   resize: vertical;
@@ -134,7 +156,7 @@
 .rf-ai__resources {
   margin: 0 12px 10px;
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 12px;
   border: 1px solid #ffffff24;
   border-radius: 6px;
   padding: 8px;

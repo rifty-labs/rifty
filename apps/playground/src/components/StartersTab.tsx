@@ -1,16 +1,4 @@
-/**
- * Launcher Starters tab = THE single gallery (ADR-0079 + ADR-0165 §9). The e2e
- * contract selectors live HERE now (moved out of the deleted TemplateSwitcher):
- * `data-action="view-templates"` (the tab marker), `data-testid="gallery"` (the
- * grid), `data-preset="<id>"` (rows). Grouped FRONT-END / SERVER / WASM; empty
- * groups hidden under search/filter. Picking spins a fresh scratch (pickStarter).
- *
- * Cross-Phase Reconciliation A: the canonical `Starter` (glue/starter.ts) is the
- * seed/lifecycle entity (id/name/files); the gallery-display fields
- * (label/blurb/glyph/setup/category) live on `Preset`. So the gallery renders
- * straight from `Preset[]` and derives its launcher group via
- * `GROUP_FOR_CATEGORY[preset.category]` — never a deep-copied display Starter.
- */
+/** Presets are the starter catalog. Runtime decides grouping (ADR-0165). */
 import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/builtins/process-identity';
 import { For, Show } from 'solid-js';
 import { type StarterGroup, groupForPreset } from '../glue/starter.ts';
@@ -20,7 +8,7 @@ import { Icon } from './icons.tsx';
 const FALLBACK_GLYPH_COLOR = 'rgba(255,255,255,0.7)';
 const NODE_RUNTIME_NOTE = `Node ${NODE_PROCESS_IDENTITY.versions.node.split('.')[0]} runtime`;
 const GROUPS: ReadonlyArray<{ id: StarterGroup; label: string; note: string }> = [
-  { id: 'frontend', label: 'FRONT-END', note: 'Vite dev server' },
+  { id: 'frontend', label: 'FRONT-END', note: 'Browser preview' },
   { id: 'server', label: 'SERVER', note: NODE_RUNTIME_NOTE },
   { id: 'wasm', label: 'WASM', note: 'WASI preview1' },
 ];
@@ -36,6 +24,7 @@ const groupOf = (p: Preset): StarterGroup => groupForPreset(p);
 export function StartersTab(props: {
   presets: readonly Preset[];
   q: string;
+  hasProjectMatches?: boolean;
   cat: 'all' | StarterGroup;
   ownerBlocked: boolean;
   onPick(id: string): void;
@@ -45,7 +34,7 @@ export function StartersTab(props: {
   const lq = (): string => props.q.trim().toLowerCase();
   const matches = (p: Preset): boolean =>
     (props.cat === 'all' || groupOf(p) === props.cat) &&
-    (!lq() || `${p.label} ${p.id}`.toLowerCase().includes(lq()));
+    (!lq() || `${p.label} ${p.id} ${p.blurb}`.toLowerCase().includes(lq()));
   const groups = (): ReadonlyArray<{ label: string; note: string; items: Preset[] }> =>
     GROUPS.map((g) => ({
       label: g.label,
@@ -57,21 +46,36 @@ export function StartersTab(props: {
 
   return (
     <div class="rf-starters" data-action="view-templates">
-      <div class="rf-starters__cats">
-        <For each={CATS}>
-          {(c) => (
-            <button
-              type="button"
-              class="rf-starters__cat"
-              data-active={props.cat === c.id}
-              onClick={() => props.onCat(c.id)}
-            >
-              {c.label}
-            </button>
-          )}
-        </For>
-      </div>
+      <Show when={!lq()}>
+        <div class="rf-starters__cats">
+          <For
+            each={CATS.filter(
+              (c) => c.id === 'all' || props.presets.some((p) => !p.hidden && groupOf(p) === c.id),
+            )}
+          >
+            {(c) => (
+              <button
+                type="button"
+                class="rf-starters__cat"
+                data-active={props.cat === c.id}
+                aria-pressed={props.cat === c.id}
+                onClick={() => props.onCat(c.id)}
+              >
+                {c.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <div class="rf-starters__grid" data-testid="gallery" aria-label="Starters">
+        <Show when={!groups().length && !props.hasProjectMatches}>
+          <div class="rf-launcher__empty" aria-live="polite">
+            <strong>No matching starters or projects</strong>
+            <button type="button" class="rf-btn" onClick={() => props.onSearch('')}>
+              Show all
+            </button>
+          </div>
+        </Show>
         <For each={groups()}>
           {(group) => (
             <>
@@ -110,6 +114,7 @@ export function StartersTab(props: {
                         instant boot
                       </span>
                     </Show>
+                    <Icon name="chevron-right" size={16} class="rf-starters__arrow" />
                   </button>
                 )}
               </For>

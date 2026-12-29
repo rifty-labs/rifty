@@ -30,7 +30,6 @@ import {
   type NmRow,
   type TreeChild,
   composeNodeModulesRows,
-  fileCategory,
   readChildren,
 } from '../glue/file-tree.ts';
 import type { FsOpsTarget } from '../glue/fs-ops.ts';
@@ -40,6 +39,7 @@ import {
   gitStatusDecorationMaps,
 } from '../glue/git-decorations.ts';
 import type { NodeModulesCache } from '../glue/node-modules-cache.ts';
+import { FileGlyph } from './FileGlyph.tsx';
 import {
   type ContextMenuItem,
   type ContextMenuItemId,
@@ -68,24 +68,10 @@ import {
   runClipboardActions,
   runUploadPlan,
 } from './file-explorer-core.ts';
-import { Icon, type IconName } from './icons.tsx';
+import { Icon } from './icons.tsx';
 import { keepTyping } from './keep-typing.ts';
 
 export type { FileExplorerMutations } from './file-explorer-core.ts';
-
-/** Monochrome row icon per file category (Soft Panels: outline icons, no colour badges). */
-const CATEGORY_ICONS: Record<string, IconName> = {
-  js: 'code',
-  jsx: 'code',
-  ts: 'code',
-  json: 'file-text',
-  md: 'file-text',
-  css: 'file-text',
-  html: 'file',
-};
-function iconForCategory(category: string): IconName {
-  return CATEGORY_ICONS[category] ?? 'file';
-}
 
 /** A rendered explorer row. Sync tree and async node_modules subtree (ADR-0080)
  *  share this shape; `loading`/`error` kinds are node_modules-only. */
@@ -219,6 +205,12 @@ export function FileExplorer(props: {
     setDragging(null);
     setContextMenu(null);
     refresh();
+  });
+
+  createEffect(() => {
+    const active = props.activePath;
+    if (!active?.startsWith('/') || isUnderNodeModules(active)) return;
+    for (let dir = dirname(active); dir !== root() && dir !== '/'; dir = dirname(dir)) expand(dir);
   });
 
   function walk(dir: string, depth: number, exp: ReadonlySet<string>, out: Row[]): void {
@@ -790,7 +782,6 @@ export function FileExplorer(props: {
   return (
     <div class="rf-explorer" data-mode={canMutate() ? 'owner' : 'read-only'}>
       <div class="rf-explorer__head">
-        <span class="rf-explorer__title">Files</span>
         <Show when={!canMutate()}>
           <span class="rf-explorer__path">
             <span class="rf-explorer__ro" title="Mirror of the workspace owner">
@@ -855,7 +846,7 @@ export function FileExplorer(props: {
                 data-cut={isCutSource(clipboard(), row.path)}
                 data-git={gitDecoration(row)?.kind}
                 draggable={canMutateRow(row)}
-                title={gitDecoration(row)?.title}
+                title={gitDecoration(row)?.title ?? row.name}
                 aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
                 style={{ '--rf-row-depth': row.depth }}
                 onContextMenu={(e) => openContextMenu(e, row)}
@@ -885,7 +876,11 @@ export function FileExplorer(props: {
                 <Show when={!renameEditFor(row.path)}>
                   {row.kind === 'dir' ? (
                     <span class="rf-row__ico" data-cat="dir" aria-hidden="true">
-                      <Icon name={expanded().has(row.path) ? 'folder-open' : 'folder'} size={14} />
+                      <Icon
+                        name={expanded().has(row.path) ? 'chevron-down' : 'chevron-right'}
+                        size={13}
+                      />
+                      <Icon name={expanded().has(row.path) ? 'folder-open' : 'folder'} size={16} />
                     </span>
                   ) : row.kind === 'loading' ? (
                     <span class="rf-row__ico" data-cat="loading" aria-hidden="true">
@@ -896,9 +891,7 @@ export function FileExplorer(props: {
                       ⚠
                     </span>
                   ) : (
-                    <span class="rf-row__ico" data-cat={fileCategory(row.name)} aria-hidden="true">
-                      <Icon name={iconForCategory(fileCategory(row.name))} size={14} />
-                    </span>
+                    <FileGlyph name={row.name} />
                   )}
                   <span class="rf-row__name" data-target={row.target}>
                     {row.name}

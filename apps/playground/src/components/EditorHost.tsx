@@ -29,29 +29,29 @@ export type {
 } from './editor-host-core.ts';
 
 let themeDefined = false;
-/** Soft Panels editor theme — gravity syntax tokens on the #1D1F26 panel. */
+
 function ensureTheme(): void {
   if (themeDefined) return;
   monaco.editor.defineTheme('rifty-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: 'ffffff4d', fontStyle: 'italic' },
-      { token: 'string', foreground: '6fd89a' },
-      { token: 'keyword', foreground: 'c7f05a' },
+      { token: 'comment', foreground: '9299a9', fontStyle: 'italic' },
+      { token: 'string', foreground: 'ade69c' },
+      { token: 'keyword', foreground: 'c8a8fc' },
       { token: 'number', foreground: 'ffad7a' },
-      { token: 'type', foreground: '7fb5ff' },
+      { token: 'type', foreground: '8bbaff' },
       { token: 'attribute.name', foreground: 'c9a6ff' },
       { token: 'key', foreground: 'c9a6ff' },
       { token: 'string.key.json', foreground: 'c9a6ff' },
     ],
     colors: {
-      'editor.background': '#1d1f26',
-      'editor.foreground': '#ddddde',
-      'editorLineNumber.foreground': '#ffffff38',
-      'editorLineNumber.activeForeground': '#ffffff80',
+      'editor.background': '#151619',
+      'editor.foreground': '#d3d6df',
+      'editorLineNumber.foreground': '#828795',
+      'editorLineNumber.activeForeground': '#c9ccd5',
       'editor.selectionBackground': '#c7f05a26',
-      'editor.lineHighlightBackground': '#ffffff08',
+      'editor.lineHighlightBackground': '#ffffff0d',
       'editorCursor.foreground': '#c7f05a',
       'editorIndentGuide.background1': '#ffffff12',
       'editorIndentGuide.activeBackground1': '#ffffff24',
@@ -127,8 +127,8 @@ export function EditorHost(props: EditorHostProps) {
           theme: 'rifty-dark',
           automaticLayout: true,
           minimap: { enabled: false },
-          fontSize: 12.5,
-          lineHeight: 21,
+          fontSize: 14,
+          lineHeight: 23,
           fontFamily: MONO_FONT_STACK,
           fontLigatures: true,
           renderSideBySide: true,
@@ -151,11 +151,13 @@ export function EditorHost(props: EditorHostProps) {
       theme: 'rifty-dark',
       automaticLayout: true,
       minimap: { enabled: false },
-      fontSize: 12.5,
-      lineHeight: 21,
+      fontSize: 14,
+      lineHeight: 23,
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
       lineNumbersMinChars: 3,
+      wordWrap: 'on',
+      wrappingIndent: 'indent',
       padding: { top: 14, bottom: 14 },
       scrollBeyondLastLine: false,
       smoothScrolling: true,

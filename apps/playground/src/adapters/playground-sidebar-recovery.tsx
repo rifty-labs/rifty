@@ -26,13 +26,12 @@ export function SidebarRecoveryAffordance(props: {
     <Show when={props.collapsed}>
       <button
         type="button"
-        class="rf-sidebar-recovery"
+        class="rf-iconbtn rf-sidebar-recovery"
         aria-label="Show files panel"
         title="Show files panel"
         onClick={props.onExpand}
       >
-        <Icon name="folder-open" size={14} />
-        Files
+        <Icon name="folder" size={19} />
       </button>
     </Show>
   );

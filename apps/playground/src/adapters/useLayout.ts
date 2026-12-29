@@ -1,98 +1,134 @@
-/**
- * Solid layout controller for the VSCode shell (ADR-0075): panel sizes,
- * collapse flags, and the active sidebar view, hydrated from / persisted to
- * `localStorage` via the pure {@link ../glue/layout-store.ts | layout-store}.
- *
- * Persistence is explicit (on resize-commit and on toggles), not on every drag
- * tick — `onInput` only moves the signal; `onCommit`/toggles call `persist()`.
- */
-import { createSignal } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { browserLocalStorage } from '../glue/browser-storage.ts';
 import {
   LAYOUT_BOUNDS,
   LAYOUT_DEFAULTS,
-  type LayoutState,
   type SidebarView,
-  type StorageLike,
   loadLayout,
   saveLayout,
 } from '../glue/layout-store.ts';
+import { clampSize } from '../glue/splitter-size.ts';
 
-export interface LayoutController {
-  sidebarW(): number;
-  consoleH(): number;
-  previewW(): number;
-  sidebarCollapsed(): boolean;
-  consoleCollapsed(): boolean;
-  view(): SidebarView;
-  setSidebarW(px: number): void;
-  setConsoleH(px: number): void;
-  setPreviewW(px: number): void;
-  setView(v: SidebarView): void;
-  toggleSidebar(): void;
-  /** Switch to `v`; if already showing `v`, collapse the sidebar (VSCode behaviour). */
-  selectView(v: SidebarView): void;
-  toggleConsole(): void;
-  resetSidebarW(): void;
-  resetConsoleH(): void;
-  resetPreviewW(): void;
-  /** Snapshot the current state into `localStorage`. */
-  persist(): void;
-  readonly bounds: typeof LAYOUT_BOUNDS;
-}
+type Surface = 'editor' | 'preview' | 'terminal';
+export type LayoutController = ReturnType<typeof useLayout>;
 
-export function useLayout(): LayoutController {
-  const storage: StorageLike | undefined = browserLocalStorage();
+// Persist user preferences. The live bounds include banners, chat and compact navigation,
+// none of which should overwrite a desktop size (ADR-0747).
+export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
+  const storage = browserLocalStorage();
   const initial = loadLayout(storage);
-
   const [sidebarW, setSidebarW] = createSignal(initial.sidebarW);
   const [consoleH, setConsoleH] = createSignal(initial.consoleH);
   const [previewW, setPreviewW] = createSignal(initial.previewW);
-  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initial.sidebarCollapsed);
-  const [consoleCollapsed, setConsoleCollapsed] = createSignal(initial.consoleCollapsed);
+  const [collapsed, setCollapsed] = createSignal(initial.sidebarCollapsed);
+  const [preferCollapsed, setConsoleCollapsed] = createSignal(initial.consoleCollapsed);
   const [view, setView] = createSignal<SidebarView>(initial.view);
+  const [drawer, setDrawer] = createSignal(false);
+  const [focus, setFocus] = createSignal<Surface>();
+  const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
+  const compact = createMemo(() => size().width < 1160);
+  const sidebarCollapsed = () => (compact() ? !drawer() : collapsed());
+  const persist = () =>
+    saveLayout(storage, {
+      sidebarW: sidebarW(),
+      consoleH: consoleH(),
+      previewW: previewW(),
+      sidebarCollapsed: collapsed(),
+      consoleCollapsed: preferCollapsed(),
+      view: view(),
+    });
 
-  const snapshot = (): LayoutState => ({
-    sidebarW: sidebarW(),
-    consoleH: consoleH(),
-    previewW: previewW(),
-    sidebarCollapsed: sidebarCollapsed(),
-    consoleCollapsed: consoleCollapsed(),
-    view: view(),
+  function observe(el: HTMLElement) {
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  }
+
+  const geometry = createMemo(() => {
+    const { width, height } = size();
+    const rail = compact() || collapsed();
+    const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
+    const maxSidebar = clampSize(
+      width - chat - (hasPreview() ? 712 : 392),
+      ...LAYOUT_BOUNDS.sidebarW,
+    );
+    const side = rail ? 46 : Math.min(sidebarW(), maxSidebar);
+    // Each splitter owns a single track, with a wider pointer target on top of its neighbours.
+    const available = width - chat - side - 2;
+    const maxPreview = clampSize(available - 390, ...LAYOUT_BOUNDS.previewW);
+    const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
+    return {
+      chat,
+      side,
+      maxSidebar,
+      maxPreview,
+      maxConsole,
+      preview: Math.min(previewW(), maxPreview),
+      bottom: Math.min(consoleH(), maxConsole),
+      canSplit: available >= 710,
+    };
   });
-  const persist = (): void => saveLayout(storage, snapshot());
+  const mode = createMemo(() => {
+    if (focus() === 'terminal') return 'terminal';
+    if (!hasPreview()) return 'work';
+    return focus() ?? (geometry().canSplit ? 'split' : 'work');
+  });
+  const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
+  createEffect(() => {
+    if (!compact()) setDrawer(false);
+    if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
+  });
 
+  function selectView(next: SidebarView) {
+    const hide = !sidebarCollapsed() && view() === next;
+    batch(() => {
+      setView(next);
+      if (compact()) setDrawer(!hide);
+      else {
+        setCollapsed(hide);
+        persist();
+      }
+    });
+  }
+  function toggleConsole() {
+    setConsoleCollapsed((c) => !c);
+    persist();
+  }
+  function revealEditor() {
+    if (mode() === 'terminal' || mode() === 'preview') setFocus(undefined);
+    setDrawer(false);
+  }
+  function revealTerminal() {
+    if (mode() === 'preview' || mode() === 'editor') setFocus(undefined);
+    if (consoleCollapsed()) toggleConsole();
+    setDrawer(false);
+  }
+  function toggleFocus(surface: Surface) {
+    setFocus((f) => (f === surface ? undefined : surface));
+  }
   return {
-    sidebarW,
-    consoleH,
-    previewW,
+    geometry,
+    observe,
+    compact,
+    drawer,
+    mode,
+    terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),
+    toggleFocus,
+    revealEditor,
+    revealTerminal,
+    restore: () => setFocus(undefined),
     sidebarCollapsed,
     consoleCollapsed,
     view,
+    selectView,
+    toggleSidebar: () => selectView(view()),
+    closeDrawer: () => setDrawer(false),
+    toggleConsole,
     setSidebarW,
     setConsoleH,
     setPreviewW,
-    setView(v) {
-      setView(v);
-      persist();
-    },
-    toggleSidebar() {
-      setSidebarCollapsed((c) => !c);
-      persist();
-    },
-    selectView(v) {
-      if (view() === v && !sidebarCollapsed()) {
-        setSidebarCollapsed(true);
-      } else {
-        setView(v);
-        setSidebarCollapsed(false);
-      }
-      persist();
-    },
-    toggleConsole() {
-      setConsoleCollapsed((c) => !c);
-      persist();
-    },
+    persist,
     resetSidebarW() {
       setSidebarW(LAYOUT_DEFAULTS.sidebarW);
       persist();
@@ -105,7 +141,5 @@ export function useLayout(): LayoutController {
       setPreviewW(LAYOUT_DEFAULTS.previewW);
       persist();
     },
-    persist,
-    bounds: LAYOUT_BOUNDS,
   };
 }

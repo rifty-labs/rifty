@@ -341,6 +341,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0614 | Deliver verified load-time twins through the Workbench owner |
 | 0635 | A project opens without its packages, and the user restores them |
 | 0695 | Run the first Workbench install in the terminal on request |
+| 0747 | A continuous workbench with a full-height preview |
 
 ### toolchain-build
 

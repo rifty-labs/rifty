@@ -9,7 +9,7 @@ import type {
   TerminalRewriteRule,
 } from '@riftydev/terminal';
 import type { Diagnostic } from '@riftydev/ts-language-service/lsp-types';
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, type JSX, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type {
   TerminalCommandPresenter,
   TerminalSessionSnapshot,
@@ -17,9 +17,13 @@ import type {
 import { ProblemsPanel } from './ProblemsPanel.tsx';
 import type { TerminalDims, TerminalModeHint } from './TerminalPanel.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
+import { followActiveTab } from './active-tab.ts';
+import { Icon } from './icons.tsx';
 
 export function BottomPanel(props: {
   collapsed: boolean;
+  actions?: JSX.Element;
+  maximized?: boolean;
   sessions: readonly TerminalSessionSnapshot[];
   activeSessionId: string;
   terminalReveal?: { readonly focusId?: string };
@@ -72,7 +76,6 @@ export function BottomPanel(props: {
   createEffect(() => {
     if (props.terminalReveal) setView('terminal');
   });
-
   return (
     <section
       class="rf-console rf-card"
@@ -80,18 +83,6 @@ export function BottomPanel(props: {
       data-testid="terminal-panel"
     >
       <div class="rf-console__head">
-        <button
-          type="button"
-          class="rf-console__toggle"
-          aria-expanded={!props.collapsed}
-          aria-label={props.collapsed ? 'Expand panel' : 'Collapse panel'}
-          onClick={() => props.onToggleCollapse()}
-        >
-          <span class="rf-console__chevron" data-collapsed={props.collapsed} aria-hidden="true">
-            ⌄
-          </span>
-        </button>
-
         <div class="rf-terminal-tabsbar">
           <div
             class="rf-terminal-tab rf-terminal-tab--problems"
@@ -104,7 +95,10 @@ export function BottomPanel(props: {
               class="rf-terminal-tab__select"
               data-testid="problems-tab"
               aria-selected={view() === 'problems'}
-              onClick={() => setView('problems')}
+              onClick={() => {
+                if (props.collapsed) props.onToggleCollapse();
+                setView('problems');
+              }}
             >
               <span class="rf-terminal-tab__label">Problems</span>
               <Show when={problemCount() > 0}>
@@ -114,7 +108,18 @@ export function BottomPanel(props: {
               </Show>
             </button>
           </div>
-          <div class="rf-terminal-tabs" role="tablist" aria-label="Console tabs">
+          <div
+            ref={(el) =>
+              followActiveTab(
+                el,
+                () => (view() === 'terminal' ? props.activeSessionId : ''),
+                () => props.sessions.length,
+              )
+            }
+            class="rf-terminal-tabs"
+            role="tablist"
+            aria-label="Console tabs"
+          >
             <For each={sessionIds()}>
               {(id) => {
                 const session = () => sessionById(id);
@@ -132,14 +137,16 @@ export function BottomPanel(props: {
                           type="button"
                           role="tab"
                           class="rf-terminal-tab__select"
+                          title={current().title}
                           data-session-id={id}
                           aria-selected={isActive()}
                           onClick={() => {
+                            if (props.collapsed) props.onToggleCollapse();
                             setView('terminal');
                             props.onSelectSession(id);
                           }}
                         >
-                          <span class="rf-terminal-tab__dot" aria-hidden="true" />
+                          <Icon name="terminal" size={16} />
                           <span class="rf-terminal-tab__label">{current().title}</span>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
@@ -179,6 +186,19 @@ export function BottomPanel(props: {
             +
           </button>
         </div>
+        {props.actions}
+        <Show when={!props.maximized}>
+          <button
+            type="button"
+            class="rf-console__toggle"
+            title={props.collapsed ? 'Expand panel' : 'Collapse panel'}
+            aria-expanded={!props.collapsed}
+            aria-label={props.collapsed ? 'Expand panel' : 'Collapse panel'}
+            onClick={() => props.onToggleCollapse()}
+          >
+            <Icon name={props.collapsed ? 'chevron-up' : 'chevron-down'} size={16} />
+          </button>
+        </Show>
       </div>
       <div class="rf-console__body">
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +

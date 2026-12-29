@@ -503,7 +503,10 @@ export function TerminalPanel(props: {
       />
       <Show when={props.modeHint}>
         {(hint) => (
-          <div class="rf-terminal-modehint" data-testid="terminal-mode-hint">
+          <details class="rf-terminal-modehint" data-testid="terminal-mode-hint">
+            <summary title="Shell input help" aria-label="Shell input help">
+              <Icon name="info" size={15} />
+            </summary>
             <span class="rf-terminal-modehint__label">{hint().label}</span>
             <span class="rf-terminal-modehint__detail">{hint().detail}</span>
             <Show when={hint().actions?.length}>
@@ -524,7 +527,7 @@ export function TerminalPanel(props: {
                 </For>
               </span>
             </Show>
-          </div>
+          </details>
         )}
       </Show>
       <Show when={findOpen()}>

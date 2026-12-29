@@ -29,7 +29,6 @@ import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import type { RowAction } from '../components/ProjectsTab.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { ScmPanel } from '../components/ScmPanel.tsx';
-import { Splitter } from '../components/Splitter.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
 import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
 import { waitForTerminalPanel, warmTerminalPanel } from '../components/TerminalSlot.tsx';
@@ -107,15 +106,13 @@ import {
 } from './playground-project-view.ts';
 import { savePlaygroundSession } from './playground-save.ts';
 import { playgroundScmDiffPresentation } from './playground-scm-diff-presentation.ts';
-import {
-  SidebarRecoveryAffordance,
-  createSidebarTogglePaletteItem,
-} from './playground-sidebar-recovery.tsx';
+import { createSidebarTogglePaletteItem } from './playground-sidebar-recovery.tsx';
 import { selectPlaygroundSidebarView } from './playground-sidebar-view.ts';
 import { type PlaygroundTerminalUi, createPlaygroundTerminalUi } from './playground-terminal-ui.ts';
 import type { TerminalSessionSnapshot } from './playground-terminal-ui.ts';
 import { createPlaygroundStoreToastDismissal } from './playground-toast-policy.ts';
 import type { PlaygroundTsDevHooksHandle } from './playground-ts-dev-hooks.ts';
+import { PaneToggle, PlaygroundWorkspace } from './playground-workspace.tsx';
 import { useLayout } from './useLayout.ts';
 import { useMode } from './useMode.ts';
 
@@ -168,7 +165,6 @@ export interface AppProps {
 
 export function App(props: AppProps) {
   const capabilities = detectCapabilities();
-  const layout = useLayout();
   const machine = useMode({});
   const initialStorageMode = storageModeFromBoot(props.boot);
   const [storageMode, setStorageMode] = createSignal<'opfs' | 'memory'>(initialStorageMode);
@@ -206,6 +202,8 @@ export function App(props: AppProps) {
   });
   const [previewPorts, setPreviewPorts] = createSignal<readonly PlaygroundPreview[]>([]);
   const [runState, setRunState] = createSignal<'stopped' | 'starting' | 'running'>('stopped');
+  const hasChat = () => chatOpen() && bound() !== undefined;
+  const layout = useLayout(hasPreview, hasChat);
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
   const [pendingSwitch, setPendingSwitch] = createSignal<{
@@ -487,6 +485,7 @@ export function App(props: AppProps) {
   async function openEditorFile(path: string, options?: EditorOpenFileOptions): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    layout.revealEditor();
     const wanted = project.editorTabs.later();
     try {
       project.mirror.admitFile(
@@ -521,6 +520,8 @@ export function App(props: AppProps) {
     await project.documents.closeAll();
     project.editorTabs.release();
     unbindEditor();
+    layout.restore();
+    layout.closeDrawer();
     setBound(undefined);
     project.unsubscribeScm();
     project.unsubscribePreviews();
@@ -815,6 +816,9 @@ export function App(props: AppProps) {
   }
 
   function openLauncher(): void {
+    layout.closeDrawer();
+    store.setQ('');
+    store.setCat(null);
     store.setLauncherTab(
       initialLauncherTab(store.projects().length, loadLauncherTab(browserLocalStorage())),
     );
@@ -1001,6 +1005,7 @@ export function App(props: AppProps) {
   async function openScmDiff(change: PlaygroundScmSupportedChange): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    layout.revealEditor();
     const wanted = project.editorTabs.later();
     try {
       await editorApi?.flushPendingWrites();
@@ -1023,6 +1028,7 @@ export function App(props: AppProps) {
   async function compareFiles(left: string, right: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    layout.revealEditor();
     const wanted = project.editorTabs.later();
     try {
       const [leftBytes, rightBytes] = await Promise.all([
@@ -1048,6 +1054,7 @@ export function App(props: AppProps) {
   async function compareWorkingFileWithHead(path: string): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    layout.revealEditor();
     const wanted = project.editorTabs.later();
     try {
       await editorApi?.flushPendingWrites();
@@ -1186,6 +1193,7 @@ export function App(props: AppProps) {
       flashError('Open a project before creating a terminal');
       return;
     }
+    layout.revealTerminal();
     setTerminalReveal({ focusId: project.terminal.createSession().id });
   }
 
@@ -1302,6 +1310,7 @@ export function App(props: AppProps) {
   }
 
   function openPalette(): void {
+    layout.closeDrawer();
     setPaletteData(paletteItems());
     setPaletteOpen(true);
   }
@@ -1408,7 +1417,9 @@ export function App(props: AppProps) {
         if (store.dialog() !== null) {
           setPendingSwitch(null);
           store.setDialog(null);
-        } else if (store.launcherOpen()) closeLauncher();
+        } else if (store.menuFor()) store.setMenuFor(null);
+        else if (store.launcherOpen() && store.q()) store.setQ('');
+        else if (store.launcherOpen()) closeLauncher();
       }
     };
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -1472,9 +1483,12 @@ export function App(props: AppProps) {
       </Show>
 
       <header class="rf-header rf-card">
-        <span class="rf-brand">
+        <span class="rf-brand" aria-hidden={store.launcherOpen() && !bound()}>
           <span class="rf-brand__mark" aria-hidden="true" />
           <strong class="rf-wordmark">rifty</strong>
+        </span>
+        <span class="rf-header__slash" aria-hidden="true">
+          /
         </span>
         <ProjectSwitcherChip
           name={activeName()}
@@ -1487,64 +1501,53 @@ export function App(props: AppProps) {
           <span class="rf-livepill__dot" aria-hidden="true" />
           {livePillLabel()}
         </span>
-        <span class="rf-spacer" />
-        <button type="button" class="rf-cmdbar" data-action="open-palette" onClick={openPalette}>
-          <Icon name="search" size={13} />
-          <span class="rf-cmdbar__hint">Search or run a command</span>
-          <span class="rf-kbd">⌘K</span>
-        </button>
-        <span class="rf-spacer" />
-        <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button
           type="button"
-          class="rf-btn"
-          disabled={!bound()}
-          aria-pressed={chatOpen()}
-          onClick={() => setChatOpen((open) => !open)}
+          class="rf-cmdbar"
+          data-action="open-palette"
+          onClick={openPalette}
+          aria-label="Search or run a command"
+          title="Search or run a command"
         >
-          {chatOpen() ? 'Close chat' : '+chat'}
+          <Icon name="search" size={16} />
+          <span class="rf-cmdbar__hint">Search or run a command</span>
+          <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
         </button>
-        <button type="button" class="rf-share" data-action="share" onClick={() => void share()}>
-          <Icon name="users" size={13} /> Share
-        </button>
+        <div class="rf-header__actions">
+          <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
+          <button
+            type="button"
+            class="rf-btn rf-chat-toggle"
+            aria-label={chatOpen() ? 'Close chat' : '+chat'}
+            title={chatOpen() ? 'Close chat' : 'Open chat'}
+            disabled={!bound()}
+            aria-pressed={chatOpen()}
+            onClick={() => setChatOpen((open) => !open)}
+          >
+            <Icon name="chat" size={17} />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Share"
+            title="Copy link to this playground"
+            class="rf-share"
+            data-action="share"
+            onClick={() => void share()}
+          >
+            <Icon name="share" size={16} />
+            <span>Share</span>
+          </button>
+        </div>
       </header>
 
       <Show when={capabilities.sufficient} fallback={<CapabilitiesPanel check={capabilities} />}>
-        <div
-          class="rf-shell"
-          data-chat={chatOpen() && bound() ? 'open' : 'closed'}
-          data-sidebar={layout.sidebarCollapsed() ? 'collapsed' : 'open'}
-          style={{
-            '--rf-sidebar-w': `${layout.sidebarW()}px`,
-            '--rf-console-h': `${layout.consoleH()}px`,
-            '--rf-preview-w': `${layout.previewW()}px`,
-          }}
-        >
-          <SidebarRecoveryAffordance
-            collapsed={layout.sidebarCollapsed()}
-            onExpand={layout.toggleSidebar}
-          />
-          <aside class="rf-sidebar rf-card">
-            <div class="rf-sidebar__nav" role="tablist" aria-label="Sidebar views">
-              <button
-                type="button"
-                role="tab"
-                class="rf-sidebar__tab"
-                aria-selected={layout.view() !== 'scm'}
-                onClick={() => selectSidebarView('explorer')}
-              >
-                Files
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="rf-sidebar__tab"
-                aria-selected={layout.view() === 'scm'}
-                onClick={() => selectSidebarView('scm')}
-              >
-                GIT
-              </button>
-            </div>
+        <PlaygroundWorkspace
+          layout={layout}
+          hasPreview={hasPreview()}
+          hasChat={hasChat()}
+          selectSidebarView={selectSidebarView}
+          sidebar={
             <Show
               when={layout.view() === 'scm'}
               fallback={
@@ -1597,99 +1600,62 @@ export function App(props: AppProps) {
                 }
               />
             </Show>
-          </aside>
-
-          <Splitter
-            orientation="vertical"
-            value={layout.sidebarW()}
-            min={layout.bounds.sidebarW[0]}
-            max={layout.bounds.sidebarW[1]}
-            defaultValue={232}
-            dir={1}
-            ariaLabel="Resize sidebar"
-            onInput={layout.setSidebarW}
-            onCommit={layout.persist}
-            onReset={layout.resetSidebarW}
-          />
-
-          <main class="rf-main" data-console={layout.consoleCollapsed() ? 'collapsed' : 'open'}>
-            <div class="rf-editorarea" data-preview={hasPreview() ? 'on' : 'off'}>
-              {/* Stable first grid child: keeps splitter/preview in tracks 2/3
-                  while the lazy editor chunk (or a switch teardown) leaves the
-                  editor slot empty — else auto-placement drops the preview into
-                  the 12px splitter track. */}
-              <div class="rf-editorslot">
-                <Show when={bound()} keyed>
-                  {(project) => (
-                    <EditorPane
-                      tabState={project.editorTabs}
-                      initialEditorFiles={() => project.editorTabs.initialFiles}
-                      root={() => '/'}
-                      vfs={project.mirror}
-                      registerApi={(api) => bindEditor(api, project)}
-                      onActive={(info) => {
-                        setActiveFile(info.label);
-                        setActiveLang(info.language);
-                      }}
-                      onFileWritten={(path, content) => {
-                        // TODO(backlog: playground/editor-conflict-recovery)
-                        return project.documents.write(path, content);
-                      }}
-                      persistenceAtRisk={healthUi.persistenceAtRisk}
-                      readNodeModulesFile={(path) =>
-                        readPlaygroundEditorRemoteFile(project.context.session.files, path)
-                      }
-                      readGitOriginalText={(input) =>
-                        readPlaygroundGitOriginalText(
-                          project.context.tools.scm,
-                          project.mirror,
-                          input,
-                        )
-                      }
-                      gitStatus={gitStatus}
-                      previewUrl={previewUrl}
-                      onOpenPreviewTab={() => openPreviewTab()}
-                      onError={flashError}
-                    />
-                  )}
-                </Show>
-              </div>
-              <Show when={hasPreview()}>
-                <Splitter
-                  orientation="vertical"
-                  value={layout.previewW()}
-                  min={layout.bounds.previewW[0]}
-                  max={layout.bounds.previewW[1]}
-                  defaultValue={464}
-                  dir={-1}
-                  ariaLabel="Resize preview"
-                  onInput={layout.setPreviewW}
-                  onCommit={layout.persist}
-                  onReset={layout.resetPreviewW}
+          }
+          editor={
+            <Show when={bound()} keyed>
+              {(project) => (
+                <EditorPane
+                  tabState={project.editorTabs}
+                  initialEditorFiles={() => project.editorTabs.initialFiles}
+                  root={() => '/'}
+                  vfs={project.mirror}
+                  registerApi={(api) => bindEditor(api, project)}
+                  onActive={(info) => {
+                    setActiveFile(info.label);
+                    setActiveLang(info.language);
+                  }}
+                  onFileWritten={(path, content) => {
+                    // TODO(backlog: playground/editor-conflict-recovery)
+                    return project.documents.write(path, content);
+                  }}
+                  persistenceAtRisk={healthUi.persistenceAtRisk}
+                  readNodeModulesFile={(path) =>
+                    readPlaygroundEditorRemoteFile(project.context.session.files, path)
+                  }
+                  readGitOriginalText={(input) =>
+                    readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
+                  }
+                  gitStatus={gitStatus}
+                  previewUrl={() =>
+                    layout.mode() === 'editor' && layout.geometry().canSplit
+                      ? previewUrl()
+                      : undefined
+                  }
+                  actions={
+                    <Show when={hasPreview()}>
+                      <PaneToggle pane="editor" layout={layout} />
+                    </Show>
+                  }
+                  onOpenPreviewTab={() => openPreviewTab()}
+                  onError={flashError}
                 />
-                <PreviewPanel
-                  initialPort={previewPorts()[0]?.port}
-                  onOpenTab={openPreviewTab}
-                  onNotify={flashToast}
-                  ports={previewPorts}
-                  onPreviewChange={setAgentPreview}
-                />
-              </Show>
-            </div>
-
-            <Splitter
-              orientation="horizontal"
-              value={layout.consoleH()}
-              min={layout.bounds.consoleH[0]}
-              max={layout.bounds.consoleH[1]}
-              defaultValue={280}
-              dir={-1}
-              ariaLabel="Resize console"
-              onInput={layout.setConsoleH}
-              onCommit={layout.persist}
-              onReset={layout.resetConsoleH}
+              )}
+            </Show>
+          }
+          preview={
+            <PreviewPanel
+              actions={<PaneToggle pane="preview" layout={layout} />}
+              initialPort={previewPorts()[0]?.port}
+              onOpenTab={openPreviewTab}
+              onNotify={flashToast}
+              ports={previewPorts}
+              onPreviewChange={setAgentPreview}
             />
+          }
+          terminal={
             <BottomPanel
+              actions={<PaneToggle pane="terminal" layout={layout} />}
+              maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}
               sessions={sessions()}
               activeSessionId={activeSessionId()}
@@ -1727,23 +1693,25 @@ export function App(props: AppProps) {
                 void openEditorFile(path, { reveal: { line, column } })
               }
             />
-          </main>
-          <Show when={chatOpen() && bound()} keyed>
-            {(project) => (
-              <ChatPanelSlot
-                context={project.context}
-                terminalUi={project.terminal}
-                preview={() => (bound() === project ? agentPreview() : undefined)}
-                showTerminal={(signal) => {
-                  if (layout.consoleCollapsed()) layout.toggleConsole();
-                  setTerminalReveal({});
-                  return waitForTerminalPanel(signal);
-                }}
-                onClose={() => setChatOpen(false)}
-              />
-            )}
-          </Show>
-        </div>
+          }
+          chat={
+            <Show when={chatOpen() && bound()} keyed>
+              {(project) => (
+                <ChatPanelSlot
+                  context={project.context}
+                  terminalUi={project.terminal}
+                  preview={() => (bound() === project ? agentPreview() : undefined)}
+                  showTerminal={(signal) => {
+                    layout.revealTerminal();
+                    setTerminalReveal({});
+                    return waitForTerminalPanel(signal);
+                  }}
+                  onClose={() => setChatOpen(false)}
+                />
+              )}
+            </Show>
+          }
+        />
 
         <Show
           when={degradedBannerVisible({
@@ -1782,11 +1750,19 @@ export function App(props: AppProps) {
               : 'Download the editable workspace as a .json archive'
           }
           gitBranch={scmSnapshot().branch}
+          onGit={() => selectSidebarView('scm')}
+          onTerminal={() => {
+            if (layout.mode() === 'terminal') layout.restore();
+            else if (!layout.terminalVisible()) layout.revealTerminal();
+            else layout.toggleConsole();
+          }}
+          terminalVisible={layout.terminalVisible()}
         />
       </Show>
 
       <Launcher
         open={store.launcherOpen()}
+        firstRun={!bound()}
         tab={store.launcherTab()}
         presets={PRESETS}
         projects={store.projects()}

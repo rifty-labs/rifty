@@ -1,0 +1,28 @@
+# ADR 0747: A continuous workbench with a full-height preview
+
+Status: Accepted
+Date: 2026-12-29
+
+## Context
+
+The selected playground design (A) keeps source, output and the running page in view.
+The previous 232 + 560 px columns left Monaco 180 px at 1024 and 76 px at 1280
+with chat open. The terminal shortened the page even when only code needed more space.
+
+## Decision
+
+- Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
+  share a column. The page gets its own full-height column while serving.
+- Keep the lime mark. Inter for controls, JetBrains Mono for code, paths and terminal.
+  Supersedes ADR-0140 for chrome only. Both families are local.
+- Bound splitters by available space. On narrower screens Files/Git open from a
+  rail. Below two usable columns, switch panes. Keep Monaco, xterm and the preview
+  frame mounted across view changes. Persist explicit sizes, never viewport clamps.
+- Keep the single project chooser of ADR-0165. Use searchable rows for starters
+  and projects, retain setup costs, scratch actions, recovery and storage state.
+
+## Consequences
+
+The page stays tall through terminal resizes. Long terminal rows wrap earlier.
+Focus and the temporary file drawer cost an action on a narrow screen. Returning
+to a wider viewport restores the user's desktop sizes.

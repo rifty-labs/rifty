@@ -26,6 +26,7 @@
 import {
   type Accessor,
   For,
+  type JSX,
   Show,
   createEffect,
   createMemo,
@@ -67,6 +68,7 @@ type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 export function PreviewPanel(props: {
   initialPort?: number;
+  actions?: JSX.Element;
   onOpenTab?: (url: string) => void;
   /** Toast bridge for copy-URL feedback. */
   onNotify?: (message: string, tone: 'error' | 'success') => void;
@@ -257,11 +259,7 @@ export function PreviewPanel(props: {
 
   return (
     <section class="rf-pane rf-card" data-testid="preview">
-      {/* Browser-frame chrome: traffic dots · address (lock + host + phase pill) · reload / open. */}
       <div class="rf-preview__chrome">
-        <span class="rf-preview__dot" aria-hidden="true" />
-        <span class="rf-preview__dot" aria-hidden="true" />
-        <span class="rf-preview__dot" aria-hidden="true" />
         <div class="rf-preview__address">
           <Show
             when={selectedEntry() !== undefined}
@@ -279,10 +277,10 @@ export function PreviewPanel(props: {
               aria-label="Copy preview URL"
               onClick={() => void copyUrl()}
             >
-              <Icon name="lock" size={11} />
-              <span class="rf-preview__host">localhost:</span>
+              <span class="rf-preview__host">localhost:{selectedEntry()?.port}</span>
+              <Icon name="copy" size={14} />
             </button>
-            <span class="rf-preview__switcher-shell">
+            <span class="rf-switcher" title={`Preview server · ${selectedEntry()?.label}`}>
               <select
                 class="rf-preview__switcher"
                 aria-label="Preview server"
@@ -297,7 +295,7 @@ export function PreviewPanel(props: {
                   {(e) => <option value={e.port}>{`${e.label} (:${e.port})`}</option>}
                 </For>
               </select>
-              <Icon name="chevron-down" size={12} class="rf-preview__switcher-caret" />
+              <Icon name="chevron-down" size={16} />
             </span>
             <PhasePill phase={phase} />
           </Show>
@@ -310,7 +308,7 @@ export function PreviewPanel(props: {
             aria-label="Reload preview"
             onClick={reload}
           >
-            <Icon name="rotate-ccw" size={14} />
+            <Icon name="rotate-ccw" size={16} />
           </button>
           <button
             type="button"
@@ -319,9 +317,10 @@ export function PreviewPanel(props: {
             aria-label="Open preview in new tab"
             onClick={openTab}
           >
-            <Icon name="external-link" size={14} />
+            <Icon name="external-link" size={16} />
           </button>
         </Show>
+        {props.actions}
       </div>
       <div class="rf-pane__body">
         <Show when={selectedEntry() !== undefined}>
@@ -382,8 +381,6 @@ export function PreviewPanel(props: {
 }
 
 function PhasePill(props: { phase: Accessor<Phase> }) {
-  const label = (): string =>
-    props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'STARTING' : 'OFF';
   const title = (): string =>
     props.phase() === 'live'
       ? 'Preview is live'
@@ -393,9 +390,16 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
           ? 'The dev server has not answered yet'
           : 'Waiting for the dev server…';
   return (
-    <span class="rf-preview__status" data-phase={props.phase()} title={title()}>
+    <output
+      class="rf-preview__status"
+      data-phase={props.phase()}
+      title={title()}
+      aria-label={title()}
+    >
       <span class="rf-preview__status-dot" />
-      {label()}
-    </span>
+      <span class="rf-preview__status-label">
+        {props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'Starting' : 'Offline'}
+      </span>
+    </output>
   );
 }

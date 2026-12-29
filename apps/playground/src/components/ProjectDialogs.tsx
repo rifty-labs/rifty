@@ -5,8 +5,9 @@
  * be-undone), Delete (red #FF6B6B, undo-able), Switch (amber triangle, dest =
  * project name | "a new <Starter> scratch", three actions).
  */
-import { Show } from 'solid-js';
+import { Show, onCleanup } from 'solid-js';
 import type { Dialog } from '../glue/page-store.ts';
+import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 
 export function ProjectDialogs(props: {
@@ -35,9 +36,19 @@ export function ProjectDialogs(props: {
         return (
           // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop close — the veil is not an interactive control; its real actions are the keyboard-accessible inner buttons.
           <div class="rf-dialog__veil" onClick={() => props.onCancel()}>
-            {/* biome-ignore lint/a11y/useKeyWithClickEvents: card surface only stops the click bubbling into the veil; its real actions are the keyboard-accessible <button>s within. */}
             <div
               class="rf-dialog"
+              ref={(el) => {
+                const previous = document.activeElement;
+                queueMicrotask(() =>
+                  el.querySelector<HTMLElement>('input, button:not(:disabled)')?.focus(),
+                );
+                onCleanup(() => {
+                  if (previous instanceof HTMLElement) previous.focus();
+                });
+              }}
+              aria-labelledby="rf-dialog-title"
+              onKeyDown={(e) => containTab(e, e.currentTarget)}
               role="dialog"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
@@ -46,13 +57,16 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon" data-tone="lime">
                   <Icon name="circle-check" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Save as project</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Save as project
+                </h2>
                 <p class="rf-dialog__body">
                   Your scratch becomes a named project. It autosaves from here on — no more Save
                   button.
                 </p>
                 <input
                   class="rf-dialog__input"
+                  aria-label="Project name"
                   value={props.saveName}
                   onInput={(e) => props.onSaveName(e.currentTarget.value)}
                 />
@@ -78,9 +92,12 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon">
                   <Icon name="pencil-to-square" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Rename project</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Rename project
+                </h2>
                 <input
                   class="rf-dialog__input"
+                  aria-label="Project name"
                   value={props.renameName}
                   onInput={(e) => props.onRenameName(e.currentTarget.value)}
                 />
@@ -106,7 +123,9 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon" data-tone="amber">
                   <Icon name="arrow-rotate-left" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Reset to starter</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Reset to starter
+                </h2>
                 <p class="rf-dialog__body">
                   This discards every edit in <strong>{props.targetName}</strong> and restores the
                   clean {props.starterLabel} starter files. This can't be undone.
@@ -133,7 +152,9 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon" data-tone="danger">
                   <Icon name="trash-bin" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Delete project</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Delete project
+                </h2>
                 <p class="rf-dialog__body">
                   Delete <strong>{props.targetName}</strong> and its files. You can undo this right
                   after.
@@ -159,7 +180,9 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon" data-tone="amber">
                   <Icon name="triangle-exclamation-fill" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Discard unsaved scratch?</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Discard unsaved scratch?
+                </h2>
                 <p class="rf-dialog__body">
                   Opening <strong>{props.switchDest}</strong> restarts the dev server and discards
                   your unsaved draft. Save it first to keep it.
@@ -195,7 +218,9 @@ export function ProjectDialogs(props: {
                 <div class="rf-dialog__icon" data-tone="danger">
                   <Icon name="trash-bin" size={20} />
                 </div>
-                <h2 class="rf-dialog__title">Reset browser sandbox?</h2>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Reset browser sandbox?
+                </h2>
                 <p class="rf-dialog__body">
                   This deletes <strong>every saved project, scratch, and installed package</strong>{' '}
                   from this browser (OPFS, storage, caches, service worker) and reloads. This can't

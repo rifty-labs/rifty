@@ -2,8 +2,10 @@
  * Editor tab strip (ADR-0075). Presentational: editor tabs render a dirty dot +
  * close affordance; state lives in {@link ./editor-tab-state.ts}.
  */
-import { For, Show } from 'solid-js';
+import { For, type JSX, Show } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
+import { FileGlyph } from './FileGlyph.tsx';
+import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
 export function EditorTabs(props: {
@@ -11,6 +13,7 @@ export function EditorTabs(props: {
   activeId: string;
   onSelect(id: string): void;
   onClose(id: string): void;
+  actions?: JSX.Element;
   previewUrl?: string;
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
@@ -21,7 +24,18 @@ export function EditorTabs(props: {
 
   return (
     <div class="rf-tabsbar">
-      <div class="rf-tabs" role="tablist" aria-label="Open editors">
+      <div
+        class="rf-tabs"
+        ref={(el) =>
+          followActiveTab(
+            el,
+            () => props.activeId,
+            () => props.tabs.length,
+          )
+        }
+        role="tablist"
+        aria-label="Open editors"
+      >
         <For each={props.tabs}>
           {(tab) => (
             <div
@@ -29,13 +43,14 @@ export function EditorTabs(props: {
               role="tab"
               tabIndex={0}
               data-tab={tab.kind}
+              title={tab.path}
               data-active={props.activeId === tab.id}
               data-dirty={tab.dirty}
               data-persistence-risk={persistenceAtRisk(tab)}
               aria-selected={props.activeId === tab.id}
               onClick={() => props.onSelect(tab.id)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault();
                   props.onSelect(tab.id);
                 }
@@ -48,6 +63,7 @@ export function EditorTabs(props: {
                 }
               }}
             >
+              <FileGlyph name={tab.path} />
               <span class="rf-tab__dot" data-dirty={tab.dirty} aria-hidden="true" />
               <Show when={persistenceAtRisk(tab)}>
                 <span
@@ -68,12 +84,30 @@ export function EditorTabs(props: {
                   props.onClose(tab.id);
                 }}
               >
-                ✕
+                <Icon name="x" size={14} />
               </button>
             </div>
           )}
         </For>
       </div>
+      <Show when={props.tabs.length > 1}>
+        <span class="rf-switcher" title="Switch editor">
+          <select
+            aria-label="Switch editor"
+            value={props.activeId}
+            onChange={(e) => props.onSelect(e.currentTarget.value)}
+          >
+            <For each={props.tabs}>
+              {(tab) => (
+                <option value={tab.id} title={tab.path}>
+                  {tab.title}
+                </option>
+              )}
+            </For>
+          </select>
+          <Icon name="chevron-down" size={16} />
+        </span>
+      </Show>
       {canOpenPreview() && (
         <div class="rf-tabs__actions">
           <button
@@ -88,6 +122,7 @@ export function EditorTabs(props: {
           </button>
         </div>
       )}
+      {props.actions}
     </div>
   );
 }

@@ -1,11 +1,7 @@
-/**
- * Status bar (ADR-0075) — a 24px VSCode-style strip. Carries the relocated
- * `[data-storage-badge]` (same attributes/tone/title) so the m0-boot selector
- * keeps passing; adds the mode, active file, language, and a COI dot.
- */
 import { Show } from 'solid-js';
 import type { Mode } from '../adapters/useMode.ts';
 import { statusStorageChip } from '../glue/degraded-storage.ts';
+import { Icon } from './icons.tsx';
 
 export function StatusBar(props: {
   mode: Mode;
@@ -29,6 +25,9 @@ export function StatusBar(props: {
   /** Tooltip explaining what Export does / why it is disabled. */
   exportTitle?: string;
   gitBranch?: string;
+  onGit?(): void;
+  onTerminal?(): void;
+  terminalVisible?: boolean;
 }) {
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
   const storageLabel = (): string => {
@@ -49,37 +48,47 @@ export function StatusBar(props: {
 
   return (
     <footer class="rf-statusbar" data-storage-mode={memory() ? 'memory' : 'opfs'}>
-      <Show when={props.activeName}>
-        <span class="rf-status__item rf-status__project">
-          {props.activeName}
-          <Show when={props.activeStarter}>
-            <span class="rf-status__starter"> · {props.activeStarter}</span>
-          </Show>
-        </span>
+      <Show when={props.gitBranch}>
+        {(branch) => (
+          <button
+            type="button"
+            class="rf-status__item rf-status__branch"
+            title={`rifty-git branch · ${branch()}`}
+            onClick={props.onGit}
+          >
+            <Icon name="branch" size={15} />
+            <span>{branch()}</span>
+          </button>
+        )}
+      </Show>
+      <Show when={props.onTerminal}>
+        <button
+          type="button"
+          class="rf-status__item rf-status__terminal"
+          aria-pressed={props.terminalVisible}
+          title="Toggle terminal"
+          aria-label="Toggle terminal"
+          onClick={props.onTerminal}
+        >
+          <Icon name="terminal" size={16} />
+          <span>Terminal</span>
+        </button>
       </Show>
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={!props.isOpfs}>
           {props.isOpfs ? 'UNSAVED' : 'EPHEMERAL'}
         </span>
       </Show>
-      <span class="rf-status__item rf-status__mode" data-mode={props.mode}>
-        <span class="rf-status__dot" />
-        {props.modeLabel}
-      </span>
-      <span class="rf-status__item rf-status__file" title={props.activeFile}>
-        {props.activeFile}
-      </span>
-      <Show when={props.gitBranch}>
-        {(branch) => (
-          <span class="rf-status__item rf-status__branch" title="rifty-git branch">
-            {branch()}
-          </span>
-        )}
-      </Show>
-
       <span class="rf-status__spacer" />
-
-      <span class="rf-status__item">{props.language}</span>
+      <span
+        class="rf-status__item rf-status__language"
+        data-mode={props.mode}
+        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {props.language}
+      </span>
       <button
         type="button"
         class="rf-status__item rf-status__export"
@@ -87,7 +96,7 @@ export function StatusBar(props: {
         disabled={props.exportDisabled}
         title={props.exportTitle}
       >
-        Export
+        <Icon name="file-arrow-down" size={14} /> Export
       </button>
       <span
         class="rf-status__item rf-status__badge"
@@ -95,7 +104,7 @@ export function StatusBar(props: {
         data-tone={storageTone()}
         title={storageTitle()}
       >
-        <span class="rf-status__dot" />
+        <Icon name="database" size={14} />
         {storageLabel()}
       </span>
       <span

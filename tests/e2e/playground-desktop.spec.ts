@@ -1,0 +1,217 @@
+import { type Locator, expect, test } from '@playwright/test';
+import { bootProjectFiles, openLauncher } from './helpers/playground.ts';
+
+test.beforeEach(({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
+  test.setTimeout(120_000);
+});
+
+async function box(element: Locator) {
+  return element.evaluate((node) => {
+    const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+    return { left, right, top, bottom, width, height };
+  });
+}
+
+test('the terminal shares the editor column and leaves the running page full height', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootProjectFiles(page);
+  const editor = page.locator('.rf-editorhost');
+  const terminal = page.getByTestId('terminal-panel');
+  const preview = page.getByTestId('preview');
+  await expect(
+    page
+      .frameLocator('[data-testid="preview"] iframe')
+      .getByRole('heading', { name: 'Workspace anatomy' }),
+  ).toBeVisible({ timeout: 90_000 });
+  const left = await box(editor);
+  const bottom = await box(terminal);
+  const right = await box(preview);
+  expect(bottom.right).toBeCloseTo(left.right, 0);
+  expect(right.bottom).toBeCloseTo(bottom.bottom, 0);
+  expect(right.top).toBeCloseTo(left.top, 0);
+  expect(right.left - left.right).toBeLessThanOrEqual(2);
+  await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveCSS(
+    'font-family',
+    /^"?Inter/,
+  );
+  await expect(page.getByTestId('terminal')).toHaveCSS('font-family', /^"JetBrains Mono"/);
+  await expect(editor.locator('.view-lines').first()).toHaveCSS('font-family', /^"JetBrains Mono"/);
+  const splitter = page.getByRole('separator', { name: 'Resize console' });
+  await splitter.press('ArrowUp');
+  expect((await box(terminal)).height).toBeGreaterThan(bottom.height);
+  expect(await box(preview)).toEqual(right);
+  await page.getByRole('button', { name: 'Collapse panel' }).click();
+  expect((await box(editor)).height).toBeGreaterThan(left.height);
+  expect(await box(preview)).toEqual(right);
+  await page.getByRole('button', { name: 'Expand panel' }).click();
+});
+
+test('resize, open Files/Git, focus a pane and restore without replacing the live guest', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootProjectFiles(page);
+  const frame = page.frameLocator('[data-testid="preview"] iframe');
+  const heading = frame.getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeVisible({ timeout: 90_000 });
+  const original = await heading.elementHandle();
+  const preview = page.getByTestId('preview');
+  const editor = page.getByTestId('editor');
+  const terminal = page.getByTestId('terminal');
+  const separator = page.getByRole('separator', { name: 'Resize preview' });
+  await separator.press('ArrowRight');
+  const desktop = await box(preview);
+  for (const width of [1024, 800]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect.poll(async () => (await box(editor)).width).toBeGreaterThanOrEqual(380);
+    await expect
+      .poll(async () => (await box(editor)).right - (await box(preview)).left)
+      .toBeLessThanOrEqual(0);
+    await expect(page.getByRole('button', { name: 'Maximize editor' })).toBeInViewport();
+    await expect(terminal).toBeInViewport();
+    await expect.poll(async () => (await box(preview)).width).toBeGreaterThanOrEqual(320);
+    await expect(separator).toHaveAttribute('aria-orientation', 'vertical');
+    const files = page.getByRole('button', { name: 'Show files panel' });
+    await files.click();
+    await expect(page.getByRole('tree', { name: 'Workspace files' })).toBeVisible();
+    await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+    await expect(page.getByLabel('Git', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(files).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  await expect(editor).toBeHidden();
+  expect((await box(preview)).width).toBeGreaterThan(700);
+  await page.getByRole('button', { name: 'Restore preview layout' }).click();
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  expect((await box(terminal)).height).toBeGreaterThan(500);
+  await page.getByRole('button', { name: 'Restore terminal layout' }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => box(preview)).toEqual(desktop);
+  await expect(editor).toBeVisible();
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+});
+
+test('chat and stale desktop widths leave an operable editor and terminal', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.getByTestId('editor')).toBeVisible({ timeout: 60000 });
+  await page.getByRole('separator', { name: 'Resize sidebar' }).press('End');
+  await page.getByRole('separator', { name: 'Resize preview' }).press('End');
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const chat = page.getByTestId('ai-panel');
+  await expect(chat).toBeVisible();
+  const preview = page.getByTestId('preview');
+  await expect
+    .poll(async () => (await box(page.getByTestId('editor'))).width)
+    .toBeGreaterThanOrEqual(380);
+  expect((await box(preview)).right).toBeLessThanOrEqual((await box(chat)).left);
+  expect((await box(chat)).right).toBeLessThanOrEqual(1280);
+  await expect(page.getByRole('button', { name: 'New terminal' })).toBeInViewport();
+});
+
+test('the project chooser filters saved work and starters and recovers from empty search', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const launcher = await openLauncher(page);
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.locator('.rf-dialog__input').fill('Design notes');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const row = launcher.locator('[data-project]', { hasText: 'Design notes' });
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  const search = launcher.getByRole('searchbox');
+  await search.fill('no-such-example');
+  await expect(row).toHaveCount(0);
+  await expect(launcher.getByText(/no (matching |.*found)/i).first()).toBeVisible();
+  await search.fill('design');
+  await expect(row).toBeVisible();
+  await search.fill('Express');
+  await expect(launcher.locator('[data-preset="express-sqlite"]')).toBeVisible();
+  await launcher.getByRole('button', { name: 'Clear search' }).click({ timeout: 2500 });
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(row).toBeVisible();
+});
+
+test('a keyboard user can reach every editor tab in a narrow column, then focus just the code', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  await expect(editor).toBeVisible({ timeout: 60000 });
+  const files = page.getByRole('combobox', { name: 'Switch editor' });
+  await expect(files).toBeVisible();
+  await files.selectOption({ label: 'workspace.css' });
+  const selected = page.locator('.rf-tab[aria-selected="true"]');
+  await expect(selected).toContainText('workspace.css');
+  await expect(selected).toBeInViewport({ ratio: 0.99 });
+  const original = await box(editor);
+  await page.getByRole('button', { name: 'Maximize editor' }).press('Enter');
+  await expect(page.getByTestId('terminal')).toBeHidden();
+  await expect(page.getByTestId('preview')).toBeHidden();
+  expect((await box(editor)).height).toBeGreaterThan(original.height);
+  await page.getByRole('button', { name: 'Restore editor layout' }).press('Enter');
+  await expect.poll(() => box(editor)).toEqual(original);
+  await expect(selected).toBeInViewport({ ratio: 0.99 });
+});
+
+test('Tab stays in the launcher and Escape clears search before returning to the opener', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const opener = page.locator('[data-action="open-launcher"]');
+  await opener.click();
+  const search = page.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  await search.press('Shift+Tab');
+  await expect
+    .poll(() => page.getByTestId('launcher').evaluate((n) => n.contains(document.activeElement)))
+    .toBe(true);
+  await search.fill('express');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.press('Escape');
+  await expect(opener).toBeFocused();
+});
+
+test('a temporary terminal expansion preserves a deliberately collapsed panel', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const terminal = page.getByTestId('terminal');
+  await expect(terminal).toBeVisible({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Collapse panel' }).click();
+  await expect(terminal).toBeHidden();
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect(terminal).toBeVisible();
+  await page.getByRole('button', { name: 'Restore terminal layout' }).click();
+  await expect(terminal).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Expand panel' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Toggle terminal' }).click();
+  await expect(terminal).toBeVisible();
+});
+
+test('single-column pane switches keep the running document and code intact', async ({ page }) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  await expect(editor).toBeVisible({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+  const heading = page
+    .frameLocator('[data-testid="preview"] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeVisible({ timeout: 60000 });
+  const original = await heading.elementHandle();
+  await expect(editor).toBeHidden();
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await expect(page.getByTestId('terminal')).toBeInViewport();
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+});

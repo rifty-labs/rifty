@@ -31,12 +31,10 @@ export interface StorageLike {
 // recovery UI once the activity bar was removed.
 export const LAYOUT_KEY = 'rf.layout.v2';
 
-/* Soft Panels mockup sizes started at files 232 · preview 464; preview widened
-   for main's default browser, terminal raised to 280 for useful log depth. */
 export const LAYOUT_DEFAULTS: LayoutState = {
-  sidebarW: 232,
-  consoleH: 280,
-  previewW: 560,
+  sidebarW: 220,
+  consoleH: 222,
+  previewW: 496,
   sidebarCollapsed: false,
   consoleCollapsed: false,
   // Explorer is the boot default — the file manager is the headline feature.

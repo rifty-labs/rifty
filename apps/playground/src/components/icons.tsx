@@ -17,6 +17,17 @@
 import type { JSX } from 'solid-js';
 
 export type IconName =
+  | 'branch'
+  | 'browser'
+  | 'sidebar'
+  | 'maximize'
+  | 'restore'
+  | 'share'
+  | 'chat'
+  | 'info'
+  | 'braces'
+  | 'hash'
+  | 'chevron-right'
   | 'play'
   | 'repeat'
   | 'package'
@@ -63,6 +74,17 @@ export type IconName =
 
 /** Path data (Lucide, ISC). `play` is a filled glyph; the rest are strokes. */
 const PATHS: Record<IconName, string> = {
+  branch: 'M6 3v12m0 0a3 3 0 1 1-.01 0M18 9a3 3 0 1 0-.01 0M18 9c0 6-3 9-9 9',
+  browser: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM3 9h18M6 6.5h.2m3 0h.2',
+  sidebar: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16',
+  maximize: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  restore: 'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
+  share: 'M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 15V3m-5 5 5-5 5 5',
+  chat: 'M7 18 3 21V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2ZM8 9h8m-8 4h5',
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.25',
+  braces: 'M9 3C3 3 9 12 3 12c6 0 0 9 6 9m6-18c6 0 0 9 6 9-6 0 0 9-6 9',
+  hash: 'M9 4 6 20M18 4l-3 16M4 9h17M3 15h17',
+  'chevron-right': 'M9 5l7 7-7 7',
   play: 'M6 3.5v17l14-8.5z',
   repeat: 'M17 2l4 4-4 4 M3 11V10a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3',
   package:

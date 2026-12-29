@@ -18,6 +18,7 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { containTab } from './contain-tab.ts';
 import { Icon, type IconName } from './icons.tsx';
 
 export interface PaletteItem {
@@ -114,30 +115,13 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     });
   });
 
-  function hover(item: PaletteItem): void {
+  function highlight(item: PaletteItem): void {
     const index = matches().positions.get(item);
     if (index !== undefined) setCursor(index);
   }
 
-  function trapTab(e: KeyboardEvent): void {
-    if (e.key !== 'Tab' || !panelEl) return;
-    const focusables = Array.from(
-      panelEl.querySelectorAll<HTMLElement>('input, button, [tabindex]:not([tabindex="-1"])'),
-    );
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (!first || !last) return;
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-
   function onKeyDown(e: KeyboardEvent): void {
-    trapTab(e);
+    if (panelEl) containTab(e, panelEl);
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setCursor((c) => Math.min(c + 1, Math.max(matches().items.length - 1, 0)));
@@ -162,12 +146,13 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     >
       <dialog ref={panelEl} open class="rf-palette__panel" aria-label="Command palette">
         <div class="rf-palette__inputrow">
-          <Icon name="search" size={14} />
+          <Icon name="search" size={18} />
           <input
             ref={inputEl}
             class="rf-palette__input"
             type="text"
-            placeholder="Search files, templates, commands…"
+            placeholder="Search files, starters and commands"
+            aria-label="Search files, starters and commands"
             value={query()}
             onInput={(e) => {
               batch(() => {
@@ -188,9 +173,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                     <button
                       type="button"
                       class="rf-palette__item"
+                      data-description={section === 'Starters'}
+                      title={item.hint}
                       data-active={isActive(item)}
                       disabled={item.disabled?.()}
-                      onMouseEnter={() => hover(item)}
+                      onPointerMove={() => highlight(item)}
+                      onFocus={() => highlight(item)}
                       onClick={() => activatePaletteItem(item, props.onClose)}
                     >
                       <span class="rf-palette__item-ico" aria-hidden="true">

@@ -1,24 +1,17 @@
-/**
- * Launcher modal (design §2; ADR-0165 §9). 1040x624 card bg #1D1F26 radius 12,
- * veil rgba(8,9,12,0.62). Segmented Starters | Projects (active tint
- * rgba(199,240,90,0.14) / #E4F8B8); Projects shows a count pill = projects +
- * (scratch?1:0). Background click closes any open row menu (onMenu(null)).
- *
- * Cross-Phase Reconciliation A: the canonical StartersTab renders straight from
- * `Preset[]` (gallery-display fields live on Preset, not a deep-copied Starter),
- * so the Launcher carries `presets` and feeds the tab directly; `StarterGroup`
- * is the lone Starter-layer type it needs (from glue/starter.ts).
- */
-import { Show } from 'solid-js';
+/** One chooser for project management and searchable starters (ADR-0165/0747). */
+import { Show, createEffect, createMemo, onCleanup } from 'solid-js';
+import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import type { StarterGroup } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
 import { StartersTab } from './StartersTab.tsx';
+import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 
 export function Launcher(props: {
   open: boolean;
+  firstRun?: boolean;
   tab: 'starters' | 'projects';
   presets: readonly Preset[];
   projects: readonly Project[];
@@ -44,30 +37,122 @@ export function Launcher(props: {
   onResetSandbox(): void;
 }) {
   const count = (): number => props.projects.length + (props.scratch ? 1 : 0);
-  const placeholder = (): string =>
-    props.tab === 'starters' ? 'Search starters' : 'Search projects';
+  const query = () => props.q.trim().toLowerCase();
+  const projects = createMemo(() =>
+    !query()
+      ? props.projects
+      : props.projects.filter((p) =>
+          `${p.name} ${props.glyphFor(p.starter).label}`.toLowerCase().includes(query()),
+        ),
+  );
+  const scratch = () =>
+    props.scratch &&
+    scratchDisplayName(props.glyphFor(props.scratch.starter).label).toLowerCase().includes(query())
+      ? props.scratch
+      : null;
+  const matchesProject = () => projects().length > 0 || !!scratch();
+  let search: HTMLInputElement | undefined;
+  let list: HTMLDivElement | undefined;
+  function clearSearch() {
+    props.onSearch('');
+    search?.focus();
+  }
+
+  createEffect(() => {
+    if (!props.open) return;
+    const previous = document.activeElement;
+    queueMicrotask(() => search?.focus({ preventScroll: true }));
+    onCleanup(() => {
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    });
+  });
+  createEffect(() => {
+    props.tab;
+    props.q;
+    props.cat;
+    list?.scrollTo(0, 0);
+  });
+  function move(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+    containTab(e, e.currentTarget);
+    if (!list || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter')) return;
+    const rows = Array.from(
+      list.querySelectorAll<HTMLElement>(
+        '[data-preset]:enabled,[data-project][role="button"],.rf-scratch button:first-of-type:enabled',
+      ),
+    );
+    const current = rows.indexOf(e.target as HTMLElement);
+    if (e.target !== search && current === -1) return;
+    if (e.key === 'Enter') {
+      if (e.target === search && query() && rows.length) rows[0]?.click();
+      return;
+    }
+    e.preventDefault();
+    if (e.key === 'ArrowDown') (rows[current + 1] ?? search)?.focus();
+    else (current === -1 ? rows.at(-1) : (rows[current - 1] ?? search))?.focus();
+  }
   return (
     <Show when={props.open}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: backdrop close — the veil is not an interactive control. Keyboard close is the header Close button (a real <button>) + Escape (handled window-level in App, closes dialog → launcher). */}
-      <div class="rf-launcher__veil" onClick={() => props.onClose()}>
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: card surface only dismisses an open row menu + stops the click bubbling into the veil; its real actions are the keyboard-accessible <button>s within. */}
+      <div class="rf-launcher__veil" data-first={props.firstRun} onClick={() => props.onClose()}>
+        <Show when={props.firstRun}>
+          <span class="rf-brand">
+            <span class="rf-brand__mark" aria-hidden="true" />
+            <strong class="rf-wordmark">rifty</strong>
+          </span>
+          <h1>Open a playground</h1>
+        </Show>
         <div
           class="rf-launcher"
           data-testid="launcher"
           role="dialog"
           aria-label="Project launcher"
+          aria-modal="true"
+          onKeyDown={move}
           onClick={(e) => {
             if (props.menuFor) props.onMenu(null);
             e.stopPropagation();
           }}
         >
           <header class="rf-launcher__head">
-            <span class="rf-launcher__mark" aria-hidden="true" />
+            <Icon name="search" size={20} />
+            <input
+              ref={search}
+              class="rf-launcher__search"
+              type="search"
+              placeholder="Search starters and projects"
+              aria-label="Search starters and projects"
+              value={props.q}
+              onInput={(e) => props.onSearch(e.currentTarget.value)}
+            />
+            <Show when={props.q}>
+              <button
+                type="button"
+                class="rf-launcher__clear"
+                aria-label="Clear search"
+                onClick={clearSearch}
+              >
+                Clear
+              </button>
+            </Show>
+            <Show when={!props.firstRun}>
+              <button
+                type="button"
+                class="rf-launcher__close rf-iconbtn"
+                aria-label="Close"
+                title="Close"
+                onClick={props.onClose}
+              >
+                <Icon name="x" size={18} />
+              </button>
+            </Show>
+          </header>
+          <Show when={!query()}>
             <div class="rf-launcher__tabs">
               <button
                 type="button"
                 class="rf-launcher__tab"
                 data-active={props.tab === 'starters'}
+                aria-pressed={props.tab === 'starters'}
                 onClick={() => props.onTab('starters')}
               >
                 Starters
@@ -76,27 +161,13 @@ export function Launcher(props: {
                 type="button"
                 class="rf-launcher__tab"
                 data-active={props.tab === 'projects'}
+                aria-pressed={props.tab === 'projects'}
                 onClick={() => props.onTab('projects')}
               >
                 Projects<span class="rf-launcher__count">{count()}</span>
               </button>
             </div>
-            <input
-              class="rf-launcher__search"
-              type="search"
-              placeholder={placeholder()}
-              value={props.q}
-              onInput={(e) => props.onSearch(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              class="rf-launcher__close"
-              aria-label="Close"
-              onClick={() => props.onClose()}
-            >
-              <Icon name="x" size={14} />
-            </button>
-          </header>
+          </Show>
           <Show when={props.instantPrepareLabel}>
             {(label) => (
               <div
@@ -121,12 +192,12 @@ export function Launcher(props: {
               </div>
             )}
           </Show>
-          <Show
-            when={props.tab === 'starters'}
-            fallback={
+          <div class="rf-launcher__content" ref={list}>
+            <Show when={query() ? matchesProject() : props.tab === 'projects'}>
               <ProjectsTab
-                projects={props.projects}
-                scratch={props.scratch}
+                projects={projects()}
+                filtered={!!query()}
+                scratch={scratch()}
                 activeId={props.activeId}
                 ownerBlocked={props.ownerBlocked}
                 storage={props.storage}
@@ -140,18 +211,20 @@ export function Launcher(props: {
                 onNewFromStarter={() => props.onTab('starters')}
                 onResetSandbox={props.onResetSandbox}
               />
-            }
-          >
-            <StartersTab
-              presets={props.presets}
-              q={props.q}
-              cat={props.cat}
-              ownerBlocked={props.ownerBlocked}
-              onPick={props.onPickStarter}
-              onSearch={props.onSearch}
-              onCat={props.onCat}
-            />
-          </Show>
+            </Show>
+            <Show when={query() || props.tab === 'starters'}>
+              <StartersTab
+                presets={props.presets}
+                q={props.q}
+                cat={query() ? 'all' : props.cat}
+                hasProjectMatches={matchesProject()}
+                ownerBlocked={props.ownerBlocked}
+                onPick={props.onPickStarter}
+                onSearch={clearSearch}
+                onCat={props.onCat}
+              />
+            </Show>
+          </div>
         </div>
       </div>
     </Show>
