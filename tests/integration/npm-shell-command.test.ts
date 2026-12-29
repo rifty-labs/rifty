@@ -1517,6 +1517,9 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
     ['npm_config_location=global npm i typescript', true],
     ['npm_config_global=true npm i --no-global typescript', false],
     ['npm_config_global= npm i typescript', false],
+    // npm reads an environment's `0` as `false`.
+    ['npm_config_global=0 npm i typescript', false],
+    ['npm_config_global=false npm i typescript', false],
     ['npm i --location=global --location=project typescript', false],
   ])('%s: global %s', async (line, global) => {
     const vfs = new MemoryVfs();
@@ -1535,6 +1538,21 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
     expect(said).toContain('Not implemented: npm.global (a global install needs the npm image');
     expect(calls).toEqual([]);
     expect(await vfs.exists('/proj/package.json')).toBe(false);
+  });
+
+  it('a global install in a workspace root is no work of the workspace', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"workspaces":["packages/*"]}');
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand('npm', createNpmShellCommand({ vfs, registry: fixtureRegistry }));
+    for (const [line, feature] of [
+      ['npm i -g typescript', 'npm.global'],
+      ['npm uninstall -g typescript', 'npm.global'],
+      ['npm i typescript', 'npm.workspaces'],
+      ['npm run -g x', 'npm.workspaces'],
+    ] as const)
+      expect((await runShell(shell, line)).rec.stderr.join(''), line).toContain(feature);
   });
 
   it('npm test / start / stop / restart alias to npm run <name>', async () => {
