@@ -1561,22 +1561,34 @@ require('node:http').createServer((q, s) => {
     });
   });
 
-test("stopResident(): a runBin that ends by itself in the wait rejects as the Worker's end, its writes saved", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.goto('/no-coi-harness.html');
-  // Its result is the death's making: past the stop only the page's own file answers pass.
-  const observed = await inPage<{ report: unknown; outcome: string; disk: Record<string, string> }>(
+// Its result is the death's making or beside it: past the stop only the page's own file answers pass. An
+// exit's waits for the flush; an entry's own error does not, and would come first.
+for (const [end, how] of [
+  ['exits', 'process.exit(0);'],
+  ["fails with its entry's error", "throw new Error('boom');"],
+] as const)
+  test(`stopResident(): a runBin that ${end} in the wait rejects as the Worker's end, its writes saved`, async ({
     page,
-    'kit-stop-run-bin-ends',
-    '',
-    `
-    await sandbox.fs.writeFile('/res/node_modules/h/ends.js', ${JSON.stringify(`const fs = require('node:fs');
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{
+      report: unknown;
+      outcome: string;
+      disk: Record<string, string>;
+    }>(
+      page,
+      `kit-stop-run-bin-${how.length}`,
+      '',
+      `
+    await sandbox.fs.writeFile('/res/node_modules/h/ends.mjs', ${JSON.stringify(`import fs from 'node:fs';
+import http from 'node:http';
 (function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
-new BroadcastChannel('stopped').onmessage = () => { fs.writeFileSync('/res/end.txt', 'end'); process.exit(0); };
-require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('RUNS'));`)});
-    await sandbox.fs.writeFile('/res/node_modules/.bin/h', "#!/usr/bin/env node\\nimport('../h/ends.js');\\n");
+http.createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('RUNS'));
+await new Promise((r) => { new BroadcastChannel('stopped').onmessage = r; });
+fs.writeFileSync('/res/end.txt', 'end');
+${how}`)});
+    await sandbox.fs.writeFile('/res/node_modules/.bin/h', "#!/usr/bin/env node\\nimport('../h/ends.mjs');\\n");
     let outcome = 'pending';
     sandbox.toolchain.runBin({ cwd: '/res', binPath: '/res/node_modules/.bin/h', args: [] }).then(
       (result) => { outcome = 'resolved ' + JSON.stringify(result); },
@@ -1590,13 +1602,13 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => c
     await new Promise((resolve) => setTimeout(resolve, 0));
     return { report, outcome, disk: await read(sandbox, ['/res/end.txt']) };
     `,
-  );
-  expect(observed).toEqual({
-    report: { unflushedWrites: false, resident: null },
-    outcome: 'WorkerTerminated: Worker was disposed',
-    disk: { '/res/end.txt': 'end' },
+    );
+    expect(observed).toEqual({
+      report: { unflushedWrites: false, resident: null },
+      outcome: 'WorkerTerminated: Worker was disposed',
+      disk: { '/res/end.txt': 'end' },
+    });
   });
-});
 
 test('stopResident(): in the wait a program reaches its child, starts another, asks another sandbox and the outside', async ({
   page,
