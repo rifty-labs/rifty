@@ -31,5 +31,5 @@ Rejected:
 - A dependency's own read counts: SQLite's `now` came from Emscripten's `Date.now()`, so `useMachineClock` gives SQLite another. isomorphic-git and sql.js's scratch files read one and drop it: a clock that throws is heard there.
 - A test that fakes the clock of rifty's own code after `installTimerGlobals` takes the kept timers back (`keepTimers(undefined)`).
 - Node's modules take `node:timers` as it is at their first `require`: a program that replaces its members before that has the fake ones in `child_process` and `http`. rifty's keep theirs then too.
-- A same-realm child sees its parent's fake clock: `backlog/runtime-js/child-lifecycle-gaps.md`.
+- A same-realm child sees its parent's fake clock: `backlog/runtime-js/same-realm-child-fake-clock.md`.
 - Proof: parity `http/replaced-timers`, `timers/replaced-*`, `console/time-asks-hrtime`; `replaced-clock.spec.ts`; sinon, vitest and supertest in `fake-clocks.spec.ts`.
