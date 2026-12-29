@@ -145,6 +145,7 @@ export function applyEdits(
 
 const { apply } = Reflect;
 const { min } = Math;
+const { POSITIVE_INFINITY } = Number;
 const { stringify } = JSON;
 const { replaceAll, slice } = String.prototype;
 /** A line end JSON leaves in a string would end a line of the body. */
@@ -170,7 +171,7 @@ class Terminator {
   from(text: string, from: number): number {
     if (this.at < from) {
       const at = indexOf(text, this.character, from);
-      this.at = at === -1 ? Number.POSITIVE_INFINITY : at;
+      this.at = at === -1 ? POSITIVE_INFINITY : at;
     }
     return this.at;
   }

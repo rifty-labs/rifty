@@ -245,6 +245,20 @@ describe('applyEdits: lines', () => {
       ])
         expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/s);
   });
+  it('are found when the program has replaced `Number`', () => {
+    const edits: EsmEdit[][] = [[{ start: 0, end: 3, text: 'x' }]];
+    const expected = applyEdits('a\nb', edits);
+    expect(expected.body).toBe('x\n');
+    const { Number: own } = globalThis;
+    let applied: typeof expected;
+    try {
+      globalThis.Number = ((value: unknown) => own(value)) as unknown as typeof Number;
+      applied = applyEdits('a\nb', edits);
+    } finally {
+      globalThis.Number = own;
+    }
+    expect(applied).toEqual(expected);
+  });
 });
 
 describe('applyEdits: ranges', () => {
