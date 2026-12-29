@@ -164,6 +164,7 @@ const [NO, YES] = [plain(false, null, true), plain(true, null, false)];
 it('tls.connect: authorized is false, refused from secureConnect to the first answer, then true', async () => {
   const s = open();
   expect(told(s)).toEqual(NO);
+  expect(s).toHaveProperty('encrypted', true);
   await new Promise((resolve) => s.once('secureConnect', resolve));
   expect(told(s)).toEqual(UNKNOWN);
   const seen: unknown[] = [];

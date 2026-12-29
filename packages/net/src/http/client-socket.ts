@@ -406,7 +406,12 @@ export function refusesTls(socket: object): void {
 
 /** A `net.Socket` that will be secured, as Node makes it. */
 export function startsTls(socket: object): void {
-  Object.assign(socket, { authorized: false, authorizationError: null, secureConnecting: true });
+  Object.assign(socket, {
+    encrypted: true,
+    authorized: false,
+    authorizationError: null,
+    secureConnecting: true,
+  });
   refusesTls(socket);
 }
 /** Its handshake as the program sees it: over on a later turn. */
