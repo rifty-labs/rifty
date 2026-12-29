@@ -42,13 +42,15 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git clone --no-tags` | writes `remote.origin.tagOpt = --no-tags` | does not |
 | `git clone --single-branch -b <tag>`; the server's HEAD is a commit | `remote.origin.fetch` names the tag; there is none | names all branches |
 | `git clone` of an empty repository whose HEAD is `trunk` | the branch is `trunk` | `main` |
-| the same with `-b none`, by the API | 128 | 0 |
+| the same with short ref `none`, by the API | 128 | 0 |
 | `clone` by the API into an empty `.git` of the caller, no space for the pack | refuses that directory at once | leaves `origin/*`, and the next one refuses |
-| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit | brings the tags of its commits | no tags |
+| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit, or `-b <tag>` | brings the tags of its commits | no tags; of `-b <tag>` that one |
+| `git clone --no-tags -b <tag>` | keeps the tag | its commit alone |
+| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit and also the tip of a branch | the branch | 128, `Could not find …` |
 | `git clone`, the server's HEAD is a commit | no `origin/HEAD` | `origin/HEAD` with its id |
-| `git clone -b v2` when only a tag has that name | detached HEAD | `git.clone.branch` |
-| `clone` by the API with short ref `v2`, both a branch and a tag | the branch | the tag |
-| `git clone`, the server's HEAD names a branch that is not there | 0 with a warning | 128, `Could not find HEAD.` |
+| `git clone`, HEAD is a commit after it (`-b <tag>` too) | the advice on a detached HEAD | silent |
+| `clone` by the API of one branch with short ref `v2`, both a branch and a tag | the branch | the tag |
+| `git clone`, also `-b` a branch it has, the server's HEAD names a branch that is not there | 0 with a warning, no warning with `-b` | 128, `Could not find HEAD.` |
 | `clone` by the API into a `.git` with `origin` and several `fetch` lines | refuses the directory | the last line becomes the pattern of all branches |
 | `git init` where `.git/config` is empty | writes `[core]` | leaves it empty |
 

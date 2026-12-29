@@ -96,17 +96,13 @@ it.runIf(gitHttpBackendAvailable())(
         expect(clone.exitCode).toBe(128);
         expect(clone.stderr).toContain('Not implemented: git.clone.recurse-submodules');
       }
-      for (const branch of ['missing', 'v1.2.3']) {
-        const result = await shell.run(
-          `git clone -q -b ${branch} http://localhost:${port}/base/.git new`,
-        );
-        expect(result.exitCode).toBe(128);
-        if (branch === 'missing')
-          expect
-            .soft(result.stderr)
-            .toBe('fatal: Remote branch missing not found in upstream origin\n');
-        else expect.soft(result.stderr).toMatch(/Not implemented: git.clone.branch.*tag/);
-      }
+      const result = await shell.run(
+        `git clone -q -b missing http://localhost:${port}/base/.git new`,
+      );
+      expect([result.exitCode, result.stderr]).toEqual([
+        128,
+        'fatal: Remote branch missing not found in upstream origin\n',
+      ]);
       const left = await shell.run('test ! -e new && test -d existing && ls -A existing');
       expect([left.exitCode, left.stdout]).toEqual([0, '']);
     } finally {

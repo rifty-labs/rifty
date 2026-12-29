@@ -1,1 +1,1 @@
-- `git clone` supports `--recursive` and `--recurse-submodules` on trees without submodules, `-b <branch>` and `--no-checkout`.
+- `git clone` supports `--recursive` and `--recurse-submodules` on trees without submodules, `-b <branch or tag>` and `--no-checkout`. A tag named as the default branch no longer takes its place.

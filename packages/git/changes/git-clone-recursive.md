@@ -1,1 +1,1 @@
-- Clone records submodule activation and checks the selected tree for gitlinks before writing working files. An explicit heads ref selects the branch even beside a tag with the same name.
+- Clone records submodule activation and checks the selected tree for gitlinks before writing working files. A branch, the default one too, wins over a tag with the same name: a clone took the older commit of the tag. A checkout where there is no index, as after a clone without checkout, writes the files.

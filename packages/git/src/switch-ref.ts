@@ -112,6 +112,9 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
     left = { oid: from, subject, behind: await commitsLeftBehind({ fs, dir }, from, to) };
   }
 
+  // After `clone -n` there is no index: git writes every file then, also those of the same commit.
+  const index = joinPath(await gitdirOf(fs, dir), 'index');
+  const unborn = !(await fs.promises.lstat(index).catch(absentOnProbe));
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
   let kept: SwitchResult['kept'] = [];
@@ -121,7 +124,11 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight(refs, force ? to : undefined);
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd), recurses: true });
+    const cwd = insideOf(dir, input.cwd);
+    await switchTree({
+      ...{ fs, dir, to, force, cwd, recurses: true },
+      from: unborn ? undefined : from,
+    });
   }
 
   const symbolic = (create || exists) && !detach;

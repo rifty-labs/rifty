@@ -6,7 +6,6 @@ import { isMissingThere } from './fetch-plan.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { initRepository } from './init.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
-import { isRefName } from './ref-name.ts';
 import { addRemote, fetchOf, listRemotes, setSetting } from './repo-config.ts';
 import { follow, orAbsent } from './switch-ref.ts';
 import type { CloneArgs } from './types.ts';
@@ -51,7 +50,6 @@ export async function cloneInto(
 ): Promise<{ empty: boolean }> {
   const selected = args.ref?.startsWith('refs/heads/') ? args.ref : undefined;
   const name = selected?.slice('refs/heads/'.length);
-  if (name !== undefined && !isRefName(name)) throw new NotImplementedError('git.clone.branch');
   const file = { fs: fileFs, dir };
   const url = escapedLogin(args.url);
   // An empty repository leaves the name of its branch unsaid.
@@ -65,39 +63,44 @@ export async function cloneInto(
   else await setSetting(fileFs, dir, 'remote.origin.fetch', fetchOf('origin'));
   if (saveProxy && net.corsProxy)
     await setSetting(fileFs, dir, 'http.corsProxy', withoutLogins(net.corsProxy, [net.corsProxy]));
-  const request = {
-    ...{ fs, dir, ...net, remote: 'origin', url },
-    ref: args.ref,
-    singleBranch: args.singleBranch,
-    depth: args.depth,
-    tags: !args.noTags,
-  };
-  const { defaultBranch, fetchHead } = await git.fetch(request).catch(async (error: unknown) => {
+  const absent = `fatal: Remote branch ${name} not found in upstream origin`;
+  const bring = (ref = args.ref) =>
+    git.fetch({
+      ...{ fs, dir, ...net, remote: 'origin', url, ref },
+      singleBranch: args.singleBranch,
+      depth: args.depth,
+      tags: !args.noTags,
+    });
+  let tagged = false;
+  const { defaultBranch, fetchHead } = await bring().catch((error: unknown) => {
     if (!selected || !isMissingThere(error, selected)) throw error;
-    const prefix = `refs/tags/${name}`;
-    const tags = await git.listServerRefs({ ...net, url, prefix });
-    if (tags.some(({ ref }) => ref === prefix))
-      throw new NotImplementedError('git.clone.branch', 'tag');
-    throw new Error(`fatal: Remote branch ${name} not found in upstream origin`);
+    // No such branch: git takes a tag then.
+    const tag = `refs/tags/${name}`;
+    tagged = true;
+    return bring(tag).catch((error: unknown) => {
+      throw isMissingThere(error, tag) ? new Error(absent) : error;
+    });
   });
   if (fetchHead === null) {
-    if (selected) throw new Error(`fatal: Remote branch ${name} not found in upstream origin`);
+    if (selected) throw new Error(absent);
     await (await follow(file, 'main', { remote: 'origin', branch: 'main' }))();
     if (args.singleBranch) await narrow(file, 'main');
     return { empty: true };
   }
   // HEAD of the remote can be a commit, even one with a tag, and then it is one here.
   const branch = defaultBranch?.startsWith('refs/heads/') ? defaultBranch : fetchHead;
-  const ref = (args.ref || branch).replace('refs/heads/', '');
-  if (selected || (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) === undefined) {
-    const value = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${ref}` });
-    // An explicit branch wins over a tag of the same name.
-    if (selected) await git.writeRef({ fs, dir, ref: selected, value });
-    await (await follow(file, ref, { remote: 'origin', branch: ref }))();
+  let ref = tagged ? fetchHead : args.ref || branch;
+  const short = ref.replace(/^refs\/heads\//, '');
+  const tracking = `refs/remotes/origin/${short}`;
+  const value = await git.resolveRef({ fs, dir, ref: tracking }).catch(orAbsent);
+  if (value !== undefined) {
+    // In full: isomorphic-git takes a tag before a branch of the same name.
+    ref = `refs/heads/${short}`;
+    await git.writeRef({ fs, dir, ref, value });
+    await (await follow(file, short, { remote: 'origin', branch: short }))();
   }
   // The files come last: what may still fail, fails before them. A host may refuse the paths.
-  const checkout = selected ?? ref;
-  await git.checkout({ fs, dir, ref: checkout, noCheckout: true, track: false });
+  await git.checkout({ fs, dir, ref, noCheckout: true, track: false });
   if (args.singleBranch) await followOneBranch({ fs, dir }, fileFs, { ...net, url }, args);
   // A .gitmodules file alone says nothing about gitlinks in the chosen tree.
   if (args.recurseSubmodules) {
@@ -112,7 +115,7 @@ export async function cloneInto(
     });
   }
   if (args.noCheckout) return { empty: false };
-  await preflight([checkout]);
-  await git.checkout({ fs, dir, ref: checkout });
+  await preflight([ref]);
+  await git.checkout({ fs, dir, ref });
   return { empty: false };
 }
