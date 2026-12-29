@@ -5,6 +5,7 @@
  * most a window ahead of the reader's `pull`s: the backpressure of both bodies.
  */
 import {
+  type SocketRef,
   hasPortTable,
   openHostBroadcastChannel,
   ownTarget,
@@ -139,12 +140,18 @@ interface SocketTimer {
   unref?(): void;
 }
 
+interface HoldState {
+  sending: boolean;
+  waiting: boolean;
+  accepted: boolean;
+  writing: boolean;
+}
+
 class RealmExchange {
   readonly #channel: FrameChannel;
   readonly #lost: (err: Error) => void;
   readonly #over = new AbortController();
   /** A half not finished yet: this side's body, the peer's. */
-  #sending: boolean;
   #receiving = true;
   /** The server's connection, which can outlive both: a head went out alone. */
   #serving: boolean;
@@ -166,7 +173,10 @@ class RealmExchange {
   onAgain: (() => void) | undefined;
   onHead: ((head: Extract<ExchangeFrame, { type: 'head' }>) => void) | undefined;
 
-  /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
+  /**
+   * The client's socket on its event loop: held while it sends or waits, not while its reader is behind;
+   * past `unref()` as by libuv's requests, until its server has it and what it wrote is away.
+   */
   readonly #socket: SocketTimer | undefined;
   /**
    * The client's word that its program ended: `exit()` parks the thread, whose locks go 2 s later. Not
@@ -174,8 +184,9 @@ class RealmExchange {
    * is ended. Not without a table of ports: there programs share a realm, and nothing parks.
    */
   readonly #forget: (() => void) | undefined;
-  #waiting = true;
-  readonly #refed: () => boolean;
+  /** What decides that hold; written by {@link #now} alone. `writing`: bytes wait for the server's reader. */
+  readonly #state: HoldState = { sending: false, waiting: true, accepted: false, writing: false };
+  readonly #ref: SocketRef | undefined;
 
   /** `lost`: the connection ended with this error before both halves did. */
   constructor(
@@ -183,11 +194,12 @@ class RealmExchange {
     sending: boolean,
     lost: (err: Error) => void,
     socket?: SocketTimer,
-    refed = () => true,
+    ref?: SocketRef,
   ) {
-    this.#refed = refed;
+    this.#ref = ref;
+    ref?.follow(() => this.#now({}));
     this.#serving = socket === undefined;
-    this.#sending = sending;
+    this.#state.sending = sending;
     this.#lost = lost;
     this.#socket = socket;
     if (socket && hasPortTable())
@@ -213,6 +225,7 @@ class RealmExchange {
   opened(): void {
     this.#credits += WINDOW_BYTES;
     this.#credited?.();
+    this.#now({ accepted: true });
   }
 
   /** The server's connection closed; `broken`: with the rest of an upload it did not read. */
@@ -238,7 +251,7 @@ class RealmExchange {
         pull: async () => {
           if (this.#broken) return this.#fail();
           while (this.#sink && this.#inbox.length === 0 && this.#receiving) {
-            this.#hold(true);
+            this.#now({ waiting: true });
             await new Promise<void>((resolve) => {
               this.#arrived = resolve;
             });
@@ -246,7 +259,7 @@ class RealmExchange {
           if (this.#broken) return;
           const chunk = this.#inbox.shift();
           if (chunk) {
-            this.#hold(false);
+            this.#now({ waiting: false });
             this.post({ type: 'pull', bytes: chunk.byteLength });
             this.#sink?.enqueue(chunk);
           }
@@ -279,7 +292,7 @@ class RealmExchange {
       this.#source = reader;
       while (reader) {
         await this.#credit();
-        if (!this.#sending) {
+        if (!this.#state.sending) {
           await reader.cancel();
           break;
         }
@@ -297,34 +310,43 @@ class RealmExchange {
       this.reset(err);
       return;
     }
-    if (body && this.#sending) this.post({ type: 'end' });
-    this.#sending = false;
+    if (body && this.#state.sending) this.post({ type: 'end' });
+    this.#now({ sending: false });
     this.#finish();
   }
 
-  #hold(waiting: boolean): void {
-    this.#waiting = waiting;
-    if (this.#sending || (waiting && this.#refed())) this.#socket?.ref?.();
+  /** The program closed it before its server had it: nothing to wait for, whatever `ref()` says. */
+  left(): void {
+    this.#now({ sending: false, waiting: false, accepted: true });
+  }
+
+  #now(change: Partial<HoldState>): void {
+    const { sending, waiting, accepted, writing } = Object.assign(this.#state, change);
+    if (this.#over.signal.aborted) return;
+    const held = (this.#ref?.refed ?? true) ? sending || waiting : !accepted || writing;
+    if (held) this.#socket?.ref?.();
     else this.#socket?.unref?.();
   }
 
   async #credit(): Promise<void> {
-    while (this.#credits <= 0 && this.#sending) {
+    while (this.#credits <= 0 && this.#state.sending) {
+      this.#now({ writing: true });
       await new Promise<void>((resolve) => {
         this.#credited = resolve;
       });
     }
+    this.#now({ writing: false });
   }
 
   #stopSending(): void {
-    this.#sending = false;
+    this.#now({ sending: false });
     this.#credited?.();
     this.#source?.cancel().catch(() => {});
   }
 
   #finish(): void {
-    if (!this.#sending && !this.#receiving && !this.#serving) this.#close();
-    else this.#hold(this.#waiting);
+    if (!this.#state.sending && !this.#receiving && !this.#serving) this.#close();
+    else this.#now({});
   }
 
   #end(err: Error): void {
@@ -363,7 +385,7 @@ class RealmExchange {
     switch (frame.type) {
       case 'accept':
         this.onAccept?.(frame.realm);
-        this.#hold(this.#waiting);
+        this.#now({});
         break;
       case 'unseen':
         this.onUnseen?.(frame.sent);
@@ -606,7 +628,7 @@ async function answer(
  * The client. Where no realm holds the port: `refused`. A realm that holds it is waited for without a
  * clock, as a connection in the kernel's backlog is, and asked for every `probeMs`; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
- * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
+ * `table`: whether the server's realm has the table of ports too. `ref`: whether the socket holds the
  * process once its server has the request.
  */
 export async function askSiblingRealm(
@@ -615,7 +637,7 @@ export async function askSiblingRealm(
   probeMs: number,
   refused: Error,
   table = hasPortTable(),
-  refed?: () => boolean,
+  ref?: SocketRef,
 ): Promise<PortAnswer> {
   // The connection on this process's event loop, from the start; its clock asks who is there.
   let ask = async (): Promise<void> => {};
@@ -640,13 +662,7 @@ export async function askSiblingRealm(
       knock.stop();
       reject(err);
     };
-    const exchange = new RealmExchange(
-      requestId,
-      body !== null,
-      lost,
-      socket as SocketTimer,
-      refed,
-    );
+    const exchange = new RealmExchange(requestId, body !== null, lost, socket as SocketTimer, ref);
     exchange.over.addEventListener('abort', () => clearInterval(socket));
     // After the answer too: the server's connection ends with the client's.
     const abort = (): void => {
@@ -656,7 +672,7 @@ export async function askSiblingRealm(
       else {
         // Its server has the request before it and hears of the end once it accepts.
         reject(signal.reason);
-        (socket as SocketTimer).unref?.();
+        exchange.left();
       }
     };
     signal.addEventListener('abort', abort, { once: true });
@@ -726,10 +742,10 @@ export async function requestSiblingRealm(
   probeMs: Asked[2],
   refused: Asked[3],
   table?: Asked[4],
-  refed?: Asked[5],
+  ref?: Asked[5],
   onHead?: (headers: HeaderPairs) => void,
 ): Promise<Response> {
-  const answer = await askSiblingRealm(port, request, probeMs, refused, table, refed);
+  const answer = await askSiblingRealm(port, request, probeMs, refused, table, ref);
   onHead?.([...answer.headers]);
   return responseOf(answer);
 }

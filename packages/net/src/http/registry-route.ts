@@ -1,4 +1,4 @@
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import { NotImplementedError, type SocketRef, fetchNodeNetwork } from '@riftydev/io';
 
 type Mapping = { origin: string; base: string };
 let mapping: Mapping | undefined;
@@ -31,7 +31,7 @@ const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie'
 export async function fetchHttp(
   url: string,
   init: RequestInit & { headers: [string, string][] },
-  lifetime?: 'socket',
+  lifetime?: 'socket' | SocketRef,
 ): Promise<Response> {
   const target = new URL(url);
   const mapped = mapping?.origin === target.origin ? mapping : undefined;

@@ -1,0 +1,7 @@
+{
+  "name": "npm-linux-os",
+  "private": true,
+  "dependencies": {
+    "@dotenvx/dotenvx": "1.75.1"
+  }
+}

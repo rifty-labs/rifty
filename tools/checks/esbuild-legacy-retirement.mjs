@@ -127,8 +127,8 @@ const { file: zlibFile, brotli } = generatedSources('zlib-engine');
 const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
   'npm-11.21.3.bin': {
-    bytes: 3_136_633,
-    sha256: 'ef02704bbadb40ea8e82cda30370833b165773e5d6a1d19813d48347dff12190',
+    bytes: 3_136_645,
+    sha256: '59e5c82012aa2342f9a224ed5eb165c72d29423f1db62038afb798f497cf9e76',
   },
   // ADR-0640: the generated files, as `check:{amaro,node-crypto,node-http-parser,zlib-wasm}-drift` pin them.
   'amaro.wasm': generatedPin('typescript'),
