@@ -9,7 +9,6 @@ import { get, request, transportDecodedHeaders } from './client.ts';
 import { STATUS_CODES } from './node-messages.ts';
 import { createServer } from './server.ts';
 import { STATUS_CODES as ISOLATE_STATUS_CODES } from './status-codes.ts';
-import './upgrade-file.fixture.ts';
 
 const decoder = new TextDecoder();
 

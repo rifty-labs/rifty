@@ -4,7 +4,12 @@ import { portHolder } from '../cross-realm/realm-life.ts';
 import { type PortAnswer, checkTarget } from '../port-exchange.ts';
 import { isPortBound } from '../registry.ts';
 import { socketRefusal } from './client-socket.ts';
-import { type UpgradeOptions, connRefusedError, upgradeFile } from './client-upgrade.ts';
+import {
+  type UpgradeOptions,
+  connRefusedError,
+  loadUpgrades,
+  upgradesHere,
+} from './client-upgrade.ts';
 import { CROSS_REALM_PROBE_MS } from './exchange.ts';
 
 /** The no-COI tier's mark on its realms (`runtime-js` `sandbox-toolchain-realm.ts`). */
@@ -43,12 +48,13 @@ export async function openUpgrade(
     checkTarget(opts.target);
     nodeNetwork()?.upgradeHeaders?.(opts.url, opts.headers);
   }
-  const { openNativeWebSocketClientUpgrade, openWebSocketClientUpgrade } = upgradeFile();
+  const upgrades = upgradesHere() ?? (await loadUpgrades());
+  signal.throwIfAborted();
   return new Promise((onResponse) => {
     const opened =
       port === undefined
-        ? openNativeWebSocketClientUpgrade(opts)
-        : openWebSocketClientUpgrade({
+        ? upgrades.openNativeWebSocketClientUpgrade(opts)
+        : upgrades.openWebSocketClientUpgrade({
             ...opts,
             port,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,

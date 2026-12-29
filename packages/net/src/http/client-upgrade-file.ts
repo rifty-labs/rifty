@@ -1,7 +1,7 @@
 /**
  * The client's end of a WebSocket upgrade: over the port's channel to a server of the project, in this
- * process or another one, or over the host's `WebSocket` to anywhere else. In runtime-js'
- * `node-sockets.js` (ADR-0640), over what `client-upgrade.ts` gives it.
+ * process or another one, or over the host's `WebSocket` to anywhere else. `client-upgrade.ts` loads it with
+ * the first handshake.
  */
 import type * as io from '@riftydev/io';
 import type * as internal from '@riftydev/io/internal';

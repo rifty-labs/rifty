@@ -183,13 +183,11 @@ export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
 }
 
-/** `net.BlockList` and `net.SocketAddress`, the check of an option that takes a list, a client's WebSocket upgrade. */
+/** `net.BlockList` and `net.SocketAddress`, and the check of an option that takes a list. */
 export interface NetAddresses {
   readonly BlockList: object;
   readonly SocketAddress: object;
   checkBlockList(value: unknown): void;
-  /** `net`'s own `client-upgrade-file.ts`, over its bindings. */
-  clientUpgrades(bindings: object): object;
 }
 /** Getters whose first read loads a file: `import` of the builtin leaves them unread, their value never changes. */
 export const fileGetters = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<object>();

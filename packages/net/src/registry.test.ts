@@ -26,7 +26,6 @@ import {
   unregisterPort,
 } from './registry.ts';
 import type { AddressInfo } from './server-address.ts';
-import './http/upgrade-file.fixture.ts';
 
 afterEach(() => {
   for (const p of listPorts()) unregisterPort(p);

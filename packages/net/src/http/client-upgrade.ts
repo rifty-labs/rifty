@@ -1,11 +1,10 @@
 /**
- * What a WebSocket upgrade of a client is known by, and its two ways out: `client-upgrade-file.ts`,
- * read by the first one.
+ * What a WebSocket upgrade of a client is known by, and the way to `client-upgrade-file.ts`, with what it
+ * takes from the start bundle.
  */
 import {
   Buffer,
   NotImplementedError,
-  netAddresses,
   openHostBroadcastChannel,
   ownTarget,
   unpooledFromString,
@@ -125,13 +124,21 @@ const bindings: UpgradeBindings = {
   isValidWebSocketKey,
   maxHeaderSize,
 };
-let opened: ClientUpgrades | undefined;
-/** runtime-js reads their file now; one that did not load is asked for again. */
-export function upgradeFile(): ClientUpgrades {
-  if (!netAddresses) throw new NotImplementedError('http.request.upgrade');
-  opened ??= netAddresses().clientUpgrades(bindings) as ClientUpgrades;
-  return opened;
+let loaded: ClientUpgrades | undefined;
+/** Their file comes over the network with the first handshake; one that did not is asked for again. */
+export async function loadUpgrades(): Promise<ClientUpgrades> {
+  // Nothing else holds the process yet.
+  const waiting = setTimeout(() => {}, 60_000);
+  try {
+    const { clientUpgrades } = await import('./client-upgrade-file.ts');
+    loaded ??= clientUpgrades(bindings);
+    return loaded;
+  } finally {
+    clearTimeout(waiting);
+  }
 }
+/** Without a turn once it is here. */
+export const upgradesHere = (): ClientUpgrades | undefined => loaded;
 
 export function headerValue(headers: Record<string, string>, name: string): string | undefined {
   const lower = name.toLowerCase();

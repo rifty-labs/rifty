@@ -5,7 +5,6 @@ import type { ServerSocket } from './server-socket.ts';
 
 async function loaded(strict: (real: () => Promise<object>) => Promise<object>) {
   vi.resetModules();
-  await import('./upgrade-file.fixture.ts');
   vi.doMock('./strict.ts', (real) => strict(real as () => Promise<object>));
   const http = (await import('../http.ts')).default;
   const net = (await import('../net.ts')).default;

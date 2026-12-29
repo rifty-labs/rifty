@@ -147,7 +147,7 @@ const { outputFiles, metafile } = await build({
   // Not `globalName`: esbuild's export helpers call the realm's `Object.defineProperty` as the file runs.
   stdin: {
     contents:
-      "import { clientUpgrades } from '../../../../net/src/http/client-upgrade-file.ts';\nimport { nodeSockets } from './sockets.ts';\nmodule.exports = { ...nodeSockets, clientUpgrades };\nexport {};",
+      "import { nodeSockets } from './sockets.ts';\nmodule.exports = nodeSockets;\nexport {};",
     resolveDir: dirname(out),
   },
   logOverride: { 'commonjs-variable-in-esm': 'silent' },
@@ -168,10 +168,7 @@ const { outputFiles, metafile } = await build({
 const inputs = Object.keys(metafile.inputs).filter(
   (path) => !path.startsWith('part:') && path !== '<stdin>',
 );
-if (
-  inputs.sort().join() !==
-  '../../../../net/src/http/client-upgrade-file.ts,block-list.ts,name-service.ts,sockets.ts,system-error.ts,udp.ts'
-)
+if (inputs.sort().join() !== 'block-list.ts,name-service.ts,sockets.ts,system-error.ts,udp.ts')
   throw new Error(`node-sockets.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');
 const sha = digest();
