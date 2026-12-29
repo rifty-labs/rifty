@@ -63,6 +63,7 @@ describe('sass-embedded public compatibility contract', () => {
     ).toEqual([
       'sass-embedded.compiler-construction-liveness',
       'sass-embedded.compiler-internal-reflection',
+      'sass-embedded.version',
       'sass-embedded.cli',
       'sass-embedded.watch',
     ]);

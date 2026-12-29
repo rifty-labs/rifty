@@ -126,6 +126,8 @@ class NotImplementedError extends Error {
   }
 }
 
+if (!sass.compileString) throw new NotImplementedError('sass-embedded.version');
+
 function adaptSpan(span) {
   if (span == null || span.url !== null) return span;
   return new Proxy(span, {
@@ -163,7 +165,7 @@ function adaptCompileOptions(options) {
     : typeof options === 'object' && options.alertColor == null
       ? {...options, alertColor: false}
       : options;
-  if (adapted == null || typeof adapted !== 'object' || adapted.logger == null) return adapted;
+  if (adapted == null || typeof adapted !== 'object' || typeof adapted.logger?.warn !== 'function') return adapted;
   const logger = adapted.logger;
   return {
     ...adapted,
@@ -338,7 +340,7 @@ async function initAsyncCompiler(...args) {
 }
 
 function legacyOptions(options) {
-  if (options == null || typeof options !== 'object' || options.logger == null) return options;
+  if (options == null || typeof options !== 'object' || typeof options.logger?.warn !== 'function') return options;
   const logger = options.logger;
   return {
     ...options,

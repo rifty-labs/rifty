@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import deadlockFixture from './fixtures/sass-1.100.0-async-importer-deadlock.json';
 import embedded100 from './fixtures/sass-embedded-1.100.0-contract.json';
 import embedded108 from './fixtures/sass-embedded-1.108.2-contract.json';
@@ -292,6 +292,37 @@ describe('materialized sass-embedded recipe capsule', () => {
       expect(Object.keys(require('sass-embedded') as object)).not.toEqual(
         expect.arrayContaining([expect.stringMatching(/Compiler$/)]),
       );
+    } finally {
+      rmSync(container, { recursive: true, force: true });
+    }
+  });
+
+  it('compiles with a logger that has no warn: Sass writes the warning itself, as natively', () => {
+    const { container } = materializeRecipeCapsule();
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const console_ = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const sass = createRequire(join(container, 'x.js'))('sass-embedded') as {
+        compileString(source: string, options: object): { css: string };
+        renderSync(options: object): { css: Uint8Array };
+      };
+      const [data, logger] = ['@warn "w"; a{b:c}', { debug() {} }];
+      expect(sass.compileString(data, { logger }).css).toBe('a {\n  b: c;\n}');
+      expect(`${sass.renderSync({ data, logger }).css}`).toBe('a {\n  b: c;\n}');
+    } finally {
+      stderr.mockRestore();
+      console_.mockRestore();
+      rmSync(container, { recursive: true, force: true });
+    }
+  });
+
+  it('names the version over a sass without the modern API (before 1.45)', () => {
+    const { container } = materializeRecipeCapsule();
+    try {
+      const require = createRequire(join(container, 'x.js'));
+      const sass = require('sass') as Record<string, unknown>;
+      expect(Reflect.deleteProperty(sass, 'compileString')).toBe(true);
+      expect(() => require('sass-embedded')).toThrow('Not implemented: sass-embedded.version');
     } finally {
       rmSync(container, { recursive: true, force: true });
     }

@@ -65,7 +65,7 @@ export function refusedShFile(root: string, sync: boolean) {
     execFile: [1, `Command failed: ./refused.sh\n${told}`, '', told],
     spawnSync: sync ? failed : ['child_process.spawnSync', '', ''],
     execFileSync: sync ? failed : ['child_process.execFileSync', '', ''],
-    ipc: ['child_process.spawn.stdio', '', ''],
+    ipc: ['child_process.spawn.ipc-command', '', ''],
     syntax: [
       true,
       2,

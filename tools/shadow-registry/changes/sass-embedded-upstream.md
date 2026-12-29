@@ -4,3 +4,4 @@
   name: make it again.
 - The facade has no `Compiler`, `AsyncCompiler`, `initCompiler`, `initAsyncCompiler` over a `sass` before 1.70, as the
   native package.
+- `sass-embedded` compiles with a `logger` that has no `warn`: Sass writes the warning itself, as natively. It threw.

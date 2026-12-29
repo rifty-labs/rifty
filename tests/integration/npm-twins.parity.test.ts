@@ -115,7 +115,7 @@ const versions = (lock: string): Strings =>
 const FIXED: Strings = { bcryptjs: '3.0.3' };
 interface Row {
   readonly title: string;
-  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: Strings }>[];
+  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: object }>[];
 }
 
 function rowsOf(name: string, twin: string): readonly Row[] {
@@ -123,12 +123,18 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     Object.fromEntries(names.map((of) => [asker(of), '1.0.0']));
   const overridden = [name, twin].flatMap((of) =>
     VERSIONS[of]!.flatMap((version) =>
-      [{ [of]: version }, { [of]: `^${version}` }, { [`${of}@>=0.1`]: version }].flatMap(
-        (overrides) =>
-          [askFor(name), askFor(name, twin)].map((dependencies) => ({
+      [
+        { [of]: version },
+        { [of]: `^${version}` },
+        { [`${of}@>=0.1`]: version },
+        { [asker(name)]: { [of]: version } },
+      ].flatMap((overrides) =>
+        [askFor(name), askFor(name, twin)].map((dependencies) => {
+          return {
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
-            steps: [{ dependencies, overrides: overrides as Strings }],
-          })),
+            steps: [{ dependencies, overrides }],
+          };
+        }),
       ),
     ),
   );
@@ -148,7 +154,26 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     title: `any ${twin} beside ${name} ${version}`,
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
   }));
-  return [...overridden, ...locked, ...fresh];
+  // Rules of several levels: the project's for the package holds, whatever another says of its twin.
+  const older = VERSIONS[twin]![1];
+  const levels = [
+    { [name]: other, [asker(name)]: { [twin]: older } },
+    { [`${name}@>=0.1`]: other, 'asks-more': { [twin]: older } },
+    { [asker(name)]: { [name]: other }, [twin]: older },
+    { [asker(name)]: { [name]: other }, [twin]: `$${twin}` },
+    { [asker(name)]: { [name]: { '.': other, [`${twin}@>=0`]: older } } },
+    { [name]: { [twin]: older } },
+  ].map((overrides, index) => ({
+    title: `overrides ${JSON.stringify(overrides)}`,
+    steps: [
+      {
+        // npm refuses to override what the project itself asks for, but by `$`.
+        dependencies: { ...askFor(name), ...(index === 3 && { [twin]: VERSIONS[twin]![0] }) },
+        overrides,
+      },
+    ],
+  }));
+  return [...overridden, ...levels, ...locked, ...fresh];
 }
 
 it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {

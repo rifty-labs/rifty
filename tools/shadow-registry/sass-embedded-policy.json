@@ -113,6 +113,12 @@
       "notes": "Exact embedded exposes live Dart process and dispatcher internals. The no-runtime facade does not fabricate those values; ownKeys and each get/has/own-descriptor access to the observed embedded-only names stay loud, while pure-only _disposed remains absent."
     },
     {
+      "surface": "The betas and the release candidate of 1.0.0",
+      "kind": "runtime-throw",
+      "feature": "sass-embedded.version",
+      "notes": "No `sass` of that version is published, or it lacks `compileString` (before 1.45): refused at install or where it is loaded. No range picks them; the first release after them is 1.49.7."
+    },
+    {
       "surface": "Sass CLI/bin",
       "kind": "runtime-throw",
       "feature": "sass-embedded.cli",
@@ -122,7 +128,7 @@
       "surface": "Watch mode and @parcel/watcher",
       "kind": "runtime-throw",
       "feature": "sass-embedded.watch",
-      "notes": "Watch mode is outside the proven facade; @parcel/watcher is never acquired."
+      "notes": "Watch mode is outside the proven facade; `sass` gets no `@parcel/watcher` of its own (one the project asks for stays)."
     },
     {
       "surface": "TypeScript declaration surface",

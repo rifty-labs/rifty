@@ -9,14 +9,22 @@ import {
   threadsRefused,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
 
-/** Refused where it loads: its own report has this as the cause, and the program ends. */
-export function refuseThreads(name: string, version: string, subpath: string): void {
-  if (needsThreads(name, subpath))
-    throw new NotImplementedError(
-      'worker_threads.Worker.shared-memory',
-      threadsRefused(`${name}@${version}`),
-    );
-}
+/**
+ * Runs in place of a file that works in threads: the program ends as by an uncaught error. Thrown,
+ * the refusal would be lost: rolldown 1.0.3 catches what its binding throws and reports another.
+ */
+export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor']> = (
+  path,
+  owner,
+) => {
+  const { name = '', version = '' } = owner.pkg;
+  if (!needsThreads(name, path.slice(owner.dir.length + 1))) return undefined;
+  const refusal = new NotImplementedError(
+    'worker_threads.Worker.shared-memory',
+    threadsRefused(`${name}@${version}`),
+  );
+  return `require('node:fs').writeSync(2, ${JSON.stringify(`${refusal}\n`)});\nprocess.exit(1);\n`;
+};
 
 /**
  * A launch's hook without a twin to hand: `missing` names a package that needs one where it loads,
@@ -27,13 +35,13 @@ export function detectTwins(missing: (name: string, version: string) => never): 
   const { accepts } = browserTwinHooks;
   return (vfs) => ({
     matches: matchesBrowserTwin,
+    sourceFor: threadsSource,
     mainSource: (id, dir) => browserTwinHooks.mainSource(vfs, id, dir),
     redirect(path, owner, bytes): undefined {
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const { name } = owner.pkg;
       const version = (typeof owner.pkg.version === 'string' && owner.pkg.version.trim()) || '';
       const subpath = path.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
-      refuseThreads(name, version, subpath);
       if (
         needsBrowserTwin(name, subpath, bytes) &&
         accepts(name, version, subpath, bytes, vfs, owner.dir)

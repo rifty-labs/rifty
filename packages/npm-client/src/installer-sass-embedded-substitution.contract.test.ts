@@ -810,15 +810,13 @@ describe('sass-embedded of the version asked for, over the sass of that version'
   );
 
   it('installs what that sass depends on, its native file watcher left out at any version', async () => {
-    const [source, ...others] = await loadOfficialSassEntries();
-    const manifest = {
-      ...source!.manifest,
-      dependencies: { 'new-required': '1.0.0' },
-      optionalDependencies: { '@parcel/watcher': '^3.0.0', 'new-optional': '1.0.0' },
-    };
     const registry = new SassFixtureRegistry([
-      { ...source!, manifest },
-      ...others,
+      await auxiliaryRegistryEntry(
+        SASS_SOURCE,
+        SASS_SOURCE_VERSION,
+        { 'new-required': '1.0.0' },
+        { optionalDependencies: { '@parcel/watcher': '^3.0.0', 'new-optional': '1.0.0' } },
+      ),
       await auxiliaryRegistryEntry('new-required', '1.0.0'),
       await auxiliaryRegistryEntry('new-optional', '1.0.0'),
     ]);
@@ -1190,6 +1188,26 @@ describe('sass-embedded required traversal, materialization, and replay', () => 
     expect
       .soft(await snapshotTree(vfs, `${ROOT}/node_modules`), 'complete Eddy VFS tree')
       .toEqual(freshTree);
+  });
+
+  it.each([
+    ['without node_modules', false],
+    ['over the installed tree', true],
+  ])('refuses a lock whose sass lost a dependency, node_modules as it was: %s', async (_, over) => {
+    const seeded = await seed('root');
+    const lock = structuredClone(seeded.result.lockfile);
+    lock.packages[seeded.sourcePath]!.dependencies = {
+      chokidar: '^5.0.0',
+      'source-map-js': '>=0.6.2 <2.0.0',
+    };
+    const vfs = over ? seeded.vfs : await project();
+    await writeLock(vfs, lock);
+    const registry = new SassFixtureRegistry(seeded.entries);
+    const outcome = await settled(installFixture(seeded, vfs, registry, seeded.cache, []));
+    const error = errorRecord(outcome.kind === 'rejected' ? outcome.error : undefined);
+    expect(error).toMatchObject({ code: 'EBROKENLOCK' });
+    expect(String(error.message)).toContain('immutable');
+    expect(await vfs.exists(`${ROOT}/node_modules/immutable/package.json`)).toBe(over);
   });
 
   it.each(traceInjections)(

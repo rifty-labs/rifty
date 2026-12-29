@@ -7,6 +7,7 @@
 import { installAbortSignalPatch } from '../../../packages/io/src/abort-signal-patch.ts';
 
 import { abortSignalEngineFacts } from './abort-signal-engine-facts.ts';
+import { GC_BOUNDS_KIB } from './abort-signal-patch-programs.ts';
 
 interface Request {
   readonly kind: 'run';
@@ -22,6 +23,24 @@ const gc = async () => {
   }
 };
 const alive = (refs: WeakRef<object>[]) => refs.filter((r) => r.deref() !== undefined).length;
+
+/**
+ * A collection promises nothing at once (docs/process/traps.md, collected-not-at-once): collect until what may
+ * go is gone, 50 times at most. What the patch holds stays.
+ */
+const ROUNDS = 50;
+const kept = async (refs: WeakRef<object>[]): Promise<number> => {
+  for (let i = 0; i < ROUNDS && alive(refs) > 1; i++) await gc();
+  return alive(refs);
+};
+const grown = async (from: number, under: number): Promise<number> => {
+  let kib = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < ROUNDS && kib >= under; i++) {
+    await gc();
+    kib = Math.round(((await askHeap()) - from) / 1024);
+  }
+  return kib;
+};
 
 let nextId = 0;
 const pending = new Map<number, (v: number) => void>();
@@ -58,8 +77,7 @@ addEventListener('message', async (event: MessageEvent) => {
         fs.push(new WeakRef(f));
       }
       t.dispatchEvent(new Event('x'));
-      await gc();
-      out.statesRan = alive(fs);
+      out.statesRan = await kept(fs);
       keep.push(saved, t);
     }
 
@@ -75,8 +93,7 @@ addEventListener('message', async (event: MessageEvent) => {
         } as AddEventListenerOptions);
         refs.push(new WeakRef(ac.signal));
       }
-      await gc();
-      out.entrySignal = alive(refs);
+      out.entrySignal = await kept(refs);
       keep.push(t);
     }
 
@@ -93,8 +110,7 @@ addEventListener('message', async (event: MessageEvent) => {
         t.removeEventListener('abort', f);
         refs.push(new WeakRef(t));
       }
-      await gc();
-      out.finalizerTargets = alive(refs);
+      out.finalizerTargets = await kept(refs);
       keep.push(keptCbs, owner);
     }
 
@@ -110,8 +126,7 @@ addEventListener('message', async (event: MessageEvent) => {
         owners.push(new WeakRef(owner));
         fs.push(new WeakRef(f));
       }
-      await gc();
-      out.weakOwnersDropped = { owners: alive(owners), listeners: alive(fs) };
+      out.weakOwnersDropped = { owners: await kept(owners), listeners: await kept(fs) };
       keep.push(t);
     }
 
@@ -142,8 +157,7 @@ addEventListener('message', async (event: MessageEvent) => {
         t.addEventListener('abort', f, { [R]: true, [W]: owner } as AddEventListenerOptions);
         fs.push(new WeakRef(f));
       }
-      await gc();
-      out.ownersOnePerOwner = alive(fs);
+      out.ownersOnePerOwner = await kept(fs);
       keep.push(owner, t);
     }
 
@@ -155,8 +169,7 @@ addEventListener('message', async (event: MessageEvent) => {
         t.addEventListener('abort', () => {}, { [R]: true } as AddEventListenerOptions);
         refs.push(new WeakRef(t));
       }
-      await gc();
-      out.registryTargets = alive(refs);
+      out.registryTargets = await kept(refs);
     }
 
     // 7. Path (a): {signal} collected before remove/fire on kept AbortSignal
@@ -177,9 +190,7 @@ addEventListener('message', async (event: MessageEvent) => {
         const f = ref.deref() as (() => void) | undefined;
         if (f) t.removeEventListener('x', f);
       }
-      await gc();
-      await gc();
-      out.pathARemove = { sigsBefore, callbacksAfter: alive(fs) };
+      out.pathARemove = { sigsBefore, callbacksAfter: await kept(fs) };
       keep.push(t);
     }
 
@@ -205,9 +216,7 @@ addEventListener('message', async (event: MessageEvent) => {
       await gc();
       const sigsBefore = alive(sigs);
       ac.abort();
-      await gc();
-      await gc();
-      out.pathAOnceAbort = { sigsBefore, fired, callbacksAfter: alive(fs) };
+      out.pathAOnceAbort = { sigsBefore, fired, callbacksAfter: await kept(fs) };
       keep.push(ac);
     }
 
@@ -225,9 +234,7 @@ addEventListener('message', async (event: MessageEvent) => {
         t.addEventListener(`u-${i}`, f, { [R]: true } as AddEventListenerOptions);
         t.removeEventListener(`u-${i}`, f);
       }
-      await gc();
-      const h1 = await askHeap();
-      out.pathBUnique20kKiB = Math.round((h1 - h0) / 1024);
+      out.pathBUnique20kKiB = await grown(h0, GC_BOUNDS_KIB.pathBUnique20k);
       keep.push(t);
     }
 
@@ -243,8 +250,7 @@ addEventListener('message', async (event: MessageEvent) => {
         } as AddEventListenerOptions);
         refs.push(new WeakRef(t));
       }
-      await gc();
-      out.droppedTargetsWithSignal = alive(refs);
+      out.droppedTargetsWithSignal = await kept(refs);
       keep.push(ac);
     }
 
@@ -272,9 +278,7 @@ addEventListener('message', async (event: MessageEvent) => {
         }
         t.dispatchEvent(new Event('x'));
       }
-      await gc();
-      const h1 = await askHeap();
-      out.manyOwnersKeptSignalKiB = Math.round((h1 - h0) / 1024);
+      out.manyOwnersKeptSignalKiB = await grown(h0, GC_BOUNDS_KIB.manyOwnersKeptSignal);
       keep.push(t, acs);
     }
 
@@ -297,9 +301,7 @@ addEventListener('message', async (event: MessageEvent) => {
         await gc();
         for (const f of liveFns) t.removeEventListener('x', f);
       }
-      await gc();
-      const h1 = await askHeap();
-      out.pathARemove5kKiB = Math.round((h1 - h0) / 1024);
+      out.pathARemove5kKiB = await grown(h0, GC_BOUNDS_KIB.pathARemove5k);
       keep.push(t);
     }
 
