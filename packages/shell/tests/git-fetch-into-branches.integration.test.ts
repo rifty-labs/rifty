@@ -1,6 +1,7 @@
 /** Where a remote's `fetch` lines put the server's branches among the local ones, beside the host's git. */
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
@@ -154,6 +155,18 @@ const ROWS: Record<string, Row> = {
     setup: MAPS(TRACKED, '^refs/heads/side'),
     lines: ['fetch --prune'],
   },
+  'pruned: a ref of a pattern that one line of its own feeds stays': {
+    setup: MAPS(TRACKED, '+refs/heads/main:refs/remotes/origin/trunk'),
+    lines: ['fetch', 'fetch --prune'],
+  },
+  'pruned: a branch git would not move stays': {
+    setup: [...WORK, 'checkout --detach', ...MAPS(MIRROR, 'refs/heads/main:refs/heads/work')],
+    lines: ['fetch --prune'],
+  },
+  'a pattern on this side with no refs/': {
+    setup: MAPS('+refs/heads/*:mirror/*'),
+    lines: ['fetch'],
+  },
   'the branch to merge left out': {
     setup: MAPS(MIRROR, '^refs/heads/main'),
     lines: ['fetch', 'pull'],
@@ -184,6 +197,11 @@ const ROWS: Record<string, Row> = {
     linked: 'work',
     setup: ['branch work', ...MAPS('+refs/heads/main:refs/heads/work')],
     lines: ['fetch'],
+  },
+  'a pull that moves a branch another worktree is on': {
+    linked: 'work',
+    setup: ['branch work', ...MAPS('+refs/heads/main:refs/heads/work')],
+    lines: ['pull'],
   },
   ...Object.fromEntries(
     [50, 51].map((long) => [
@@ -283,4 +301,38 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
       }
     },
   );
+
+  it('an address by the API under a new name; refs isomorphic-git does not tell of', async () => {
+    const up = new Repo(join(root, 'api'));
+    up.mkdir('.').git('init', '-q', '-b', 'main').git('commit', '--allow-empty', '-qm', 'one');
+    up.git('update-ref', 'refs/pull/7', 'HEAD');
+    const { server, port } = await startGitServer(root);
+    try {
+      installMemoryFs();
+      syncMirror().mkdirSync('/r', { recursive: true });
+      const shell = new Shell({ cwd: '/r', env: ENV });
+      await shell.run('git init -q');
+      const url = `http://localhost:${port}/api/.git`;
+      const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/r' });
+      await g.fetch({ url, remote: 'origin' });
+      const refs = await shell.run('git rev-parse origin/main origin/HEAD');
+      expect(refs.stdout).toMatch(/^([0-9a-f]{40})\n\1\n$/);
+      // The server has `refs/pull/7`; isomorphic-git does not tell of it.
+      await shell.run(`git remote add origin ${url}`);
+      await shell.run('git config --add remote.origin.fetch refs/pull/*:refs/heads/pull/*');
+      await shell.run('git checkout -b pull/7 origin/main; git commit --allow-empty -m mine');
+      const mine = await shell.run('git rev-parse HEAD');
+      expect((await shell.run('git fetch --prune')).exitCode).toBe(0);
+      expect((await shell.run('git rev-parse pull/7')).stdout).toBe(mine.stdout);
+      const line = '+refs/pull/*/head:refs/remotes/origin/pr/*';
+      await shell.run(`git config --add remote.origin.fetch ${line}`);
+      const pulls = await shell.run('git fetch');
+      expect([pulls.exitCode, pulls.stderr]).toEqual([
+        128,
+        `Not implemented: git.fetch.refspec (${line})\n`,
+      ]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
