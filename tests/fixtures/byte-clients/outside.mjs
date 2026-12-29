@@ -11,6 +11,24 @@ const posted = await request(`${origin}/echo`, { method: 'POST', body: 'sent', d
 console.log('undici post', await posted.body.text());
 const refused = await request(`${origin}/closed`, { dispatcher }).catch((error) => error);
 console.log('no CORS', refused.name, refused.message.replace(origin, 'ORIGIN'));
+process.removeAllListeners('warning');
+const told = [];
+process.on('warning', ({ code, message }) =>
+  told.push(`${code} ${message.replace(origin, 'ORIGIN').slice(0, 28)}`),
+);
+for (const path of ['/closed', '/moved']) {
+  const { name, message, cause } = await fetch(origin + path).catch((error) => error);
+  console.log(
+    'fetch',
+    path,
+    name,
+    message,
+    '|',
+    cause?.message.replace(origin, 'ORIGIN').slice(0, 33),
+  );
+}
+await new Promise((resolve) => setTimeout(resolve));
+console.log(told.join());
 
 const rest = new REST({ api: origin }).setToken('token');
 console.log('discord.js', JSON.stringify(await rest.get(Routes.user())));

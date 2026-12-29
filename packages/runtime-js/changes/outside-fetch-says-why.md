@@ -1,0 +1,1 @@
+- A `fetch` to a site that allows no other site (CORS), or cannot be reached, rejects with Node's `TypeError: fetch failed`, whose `cause` says why in words, and warns once a site on stderr (`[RIFTY_FETCH_FAILED]`); it was a bare `Failed to fetch`.

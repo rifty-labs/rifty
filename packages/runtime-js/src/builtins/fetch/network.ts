@@ -256,6 +256,17 @@ function browserSignal(signal: AbortSignal): AbortSignal {
   return own.signal;
 }
 
+/** Node's error. A browser names no reason, so the `cause` has no code; a program may print neither. */
+function noAnswer(url: URL, asked: { redirect: string; integrity: string }): TypeError {
+  const own =
+    asked.redirect === 'error' || asked.integrity
+      ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
+      : '';
+  const why = `no answer from ${url.origin} can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached${own}; the browser does not say which`;
+  warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED');
+  return new TypeError('fetch failed', { cause: new Error(why) });
+}
+
 /** One network body, owned by the JS Response; consumers never get a second view. */
 export function createGuestFetch(
   classes: FetchClasses,
@@ -316,10 +327,14 @@ export function createGuestFetch(
         mode: 'cors',
         referrer,
         referrerPolicy: request.referrerPolicy,
+      }).catch((error: unknown) => {
+        throw browser && error instanceof TypeError ? noAnswer(url, request) : error;
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
     }, requestObject);
   };
+  // Read once, before a program can define one.
+  const browser = browserGlobals().location !== undefined;
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
   return guestFetch;
 }
