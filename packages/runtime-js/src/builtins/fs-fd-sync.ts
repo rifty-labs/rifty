@@ -20,7 +20,7 @@ import {
   validatedReadBuffer,
   writePositionOf,
 } from './fs-read-arguments.ts';
-import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
+import { type BigIntStats, type StatOptions, type Stats, shapeStats, statsOf } from './fs-stats.ts';
 import { closeStdin, readStdinSync, statOutput, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
@@ -40,6 +40,8 @@ export interface ParsedOpenFlags {
   append: boolean;
   directory: boolean;
   noFollow: boolean;
+  /** `O_SYNC`/`O_DSYNC` of a file written to: each write answers as `fsync` after it would. */
+  sync: boolean;
 }
 
 // ADR-0153: faithful Node Linux-ABI fs constants (real numeric values; gap lives at the
@@ -144,8 +146,7 @@ export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
   if (!Number.isInteger(numeric) || numeric < 0) throw fsError('EINVAL', undefined, 'open');
 
   // ADR-0153: classify flag bits. Behavioral flags rifty implements; inert flags are no-ops
-  // on a regular VFS file (accepted, like Node); durability flags can't be honored (OPFS flush
-  // is async/batched) → loud NotImplementedError at the syscall; anything else → EINVAL.
+  // on a regular VFS file (accepted, like Node); anything else → EINVAL.
   const behavioral =
     constants.O_WRONLY |
     constants.O_RDWR |
@@ -157,10 +158,9 @@ export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     constants.O_NOFOLLOW;
   const inert =
     constants.O_NOCTTY | constants.O_NONBLOCK | constants.O_DIRECT | constants.O_NOATIME;
-  const durability = constants.O_SYNC; // O_SYNC's bit pattern subsumes the O_DSYNC bit
+  const durability = constants.O_SYNC; // its bits include O_DSYNC's
   if ((numeric & ~(behavioral | inert | durability)) !== 0)
     throw fsError('EINVAL', undefined, 'open');
-  if ((numeric & durability) !== 0) throw new NotImplementedError('fs.openSync.O_SYNC');
 
   const access = numeric & 3;
   if (access === 3) throw fsError('EINVAL', undefined, 'open');
@@ -179,6 +179,8 @@ export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
     append,
     directory: (numeric & constants.O_DIRECTORY) !== 0,
     noFollow: (numeric & constants.O_NOFOLLOW) !== 0,
+    // Reading alone has nothing to make durable.
+    sync: writable && (numeric & durability) !== 0,
   };
 }
 
@@ -210,13 +212,16 @@ function openFlagsFromString(flags: string): number {
       return constants.O_RDWR | constants.O_CREAT | constants.O_APPEND | constants.O_EXCL;
     case 'rs':
     case 'sr':
+      return constants.O_RDONLY | constants.O_SYNC;
     case 'rs+':
     case 'sr+':
+      return constants.O_RDWR | constants.O_SYNC;
     case 'as':
     case 'sa':
+      return constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_SYNC;
     case 'as+':
     case 'sa+':
-      throw new NotImplementedError('fs.openSync.O_SYNC');
+      return constants.O_RDWR | constants.O_CREAT | constants.O_APPEND | constants.O_SYNC;
     default:
       throw fsError('EINVAL', undefined, 'open');
   }
@@ -306,6 +311,18 @@ export function resizeFile(path: string, len: number): void {
   mirror.writeFileSync(path, next);
 }
 
+/** The store's durability for the file in this call, as `fsyncSync` answers it; `surface` names a store that has none. */
+export function syncedNow(record: FdRecord, syscall: string, surface: string): void {
+  // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile(true));
+  if (later === undefined) return;
+  later.catch(() => {}); // its outcome is the async forms' to report
+  throw new NotImplementedError(
+    surface,
+    "this realm's store becomes durable after an asynchronous drain (OPFS in its own realm); fs.fsync waits for it",
+  );
+}
+
 export function writeBytesAt(
   record: FdRecord,
   bytes: Uint8Array,
@@ -318,6 +335,7 @@ export function writeBytesAt(
   const at = record.append ? null : (position ?? record.position);
   const end = on(record, 'write', (file) => file.writeRangeSync(bytes, at));
   if (position === null) record.position = end;
+  if (record.sync) syncedNow(record, 'write', 'fs.openSync.O_SYNC');
   return bytes.byteLength;
 }
 
@@ -345,6 +363,7 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | st
     readable: parsed.readable,
     writable: parsed.writable,
     append: parsed.append,
+    sync: parsed.sync,
     position: 0,
     replaced: false,
     closed: false,
@@ -457,7 +476,7 @@ export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStat
   if (fd === 1 || fd === 2) return shapeStats(statOutput(fd), options);
   const record = getFd(fd, 'fstat');
   const vs = onFdFile(record, 'fstat', (file) => file.statSync());
-  return shapeStats(new Stats(vs), options);
+  return shapeStats(statsOf(vs), options);
 }
 
 /** Node's: `len` an integer, below 0 is 0. */

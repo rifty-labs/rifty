@@ -1,8 +1,3 @@
-/**
- * `node:fs` / `node:fs/promises` members past `fs.ts`'s, so the export list is Node v24.16.0's (Linux): each
- * real over what the VFS answers, or a named refusal (`NotImplementedError`), never `undefined`. Parity:
- * `fs/module-export-list`.
- */
 import { NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
@@ -15,9 +10,16 @@ import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
+/**
+ * `node:fs` / `node:fs/promises` members past `fs.ts`'s, so the export list is Node v24.16.0's (Linux): each
+ * real over what the VFS answers, or a named refusal (`NotImplementedError`), never `undefined`. Parity:
+ * `fs/module-export-list`.
+ */
+import { Stats as NodeStats } from './fs-stats.ts';
 import { setTimes } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { deprecate } from './util.ts';
 
 const MODES = 'only path-based chown of the guest account is supported';
 const refuse = (name: string, why?: string) =>
@@ -214,3 +216,9 @@ export function shapeAsNode(fs: Fs, constants: Readonly<Record<string, number>>)
     });
   }
 }
+
+export const Stats = deprecate(
+  NodeStats as unknown as (...args: unknown[]) => unknown,
+  'fs.Stats constructor is deprecated.',
+  'DEP0180',
+);

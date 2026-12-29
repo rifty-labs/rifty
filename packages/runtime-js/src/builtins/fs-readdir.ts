@@ -8,7 +8,7 @@
 import type { VfsDirent } from '@riftydev/vfs';
 import { withSyscall } from './fs-errors.ts';
 import { resolvePath } from './fs-path.ts';
-import { Dirent } from './fs-stats.ts';
+import { type Dirent, direntOf } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { join, relative } from './path.ts';
 
@@ -24,15 +24,6 @@ function isDir(path: string): boolean {
   }
 }
 
-const dirent = (parentPath: string, d: VfsDirent): Dirent =>
-  new Dirent({
-    name: d.name,
-    isFile: d.isFile,
-    isDirectory: d.isDirectory,
-    isSymbolicLink: d.isSymbolicLink,
-    parentPath,
-  });
-
 export function readdirRecursive(
   base: string,
   withFileTypes: boolean,
@@ -42,7 +33,7 @@ export function readdirRecursive(
   const dirents: Dirent[] = [];
   const take = (path: string, d: VfsDirent): string | null => {
     const full = join(path, d.name);
-    if (withFileTypes) dirents.push(dirent(path, d));
+    if (withFileTypes) dirents.push(direntOf(d, path));
     else names.push(relative(base, full));
     const descend = withFileTypes ? d.isDirectory || (!promise && isDir(full)) : isDir(full);
     return descend ? full : null;

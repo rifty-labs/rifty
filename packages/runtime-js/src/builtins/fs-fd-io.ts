@@ -8,21 +8,16 @@ import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { withSyscall } from './fs-errors.ts';
-import { readSync, writeSync } from './fs-fd-sync.ts';
+import { readSync, syncedNow, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn, stillInFlight } from './fs-io-turn.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
-function durability(
-  fd: number,
-  syscall: 'fsync' | 'fdatasync',
-  now = false,
-): Promise<void> | undefined {
+function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
   const record = getFd(fd, syscall);
-  // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
-  const later = withSyscall(syscall, undefined, () => record.file.syncFile(now));
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile(false));
   // A store's later failure in Node's shape, named by the call (`EIO … fsync`).
   return later?.catch((error: unknown) =>
     withSyscall(syscall, undefined, () => {
@@ -32,13 +27,7 @@ function durability(
 }
 
 function syncNow(fd: number, syscall: 'fsync' | 'fdatasync'): void {
-  const later = durability(fd, syscall, true);
-  if (later === undefined) return;
-  later.catch(() => {}); // its outcome is the async forms' to report
-  throw new NotImplementedError(
-    `fs.${syscall}Sync`,
-    `this realm's store becomes durable after an asynchronous drain (OPFS in its own realm); fs.${syscall} waits for it`,
-  );
+  syncedNow(getFd(fd, syscall), syscall, `fs.${syscall}Sync`);
 }
 
 function syncLater(fd: number, syscall: 'fsync' | 'fdatasync', cb: unknown): void {

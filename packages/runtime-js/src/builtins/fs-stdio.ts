@@ -2,7 +2,7 @@ import { NotImplementedError, type StdinState } from '@riftydev/io';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { fsError } from './fs-errors.ts';
 import { checkedSliceBounds, readPositionOf } from './fs-read-arguments.ts';
-import { Stats } from './fs-stats.ts';
+import { type Stats, statsOf } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -104,10 +104,10 @@ export function statOutput(fd: 1 | 2): Stats {
   const file = typeof on === 'object' && syncMirror().statSyncOrNull(on[0]);
   if (!file || file.metadata?.ino !== on[1])
     throw new NotImplementedError('fs.fstat', `fd ${fd}: unknown here, or its file was renamed`);
-  return new Stats(file);
+  return statsOf(file);
 }
 function streamStats(mode: number, ino: number): Stats {
-  return new Stats({
+  return statsOf({
     isFile: false,
     isDirectory: false,
     size: 0,
