@@ -70,8 +70,8 @@ export const tlsClients = {
     'main.cjs': read('./tls-clients/main.cjs'),
     'pinned.cjs': read('./tls-clients/pinned.cjs'),
     'clean/package.json': '{"name":"clean","private":true,"dependencies":{"ms":"^2.1.0"}}\n',
-    // The npm of the image would ask for a newer npm.
-    'clean/.npmrc': 'update-notifier=false\n',
+    // The npm of the image would ask for a newer npm, and for an audit.
+    'clean/.npmrc': 'update-notifier=false\naudit=false\n',
     'clean/.yarnrc': `registry "${ORIGIN}"\ndisable-self-update-check true\n`,
   },
   request: { line: `node main.cjs ${ORIGIN}`, output: 'request 200 ms\nhttps true,true\n' },
