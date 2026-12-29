@@ -1,6 +1,7 @@
 /** Presets are the starter catalog. Runtime decides grouping (ADR-0165). */
 import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/builtins/process-identity';
 import { For, Show } from 'solid-js';
+import { REPLACE_SCRATCH } from '../glue/project-display-name.ts';
 import { type StarterGroup, groupForPreset } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { Icon } from './icons.tsx';
@@ -34,7 +35,7 @@ export function starterGroups(presets: readonly Preset[]) {
   })).filter((group) => group.items.length);
 }
 
-export function StarterContent(props: { preset: Preset }) {
+export function StarterContent(props: { preset: Preset; action?: string }) {
   const p = props.preset;
   return (
     <>
@@ -45,7 +46,12 @@ export function StarterContent(props: { preset: Preset }) {
       >
         {p.glyph?.text ?? p.label.slice(0, 1).toUpperCase()}
       </span>
-      <span class="rf-starters__label">{p.label}</span>
+      <span class="rf-starters__label">
+        {p.label}
+        <Show when={props.action === REPLACE_SCRATCH}>
+          <small>Replaces scratch</small>
+        </Show>
+      </span>
       <span class="rf-starters__blurb">{p.blurb}</span>
       <Show
         when={p.setup === 'instant'}
@@ -66,6 +72,7 @@ export function StarterContent(props: { preset: Preset }) {
 
 export function StartersTab(props: {
   presets: readonly Preset[];
+  action?(id: string): string;
   q: string;
   hasProjectMatches?: boolean;
   cat: 'all' | StarterGroup;
@@ -130,7 +137,7 @@ export function StartersTab(props: {
                     disabled={props.ownerBlocked}
                     onClick={() => props.onPick(p.id)}
                   >
-                    <StarterContent preset={p} />
+                    <StarterContent preset={p} action={lq() ? props.action?.(p.id) : undefined} />
                   </button>
                 )}
               </For>

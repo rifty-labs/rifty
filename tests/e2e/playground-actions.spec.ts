@@ -86,6 +86,7 @@ test('catalog and command search show the same starter details and a close butto
   expect.soft(await catalog.innerText()).toContain('Navigate');
   await catalog.getByRole('searchbox').fill('Express');
   const starter = catalog.getByRole('button', { name: /Express \+ SQLite/ });
+  await expect(starter.getByText('Replaces scratch')).toBeVisible({ timeout: 1500 });
   const expected = await starter.innerText();
   const runtime = await catalog.getByText(/Node \d+ runtime/).innerText();
   await catalog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -355,6 +356,12 @@ test('the active saved row has the same direct return action as its scratch', as
   await expect(saved).toBeVisible({ timeout: 60000 });
   const back = saved.getByText('Return to editor', { exact: true });
   await expect(back).toBeInViewport({ timeout: 1500 });
+  await page.setViewportSize({ width: 651, height: 740 });
+  const name = saved.getByText('Shared notes', { exact: true });
+  expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  const port = saved.getByText(/Project files · Port 5174/);
+  expect(await port.evaluate((node) => node.offsetHeight)).toBeLessThanOrEqual(20);
+  await expect(back).toBeInViewport();
   const editor = page.getByTestId('editor');
   const original = await editor.elementHandle();
   await back.click();
@@ -406,10 +413,15 @@ test('Split keeps the whole server update above the prompt after a screen clear'
   await expect.poll(output, { timeout: 30000 }).toMatch(update);
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect(page.getByTestId('preview')).toBeInViewport();
-  await expect(rows.first()).not.toContainText('main.js');
+  await expect(rows.first()).toContainText('hmr update /src/main.js');
   await expect.poll(output, { timeout: 2500 }).toMatch(update);
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
   await expect.poll(output).toMatch(update);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(rows.first()).not.toContainText('main.js');
+  await expect.poll(output, { timeout: 2500 }).toMatch(update);
+  await page.setViewportSize({ width: 720, height: 760 });
+  await expect(rows.first()).toContainText('hmr update /src/main.js');
 });
 
 test('copy feedback leaves the port and all preview controls exposed', async ({
@@ -462,12 +474,20 @@ test('small split keeps file paths and member names together when wrapping sourc
   await page.evaluate(() => document.fonts.ready);
   await expect
     .poll(
-      async () => (await lines.allTextContents()).some((text) => text.includes('project.files')),
+      async () =>
+        (await lines.allTextContents()).some((text) =>
+          text.includes('formatFileList(project.files)'),
+        ),
       { timeout: 2000 },
     )
     .toBe(true);
   expect(
     (await lines.allTextContents()).some((text) => text.includes('./project-summary.js')),
+  ).toBe(true);
+  expect(
+    (await lines.allTextContents()).some((text) =>
+      text.replaceAll('\u00a0', ' ').includes('Missing #app root'),
+    ),
   ).toBe(true);
 });
 
@@ -518,12 +538,20 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await git.click();
   const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
   await expect(stage).toBeVisible({ timeout: 30000 });
+  await expect(stage).toHaveText('Stage');
+  const discard = page.getByRole('button', { name: 'Discard src/main.js' });
+  await expect(discard).toHaveText('Discard');
+  expect((await discard.boundingBox())!.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(
+    54,
+  );
   await expect(commit).toHaveAccessibleDescription('Stage changes to commit');
   await stage.click();
   await expect(commit).toHaveAccessibleDescription('Enter a commit message');
   await message.fill('Summarize project files');
   await expect(commit).toBeEnabled();
-  await page.getByRole('button', { name: 'Unstage src/main.js' }).click();
+  const unstage = page.getByRole('button', { name: 'Unstage src/main.js' });
+  await expect(unstage).toHaveText('Unstage');
+  await unstage.click();
   await expect(stage).toBeVisible();
   await expect(commit).toBeDisabled();
   await stage.click();
@@ -533,4 +561,33 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await expect(message).toHaveValue('');
   await expect(commit).toBeDisabled();
   await expect(commit).toHaveAccessibleDescription('Working tree clean');
+});
+
+test('the focus accent follows the keyboard between editor, terminal and files', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  const terminal = page.getByTestId('terminal');
+  const files = page.getByRole('tab', { name: 'Files', exact: true });
+  const tabs = [
+    page.locator('.rf-tab[data-active=true]'),
+    page.locator('.rf-terminal-tab[data-active=true]'),
+    files,
+  ];
+  const accented = () =>
+    Promise.all(
+      tabs.map((tab) =>
+        tab.evaluate((element) =>
+          getComputedStyle(element).boxShadow.includes('rgb(199, 240, 90)'),
+        ),
+      ),
+    );
+  await editor.locator('.view-line').first().click();
+  await expect.poll(accented).toEqual([true, false, false]);
+  await terminal.click();
+  await expect.poll(accented).toEqual([false, true, false]);
+  await files.focus();
+  await expect.poll(accented).toEqual([false, false, true]);
 });

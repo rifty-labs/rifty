@@ -249,7 +249,10 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           onClick={() => activatePaletteItem(item, props.onClose)}
                         >
                           {item.starter ? (
-                            <StarterContent preset={item.starter} />
+                            <StarterContent
+                              preset={item.starter}
+                              action={query().trim() ? item.enter : undefined}
+                            />
                           ) : (
                             <>
                               <span class="rf-palette__item-ico" aria-hidden="true">

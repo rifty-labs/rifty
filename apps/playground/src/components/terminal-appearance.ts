@@ -9,9 +9,16 @@ import type { RiftyTerminalOptions } from '@riftydev/terminal';
 export const TERMINAL_APPEARANCE = {
   minimumContrastRatio: 7,
   fontSize: 13,
+  letterSpacing: -1,
   lineHeight: 18 / 13,
   cursorStyle: 'bar',
+  cursorInactiveStyle: 'none',
 } as const satisfies Pick<
   RiftyTerminalOptions,
-  'fontSize' | 'lineHeight' | 'cursorStyle' | 'minimumContrastRatio'
+  | 'fontSize'
+  | 'letterSpacing'
+  | 'lineHeight'
+  | 'cursorStyle'
+  | 'cursorInactiveStyle'
+  | 'minimumContrastRatio'
 >;

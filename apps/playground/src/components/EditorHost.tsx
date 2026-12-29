@@ -36,7 +36,7 @@ function ensureTheme(): void {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '9299a9', fontStyle: 'italic' },
+      { token: 'comment', foreground: 'a0a7b7', fontStyle: 'italic' },
       { token: 'string', foreground: 'ade69c' },
       { token: 'keyword', foreground: 'c8a8fc' },
       { token: 'number', foreground: 'ffad7a' },
@@ -150,8 +150,9 @@ export function EditorHost(props: EditorHostProps) {
     const metrics = (compact: boolean | undefined): monaco.editor.IEditorOptions => ({
       fontSize: compact ? 13 : 14,
       lineHeight: compact ? 20 : 23,
-      letterSpacing: compact ? -0.55 : 0,
-      lineDecorationsWidth: compact ? 6 : 10,
+      letterSpacing: compact ? -0.95 : 0,
+      lineDecorationsWidth: compact ? 4 : 10,
+      scrollbar: { verticalScrollbarSize: compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
     editor = monaco.editor.create(container, {
@@ -178,7 +179,6 @@ export function EditorHost(props: EditorHostProps) {
       overviewRulerLanes: 0,
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
     });
     createEffect(() => editor?.updateOptions(metrics(props.compact)));
     // Monaco can cache fallback glyph widths during the first layout.

@@ -382,14 +382,13 @@ export interface RiftyTerminalOptions {
   onCommandBlocksChange?(blocks: readonly TerminalCommandBlock[]): void;
   /** xterm theme override. Defaults to rifty's dark console palette. */
   theme?: ITheme;
-  /** xterm font family override. */
   fontFamily?: string;
-  /** xterm font size override. Defaults to 13. */
   fontSize?: number;
+  letterSpacing?: number;
   /** xterm line-height multiplier override (e.g. 19/12). Defaults to xterm's 1. */
   lineHeight?: number;
-  /** xterm cursor style override. */
   cursorStyle?: ITerminalOptions['cursorStyle'];
+  cursorInactiveStyle?: ITerminalOptions['cursorInactiveStyle'];
   /** xterm macOS Option-as-Meta. Defaults to false. */
   macOptionIsMeta?: boolean;
   /** xterm screen reader mode. Defaults to false. */
@@ -478,12 +477,14 @@ export class RiftyTerminal {
       cursorBlink: true,
       fontFamily: opts.fontFamily ?? 'ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: opts.fontSize ?? 13,
+      letterSpacing: opts.letterSpacing ?? 0,
       lineHeight: opts.lineHeight ?? 1,
       theme: opts.theme ?? { background: '#0f1115', foreground: '#e6e6e6' },
       convertEol: true,
       minimumContrastRatio: opts.minimumContrastRatio ?? 4.5,
       screenReaderMode: opts.screenReaderMode,
       cursorStyle: opts.cursorStyle,
+      cursorInactiveStyle: opts.cursorInactiveStyle ?? 'outline',
       macOptionIsMeta: opts.macOptionIsMeta,
       ignoreBracketedPasteMode: true,
       linkHandler: createOsc8LinkHandler(opts.webLinks),

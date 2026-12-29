@@ -229,10 +229,15 @@ export function CatalogSettings(props: {
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
         <div class="rf-ai__more-models">
-          <span>More connections</span>
+          <span id="rf-add-model-hint">
+            {complete()
+              ? 'Add another model before applying'
+              : 'Enter the base URL and model first'}
+          </span>
           <button
             type="button"
             class="rf-btn rf-ai__add"
+            aria-describedby="rf-add-model-hint"
             disabled={!complete()}
             title={complete() ? 'Add another model' : 'Enter the current model and base URL first'}
             onClick={addModel}

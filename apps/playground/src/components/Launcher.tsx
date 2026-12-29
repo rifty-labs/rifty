@@ -41,6 +41,8 @@ export function Launcher(props: {
 }) {
   const count = (): number => props.projects.length + (props.scratch ? 1 : 0);
   const query = () => props.q.trim().toLowerCase();
+  const editingScratch = () => !props.firstRun && props.activeId === 'scratch';
+  const action = (id: string) => starterAction(id, props.scratch, editingScratch());
   const category = () => (query() ? 'all' : props.cat);
   const starters = createMemo(() =>
     props.presets.filter((p) => matchesStarter(p, query(), category())),
@@ -65,23 +67,21 @@ export function Launcher(props: {
   const enterLabel = createMemo(() => {
     if (props.ownerBlocked) return;
     const target = focused();
-    const editing = !props.firstRun && props.activeId === 'scratch';
     if (target && list?.contains(target)) {
-      if (target.dataset.preset)
-        return starterAction(target.dataset.preset, props.scratch, editing);
+      if (target.dataset.preset) return action(target.dataset.preset);
       if (target.dataset.project)
         return target.dataset.active === 'true' ? 'Return to editor' : 'Open project';
       return target.innerText;
     }
     if (query() || props.tab === 'projects') {
-      if (scratch()) return editing ? 'Return to editor' : 'Open scratch';
+      if (scratch()) return editingScratch() ? 'Return to editor' : 'Open scratch';
       const first = projects()[0];
       if (first)
         return !props.firstRun && props.activeId === first.id ? 'Return to editor' : 'Open project';
     }
     if (!query() && props.tab === 'projects') return;
     const preset = starterGroups(starters())[0]?.items[0];
-    return preset && starterAction(preset.id, props.scratch, editing);
+    return preset && action(preset.id);
   });
   function clearSearch() {
     props.onSearch('');
@@ -271,6 +271,7 @@ export function Launcher(props: {
               <Show when={query() || props.tab === 'starters'}>
                 <StartersTab
                   presets={props.presets}
+                  action={action}
                   q={props.q}
                   cat={category()}
                   hasProjectMatches={matchesProject()}

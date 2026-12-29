@@ -66,24 +66,24 @@ function ResourceGroup(props: {
                       <>
                         <button
                           type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
+                          class="rf-scm__action"
                           title={`Stage ${row.relativePath}`}
                           aria-label={`Stage ${row.relativePath}`}
                           disabled={props.pendingKey !== undefined}
                           onClick={() => props.runAction('stage', row)}
                         >
-                          <Icon name="plus" size={12} />
+                          <Icon name="plus" size={14} /> Stage
                         </button>
                         <Show when={canDiscard(row)}>
                           <button
                             type="button"
-                            class="rf-iconbtn rf-iconbtn--xs"
+                            class="rf-scm__action rf-scm__action--discard"
                             title={`Discard ${row.relativePath}`}
                             aria-label={`Discard ${row.relativePath}`}
                             disabled={props.pendingKey !== undefined}
                             onClick={() => props.runAction('discard', row)}
                           >
-                            <Icon name="arrow-rotate-left" size={12} />
+                            <Icon name="arrow-rotate-left" size={14} /> Discard
                           </button>
                         </Show>
                       </>
@@ -91,13 +91,13 @@ function ResourceGroup(props: {
                   >
                     <button
                       type="button"
-                      class="rf-iconbtn rf-iconbtn--xs"
+                      class="rf-scm__action"
                       title={`Unstage ${row.relativePath}`}
                       aria-label={`Unstage ${row.relativePath}`}
                       disabled={props.pendingKey !== undefined}
                       onClick={() => props.runAction('unstage', row)}
                     >
-                      <Icon name="minus" size={12} />
+                      <Icon name="minus" size={14} /> Unstage
                     </button>
                   </Show>
                 </span>
@@ -204,7 +204,7 @@ export function ScmPanel(props: {
           />
           <button
             type="submit"
-            class="rf-btn rf-btn--lime rf-scm__commitbtn"
+            class="rf-btn rf-scm__commitbtn"
             aria-describedby="rf-commit-hint"
             disabled={!!commitReason()}
           >

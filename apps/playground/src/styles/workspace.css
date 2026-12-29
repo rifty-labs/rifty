@@ -203,6 +203,11 @@ body.rf-resizing iframe {
 .rf-tab[data-active="true"],
 .rf-terminal-tab[data-active="true"] {
   color: var(--rf-text);
+  box-shadow: inset 0 -2px #717582;
+}
+.rf-sidebar:focus-within .rf-sidebar__tab[aria-selected="true"],
+.rf-editorslot:focus-within .rf-tab[data-active="true"],
+.rf-console:focus-within .rf-terminal-tab[data-active="true"] {
   box-shadow: inset 0 -2px var(--rf-accent);
 }
 

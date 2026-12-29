@@ -491,7 +491,7 @@ export function TerminalPanel(props: {
           <Icon name="help" size={15} /> <span>Help</span>
         </summary>
         <div class="rf-terminal-modehint__body">
-          <span class="rf-terminal-modehint__label">Shell</span>
+          <span class="rf-terminal-modehint__label">Terminal · Shell input</span>
           <span>
             Press <kbd>Enter</kbd> to run a command.
           </span>
