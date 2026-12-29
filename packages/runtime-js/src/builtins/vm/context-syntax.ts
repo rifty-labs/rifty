@@ -110,6 +110,8 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
     const [start] = find((text) => text.startsWith(quoted)) ?? [code.indexOf(quoted, next)];
     if (start >= 0) return [start, start + quoted.length];
   }
+  if (message === 'Unexpected reserved word')
+    return find((text) => /^await\b/.test(text)) ?? at(next);
   const starts = KINDS[kind];
   if (starts) return find((text) => starts.test(text)) ?? at(next);
   const [, keyword] = /^(?:Cannot use |')(import|super)\b(?!\.)/.exec(message) ?? [];

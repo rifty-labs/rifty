@@ -116,6 +116,8 @@ const MODULE_ONLY: readonly (readonly [RegExp, string])[] = [
   [/^'return' outside of function$/u, 'Illegal return statement'],
   [/^Duplicate export '(.*)'$/u, "Duplicate export of '$1'"],
   [/^(Export '.*' is not defined)$/u, '$1 in module'],
+  // In a function that is not async; V8's own body takes the word for a name.
+  [/^Cannot use keyword 'await'.*$/u, 'Unexpected reserved word'],
   [/^'new\.target' can only.*$/u, 'new.target expression is not allowed here'],
 ];
 
@@ -189,6 +191,9 @@ function moduleFault(source: string, place: Place): string | undefined {
   }
   const last = cuts.at(-1);
   if (message === 'Unexpected token' && last !== undefined) {
+    // `import source x from`: V8's and Node's, not the parser's.
+    if (/^import\s+source\s+(?!from\b)[\p{ID_Start}$_]/u.test(source.slice(last.start, pos + 1)))
+      return undefined;
     if (last.text === '') return unexpected(source, pos);
     if (/^export\s*$/u.test(source.slice(last.start, pos))) return "Unexpected token 'export'";
   }

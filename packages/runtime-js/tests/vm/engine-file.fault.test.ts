@@ -100,6 +100,7 @@ it('a text V8 takes and rifty does not is a gap that names the file; a wide line
   const vfs = new MemoryFsSync();
   vfs.loadFixture({
     '/late.mjs': 'export function update() { f()++; }',
+    '/phase.mjs': "import source w from './e.wasm';",
     '/late.cjs': 'function update() { f()++; } // import',
     '/wide.cjs': `'1' + ${' '.repeat(256_000)}+ a = 2;`,
   });
@@ -107,9 +108,17 @@ it('a text V8 takes and rifty does not is a gap that names the file; a wide line
   await expect(load('/late.mjs', '/main.mjs')).rejects.toThrow(
     'Not implemented: module-loader.syntax (file:///late.mjs: ',
   );
+  await expect(load('/phase.mjs', '/main.mjs')).rejects.toThrow('module-loader.syntax');
   expect(() => require('/late.cjs', '/main.cjs')).toThrow(
     'Not implemented: module-loader.syntax (/late.cjs: ',
   );
   // Quadratic work on it takes over a minute: the hang guard's.
   expect(() => require('/wide.cjs', '/main.cjs')).toThrow('Invalid left-hand side in assignment');
+});
+
+it('without it an error of `-e` is the program\u2019s own, without its place', async () => {
+  const { projectNodeEvalError } = await import('../../src/module-loader/node-eval-error.ts');
+  const error = new SyntaxError('mine');
+  expect(projectNodeEvalError(error, 'throw 1')).toBe(error);
+  expect(error.stack).toMatch(/^SyntaxError: mine/);
 });

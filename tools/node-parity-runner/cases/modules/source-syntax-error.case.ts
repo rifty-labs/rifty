@@ -35,6 +35,9 @@ const modules: Readonly<Record<string, string>> = {
   'm-slash': "import/ './a.mjs';\n",
   'm-html': '<!-- a\nlet x = ;\n',
   'm-target': 'console.log(new.target);\n',
+  'm-arrow': 'const all = [1].map((x) => await x);\n',
+  'm-if': 'function f(a) {\n  if (await a) return 1;\n}\n',
+  'm-top': 'await }\n',
   'm-return': 'const a = 1;\nreturn a;\n',
 };
 export default {

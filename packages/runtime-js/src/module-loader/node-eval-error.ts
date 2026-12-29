@@ -41,6 +41,15 @@ function sourceOffset(source: string, line: number, column: number): number | nu
 const CALLED_BY_LOOP =
   /^\s+at (?:(?:Timeout|Immediate)\.|runTicks \(|.*\/builtins\/timers\.[cm]?[jt]s:\d+:\d+\)?$)/mu;
 
+/** None where the syntax file did not come: the program's error is told without its place. */
+function scriptPlace(name: string, source: string, words: string) {
+  try {
+    return sourceSyntax().placeOf(name, source, 'script', words);
+  } catch {
+    return null;
+  }
+}
+
 /** What Node writes above the `stack` of an error of `-e`'s (stdin's) code, where the report cannot. */
 export function projectNodeEvalError(
   error: unknown,
@@ -67,7 +76,7 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const place = sourceSyntax().placeOf(name, source, 'script', error.message);
+    const place = scriptPlace(name, source, error.message);
     if (place !== null) {
       const head = refusal === undefined ? place.head : `${place.head.slice(0, -1)}${refusal}\n\n`;
       error.stack = `${head}${firstLine}`;
