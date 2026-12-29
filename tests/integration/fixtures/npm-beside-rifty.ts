@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity } from '@riftydev/npm-client';
 import { type ProcessExit, Shell } from '@riftydev/shell';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { registerBuiltins } from '../../../packages/io/src/index.ts';
 import {
   TAR_TRAILER,
@@ -174,9 +174,12 @@ export async function npmBesideRifty(
         if (entry.isDirectory()) continue;
         const path = join(entry.parentPath, entry.name);
         // A command may be a link to nothing.
-        after[path.slice(cwd.length + 1)] = await readFile(path, 'utf8').catch(() => '');
-        if (entry.isSymbolicLink())
-          commands[path.slice(cwd.length + 1)] = LAUNCHED.exec(await readlink(path))?.[1] ?? '?';
+        const at = path.slice(cwd.length + 1);
+        after[at] = await readFile(path, 'utf8').catch(() => '');
+        if (!entry.isSymbolicLink()) continue;
+        const target = await readlink(path);
+        if (at.includes('/.bin/')) commands[at] = LAUNCHED.exec(target)?.[1] ?? '?';
+        after[at] = `-> ${target}`;
       }
       for (const log of await readdir(`${cwd}-logs`)) {
         const text = await readFile(join(`${cwd}-logs`, log), 'utf8');
@@ -215,7 +218,10 @@ export async function npmBesideRifty(
     urls: string[] = [],
   ): Promise<RiftyProject> => {
     const open = async (stored: { files: Files; links: Files } = { files: {}, links: {} }) => {
-      const { vfs, fsSync: fileSystem } = createMemoryFs();
+      const memory = createMemoryFs();
+      // As the product's: a path goes through links.
+      const fileSystem = new LinkResolvingFsSync(memory.fsSync);
+      const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
       await vfs.mkdir('/project', { recursive: true });
       const write = async (files: Files) => {
         for (const [path, text] of Object.entries(files)) {
@@ -289,10 +295,11 @@ export async function npmBesideRifty(
         const commands = Object.entries(links)
           .filter(([path]) => path.includes('/.bin/'))
           .map(([path, target]) => [path, LAUNCHED.exec(target)?.[1] ?? '?']);
+        const shown = Object.entries(links).map(([path, target]) => [path, `-> ${target}`]);
         return outcome(
           exitCode,
           `${stdout}${stderr}`,
-          { ...files, ...links },
+          { ...files, ...Object.fromEntries(shown) },
           Object.fromEntries(commands),
         );
       };

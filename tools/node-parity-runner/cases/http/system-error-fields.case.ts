@@ -29,9 +29,9 @@ const c: ParityCase = {
       show('write after the end', await reset);
 
       server.close();
-      await once(server, 'close');
-      show('net refused', await failed(net.connect({ port, host })));
-      show('http refused', await failed(http.get({ port, host })));
+      // A port let go may be another program's by now; this one no program can take.
+      show('net refused', await failed(net.connect({ port: 1, host })));
+      show('http refused', await failed(http.get({ port: 1, host })));
     })();
   `,
 };

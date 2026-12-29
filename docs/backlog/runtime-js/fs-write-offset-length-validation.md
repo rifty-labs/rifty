@@ -28,7 +28,7 @@ rifty in-process at PR #520 round 2 (`writeSync(fd, view, offset)`, `{ offset }`
 
 Node: `validateInteger(offset, 'offset', 0)` then `validateOffsetLengthWrite` in `lib/fs.js` (callback
 form: synchronously, before the request). Reads have their own item: `fs-read-argument-errors-not-node`;
-positions and encodings: `fs-write-sync-far-positions-and-encodings`; data: `fs-write-data-argument-types`.
+positions and encodings: `fs-write-sync-far-positions-and-encodings`.
 
 Dedup (2026-12-06): «offset», «length», «validate» in runtime-js titles and `code:`: the three items above.
 

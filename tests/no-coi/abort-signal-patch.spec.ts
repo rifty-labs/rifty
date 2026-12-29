@@ -68,7 +68,7 @@ test('Cs AbortSignal.prototype patch: engine facts, parity rows, and declared di
     atTargetRegistrationOrder: true,
     stopFlagPersistsOnNonDom: true,
     stopPropagationDoesNotStopSameTarget: true,
-    reportErrorRoutesRescuedThrow: true,
+    rescuedThrowIsHeard: true,
   });
 
   expect(observed.parity.exitCode, observed.parity.stderr).toBe(0);

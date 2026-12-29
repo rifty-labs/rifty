@@ -72,6 +72,7 @@ export interface WorkbenchProjectRuntimeOptions {
   /** Exact config already activated by the lifetime package authority. */
   readonly packageConfig: OwnerPackageConfig;
   readonly authority: OwnerVfsAuthority;
+  readonly terminalFs?: FsSync;
   readonly packageState: OwnerPackageState;
   readonly installOnRun?: boolean;
   readonly npm?: {
@@ -200,7 +201,7 @@ export function createWorkbenchProjectRuntime(
   });
   const namespace = createProjectTerminalNamespace({
     layout,
-    fileSystem: options.npm?.fs ?? options.authority,
+    fileSystem: options.terminalFs ?? options.npm?.fs ?? options.authority,
     mutationGuard: options.mutationGuard,
     assertPortablePaths: (paths) => options.authority.assertPortablePaths(paths),
   });

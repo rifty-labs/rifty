@@ -22,6 +22,17 @@ export function worktreeMode(mode: number, indexed: number | undefined, track: b
   return (track ? mode & 0o100 : indexed === 0o100755) ? 0o100755 : 0o100644;
 }
 
+/** {@link worktreeMode}, a link too where core.symlinks is off and a file stands for that of the index. */
+export const diskMode = (
+  mode: number,
+  indexed: number | undefined,
+  track: boolean,
+  links: boolean,
+) =>
+  !links && indexed === 0o120000 && mode >> 12 === 0o10
+    ? indexed
+    : worktreeMode(mode, indexed, track);
+
 // A change of type with the same blob is a separate case (core.symlinks).
 export const executableChanged = (a?: number | null, b?: number | null) =>
   (a === 0o100644 && b === 0o100755) || (a === 0o100755 && b === 0o100644);

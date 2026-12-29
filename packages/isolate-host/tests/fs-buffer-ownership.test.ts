@@ -8,6 +8,7 @@ import { expect, it } from 'vitest';
 import moment from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
 import refused from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-refused.case.ts';
 import viewKinds from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
+import dataKinds from '../../../tools/node-parity-runner/cases/fs/write-data-kinds.case.ts';
 import ownership from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import shared from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import intrinsics from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
@@ -29,6 +30,7 @@ for (const [name, code] of [
   ...programs,
   ['SharedArrayBuffer', shared.code],
   ['ArrayBuffer data refused', refused.code],
+  ['every kind of data', dataKinds.code],
 ] as const) {
   it(`runCode: file bytes are not the program's ${name}`, async () => {
     const oracle = await nodeEval(code);

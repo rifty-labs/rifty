@@ -1,0 +1,1 @@
+- A program's `fetch` and global `WebSocket` to `[::]`, `[::ffff:0.0.0.0]` and `localhost.` reach the project's own server.

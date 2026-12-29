@@ -105,6 +105,27 @@ function formatNumber(letter: string, arg: string): string | null {
   }
 }
 
+/** %b, %q, and any flag, width or precision (anything between % and the letter). */
+function refuse(spec: string): void {
+  const letter = spec.at(-1)!;
+  if (letter === 'b' || letter === 'q')
+    throw new NotImplementedError(`shell.printf.%${letter}`, 'conversion not supported');
+  if (letter !== '%' && (spec.length > 2 || !'sdioxc'.includes(letter)))
+    throw new NotImplementedError(
+      `shell.printf.${spec}`,
+      'flags/width/precision specifiers not supported',
+    );
+}
+
+/** What a run would refuse, told by the format alone. */
+export function checkPrintf(format = ''): void {
+  if (format.startsWith('-v')) throw new NotImplementedError('shell.printf.-v');
+  // `%(%F)T` reads as `%(%` and text: a run would print it.
+  if (/%[^A-Za-z%]*\(/u.test(format.replaceAll('%%', '')))
+    throw new NotImplementedError('shell.printf.%()T');
+  for (const token of tokenize(format)) if (token.kind === 'conv') refuse(token.spec);
+}
+
 export const printf: ShellCommand = async (args, ctx) => {
   const format = args[0] ?? '';
   const operands = args.slice(1);
@@ -127,16 +148,7 @@ export const printf: ShellCommand = async (args, ctx) => {
         ctx.stdout.write('%');
         continue;
       }
-      // Reject %b/%q and any flag/width/precision (anything between % and letter).
-      if (letter === 'b' || letter === 'q') {
-        throw new NotImplementedError(`shell.printf.%${letter}`, 'conversion not supported');
-      }
-      if (spec.length > 2 || !'sdioxc'.includes(letter)) {
-        throw new NotImplementedError(
-          `shell.printf.${spec}`,
-          'flags/width/precision specifiers not supported',
-        );
-      }
+      refuse(spec);
       const arg = operands[argIdx++] ?? '';
       if (letter === 's') {
         ctx.stdout.write(arg);

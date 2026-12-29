@@ -142,7 +142,8 @@ export function startProgram(before: ReadonlySet<unknown>): void {
 
 /** Timers that stand for a turn of Node's loop, which `process.getActiveResourcesInfo()` does not name. */
 let turns = new Set<unknown>();
-export function loopTurn(run: () => void): void {
+/** `later`: rifty's own `setTimeout`. The caller has it: this file is in a page's bundle too. */
+export function loopTurn(run: () => void, later: (run: () => void, ms: number) => unknown): void {
   const mine = turns;
   mine.add(run);
   const turn = (): void => {
@@ -150,7 +151,7 @@ export function loopTurn(run: () => void): void {
     run();
   };
   loopTurns.add(turn); // Not the timer: a clock the program put in may give one of its own.
-  setTimeout(turn, 0);
+  later(turn, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */

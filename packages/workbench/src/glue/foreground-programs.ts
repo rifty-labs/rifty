@@ -1,4 +1,5 @@
 import type { SignalName } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import { type ForegroundSignals, SHELL_IGNORES } from '@riftydev/shell';
 
 /** How long a stopped or hung-up program may take to end by its own listener. */

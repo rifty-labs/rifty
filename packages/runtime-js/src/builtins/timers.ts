@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, ownTarget, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -7,6 +7,7 @@ import {
   closeTurn,
   inspect,
   installedProxyIdentity,
+  keepTimers,
   openTurn,
   runInFrame,
   turnEvents,
@@ -65,6 +66,7 @@ interface HostTimerRefHooks {
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const now = performance.now.bind(performance);
+const dateNow = Date.now;
 const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
@@ -580,7 +582,7 @@ function runImmediateTurn(id: number): void {
 
 if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
-  channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
+  channel.port1.onmessage = ({ data }) => runImmediateTurn(data);
   unrefImmediateHost?.();
 }
 const timersNow = () => sameRealmCallbacks()?.timers ?? root;
@@ -626,7 +628,7 @@ const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
-  ioPort.onmessage = (event: MessageEvent<number>) => takeIoCompletion(event.data)?.run();
+  ownTarget(ioPort).onmessage = ({ data }) => takeIoCompletion(data)?.run();
   ioPort.unref?.();
 }
 
@@ -791,6 +793,7 @@ export function installTimerGlobals(): void {
   g.clearTimeout = clearTimeout;
   g.setInterval = setInterval;
   g.clearInterval = clearInterval;
+  keepTimers({ ...timers, now, dateNow } as unknown as typeof globalThis);
 }
 
 export default timers;

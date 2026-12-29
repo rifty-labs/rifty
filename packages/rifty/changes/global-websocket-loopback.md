@@ -1,0 +1,2 @@
+- A program's global `WebSocket` to `localhost` reaches the project's own server, as `fetch` does; it dialled the machine the browser runs on.
+- New file `node-websocket.js` beside the Worker's own (README «Files read on first use»): the first such socket reads it.

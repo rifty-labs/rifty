@@ -128,6 +128,7 @@ function getBundledRunner(): string {
     'builtins/node-domain/generated/node-domain.js',
     'builtins/node-members/generated/node-members.js',
     'builtins/node-sockets/generated/node-sockets.js',
+    'builtins/fetch/generated/node-websocket.js',
     'builtins/node-glob/generated/node-glob.js',
   ])
     copyFileSync(
