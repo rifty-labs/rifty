@@ -491,6 +491,7 @@ describe('the members of `workspaces`', () => {
         {
           ...app({ workspaces: ['packages/*'] }),
           'real/a/package.json': { name: 'a', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+          'real/a/node_modules/.cache/x': 'x',
           'app/packages/a': '-> ../../real/a',
           ...member('packages/b', 'b', { dependencies: { a: '*' } }),
         },
@@ -507,6 +508,29 @@ describe('the members of `workspaces`', () => {
       ],
     ],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
+
+  it('`ci` goes on where the lock lacks what a package of a member needs', ROW, async () => {
+    const disks: Disk[] = [];
+    let lock = '';
+    for (const host of [await onNode(), onRifty()]) {
+      const files = {
+        ...app({ workspaces: ['packages/*'] }),
+        ...member('packages/a', 'a', { dependencies: { tool: '1.0.0' } }),
+      };
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+      if (!lock) {
+        expect(await host.npm('install')).toBeNull();
+        const { packages, ...rest } = JSON.parse((await host.disk())['app/package-lock.json']!);
+        const { 'node_modules/leaf': _, ...kept } = packages;
+        lock = JSON.stringify({ ...rest, packages: kept });
+      }
+      await host.write('app/package-lock.json', lock);
+      expect(await host.npm('ci')).toBeNull();
+      disks.push(await host.disk());
+    }
+    expect(disks[1]).toEqual(disks[0]);
+    expect(disks[1]).not.toHaveProperty('app/node_modules/leaf/package.json');
+  });
 
   it("two of one name are refused in npm's words", ROW, async () => {
     for (const host of [await onNode(), onRifty()]) {

@@ -497,8 +497,12 @@ export async function install(
     ...links.map(({ relativePath }) => relativePath),
   ];
   const locked = Object.entries({ ...recorded?.packages, ...before?.packages });
+  // `npm ci` takes all that is in them, links too, but goes through none.
+  const members = isFrozen ? membersOf(tree.root) : [];
+  const emptied = members.map((dir) => `${dir}/node_modules`);
+  const kept = paths.filter((path) => !emptied.some((dir) => path.startsWith(`${dir}/`)));
   await assertNoLinkBelow(
-    ...([opts.vfs, opts.cwd, paths] as const),
+    ...([opts.vfs, opts.cwd, [...emptied, ...kept]] as const),
     new Map([
       ...links.map(({ relativePath, text }) => [relativePath, text] as const),
       ...locked.flatMap(([path, { link }]) => (link ? [[path, undefined] as const] : [])),
@@ -512,7 +516,7 @@ export async function install(
     opts.scripts,
   );
   if (isFrozen) {
-    await remover.emptyModules(membersOf(tree.root));
+    await remover.emptyModules(members);
     await remover.removeModules();
   }
   const skipped = skippedOptionals(tree.root, optionalDependencies);

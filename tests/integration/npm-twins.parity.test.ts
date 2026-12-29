@@ -123,7 +123,13 @@ const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
 
 interface Row {
   readonly title: string;
-  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: object }>[];
+  readonly steps: readonly Readonly<{
+    dependencies?: Strings;
+    overrides?: object;
+    workspaces?: readonly string[];
+  }>[];
+  /** rifty starts from npm's lock. */
+  readonly isLocked?: true;
   /** What the directory `libs/a`, which the project depends on, asks for. */
   readonly linked?: Strings;
   /** The version asked for, where that is the replaced package's. */
@@ -195,7 +201,13 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     linked: { [name]: own },
     wanted: Object.values(beside)[0] ?? own,
   }));
-  return [...overridden, ...levels, ...locked, ...fresh, ...linked];
+  const member = [asker(name), name].map((of) => ({
+    title: `${of} of a member, over npm's lock`,
+    steps: [{ workspaces: ['libs/*'] }],
+    linked: { [of]: of === name ? own : '1.0.0' },
+    isLocked: true as const,
+  }));
+  return [...overridden, ...levels, ...locked, ...fresh, ...linked, ...member];
 }
 
 it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
@@ -211,7 +223,7 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
     },
     async (dir, address, node) => {
       origin = address;
-      const one = async ({ title, steps, wanted, linked }: Row, index: number) => {
+      const one = async ({ title, steps, wanted, linked, isLocked }: Row, index: number) => {
         const manifests = steps.map((step) => JSON.stringify({ name: 'app', ...step }));
         const cwd = join(dir, `${index}`);
         const directory = JSON.stringify({ name: 'a', version: '1.0.0', dependencies: linked });
@@ -221,13 +233,15 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           await writeFile(join(cwd, 'package.json'), manifest);
           await node([cli, 'install', '--package-lock-only', '--no-audit', '--prefix', cwd]);
         }
-        const npm = versions(await readFile(join(cwd, 'package-lock.json'), 'utf8'));
+        const npmLock = await readFile(join(cwd, 'package-lock.json'), 'utf8');
+        const npm = versions(npmLock);
         for (const runtimeTier of ['coi', 'no-coi'] as const) {
           const row = `${title}, ${runtimeTier}`;
           const { vfs: store, fsSync } = createMemoryFs();
           const vfs = new LinkResolvingVfs(store, new LinkResolvingFsSync(fsSync));
           await vfs.mkdir('/app/libs/a', { recursive: true });
           if (linked) await vfs.writeFile('/app/libs/a/package.json', directory);
+          if (isLocked) await vfs.writeFile('/app/package-lock.json', npmLock);
           const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
           let outcome = '';
           const again = async () =>
