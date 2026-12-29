@@ -22,6 +22,7 @@ import {
   execCommands,
   nodeProgram,
 } from './exec-commands.ts';
+import { SH_PATH } from './executable-file.ts';
 import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
@@ -234,7 +235,7 @@ function shellLookup(
   }
 }
 
-const ONE_COMMAND = /^\s*[\w./@%+,:-]+(?:[ \t]+[\w./@%+,:=-]+)*\s*$/;
+const ONE_COMMAND = /^[ \t]*[\w./@%+,:-]+(?:[ \t]+[\w./@%+,:=-]+)*\s*$/;
 const RESERVED = new Set('if then else elif fi for while until do done case esac in'.split(' '));
 
 /** What dash says of `line`, one plain command, when this machine has no such program. */
@@ -336,7 +337,8 @@ export function createShellChildCommands(
           };
         const found = shellLookup(name, fs, args, at, options);
         if (found.kind !== 'program') return found;
-        const { cwd, env, programs } = at;
+        const { cwd, programs } = at;
+        const env = { PATH: SH_PATH, ...at.env };
         const isThere = (word: string, rest: readonly string[]) => {
           const there = commands.lookup(word, rest, { cwd, env, programs });
           return there.kind !== 'error' || there.code !== 'ENOENT';

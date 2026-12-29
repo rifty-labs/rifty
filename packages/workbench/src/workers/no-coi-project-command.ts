@@ -421,7 +421,9 @@ export async function runNoCoiProjectCommand(
         : async (args, context, command) => {
             try {
               return await install(args, context, command, async (line, at) => {
-                isOptionalScript = at.env.npm_package_optional === '1';
+                // A script may install too: what runs within an optional one stays its matter.
+                const outer = isOptionalScript;
+                isOptionalScript ||= at.env.npm_package_optional === '1';
                 try {
                   return await runCapturedShellCommand(
                     makeShell(at.cwd, { ...at.env }, 'sh'),
@@ -429,7 +431,7 @@ export async function runNoCoiProjectCommand(
                     at,
                   );
                 } finally {
-                  isOptionalScript = false;
+                  isOptionalScript = outer;
                 }
               });
             } catch (error) {

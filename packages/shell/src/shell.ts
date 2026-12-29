@@ -30,7 +30,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
-import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
+import { DEFAULT_PATH, SH_PATH, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
   type Fds,
@@ -259,7 +259,7 @@ export class Shell {
   /** `/bin/sh` (a `sh -c` line too) gives an unset `PATH` its default, not exported. */
   private vars(env: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
     if ((!this.binSh && this.typed) || env.PATH !== undefined) return env;
-    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
+    return { PATH: SH_PATH, ...env };
   }
 
   /** What a terminal keeps of its session; where it is it keeps by itself. */

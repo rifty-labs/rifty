@@ -21,7 +21,11 @@ try { execSync('node-gyp-x --version', { stdio: 'pipe' }) } catch (error) { cons
 
 const BLOCKS = `const { spawnSync } = require('node:child_process');
 for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v'])
-  try { console.log(line, spawnSync(line, { shell: true }).status) } catch (error) { console.log(line, error.feature) }`;
+  try { console.log(line, spawnSync(line, { shell: true }).status) } catch (error) { console.log(line, error.feature) }
+// Without PATH sh looks in its own default.
+try { console.log(spawnSync('tool', { shell: true, env: {} }).status) } catch (error) { console.log('tool', error.feature) }`;
+
+const NESTED = [['node ok.cjs', '']] as const;
 
 /** `npm install` that runs these scripts, each with its `npm_package_optional`, as npm-client does. */
 async function installWith(scripts: readonly (readonly [line: string, optional: '' | '1'])[]) {
@@ -34,11 +38,14 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
     '/project/ok.cjs': "console.log('ran')",
     '/project/misses.cjs': MISSES,
     '/project/blocks.cjs': BLOCKS,
+    '/usr/local/bin/tool': '#!/bin/sh\necho tool\n',
   });
+  fs.chmodSync('/usr/local/bin/tool', 0o755);
   setSyncMirror(fs);
   installProcessGlobals();
   installProjectShell();
   const exits: unknown[] = [];
+  let depth = 0;
   try {
     const result = await runNoCoiProjectCommand(
       { project: { root: '/project' }, command: 'npm install', cwd: '/project', env: {} },
@@ -49,12 +56,14 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
         effects: () => 'no',
         onOutput: () => {},
         install: async (_args, _context, _command, run) => {
-          for (const [line, npm_package_optional] of scripts) {
+          // A script's own `npm install`: a package it needs has a script that works.
+          const nested = depth++ > 0;
+          for (const [line, npm_package_optional] of nested ? NESTED : scripts) {
             const { code, stdout, stderr } = await run(line, {
               cwd: '/project',
               env: { npm_package_optional },
             });
-            exits.push([code, stdout, stderr]);
+            if (!nested) exits.push([code, stdout, stderr]);
           }
           return 0;
         },
@@ -69,6 +78,18 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
 it('a gap in the script of an optional package is that script’s failure: the install goes on', async () => {
   const { result, exits } = await installWith([
     ['node gap.cjs', '1'],
+    ['node ok.cjs', ''],
+  ]);
+  expect(exits).toEqual([
+    [1, '', expect.stringContaining('Not implemented: zlib.zstdDecompressSync')],
+    [0, 'ran\n', ''],
+  ]);
+  expect(result).toMatchObject({ status: 'exited', exitCode: 0 });
+});
+
+it('so is a gap after an install of its own', async () => {
+  const { result, exits } = await installWith([
+    ['npm install && node gap.cjs', '1'],
     ['node ok.cjs', ''],
   ]);
   expect(exits).toEqual([
@@ -101,6 +122,7 @@ it('a synchronous child whose program is not there ends as in Node, any other is
         'none > f',
         'node -v',
         'yarn -v',
+        'tool',
       ]
         .map((line) => `${line} child_process.spawnSync\n`)
         .join(''),
