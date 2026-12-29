@@ -4,13 +4,15 @@
  * user's a package of the registry's can come, go or change its version, but the one that stays keeps
  * every edit, but for `ci`; beside the project, and behind a link of the user's, none goes. No refusal
  * to remove is ever met; one of a link below a directory changes nothing at all. After an install every
- * package of the lock is there.
+ * package of the lock is there, after `ci` every one somebody needs: an install without a lock keeps
+ * the others in it, and `ci` does not place them, as npm.
  */
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { type InstallOptions, install } from './installer.ts';
-import type { LockfileEntry } from './linker.ts';
+import type { Lockfile, LockfileEntry } from './linker.ts';
+import { pinnedEntryForParent } from './lockfile-lookup.ts';
 import type { PackageRegistry, Packument } from './registry.ts';
 import { computeIntegrity } from './tarball-integrity.ts';
 
@@ -58,6 +60,19 @@ const DIRECTORIES = [
   'lib',
   'real/a',
 ];
+
+function needed(packages: Lockfile['packages']): ReadonlySet<string> {
+  const reached = new Set(['']);
+  for (const from of reached) {
+    const { link, resolved, dependencies } = packages[from] ?? {};
+    if (link && resolved) reached.add(resolved);
+    for (const name of Object.keys(dependencies ?? {})) {
+      const to = pinnedEntryForParent({ packages }, name, from);
+      if (to) reached.add(to.installPath);
+    }
+  }
+  return reached;
+}
 
 async function run(seed: number): Promise<void> {
   const next = random(seed);
@@ -225,7 +240,9 @@ async function run(seed: number): Promise<void> {
       expect(await everything(), story).toEqual(all);
     if (outcome === 'installed' && command !== 'uninstall' && command !== 'edit') {
       const { packages } = JSON.parse(await vfs.readFileText('/w/app/package-lock.json'));
+      const placed = needed(packages);
       for (const [path, entry] of Object.entries<LockfileEntry>(packages)) {
+        if (command === 'ci' && !placed.has(path)) continue;
         // Not what the package of another installer's store needs.
         if (!entry.resolved || entry.link || !/^(?!.*node_modules\/\.).*node_modules\//.test(path))
           continue;
