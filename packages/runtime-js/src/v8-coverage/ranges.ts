@@ -40,6 +40,8 @@ export interface CoveragePlan {
 }
 
 const FUNCTION = /^(?:Arrow)?Function/;
+/** Around each insertion, a space of JavaScript's no source has: `Function.prototype.toString` drops what is between two. */
+const EDGE = '\v';
 
 /** `base`: the first counter's place among the realm's. */
 export function planCoverage(
@@ -60,6 +62,8 @@ export function planCoverage(
   /** Where a function starts that V8 takes for one called on the spot. */
   const eager = new Set<number>();
   let counters = 0;
+  /** Functions, classes and calls of `eval` so far. */
+  let closures = 0;
   /** Its value is what the program's own completion value is: a script's top level. */
   let completes = options.sourceType !== 'module';
   let own: CoveredFunction;
@@ -120,8 +124,10 @@ export function planCoverage(
   /** A statement that counts and leaves the completion value alone. */
   const counts = (at: number): string =>
     completes ? `{let ${mark}z=${count(at)}}` : `${count(at)};`;
+  const edge = source.includes(EDGE) ? '' : EDGE;
+  const inserted = (text: string): string => text && `${edge}${text}${edge}`;
   const wrap = (start: number, end: number, open: string, close: string): void => {
-    edits.push({ start, end, open, close });
+    edits.push({ start, end, open: inserted(open), close: inserted(close) });
   };
   const slot = (start: number, end: number): number => {
     own.slots.push({ start, end, at: counters });
@@ -190,13 +196,30 @@ export function planCoverage(
         const blocked = head?.type === 'VariableDeclaration' && head.kind !== 'var';
         const continues = claim(end) && !(last && !blocked);
         const round = slot(node.body.start, end);
-        if (continues) wrap(node.start, node.end, '', `;${counts(slot(end, -1))}`);
+        const left = continues ? slot(end, -1) : 0;
+        if (continues) wrap(node.start, node.end, '', `;${counts(left)}`);
+        const before = closures;
         visit(node.init);
         visit(node.left);
         expression(node.right);
         expression(node.test);
         expression(node.update);
         body(node.body, round);
+        if (!continues) return;
+        const less = `${mark}.k[${base + left}]--`;
+        // V8 goes past the count of what follows.
+        if (node.type === 'ForInStatement')
+          wrap(node.right.start, node.right.end, `new(${mark}.v)(${base + left},(`, `))?.${'ª'}`);
+        // With a binding for each round V8 counts what follows by the round, not by the exit.
+        else if (node.type === 'ForStatement' && blocked && closures > before) {
+          const { test, update } = node;
+          if (test) wrap(test.start, test.end, '(', `)||(${less},!1)`);
+          if (update) counted(update, left);
+          else {
+            const paren = tokens[index(node.body.start) - 1] as Token;
+            wrap(paren.start, paren.end, count(left), '');
+          }
+        }
         return;
       }
       case 'ReturnStatement':
@@ -283,6 +306,7 @@ export function planCoverage(
   function visit(node: Node | null | undefined): void {
     if (!node || typeof node.type !== 'string') return;
     if (FUNCTION.test(node.type)) {
+      closures++;
       const name = node.id?.name ?? (given?.node === node ? given.name : '');
       declared(node, name, node.start, name === '');
       return;
@@ -320,6 +344,10 @@ export function planCoverage(
       }
       case 'Identifier':
         noted(node.name, true);
+        return;
+      case 'ExportDefaultDeclaration':
+        gives(null, 'default', node.declaration);
+        visit(node.declaration);
         return;
       case 'VariableDeclaration':
         for (const { id, init } of node.declarations as Node[])
@@ -370,7 +398,14 @@ export function planCoverage(
           if (property.type === 'PrivateIdentifier')
             wrap(node.object.start, node.object.end, `new(${mark}.l)(${base + at},`, `)?.${'ª'}`);
           else if (node.computed) counted(property, at);
-          else wrap(property.start, property.end, `[(${count(at)},"`, '")]');
+          // The name stays the source's, between the quotes.
+          else
+            edits.push({
+              start: property.start,
+              end: property.end,
+              open: `${edge}[(${count(at)},"`,
+              close: `")]${edge}`,
+            });
         }
         visit(node.object);
         if (!node.computed) {
@@ -393,6 +428,7 @@ export function planCoverage(
           }
         }
         if (node.callee.type === 'FunctionExpression') eager.add(node.callee.start);
+        if (node.callee.name === 'eval') closures++;
         visit(node.callee);
         visitAll(node.arguments);
         if (open > 0) unnamed.pop();
@@ -412,6 +448,7 @@ export function planCoverage(
         return;
       case 'ClassDeclaration':
       case 'ClassExpression':
+        closures++;
         visit(node.superClass);
         members(node.body, node.id?.name ?? (given?.node === node ? given.name : ''));
         return;
@@ -443,7 +480,7 @@ export function planCoverage(
         const start = member.static ? (next(member.start + 6) as Token).start : member.start;
         declared(
           member.value,
-          member.kind === 'constructor' ? name : keyName(member),
+          member.kind === 'constructor' ? name : member.computed ? '' : keyName(member),
           start,
           member.kind === 'constructor' && name === '',
         );
@@ -455,14 +492,24 @@ export function planCoverage(
     const outer = own;
     const held = completes;
     completes = false;
-    const initializer = (called: string, all: Node[], open: (at: number) => string): void => {
+    /** Where a field ends without its `;`, as V8's range does. */
+    const tail = (field: Node): number => {
+      const last = index(field.end) - 1;
+      const { type, end } = tokens[last] as Token;
+      return field.type !== 'StaticBlock' && type.label === ';'
+        ? (tokens[last - 1] as Token).end
+        : end;
+    };
+    const initializer = (
+      called: string,
+      all: Node[],
+      open: (first: Node, at: number) => void,
+    ): void => {
       if (all.length === 0) return;
       const first = all[0] as Node;
-      // V8's range has no `;` of the last one.
-      const { end, value, key } = all[all.length - 1] as Node;
-      const { at } = enter(called, first.start, value?.end ?? key?.end ?? end);
+      const { at } = enter(called, first.start, tail(all[all.length - 1] as Node));
       own.with = outer;
-      wrap(first.start, first.end, open(at), '');
+      open(first, at);
       for (const field of all)
         if (field.type === 'StaticBlock') list(field.body, true);
         else {
@@ -473,8 +520,22 @@ export function planCoverage(
           unnamed = pending;
         }
     };
-    initializer('<instance_members_initializer>', fields, (at) => `#${mark}f=${count(at)};`);
-    initializer('<static_initializer>', statics, (at) => `static{${count(at)}}`);
+    // In the first field's value: a field of its own cannot be added to one object twice.
+    initializer('<instance_members_initializer>', fields, (first, at) => {
+      const { key, value, computed } = first;
+      const end = tail(first);
+      if (!value) wrap(first.start, end, '', `=(${count(at)},void 0)`);
+      else if (!/^(?:Arrow)?Function|^Class/.test(bare(value).type) || bare(value).id)
+        counted(value, at);
+      // It takes the field's name.
+      else if (!computed) {
+        const name = JSON.stringify(keyText(key));
+        wrap(value.start, value.end, `(${count(at)},{[${name}]:`, `}[${name}])`);
+      } else wrap(first.start, first.end, `#${mark}f=${count(at)};`, '');
+    });
+    initializer('<static_initializer>', statics, (first, at) =>
+      wrap(first.start, first.end, `static{${count(at)}}`, ''),
+    );
     completes = held;
     own = outer;
   }

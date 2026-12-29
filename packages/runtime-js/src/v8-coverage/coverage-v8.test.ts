@@ -61,7 +61,14 @@ async function ours(source: string, run: Run, drive: (made: never) => unknown) {
       this.ª = value;
     }
   };
-  cell({ k, j, l });
+  const v = class {
+    ª: unknown;
+    constructor(at: number, value: unknown) {
+      if (value === undefined || value === null) (k[at] as number)--;
+      this.ª = value;
+    }
+  };
+  cell({ k, j, l, v });
   const { body } = applyEdits(source, [edits]);
   await drive(run(body, 'ours') as never);
   return collectCoverage(functions, k, 0, new Set());
@@ -171,6 +178,24 @@ const SMALL: [string, string, ((made: never) => unknown)?][] = [
   [
     'a class of a function never called',
     '(() => { const f = () => { class Box { v = 1; } return new Box(); }; class C { v = 1; } return C; })()',
+  ],
+  [
+    'a loop whose binding a function keeps',
+    `(() => { let s = 0; const run = (n, stop) => {
+      const kept = []; for (let i = 0; i < n; i++) { kept.push(() => i); if (i === stop) break; if (i > 7) return; } s++;
+      for (const o = { i: 0 }; o.i < n;) { kept.push(() => o); o.i++; } s++;
+      for (let i = 0; ; i++) { if ((() => i >= n)()) break; if (i > 1) continue; s++; } s++;
+      a: for (let i = 0; i < n; i++) { for (let j = 0; j < i; j++) { eval('j'); if (j) continue a; } class Q {} s++; } s++;
+      for (var i = 0; i < n; i++) { kept.push(() => i); } s++;
+    }; run(0); run(3, 1); run(3); run(9); return s; })()`,
+  ],
+  [
+    'for…in over nothing',
+    '(() => { let s = 0; const each = (o, stop) => { for (const k in o) { if (stop) return; s++; } s++; let k; for (k in (0, o)) s++; s++; }; each(null); each(undefined); each({}); each({ a: 1 }); each({ a: 1 }, 1); return s; })()',
+  ],
+  [
+    'fields',
+    "(() => { class B { constructor() { return B.i ??= this; } } class A extends B { x = 1; } new A(); new A(); class C { f = () => 1; #g = function () {}; h = class {}; } class D { ['y'] } class E { ['f' + 1] = () => 1; z } class F { a\n b = 2 } class G { ['m']() {} x = (1, 2); } const c = new C(); new D(); new E(); new F(); new G(); return [c.f.name, c.h.name, new E().f1.name, new G().x, 'x' in new A()].join(); })()",
   ],
   ['hoisted last', '(() => { if (1) { return f(); }\n function f() { return 1; } })()'],
 ];

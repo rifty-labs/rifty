@@ -30,6 +30,8 @@ const cell = asyncContext as typeof asyncContext & {
   j: unknown;
   /** Counts a link of an optional chain that has an object. */
   l: unknown;
+  /** Takes back the count of what follows a `for…in` over nothing. */
+  v: unknown;
 };
 const FIRST: EsmEdit[] = [{ start: 0, end: 1, open: 'ª', close: '' }];
 
@@ -63,7 +65,8 @@ function edits(text: string, file: string, module: boolean, head = 0): readonly 
         used,
       );
     } catch (error) {
-      if (error instanceof SyntaxError) return []; // the engine reports it
+      // The engine reports the one; the other is an expression nested deeper than the parser's stack.
+      if (error instanceof SyntaxError || error instanceof RangeError) return [];
       throw error;
     }
     script = { id: ++ids, url, source, base: used, ...plan, ran: new Set() };
@@ -100,6 +103,13 @@ export function startPreciseCoverage(): void {
     ª: unknown;
     constructor(at: number, value: unknown) {
       if (value !== undefined && value !== null) (cell.k[at] as number)++;
+      this.ª = value;
+    }
+  };
+  cell.v = class {
+    ª: unknown;
+    constructor(at: number, value: unknown) {
+      if (value === undefined || value === null) (cell.k[at] as number)--;
       this.ª = value;
     }
   };

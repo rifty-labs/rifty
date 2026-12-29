@@ -44,8 +44,14 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
 - A second `startPreciseCoverage` finds functions compiled before it without block counts in V8, until they are
   compiled again; here they have them.
 - A text loaded before the first start is not in the answer (V8: its functions, without blocks).
-- `Function.prototype.toString` of a counted function shows the counters.
-- A text that acorn cannot read and V8 can is run uncounted and is not in the answer.
+- A generator made and never asked for a value is not counted, nor is what follows a labelled `try` left by `break`
+  uncounted.
+- An error's message that quotes a counted expression shows the counter (`o?.[((ª.k[1]++) , "b")] is not a function`,
+  V8 prints it from the text). `Function.prototype.toString` gives the function's own text.
+- A text that acorn cannot read and V8 can, or an expression nested deeper than acorn's stack (some 2 000 terms), is
+  run uncounted and is not in the answer; nor is a `vm` script without a `filename`. Two URLs of one file that differ
+  in a query are one entry.
+- Of 4 670 functions of 223 packages' main files (2026-12-29) 3 have other ranges, 30 another name.
 
 ## Cost
 

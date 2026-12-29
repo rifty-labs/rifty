@@ -41,12 +41,16 @@ const INSERTED = new RegExp(
     .replace(/(\\\.)?\u00AA/g, (_, dot = '') => `${dot}(?:ª|\\\\u00AA)${dot ? '' : '+'}`),
   'g',
 );
+/** The counters of `v8-coverage/ranges.ts`; a name of the source between quotes of theirs is kept.
+ * An arrow's text ends inside the last one. */
+const COUNTERS = /\v\[\([^"\v]*"([^"\v]*)"\)\]\v|\v[^\v]*(?:\v|$)/g;
 const { apply } = Reflect;
 const { replace, includes } = String.prototype;
 /** A function's own text back. */
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
-  return apply(replace, text, [INSERTED, '$1$2']) as string;
+  const uncounted = apply(replace, text, [COUNTERS, '$1']) as string;
+  return apply(replace, uncounted, [INSERTED, '$1$2']) as string;
 }
 
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;
