@@ -123,7 +123,9 @@ export class SnapshotFs {
         if (
           (frame.type === 'dir-versions' && entry.kind !== 'dir') ||
           prior?.version === entry.version ||
-          (prior === undefined ? entry.kind !== 'file' : prior.kind !== entry.kind)
+          (prior === undefined
+            ? frame.type === 'dir-versions' || entry !== frame.entries.at(-1)
+            : prior.kind !== entry.kind)
         ) {
           throw new Error(`${frame.type} conflicts with snapshot at ${entry.path}`);
         }

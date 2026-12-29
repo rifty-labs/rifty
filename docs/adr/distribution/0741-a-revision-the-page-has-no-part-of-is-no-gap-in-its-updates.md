@@ -29,6 +29,10 @@ Supersedes ADR-0611's «the guard must start at the page revision and cover ever
    with its facts and no entries. With neither it is malformed.
 4. A `file-update`, as `dir-versions` already, may be more than one revision on. `fromTreeRevision` still has to be the page's own: a lost
    frame ends the session.
+5. A `file-update` names one link or one empty directory too, new or changed, not a regular file alone: supersedes ADR-0611's «naming
+   one visible regular file». Its reach then has no descendants either. Only its last entry may be new to the page.
+   A directory that holds something, several levels made by one call and an excluded directory take the full tree; the
+   last is malformed as an update.
 
 What the page sees and when is as before: one state for each change it sees, before that change's reply.
 
@@ -36,6 +40,13 @@ What the page sees and when is as before: one state for each change it sees, bef
 
 - The same install with the same counter: 163 s, 2.3 s of them in as many publications: 26 full trees, 109,086 entries.
   From the store (`--offline`) nothing changes: 11 full trees before, 10 now.
+- Unpacking Astro (7,729 files, 3,398 directories) took 170 s, 108 s of them in 3,399 full trees, one for each directory:
+  12 s now, 0.8 s and 2 full trees. Babel (30,820 files) was at half after 23 minutes, 585 s of them in publications: 66 s
+  now, 3.1 s in them. Both trees are as `tar` makes them on Linux.
+- `git clone` of rifty's shell sends the page one full tree for the whole command: not concerned.
+- Several levels by one call: none in `tar` 6 and 7, `tar-fs`, `degit`, `tiged`, `create-vite`, `create-astro` (Node 24.16,
+  counted), nor in rifty's `git`; hence no rule for them.
+- Left: a removal, a move and a change of a directory that holds something, in what the page sees, send the full tree.
 - Rejected: one frame for several changes. The page would see a write later than the program's reply.
 - With `node_modules` at the root its plain writes were never sent. The moves and removals under it were, each as the full
   tree (841 moves); they go as facts now: 11.3 s in publications before, 0.4 s and 23 full trees now.

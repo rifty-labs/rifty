@@ -52,3 +52,4 @@ tracked files on each write. Durability and recovery are unchanged.
 - 2026-12-29 (ADR-0741): «The guard must start at the page revision and cover every subsequent revision» no longer
   stands. A revision that changes nothing the page has, a write outside the project say, is passed over; one the page
   may have missed still takes the full tree. `dir-versions` may carry facts alone.
+- 2026-12-29 (ADR-0741): «one visible regular file» is one link or one empty directory too.

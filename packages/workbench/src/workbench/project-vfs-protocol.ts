@@ -397,6 +397,10 @@ function inspectSnapshot(value: unknown): VfsSnapshotFrame {
   return snapshot as unknown as VfsSnapshotFrame;
 }
 
+function excludedDir({ kind, path }: VfsSnapshotEntry): boolean {
+  return kind === 'dir' && SNAPSHOT_EXCLUDE_DIRS.includes(path.slice(path.lastIndexOf('/') + 1));
+}
+
 function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
   exact(
     body,
@@ -419,13 +423,10 @@ function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
     }
     if (index === body.entries.length - 1) {
       const inline = entry.size <= SNAPSHOT_MAX_CONTENT_BYTES;
-      if (entry.kind !== 'file' || inline !== (entry.content !== undefined)) {
+      if (entry.kind === 'file' ? inline !== (entry.content !== undefined) : excludedDir(entry)) {
         throw invalid('owner project VFS file update leaf');
       }
-    } else if (
-      entry.kind !== 'dir' ||
-      SNAPSHOT_EXCLUDE_DIRS.includes(entry.path.slice(parent.length + 1))
-    ) {
+    } else if (entry.kind !== 'dir' || excludedDir(entry)) {
       throw invalid('owner project VFS file update ancestor');
     }
     parent = entry.path;

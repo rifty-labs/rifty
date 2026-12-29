@@ -129,7 +129,7 @@ describe('ProjectContentTransport', () => {
   it.each([
     'missing ancestor',
     'foreign branch',
-    'directory as leaf',
+    'excluded directory as leaf',
     'over directory',
     'the revision it has',
     'structural fact',
@@ -154,8 +154,8 @@ describe('ProjectContentTransport', () => {
           return [file];
         case 'foreign branch':
           return [dir, { ...file, path: `${ROOT}/elsewhere/a` }];
-        case 'directory as leaf':
-          return [dir];
+        case 'excluded directory as leaf':
+          return [dir, { ...dir, path: `${dir.path}/node_modules` }];
         case 'over directory':
           return [{ ...file, path: dir.path }];
         case 'reused version':

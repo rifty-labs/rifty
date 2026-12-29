@@ -88,7 +88,6 @@ export function collectSnapshot(
   const maxContent = options.maxContentBytes ?? SNAPSHOT_MAX_CONTENT_BYTES;
   const entries: VfsSnapshotEntry[] = [];
   let nodeModulesPresent = false;
-  const utf8 = new TextEncoder();
 
   const walk = (dir: string): void => {
     const children = fs.readdirSync(dir);
@@ -102,15 +101,13 @@ export function collectSnapshot(
       const path = joinPath(dir, child.name);
       if (child.isSymbolicLink === true) {
         // Shown as a link, never descended (a dir link may loop).
-        const target = fs.readlinkSync(path);
-        const size = utf8.encode(target).byteLength;
-        entries.push({ path, kind: 'link', size, target, version: requiredVersion(fs, path) });
+        entries.push(linkEntry(fs, path));
       } else if (child.isDirectory) {
         if (exclude.has(child.name)) {
           if (child.name === 'node_modules') nodeModulesPresent = true;
           continue; // record presence, don't descend
         }
-        entries.push({ path, kind: 'dir', size: 0, version: requiredVersion(fs, path) });
+        entries.push(dirEntry(fs, path));
         walk(path);
       } else {
         entries.push(fileEntry(fs, path, maxContent));
@@ -134,7 +131,8 @@ export function collectSnapshot(
   };
 }
 
-/** ADR-0611. A bounded reach ending in a regular file has no descendants to inspect. */
+/** ADR-0611, ADR-0741. A bounded reach ending in a regular file, a link or an empty directory has no
+ * descendants to inspect. */
 export function collectFileUpdate(
   fs: SnapshotSource & Pick<FsSync, 'lstatSync'>,
   root: string,
@@ -147,14 +145,23 @@ export function collectFileUpdate(
     .slice(0, -1);
   if (ancestors.some((name) => SNAPSHOT_EXCLUDE_DIRS.includes(name))) return null;
   const { ownerEpoch, treeRevision } = fs;
-  if (!fs.lstatSync(path).isFile) return null;
+  const stat = fs.lstatSync(path);
+  if (
+    stat.isDirectory &&
+    (SNAPSHOT_EXCLUDE_DIRS.includes(path.slice(path.lastIndexOf('/') + 1)) ||
+      fs.readdirSync(path).length > 0)
+  ) {
+    return null;
+  }
   let dir = root;
   const entries: VfsSnapshotEntry[] = [];
   for (const name of ancestors) {
     dir = joinPath(dir, name);
-    entries.push({ path: dir, kind: 'dir', size: 0, version: requiredVersion(fs, dir) });
+    entries.push(dirEntry(fs, dir));
   }
-  entries.push(fileEntry(fs, path, SNAPSHOT_MAX_CONTENT_BYTES));
+  if (stat.isDirectory) entries.push(dirEntry(fs, path));
+  else if (stat.isSymbolicLink) entries.push(linkEntry(fs, path));
+  else entries.push(fileEntry(fs, path, SNAPSHOT_MAX_CONTENT_BYTES));
   if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
     throw new Error('owner identity changed during file collection');
   }
@@ -167,15 +174,7 @@ export function collectDirVersions(
   ancestors: ReadonlySet<string>,
 ): VfsDirVersionsUpdate {
   const { ownerEpoch, treeRevision } = fs;
-  const entries = Array.from(
-    ancestors,
-    (path): VfsSnapshotEntry => ({
-      path,
-      kind: 'dir',
-      size: 0,
-      version: requiredVersion(fs, path),
-    }),
-  );
+  const entries = Array.from(ancestors, (path) => dirEntry(fs, path));
   if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
     throw new Error('owner identity changed during dir-versions collection');
   }
@@ -190,6 +189,16 @@ function fileEntry(fs: SnapshotSource, path: string, maxContent: number): VfsSna
   }
   const content = fs.readFileBytesSync(path);
   return { path, kind: 'file', size: content.byteLength, content, version };
+}
+
+function dirEntry(fs: SnapshotSource, path: string): VfsSnapshotEntry {
+  return { path, kind: 'dir', size: 0, version: requiredVersion(fs, path) };
+}
+
+function linkEntry(fs: SnapshotSource, path: string): VfsSnapshotEntry {
+  const target = fs.readlinkSync(path);
+  const size = new TextEncoder().encode(target).byteLength;
+  return { path, kind: 'link', size, target, version: requiredVersion(fs, path) };
 }
 
 function requiredVersion(fs: SnapshotSource, path: string): PathVersion {
