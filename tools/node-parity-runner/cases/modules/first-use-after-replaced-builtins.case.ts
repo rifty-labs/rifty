@@ -1,3 +1,5 @@
+import type { ParityCase } from '../../src/types.ts';
+
 /** The first use of each comes after the program replaced built-ins: what it needs is read before that. */
 export default {
   patchesSharedRealm: true,
@@ -100,7 +102,7 @@ export default {
     const assert = require('node:assert');
     const pairs = [
       [{ a: 1 }, { a: 2 }],
-      [{ a: [Number.NaN, -0] }, { a: [Number.NaN, 0] }],
+      [{ a: [NaN, -0] }, { a: [NaN, 0] }],
       [[1, , 2], [1, undefined, 2]],
       [new Date(1), new Date(2)],
       [new Uint8Array([1]), new Uint8Array([2])],

@@ -24,8 +24,9 @@ console.log(String((await promises.readFile('ok.js', 'utf8')) === readFileSync('
 `,
   'sync.cjs': `
 const { execFileSync, spawnSync } = require('node:child_process');
+// Node names itself by its whole path and shows its own frames under the error.
 const shown = ({ status, stdout, stderr }) =>
-  console.log(String(status), String(stdout), String(stderr).replaceAll(__dirname, '').split('\\nNode.js')[0].split('\\n    at ')[0]);
+  console.log(String(status), String(stdout), String(stderr).replaceAll(__dirname, '').replace(/^\\S*node: /, 'node: ').split('\\nNode.js')[0].split('\\n    at ')[0].trimEnd());
 shown(spawnSync(process.execPath, ['--check', 'ok.js']));
 shown(spawnSync(process.execPath, ['--check', 'broken.js']));
 shown(spawnSync(process.execPath, ['--bogus', 'ok.js']));
