@@ -152,6 +152,13 @@ Candidates:
   after-flush window of the 2026-12-24 bullet is closed for the owner realm (backlog
   `restart-loses-writes-after-flush-answer` gone); of the 2026-12-27 bullet's declared servers only a child
   process's still answers until terminate (backlog `flush-wait-serves-sibling-realms`, narrowed).
+- 2026-12-28 — the flush of `restart()`, `stopResident()` and `dispose()` is asked as the last one (`flush`,
+  `last`): landed or failed, with no native write or read under way, the Worker closes its writer guard
+  (ADR-0428), answers `ended` and ends its realm. The next one waits for no thread the browser still runs,
+  and the program gets no task after the answer. All it wrote is in that answer, so it also speaks for a
+  `dispose()` that cut the restart's wait. With I/O under way it only answers and runs on: a `dispose()`
+  asks again, `terminate()` frees the guard, as before. Whatever the page throws from the answer on, the
+  old Worker is let go. `close()` returns nothing now: probe and flush are `ending`'s.
 
 ## Consequences
 

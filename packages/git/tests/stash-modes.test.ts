@@ -437,3 +437,21 @@ it('pop refuses a native stash with untracked files without losing its third par
   expect(disk.readFileBytesSync('/r/.git/index')).toEqual(index);
   expect(Buffer.from(disk.readFileBytesSync('/r/src/plain')).toString()).toBe('base\n');
 });
+
+it('core.fileMode=false keeps an ignored chmod on disk and out of the stash tree', async () => {
+  const { native, g, repo, write, compare } = await pair(false);
+  native('config', 'core.fileMode', 'false');
+  await g.setConfig('core.filemode', 'false');
+  write('src/plain', 'base\n', 0o755);
+  write('src/tool', 'edited\n', 0o644);
+  native('stash', 'push', '-m', 'mode');
+  await g.stash('push', 'mode');
+  await compare();
+  const saved = await git.readCommit({ ...repo, oid: await g.resolveRef('refs/stash') });
+  expect(saved.commit.tree).toBe(native('rev-parse', 'refs/stash^{tree}'));
+  const staged = await git.readCommit({ ...repo, oid: saved.commit.parent[1]! });
+  expect(staged.commit.tree).toBe(native('rev-parse', 'refs/stash^2^{tree}'));
+  native('stash', 'pop');
+  await g.stash('pop');
+  await compare();
+});

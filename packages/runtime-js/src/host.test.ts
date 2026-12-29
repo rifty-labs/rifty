@@ -284,6 +284,7 @@ function admitToolchain(runtime: ReturnType<typeof spawnToolchainRuntime>): Fake
     type: 'toolchain-ready',
     protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
     vfsBackend: 'memory',
+    capabilities: [],
   });
   return worker;
 }
@@ -298,6 +299,7 @@ describe('spawnToolchainRuntime trust boundary', () => {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'indexeddb',
+      capabilities: [],
     });
 
     const error = await runtime.toolchainReady.catch((reason: unknown) => reason);
@@ -318,6 +320,7 @@ describe('spawnToolchainRuntime trust boundary', () => {
       type: 'toolchain-ready',
       protocol: 'rifty.sandbox-toolchain/v1',
       vfsBackend: 'memory',
+      capabilities: [],
     });
 
     const error = await runtime.toolchainReady.catch((reason: unknown) => reason);
@@ -338,6 +341,7 @@ describe('spawnToolchainRuntime trust boundary', () => {
       type: 'toolchain-ready',
       protocol: 'rifty.sandbox-toolchain/v7',
       vfsBackend: 'memory',
+      capabilities: [],
     });
     await expect(runtime.toolchainReady).rejects.toMatchObject({
       feature: 'sandbox.toolchain.worker',
@@ -419,14 +423,16 @@ describe('spawnToolchainRuntime trust boundary', () => {
           type: 'toolchain-ready',
           protocol: 'rifty.sandbox-toolchain/v1',
           vfsBackend: 'memory',
+          capabilities: [],
         }),
       ],
       [
         'later version',
         () => ({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v10',
+          protocol: 'rifty.sandbox-toolchain/v11',
           vfsBackend: 'memory',
+          capabilities: [],
         }),
       ],
       [
@@ -435,24 +441,61 @@ describe('spawnToolchainRuntime trust boundary', () => {
           type: 'toolchain-ready',
           protocol: 'rifty.sandbox-toolchain/v4',
           vfsBackend: 'memory',
+          capabilities: [],
         }),
       ],
-      ['numeric protocol', () => ({ type: 'toolchain-ready', protocol: 1, vfsBackend: 'memory' })],
-      ['null protocol', () => ({ type: 'toolchain-ready', protocol: null, vfsBackend: 'memory' })],
-      ['object protocol', () => ({ type: 'toolchain-ready', protocol: {}, vfsBackend: 'memory' })],
-      ['missing protocol', () => ({ type: 'toolchain-ready', vfsBackend: 'memory' })],
+      [
+        'numeric protocol',
+        () => ({ type: 'toolchain-ready', protocol: 1, vfsBackend: 'memory', capabilities: [] }),
+      ],
+      [
+        'null protocol',
+        () => ({ type: 'toolchain-ready', protocol: null, vfsBackend: 'memory', capabilities: [] }),
+      ],
+      [
+        'object protocol',
+        () => ({ type: 'toolchain-ready', protocol: {}, vfsBackend: 'memory', capabilities: [] }),
+      ],
+      [
+        'missing protocol',
+        () => ({ type: 'toolchain-ready', vfsBackend: 'memory', capabilities: [] }),
+      ],
       [
         'extra field',
         () => ({
           type: 'toolchain-ready',
           protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
           vfsBackend: 'memory',
+          capabilities: [],
           extra: true,
+        }),
+      ],
+      // v10's own shape: the owner's composition is the frame's, never assumed (ADR-0622 2026-12-28 row 2).
+      [
+        'no capabilities',
+        () => ({
+          type: 'toolchain-ready',
+          protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+          vfsBackend: 'memory',
+        }),
+      ],
+      [
+        'capabilities not a list of ids',
+        () => ({
+          type: 'toolchain-ready',
+          protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+          vfsBackend: 'memory',
+          capabilities: ['vm', 1],
         }),
       ],
       [
         'boolean protocol',
-        () => ({ type: 'toolchain-ready', protocol: false, vfsBackend: 'memory' }),
+        () => ({
+          type: 'toolchain-ready',
+          protocol: false,
+          vfsBackend: 'memory',
+          capabilities: [],
+        }),
       ],
     ];
     const outcomes: Array<Record<string, unknown>> = [];
@@ -541,6 +584,7 @@ describe('spawnToolchainRuntime trust boundary', () => {
         type: 'toolchain-ready',
         protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
         vfsBackend: backend,
+        capabilities: [],
       });
       await Promise.resolve();
       expect(outcome).toEqual({ status: 'pending' });
@@ -579,8 +623,9 @@ describe('spawnToolchainRuntime trust boundary', () => {
 
       worker.emitUnknown({
         type: 'toolchain-ready',
-        protocol: 'rifty.sandbox-toolchain/v10',
+        protocol: 'rifty.sandbox-toolchain/v11',
         vfsBackend: backend,
+        capabilities: [],
       });
 
       await Promise.resolve();
@@ -1148,14 +1193,13 @@ describe('toolchain stopGuest() (ADR-0697)', () => {
       if (request?.type !== 'fs' || request.request.op !== 'stop') throw new Error('no stop sent');
       worker.emit({ type: 'fs-result', result: { id: request.request.id, ...result } } as never);
     };
-    const refused = runtime.stopGuest();
+    const refused = runtime.ending.stopGuest();
     answer({ ok: false, error: { name: 'SandboxToolchainBusyError', message: 'busy' } });
     await expect(refused).rejects.toMatchObject({ name: 'SandboxToolchainBusyError' });
-    const peer = runtime.close();
-    const stopped = peer.stopGuest();
+    runtime.close();
+    const stopped = runtime.ending.stopGuest();
     answer({ ok: true });
     await expect(stopped).resolves.toBeUndefined();
-    await expect(runtime.stopGuest()).rejects.toMatchObject({ code: 'RUNTIME_NOT_RUNNING' });
     runtime.dispose();
   });
 });
@@ -1181,7 +1225,8 @@ describe('toolchain close()', () => {
       args: [],
     });
     const sent = worker.sent.length;
-    const { fs } = runtime.close();
+    const fs = runtime.ending;
+    runtime.close();
     const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
     const notRunning = {
       name: 'WorkerTerminated',

@@ -9,7 +9,7 @@ Source: the distribution-and-IDE epics A-E. Publishing (EPIC A) landed under ADR
 - **DD-1 — No inlining of `@riftydev/*` into each other.** io (builtin registry), kernel (globalProcessManager), vfs (syncMirror) hold shared module singletons read/written across packages; bundling duplicates state + silently breaks composition. Stay `external` + lockstep-pinned (ADR-0070 D4). **Ratified via ADR-0071.**
 - **DD-2 — Umbrella is `@riftydev/sdk`** (not `@riftydev/runtime`, not unscoped `rifty` — npm 403'd that name). Ships scoped in the `@riftydev` scope. **Ratified: ADR-0071** (EPIC B landed).
 - **DD-3 — `@riftydev/workbench` is one deep project-session module** — sealed framework-free root, finite first-party companion, owner-resident state authorities, concrete presets over generic ProjectRuntime; host-bundler wiring stays in the host composition root. **Ratified: ADR-0263.**
-- **DD-4 — Component atoms are headless + themeable** (Radix/Headless-UI style: minimal markup + CSS-vars/slots, optional default theme), NOT batteries-styled. Pulled by `epics/embeddable-dev-loop` via `react-bindings`; ADR at track start.
+- **DD-4 — Component atoms are headless + themeable** (Radix/Headless-UI style: minimal markup + CSS-vars/slots, optional default theme), NOT batteries-styled. **Ratified via ADR-0679.**
 
 ## Items
 
@@ -17,10 +17,8 @@ Source: the distribution-and-IDE epics A-E. Publishing (EPIC A) landed under ADR
 |---|---|---|---|
 | `public-api-ai-agent-contract-snapshot-restore.md` | parked | SDK API | residual disk-state snapshot/restore/fork API after ADR-0131 FS slice |
 | `public-api-ai-agent-preview-question.md` | draft | SDK API | inherited generic consumer/demo preview URL question |
-| `workbench-controllers.md` | ready | embeddable-dev-loop | build deep project sessions in safe slices; Playground dogfood, then mechanical package extraction + packed Chromium proof |
-| `react-bindings.md` | ready | embeddable-dev-loop | `@riftydev/react` provider + Terminal/Preview/Editor/FileTree/CapabilitiesGate atoms, headless+themeable (DD-4) |
+| `workbench-controllers.md` | ready | — | Workbench project sessions and the observed close failure |
 | `react-terminal-query-replay.md` | draft | — | split and remounted xterm views repeat replies to guest terminal queries |
-| `embed-host-vite-example.md` | ready | embeddable-dev-loop | reference Vite React host + `docs/public/` embedding doc + CI e2e on the built bundle |
 | `iframe-embed.md` | draft | — | hosted-embed tier (StackBlitz-style iframe + postMessage); records the top-level COOP/COEP+allow constraint |
 | `framework-bindings-kit.md` | draft | — | EPIC D residual: vue atoms + `<RiftyIDE/>` + default theme + editor TS-LS (react carved out 2026-07-10) |
 | `create-rifty-template.md` | parked | E | un-packageable host config (COOP/COEP, module-worker, sw.js build, WASM copy, Monaco) as a scaffold |
@@ -36,7 +34,7 @@ Source: the distribution-and-IDE epics A-E. Publishing (EPIC A) landed under ADR
 ## Dependency map
 
 ```
-A (publish, landed) ── B (umbrella/SDK, landed) ── C (deep workbench, ADR-0263) ── react-bindings ── embed-host-vite-example   [= epics/embeddable-dev-loop]
+A (publish, landed) ── B (umbrella/SDK, landed) ── C (deep workbench, ADR-0263) ── React views + Vite host (ADR-0679)
                               │                                          └── D residual (vue, <RiftyIDE/>, theme)
                               └── E1/E2 (template host config)          iframe-embed (draft, independent tier)
 ```
@@ -45,7 +43,7 @@ A (publish, landed) ── B (umbrella/SDK, landed) ── C (deep workbench, AD
 
 - **Embeddable runtime SDK** (bring your own UI): B (+A). Shipped.
 - **Deep workbench behind your UI**: +C — files/packages/run/terminal/preview through project-session handles.
-- **Embed with your UI, ready components**: +react-bindings — `epics/embeddable-dev-loop`, the current distribution epic.
+- **Embed with your UI** using [React views and the Vite reference host](../../public/embedding.md).
 - **Drop-in `<RiftyIDE/>` / vue**: + D residual (`framework-bindings-kit`).
 - **Hosted IDE from a template**: +E (`create-rifty-template`).
 - **iframe tier** (hosted embed, zero install): `iframe-embed` draft — requires host top-level COOP/COEP + `allow="cross-origin-isolated"` (same as StackBlitz embeds).

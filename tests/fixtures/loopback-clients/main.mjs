@@ -1,7 +1,7 @@
 // `node main.mjs own`: the servers live in this process. `node main.mjs other`: in a child.
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { Agent, createServer } from 'node:http';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import Anthropic from '@anthropic-ai/sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -110,6 +110,18 @@ await show('axios', async () => {
     [missing.name, missing.code, missing.response.status],
     String(first),
   ];
+});
+await show('axios with a family', async () => {
+  const got = [];
+  for (const family of [4, 6]) {
+    const httpAgent = new Agent({ family, keepAlive: true });
+    for (const options of [{ family }, { httpAgent }])
+      got.push((await axios.post(`${base}/v1/messages`, { stream: false }, options)).status);
+    httpAgent.destroy();
+    const error = await axios.get('http://localhost:3499/', { family }).catch((e) => e);
+    got.push(error.message);
+  }
+  return got;
 });
 await show('axios with a cookie jar', async () => {
   const server = createServer((req, res) =>

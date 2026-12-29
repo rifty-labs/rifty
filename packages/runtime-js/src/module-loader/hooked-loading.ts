@@ -32,6 +32,7 @@ import {
   registeredExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
+import { createFindPackageJSON } from './find-package-json.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
@@ -56,6 +57,7 @@ import {
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
+import { wrappedBody } from './wrapped-body.ts';
 
 const RangeErrorBase = RangeError as unknown as TypeErrorConstructor;
 const ErrorBase = Error as unknown as TypeErrorConstructor;
@@ -107,6 +109,8 @@ export interface HookedLoadingSeams {
   ) => ModuleInstance) &
     ModuleTables;
   loadBuiltin(id: string): Record<string, unknown>;
+  /** For the loader itself: the program has not loaded it (`builtin-names.ts`). */
+  ownBuiltin(id: string): Record<string, unknown>;
   /** What `require` answers for a filename it has loaded, else `CJS_CACHE_MISS`. */
   required(filename: string, parent: CjsModule | undefined): unknown;
   /** A fresh CommonJS record of `filename`, loaded by `load`. */
@@ -124,6 +128,8 @@ export interface HookedLoadingSeams {
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
   staticNames(resolved: ResolvedModule): void;
+  /** `_load` with a parent, before it resolves. */
+  requested(directory: string, request: unknown): void;
 }
 
 export interface HookedLoading extends LoadingMembers {
@@ -141,8 +147,12 @@ export interface HookedLoading extends LoadingMembers {
     parentURL: string | undefined,
     attributes?: ImportAttributes,
   ): HookResolveResult;
+  /** `import.meta.resolve`: what is not there has its URL. */
+  metaResolve(specifier: string, parentURL: string): string;
   /** `require.resolve`. */
   requireResolve(request: string, parent: CjsModule, options: unknown): string;
+  /** `source` with what a written `Module.wrapper` or `Module.wrap` adds. */
+  wrappedBody(source: string, filename: string): string;
   /** Node's `relativeResolveCache` has this request of a module in `parent`'s directory. */
   remembers(parent: ModuleInstance, request: string): boolean;
   /** The text and format `require`'s default extension handler compiles. */
@@ -294,7 +304,7 @@ export function createHookedLoading(
       : readAsNode(path);
   };
   const readAsNode = (path: string): Uint8Array =>
-    (seams.loadBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
+    (seams.ownBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
 
   const { Module } = seams;
   const defaults: ReadonlySet<string> = new Set(defaultConditions('require'));
@@ -406,6 +416,7 @@ export function createHookedLoading(
   const load: LoadingMembers['_load'] = (request, parent, isMain = false, options = undefined) => {
     const owner = parent as CjsModule | undefined;
     if (parent) {
+      seams.requested(`${(parent as { path?: unknown }).path}`, request);
       const again = memo(parent, request);
       const before = required.get(again) ?? loadedBy.get(again);
       if (before !== undefined) {
@@ -542,6 +553,17 @@ export function createHookedLoading(
       importStep,
     );
 
+  function metaResolve(specifier: string, parentURL: string): string {
+    try {
+      return resolveImport(specifier, parentURL).url;
+    } catch (error) {
+      const { code, url } = Object(error);
+      if (url && (code === 'ERR_MODULE_NOT_FOUND' || code === 'ERR_UNSUPPORTED_DIR_IMPORT'))
+        return url;
+      throw error;
+    }
+  }
+
   function importHooked(
     specifier: string,
     parentURL: string | undefined,
@@ -654,15 +676,30 @@ export function createHookedLoading(
     register: (given) => hooks.register(given),
     import: importHooked,
     resolveImport,
+    metaResolve,
     _load: load,
     _resolveFilename,
     _findPath,
     _resolveLookupPaths,
     load: loadModule,
+    findPackageJSON: createFindPackageJSON(
+      seams,
+      parseUrl,
+      (text) => {
+        throw new ERR_INVALID_URL(text);
+      },
+      (specifier, parentURL) =>
+        importStep(specifier, {
+          parentURL,
+          importAttributes: NO_ATTRIBUTES,
+          conditions: defaultConditions('import'),
+        }).url,
+    ),
     requireResolve(request, parent, options) {
       const { url, filename } = resolveCjs(request, parent, false, options ?? {});
       return url === request && url.startsWith('node:') ? url : filename;
     },
+    wrappedBody: (source, filename) => wrappedBody(seams.Module, source, filename),
     remembers: (parent, request) => required.has(memo(parent, request)),
     loadSource(module, filename, json) {
       const state = states.get(module) ?? {};

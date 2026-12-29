@@ -4,8 +4,8 @@
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
  * `http-parser.wasm` (ADR-0705), `node-glob.js`, `node-members.js`, `node-assert.js` and `node-comparisons.js`
  * (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `parcel-watcher.js` (ADR-0730), `node-source-map.js`
- * (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an anchor
- * it did not find exactly once fails the build.
+ * (ADR-0670), `fs-cp.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
+ * build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const OPENSSL = `${ROOT}packages/runtime-js/src/node-crypto/generated/openssl-version.ts`;
 const HTTP_PARSER = `${ROOT}packages/runtime-js/src/node-http-parser/load.ts`;
 const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts`;
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
@@ -43,6 +44,7 @@ const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/f
 const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
+const WATCH_MODE = `${ROOT}packages/runtime-js/src/builtins/watch-mode/from-file.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -96,6 +98,7 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
+  [OPENSSL]: () => ({ contents: 'export const OPENSSL_VERSION = undefined;\n', loader: 'ts' }),
   // Nor `http-parser.wasm`: a request over a program's own socket is refused by name.
   [HTTP_PARSER]: () => ({
     contents: `import { NotImplementedError } from '@riftydev/io';
@@ -110,6 +113,14 @@ const LOADS = {
       export const typeScriptAvailable = false;
       export const amaro = () => {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
+      };\n`,
+    loader: 'ts',
+  }),
+  // Nor a process to watch, or to tell of its modules: `--watch` is refused before this.
+  [WATCH_MODE]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const watchModeFromFile = () => {
+        throw new NotImplementedError('node.option.--watch', 'this host starts no process');
       };\n`,
     loader: 'ts',
   }),

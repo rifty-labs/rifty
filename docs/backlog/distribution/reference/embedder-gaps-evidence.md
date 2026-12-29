@@ -79,9 +79,8 @@ playground/snapshot-carries-substituted-bytes-twice matches that part: it is
 assigned to dep-snapshot-producer, leaving cache/tree deduplication separate.
 Related owners retained:
 
-- docs/backlog/distribution/embed-host-vite-example.md and
-  docs/backlog/epics/embeddable-dev-loop/goal.md: ready React/registry-backed dev-loop;
-  new goal is the static-assets/snapshot-only headless path, no ready recut.
+- [React host](../../../public/embedding.md) uses a registry. The new goal covers
+  the static-assets/snapshot-only headless path.
 - docs/backlog/distribution/create-rifty-template.md: new-app scaffolding,
   not an asset distribution or existing-app requirement.
 - docs/backlog/playground/baked-snapshot-regeneration.md: first-party freshness,

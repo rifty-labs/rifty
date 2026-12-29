@@ -412,6 +412,44 @@ require('node:http').createServer((q, s) => {
   expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
 });
 
+test('dispose() cuts a restart whose flush was asked before a resident wrote: the write is kept', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const observed = await inPage(
+    page,
+    'kit-dispose-cuts-restart',
+    twoWrites,
+    `
+    const resident = await start();
+    const disk = new BroadcastChannel('disk:cut');
+    await new Promise((held) => { disk.onmessage = held; disk.postMessage('hold'); });
+    sandbox.runtime.writeFile('/res/one.txt', 'one');
+    const restarting = sandbox.restart({ preview: { src: '' } }).catch((error) => error.message);
+    // The restart's flush waits for the disk; the resident answers meanwhile, over the same Worker.
+    const answer = await (await fetch(resident.previewUrl + '?v=1')).text();
+    const disposing = sandbox.dispose();
+    disk.postMessage('release');
+    const report = await disposing;
+    const cut = await restarting;
+    const fresh = await open();
+    try {
+      return { answer, cut, report, disk: await read(fresh, ['/res/one.txt', '/res/out/a1.txt', '/res/out/b1.txt']) };
+    } finally {
+      void fresh.dispose();
+    }
+    `,
+    'tests/no-coi/fixtures/sdk-held-disk-worker.ts?disk=cut',
+  );
+  expect(observed).toEqual({
+    answer: 'written 1',
+    cut: 'Sandbox was disposed during restart',
+    report: { unflushedWrites: false },
+    disk: { '/res/one.txt': 'one', '/res/out/a1.txt': 'A1', '/res/out/b1.txt': 'B1' },
+  });
+});
+
 // ADR-0697: the old resident dies at the stop, before the wait: within it, it answers no other realm
 // of the origin and its port is free; after the await only restart()'s relaunched one answers.
 const recorder = `const boot = String(Math.random());

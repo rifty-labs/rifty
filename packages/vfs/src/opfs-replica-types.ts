@@ -36,6 +36,8 @@ export interface ReplicaPersistence {
     capture: (held: ReadonlyMap<string, ReplicaImage>) => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }>;
   closeAfter(settled: Promise<void>): void;
+  /** Lets the next writer in now. `false`: a native read is under way. */
+  release?(): boolean;
 }
 
 /** Native admission only; hydration follows the admitted notification. */

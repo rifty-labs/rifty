@@ -1,5 +1,5 @@
 /**
- * The browser-unit lane's Workers: the published graph (`buildPublishedWorkerGraphs`, as in
+ * The browser-unit and no-COI lanes' Workers: the published graphs (`buildPublishedWorkerGraphs`, as in
  * `packages/workbench/dist/assets`), built from this tree's sources when the server starts: an edit
  * later (`--ui`, a server kept) needs a restart.
  *
@@ -8,11 +8,15 @@
  *
  * Only `workbench-vite-host-assets.ts` gets them; imported as `…host-assets.ts?source` it keeps
  * Vite's module by module Workers (`sourceWorkerAssets` in `tests/browser-unit/fixtures.ts`).
+ *
+ * The no-COI toolchain Worker: its source URL answers with the built one, started as a Worker or
+ * imported by a test's own, served from under the source's directory (a test's service worker scope).
+ * Only `?source` runs it from sources.
  */
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Plugin } from 'vite';
+import type { Connect, Plugin } from 'vite';
 import type * as WorkbenchAssets from '../../../tools/publishing/build-workbench-assets.mjs';
 import { WORKER_SOURCE_TO_ENTRY } from './workbench-workers-plugin.ts';
 
@@ -22,7 +26,9 @@ const HOST_ASSETS = resolve(HERE, '../src/browser-unit/workbench-vite-host-asset
 const BUILDER_URL = pathToFileURL(
   resolve(REPO_ROOT, 'tools/publishing/build-workbench-assets.mjs'),
 ).href;
+const NO_COI_WORKER = `/@fs${resolve(REPO_ROOT, 'packages/workbench/src/workers/no-coi-toolchain-worker.ts')}`;
 const BASE = '/published-workers/';
+const NO_COI_BASE = dirname(NO_COI_WORKER) + BASE;
 const VIRTUAL_PREFIX = '\0rifty-published-worker:';
 
 export function publishedDevWorkersPlugin(): Plugin {
@@ -34,17 +40,27 @@ export function publishedDevWorkersPlugin(): Plugin {
     enforce: 'pre',
     async configureServer(server) {
       const { buildPublishedWorkerGraphs } = (await import(BUILDER_URL)) as typeof WorkbenchAssets;
-      const [coi] = await buildPublishedWorkerGraphs().catch((cause: unknown) => {
-        throw new Error(`The browser-unit lane's Workers did not build: ${String(cause)}`, {
+      const [coi, noCoi] = await buildPublishedWorkerGraphs().catch((cause: unknown) => {
+        throw new Error(`The published Workers did not build: ${String(cause)}`, {
           cause,
         });
       });
       entryOutputs = coi.entryOutputs;
-      for (const { path, contents } of coi.workerResult.outputFiles)
-        files.set(basename(path), contents);
+      for (const { workerResult } of [coi, noCoi])
+        for (const { path, contents } of workerResult.outputFiles)
+          files.set(basename(path), contents);
       for (const [name, source] of Object.entries(coi.wasmSources))
         files.set(name, await readFile(source));
-      server.middlewares.use(BASE, (request, response) => {
+      server.middlewares.use((request, response, next) => {
+        const [path, query] = request.url?.split('?') ?? [];
+        // Vite adds `import` to the query of an import it cannot analyse.
+        if (path !== NO_COI_WORKER || new URLSearchParams(query).has('source')) return next();
+        response.writeHead(302, {
+          Location: NO_COI_BASE + noCoi.entryOutputs['no-coi-toolchain-worker'],
+        });
+        response.end();
+      });
+      const serve: Connect.NextHandleFunction = (request, response) => {
         const name = new URL(request.url ?? '/', 'http://localhost').pathname.slice(1);
         const body = files.get(name);
         response.statusCode = body === undefined ? 404 : 200;
@@ -55,7 +71,9 @@ export function publishedDevWorkersPlugin(): Plugin {
           name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
         );
         response.end(body);
-      });
+      };
+      server.middlewares.use(BASE, serve);
+      server.middlewares.use(NO_COI_BASE, serve);
     },
     async resolveId(source, importer, options) {
       const [file, query] = importer?.split('?') ?? [];

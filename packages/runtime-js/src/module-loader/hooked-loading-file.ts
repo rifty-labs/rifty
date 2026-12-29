@@ -4,16 +4,17 @@
  * `module.registerHooks()`, replaced member of `Module` or call of one (ADR-0708). This is the part
  * every loader carries.
  */
-import { Buffer, primordials } from '@riftydev/io';
+import { Buffer, NotImplementedError, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { type ModuleInstance, isLoaderBuiltin } from '../builtins/module.ts';
+import { type ModuleInstance, WRAPPER, isLoaderBuiltin } from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
-import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
+import { URLConstructor, fileURLFromResolvedPath, isNodeUrl } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -23,7 +24,6 @@ import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { cannotFind, requireStackOf } from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import {
   type ResolvedModule,
@@ -44,6 +44,9 @@ const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
 const host = () => ({
   ...globals,
   Buffer,
+  NotImplementedError,
+  HostFunction,
+  WRAPPER,
   isAbsolute,
   joinPath,
   isLoaderBuiltin,
@@ -57,6 +60,7 @@ const host = () => ({
   validators,
   URLConstructor,
   fileURLFromResolvedPath,
+  isNodeUrl,
   CJS_CACHE_MISS,
   visibleModule,
   compileCjsSource,
@@ -67,8 +71,6 @@ const host = () => ({
   parseJsonModule,
   filenameToUrl,
   mainImporter,
-  cannotFind,
-  requireStackOf,
   isTextFile,
   isTypeScriptFile,
   nodeExtname,

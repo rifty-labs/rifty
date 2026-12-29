@@ -1,7 +1,5 @@
 import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
-type ToolchainPeer = ReturnType<ToolchainRuntimeController['close']>;
-
 export function restartBusyError(): Error {
   const error = new Error('sandbox restart is already active');
   error.name = 'SandboxRestartBusyError';
@@ -19,6 +17,12 @@ export function markCrashed(target: ToolchainRuntimeController): void {
   crashed.add(target);
 }
 
+const accounted = new WeakSet<ToolchainRuntimeController>();
+/** A replacement let it go, its loss, if any, already in the sandbox's marker: the next report adds none. */
+export function markAccounted(target: ToolchainRuntimeController): void {
+  accounted.add(target);
+}
+
 /**
  * Before public `restart()`, a stop (`stopResident()`, runBin retirement) or `dispose()` lets the
  * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
@@ -29,31 +33,31 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * wedged realm; storage past the total = unflushed. Busy (a resident's launch, a project command:
  * the stop refused) or any rejection = unflushed.
  */
-export function flushBeforeRestart(
-  target: ToolchainRuntimeController,
-  peer: ToolchainPeer = target,
-): boolean | Promise<boolean> {
-  if (backend(target) !== 'opfs') return true;
+export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
+  if (backend(target) !== 'opfs' || accounted.has(target)) return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  return flushOpfs(peer);
+  return flushOpfs(target.ending);
 }
 
-async function flushOpfs({ fs, stopGuest }: ToolchainPeer): Promise<boolean> {
+async function flushOpfs(ending: ToolchainRuntimeController['ending']): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    const probe = stopGuest().then(
-      () => true,
+    const probe = ending.stopGuest().then(
+      () => 'answers' as const,
       () => false,
     );
-    if (!(await Promise.race([probe, after(RESTART_LIVENESS_TIMEOUT_MS)]))) return false;
-    const flush = fs.flush().then(
+    // Its last answer may be an earlier call's (a restart cut by this disposal): it speaks for this one too.
+    const { ended } = ending;
+    const alive = await Promise.race([ended, probe, after(RESTART_LIVENESS_TIMEOUT_MS)]);
+    if (alive !== 'answers') return alive;
+    const flush = ending.flush().then(
       (receipt) => receipt.persistence === 'flushed',
       () => false,
     );
-    return await Promise.race([flush, total]);
+    return await Promise.race([ended, flush, total]);
   } finally {
     for (const timer of timers) clearTimeout(timer);
   }

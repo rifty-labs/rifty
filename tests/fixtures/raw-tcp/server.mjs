@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2';
 import { fromNodeSocket } from 'pg-gateway/node';
 import Parser from 'redis-parser';
+import { SMTPServer } from 'smtp-server';
 
 const message = (type, ...parts) => {
   const body = Buffer.concat(parts);
@@ -64,6 +65,25 @@ const kinds = {
       });
       socket.on('data', (data) => parser.execute(data)).on('close', () => heard.delete(socket));
     });
+  },
+  /** Offers STARTTLS, as by default. */
+  mail: () => {
+    const server = new SMTPServer({
+      authOptional: true,
+      allowInsecureAuth: true,
+      onAuth: ({ username }, _session, done) => done(null, { user: username }),
+      onData(stream, { user }, done) {
+        let bytes = 0;
+        stream.on('data', (data) => {
+          bytes += data.length;
+        });
+        stream.on('end', () =>
+          done(null, `${user ?? 'nobody'} sent ${bytes > 400_000 ? 'much' : 'little'}`),
+        );
+      },
+    });
+    server.on('error', (error) => console.log('server', error.message));
+    return server.server;
   },
   /** Speaks first. */
   mysql: () => {

@@ -5,11 +5,12 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
-import { alternate, checkIndex } from '../index-lock.ts';
+import { checkIndex } from '../index-lock.ts';
 import { reach } from '../program-dirs.ts';
 import { GitUsageError, type VerbOptions, parseOptions } from './_git-options.ts';
 import { commandSettings } from './_git-settings.ts';
 import { strerror } from './_shared.ts';
+import { alternate } from './_sync-vfs.ts';
 
 /** The git whose text and codes rifty's are compared with. */
 export const GIT_VERSION = '2.53.0';

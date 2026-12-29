@@ -20,7 +20,7 @@ import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
-import { lookupService, promises, reverse, validatePort } from './name-service.ts';
+import { lookupService, promises, resolveRecords, reverse, validatePort } from './name-service.ts';
 import {
   ErrnoException,
   REFUSED,
@@ -227,6 +227,7 @@ export const nodeSockets = {
   closeSockets,
   lookupService,
   reverse,
+  resolveRecords,
   promises,
   /** `net.js`, `connect` and `createServer`: what a wrong `blockList` hears. */
   checkBlockList(value: unknown): void {

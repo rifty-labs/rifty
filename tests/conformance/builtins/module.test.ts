@@ -100,28 +100,54 @@ describe('node:module', () => {
     expect(ns.resolved).toBe('/app/dep.cjs');
   });
 
-  it('Node members rifty does not implement are absent; calls it cannot honour on present ones are loud', () => {
+  it('Node members rifty does not implement are absent', () => {
     const loader = setup({
-      '/app/dep.js': 'module.exports = 1;',
       '/app/main.js': `
         const M = require('node:module');
-        const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
+        module.exports = ['_debug', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M);
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([]);
+  });
+
+  // Node compiles any text `Module.wrap` gives; rifty what stands between its own halves (compat modules.md).
+  it('a wrapper of the program beyond an addition is refused by name and file; the file loads later', () => {
+    const loader = setup({
+      '/app/dep.js': 'module.exports = typeof added;',
+      '/app/broken.js': 'module.exports = (;',
+      '/app/main.js': `
+        const M = require('node:module');
+        const { wrap, wrapper } = M, [head, tail] = wrapper;
+        const load = (file) => { try { return require(file); } catch (e) { return e.name + ': ' + e.message; } };
+        const under = (set, file = './dep.js') => {
+          set();
+          const got = [load(file), require.resolve(file) in require.cache];
+          M.wrap = wrap; M.wrapper = wrapper; wrapper[0] = head; wrapper[1] = tail;
+          return got;
+        };
         module.exports = {
-          absent: ['_debug', 'findPackageJSON', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M),
-          wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
+          functions: under(() => { wrapper[0] += '}); (function (exports, require, module) {'; }),
+          names: under(() => { M.wrap = (s) => '(function (e, r, module) {' + s + '})'; }),
+          none: under(() => { M.wrap = (s) => s; }),
+          deleted: under(() => { delete wrapper[0]; wrapper[1] = tail; }),
+          nothing: under(() => { M.wrap = () => undefined; }),
+          syntax: under(() => { wrapper[0] += 'var added;'; }, './broken.js')[0].includes('/app/broken.js: '),
+          later: under(() => {}),
         };
       `,
     });
-    const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
+    const refused = [
+      'NotImplementedError: Not implemented: module.wrapper (/app/dep.js: only text added after Module.wrapper[0] and before Module.wrapper[1])',
+      false,
+    ];
     expect(loader.require('./main.js', '/app/entry.js')).toEqual({
-      absent: [],
-      wrap: [
-        gap('wrap'),
-        gap('wrapper'),
-        gap('wrapper'),
-        gap('wrapper'),
-        '(function (exports, require, module, __filename, __dirname) { x\n});',
-      ],
+      functions: refused,
+      names: refused,
+      none: refused,
+      deleted: refused,
+      nothing: refused,
+      syntax: true,
+      later: ['undefined', true],
     });
   });
 

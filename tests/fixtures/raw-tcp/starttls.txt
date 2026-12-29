@@ -1,0 +1,3 @@
+server Not implemented: tls.TLSSocket.isServer (the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`))
+ETLS Error initiating TLS - Not implemented: tls.connect.socket (the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`))
+250 nobody sent little

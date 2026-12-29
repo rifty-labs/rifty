@@ -15,6 +15,7 @@ import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { clientRequestClass } from './http/client-request-class.ts';
 import { requestWithAgent } from './http/client.ts';
+import { checkSecureContext } from './http/connect-options.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
@@ -60,7 +61,7 @@ export const netBuiltins: BuiltinGroup = {
       return hasIntent(options)
         ? connectHttp(options, true)
         : Socket.open(options, true, args.at(-1));
-    });
+    }, checkSecureContext);
   },
 };
 

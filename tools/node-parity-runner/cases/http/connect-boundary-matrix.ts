@@ -200,26 +200,6 @@ export function boundaryCells(pem: Pems): Cell[] {
   return cells;
 }
 
-/**
- * Cells whose sample rifty cannot build: the value is a member rifty's `tls`/`net`
- * lacks, so the cell throws before any connect. The rifty log each must give;
- * one equal to Node's is stale.
- */
-const absent = (member: string): string => `THROW TypeError: ${member} is not a function`;
-export const DECLARED: Readonly<Record<string, { why: string; rifty: string }>> = {
-  ...Object.fromEntries(
-    PLACEMENTS.flatMap((p) => [
-      [
-        `boundary/https/${p}/secureContext=valid`,
-        {
-          why: "rifty's tls has no createSecureContext",
-          rifty: absent('require(...).createSecureContext'),
-        },
-      ],
-    ]),
-  ),
-};
-
 /** The key a cell is about. */
 export const cellKey = (id: string): string =>
   id.slice(id.lastIndexOf('/') + 1).replace(/=.*$/, '');

@@ -1,7 +1,7 @@
 /**
  * HTTP `Server` over the port registry (`net.Server` binds): each request is one connection
  * with an `IncomingMessage` and a streaming `ServerResponse` for the `'request'` listeners; the
- * answer is a fetch `Response` whose body is the `ReadableStream` they write. Also the server's
+ * answer's body is the `ReadableStream` they write. Also the server's
  * end of a WebSocket upgrade (the client's: `client-upgrade.ts`).
  *
  * Scope: registry realm-local per Worker; sibling loopback uses the per-port
@@ -29,6 +29,7 @@ import {
   portChanged,
   serveRequest,
 } from '../net.ts';
+import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
 import {
   type PortRegistration,
   connectionClosed,
@@ -39,7 +40,7 @@ import {
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
-import { maxHeaderSize } from './methods.ts';
+import { isRareHead, maxHeaderSize } from './methods.ts';
 import {
   IncomingMessage,
   type OutgoingMessage,
@@ -52,6 +53,8 @@ import {
 import { connectionReset } from './reply.ts';
 import { receive, responseAbortedError } from './request.ts';
 import { ServerSocket, refuseForeignSocket, socketOnError } from './server-socket.ts';
+import { judged, strict } from './strict-tools.ts';
+import type { EmitRequest } from './strict.ts';
 import {
   type WebSocketBridgeFrame,
   WebSocketUpgradeSocket,
@@ -290,10 +293,14 @@ function defineHttpServer(): HttpServerConstructor {
       incoming?.destroy(responseAbortedError());
     });
     socket.on('drain', () => drained(socket._httpMessage));
-    const exchange = async (): Promise<Response> => {
-      let reply: Promise<Response> | undefined;
+    const { target } = request;
+    const exchange = async (malformed?: Error, emit?: EmitRequest): Promise<PortAnswer> => {
+      let reply: Promise<PortAnswer> | undefined;
       try {
-        if (!socket.destroyed) {
+        if (malformed && !socket.destroyed) {
+          reply = ServerSocket.carry(socket);
+          socketOnError.call(socket, malformed);
+        } else if (!socket.destroyed) {
           const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
           const req = new IncomingMessage(socket);
           incoming = req;
@@ -301,6 +308,13 @@ function defineHttpServer(): HttpServerConstructor {
           receive(req, request, {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
+            excess: () =>
+              judged(
+                ({ excessError }) => excessError(request.headers),
+                (error) => {
+                  if (error && !socket.destroyed) socketOnError.call(socket, error);
+                },
+              ),
           });
           const res = new ServerResponse(req, {
             highWaterMark: socket.writableHighWaterMark,
@@ -309,7 +323,10 @@ function defineHttpServer(): HttpServerConstructor {
           res._keepAliveTimeout = this.keepAliveTimeout;
           res._maxRequestsPerSocket = this.maxRequestsPerSocket;
           res.maxRequestsOnConnectionReached = this.maxRequestsPerSocket === 1;
-          res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
+          res.shouldKeepAlive = !connectionHasToken(
+            headerIn(request.headers, 'connection'),
+            'close',
+          );
           (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
           if (requestStart.hasSubscribers)
             requestStart.publish({ request: req, response: res, socket, server: this });
@@ -336,7 +353,7 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
-          callProgram(() => this.emit('request', req, res));
+          callProgram(() => (emit ? emit(this, req, res) : this.emit('request', req, res)));
         }
       } catch (err) {
         // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
@@ -348,7 +365,17 @@ function defineHttpServer(): HttpServerConstructor {
       socket.destroy();
       throw connectionReset();
     };
-    return new Promise((resolve) => emitConnection(this, socket, () => resolve(runTurn(exchange))));
+    const serve = async (): Promise<PortAnswer> => {
+      if (target === undefined || !isRareHead(request.method, target, request.headers))
+        return runTurn(exchange);
+      const { headError, emitRequest } = await strict().catch((error) => {
+        socket.destroy();
+        throw error;
+      });
+      const malformed = headError(request.method, target, request.headers);
+      return runTurn(() => exchange(malformed, emitRequest));
+    };
+    return new Promise((resolve) => emitConnection(this, socket, () => resolve(serve())));
   };
 
   return Server as unknown as HttpServerConstructor;
@@ -392,6 +419,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const release = holdChannel(channel.name);
   // Until the peer is gone.
   const sockets = new Map<string, Upgraded>();
+  /** The last ones that ended: each host of the port passes a page's `open` on, one maybe after the end. */
+  const ended = new Set<string>();
   let stopped = false;
   const closeIfDrained = (): void => {
     if (stopped && sockets.size === 0) channel.close();
@@ -410,10 +439,10 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const receiveFrame = (frame: WebSocketBridgeFrame): void => {
     const open = sockets.get(frame.cid);
     if (frame.type === 'open') {
-      if (!stopped && !open) accept(frame);
+      if (!stopped && !open && !ended.has(frame.cid)) accept(frame);
     } else if (frame.type === 'probe') {
-      // Its `open` came first: nothing here serves it.
-      if (!stopped && !open) refuse(frame.cid, 'socket hang up');
+      // Its `open` came first: nothing here serves it. A page's comes again from its host.
+      if (!stopped && !open && frame.passed) refuse(frame.cid, 'socket hang up');
     } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
       WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
@@ -439,6 +468,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const accept = (frame: WebSocketBridgeFrame): void => {
     const { cid } = frame;
     const own = frame.headers ?? [];
+    // Its host passes it on, with the cookies.
+    if (frame.headers && !frame.passed) return;
     const sent = headerOf(own, 'sec-websocket-key');
     if (server.listenerCount('upgrade') === 0) {
       // A page has no other way to ask: it hears nobody at its `probe`.
@@ -459,7 +490,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     }
     const key = isValidWebSocketKey(sent) ? sent : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
-    const target = url.pathname + url.search;
+    const target = frame.target ?? url.pathname + url.search;
     const rawHeaders =
       key === sent ? own : createWebSocketUpgradeHeaders({ host: url.host, own, key, protocols });
     let connection: ReturnType<typeof openConnection>;
@@ -484,6 +515,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     const gone = (): void => {
       over.abort();
       sockets.delete(cid);
+      if (ended.size === 1_000) ended.delete(ended.values().next().value as string);
+      ended.add(cid);
       connection.handle.end();
       closeIfDrained();
     };
@@ -498,17 +531,22 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       connection.close();
     });
     const owned = Object.assign(socket, { server });
-    emitConnection(server, socket, () => {
+    const upgrade = (malformed?: Error): void => {
       if (socket.destroyed) return;
       if (headerOverflow(target, rawHeaders, server.maxHeaderSize || maxHeaderSize)) {
         socketOnError.call(owned, headerOverflowError());
+        return;
+      }
+      if (malformed) {
+        socketOnError.call(owned, malformed);
         return;
       }
       const req = new server[kMessages].IncomingMessage(socket);
       req.joinDuplicateHeaders = server.joinDuplicateHeaders ?? false;
       receive(req, {
         method: frame.method ?? 'GET',
-        url: `http://${url.host}${target}`,
+        url: `http://${url.host}/`,
+        target,
         rawHeaders,
         body: null,
         upgrade: true,
@@ -516,6 +554,11 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       req.complete = true;
       // Its last listener left at 'connection'.
       if (!server.emit('upgrade', req, socket, Buffer.alloc(0))) socket.destroy();
+    };
+    emitConnection(server, socket, () => {
+      const method = frame.method ?? 'GET';
+      if (!frame.target || !isRareHead(method, target, [['host', '']])) upgrade();
+      else judged(({ headError }) => headError(method, target, []), upgrade);
     });
   };
 
@@ -538,9 +581,9 @@ function normaliseProtocols(protocols: readonly string[] | undefined): readonly 
   return protocols.filter((protocol) => typeof protocol === 'string' && protocol.length > 0);
 }
 
-function isWebSocketUpgradeRequest(request: Request): boolean {
-  const upgrade = request.headers.get('upgrade');
+function isWebSocketUpgradeRequest({ headers }: PortRequest): boolean {
+  const upgrade = headerIn(headers, 'upgrade');
   if (upgrade?.toLowerCase() !== 'websocket') return false;
-  const connection = request.headers.get('connection');
+  const connection = headerIn(headers, 'connection');
   return connectionHasToken(connection, 'upgrade');
 }
