@@ -224,10 +224,12 @@ export function registerWebStreams(part: WebStreamsPart): void {
   webStreams = part;
 }
 
-// Observe only a synchronous call to the built-in resolver for this name.
+// Observe only a synchronous call to the built-in resolver for this name. True: it is the HTTP client's question.
 let resolvingHost: string | undefined;
-export function noteDnsLookup(host: string): void {
-  if (resolvingHost === host) resolvingHost = undefined;
+export function noteDnsLookup(host: string): boolean {
+  const asked = resolvingHost === host;
+  if (asked) resolvingHost = undefined;
+  return asked;
 }
 export function delegatesDns(host: string, run: () => void): boolean {
   const outer = resolvingHost;

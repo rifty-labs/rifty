@@ -1,0 +1,2 @@
+- Why a `fetch` to another site failed (`[RIFTY_FETCH_FAILED]`) is on stderr before the program hears of it: one that leaves in its `catch`, as `create-react-router`, took the line along.
+- `dns.lookup` of a name outside the project warns once a name (`[RIFTY_DNS_LOOKUP]`): a browser tells no program an address, requests may work all the same. `create-astro` reads the refusal as "Unable to connect to the internet". The error is as before.

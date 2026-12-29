@@ -18,14 +18,15 @@ import { DOMException } from '../../internal/dom-exception.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
+import { onceTold, warnOnce } from '../warn-once.ts';
 import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
 import type { Dispatcher, FetchAlgorithm } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
-import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
+import { outsideHeaders, upgradeHeaders } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
-const { Headers, TypeError: HostTypeError } = globalThis;
+const { Headers, Promise: HostPromise, TypeError: HostTypeError } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
@@ -133,9 +134,11 @@ async function redirectedOutside(
     return await exchange({ ...request, headers });
   } catch (error) {
     if (!browser || request.signal.aborted || !(error instanceof HostTypeError)) throw error;
-    throw noAnswer(new URL(request.url), undefined, (warn) => {
+    const reason = noAnswer(new URL(request.url), undefined, (warn) => {
       if (!end?.aborted) asCaller(warn);
     });
+    await new HostPromise<void>(onceTold);
+    throw reason;
   }
 }
 
@@ -394,12 +397,13 @@ export function createGuestFetch(
         mode: 'cors',
         referrer,
         referrerPolicy: request.referrerPolicy,
-      }).catch((error: unknown) => {
+      }).catch(async (error: unknown) => {
         // An abort rejects with the caller's reason, whatever it is.
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
-        throw refused
-          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
-          : error;
+        if (!refused) throw error;
+        const cause = noAnswer(url, request, owner);
+        await new HostPromise<void>(onceTold);
+        throw new HostTypeError('fetch failed', { cause });
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
     }, requestObject);

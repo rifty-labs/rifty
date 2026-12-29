@@ -1,0 +1,4 @@
+fetch 1 [RIFTY_FETCH_FAILED] no network?
+Promise.any 1 [RIFTY_FETCH_FAILED] no network?
+dns.lookup 1 [RIFTY_DNS_LOOKUP] no network?
+dns.promises.lookup 1 [RIFTY_DNS_LOOKUP] no network?
