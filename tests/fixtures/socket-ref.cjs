@@ -2,38 +2,84 @@
 const http = require('node:http');
 const { fork } = require('node:child_process');
 
-const HOW = ['plain', 'ref', 'unref', 'back', 'late', 'body', 'keep-alive', 'keep-alive unref'];
-const [, , how, port] = process.argv;
-if (how) {
-  const agent = how.startsWith('keep-alive') ? new http.Agent({ keepAlive: true }) : undefined;
-  const req = http.get({ port, path: `/${how.split(' ')[0]}`, agent }, (res) => {
+const HOW = {
+  plain: () => get('/late'),
+  ref: () => get('/late', (socket) => console.log(socket.ref() === socket)),
+  unref: () => get('/late', (socket) => console.log(socket.unref() === socket)),
+  back: () => get('/late', (socket) => socket.unref().ref()),
+  waiting: () => get('/late', (socket) => setTimeout(() => socket.unref(), 100)),
+  body: () => get('/body', undefined, (res) => res.once('data', () => res.socket.unref())),
+  agent: () => get('/late', (socket) => socket.unref(), undefined, { keepAlive: true }),
+  'half an upload': () => post((req) => req.write('start')),
+  'a whole upload': () => post((req) => req.end(Buffer.alloc(3e6, 'a'))),
+  next: () => inTurn('/never'),
+  'next ref': () => inTurn('/late', (socket) => socket.ref()),
+};
+
+function get(path, onSocket, onResponse, options) {
+  const agent = options && new http.Agent(options);
+  const req = http.get({ port: process.argv[3], path, agent }, (res) => {
     console.log(res.statusCode);
-    if (how === 'body') res.once('data', () => res.socket.unref());
+    onResponse?.(res);
     res.on('data', (chunk) => console.log(String(chunk)));
     res.on('end', () => console.log('end'));
   });
-  req.on('socket', (socket) => {
-    if (how === 'ref') console.log(socket.ref() === socket);
-    if (how.endsWith('unref')) console.log(socket.unref() === socket);
-    if (how === 'back') socket.unref().ref();
-    if (how === 'late') setTimeout(() => socket.unref(), 100);
+  if (onSocket) req.on('socket', onSocket);
+}
+
+function post(send) {
+  const req = http.request({ port: process.argv[3], method: 'POST', path: '/upload' });
+  req.on('socket', (socket) => socket.unref());
+  send(req);
+}
+
+/** The second request waits for the first one's socket. */
+function inTurn(path, onSocket) {
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  const port = process.argv[3];
+  http.get({ port, agent, path: '/now' }, (res) => {
+    res.socket.unref();
+    res.resume();
   });
+  const req = http.get({ port, agent, path }, (res) => {
+    console.log('second');
+    res.resume();
+  });
+  if (onSocket) req.on('socket', onSocket);
+}
+
+if (process.argv[2]) {
+  HOW[process.argv[2]]();
   process.on('exit', () => console.log('exit'));
 } else {
+  let got = [];
   const server = http.createServer((req, res) => {
+    let bytes = 0;
+    req.on('data', (chunk) => {
+      bytes += chunk.length;
+    });
+    req.on('close', () => got.push(`${req.url} ${bytes}`));
+    if (req.url === '/now') res.end();
     if (req.url === '/body') res.write('early');
-    setTimeout(() => res.end('answer'), 1500);
+    if (req.url === '/body' || req.url === '/late') setTimeout(() => res.end('answer'), 1000);
   });
   server.listen(0, async () => {
-    for (const how of HOW) {
+    for (const how of Object.keys(HOW)) {
+      got = [];
       const child = fork(__filename, [how, server.address().port], { silent: true });
       let out = '';
       for (const stream of [child.stdout, child.stderr])
         stream.on('data', (chunk) => {
           out += chunk;
         });
+      const late = setTimeout(() => {
+        out += 'does not end';
+        child.kill();
+      }, 5000);
       const code = await new Promise((resolve) => child.on('close', resolve));
-      console.log(`${how}: ${code} ${out.trim().split('\n').join(' ')}`);
+      clearTimeout(late);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      console.log(`${how}: ${code} ${out.trim().split('\n').join(' ')} | ${got.join(', ')}`);
     }
     server.closeAllConnections();
     server.close();

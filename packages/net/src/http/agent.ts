@@ -48,8 +48,8 @@ export interface AgentSocket extends EventEmitter {
   destroy(err?: Error): unknown;
   setTimeout(ms: number): unknown;
   setKeepAlive(enable: boolean, delay: number): unknown;
-  /** A `net.Socket`'s; a transport exchange has no handle to unref. */
   unref?(): unknown;
+  readonly refed?: boolean;
   ref?(): unknown;
 }
 
@@ -122,7 +122,11 @@ function maybeEnableKeylog(this: Keyed, eventName: unknown): void {
 }
 
 /** `_http_agent.js:609` */
+/** Waiting requests that in Node get the freed socket itself, `unref()`ed as it is. */
+const unrefed = new WeakSet<AgentRequest>();
+
 function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: AgentSocket): void {
+  if (unrefed.delete(req)) socket.unref?.();
   req.onSocket(socket);
   const agentTimeout = (agent.options.timeout as number) || 0;
   if (req.timeout === undefined || req.timeout === agentTimeout) return;
@@ -382,6 +386,7 @@ function defineAgent(): AgentConstructor {
       if (requests?.length) {
         // Finished exchanges cannot be reused. removeSocket starts the next waiter.
         if (socket._httpMessage && !carriesBytes(socket)) {
+          if (socket.refed === false) unrefed.add(requests[0] as AgentRequest);
           socket.emit('agentRemove');
           return;
         }

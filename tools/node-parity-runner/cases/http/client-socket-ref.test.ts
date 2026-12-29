@@ -31,7 +31,7 @@ afterAll(async () => {
 });
 
 const program =
-  (onSocket: string, path = '/', onResponse = '') =>
+  (onSocket: string, path = '/', onResponse = '', next = '') =>
   (): ParityCase => ({
     kind: 'http',
     // The host's `fetch` leaves timers in the realm, which would hold the next row.
@@ -39,13 +39,16 @@ const program =
     drainCapMs: 10_000,
     code: `
     const http = require('node:http');
-    const req = http.get(${JSON.stringify(base)} + ${JSON.stringify(path)}, (res) => {
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const base = ${JSON.stringify(base)};
+    const req = http.get(base + ${JSON.stringify(path)}, { agent }, (res) => {
       console.log(res.statusCode);
       ${onResponse}
       res.on('data', (c) => console.log(String(c)));
       res.on('end', () => console.log('end'));
     });
     req.on('socket', (s) => { ${onSocket} });
+    ${next}
   `,
   });
 
@@ -58,6 +61,26 @@ it.each([
   ['unref() while it waits', program('setTimeout(() => s.unref(), 100);'), ''],
   ['unref() in the body', program('', '/body', 'res.socket.unref();'), '200\nearly'],
   ['unref() with a timeout', program("s.unref(); s.setTimeout(300, () => console.log('no'));"), ''],
+  [
+    'unref(), then the next request of the agent',
+    program(
+      '',
+      '/',
+      'res.socket.unref();',
+      "http.get(base + '/', { agent }, () => console.log('no'));",
+    ),
+    ANSWERED,
+  ],
+  [
+    'unref() of half an upload',
+    program(
+      '',
+      '/',
+      '',
+      "http.request(base + '/', { method: 'POST' }).on('socket', (s) => s.unref()).write('start');",
+    ),
+    ANSWERED,
+  ],
   [
     'the setters',
     program(

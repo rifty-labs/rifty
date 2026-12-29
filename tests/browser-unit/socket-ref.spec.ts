@@ -10,7 +10,7 @@ test("socket.unref() lets a program end before another process's server answers"
   page,
 }) => {
   const node = execFileSync(process.execPath, [PROGRAM], { encoding: 'utf8', env: {} });
-  expect(node).toContain('\nunref: 0 true exit\n');
+  expect(node).toContain('\nunref: 0 true exit |');
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-socket-ref',

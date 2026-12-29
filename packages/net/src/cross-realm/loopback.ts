@@ -167,7 +167,10 @@ class RealmExchange {
   onAgain: (() => void) | undefined;
   onHead: ((head: Extract<ExchangeFrame, { type: 'head' }>) => void) | undefined;
 
-  /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
+  /**
+   * The client's socket on its event loop: held while it sends or waits, not while its reader is behind;
+   * past `unref()` as by libuv's requests, until its server has it and what it wrote is away.
+   */
   readonly #socket: SocketTimer | undefined;
   /**
    * The client's word that its program ended: `exit()` parks the thread, whose locks go 2 s later. Not
@@ -176,6 +179,9 @@ class RealmExchange {
    */
   readonly #forget: (() => void) | undefined;
   #waiting = true;
+  #accepted = false;
+  /** What the program wrote waits for the server's reader. */
+  #writing = false;
   readonly #ref: SocketRef | undefined;
 
   /** `lost`: the connection ended with this error before both halves did. */
@@ -213,8 +219,10 @@ class RealmExchange {
 
   /** The peer's reader is there. */
   opened(): void {
+    this.#accepted = true;
     this.#credits += WINDOW_BYTES;
     this.#credited?.();
+    this.#hold(this.#waiting);
   }
 
   /** The server's connection closed; `broken`: with the rest of an upload it did not read. */
@@ -306,16 +314,21 @@ class RealmExchange {
 
   #hold(waiting: boolean): void {
     this.#waiting = waiting;
-    if (this.#sending || (waiting && (this.#ref?.refed ?? true))) this.#socket?.ref?.();
+    const held =
+      (this.#ref?.refed ?? true) ? this.#sending || waiting : !this.#accepted || this.#writing;
+    if (held) this.#socket?.ref?.();
     else this.#socket?.unref?.();
   }
 
   async #credit(): Promise<void> {
     while (this.#credits <= 0 && this.#sending) {
+      this.#writing = true;
+      this.#hold(this.#waiting);
       await new Promise<void>((resolve) => {
         this.#credited = resolve;
       });
     }
+    this.#writing = false;
   }
 
   #stopSending(): void {
