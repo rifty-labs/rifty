@@ -22,13 +22,14 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    | a script inside what is written, before the first `write` returns: `location`, `link.click()` | one | none: `write` took the listeners off |
    | the same script, a click on a link with `target="_blank"` | one | no click heard |
    | any, from a document without a `body`: `document.open()` alone, a `<script>` alone without `close()` | one | none, only `pagehide` |
-   | `mailto:` | none | one: evidence of nothing, item 2 |
+   | `mailto:`, a file by `blob:` | none | one: evidence of nothing, item 2 |
 
    A `srcdoc` frame and one given `src='about:blank'` again have a `navigation.currentEntry`: `navigate` tells the
    address, and their `beforeunload` is no evidence.
 
    A script's `submit()` and `requestSubmit()` there are the program's. A form or a blank `iframe` in a
    shadow root is not: `submit` and `load` do not leave it.
+   Also an `<iframe src="/inner">` in what is written into a window or frame (review of PR 1988; the same before it).
    Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
    frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
@@ -40,8 +41,8 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
    - a form just sent, GET or POST, whatever the query of the host's address: the browser writes a GET form's, so the
      path alone counts: ten seconds.
-   - after a blank window of the program went to `mailto:`, or the user chose to stay in it (a `beforeunload` prompt
-     looks the same either way), at any address: ten seconds, while the window is open.
+   - after a blank window of the program went to `mailto:` or to a file by `blob:`, or the user chose to stay in it (a
+     `beforeunload` prompt looks the same either way), at any address: ten seconds, while the window is open.
    Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
    other's form uses its evidence up, so one window shows the host's page (run: 5 rounds of 6; a second apart, both are right).
    Two of one page are told apart (run: four rounds, COI and no-COI).

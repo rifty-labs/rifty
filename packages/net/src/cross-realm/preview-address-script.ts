@@ -101,6 +101,7 @@ const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries()
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
+const waits = (it) => fresh(it) && attempt(() => !it.win.closed && it.win.document === it.doc);
 const told = (it) => [it.first, it.then ?? it.first, it.read()];
 const known = (it) => told(it).map(({ url }) => url);
 const add = (to, doc, by, event, form, name) => {
@@ -191,7 +192,7 @@ e.stopImmediatePropagation();
 for (const [name, value] of sending.formData) e.formData.append(name, name === '_charset_' && value === 'UTF-8' ? sending.charset : value);
 });
 on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); hide(child); } }, doc);
-if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left.push({ win, doc, at: now() }); });
+if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left = left.filter(waits).concat({ win, doc, at: now() }); });
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
 const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
@@ -264,7 +265,7 @@ const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
 return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
-left = left.filter((it) => fresh(it) && attempt(() => !it.win.closed && it.win.document === it.doc));
+left = left.filter(waits);
 if (!newWindow && (take(left.findIndex(({ win }) => attempt(() => names(win.frameElement)))) || attempt(() => [window, ...children(window)].some((win) => holds(win.document))))) return true;
 return take(left.findIndex(({ win }) => (win === win.parent) === newWindow));
 };
