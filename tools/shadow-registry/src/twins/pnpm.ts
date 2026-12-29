@@ -61,12 +61,17 @@ export function pinnedPnpm(
       `pnpm@${own}`,
       `this project pins pnpm ${wanted} (packageManager in ${dir}/package.json) and pnpm ${own} cannot switch to it here; run npx pnpm@${wanted}, or npm install -g pnpm@${wanted}`,
     );
-  if (/^12\.\d\./.test(wanted) && wanted !== FIRST)
+  if (/^12\.(?:[0-8]|9\.0)(?:\D|$)/.test(wanted))
     throw new NotImplementedError(
       `pnpm@${wanted}`,
       wanted === own
         ? `pnpm publishes its WebAssembly build from ${FIRST} on; use that or a later one`
         : `this project pins it and pnpm publishes its WebAssembly build from ${FIRST} on; set "packageManager": "pnpm@${FIRST}" in ${dir}/package.json`,
+    );
+  if (!/^12\.\d+\.\d+$/.test(wanted))
+    throw new NotImplementedError(
+      `pnpm@${wanted}`,
+      `${wanted === own ? '' : `${dir}/package.json pins pnpm ${wanted}, and `}rifty runs the releases of pnpm 12 alone, from ${FIRST} on; use one of them`,
     );
   return wanted;
 }

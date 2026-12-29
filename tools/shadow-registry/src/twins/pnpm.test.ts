@@ -30,6 +30,7 @@ describe('the pnpm a project pins', () => {
     ['pnpm@12.30.1', {}, '12.30.1'],
     ['pnpm@12.29.0+sha512.0a1b', {}, '12.29.0'],
     ['pnpm@12.9.1', {}, '12.9.1'],
+    ['pnpm@12.9.2', {}, '12.9.2'],
     [undefined, {}, '12.31.0'],
     ['yarn@4.19.0', {}, '12.31.0'],
     ['pnpm@^12.0.0', {}, '12.31.0'],
@@ -47,6 +48,12 @@ describe('the pnpm a project pins', () => {
     ['pnpm@12.9.0', {}, /"pnpm@12\.9\.1"/],
     ['pnpm@11.29.1', {}, /pins pnpm 11\.29\.1 .* run npx pnpm@11\.29\.1/],
     [undefined, { own: '12.5.0' }, /from 12\.9\.1 on/],
+    [
+      'pnpm@13.0.0-alpha.0',
+      {},
+      /pins pnpm 13\.0\.0-alpha\.0, .* releases of pnpm 12 alone, from 12\.9\.1 on/,
+    ],
+    [undefined, { own: '13.0.0-alpha.0' }, /releases of pnpm 12 alone, from 12\.9\.1 on/],
   ])('%j %j is refused by name', (pin, options, text) => {
     expect(() => wanted(pin, options)).toThrow(text);
   });
