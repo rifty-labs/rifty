@@ -243,6 +243,8 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 /** Node's `readStdin` (`internal/process/execution`): the program is fd 0 up to its end. */
 function readStdinProgram(): Promise<string> {
   const { stdin } = globalThis.process;
+  // The loop turns now: what came before fd 0 is read first.
+  startNodeProcessIpc(globalThis.process, true);
   return new PromisePrimordial((resolve, reject) => {
     let source = '';
     stdin.setEncoding('utf8');
@@ -278,6 +280,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetEntryEvaluation();
   forgetUncountedSources();
   const watched = startNodeProcess(opts.vfs, opts.cwd);
+  startNodeProcessIpc(process);
   resetCpuTime();
   const options = nodeStartupOptions();
   // After `--import` a program runs inside the promise that loads the preloads; an eval Worker's script
@@ -442,7 +445,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     refuseInputType();
   };
   groupHooks.programLoader = loader;
-  startNodeProcessIpc(process);
   if (watched !== undefined) {
     try {
       return startWatchMode(loader, watched);

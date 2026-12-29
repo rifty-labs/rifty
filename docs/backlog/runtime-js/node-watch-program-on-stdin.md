@@ -18,4 +18,4 @@ rifty, exit 1: `Not implemented: node.option.--watch (node --watch without a pro
 
 ## Next
 
-The watcher starts a child without a program argument (`fork` wants a path: `backlog/runtime-js/spawn-ipc-stdio-slot`).
+The watcher starts a child without a program argument (`fork` wants a path, `spawn` with an `'ipc'` slot does not).

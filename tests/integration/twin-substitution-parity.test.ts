@@ -968,7 +968,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
 
   it('refuses out-of-range, missing-twin, and entry-drift loudly on real catalogue entries', () => {
     const cases = [
-      { pkg: 'esbuild', badVer: '0.20.2', key: 'esbuild@0.28.2' as TarballKey, spec: 'esbuild' },
+      { pkg: 'esbuild', badVer: '0.16.17', key: 'esbuild@0.28.2' as TarballKey, spec: 'esbuild' },
       {
         pkg: 'rollup',
         badVer: '4.1.0',

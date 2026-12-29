@@ -82,8 +82,7 @@ export interface ExecScriptArgs {
   opts: {
     cwd: string;
     env?: Record<string, string>;
-    __fork?: boolean;
-    serialization?: NodeIpcSerialization;
+    ipc: NodeIpcSerialization | null;
   };
   io: ProcessIO;
   ownHandle: ProcessHandle;
@@ -469,7 +468,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
     let ipcHeld = false;
-    if (a.opts.__fork) {
+    const serialization = a.opts.ipc;
+    if (serialization !== null) {
       const holdIpc = (held: boolean) => () => {
         ipcHeld = held;
         lifecycleWake();
@@ -479,7 +479,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ref: holdIpc(true),
         unref: holdIpc(false),
       });
-      const serialization = a.opts.serialization ?? 'json';
       const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
         childProcess.emit('message', message, undefined),
       );

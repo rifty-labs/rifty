@@ -122,7 +122,7 @@ const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
 
 interface Row {
   readonly title: string;
-  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: Strings }>[];
+  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: object }>[];
   /** The version asked for, where that is the replaced package's. */
   readonly wanted?: string;
 }
@@ -132,13 +132,20 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     Object.fromEntries(names.map((of) => [asker(of), '1.0.0']));
   const overridden = [name, twin].flatMap((of) =>
     VERSIONS[of]!.flatMap((version) =>
-      [{ [of]: version }, { [of]: `^${version}` }, { [`${of}@>=0.1`]: version }].flatMap(
-        (overrides) =>
-          [askFor(name), askFor(name, twin)].map((dependencies) => ({
+      [
+        { [of]: version },
+        { [of]: `^${version}` },
+        { [`${of}@>=0.1`]: version },
+        { [asker(name)]: { [of]: version } },
+      ].flatMap((overrides) =>
+        [askFor(name), askFor(name, twin)].map((dependencies) => {
+          const wanted = Object.values(overrides)[0]!;
+          return {
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
-            steps: [{ dependencies, overrides: overrides as Strings }],
-            ...(of === name && { wanted: Object.values(overrides)[0]! }),
-          })),
+            steps: [{ dependencies, overrides }],
+            ...(of === name && { wanted: typeof wanted === 'string' ? wanted : version }),
+          };
+        }),
       ),
     ),
   );
@@ -159,7 +166,27 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
     wanted: version,
   }));
-  return [...overridden, ...locked, ...fresh];
+  // Rules of several levels: the project's for the package holds, whatever another says of its twin.
+  const older = VERSIONS[twin]![1];
+  const levels = [
+    { [name]: other, [asker(name)]: { [twin]: older } },
+    { [`${name}@>=0.1`]: other, 'asks-more': { [twin]: older } },
+    { [asker(name)]: { [name]: other }, [twin]: older },
+    { [asker(name)]: { [name]: other }, [twin]: `$${twin}` },
+    { [asker(name)]: { [name]: { '.': other, [`${twin}@>=0`]: older } } },
+    { [name]: { [twin]: older } },
+  ].map((overrides, index) => ({
+    title: `overrides ${JSON.stringify(overrides)}`,
+    steps: [
+      {
+        // npm refuses to override what the project itself asks for, but by `$`.
+        dependencies: { ...askFor(name), ...(index === 3 && { [twin]: VERSIONS[twin]![0] }) },
+        overrides,
+      },
+    ],
+    wanted: index < 5 ? other : own,
+  }));
+  return [...overridden, ...levels, ...locked, ...fresh];
 }
 
 it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
