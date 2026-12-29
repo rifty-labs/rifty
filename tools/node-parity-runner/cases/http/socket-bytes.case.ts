@@ -44,7 +44,10 @@ const c: ParityCase = {
     }
     
     const close = 'Connection: close\r\n';
+    let uploading;
     const seen = [];
+    let told = () => {};
+    const tell = (what) => { seen.push(what); told(); };
     const server = http.createServer((req, res) => {
       const { pathname } = new URL(req.url, 'http://x');
       if (pathname === '/chunks') { res.write('one'); setTimeout(() => res.end('two'), 20); }
@@ -60,11 +63,11 @@ const c: ParityCase = {
       else if (pathname === '/break') { res.write('half'); setTimeout(() => res.destroy(), 20); }
       else if (pathname === '/drop') req.socket.destroy();
       else if (pathname === '/short') { res.writeHead(200, { 'content-length': 10 }); res.end('five.'); }
-      else if (pathname === '/open') { res.write('open'); res.on('close', () => seen.push('response closed')); }
+      else if (pathname === '/open') { res.write('open'); res.on('close', () => tell('response closed')); }
       else if (pathname === '/upload') {
-        req.on('data', () => {});
-        req.on('error', (err) => seen.push('upload ' + err.code));
-        req.on('close', () => seen.push('upload closed'));
+        req.on('data', () => uploading());
+        req.on('error', (err) => tell('upload ' + err.code));
+        req.on('close', () => tell('upload closed'));
       }
     });
     server.keepAliveTimeout = 60;
@@ -121,8 +124,10 @@ const c: ParityCase = {
       await talk('server refuses an upload early', (s) => s.write(get('/refuse', 'Content-Length: 100\r\n', 'POST') + 'part'));
       await talk('client leaves', async (s, until) => { s.write(get('/open')); await until('open'); s.destroy(); });
       await talk('client leaves its upload', async (s) => {
+        const came = new Promise((resolve) => { uploading = resolve; });
         s.write(get('/upload', 'Content-Length: 6\r\n', 'POST') + 'one');
-        setTimeout(() => s.destroy(), 50);
+        await came;
+        s.destroy();
       });
       await talk('ended with its request', (s) => s.end(get('/length')));
       await talk('read once it is written', async (s) => {
@@ -130,7 +135,7 @@ const c: ParityCase = {
         await new Promise((resolve) => s.write(get('/large', close), resolve));
         s.resume();
       });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      while (seen.length < 3) await new Promise((resolve) => { told = resolve; });
       console.log(seen.join(', '));
 
       const old = http.createServer((req, res) => res.end('old'));
@@ -149,8 +154,9 @@ const c: ParityCase = {
       const s = new net.Socket();
       const state = (at) => states.push([at, s.connecting, s.pending, s.readyState, s.destroyed].join(' '));
       state('new');
-      s.setNoDelay(true).setKeepAlive(true, 1000).setTimeout(40);
-      s.connect(server.address().port, 'localhost', () => { state('connect'); });
+      // The limit of an idle connection, and none before it: a slow connect would meet it first.
+      s.setNoDelay(true).setKeepAlive(true, 1000).setTimeout(0);
+      s.connect(server.address().port, 'localhost', () => { state('connect'); s.setTimeout(40); });
       state('connecting');
       s.once('timeout', () => { state('timeout'); s.end(); });
       s.resume();
@@ -171,20 +177,21 @@ const c: ParityCase = {
       await once(deaf.listen(0), 'listening');
       const upload = net.connect(deaf.address().port);
       const part = Buffer.alloc(1 << 20);
-      const told = [];
-      upload.on('error', (err) => told.push(err.message + ' ' + err.syscall));
+      const lost = [];
+      upload.on('error', (err) => lost.push(err.message + ' ' + err.syscall));
       upload.write(get('/', 'Content-Length: ' + 64 * part.length + '\r\n', 'POST'));
-      for (let i = 0; i < 64; i++) upload.write(part, (err) => { if (err) told.push(err.code); });
-      await new Promise((resolve) => upload.on('close', (bad) => { told.push('close ' + bad); resolve(); }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      const parts = Array.from({ length: 64 }, () => new Promise((resolve) => upload.write(part, (err) => { if (err) lost.push(err.code); resolve(); })));
+      await new Promise((resolve) => upload.on('close', (bad) => { lost.push('close ' + bad); resolve(); }));
+      await Promise.all(parts);
       deaf.close();
-      console.log('upload lost: ' + [...new Set(told)].join(', '));
+      console.log('upload lost: ' + [...new Set(lost)].join(', '));
 
       await talk('server closes', async (s, until) => {
         server.keepAliveTimeout = 60_000;
+        const answered = new Promise((resolve) => server.once('request', (req, res) => res.on('close', resolve)));
         s.write(get('/length'));
         await until('whole');
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await answered;
         server.close();
       });
       const port = 1;
@@ -196,6 +203,7 @@ const c: ParityCase = {
         await new Promise((resolve) => socket.on('close', (bad) => { events.push('close ' + bad); resolve(); }));
         console.log(events.join(', '), socket.destroyed);
       }
+      console.log('told', seen.length);
       clearInterval(alive);
     });
   `,
