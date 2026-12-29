@@ -3,10 +3,9 @@
  * (`lib/dns.js`, `lib/internal/dns/{callback_resolver,promises}.js`), this machine's own name, and a
  * refusal by name for the rest.
  */
-import { NotImplementedError, admitPool, nodeInternals, primordials } from '@riftydev/io';
-import { bindFrame, isIP } from '@riftydev/io/internal';
-import { forItsProcess } from '../process-bootstrap-identity.ts';
-import { queueRequestTurn } from '../timers.ts';
+import { NotImplementedError, nodeInternals, primordials } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
+import { askPool } from '../pool-request.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import { EINVAL, ErrnoException } from './system-error.ts';
 
@@ -44,22 +43,15 @@ function addressOf(text: unknown): AddressHandle | undefined {
   return undefined;
 }
 
-/** `kind`: as `process.getActiveResourcesInfo()` names the request; it names none of c-ares'. */
-const askPool = (answer: () => void, kind?: string): unknown =>
-  queueRequestTurn(
-    bindFrame(() => admitPool(answer)),
-    kind,
-  );
-
 type Answer = (error: Error | null, ...values: string[]) => void;
 
 function askService(address: unknown, port: unknown, answer: Answer): void {
   const bits = (addressOf(address) as AddressHandle).bits;
   const service = `${+(port as string)}`;
-  const tell = forItsProcess(() => {
+  const tell = () => {
     if (bits === 1n || bits === 0xffff7f000001n) answer(null, 'localhost', service);
     else answer(new NotImplementedError(`dns.lookupService('${address}')`));
-  });
+  };
   askPool(tell, 'GetNameInfoReqWrap');
 }
 function checkService(address: unknown, port: unknown): void {
@@ -89,7 +81,7 @@ export function reverse(name: string, callback: Answer): void {
   validateFunction(callback, 'callback');
   const error = badName(name);
   if (error) throw error;
-  askPool(forItsProcess(() => callback(unanswered(name))));
+  askPool(() => callback(unanswered(name)));
 }
 
 /** What `dns.resolve` takes as `rrtype`. */
@@ -120,19 +112,16 @@ export function resolveRecords(of: string, args: readonly unknown[]): void {
   validateString(name, 'name');
   validateFunction(callback, 'callback');
   const tell = callback as (error: unknown, found?: unknown[]) => void;
-  askPool(
-    forItsProcess(() => {
-      let found: unknown[];
-      try {
-        found = records(of, name, given);
-      } catch (error) {
-        tell(error);
-        return;
-      }
-      tell(null, found);
-    }),
-    'QueryReqWrap',
-  );
+  askPool(() => {
+    let found: unknown[];
+    try {
+      found = records(of, name, given);
+    } catch (error) {
+      tell(error);
+      return;
+    }
+    tell(null, found);
+  }, 'QueryReqWrap');
 }
 
 export const promises = {
@@ -140,16 +129,13 @@ export const promises = {
     if (of === '' && given !== undefined) checkRecord(given);
     validateString(name, 'name');
     return new HostPromise((resolve, reject) =>
-      askPool(
-        forItsProcess(() => {
-          try {
-            resolve(records(of, name, given));
-          } catch (error) {
-            reject(error);
-          }
-        }),
-        'QueryReqWrap',
-      ),
+      askPool(() => {
+        try {
+          resolve(records(of, name, given));
+        } catch (error) {
+          reject(error);
+        }
+      }, 'QueryReqWrap'),
     );
   },
   lookupService(...args: unknown[]): Promise<unknown> {

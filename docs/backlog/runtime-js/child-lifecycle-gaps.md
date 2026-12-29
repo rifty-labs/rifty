@@ -262,3 +262,7 @@ even though the pipeline still needs the tail.
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.
+
+In-process, 2026-12-29: a child whose only work is `crypto.subtle.digest(...)` started from the answer of another ends after
+the first (Node: runs on). The hold of `host-async-keepalive.ts` counts for the realm; `dns` had the same and has it
+no more (parity `dns/same-realm-child`). `crypto.randomBytes`, `pbkdf2`, `generateKeyPair`, `zlib`, `fs` and `exec` hold.
