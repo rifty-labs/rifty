@@ -105,11 +105,13 @@ test('what a closed pair shared goes while its thread lives', async ({ page }) =
 // A thread that has much to do closes its ends late; those closed here are forgotten all the same. One pair at
 // a time, so the count is exact: the ends of a thread are swept at each 64th.
 const BUSY = `const words = [];
+let moving = false;
 const Shared = globalThis.SharedArrayBuffer;
 globalThis.SharedArrayBuffer = new Proxy(Shared, {
   construct(target, args, self) {
     const buffer = Reflect.construct(target, args, self);
-    if (args[0] === 16) words.push(new WeakRef(buffer));
+    // Made as a port moves: the words of its pair, and two logs, which grow.
+    if (moving && !buffer.growable) words.push(new WeakRef(buffer));
     return buffer;
   },
 });
@@ -122,7 +124,9 @@ const turn = (ms) => new Promise((done) => setTimeout(done, ms));
   await once(thread, 'message');
   for (let i = 0; i < 641; i++) {
     const { port1, port2 } = new MessageChannel();
+    moving = true;
     thread.postMessage(port2, [port2]);
+    moving = false;
     port1.close();
     await once(port1, 'close');
   }
