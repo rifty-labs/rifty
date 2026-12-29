@@ -281,6 +281,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
 | 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
+| 0745 | npm install adds the WebAssembly build a napi-rs package declares and does not list |
 
 ### playground
 

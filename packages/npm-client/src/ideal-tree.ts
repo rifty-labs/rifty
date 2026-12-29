@@ -54,6 +54,8 @@ export interface IdealTreeRequest {
   readonly rm?: readonly string[];
   /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
   readonly held?: readonly string[];
+  /** Of packages rifty adds: their conflicts are not the user's, neither told nor fatal. */
+  readonly isOwn?: boolean;
 }
 
 export interface Npm {
@@ -113,9 +115,14 @@ export function createNpm(host: NpmHost): Npm {
       if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
       return found;
     },
-    hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
+    hostProcess(
+      { ...host, warn: (heading, text) => isMuted || host.warn?.(heading, text) },
+      (conflict) => npm.eresolve.explain(conflict, PLAIN, 2),
+    ),
   ) as ArboristModules;
-  const arboristOver = (lock: string | null) => {
+  let isMuted = false;
+  const arboristOver = (lock: string | null, isOwn = false) => {
+    isMuted = isOwn;
     overlay.set(joinPath(cwd, 'package-lock.json'), lock);
     return new npm.Arborist({
       path: cwd,
@@ -125,16 +132,17 @@ export function createNpm(host: NpmHost): Npm {
       ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
+      ...(isOwn && { strictPeerDeps: false }),
       packumentCache: new Map(), // pacote's; the registry client has its own
     });
   };
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, rm, held = [] } = {}) {
+    async idealTree({ lock, record }, { add, rm, held = [], isOwn } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
-      const arborist = arboristOver(lock);
+      const arborist = arboristOver(lock, isOwn);
       const load = arborist.loadVirtual.bind(arborist);
       arborist.loadVirtual = async (options) => {
         const tree = await load(options);

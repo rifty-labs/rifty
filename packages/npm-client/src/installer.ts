@@ -28,6 +28,7 @@ import {
 import { placedPackages } from './install-tree.ts';
 import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
+  absentBuildsOf,
   dropTreeRecord,
   finishedPackages,
   installedEntries,
@@ -404,7 +405,10 @@ export async function install(
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
-      { lock: existingLockfile, record: recorded, frozen: isFrozen },
+      {
+        ...{ lock: existingLockfile, record: recorded, frozen: isFrozen },
+        absentBuilds: absentBuildsOf(recorded),
+      },
       downloads,
       source !== 'eddy',
     );
@@ -443,6 +447,8 @@ export async function install(
         ...([acquisition.name, acquisition.version] as const),
       );
   const lockfile = recordShadowSubstitutionPlan(tree.lockfile, shadowPlan);
+  const saved =
+    tree.saved === tree.lockfile ? lockfile : recordShadowSubstitutionPlan(tree.saved, shadowPlan);
   /** What a recipe stands on: its own install scripts and patches have no place there. */
   const twinPaths = new Set(
     shadowPlan.substitutions.map((fact) => registryAcquisitionInstallPath(fact)),
@@ -597,23 +603,29 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
   );
-  if (scripts || isFrozen)
+  // A binding is in no lock: the record alone tells it is there.
+  if (scripts || isFrozen || resolved.bindings.length + resolved.absentBuilds.length > 0)
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,
       lockfile,
       new Set(paths.filter((path) => !removed.has(path))),
+      resolved.absentBuilds,
     );
   throwIfAborted(opts.signal);
+  for (const { of, name, version } of resolved.bindings)
+    substitutions.line(
+      `npm: ${of} runs on its WebAssembly build ${name}@${version}, which it does not list`,
+    );
   substitutions.flush();
   const result: InstallResult = {
     packages: installedPackages.map(({ package: pkg }) => pkg),
-    lockfile,
+    lockfile: saved,
     conflicts: [],
     ...(Object.keys(skipped).length === 0 ? {} : { skippedOptionalDependencies: skipped }),
     ...(scripts ? { installScripts: scripted.filter(({ owner }) => !removed.has(owner)) } : {}),
