@@ -1,0 +1,1 @@
+- OPFS replica: deleting a file or a directory, and renaming one, costs what is deleted or moved, not the size of the project. What is stored is the same, byte for byte.

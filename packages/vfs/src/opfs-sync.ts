@@ -28,6 +28,7 @@ import {
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
   assertMissWalk,
+  byDepth,
   dirEntry,
   entryImage,
   fileEntry,
@@ -35,6 +36,7 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  subtreePaths,
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
@@ -81,6 +83,8 @@ export class OpfsFsSync implements FsSync {
 
   private readonly root: FileSystemDirectoryHandle;
   private readonly replica: ReplicaPersistence | undefined;
+  /** Each indexed path is among its parent's children. Not per-file ({@link openSync}), nor once a removal threw. */
+  private linked: boolean;
   /**
    * Synchronous file-content cache (ADR-0072). `readFileBytesSync` /
    * `writeFileSync` operate on this map so they never need a mid-call async
@@ -144,6 +148,7 @@ export class OpfsFsSync implements FsSync {
     }
     this.root = root;
     this.replica = options.replica;
+    this.linked = options.replica !== undefined;
     if (this.replica && !paired) throw new TypeError('Replica requires its paired native surface');
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
@@ -959,8 +964,11 @@ export class OpfsFsSync implements FsSync {
       // Match Node `fs.rmSync` ENOTEMPTY message — single code across backends.
       throw new VfsError('ENOTEMPTY', path, `ENOTEMPTY: directory not empty, rmdir '${path}'`);
     }
+    const { linked } = this;
+    this.linked = false; // as it stays when the recursion is too deep
     this.detachChild(normalized);
     this.removeSubtree(normalized);
+    this.linked = linked;
     this.persistRmAsync(normalized, recursive);
   }
 
@@ -1062,14 +1070,9 @@ export class OpfsFsSync implements FsSync {
       this.detachChild(d);
       this.removeSubtree(d);
     }
-    // Snapshot the src subtree paths BEFORE mutating, then re-key index /
-    // content / times across each — preserving the entry objects so the
-    // `times` mtime survives (the ADR-0090 win). Open handles point at the
-    // OLD on-disk file (which the async persist removes), so close+drop them;
-    // a fresh handle opens lazily on next access.
-    const moved = [...this.index.keys()]
-      .filter((p) => p === s || p.startsWith(`${s}/`))
-      .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
+    // Snapshot the src subtree paths BEFORE mutating, then re-key index / content / times: the same
+    // entry objects, mtime kept (ADR-0090). Open handles are of the OLD file on disk: closed below.
+    const moved = subtreePaths(this.index, s, this.linked);
     this.detachChild(s);
     const dirCreates = new Set<string>();
     // A link moves only in the replica (the per-file tree has none): its new path is imaged.
@@ -1141,10 +1144,7 @@ export class OpfsFsSync implements FsSync {
       async (operation) => {
         try {
           if (fileMoves.length > 0 && !surface) return;
-          const orderedDirs = [...dirCreates].sort(
-            (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
-          );
-          for (const dir of orderedDirs) {
+          for (const dir of [...dirCreates].sort(byDepth)) {
             await this.persistDirectoryPath(dir, true);
             this.ledger.heal(dir, operation.sequence, true);
             this.ledger.healAncestors(dir, operation.sequence);

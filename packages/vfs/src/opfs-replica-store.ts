@@ -9,6 +9,7 @@ import { OpfsPreloadError } from './opfs-preload.ts';
 import {
   type CommittedReplicaEntry,
   ReplicaCorruptionError,
+  type ReplicaEntries,
   applyReplicaRecords,
   decodeHead,
   decodeSegment,
@@ -127,7 +128,7 @@ async function writeNative(
 interface LoadedReplica {
   readonly segments: readonly string[];
   readonly sizes: readonly number[];
-  readonly entries: Map<string, CommittedReplicaEntry>;
+  readonly entries: ReplicaEntries;
   readonly images: readonly ReplicaImage[];
 }
 
@@ -161,7 +162,7 @@ async function load(root: FileSystemDirectoryHandle): Promise<LoadedReplica> {
 }
 
 export class OpfsReplicaStore implements ReplicaPersistence {
-  #entries: Map<string, CommittedReplicaEntry>;
+  #entries: ReplicaEntries;
   #segments: readonly string[];
   #sizes: readonly number[];
   #closing = false;
@@ -304,7 +305,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     // HEAD is not touched before one of these is on the disk.
     const write = async (base: boolean, content: readonly ReplicaRecord[]) => {
       const encoded = await encodeSegment(content, paths);
-      const entries = base ? emptyReplicaEntries() : new Map(this.#entries);
+      const entries = base ? emptyReplicaEntries() : this.#entries.next();
       applyReplicaRecords(entries, encoded.records);
       await writeNative(this.root, segmentName(encoded.digest), encoded.bytes);
       return { base, encoded, entries };
@@ -365,7 +366,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
   private fits(records: readonly ReplicaRecord[]): boolean {
     try {
       applyReplicaRecords(
-        new Map(this.#entries),
+        this.#entries.next(),
         records.map((record) => ({ record, location: null })),
       );
       return true;

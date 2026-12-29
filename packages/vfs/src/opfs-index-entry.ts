@@ -1,7 +1,7 @@
 import { VfsError, linkAt } from './errors.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaImage } from './opfs-replica-types.ts';
-import { basenameNormalized, dirnameNormalized } from './path.ts';
+import { basenameNormalized, dirnameNormalized, segments } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
   DEFAULT_FILE_MODE,
@@ -65,6 +65,33 @@ export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: strin
   const parent = index.get(dirnameNormalized(path));
   if (index.get(path)?.kind === 'dir' && parent?.children?.has(basenameNormalized(path)))
     parent.subdirs = (parent.subdirs ?? 0) - 1;
+}
+
+/** Parents first, then as the names collate. */
+export const byDepth = (a: string, b: string) =>
+  segments(a).length - segments(b).length || a.localeCompare(b);
+
+/**
+ * `root` (indexed, not `/`) and all below it, parents first. `linked`: every indexed path is among its
+ * parent's children, so only the subtree is walked. Paths that collate alike (`é` in its two
+ * spellings) keep the order of the index, which only the whole index tells.
+ */
+export function subtreePaths(
+  index: ReadonlyMap<string, IndexEntry>,
+  root: string,
+  linked: boolean,
+): string[] {
+  if (linked) {
+    const paths = [root];
+    for (const path of paths)
+      for (const name of index.get(path)?.children ?? []) paths.push(`${path}/${name}`);
+    paths.sort(byDepth);
+    if (paths.every((path, i) => i === 0 || byDepth(paths[i - 1] as string, path) !== 0))
+      return paths;
+  }
+  return [...index.keys()]
+    .filter((path) => path === root || path.startsWith(`${root}/`))
+    .sort(byDepth);
 }
 
 /** The index entry a stored replica image is. */
