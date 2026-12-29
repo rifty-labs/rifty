@@ -1,2 +1,1 @@
 - CI checks that the no-COI writer process ends while the project's final OPFS write is held. The page can keep its preview Worker until teardown (#2038).
-- The `node --watch` signals test keeps the old process alive through every save, so a slow editor still exercises a single restart.
