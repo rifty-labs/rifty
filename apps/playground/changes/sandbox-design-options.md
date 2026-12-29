@@ -6,9 +6,9 @@
 - Search commands, files and projects with Ctrl+K or Cmd+K. Saving a scratch
   before switching now starts only the selected project. When editor tabs
   overflow, use the tab list or arrow keys.
-- Chat offers direct model setup. Use Split to fold the sidebar and view
-  code and preview together while chatting.
+- Chat offers direct model setup. Split temporarily folds the tree when
+  needed. Choose Editor or Preview to get it back.
 - The terminal adapts to window height until resized manually. The active
   project's menu can export its archive once the project stops.
-- Stop the project server or run the project again from the header. The CLI
-  report opens its entry file and shows the result of the last run.
+- Stop the project server or run the project again from the header. CLI
+  projects start with a taller terminal so the report fits on a laptop.

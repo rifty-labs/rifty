@@ -1,5 +1,5 @@
 import { type Locator, expect, test } from '@playwright/test';
-import { bootProjectFiles } from './helpers/playground.ts';
+import { bootProjectFiles, openPresetForLane, terminalBuffer } from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -117,4 +117,167 @@ test('the selected port stays legible next to preview actions at phone width', a
   await expect(page.getByRole('button', { name: 'Show editor', exact: true })).toBeInViewport({
     ratio: 0.99,
   });
+});
+
+test('Split keeps the view switch, restores the tree and leaves the running page intact', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const heading = page.frameLocator('[data-testid=preview] iframe').getByRole('heading', {
+    name: 'Workspace anatomy',
+  });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+  const live = await heading.elementHandle();
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const group = page.getByRole('group', { name: 'Workspace view', exact: true });
+  const split = group.getByRole('button', { name: 'Split editor and preview' });
+  const editor = group.getByRole('button', { name: 'Show editor' });
+  const preview = group.getByRole('button', { name: 'Show preview' });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const anchor = (await bounds(group)).right;
+  await split.press('Enter');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(split).toBeFocused();
+  expect((await bounds(group)).right).toBeCloseTo(anchor, 0);
+  await expect(tree).toBeHidden();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByTestId('editor')).toBeInViewport();
+  await editor.press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(tree).toBeVisible();
+  await expect(page.getByTestId('preview')).toBeHidden();
+  await expect(page.getByTestId('terminal')).toBeInViewport();
+  await split.click();
+  await preview.click();
+  await expect(tree).toBeVisible();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByTestId('editor')).toBeHidden();
+  await split.click();
+  await page.getByRole('button', { name: 'Show files panel' }).click();
+  await expect(editor).toHaveAttribute('aria-pressed', 'true');
+  await expect(tree).toBeVisible();
+  expect(await live.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test('CLI shows the entire report by default and respects a manual console height', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openPresetForLane(page, 'cli-report');
+  const done = '[cli] completed with exit code 0';
+  await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
+  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
+  await expect.poll(output).toContain('[cli] package report');
+  expect(await output()).toContain(done);
+  const resize = page.getByRole('separator', { name: 'Resize console' });
+  const height = () => bounds(page.getByTestId('terminal-panel')).then((rect) => rect.height);
+  const initial = await height();
+  await resize.press('Shift+ArrowDown');
+  const manual = await height();
+  expect(manual).toBeLessThan(initial);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(height).toBe(manual);
+  await resize.press('Enter');
+  await expect.poll(height).toBeGreaterThan(manual);
+  await expect.poll(output).toContain('[cli] package report');
+  expect(await output()).toContain(done);
+});
+
+test('compact status identifies the storage at risk and formats the language name', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const label = page.locator('.rf-status__language');
+  await expect.soft(label).toHaveText('JavaScript');
+  const badge = page.locator('[data-storage-badge]');
+  for (const width of [700, 620, 540]) {
+    await page.setViewportSize({ width, height: 720 });
+    const visible = await badge.innerText();
+    expect.soft(visible).toMatch(/storage.*(?:may be cleared|persistent|unknown)/i);
+    expect(await badge.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
+test('Split keeps the full port and all three view labels at the minimum preview width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const host = page.locator('.rf-preview__host');
+  await expect(host).toContainText(':5174', { timeout: 60_000 });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const split = page.getByRole('button', { name: 'Split editor and preview' });
+  await split.click();
+  const preview = page.getByTestId('preview');
+  for (const width of [1280, 1220, 1184, 1440, 1420]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(split).toHaveAttribute('aria-pressed', 'true');
+    await expect(preview).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() => host.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect(split.getByText('Split')).toBeVisible();
+    await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeInViewport({
+      ratio: 0.99,
+    });
+  }
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect(preview).toBeHidden();
+  await expect(page.getByTestId('terminal')).toBeVisible();
+  await page
+    .getByTestId('ai-panel')
+    .getByRole('button', { name: 'Close chat', exact: true })
+    .click();
+  await expect(preview).toBeInViewport();
+});
+
+test('the compact catalog fits two complete server starters with their descriptions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await page.goto('/');
+  const gallery = page.getByTestId('gallery');
+  const socket = gallery.locator('[data-preset=socket-lab]');
+  await expect(socket).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const descriptions = gallery.locator('.rf-starters__blurb');
+  const sizes = await descriptions.evaluateAll((rows) =>
+    rows.map((el) => el.getBoundingClientRect().height),
+  );
+  expect(new Set(sizes).size).toBe(1);
+  expect((await bounds(socket)).bottom).toBeLessThan(
+    (await bounds(page.locator('.rf-launcher__footer'))).top,
+  );
+});
+
+test('saving a scratch in place keeps the project list and toolbar steady', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  const toolbar = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  const tile = await bounds(launcher.locator('.rf-scratch__tile'));
+  const reset = await bounds(toolbar);
+  const panel = await bounds(launcher);
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const saved = launcher.locator('.rf-pcard__tile');
+  await expect(saved).toBeVisible({ timeout: 60_000 });
+  expect(await bounds(saved)).toEqual(tile);
+  expect(await bounds(toolbar)).toEqual(reset);
+  expect(await bounds(launcher)).toEqual(panel);
+});
+
+test('each terminal shows its own shell controls in Help', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+  const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
+  await hint.locator('summary').click();
+  await expect(hint.locator('kbd')).toHaveText('Enter');
+  await expect(hint.getByText('+', { exact: true })).toBeVisible();
+  await expect(hint).toContainText('Use + to open another shell while a program is running.');
+  await expect(hint).toContainText('running programs own stdin');
 });

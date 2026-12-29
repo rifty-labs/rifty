@@ -9,13 +9,13 @@ import {
 } from '../glue/layout-store.ts';
 import { clampSize } from '../glue/splitter-size.ts';
 
-type Surface = 'editor' | 'preview' | 'terminal';
+type Surface = 'editor' | 'preview' | 'terminal' | 'work' | 'split';
 const RAIL_WIDTH = 46;
 export type LayoutController = ReturnType<typeof useLayout>;
 
 // Persist user preferences. The live bounds include banners, chat and compact navigation,
 // none of which should overwrite a desktop size (ADR-0747).
-export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
+export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isCli: () => boolean) {
   const storage = browserLocalStorage();
   const initial = loadLayout(storage);
   const [sidebarW, setSidebarW] = createSignal(initial.sidebarW);
@@ -28,7 +28,6 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
-  const sidebarCollapsed = () => (compact() ? !drawer() : collapsed());
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -57,12 +56,18 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
       width - chat - (reservePreview ? minSplit : minEditor) - 2,
       ...LAYOUT_BOUNDS.sidebarW,
     );
-    const side = rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
-    // Each splitter owns a single track, with a wider pointer target on top of its neighbours.
-    const available = width - chat - side - 2;
+    const preferredSide = rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
+    // Split can borrow the tree's space without changing the user's sidebar preference.
+    const columns = width - chat - 2;
+    const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
+    const temporaryRail = splitWithRail && focus() === 'split';
+    const side = temporaryRail ? RAIL_WIDTH : preferredSide;
+    const available = columns - side;
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
-    const defaultConsole = clampSize(height / 4, 174, 256);
+    const defaultConsole = isCli()
+      ? clampSize(height * 0.4, 275, 350)
+      : clampSize(height / 4, 174, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -74,23 +79,29 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
       preview: Math.min(previewW(), maxPreview),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
-      splitWithRail: available < minSplit && width - chat - RAIL_WIDTH - 2 >= minSplit,
+      splitWithRail,
+      temporaryRail,
     };
   });
+  const sidebarCollapsed = () => (compact() ? !drawer() : collapsed() || geometry().temporaryRail);
   const mode = createMemo(() => {
     if (focus() === 'terminal') return 'terminal';
     if (!hasPreview()) return 'work';
+    if (focus() === 'split' && !geometry().canSplit) return 'work';
     return focus() ?? (geometry().canSplit ? 'split' : 'work');
   });
   const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
   createEffect(() => {
     if (!compact()) setDrawer(false);
     if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
+    if (focus() === 'split' && !geometry().splitWithRail) setFocus(undefined);
+    if (focus() === 'work' && !hasChat()) setFocus(undefined);
   });
 
   function selectView(next: SidebarView) {
     const hide = !sidebarCollapsed() && view() === next;
     batch(() => {
+      if (geometry().temporaryRail) setFocus(undefined);
       setView(next);
       if (compact()) setDrawer(!hide);
       else {
@@ -115,13 +126,9 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
   function toggleFocus(surface: Surface) {
     setFocus((f) => (f === surface ? undefined : surface));
   }
-  function splitWithRail() {
-    if (!geometry().splitWithRail) return;
-    batch(() => {
-      setFocus(undefined);
-      setCollapsed(true);
-      persist();
-    });
+  function showView(view: 'work' | 'split' | 'preview') {
+    const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
+    setFocus(view === natural ? undefined : view);
   }
   return {
     geometry,
@@ -131,7 +138,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),
     toggleFocus,
-    splitWithRail,
+    showView,
     revealEditor,
     revealTerminal,
     restore: () => setFocus(undefined),

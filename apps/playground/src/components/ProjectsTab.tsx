@@ -99,7 +99,9 @@ export function ProjectsTab(props: {
       </Show>
 
       <Show when={props.projects.length}>
-        <div class="rf-projects__label">Saved projects · {props.projects.length}</div>
+        <div class="rf-projects__label">
+          Saved projects<Show when={props.filtered}> · {props.projects.length}</Show>
+        </div>
       </Show>
 
       <div class="rf-projects__grid">

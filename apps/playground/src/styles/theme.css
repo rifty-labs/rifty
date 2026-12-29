@@ -1254,6 +1254,8 @@ body {
   background: var(--rf-hover);
 }
 .rf-terminal-modehint__body {
+  display: grid;
+  gap: 7px;
   position: absolute;
   top: 35px;
   right: 0;
@@ -1284,29 +1286,17 @@ body {
   font-weight: 600;
 }
 
-.rf-terminal-modehint__actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-}
-.rf-terminal-modehint__action {
-  display: inline-grid;
-  place-items: center;
-  height: 22px;
-  padding: 0 7px;
+.rf-terminal-modehint__body small {
+  border-top: 1px solid var(--rf-line-strong);
+  padding-top: 7px;
   color: var(--rf-text-faint);
-  background: var(--rf-inset);
-  border: 1px solid var(--rf-line-panel);
-  border-radius: var(--rf-r-xs);
-  font: 400 11px / 14px var(--rf-font-mono);
-  cursor: pointer;
+  font-size: 12px;
 }
-.rf-terminal-modehint__action:hover,
-.rf-terminal-modehint__action:focus-visible {
+.rf-terminal-modehint__body strong {
+  padding: 0 4px;
+  border: 1px solid var(--rf-line-strong);
+  border-radius: var(--rf-r-xs);
   color: var(--rf-text);
-  border-color: var(--rf-line-strong);
-  outline: none;
 }
 .rf-terminal-find {
   position: absolute;
@@ -1777,8 +1767,8 @@ body {
 :is(.rf-palette__list, .rf-launcher__content)[data-more] + footer::before {
   content: "";
   position: absolute;
-  inset: -23px 0 100%;
-  background: linear-gradient(transparent, var(--rf-bar));
+  inset: -25px 0 calc(100% + 1px);
+  background: linear-gradient(transparent, var(--rf-bar) 70%);
   pointer-events: none;
 }
 @media (max-width: 530px) {
@@ -1790,7 +1780,7 @@ body {
     margin-left: auto;
   }
 }
-:is(.rf-palette__footer, .rf-launcher__footer) kbd {
+:is(.rf-palette__footer, .rf-launcher__footer, .rf-terminal-modehint__body) kbd {
   color: var(--rf-text-dim);
   font: 500 11.5px / 18px var(--rf-font-sans);
   padding-inline: 5px;
@@ -1890,13 +1880,14 @@ button.rf-status__item:disabled {
   .rf-statusbar {
     padding: 0 4px;
   }
-  .rf-status__storage-label {
+}
+@media (max-width: 590px) {
+  .rf-status__coi {
     display: none;
   }
 }
-@media (max-width: 490px) {
-  .rf-status__scope,
-  .rf-status__coi {
+@media (max-width: 515px) {
+  .rf-status__scope {
     display: none;
   }
   .rf-status__branch {
@@ -2280,10 +2271,6 @@ button.rf-status__item:disabled {
   scrollbar-gutter: stable both-edges;
   scrollbar-color: #53555f transparent;
 }
-.rf-launcher__content:has(.rf-pcard[data-project]) {
-  flex-basis: max-content;
-  min-height: min(308px, 100dvh - 245px);
-}
 .rf-launcher__empty {
   display: grid;
   justify-items: center;
@@ -2410,6 +2397,11 @@ button.rf-status__item:disabled {
 .rf-projects {
   padding-top: 10px;
 }
+.rf-projects:has(.rf-projects__toolbar) {
+  display: flex;
+  flex-direction: column;
+  min-height: min(296px, 100dvh - 257px);
+}
 .rf-scratch,
 .rf-pcard,
 .rf-pcard__row1,
@@ -2425,9 +2417,9 @@ button.rf-status__item:disabled {
 }
 .rf-scratch,
 .rf-pcard {
-  padding: 14px;
+  padding: 13px 12px;
   border-radius: 9px;
-  gap: 13px;
+  gap: 14px;
 }
 .rf-scratch {
   background: var(--rf-inset);
@@ -2448,7 +2440,7 @@ button.rf-status__item:disabled {
   gap: 8px;
 }
 .rf-scratch__sub {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .rf-scratch__dot {
   height: 6px;
@@ -2464,7 +2456,7 @@ button.rf-status__item:disabled {
   flex-wrap: wrap;
   color: var(--rf-text-faint);
   font-size: 12.5px;
-  margin: 22px 10px 0;
+  margin: auto 10px 0;
   padding: 15px 0 5px;
   border-top: 1px solid var(--rf-divider);
 }
@@ -2483,12 +2475,14 @@ button.rf-status__item:disabled {
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
+.rf-projects__grid:has(.rf-pcard--new) {
+  padding-bottom: 22px;
+}
 .rf-pcard {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 30px;
   gap: 2px 18px;
-  padding: 13px 12px;
   cursor: pointer;
   color: var(--rf-text);
 }
@@ -2504,11 +2498,11 @@ button.rf-status__item:disabled {
   cursor: default;
 }
 .rf-pcard__row1 {
-  gap: 14px;
+  gap: 8px;
 }
 .rf-pcard__tile {
   background: var(--rf-bar);
-  margin-bottom: -21px;
+  margin: 0 6px -20px 0;
 }
 .rf-pcard__name {
   overflow: hidden;

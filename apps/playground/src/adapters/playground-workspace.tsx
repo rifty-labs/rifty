@@ -11,22 +11,24 @@ export function PaneToggle(props: {
   layout: LayoutController;
   pane: 'preview' | 'editor' | 'terminal';
 }) {
-  const active = () => props.layout.mode() === props.pane;
-  const single = () => props.pane !== 'terminal' && !props.layout.geometry().canSplit;
+  const { mode, geometry } = props.layout;
+  const active = () => mode() === props.pane;
+  const showViews = () =>
+    props.pane !== 'terminal' && (!geometry().canSplit || geometry().chat > 0);
+  const offerSplit = () => geometry().splitWithRail || geometry().canSplit;
+  const view = () => (mode() === 'editor' ? 'work' : mode());
   const label = () => (active() ? `Restore ${props.pane} layout` : `Maximize ${props.pane}`);
-  function switchTo(pane: 'preview' | 'editor', trigger: HTMLButtonElement) {
-    if (props.pane === pane) return;
+  function switchTo(next: 'work' | 'split' | 'preview', trigger: HTMLButtonElement) {
+    if (view() === next) return;
     const area = trigger.closest('.rf-editorarea');
-    props.layout.toggleFocus('preview');
+    props.layout.showView(next);
     area
-      ?.querySelector<HTMLButtonElement>(
-        `.rf-${pane === 'preview' ? 'preview__chrome' : 'tabsbar'} [aria-pressed=true]`,
-      )
+      ?.querySelector<HTMLButtonElement>('.rf-views [aria-pressed=true]')
       ?.focus({ preventScroll: true });
   }
   return (
     <Show
-      when={single()}
+      when={showViews()}
       fallback={
         <button
           type="button"
@@ -39,39 +41,50 @@ export function PaneToggle(props: {
         </button>
       }
     >
-      <fieldset class="rf-views" aria-label="Workspace view">
-        <button
-          type="button"
-          aria-label="Show editor"
-          title="Show editor"
-          aria-pressed={props.pane === 'editor'}
-          onClick={(e) => switchTo('editor', e.currentTarget)}
+      <Show when={props.pane === (view() === 'work' ? 'editor' : 'preview')}>
+        <fieldset
+          class="rf-views"
+          aria-label="Workspace view"
+          data-split={offerSplit() || undefined}
         >
-          <Icon name="code" size={15} />
-          <span>Editor</span>
-        </button>
-        <Show when={props.layout.geometry().splitWithRail}>
           <button
             type="button"
-            title="Collapse the sidebar to show editor and preview together"
-            aria-label="Split editor and preview"
-            onClick={props.layout.splitWithRail}
+            aria-label="Show editor"
+            title="Show editor"
+            aria-pressed={view() === 'work'}
+            onClick={(e) => switchTo('work', e.currentTarget)}
           >
-            <Icon name="columns" size={15} />
-            <span>Split</span>
+            <Icon name="code" size={15} />
+            <span>Editor</span>
           </button>
-        </Show>
-        <button
-          type="button"
-          aria-label="Show preview"
-          title="Show preview"
-          aria-pressed={props.pane === 'preview'}
-          onClick={(e) => switchTo('preview', e.currentTarget)}
-        >
-          <Icon name="browser" size={15} />
-          <span>Preview</span>
-        </button>
-      </fieldset>
+          <Show when={offerSplit()}>
+            <button
+              type="button"
+              title={
+                geometry().splitWithRail
+                  ? 'Collapse the sidebar to show editor and preview together'
+                  : 'Show editor and preview together'
+              }
+              aria-label="Split editor and preview"
+              aria-pressed={view() === 'split'}
+              onClick={(e) => switchTo('split', e.currentTarget)}
+            >
+              <Icon name="columns" size={15} />
+              <span>Split</span>
+            </button>
+          </Show>
+          <button
+            type="button"
+            aria-label="Show preview"
+            title="Show preview"
+            aria-pressed={view() === 'preview'}
+            onClick={(e) => switchTo('preview', e.currentTarget)}
+          >
+            <Icon name="browser" size={15} />
+            <span>Preview</span>
+          </button>
+        </fieldset>
+      </Show>
     </Show>
   );
 }

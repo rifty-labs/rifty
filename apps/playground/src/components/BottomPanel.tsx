@@ -15,7 +15,7 @@ import type {
   TerminalSessionSnapshot,
 } from '../adapters/playground-terminal-ui.ts';
 import { ProblemsPanel } from './ProblemsPanel.tsx';
-import type { TerminalDims, TerminalModeHint } from './TerminalPanel.tsx';
+import type { TerminalDims } from './TerminalPanel.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
@@ -27,7 +27,6 @@ export function BottomPanel(props: {
   sessions: readonly TerminalSessionSnapshot[];
   activeSessionId: string;
   terminalReveal?: { readonly focusId?: string };
-  modeHint?: TerminalModeHint;
   onToggleCollapse(): void;
   onSelectSession(id: string): void;
   onCreateSession(): void;
@@ -230,7 +229,6 @@ export function BottomPanel(props: {
                   focusRequest={focusRequest()?.id === id ? focusRequest() : undefined}
                   paneHasFocus={() => terminalPane?.contains(document.activeElement) ?? false}
                   onLine={(line, dims) => props.onLine(id, line, dims)}
-                  modeHint={props.modeHint}
                   completer={
                     props.completer
                       ? (line, cursor) => props.completer?.(id, line, cursor) ?? null

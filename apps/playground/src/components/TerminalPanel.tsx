@@ -43,24 +43,10 @@ interface PaletteItem {
   readonly action?: () => void;
 }
 
-export interface TerminalModeHintAction {
-  readonly label: string;
-  readonly title: string;
-  readonly line?: string;
-  readonly onSelect?: () => void;
-}
-
-export interface TerminalModeHint {
-  readonly label: string;
-  readonly detail: string;
-  readonly actions?: readonly TerminalModeHintAction[];
-}
-
 export function TerminalPanel(props: {
   attach(write: (chunk: string, stream?: 'stdout' | 'stderr') => void): void;
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
   onLine(line: string, dims: TerminalDims): TerminalInputResult | Promise<TerminalInputResult>;
-  modeHint?: TerminalModeHint;
   active?: boolean;
   completer?: TerminalCompleter;
   onCompletionError?(error: unknown): void;
@@ -309,20 +295,6 @@ export function TerminalPanel(props: {
     closePalette(false);
   };
 
-  const chooseModeHintAction = (action: TerminalModeHintAction) => {
-    setAutocomplete(null);
-    setHistoryOpen(false);
-    setPaletteOpen(false);
-    setFindOpen(false);
-    if (action.line) {
-      void term?.submitLine(action.line);
-      scheduleTerminalBufferRefresh();
-      return;
-    }
-    action.onSelect?.();
-    term?.focus();
-  };
-
   const inspectQuickFix = (chunk: string, stream?: 'stdout' | 'stderr') => {
     if (stream !== 'stderr') return;
     stderrTail = `${stderrTail}${chunk}`.slice(-600);
@@ -501,50 +473,34 @@ export function TerminalPanel(props: {
         aria-hidden="true"
         hidden
       />
-      <Show when={props.modeHint}>
-        {(hint) => (
-          <details
-            class="rf-terminal-modehint"
-            data-testid="terminal-mode-hint"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !event.currentTarget.open) return;
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }}
-            onFocusOut={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-                event.currentTarget.open = false;
-            }}
-          >
-            <summary title="Shell input help" aria-label="Shell input help">
-              <Icon name="help" size={15} /> <span>Help</span>
-            </summary>
-            <div class="rf-terminal-modehint__body">
-              <span class="rf-terminal-modehint__label">{hint().label}</span>
-              <span class="rf-terminal-modehint__detail">{hint().detail}</span>
-              <Show when={hint().actions?.length}>
-                <span class="rf-terminal-modehint__actions">
-                  <For each={hint().actions ?? []}>
-                    {(action) => (
-                      <button
-                        type="button"
-                        class="rf-terminal-modehint__action"
-                        aria-label={action.title}
-                        title={action.title}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => chooseModeHintAction(action)}
-                      >
-                        {action.label}
-                      </button>
-                    )}
-                  </For>
-                </span>
-              </Show>
-            </div>
-          </details>
-        )}
-      </Show>
+      <details
+        class="rf-terminal-modehint"
+        data-testid="terminal-mode-hint"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}
+        onFocusOut={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            event.currentTarget.open = false;
+        }}
+      >
+        <summary title="Shell input help" aria-label="Shell input help">
+          <Icon name="help" size={15} /> <span>Help</span>
+        </summary>
+        <div class="rf-terminal-modehint__body">
+          <span class="rf-terminal-modehint__label">Shell</span>
+          <span>
+            Press <kbd>Enter</kbd> to run a command.
+          </span>
+          <span>
+            Use <strong>+</strong> to open another shell while a program is running.
+          </span>
+          <small>In this shell, running programs own stdin.</small>
+        </div>
+      </details>
       <Show when={findOpen()}>
         <div class="rf-terminal-find">
           <Icon name="search" size={14} />

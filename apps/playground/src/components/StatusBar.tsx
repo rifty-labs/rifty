@@ -3,6 +3,16 @@ import type { Mode } from '../adapters/useMode.ts';
 import { statusStorageChip } from '../glue/degraded-storage.ts';
 import { Icon } from './icons.tsx';
 
+const languageNames: Readonly<Record<string, string>> = {
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  json: 'JSON',
+  css: 'CSS',
+  html: 'HTML',
+  markdown: 'Markdown',
+  plaintext: 'Plain text',
+};
+
 export function StatusBar(props: {
   mode: Mode;
   modeLabel: string;
@@ -98,7 +108,7 @@ export function StatusBar(props: {
           .filter(Boolean)
           .join(' · ')}
       >
-        {props.language}
+        {languageNames[props.language] ?? props.language}
       </span>
       <button
         type="button"
@@ -126,9 +136,7 @@ export function StatusBar(props: {
           }
         >
           <span>
-            <span class="rf-status__scope">
-              Browser<span class="rf-status__storage-label"> storage</span> ·{' '}
-            </span>
+            <span class="rf-status__scope">Browser storage · </span>
             {durability()}
           </span>
         </Show>

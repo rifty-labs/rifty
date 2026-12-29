@@ -113,9 +113,12 @@
 .rf-ai__settings textarea {
   font: 12px / 1.5 var(--rf-font-mono);
 }
-.rf-ai__settings input::placeholder,
-.rf-ai__settings .rf-ai__field-heading small {
+.rf-ai__settings input::placeholder {
   color: #b9bdc7;
+}
+.rf-ai__field-heading:has(+ input:required) small {
+  color: var(--rf-text-dim);
+  font-weight: 550;
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;
@@ -133,8 +136,9 @@
 }
 .rf-ai__settings button[type="submit"]:disabled {
   opacity: 1;
-  background: var(--rf-hover-2);
-  color: var(--rf-text-faint);
+  background: var(--rf-hover);
+  border-color: transparent;
+  color: var(--rf-text-muted);
 }
 .rf-ai fieldset {
   border: 0;

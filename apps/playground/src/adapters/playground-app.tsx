@@ -28,7 +28,7 @@ import { ProjectDialogs } from '../components/ProjectDialogs.tsx';
 import type { RowAction } from '../components/ProjectsTab.tsx';
 import { ScmPanel } from '../components/ScmPanel.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
-import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
+import type { TerminalDims } from '../components/TerminalPanel.tsx';
 import { waitForTerminalPanel, warmTerminalPanel } from '../components/TerminalSlot.tsx';
 import type { EditorApi, EditorOpenFileOptions } from '../components/editor-host-core.ts';
 import { type EditorTabState, createEditorTabState } from '../components/editor-tab-state.ts';
@@ -212,7 +212,8 @@ export function App(props: AppProps) {
   const [lastProjectExit, setLastProjectExit] = createSignal<number>();
   const hasChat = () => chatOpen() && bound() !== undefined;
   const toggleChat = () => setChatOpen((open) => !open);
-  const layout = useLayout(hasPreview, hasChat);
+  const isCli = () => bound()?.context.plan.kind === 'node-cli';
+  const layout = useLayout(hasPreview, hasChat, isCli);
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
   const [pendingSwitch, setPendingSwitch] = createSignal<{
@@ -1370,20 +1371,12 @@ export function App(props: AppProps) {
     setPaletteOpen(true);
   }
 
-  // No cwd here: the session snapshot is project-relative and cannot name a live
-  // cwd outside the project mount (ADR-0531 §8); `pwd` prints it.
-  const terminalModeHint = (): TerminalModeHint => ({
-    label: 'Shell',
-    detail:
-      'Type a command and press Enter. Your input goes to the active program. Use + for another shell while running programs own stdin.',
-  });
-
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
     if (previewPorts()[0] !== undefined) return `LIVE :${String(previewPorts()[0]?.port)}`;
     if (runState() === 'starting') return 'STARTING';
     if (runState() === 'running') return 'RUNNING';
-    if (bound()?.context.plan.kind === 'node-cli' && lastProjectExit() !== undefined) {
+    if (isCli() && lastProjectExit() !== undefined) {
       return lastProjectExit() === 0 ? 'COMPLETED' : `EXIT ${lastProjectExit()}`;
     }
     return 'STOPPED';
@@ -1551,9 +1544,7 @@ export function App(props: AppProps) {
         detail={modeLabel()}
         chatOpen={chatOpen()}
         showRun={showRun()}
-        showStop={
-          runState() === 'running' && !projectBusy() && bound()?.context.plan.kind !== 'node-cli'
-        }
+        showStop={runState() === 'running' && !projectBusy() && !isCli()}
         runDisabled={cannotRun()}
         onRun={() => void rerunProject()}
         onStop={() => void stopPrimaryProject()}
@@ -1700,7 +1691,6 @@ export function App(props: AppProps) {
                 terminalWriters.set(id, writer);
                 bound()?.terminal.attach(id, writer);
               }}
-              modeHint={terminalModeHint()}
               historyRecords={terminalHistory}
               completer={(id, line, cursor) => bound()?.terminal.complete(id, line, cursor) ?? null}
               onCompletionError={(error) => flashError(`Completion failed: ${errorMessage(error)}`)}
