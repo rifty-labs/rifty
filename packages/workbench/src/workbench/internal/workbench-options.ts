@@ -1,5 +1,5 @@
 import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
-import { isLoopbackHost } from '@riftydev/net';
+import { loopbackHost } from '@riftydev/io/internal/primitives';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
@@ -165,7 +165,7 @@ export function validateWorkbenchOptions(
   const npmImageMode = validateNpmImageMode(root.npmImageMode, npmImageUrl !== undefined);
   if (npmImageUrl && packageAcquisition.mode === 'registry') {
     const registry = packageAcquisition.registryOrigin ?? packageAcquisition.registryUrl;
-    if (isLoopbackHost(new URL(registry).hostname)) {
+    if (loopbackHost.test(new URL(registry).hostname)) {
       throw new TypeError(
         'Original npm needs a non-loopback packageAcquisition.registryOrigin for a loopback proxy',
       );

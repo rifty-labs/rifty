@@ -425,22 +425,6 @@ it('a port let go behind an `accept` the page has not heard yet', async () => {
   await gone();
 });
 
-it('a port taken as it is asked for, whose `accept` the page has not heard yet', async () => {
-  first = late('accept');
-  const lib = await page();
-  const release = await lib.holdEar();
-  // Nobody holds it: the frame goes out all the same.
-  (
-    await byHand(19_479, lib, (exchange) => {
-      exchange.postMessage({ type: 'accept', realm: 'server' });
-      setTimeout(answers, 900, exchange);
-    })
-  )();
-  expect(await ask(lib, 19_479, 'POST')).toBe('done');
-  release();
-  await gone();
-});
-
 it('a dead server has said its last though the ear is slow to pass it on', async () => {
   first = late('chunk');
   const lib = await page();

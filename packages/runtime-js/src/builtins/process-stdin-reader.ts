@@ -3,6 +3,7 @@ import {
   type StdinState,
   deferPool,
   deferTask,
+  ownTarget,
   sleepSync,
   unpooledCopy,
 } from '@riftydev/io';
@@ -59,6 +60,8 @@ const MAX_PULL = 64 * 1024;
 /** `waitSync` asks again this often: a look at another process's input has no wake-up. */
 const WAIT_STEP_MS = 5;
 const fromStore = Buffer.from;
+/** The machine's: a program may put a clock of its own over `performance`'s later. */
+const now = performance.now.bind(performance);
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
@@ -465,13 +468,13 @@ export function makeStdinReader(
     waitSync(ms) {
       if (closed) throw badFd();
       polled = true;
-      const until = performance.now() + ms;
+      const until = now() + ms;
       for (;;) {
-        const state = ready(Math.max(until - performance.now(), 0));
+        const state = ready(Math.max(until - now(), 0));
         if (state !== 'none') return state;
         // Only the kernel's input moves while this thread waits.
         if (!input) return 'end';
-        const left = until - performance.now();
+        const left = until - now();
         if (left <= 0) return state;
         sleepSync(Math.min(left, WAIT_STEP_MS));
         // A key may have ended this program: its realm then relays its children's output and end.
@@ -505,7 +508,7 @@ export function makeStdinReader(
   };
   Object.defineProperty(stdin, STDIN_FD, { value: fd });
   if (port) {
-    port.onmessage = (ev: MessageEvent): void => {
+    ownTarget(port).onmessage = (ev: MessageEvent): void => {
       const data = ev.data;
       if (typeof data === 'string' || data instanceof Uint8Array) push(data);
       else if (isStdinEofFrame(data)) end();

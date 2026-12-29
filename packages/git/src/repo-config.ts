@@ -3,12 +3,14 @@ import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import {
   configBoolean,
+  configEntries,
   configValue,
   configValues,
   configWith,
   configWithout,
   keyName,
   linkEntries,
+  sectionOf,
 } from './config-text.ts';
 import { RemoteError, SeveralValuesError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -25,9 +27,10 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
 }
 
 /** For {@link writeConfig}, which gives every byte back: one of a line not in UTF-8 is U+DC00 + it. */
-export async function configFile(fs: GitFs, dir: string): Promise<{ path: string; text: string }> {
+export async function configFile(fs: GitFs, dir: string) {
   const path = joinPath(await gitdirOf(fs, dir), 'config');
-  const bytes = (await fs.promises.readFile(path).catch(absentOnProbe)) || new Uint8Array();
+  const bytes = await fs.promises.readFile(path).catch(absentOnProbe);
+  if (bytes === false) return { path, text: '', exists: false };
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   let text = '';
   for (let start = 0, end = 0; start < bytes.length; start = end) {
@@ -39,16 +42,36 @@ export async function configFile(fs: GitFs, dir: string): Promise<{ path: string
       for (const byte of line) text += String.fromCharCode(byte < 0x80 ? byte : 0xdc00 + byte);
     }
   }
-  return { path, text };
+  return { path, text, exists: true };
 }
 
-export async function writeConfig(fs: GitFs, path: string, text: string): Promise<void> {
+/** Restore any bytes outside UTF-8, both in the file and on stdout. */
+export function configOutput(text: string): string | Uint8Array {
   // With `u` only a surrogate alone matches, no half of a character.
   const parts = text.split(/([\uDC80-\uDCFF])/u);
+  if (parts.length === 1) return text;
   const bytes = parts.flatMap((part, i) =>
     i % 2 ? [part.charCodeAt(0) - 0xdc00] : [...new TextEncoder().encode(part)],
   );
-  await fs.promises.writeFile(path, parts.length > 1 ? new Uint8Array(bytes) : text);
+  return new Uint8Array(bytes);
+}
+
+export async function writeConfig(fs: GitFs, path: string, text: string): Promise<void> {
+  await fs.promises.writeFile(path, configOutput(text));
+}
+
+/** In file order. An explicit --local excludes even settings inherited from a hook. */
+export async function listConfig(fs: GitFs, dir: string, scope: 'local' | 'command' | 'all') {
+  const entries = (text: string, origin: string) =>
+    configEntries(text).map((entry) => ({
+      key: entry.section ? `${sectionOf(entry)}.${entry.name}` : entry.name,
+      value: entry.value,
+      origin,
+    }));
+  const file = scope !== 'command' && (await configFile(fs, dir).catch(absentOnProbe));
+  if (scope === 'local' && (!file || !file.exists)) return undefined;
+  const local = file ? entries(file.text, 'file:.git/config') : [];
+  return scope === 'local' ? local : local.concat(entries(fs.commandConfig ?? '', 'command line:'));
 }
 
 /** Without a repository there is none. */
@@ -101,16 +124,17 @@ export async function setSetting(
   await (await setSettings(fs, dir, [[key, value]]))();
 }
 
-/** `git config <key> <value>`. */
-export async function replaceSetting(
+/** `git config [--add] <key> <value>`. */
+export async function writeSetting(
   fs: GitFs,
   dir: string,
   key: string,
   value: string,
+  add = false,
 ): Promise<void> {
-  if (configValues((await configFile(fs, dir)).text, key).length > 1)
-    throw new SeveralValuesError(key, keyName(key));
-  await setSetting(fs, dir, key, value);
+  const { path, text } = await configFile(fs, dir);
+  if (!add && configValues(text, key).length > 1) throw new SeveralValuesError(key, keyName(key));
+  await writeConfig(fs, path, configWith(text, key, value, add));
 }
 
 /** Of several urls the last, as isomorphic-git's fetch and push take it. */

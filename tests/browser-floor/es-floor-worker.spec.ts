@@ -14,6 +14,8 @@ async function buildWorkerBundle(): Promise<string> {
     import { MemoryFsSync, setSyncMirror } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
     import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/index.ts'))};
     import fs from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs.ts'))};
+    import { installAbortSignalTimeout } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/abort-signal-timeout.ts'))};
+    import { installDomException } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/internal/dom-exception.ts'))};
     import { FileHandle } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-filehandle.ts'))};
 
     self.onmessage = async () => {
@@ -95,6 +97,16 @@ async function buildWorkerBundle(): Promise<string> {
         await readable[kAsyncDispose]();
         await writable[kAsyncDispose]();
 
+        installDomException();
+        const makesOne = () => new DOMException('m', 'X');
+        const [header, frame] = makesOne().stack.split('\\n');
+        const domException = [header, frame.trim().split(' ')[1], makesOne().constructor === DOMException];
+
+        installAbortSignalTimeout();
+        const signal = AbortSignal.timeout(20);
+        await new Promise((due) => { signal.onabort = due; });
+        const timeout = [signal.aborted, signal.reason.name, signal.reason.message];
+
         // Replace globalThis.Promise after load to prove PromiseWithResolvers captured the
         // load-time intrinsic (and does not call the replaced global during core operations).
         const SavedPromise = globalThis.Promise;
@@ -138,6 +150,8 @@ async function buildWorkerBundle(): Promise<string> {
         self.postMessage({
           ok: true,
           engineFacts,
+          domException,
+          timeout,
           globals,
           primordials: {
             dispose: String(primordials.SymbolDispose),
@@ -294,6 +308,8 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         stopPropagationDoesNotStopSameTarget: true,
         reportErrorRoutesRescuedThrow: true,
       },
+      domException: ['X: m', 'makesOne', true],
+      timeout: [true, 'TimeoutError', 'The operation was aborted due to timeout'],
       globals: {
         dispose: 'undefined',
         asyncDispose: 'undefined',

@@ -20,6 +20,8 @@ code: [packages/npm-client/src/installed-tree-record.ts, packages/workbench/src/
 - A package of your own in `node_modules` (the TypeScript starter puts `@rifty/example-types` there) makes the
   record invalid each time: npm's first install removes it, rifty's keeps it (compat: "`npm install` over an
   existing `node_modules`"). Without a lock a `latest` dependency then moves to the newest.
+- `package-lock.json` deleted and `dependencies` emptied (2026-12-29): npm's new lock still names every package
+  of `node_modules`, rifty's none; on disk both keep them.
 
 ## Next
 

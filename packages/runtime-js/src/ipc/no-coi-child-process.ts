@@ -4,6 +4,7 @@ import {
   type Readable,
   type Writable,
   inheritedPageMemory,
+  ownTarget,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
@@ -130,12 +131,12 @@ export function spawnNoCoiChild(
               cleanup();
               return;
             }
-            events.port1.onmessage = (event: MessageEvent) => {
+            ownTarget(events.port1).onmessage = (event: MessageEvent) => {
               if (settled || event.data?.type !== 'error') return;
               stderr.push(`${event.data.message}\n`);
               finish(1);
             };
-            control.port1.onmessage = (event: MessageEvent) => {
+            ownTarget(control.port1).onmessage = (event: MessageEvent) => {
               if (settled) return;
               const frame = event.data;
               if (frame?.kind === 'stdout' || frame?.kind === 'stderr') {

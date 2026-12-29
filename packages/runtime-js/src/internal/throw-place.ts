@@ -28,13 +28,14 @@ interface Throws {
   heard: boolean;
   /** The listener of `callNoting` just threw: the event of now is its. */
   ours: boolean;
-  /** What let the error out into the realm (`letsOut`), but for a turn (`turnThrew`) or a microtask. */
-  by: 'listener' | null;
   /** `callNoting`s running. */
   depth: number;
-  /** An event listener let out the error the trap answers now: who dispatched goes on after. */
-  dispatched: boolean;
-  last: { readonly error: unknown; readonly place: ThrowPlace; readonly message: string } | null;
+  /** No place: `throwOn` threw it. */
+  last: {
+    readonly error: unknown;
+    readonly place: ThrowPlace | null;
+    readonly message: string;
+  } | null;
   /** See `ownErrors`. */
   ask?: (error: unknown) => boolean;
 }
@@ -45,9 +46,7 @@ const realm = realmRecord as { [KEY]?: Throws };
 const throws: Throws = realm[KEY] ?? {
   heard: false,
   ours: false,
-  by: null,
   depth: 0,
-  dispatched: false,
   last: null,
 };
 realm[KEY] = throws;
@@ -66,6 +65,12 @@ export const rethrow: (error: unknown) => never = new Function(
   'e',
   `throw e\n//# sourceURL=${RETHROW}`,
 ) as (error: unknown) => never;
+
+/** `error` as Node's own source throws it on: no place of the program's is told. */
+export function throwOn(error: unknown): never {
+  throws.last = null;
+  return rethrow(error);
+}
 
 type Run = (...args: never[]) => unknown;
 /** Of `callNoting`, for its listener: the browser tells of a listener's throw by the realm's `error` event. */
@@ -107,7 +112,6 @@ export const tellsPlaces = (): boolean => throws.ask !== undefined && reportErro
 export function hearThrows(heard: boolean): void {
   // Node, a test's host, tells a listener's throw another way.
   throws.heard = heard && reportError !== undefined;
-  if (heard) throws.dispatched = false;
 }
 
 /**
@@ -157,41 +161,30 @@ export function callNoting<A extends unknown[], T>(
   return rethrow((throws.last as NonNullable<Throws['last']>).error);
 }
 
-/** Its callback threw, and nothing of rifty's catches it. */
-export function letsOut(by: 'listener'): void {
-  throws.by = by;
-}
-
 /** The realm's `error` event: true, it was `callNoting`'s own. */
 export function noteThrow(event: ErrorEventLike): boolean {
-  const { ours, by, last } = throws;
+  const { ours, last } = throws;
   const ofTurn = turnThrew();
   throws.ours = false;
-  throws.by = null;
   if (event.filename !== RETHROW || last === null || !primordials.ObjectIs(last.error, event.error))
     throws.last = {
       error: event.error,
-      place: {
-        url: `${event.filename}`,
-        line: Number(event.lineno),
-        column: Number(event.colno),
-        made: !ours && by === null && !ofTurn,
-      },
+      place:
+        event.filename === RETHROW
+          ? null
+          : {
+              url: `${event.filename}`,
+              line: Number(event.lineno),
+              column: Number(event.colno),
+              made: !ours && !ofTurn,
+            },
       message: `${event.message}`,
     };
-  if (!ours) {
-    // An event listener's: Node throws it on from its own source.
-    throws.dispatched = throws.depth > 0 || by === 'listener';
-    if (throws.dispatched) throws.last = null;
-    return false;
-  }
+  if (!ours) return false;
   event.preventDefault?.();
   event.stopImmediatePropagation?.();
   return true;
 }
-
-/** Program code may be under the error reported now, and in Node runs on: a `dispatchEvent` of its. */
-export const underDispatch = (): boolean => throws.dispatched;
 
 /** Where the realm tells no place (the isolate): the top frame, unless the program read the stack before. */
 function noteFirstFrame(error: unknown): void {
@@ -217,7 +210,7 @@ export function noteRejection(error: unknown): void {
   }
   // Read by nothing in between.
   const last = throws.last as Throws['last'];
-  if (last !== null) throws.last = { ...last, place: { ...last.place, made: true } };
+  if (last?.place) throws.last = { ...last, place: { ...last.place, made: true } };
 }
 
 /** Program code runs before the report is written: call the result behind it. */
@@ -230,10 +223,10 @@ export function keepThrow(): () => void {
 
 /** For the realm's `error` listeners. */
 export function thrownAt(error: unknown): ErrorEventInit {
-  const { last } = throws;
-  if (last === null || !primordials.ObjectIs(last.error, error)) return {};
-  const { url, line, column } = last.place;
-  return { message: last.message, filename: url, lineno: line, colno: column };
+  const place = placeOf(error);
+  if (place === null) return {};
+  const { url, line, column } = place;
+  return { message: throws.last?.message, filename: url, lineno: line, colno: column };
 }
 
 export function placeOf(error: unknown): ThrowPlace | null {

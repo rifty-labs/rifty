@@ -11,6 +11,7 @@ import {
   resistingOnceOptions,
 } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
+import { queueMicrotask } from '@riftydev/io/internal';
 import { captureStackHook, installStackProjection } from '../../internal/error-stack-hook.ts';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import {
@@ -60,6 +61,7 @@ export function nodeTest(): NodeTest {
       validatedPath,
       captureStackHook,
       installStackProjection,
+      queueMicrotask,
       here: new Error(),
       canStartProcesses: () => isSandboxToolchainRealm() && noCoiChildTransport(),
     });

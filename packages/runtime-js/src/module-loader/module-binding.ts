@@ -23,6 +23,7 @@ const { ReflectApply } = primordials;
 export interface LoaderModuleSeams {
   readonly registry: ModuleRegistry;
   readonly stats: StatCache;
+  readonly globalPaths: readonly string[];
   readonly cache: Record<string, CjsModule>;
   readonly extensions: CjsExtensions;
   detachedRequire(from: string): CjsRequire;
@@ -49,6 +50,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     createRequire: seams.detachedRequire,
     loading: seams.loading,
     stats,
+    globalPaths: seams.globalPaths,
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
       if (!(this instanceof nodeModule.Module)) {
         throw new ERR_INVALID_ARG_TYPE('mod', 'Module', this);

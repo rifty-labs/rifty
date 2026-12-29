@@ -51,11 +51,12 @@ import {
   addRemote,
   configText,
   getSetting,
+  listConfig,
   listRemotes,
   removeRemote,
-  replaceSetting,
   tracksFileMode,
   tracksLinks,
+  writeSetting,
 } from './repo-config.ts';
 import {
   type Written,
@@ -159,7 +160,8 @@ export interface Git {
   /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
   getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
-  setConfig(path: string, value: string): Promise<void>;
+  setConfig(path: string, value: string, add?: boolean): Promise<void>;
+  listConfig(scope: 'local' | 'command' | 'all'): ReturnType<typeof listConfig>;
   /** The branch follows `branch` of `remote`: a name, or an address. */
   setUpstream(name: string, upstream: { remote: string; branch: string }): Promise<void>;
   /**
@@ -540,9 +542,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
     },
-    setConfig(path, value) {
-      return replaceSetting(carrier.fs, dir, path, value);
+    setConfig(path, value, add) {
+      return writeSetting(carrier.fs, dir, path, value, add);
     },
+    listConfig: (scope) => listConfig(carrier.fs, dir, scope),
     async setUpstream(name, upstream) {
       await (await follow({ fs: carrier.fs, dir }, name, upstream))();
     },

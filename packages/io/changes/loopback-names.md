@@ -1,0 +1,1 @@
+- `isLoopbackHost`: `::`, `::ffff:0.0.0.0` and `localhost.` are the project itself. `./internal/primitives` has its expression, `loopbackHost`.

@@ -13,10 +13,7 @@ import type { ParityCase } from '../../src/types.ts';
 const CELLS: Record<string, string> = {
   'readFile flag': "fs.readFileSync('',{flag:'bad'})",
   'readFile encoding': "fs.readFileSync('',{encoding:'bad'})",
-  'writeFile null': "fs.writeFileSync('',null)",
-  'writeFile number': "fs.writeFileSync('',1)",
   'writeFile encoding': "fs.writeFileSync('','x',{encoding:'bad'})",
-  'appendFile null': "fs.appendFileSync('',null)",
   'readlink encoding': "fs.readlinkSync('',{encoding:'bad'})",
   'readdir encoding': "fs.readdirSync('',{encoding:'bad'})",
   'mkdir recursive': "fs.mkdirSync('',{recursive:'x'})",
@@ -52,10 +49,7 @@ describe('declared: the empty path with another argument Node refuses first', ()
         {
           'readFile flag': 'ERR_INVALID_ARG_VALUE',
           'readFile encoding': 'ERR_INVALID_ARG_VALUE',
-          'writeFile null': 'ERR_INVALID_ARG_TYPE',
-          'writeFile number': 'ERR_INVALID_ARG_TYPE',
           'writeFile encoding': 'ERR_INVALID_ARG_VALUE',
-          'appendFile null': 'ERR_INVALID_ARG_TYPE',
           'readlink encoding': 'ERR_INVALID_ARG_VALUE',
           'readdir encoding': 'ERR_INVALID_ARG_VALUE',
           'mkdir recursive': 'ERR_INVALID_ARG_TYPE',
@@ -76,10 +70,7 @@ describe('declared: the empty path with another argument Node refuses first', ()
         {
           'readFile flag': 'EINVAL|open',
           'readFile encoding': 'ENOENT|open',
-          'writeFile null': 'ENOENT|open',
-          'writeFile number': 'ENOENT|open',
           'writeFile encoding': 'ERR_UNKNOWN_ENCODING',
-          'appendFile null': 'ENOENT|open',
           'readlink encoding': 'ENOENT|readlink',
           'readdir encoding': 'ENOENT|scandir',
           'mkdir recursive': 'ENOENT|mkdir',

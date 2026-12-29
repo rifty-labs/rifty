@@ -1,0 +1,1 @@
+- What a listener of an `AbortSignal` that resists `stopImmediatePropagation()` throws or rejects with is heard a tick later, as in Node; it was reported inside `abort()`.
