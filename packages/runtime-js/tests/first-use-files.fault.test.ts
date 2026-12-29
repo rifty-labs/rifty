@@ -1,4 +1,4 @@
-/** `fs-cp.js`, `node-comparisons.js` and `watch-mode.js` as files (ADR-0640): what reads each, what a missing or broken one says in every form of the API, and that the next call reads again. */
+/** `fs-cp.js`, `node-comparisons.js`, `node-options.js` and `watch-mode.js` as files (ADR-0640): what reads each, what a missing or broken one says in every form of the API, and that the next call reads again. */
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -138,6 +138,77 @@ describe('node-comparisons.js', () => {
       for (const call of Object.values(calls))
         expect(call).toThrow(failure(NAME, 'node-comparisons.js', reason));
       copyFileSync(FILE, join(directory, 'node-comparisons.js'));
+      for (const call of Object.values(calls)) expect(call).not.toThrow();
+    },
+  );
+});
+
+describe('node-options.js', () => {
+  const FILE = at('../internal/node-options/generated/node-options.js');
+  const NAME = 'an option of node, NODE_OPTIONS or process.allowedNodeEnvironmentFlags';
+  const open = async () => {
+    const line = await import('../src/internal/node-command-line.ts');
+    const { classifyNodeInvocation } = await import('../src/node-cli-invocation.ts');
+    const { allowedNodeEnvironmentFlags: flags } = await import(
+      '../src/internal/node-environment-flags.ts'
+    );
+    const calls: Record<string, () => unknown> = {
+      'node -e': () => classifyNodeInvocation(['-e', '1']),
+      NODE_OPTIONS: () => line.parseNodeCommandLine(['a.js'], '--no-warnings'),
+      'execArgv of a Worker': () => line.parseWorkerExecArgv(['--no-warnings']),
+      'NODE_OPTIONS of a Worker': () => line.parseWorkerNodeOptions('--no-warnings'),
+      has: () => flags.has('--no-warnings'),
+      size: () => flags.size,
+      values: () => [...flags],
+      forEach: () => Reflect.apply(flags.forEach, flags, [() => {}]),
+    };
+    return { line, classifyNodeInvocation, flags, calls };
+  };
+
+  it('is read by the first option, not by a line without one', async () => {
+    const { line, classifyNodeInvocation, flags, calls } = await open();
+    expect(classifyNodeInvocation(['a.js', '-e', '--x'])).toEqual({
+      kind: 'entry',
+      arg: 'a.js',
+      scriptArgs: ['-e', '--x'],
+    });
+    expect(classifyNodeInvocation(['-'])).toMatchObject({ kind: 'eval', fromStdin: true });
+    expect(classifyNodeInvocation([])).toMatchObject({ kind: 'eval', fromStdin: true });
+    expect(line.parseWorkerExecArgv([]).error).toBe(null);
+    expect([flags instanceof Set, flags.add('--x') === flags]).toEqual([true, true]);
+    for (const call of Object.values(calls))
+      expect(call).toThrow(failure(NAME, 'node-options.js', 'ENOENT'));
+    copyFileSync(FILE, join(directory, 'node-options.js'));
+    expect(calls['node -e']?.()).toMatchObject({
+      kind: 'eval',
+      source: '1',
+      execArgv: ['-e', '1'],
+    });
+    rmSync(join(directory, 'node-options.js')); // not asked for again
+    for (const call of Object.values(calls)) expect(call).not.toThrow();
+  });
+
+  it('reads a line without options as the file does', async () => {
+    const { line } = await open();
+    const { nodeOptions } = await import('../src/internal/node-options/options.ts');
+    for (const args of [[], [''], ['-'], ['a.js'], ['a.js', '--x'], ['-', '-e'], ['é', '-']]) {
+      expect(line.parseNodeCommandLine(args)).toEqual(nodeOptions.parseNodeCommandLine(args));
+      expect(line.parseNodeCommandLine(args, '')).toEqual(
+        nodeOptions.parseNodeCommandLine(args, ''),
+      );
+      const { error, gap, execArgv } = nodeOptions.parseWorkerExecArgv(args);
+      expect(line.parseWorkerExecArgv(args)).toMatchObject({ error, gap, execArgv });
+    }
+  });
+
+  it.each(broken(readFileSync(FILE, 'utf8'), 'module.exports=n', 'Unexpected end of input'))(
+    '%s fails by name',
+    async (_name, text, reason) => {
+      const { calls } = await open();
+      writeFileSync(join(directory, 'node-options.js'), text);
+      for (const call of Object.values(calls))
+        expect(call).toThrow(failure(NAME, 'node-options.js', reason));
+      copyFileSync(FILE, join(directory, 'node-options.js'));
       for (const call of Object.values(calls)) expect(call).not.toThrow();
     },
   );

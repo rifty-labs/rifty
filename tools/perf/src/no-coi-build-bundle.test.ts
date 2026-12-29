@@ -25,6 +25,7 @@ const SCRIPTS = [
   'parcel-watcher',
   'vm-engine',
   'watch-mode',
+  'node-options',
 ];
 for (const name of SCRIPTS) writeFileSync(join(dist, `${name}.js`), 'export {};');
 writeFileSync(join(dist, 'index.js'), 'export {};');

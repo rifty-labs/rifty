@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { parseNodeCommandLine, parseWorkerExecArgv } from './node-command-line.ts';
-import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
+import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-options/option-table.ts';
 
 interface Live {
   readonly options: readonly [

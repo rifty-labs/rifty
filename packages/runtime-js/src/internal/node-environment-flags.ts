@@ -1,36 +1,22 @@
 /**
- * `process.allowedNodeEnvironmentFlags`: Node's `buildAllowedFlags` (`internal/process/per_thread`)
- * over the option table. V8's options and no-ops have no `--no-…` there.
+ * `process.allowedNodeEnvironmentFlags`. `import … from 'node:process'` takes its value, so the object
+ * is here; its list is `node-options.js`, read by the first look into it.
  */
-import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
-
-function allowedFlags(): readonly string[] {
-  const allowed: string[] = [];
-  for (const [name, { type, inNodeOptions }] of NODE_OPTIONS) {
-    if (!inNodeOptions) continue;
-    allowed.push(name);
-    if (type === 'bool' || type === 'bool+') allowed.push(`--no-${name.slice(2)}`);
-  }
-  const accepted = (to: string): boolean => {
-    if (!to.startsWith('-') || to === '--') return true;
-    const expansion = NODE_OPTION_ALIASES.get(to)?.filter((next) => next !== to);
-    return expansion?.every(accepted) ?? NODE_OPTIONS.get(to)?.inNodeOptions === true;
-  };
-  for (const [from, expansion] of NODE_OPTION_ALIASES)
-    if (expansion.every(accepted)) allowed.push(from.replace(/=$| <arg>$/u, ''));
-  return allowed;
-}
+import { nodeOptionsFile } from './node-options/index.ts';
 
 /** Read-only: `add`, `delete` and `clear` change nothing. */
 class NodeEnvironmentFlagsSet extends Set<string> {
   /** With its repeats (an alias under an option's own name): `size` and `forEach` count them. */
-  readonly #list: readonly string[];
-  readonly #flags: Set<string>;
+  #given: readonly string[] | undefined;
+  #set: Set<string> | undefined;
 
-  constructor(list: readonly string[]) {
-    super();
-    this.#list = list;
-    this.#flags = new Set(list);
+  get #list(): readonly string[] {
+    this.#given ??= nodeOptionsFile().allowedFlags();
+    return this.#given;
+  }
+  get #flags(): Set<string> {
+    this.#set ??= new Set(this.#list);
+    return this.#set;
   }
 
   override add(): this {
@@ -70,5 +56,5 @@ Object.freeze(NodeEnvironmentFlagsSet);
 Object.freeze(prototype);
 
 export const allowedNodeEnvironmentFlags: ReadonlySet<string> = Object.freeze(
-  new NodeEnvironmentFlagsSet(allowedFlags()),
+  new NodeEnvironmentFlagsSet(),
 );

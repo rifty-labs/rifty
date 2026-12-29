@@ -136,6 +136,7 @@ const SCRIPTS = [
   'node-source-map.js',
   'fs-cp.js',
   'watch-mode.js',
+  'node-options.js',
 ];
 
 /**

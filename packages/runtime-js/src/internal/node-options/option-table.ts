@@ -1,6 +1,6 @@
 /**
  * Node v24.16.0's options (`getCLIOptionsInfo()`, checked against live Node by
- * `node-command-line.test.ts`) and what rifty does with each.
+ * `internal/node-command-line.test.ts`) and what rifty does with each.
  *
  * A name's marks: `!` not allowed in NODE_OPTIONS; `^` per process, so a Worker's
  * `execArgv` may not carry it; `*` honoured; `.` accepted and without effect here
@@ -8,6 +8,37 @@
  * the program runs without what `RUNS_WITHOUT` lists, stderr naming it; any other option would
  * change the program's result without a word, so using it is a named `NotImplementedError`.
  */
+
+import { primordials } from '@riftydev/io';
+
+// The file is read after a program may have replaced built-ins: building the table calls none of theirs.
+const { SafeMap } = primordials as unknown as { SafeMap: MapConstructor };
+const keys = primordials.ObjectKeys as typeof Object.keys;
+
+function words(text: string): readonly string[] {
+  const found: string[] = [];
+  let word = '';
+  for (let index = 0; index <= text.length; index++) {
+    const char = text[index];
+    if (char !== undefined && char !== ' ' && char !== '\n') {
+      word += char;
+      continue;
+    }
+    if (word !== '') found[found.length] = word;
+    word = '';
+  }
+  return found;
+}
+
+function mapOf<T>(record: Readonly<Record<string, T>>): Map<string, T> {
+  const map = new SafeMap<string, T>();
+  const names = keys(record);
+  for (let index = 0; index < names.length; index++) {
+    const name = names[index] as string;
+    map.set(name, record[name] as T);
+  }
+  return map;
+}
 
 export type NodeOptionType =
   | 'noop'
@@ -65,11 +96,12 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
     trace-promises trace-require-module trace-sigint trace-sync-io trace-tls trace-uncaught
     trace-gc trace-gc-verbose trace-opt trace-deopt print-bytecode`,
 };
-const MISSING = new Map(
-  Object.entries(RUNS_WITHOUT).flatMap(([missing, names]) =>
-    names.split(/\s+/u).map((name) => [name, missing] as const),
-  ),
-);
+const MISSING = new SafeMap<string, string>();
+for (let index = 0, all = keys(RUNS_WITHOUT); index < all.length; index++) {
+  const missing = all[index] as string;
+  const names = words(RUNS_WITHOUT[missing] as string);
+  for (let at = 0; at < names.length; at++) MISSING.set(names[at] as string, missing);
+}
 
 const NAMES: Record<NodeOptionType, string> = {
   noop: `experimental-report. experimental-modules. experimental-abortcontroller. http-parser.
@@ -142,36 +174,41 @@ const V8_ONLY: Partial<Record<NodeOptionType, string>> = {
   'v8:size_t': 'min-semi-space-size. initial-heap-size. initial-old-space-size.',
 };
 
-function read(
-  into: Map<string, NodeOption>,
-  names: Partial<Record<NodeOptionType, string>>,
-  v8Only: boolean,
-): void {
-  for (const [type, list] of Object.entries(names)) {
-    for (const word of list.trim().split(/\s+/u)) {
-      const marks = /[!^*.]*$/u.exec(word)?.[0] ?? '';
-      const name = word.slice(0, word.length - marks.length);
-      into.set(`--${name}`, {
-        type: type as NodeOptionType,
-        inNodeOptions: !v8Only && !marks.includes('!'),
-        perProcess: v8Only || marks.includes('^'),
+const NODE_OPTIONS_MADE = new SafeMap<string, NodeOption>();
+function read(names: Partial<Record<NodeOptionType, string>>, v8Only: boolean): void {
+  const types = keys(names) as NodeOptionType[];
+  for (let index = 0; index < types.length; index++) {
+    const type = types[index] as NodeOptionType;
+    const marked = words(names[type] as string);
+    for (let at = 0; at < marked.length; at++) {
+      let name = '';
+      const marks = { '!': false, '^': false, '*': false, '.': false };
+      const word = marked[at] as string;
+      // A dot inside a name (`tls-min-v1.3`) is not a mark.
+      let end = word.length;
+      for (; end > 0; end--) {
+        const mark = word[end - 1] as keyof typeof marks;
+        if (marks[mark] === undefined) break;
+        marks[mark] = true;
+      }
+      for (let char = 0; char < end; char++) name += word[char];
+      NODE_OPTIONS_MADE.set(`--${name}`, {
+        type,
+        inNodeOptions: !v8Only && !marks['!'],
+        perProcess: v8Only || marks['^'],
         missing: MISSING.get(name),
-        support: marks.includes('*') ? 'honoured' : marks.includes('.') ? 'inert' : 'gap',
+        support: marks['*'] ? 'honoured' : marks['.'] ? 'inert' : 'gap',
       });
     }
   }
 }
-
-export const NODE_OPTIONS: ReadonlyMap<string, NodeOption> = (() => {
-  const table = new Map<string, NodeOption>();
-  read(table, NAMES, false);
-  read(table, V8_ONLY, true);
-  return table;
-})();
+read(NAMES, false);
+read(V8_ONLY, true);
+export const NODE_OPTIONS: ReadonlyMap<string, NodeOption> = NODE_OPTIONS_MADE;
 
 /** `name=`: only the `--name=value` spelling; `name <arg>`: only before an operand. */
-export const NODE_OPTION_ALIASES: ReadonlyMap<string, readonly string[]> = new Map(
-  Object.entries({
+export const NODE_OPTION_ALIASES: ReadonlyMap<string, readonly string[]> = mapOf<readonly string[]>(
+  {
     '-e': ['--eval'],
     '-p': ['--print'],
     '-pe': ['--print', '--eval'],
@@ -198,11 +235,13 @@ export const NODE_OPTION_ALIASES: ReadonlyMap<string, readonly string[]> = new M
     '--trace-events-enabled': ['--trace-event-categories', 'v8,node,node.async_hooks'],
     '--security-reverts': ['--security-revert'],
     '--report-directory': ['--report-dir'],
-  }),
+  },
 );
 
 /** What a given option turns on with it (Node's `Implies`), of the options rifty acts on. */
-export const NODE_OPTION_IMPLIES: ReadonlyMap<string, readonly string[]> = new Map([
-  ['--experimental-transform-types', ['--strip-types', '--enable-source-maps']],
-  ['--watch-path', ['--watch']],
-]);
+export const NODE_OPTION_IMPLIES: ReadonlyMap<string, readonly string[]> = mapOf<readonly string[]>(
+  {
+    '--experimental-transform-types': ['--strip-types', '--enable-source-maps'],
+    '--watch-path': ['--watch'],
+  },
+);

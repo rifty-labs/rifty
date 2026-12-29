@@ -4,7 +4,7 @@
  * One realm, one core. Nine modules, and the readers of `node-crypto.wasm` (ADR-0630),
  * `http-parser.wasm` (ADR-0705), `node-glob.js`, `node-members.js`, `node-assert.js` and `node-comparisons.js`
  * (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `parcel-watcher.js` (ADR-0730), `node-source-map.js`
- * (ADR-0670), `fs-cp.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
+ * (ADR-0670), `fs-cp.js`, `node-options.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
  * build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -45,6 +45,8 @@ const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/f
 const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
+const NODE_OPTIONS = `${ROOT}packages/runtime-js/src/internal/node-options/from-file.ts`;
+const NODE_OPTIONS_TEXT = `${ROOT}packages/runtime-js/src/internal/node-options/generated/node-options.js`;
 const WATCH_MODE = `${ROOT}packages/runtime-js/src/builtins/watch-mode/from-file.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
@@ -140,6 +142,7 @@ const LOADS = {
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),
   [PARCEL_WATCHER]: heldScript('parcelWatcherOver', PARCEL_WATCHER_TEXT),
   [FS_CP]: heldScript('copyPathsOver', FS_CP_TEXT),
+  [NODE_OPTIONS]: heldScript('nodeOptionsOver', NODE_OPTIONS_TEXT),
   [SOURCE_MAP]: heldScript('nodeSourceMapOver', SOURCE_MAP_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({
