@@ -14,6 +14,7 @@ import type { VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
+import { withBash } from './owner-npm-image.ts';
 import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 
 const OWNER_ROOT = '/.rifty/workbench/v2/projects/p/tree';
@@ -59,6 +60,8 @@ interface RunResult {
   readonly ownerIntents: readonly VfsMutationIntent[];
   readonly cwdMode: number;
   readonly removedEntries: readonly string[];
+  /** What `/home/rifty/h` and `/tmp/t` hold afterwards. */
+  readonly guestFiles: readonly string[];
 }
 
 async function runInWorkbench(
@@ -82,10 +85,17 @@ async function runInWorkbench(
   for (const [name, target] of Object.entries(options.extraLinks ?? {})) {
     fs.symlinkSync(target, `${OWNER_ROOT}/${name}`);
   }
+  const layout = createGuestLayout(mount, OWNER_ROOT);
+  const guestPaths = (['home', 'tmp'] as const).map((area) => {
+    const { owner } = layout.mounts.find((each) => each.area === area)!;
+    fs.mkdirSync(owner, { recursive: true });
+    fs.writeFileSync(`${owner}/${area[0]}`, enc.encode(area[0]!));
+    return `${owner}/${area[0]}`;
+  });
   const ownerIntents: VfsMutationIntent[] = [];
   const ns = createProjectTerminalNamespace({
-    layout: createGuestLayout(mount, OWNER_ROOT),
-    fileSystem: fs,
+    layout,
+    fileSystem: withBash(fs, OWNER_ROOT),
     mutationGuard: async (intents, apply) => {
       ownerIntents.push(...intents);
       return await apply();
@@ -130,6 +140,9 @@ async function runInWorkbench(
     ownerIntents,
     cwdMode: (fs.statSync(OWNER_ROOT).mode ?? 0o755) & 0o777,
     removedEntries,
+    guestFiles: guestPaths.map((path) =>
+      fs.existsSync(path) ? dec.decode(fs.readFileBytesSync(path)) : 'GONE',
+    ),
   };
 }
 
@@ -212,11 +225,11 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
   it('absolute root glob (`echo /*`, `rm -rf /*`, `rm -rf $UNSET/*`) names real root entries and mount guard blocks removal', async () => {
     const echoSub = await runInWorkbench('echo /*', { mount: '/home/project' });
     expect(echoSub.exit).toBe(0);
-    expect(echoSub.stdout).toBe('/home /tmp\n');
+    expect(echoSub.stdout).toBe('/bin /home /tmp /usr\n');
 
     const echoFromNested = await runInWorkbench('cd d && echo /*', { mount: '/home/project' });
     expect(echoFromNested.exit).toBe(0);
-    expect(echoFromNested.stdout).toBe('/home /tmp\n');
+    expect(echoFromNested.stdout).toBe('/bin /home /tmp /usr\n');
 
     const echoHome = await runInWorkbench('echo /home/*', { mount: '/home/project' });
     expect(echoHome.exit).toBe(0);
@@ -228,7 +241,7 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
 
     const slashSub = await runInWorkbench('echo /*/', { mount: '/home/project' });
     expect(slashSub.exit).toBe(0);
-    expect(slashSub.stdout).toBe('/home/ /tmp/\n');
+    expect(slashSub.stdout).toBe('/bin/ /home/ /tmp/ /usr/\n');
 
     const slashCwd = await runInWorkbench('echo */', {
       mount: '/home/project',
@@ -255,9 +268,12 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
       ]) {
         const res = await runInWorkbench(command, { mount, extraLinks: { ld: 'd' } });
         expect(res.exit).toBe(1);
-        expect(res.stderr).toContain(
-          'EPERM: /home is a mount point and cannot be replaced or removed',
+        // The first of them: the project at `/` holds its own `/bin`.
+        const first = mount === '/' ? '/home' : '/bin';
+        expect(res.stderr).toBe(
+          `rm: EPERM: ${first} is a mount point and cannot be replaced or removed\n`,
         );
+        expect(res.guestFiles).toEqual(['h', 't']);
         expect(res.ownerIntents).toEqual([]);
         expect(res.removedEntries).toEqual([]);
         expect(res.tree).toBe('d/ d/g="g" f="f" l@f ld@d');

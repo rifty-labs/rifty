@@ -311,6 +311,11 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
     `backlog/runtime-js/isolate-fatal-report-header`.
 - 2026-12-27 — a fatal ends a kernel process as `exit()` does: report, frame, seal, park (above). Was:
   it unwound, and what the program had queued raced the parent's `terminate()`: a microtask printed or
-  not from run to run, always under a busy parent. Not parked: an error out of a listener the program
-  itself may have dispatched to (in Node the code after `dispatchEvent` runs on), and a thread, whose
-  parent hears `'error'` once the thread ended. Hosts that cannot park unwind as before.
+  not from run to run, always under a busy parent. Not parked: a thread, whose parent
+  hears `'error'` once the thread ended. Hosts that cannot park unwind as before.
+- 2026-12-28 — an `EventTarget` listener's error, an `async` one's rejection too, is thrown on from
+  `process.nextTick`, as `lib/internal/event_target.js` does: what dispatched goes on, and its later
+  `uncaughtException` listener hears it. Was: answered inside `dispatchEvent`, the end asked for while
+  the program ran on, so its next output raced the parent's `terminate()` (#1952). rifty's own listeners on
+  ports and channels stand for C++ (`ownTarget`; `check:own-listeners`): what a signal handler or a
+  socket's listener throws there is answered at once.

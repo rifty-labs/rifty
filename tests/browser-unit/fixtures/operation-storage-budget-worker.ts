@@ -1,3 +1,5 @@
+import { riftyLoaded } from './faked-realm-timers.ts';
+
 import type { WorkerProcessHandle } from '@riftydev/kernel';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
@@ -22,6 +24,7 @@ import {
 /// <reference lib="webworker" />
 import { replicaProofPause } from './replica-proof-native-boundary.ts';
 
+riftyLoaded();
 declare const self: DedicatedWorkerGlobalScope;
 interface Request {
   readonly kind: 'drain' | 'owner-proof' | 'storage-proof';

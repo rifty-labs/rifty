@@ -56,6 +56,7 @@ import type { NoCoiNet } from './no-coi-net.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { npmRefusal } from './npm-process.ts';
 
+export { bashMount } from './readonly-mount.ts';
 export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {
@@ -316,7 +317,7 @@ export async function runNoCoiProjectCommand(
     if (liveAfterExit)
       throw new NotImplementedError(
         'no-coi.nodeAfterLiveExit',
-        'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one exit once its work has settled, or use cross-origin isolation, where each process has its own realm',
+        'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one call exit() once its awaits have settled, those of a finally block too, or use cross-origin isolation, where each process has its own realm',
       );
     if (lostSlot !== null)
       throw new NotImplementedError(

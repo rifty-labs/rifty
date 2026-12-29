@@ -23,18 +23,18 @@ import {
   containsStream,
   streamTransfer,
 } from './clone-marks.ts';
+import { DOMException } from './dom-exception.ts';
 import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
 
 const INSTALLED = Symbol.for('rifty.runtime-js.clone-admission.v1');
 // Captured at load: the wrapper runs after guest code may have patched `Reflect`.
 const apply = Reflect.apply;
-const DOMExceptionCtor = DOMException;
 
 /** Node's refusal of a marked buffer (the Buffer pool slab, `markAsUntransferable`) in a transfer list. */
 function refuseUntransferable(list: readonly unknown[]): void {
   for (let i = 0; i < list.length; i++) {
     if (isMarkedAsUntransferable(list[i])) {
-      throw new DOMExceptionCtor('Cannot transfer object of unsupported type.', 'DataCloneError');
+      throw new DOMException('Cannot transfer object of unsupported type.', 'DataCloneError');
     }
   }
 }

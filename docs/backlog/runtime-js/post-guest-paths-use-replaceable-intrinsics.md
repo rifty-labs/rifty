@@ -368,7 +368,7 @@ the store of the no-COI owner shares the program's realm. What a dead program's 
 captured at load (ADR-0697, corrections). Read at the call, synchronous, the program alive or dead alike, as before that PR: a
 throwing `JSON.stringify`, `Map` or `Uint8Array` fails the commit at once, `flush()` reports 1 failure; a throwing
 `Array.prototype.map` loses the write and `flush()` reports 0 failures (`admitBatch` settles the batch
-unrecorded, `opfs-drain-scheduler.ts`). Files layout only: `armTimer` takes the live `setTimeout`.
+unrecorded, `opfs-drain-scheduler.ts`).
 
 ## Challenge
 

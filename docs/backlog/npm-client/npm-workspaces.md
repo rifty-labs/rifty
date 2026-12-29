@@ -5,7 +5,7 @@ title: "npm workspaces are refused: `npm install`, `npm ci` and `npm run <script
 created: 2026-12-27
 why: "`npm install` and `npm run` stop at `npm.workspaces` in every project whose root declares `workspaces`: Turborepo, Nx and Lerna on npm, and any library with a `packages/` directory"
 user_story: As a developer with an npm monorepo, I want `npm install` and `npm run build` to work as in Node, but today both stop at the root's `workspaces`
-sources: [docs/public/compat/package-tooling.md, docs/backlog/npm-client/linked-package.md, "ecosystem survey 2026-12-26 at d6eca04747, Chromium COI Workbench, playground npm mode `fallback`"]
+sources: [docs/public/compat/package-tooling.md, "ecosystem survey 2026-12-26 at d6eca04747, Chromium COI Workbench, playground npm mode `fallback`"]
 code: [packages/workbench/src/glue/npm-scripts.ts, packages/npm-client/src/ideal-tree.ts]
 ---
 
@@ -31,7 +31,7 @@ The npm image does not take over: in mode `fallback` `install` and `run` are rif
 In a pnpm workspace `npx -y pnpm@11 install` (11.29.1) works, but its scripts (`-r build`, `--filter web start`)
 stop at `trap` in sh (`shell/missing-posix-builtins`).
 
-A member is a link in `node_modules` and a `link: true` entry in the lock; the installer writes neither
-(`npm-client/linked-package`).
+A member is a link in `node_modules` and a `link: true` entry in the lock: the installer writes both, as for `file:`
+(2026-12-29). Arborist reads the members with `glob`, which rifty's build of it leaves out (`generate-npm-arborist.mjs`).
 
 Dedup: compat ❌ row "npm workspaces", no item. No match in traps or §Declined concepts.

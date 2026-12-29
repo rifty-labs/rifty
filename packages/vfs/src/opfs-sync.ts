@@ -65,6 +65,7 @@ import {
   segments,
 } from './path.ts';
 import type { VfsDirent } from './types.ts';
+import { VFS_P } from './vfs-nodes.ts';
 
 declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirectoryHandle> } };
 
@@ -76,7 +77,7 @@ export class OpfsFsSync implements FsSync {
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
   /** The time of a path whose own is not known: never "old" (`find -mtime +7`). */
-  private readonly opened = Date.now();
+  private readonly opened = VFS_P.DateNow();
 
   private readonly root: FileSystemDirectoryHandle;
   private readonly replica: ReplicaPersistence | undefined;
@@ -308,7 +309,7 @@ export class OpfsFsSync implements FsSync {
   }
 
   private stampDirectory(path: string): void {
-    const now = Date.now();
+    const now = VFS_P.DateNow();
     this.times.set(path, { atime: this.times.get(path)?.atime ?? now, mtime: now });
   }
 
@@ -551,7 +552,7 @@ export class OpfsFsSync implements FsSync {
   private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
     this.content.set(normalized, bytes);
     const previousTimes = this.times.get(normalized);
-    const now = Date.now();
+    const now = VFS_P.DateNow();
     const mtime = Math.max(now, (previousTimes?.mtime ?? 0) + 1);
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
     const previous = this.index.get(normalized);
@@ -807,7 +808,7 @@ export class OpfsFsSync implements FsSync {
     if (normalized === '/' || this.index.has(normalized)) throw new VfsError('EEXIST', path);
     this.index.set(normalized, linkEntry(target));
     this.links++;
-    const now = Date.now();
+    const now = VFS_P.DateNow();
     this.times.set(normalized, { atime: now, mtime: now });
     this.attachChild(normalized);
     this.scheduler.enqueue('write', [normalized]);
@@ -823,7 +824,7 @@ export class OpfsFsSync implements FsSync {
     const bits = mode & PERMISSION_BITS;
     const changed = entry.mode !== bits;
     entry.mode = bits;
-    entry.metadata.ctime = Date.now();
+    entry.metadata.ctime = VFS_P.DateNow();
     // The replica keeps bits, not ctime: the same bits again persist nothing new.
     if (this.replica && changed)
       this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
@@ -843,7 +844,7 @@ export class OpfsFsSync implements FsSync {
     }
     this.times.set(normalized, { atime: atimeMs, mtime: mtimeMs });
     const entry = this.index.get(normalized);
-    if (entry) entry.metadata.ctime = Date.now();
+    if (entry) entry.metadata.ctime = VFS_P.DateNow();
     const isDirectory = entry?.kind === 'dir';
     // An op of its own would make all below unsaved.
     if (this.replica && !(isDirectory && this.scheduler.willSaveDirectory(normalized)))
@@ -989,7 +990,7 @@ export class OpfsFsSync implements FsSync {
     // Node's copyFile keeps the source's mode (per-file layout: memory-only, as times).
     (this.index.get(d) as IndexEntry).mode = srcEntry.mode;
     // A copy is a new file → dst mtime = now (ADR-0090; OPFS mtime via side-table).
-    const now = Date.now();
+    const now = VFS_P.DateNow();
     this.utimes(d, now, now);
   }
 

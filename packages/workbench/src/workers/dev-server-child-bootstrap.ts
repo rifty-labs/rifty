@@ -21,6 +21,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  RIFTY_ACCOUNT,
   installChildCommandExecutor,
   installConsole,
   installRemoteSyncFs,
@@ -101,6 +102,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({
       ...npmCommands(() => c.nodeWorkerRuntime),
+      uid: RIFTY_ACCOUNT.uid,
       processes: processTable,
     }),
   );

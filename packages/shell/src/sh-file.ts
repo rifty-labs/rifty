@@ -7,7 +7,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
+import { type Admitted, envMissMessage, isBashLauncher, startFile } from './executable-file.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
 import { shText } from './sh-open.ts';
@@ -44,9 +44,13 @@ export type FileExecutor = (
  */
 export async function runFile(
   fs: FsSync,
-  execBin: FileExecutor,
+  execBin: FileExecutor | undefined,
   execSh: FileExecutor,
-  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
+  own: {
+    readonly node: ShellCommand | undefined;
+    readonly sh: ShellCommand;
+    readonly bash: ShellCommand;
+  },
   cmd: string,
   file: Admitted,
   args: string[],
@@ -54,12 +58,19 @@ export async function runFile(
   externalNpx: boolean,
 ): Promise<ShellCommandResult> {
   const { path } = file;
+  // Without a Node executor only the machine's own bash runs.
+  if (!execBin && !isBashLauncher(fs.readFileBytesSync(path))) {
+    ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
+    return 126;
+  }
   const started = startFile(fs, file, args, ctx, externalNpx);
   switch (started.kind) {
+    case 'bash':
+      return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
     case 'node':
       if (started.options.length === 0) {
         const [spelled, ...rest] = started.argv;
-        return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
+        return execBin!(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
       }
       if (own.node === undefined) {
         throw new NotImplementedError(

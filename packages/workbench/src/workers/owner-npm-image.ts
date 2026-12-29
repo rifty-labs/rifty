@@ -8,6 +8,7 @@ import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { emptyNpmImage, fetchNpmImage, npmMount } from './npm-image.ts';
+import { bashMount } from './readonly-mount.ts';
 
 /** Under it the overlay answers from the image alone, and refuses every write (`npmMount`). */
 export const NPM_IMAGE_MIRROR_ROOT = NPM_IMAGE_ROOT;
@@ -24,6 +25,12 @@ export interface ProjectNpmOptions {
   readonly mirror: SharedArrayBuffer | null;
 }
 
+export function withBash(authority: NoCoiProjectFsInner, root: string) {
+  const mounted = createNoCoiProjectFs(authority);
+  mounted.mount(bashMount(authority, guestPrivateRoot(root)));
+  return mounted.fs;
+}
+
 export function createProjectNpm(options: ProjectNpmOptions) {
   const { authority, root, url, mirror, mode = 'replace' } = options;
   const replace = mode === 'replace';
@@ -35,7 +42,9 @@ export function createProjectNpm(options: ProjectNpmOptions) {
   let full = false;
   let last: Promise<void> = Promise.resolve();
   // The guest layout has the prefix from the start; until the image comes it is there, without npm.
-  if (!replace) mounted.mount(npmMount(authority, emptyNpmImage(base), base, false));
+  mounted.mount(
+    replace ? bashMount(authority, base) : npmMount(authority, emptyNpmImage(base), base, false),
+  );
   return {
     fs: mounted.fs,
     registry: options.registry,

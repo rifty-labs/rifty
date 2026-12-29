@@ -1,1 +1,1 @@
-- The OPFS drain keeps the realm's `Promise` and `queueMicrotask` from its load: a program that replaces them (bluebird) no longer holds a flush asked after its end.
+- The OPFS drain keeps the realm's `Promise` from its load: a program that replaces it (bluebird) no longer holds a flush asked after its end.

@@ -170,6 +170,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0701 | A poll of fs.watch asks how often the store was written |
 | 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
 
 ### runtime-wasi
@@ -213,6 +214,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
+| 0709 | A program that replaces net.Socket.prototype.connect gets Node's handle to answer from |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 | 0732 | The preview keeps its project's cookies in the host page |
 | 0736 | A program's request to a server of the project crosses as plain data |
@@ -548,6 +550,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0697 | Before its final flush the no-COI Worker's program dies in place |
 | 0706 | The page hears every port its no-COI programs have open |
 | 0720 | The no-COI sandbox's public composition entry |
+| 0741 | A revision the page has no part of is no gap in its updates |
 
 ## Superseded (removed)
 
@@ -658,6 +661,8 @@ superseded.
 | 0580 §5 «the public inspect is main's», `emitterName`, and its inspect rows; 0577, 0590 inspect rows | 0663 / notes 2026-12-24 | Node's own `util.inspect` everywhere |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
+| 0611 §Decision «the guard must start at the page revision and cover every subsequent revision» | 0741 / note 2026-12-29 (§Corrections) | a revision that changes nothing the page has is passed over |
+| 0611 §Decision «naming one visible regular file can carry that file» | 0741 / note 2026-12-29 (§Corrections) | one new link or empty directory too |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
 | 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |

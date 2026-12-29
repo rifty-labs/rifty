@@ -464,8 +464,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 251 → 252: workers/no-coi-worker.ts, the no-COI dispatch out of the stock entry (ADR-0622).
     // 252 → 254 (ADR-0622): workers/no-coi-twins-absent.ts, twin preparation's absence out
     // of a test fixture; workers/no-coi-owner-part.ts, the owner core's entry with its types.
-    // 254 → 255 (ADR-0697): workers/no-coi-owner-stop.ts, the owner's turn at the page's stop.
-    expect(packageProductionFiles).toHaveLength(255);
+    // 254 → 255: workers/readonly-mount.ts, the read-only files over the store: bash alone or beside the
+    // npm image (out of npm-image.ts).
+    // 255 → 256 (ADR-0697): workers/no-coi-owner-stop.ts, the owner's turn at the page's stop.
+    expect(packageProductionFiles).toHaveLength(256);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

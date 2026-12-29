@@ -100,14 +100,13 @@ const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
-/** At load: a program may put its own in their place, whose callbacks end with it (ADR-0697). */
+/** At load: a program may put its own in its place, whose callbacks end with it (ADR-0697). */
 const HostPromise = Promise;
-const hostQueueMicrotask = queueMicrotask.bind(globalThis);
 /** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
-  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
+  readonly clearTimeout: (id: ReturnType<typeof globalThis.setTimeout>) => void;
 }
 
 /**
@@ -121,6 +120,7 @@ const REALM_TIMERS: DrainTimers = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
   clearTimeout: globalThis.clearTimeout.bind(globalThis),
 };
+const queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
 /** Measured saturation of the per-origin OPFS backend (ADR-0358 Context). */
 const MAX_ACTIVE_PERSIST_LANES = 16;
@@ -254,16 +254,6 @@ export class DrainDirHandleCache {
   }
 }
 
-/**
- * A timer cleared by the `clearTimeout` that was current when it was armed: a runtime may install
- * Node's timers between the two (the no-COI owner, after opening), whose `clearTimeout` ignores it.
- */
-function armTimer(run: () => void, ms: number): { clear(): void } {
-  const clear = globalThis.clearTimeout;
-  const id = globalThis.setTimeout(run, ms);
-  return { clear: () => clear(id) };
-}
-
 export class OpfsDrainScheduler {
   private sequence = 0;
   private activeCount = 0;
@@ -379,7 +369,7 @@ export class OpfsDrainScheduler {
       if (this.gatherWait() > 0) this.armGather();
       else if (!this.batchScheduled) {
         this.batchScheduled = true;
-        hostQueueMicrotask(() => {
+        queueMicrotask(() => {
           this.batchScheduled = false;
           this.admit();
         });
@@ -666,7 +656,7 @@ export class OpfsDrainScheduler {
     // Active now: later flushes get a fresh active-I/O barrier; earlier
     // flushes keep their bounded dirty result.
     if (op.reportingSettled) resetReporting(op);
-    const timer = armTimer(() => {
+    const timer = this.armRealmTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
       this.reportTimedOut(op.operation);

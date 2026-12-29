@@ -21,8 +21,7 @@ Probe `probe.cjs`, Node v24.16.0 Linux x64 against rifty in-process (also on mai
 | `writeSync(fd, 'abcd', null, 'bogus')`, callback `write` with `'bogus'` (review round 1 of PR #520) | 4 | `ERR_UNKNOWN_ENCODING` |
 | `writeSync(fd, '', null, 'bogus')` | 0 | `ERR_UNKNOWN_ENCODING` |
 
-All loud, none silent. Data checks of the write entries: `fs-write-data-argument-types`; reads:
-`fs-read-argument-errors-not-node`.
+All loud, none silent. Reads: `fs-read-argument-errors-not-node`.
 
 Dedup (2026-12-01): `writeSync` in titles and `code:`: the two items above, `fs-fd-write-by-range` (cost).
 

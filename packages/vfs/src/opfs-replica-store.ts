@@ -49,6 +49,7 @@ async function acquireGuard(
 ): Promise<FileSystemSyncAccessHandle> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
     throw new RangeError('OPFS replica admission timeout must be positive and finite');
+  // The global's: storage opens before a program runs.
   const deadline = performance.now() + timeoutMs;
   let expired = false;
   let lastContention: unknown;
@@ -59,9 +60,9 @@ async function acquireGuard(
       }),
       lastContention === undefined ? {} : { code: 'ERR_STORAGE_OCCUPIED' },
     );
-  let timer!: ReturnType<typeof setTimeout>;
+  let timer!: ReturnType<typeof globalThis.setTimeout>;
   const timeout = new HostPromise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    timer = globalThis.setTimeout(() => {
       expired = true;
       reject(timeoutError());
     }, timeoutMs);
@@ -83,7 +84,7 @@ async function acquireGuard(
           });
         }
         lastContention = cause;
-        await new HostPromise<void>((resolve) => setTimeout(resolve, 25));
+        await new HostPromise<void>((resolve) => globalThis.setTimeout(resolve, 25));
         continue;
       }
       if (expired || performance.now() >= deadline) {
@@ -97,7 +98,7 @@ async function acquireGuard(
   try {
     return await HostPromise.race([acquiring, timeout]);
   } finally {
-    clearTimeout(timer);
+    globalThis.clearTimeout(timer);
   }
 }
 

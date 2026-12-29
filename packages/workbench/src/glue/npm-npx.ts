@@ -57,7 +57,7 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     // No level at which npm can print the error.
     return 1;
   }
-  const given = { ...ctx, config };
+  const given = { ...ctx, config, calledFrom: ctx.cwd };
   checkSettings(given, npmLog(given));
   // The bin runs without a shell: any of sh's kin would start the same program.
   const shell = config.get('script-shell');
