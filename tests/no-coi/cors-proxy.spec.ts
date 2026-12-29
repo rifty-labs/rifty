@@ -48,6 +48,8 @@ test.beforeAll(async () => {
     if (cookie || referer || authorization) seen.push('a header of the page or a login');
     if (path === '/moved') return res.writeHead(302, { location: '/cors/files.test/new' }).end();
     if (path === '/away') return res.writeHead(302, { location: '/cors/other.test/' }).end();
+    if (path.startsWith('/private.git/'))
+      return res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end();
     if (!path.startsWith('/repo.git/')) return res.end(`${host}${path}${url.search}`);
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -186,14 +188,16 @@ for (const coi of [true, false])
       const push = await run('git -C copy push origin main:other');
       expect(push.exit).not.toBe(0);
       expect(push.out).toContain('corsProxy.method');
-      const login = await run('git ls-remote https://me:key@site.test/repo.git');
+      // git gives the login once it is asked for.
+      seen.length = 0;
+      const login = await run('git ls-remote https://me:key@site.test/private.git');
       expect(login.exit).not.toBe(0);
       expect(login.out).toContain('corsProxy.credentials');
       expect(login.out).not.toContain('key');
       const unlisted = await run('git ls-remote https://unlisted.test/repo.git');
       expect(unlisted.exit).not.toBe(0);
       expect(unlisted.out).toMatch(/git\.cors.*corsProxy/s);
-      expect(seen).toHaveLength(2);
+      expect(seen).toEqual(['GET site.test/private.git/info/refs?service=git-upload-pack']);
     } finally {
       if (coi) await closeOwner(page);
       else await sdk?.evaluate(({ sandbox }) => sandbox.dispose());
