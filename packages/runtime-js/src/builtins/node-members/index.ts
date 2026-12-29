@@ -129,15 +129,20 @@ function late<From>(
       {
         get:
           (_, step: string) =>
+          // One frame of its own on the way to a call: `getCallSites` drops as many.
           (...args: unknown[]) => {
-            const run = () => {
-              open();
-              if (step === 'apply' || step === 'construct') args[0] = real;
-              return steps.apply(steps[step] as AnyFunction, undefined, args);
-            };
             const light =
-              step === 'construct' && !real && early?.(args[1] as unknown[], run as () => object);
-            return light || run();
+              step === 'construct' &&
+              !real &&
+              early?.(args[1] as unknown[], () => {
+                open();
+                args[0] = real;
+                return steps.apply(steps.construct as AnyFunction, undefined, args) as object;
+              });
+            if (light) return light;
+            open();
+            if (step === 'apply' || step === 'construct') args[0] = real;
+            return steps.apply(steps[step] as AnyFunction, undefined, args);
           },
       },
     ),
