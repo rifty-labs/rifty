@@ -14,7 +14,7 @@ import {
   npmWords,
   validateSettings,
 } from './npm-config.ts';
-import { GLOBAL_PREFIX, NPM_VERSION } from './npm-entry.ts';
+import { GLOBAL_ROOT, NPM_VERSION } from './npm-entry.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { type NpmLog, isNpmFailure, npmLog, validateLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
@@ -181,7 +181,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
         throw globalInstall();
       }
       // A global package's own script installs there.
-      if (path.startsWith(`${GLOBAL_PREFIX}/`)) throw globalInstall();
+      if (path.startsWith(`${GLOBAL_ROOT}/`)) throw globalInstall();
     }
     try {
       checkSettings(ctx, log);

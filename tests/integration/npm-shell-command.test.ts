@@ -1540,6 +1540,23 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
     expect(await vfs.exists('/proj/package.json')).toBe(false);
   });
 
+  it('a project in /usr/local is a project; a global package’s directory is not', async () => {
+    const vfs = new MemoryVfs();
+    const { install, calls } = makeRealInstall();
+    const at = async (cwd: string) => {
+      await vfs.mkdir(cwd, { recursive: true });
+      await vfs.writeFile(`${cwd}/package.json`, '{}');
+      const shell = new Shell({ cwd });
+      const npm = createNpmShellCommand({ vfs, registry: fixtureRegistry, install });
+      shell.registerCommand('npm', npm);
+      return (await runShell(shell, 'npm i typescript')).rec.stderr.join('');
+    };
+    expect(await at('/usr/local/app')).not.toContain('npm.global');
+    expect(calls).toHaveLength(1);
+    expect(await at('/usr/local/lib/node_modules/greets')).toContain('npm.global');
+    expect(calls).toHaveLength(1);
+  });
+
   it('a global install in a workspace root is no work of the workspace', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });

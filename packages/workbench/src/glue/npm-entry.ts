@@ -2,9 +2,9 @@
  * table of who answers which `npm …` (npm-route.ts) is loaded by a process that is npm. */
 
 /** npm's files, in the image. `npm …` is `node <NPM_CLI> …` here on every path to it. */
-/** npm's `prefix -g`. */
-export const GLOBAL_PREFIX = '/usr/local';
-export const NPM_ROOT = `${GLOBAL_PREFIX}/lib/node_modules/npm`;
+export const NPM_ROOT = '/usr/local/lib/node_modules/npm';
+/** npm's `root -g`. */
+export const GLOBAL_ROOT = '/usr/local/lib/node_modules';
 export const NPM_VERSION = '11.21.3';
 export const NPM_CLI = `${NPM_ROOT}/bin/npm-cli.js`;
 export const NPX_CLI = `${NPM_ROOT}/bin/npx-cli.js`;
