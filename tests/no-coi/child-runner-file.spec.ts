@@ -73,41 +73,29 @@ function inNode(file: string): string {
   }
 }
 
-/** What `require(file)` prints up to its `end`, in a sandbox without the toolchain. */
-function inBareSandbox(page: Page, file: string, written?: string): Promise<string> {
+/** What `require(file)` prints up to its `end`, in a sandbox without the toolchain: the page's `bare`. */
+function inBareSandbox(page: Page, file: string): Promise<string> {
   return page.evaluate(
-    async ({ root, files, file, written }) => {
+    async ({ root, files, file }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
       });
-      try {
-        for (const [name, code] of Object.entries(files))
-          await sandbox.fs.writeFile(`/p/${name}`, code);
-        let out = '';
-        const printed = await new Promise<string>((resolve) => {
-          sandbox.runtime.on((event: { type: string; chunk?: string }) => {
-            if (event.type === 'stdout' || event.type === 'stderr') out += event.chunk;
-            if (out.endsWith('end\n')) resolve(out);
-          });
-          void sandbox.runtime.eval(`process.chdir('/p'); require('/p/${file}');`);
+      Reflect.set(globalThis, 'bare', sandbox);
+      for (const [name, code] of Object.entries(files))
+        await sandbox.fs.writeFile(`/p/${name}`, code);
+      let out = '';
+      return await new Promise<string>((resolve) => {
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stdout' || event.type === 'stderr') out += event.chunk;
+          if (out.endsWith('end\n')) resolve(out);
         });
-        if (written === undefined) return printed;
-        for (let tries = 0; ; tries++) {
-          try {
-            return printed + (await sandbox.fs.readFile(`/p/${written}`, 'utf8'));
-          } catch (error) {
-            if (tries === 50) return printed + String(error);
-            await new Promise((resolve) => setTimeout(resolve, 100));
-          }
-        }
-      } finally {
-        sandbox.dispose();
-      }
+        void sandbox.runtime.eval(`process.chdir('/p'); require('/p/${file}');`);
+      });
     },
-    { root, files, file, written },
+    { root, files, file },
   );
 }
 
@@ -136,7 +124,14 @@ test('a sandbox without the toolchain: what is sent, written and killed before t
 test('a sandbox without the toolchain: the first child of a program that exits at once still runs', async ({
   page,
 }) => {
-  expect(await inBareSandbox(page, 'leaves.cjs', 'written')).toBe('end\nby the child');
+  expect(await inBareSandbox(page, 'leaves.cjs')).toBe('end\n');
+  const written = () =>
+    page.evaluate(() =>
+      Reflect.get(globalThis, 'bare')
+        .fs.readFile('/p/written', 'utf8')
+        .catch((error: { code?: string }) => error.code),
+    );
+  await expect.poll(written).toBe('by the child');
 });
 
 test('a sandbox without the toolchain whose host does not serve the file: the child ends with 1 and names it', async ({
