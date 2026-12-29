@@ -52,7 +52,7 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
 
 /**
  * What an open for writing meets: a plain file it may take, a free name it may make, or anything else
- * (a link, a directory, a socket, a refusal). `O_EXCL`'s `EEXIST` and `ENOENT` are thrown: were they the
+ * (a link, a socket's too; a directory; a refusal). `O_EXCL`'s `EEXIST` and `ENOENT` are thrown: were they the
  * caller's to find, a name let go meanwhile would be made by it over another program's new file.
  */
 function writeTarget(
@@ -76,7 +76,7 @@ function writeTarget(
     }
   }
   if (exclusive) throw new VfsError('EEXIST', path);
-  return there.isFile && there.socket === undefined ? 'file' : 'other';
+  return there.isFile ? 'file' : 'other';
 }
 
 export function installFsFdHandlers(

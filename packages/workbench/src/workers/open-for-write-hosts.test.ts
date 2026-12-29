@@ -93,6 +93,7 @@ async function guest(oneExchange: boolean) {
   return {
     h,
     fs,
+    view,
     events,
     take: () => {
       const taken = exchanges;
@@ -268,4 +269,7 @@ it('a plain name of each writable mount opens in one exchange, the owner asked n
       g.fs.closeSync(fd);
     }
   expect(decoder.decode(g.h.authority.readFileBytesSync(`${g.h.root}/n`))).toBe('');
+  // The open file is named in the guest's namespace, not by its owner path.
+  const write = { create: true, exclusive: false, truncate: false, mode: 0o644 };
+  expect(g.view.openForWriteSync('/tmp/n', write)?.pathSync()).toBe('/tmp/n');
 });

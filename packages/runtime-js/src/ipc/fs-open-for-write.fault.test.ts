@@ -135,26 +135,30 @@ describe('another guest between any two exchanges of an open', () => {
     }
   });
 
-  it("'wx' by two guests, the other at any moment of the first's: exactly one makes the file", () => {
-    for (const at of [0, 1, 2, 3, 4, 5]) {
-      const { guest } = owner();
-      const answers: string[] = [];
-      const two = guest().fs;
-      const exclusive = (view: FsSync) => {
-        setSyncMirror(view);
-        answers.push(code(() => fs.closeSync(fs.openSync('/n', 'wx'))));
-      };
-      const one: FsSync = guest((exchange) => {
-        if (exchange !== at) return;
-        exclusive(two);
-        setSyncMirror(one);
-      }).fs;
-      if (at === 0) exclusive(two);
-      exclusive(one);
-      if (answers.length === 1) exclusive(two);
-      expect([at, answers.sort()]).toEqual([at, ['EEXIST open', 'ok']]);
-    }
-  });
+  // Two dots within a name are no `..`.
+  it.each(['/n', '/[...slug].js'])(
+    "'wx' of %s by two guests, the other at any moment of the first's: exactly one makes the file",
+    (name) => {
+      for (const at of [0, 1, 2, 3, 4, 5]) {
+        const { guest } = owner();
+        const answers: string[] = [];
+        const two = guest().fs;
+        const exclusive = (view: FsSync) => {
+          setSyncMirror(view);
+          answers.push(code(() => fs.closeSync(fs.openSync(name, 'wx'))));
+        };
+        const one: FsSync = guest((exchange) => {
+          if (exchange !== at) return;
+          exclusive(two);
+          setSyncMirror(one);
+        }).fs;
+        if (at === 0) exclusive(two);
+        exclusive(one);
+        if (answers.length === 1) exclusive(two);
+        expect([at, answers.sort()]).toEqual([at, ['EEXIST open', 'ok']]);
+      }
+    },
+  );
 
   // A lock file: `wx` is refused, its holder lets go, another takes it. The refusal is the answer.
   it.each([

@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`open` for writing through a link looks at the path, creates and takes the file in one step at its owner"
 created: 2026-12-24
-why: "Another process that renames a file over the path between a guest's create and its open gives the descriptor the new file, and writes by it overwrite that file; one that renames the file away makes `open` with `w` fail with `ENOENT`; two exclusive creates can both succeed. Node does none of it. Only a path with a symbolic link on it is left"
+why: "Another process that renames a file over the path between a guest's create and its open gives the descriptor the new file, and writes by it overwrite that file; one that renames the file away makes `open` with `w` fail with `ENOENT`; two exclusive creates can both succeed. Node does none of it. Left: a path with a symbolic link on it, `writeFile` with `wx`, `copyFile` with `COPYFILE_EXCL`"
 sources: [docs/adr/vfs/0645-an-open-file-in-fssync-is-the-file-not-its-path.md]
 code: [packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/ipc/fs-fd-handlers.ts, packages/vfs/src/links.ts]
 ---
@@ -19,7 +19,8 @@ several exchanges: the look (`fs.stat`, with `x` also `fs.lstat`), the create (`
 (`/p/ld/n` with `w`: 13 exchanges, `fs-open-owner-calls.test.ts`). Between them another process can rename a file over the name, rename
 it away, or make it (`wx` succeeds twice).
 
-An `open` with `O_CREAT` that does not write (`O_RDONLY|O_CREAT`), and `writeFile` with `wx`, are a look and a create too.
+An `open` with `O_CREAT` that does not write (`O_RDONLY|O_CREAT`), `writeFile` with `wx`, and `copyFile` with `COPYFILE_EXCL`
+are a look and a create too: of two at once both succeed.
 
 ## Acceptance
 

@@ -331,7 +331,7 @@ function openInOneCall(p: PathLike, parsed: ParsedOpenFlags, mode: number): Open
   if (!parsed.writable || parsed.directory) return null;
   return withSyscall('open', p, () => {
     const { entry, name, slashed } = asked(p);
-    if (slashed || name === '.' || entry.includes('..')) return null;
+    if (slashed || name === '.' || `${entry}/`.includes('/../')) return null;
     const { create, exclusive, truncate } = parsed;
     const write = { create, exclusive: create && exclusive, truncate, mode };
     return openForWrite(linkStore(syncMirror()), entry, write);
