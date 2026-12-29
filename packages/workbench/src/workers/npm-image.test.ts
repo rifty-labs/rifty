@@ -7,7 +7,12 @@ import { promisify } from 'node:util';
 import { MemoryFsSync, linkView, setWriteCount, writeCount } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NPM_IMAGE_PIN_HINT } from '../../../../tools/publishing/npm-image-pin.mjs';
-import { buildNpmImage, npmSource } from '../../../../tools/publishing/npm-image.mjs';
+import {
+  buildNpmImage,
+  editNpm,
+  npmEdit,
+  npmSource,
+} from '../../../../tools/publishing/npm-image.mjs';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
@@ -53,7 +58,7 @@ beforeAll(async () => {
 afterAll(() => {
   if (prefix) rmSync(prefix, { recursive: true, force: true });
 });
-it('matches Node’s global npm 11.21.3 install in paths, modes, bytes and links', () => {
+it('matches Node’s global npm 11.21.3 install in paths, modes, bytes and links, one call apart', () => {
   let files = 0;
   let links = 0;
   const visit = (path: string) => {
@@ -75,14 +80,23 @@ it('matches Node’s global npm 11.21.3 install in paths, modes, bytes and links
       expect(image.readlinkSync(path), path).toBe(readlinkSync(host));
     } else {
       files++;
-      expect(Buffer.from(image.readFileBytesSync(path)).equals(readFileSync(host)), path).toBe(
-        true,
-      );
+      const npms = readFileSync(host);
+      const expected =
+        path === `${root}/${npmEdit.file}`
+          ? Buffer.from(npms.toString().replace(npmEdit.from, npmEdit.to))
+          : npms;
+      expect(Buffer.from(image.readFileBytesSync(path)).equals(expected), path).toBe(true);
     }
   };
   visit(root);
   visit(bin);
   expect({ files, links }).toEqual({ files: 1944, links: 11 });
+});
+it('stops the build when npm no longer has the call it edits, or has it twice', () => {
+  const text = (body: string) => () => editNpm(npmEdit.file, Buffer.from(body));
+  expect(String(text(`a(${npmEdit.from})`)())).toBe(`a(${npmEdit.to})`);
+  for (const changed of ['', `${npmEdit.from};${npmEdit.from}`])
+    expect(text(changed)).toThrow(/is not once in/);
 });
 it('protects the whole image including indirect writes and destructive ancestor operations', () => {
   const store = createInstallClaimFs(new MemoryFsSync()).fs;

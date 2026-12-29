@@ -1,0 +1,1 @@
+- `npx`, `npm create` and installs started by a program take packages whose `os` list names Linux but not rifty, as `npm install` in the terminal already did: `npx shadcn@latest add button` works. It was `EBADPLATFORM` (`systeminformation`).

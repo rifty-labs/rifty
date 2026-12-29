@@ -36,6 +36,24 @@ export function bundledModule(path) {
   return module.exports;
 }
 
+/**
+ * npm refuses a required package whose `os` does not name this system; rifty's own is in no list.
+ * rifty's npm asks as Linux (`npm-client/src/ideal-tree.ts`), the image's too: `cpu` and
+ * `process.platform` stay, a native package still stops at its `cpu`, its script or its `require`.
+ */
+export const npmEdit = {
+  file: 'node_modules/@npmcli/arborist/lib/arborist/build-ideal-tree.js',
+  from: 'checkPlatform(node.package, this.options.force)',
+  to: "checkPlatform(node.package, this.options.force, { os: 'linux', libc: 'glibc' })",
+};
+
+export function editNpm(name, data) {
+  if (name !== npmEdit.file) return data;
+  const parts = data.toString().split(npmEdit.from);
+  assert.equal(parts.length, 2, `npm image: \`${npmEdit.from}\` is not once in ${name}`);
+  return Buffer.from(parts.join(npmEdit.to));
+}
+
 let built;
 
 // An index of [absolute path, mode, length or link target], the loader's analysis table of its
@@ -66,7 +84,7 @@ function buildImage() {
       const file = join(source, name);
       const stat = statSync(file);
       if (stat.isDirectory()) continue;
-      const data = readFileSync(file);
+      const data = editNpm(name, readFileSync(file));
       index.push([`${root}/${name}`, stat.mode & 0o777, data.length]);
       files.push(data);
       sources.push([`${root}/${name}`, new Uint8Array(data)]);
@@ -84,6 +102,10 @@ function buildImage() {
       }
     }
     // This tree's `analysisTableText` (ADR-0684): the loader code the same build ships.
+    assert(
+      index.some(([path]) => path === `${root}/${npmEdit.file}`),
+      `npm image: no ${npmEdit.file}`,
+    );
     const table = bundledModule(TABLE).analysisTableText(sources);
     return gzipSync(Buffer.concat([Buffer.from(`${JSON.stringify(index)}\n${table}\n`), ...files]));
   } finally {
