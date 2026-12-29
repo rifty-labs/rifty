@@ -200,7 +200,10 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
   };
   const bindings: Readonly<Record<string, () => unknown>> = {
     async_hooks: () => testScope,
-    vm: () => ({ ...builtin('vm'), runInNewContext: refused('node:test.mock.module') }),
+    vm: () => {
+      const { createContext, runInContext } = builtin('vm');
+      return { createContext, runInContext, runInNewContext: refused('node:test.mock.module') };
+    },
     'internal/abort_controller': () => ({ AbortController, AbortSignal }),
     'internal/assert': () => host.nodeInternals('internal/assert'),
     'internal/assert/utils': () => host.nodeAssertFile('internal/assert/utils'),

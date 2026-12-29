@@ -52,6 +52,19 @@ test('throws', (t) => {
 });
 `,
   'throws.js.snapshot': 'exports[`throws 1`] = missing;',
+  // What a serializer gives is no text: the file stays as it was, updated or not.
+  'no-text.js': `
+const { test } = require('node:test');
+const given = { promise: async (v) => v, object: (v) => ({ v }), array: () => [65], none: () => undefined };
+for (const [name, serializer] of Object.entries(given))
+  test(name, (t) => t.assert.fileSnapshot('x', 'made-before.txt', { serializers: [serializer] }));
+`,
+  'made-before.txt': 'mine',
+  'getter.js': `
+Object.defineProperty(require('node:vm'), 'Script', { enumerable: true, get() { throw new Error('read'); } });
+const { test } = require('node:test');
+test('nothing of vm', (t) => t.assert.ok(true));
+`,
   'refused.js': `
 const { snapshot, test } = require('node:test');
 const tell = (name, fn) => {
@@ -97,7 +110,7 @@ const given = [
 (async () => {
   await run(...given, [['malformed.js']], [['throws.js']], [['refused.js']], [['refused.js'], { NODE_OPTIONS: update }]);
   written();
-  await run(...given.map(([args]) => [[update, ...args]]));
+  await run(...given.map(([args]) => [[update, ...args]]), [[update, 'no-text.js']], [['getter.js']]);
   written();
   await run(...given);
 })();`;

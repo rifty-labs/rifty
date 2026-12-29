@@ -10,7 +10,7 @@ export default {
   cwd: '/project',
   code: SNAPSHOTS_IN_ONE_PROCESS,
   // backlog/runtime-js/node-error-code-label
-  nodeDeclared: (stdout) => stdout.replaceAll('Error [ERR_INVALID_STATE]', 'Error'),
+  nodeDeclared: (stdout) => stdout.replaceAll(/Error \[ERR_INVALID_(?:STATE|ARG_TYPE)\]/g, 'Error'),
   kind: 'child-worker',
-  expectedPhysicalWorkers: 13,
+  expectedPhysicalWorkers: 15,
 } satisfies ParityCase;
