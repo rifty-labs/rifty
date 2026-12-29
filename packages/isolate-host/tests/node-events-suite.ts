@@ -140,8 +140,8 @@ export function masked(o: SuiteOutcome, file: string, root: string): SuiteOutcom
       .join('<suite>/')
       .replace(/\((?:node|rifty):\d+\)/g, '(node:<pid>)')
       .replace(/Use `(?:node|rifty) --trace-warnings/g, 'Use `node --trace-warnings')
-      // node:test reporter durations.
-      .replace(/\(\d+(?:\.\d+)?ms\)/g, '(<ms>)')
+      // node:test reporter durations. It prints none for 0 ms, which a browser's clock can count (#2093).
+      .replace(/ \(\d+(?:\.\d+)?ms\)/g, '')
       .replace(/duration_ms \d+(?:\.\d+)?/g, 'duration_ms <ms>');
   return {
     exitCode: o.exitCode,

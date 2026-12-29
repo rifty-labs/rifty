@@ -56,3 +56,11 @@ it('every vendored test file is pinned, and run or listed with its reason', () =
   expect(TEST_FILES.filter((f) => !RUN.includes(f))).toEqual(Object.keys(NOT_RUN).sort());
   for (const f of Object.keys(STDERR_DECLARED)) expect(RUN).toContain(f);
 });
+
+it('a test that took 0 ms by the clock equals one that took longer; the rest of its line counts', () => {
+  const line = (text: string) =>
+    masked({ exitCode: 0, stdout: `  ✔ ${text}\n`, stderr: '' }, 'x', '/').stdout;
+  expect(line('is removed')).toBe(line('is removed (0.103ms)'));
+  expect(line('is removed')).not.toBe(line('is moved (0.103ms)'));
+  expect(line('is removed # SKIP')).toBe(line('is removed (12ms) # SKIP'));
+});
