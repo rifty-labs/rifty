@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
+import { RESTART_LIVENESS_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
 import { httpsSite } from '../https-site.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -286,11 +287,11 @@ for (const caller of ['restart', 'stopResident'] as const)
     page,
   }) => {
     test.setTimeout(120_000);
-    // ADR-0697: its ports go at the stop. A program that writes without a pause dies at the 30 s bound,
-    // and `exit reset` follows the flush's end at once.
+    // ADR-0697: its ports go at the stop. A program that writes without a pause dies at its 1 s bound, and
+    // `exit reset` follows the flush's end at once.
     await open(page, '', `kit-ports-stop-${caller}`);
     const observed = await page.evaluate(
-      async ({ port, caller }) => {
+      async ({ port, caller, bound }) => {
         const { sandbox, next } = Reflect.get(globalThis, 'seen') as Seen;
         try {
           const { previewUrl } = await sandbox.toolchain.startBin({
@@ -308,14 +309,14 @@ for (const caller of ['restart', 'stopResident'] as const)
           const gone = await next();
           const goneAt = performance.now();
           const exit = await next();
-          const beforeFlushEnd = performance.now() - goneAt >= 5000;
+          const beforeFlushEnd = performance.now() - goneAt >= bound / 2;
           await call;
           return { up, writing, gone, exit, beforeFlushEnd };
         } finally {
           sandbox.dispose();
         }
       },
-      { port: PORT + 12, caller },
+      { port: PORT + 12, caller, bound: RESTART_LIVENESS_TIMEOUT_MS },
     );
     expect(observed).toEqual({
       up: [`${PORT + 12}`, ['main']],

@@ -1,4 +1,7 @@
-import { RESTART_FLUSH_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
+import {
+  RESTART_FLUSH_TIMEOUT_MS,
+  RESTART_LIVENESS_TIMEOUT_MS,
+} from '../../packages/rifty/src/sandbox-restart.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -17,6 +20,9 @@ interface HostRealm {
 // more and prints nothing; past the flush's answer nothing is written, and what the report calls saved
 // is on disk.
 const root = process.cwd().replaceAll('\\', '/');
+const SHIPPED = 'packages/workbench/src/workers/no-coi-toolchain-worker.ts';
+/** For what a program does in the wait, which may take longer than its bound. */
+const HELD_BOUND = 'tests/no-coi/fixtures/sdk-held-bound-worker.ts';
 const PORT = 5197;
 const SIDE = 5198;
 const EGRESS = 5199;
@@ -31,9 +37,15 @@ const call = (caller: Caller) =>
  * resident), `read(sandbox, paths)`, `hold(ms)` (from now each native segment write waits `ms` on
  * the host clock: slow storage) and `out` (the sandbox's stdout lines so far).
  */
-function inPage<T>(page: Page, namespace: string, cli: string, body: string): Promise<T> {
+function inPage<T>(
+  page: Page,
+  namespace: string,
+  cli: string,
+  body: string,
+  worker = SHIPPED,
+): Promise<T> {
   return page.evaluate(
-    async ({ root, namespace, cli, body, port, replica }) => {
+    async ({ root, namespace, cli, body, port, replica, worker }) => {
       const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const open = (extra: Record<string, unknown> = {}) =>
         sdk.createSandbox({
@@ -41,7 +53,7 @@ function inPage<T>(page: Page, namespace: string, cli: string, body: string): Pr
           serviceWorkerUrl: '/sw.js',
           storage: { namespace, persistence: 'required' },
           toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            workerUrl: `/@fs${root}/${worker}`,
           },
           ...extra,
         });
@@ -96,7 +108,7 @@ function inPage<T>(page: Page, namespace: string, cli: string, body: string): Pr
         void sandbox.dispose();
       }
     },
-    { root, namespace, cli, body, port: PORT, replica: nativeReplicaProbeSource },
+    { root, namespace, cli, body, port: PORT, replica: nativeReplicaProbeSource, worker },
   ) as Promise<T>;
 }
 
@@ -547,14 +559,13 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => c
     expect(observed.unflushed).toBe(false);
   });
 
-test('stopResident(): a program that writes without a pause holds the flush to the 30 s bound, then true', async ({
+test('stopResident(): a program that writes without a pause is ended at its bound, then true', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // Each write's callback asks the next: never a turn with no write in flight. The owner keeps no
-  // bound of its own: the page's total ends it (that bound to the ms, manual clock: unit
-  // `sandbox-restart.fault.test.ts` "storage gets the total bound …").
+  // Each write's callback asks the next: never a turn with no write in flight. The bound ends it where it
+  // stands (to the ms, manual clock: unit `no-coi-owner-stop.fault.test.ts`), then the flush.
   const cli = `const fs = require('node:fs');
 let n = 0;
 let done = 0;
@@ -572,12 +583,14 @@ require('node:http').createServer((q, s) => {
   const observed = await inPage<{
     report: unknown;
     ms: number;
+    closedFor: number;
     side: unknown;
     printed: number;
     inWait: string[];
     lastSeen: number;
     told: number;
     disk: string;
+    later: string;
   }>(
     page,
     'kit-stop-nonstop',
@@ -594,16 +607,15 @@ require('node:http').createServer((q, s) => {
     const called = performance.now();
     const waiting = sandbox.stopResident();
     const settled = waiting.then(() => performance.now());
-    // What the caller hears in the wait, till a second before its bound.
-    const heard = new Promise((resolve) => setTimeout(() => resolve(events.slice()), ${RESTART_FLUSH_TIMEOUT_MS - 1000}));
-    // Its inputs and outputs close at the stop, though it lives on until the bound: what it printed
-    // before the stop is in by the liveness bound.
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const heard = waiting.then(() => events.slice(0, events.indexOf('exit')));
+    // Its inputs and outputs close at the stop, though it runs on to the bound.
+    while (!events.includes('ports 0')) await new Promise((resolve) => setTimeout(resolve, 5));
     const stopped = out.length;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const closedAt = performance.now();
     const side = await client.ask(\`${probe(PORT)}\`);
     const report = await waiting;
     const ms = (await settled) - called;
+    const closedFor = (await settled) - closedAt;
     const inWait = await heard;
     const told = await client.ask('console.log(told)');
     void client.dispose();
@@ -611,8 +623,10 @@ require('node:http').createServer((q, s) => {
     await sandbox.dispose();
     const again = await open();
     const disk = await again.fs.readFile('/res/n.txt', 'utf8');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const later = await again.fs.readFile('/res/n.txt', 'utf8');
     await again.dispose();
-    return { report, ms, side, printed: out.slice(stopped).length, inWait, lastSeen, told, disk };
+    return { report, ms, closedFor, side, printed: out.slice(stopped).length, inWait, lastSeen, told, disk, later };
     `,
   );
   console.log(`without a pause: ${JSON.stringify(observed)}`);
@@ -620,14 +634,64 @@ require('node:http').createServer((q, s) => {
     report: { unflushedWrites: true, resident: null },
     side: { fetched: 'failed', bound: 'bound' },
     printed: 0,
-    // Nothing but its ports' end tells of the wait (README, by the 30 s).
+    // Nothing but its ports' end tells of the wait.
     inWait: ['ports 0'],
   });
-  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
-  // Past the bound, what the report's `true` names: every write before the stop is in; those it
-  // made in the wait up to terminate may be lost.
-  expect(observed.disk).toMatch(/^[0-9]+$/);
-  expect(Number(observed.disk)).toBeGreaterThanOrEqual(observed.lastSeen);
+  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+  // The files' total bound is not what ended it.
+  expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
+  // Closed at the stop, not at its death a bound later.
+  expect(observed.closedFor).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS / 2);
+  // Every write that called back before the bound is in, as far as it was told; nothing lands past the flush.
+  expect(Number(observed.disk)).toBeGreaterThanOrEqual(Math.max(observed.lastSeen, observed.told));
+  expect(observed.later).toBe(observed.disk);
+});
+
+test('stopResident(): a chain longer than its bound, slow storage, is cut there, and reported', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // A finite chain with far more than a second of calls left; what it wrote waits 2 s a segment on the disk.
+  const cli = `const fs = require('node:fs');
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/go') return s.end('ok');
+  (async () => {
+    for (let i = 1; i <= 2_000_000; i++) {
+      await fs.promises.writeFile('/res/n.txt', String(i));
+      if (i === 100) s.end('begun');
+    }
+    await fs.promises.writeFile('/res/whole.txt', 'whole');
+  })().catch(() => {});
+}).listen(${PORT});`;
+  const observed = await inPage<{ report: unknown; ms: number; disk: Record<string, string> }>(
+    page,
+    'kit-stop-slow-chain',
+    cli,
+    `
+    await start();
+    ${client('kit-stop-slow-chain-client')}
+    await hold(2000);
+    if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'begun')
+      throw new Error('not begun');
+    const called = performance.now();
+    const report = await sandbox.stopResident();
+    const ms = performance.now() - called;
+    void client.dispose();
+    await sandbox.dispose();
+    const again = await open();
+    const disk = await read(again, ['/res/n.txt', '/res/whole.txt']);
+    await again.dispose();
+    return { report, ms, disk };
+    `,
+  );
+  console.log(`a chain longer than its bound: ${JSON.stringify(observed)}`);
+  expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
+  // What it had written by then is saved, the rest was never written.
+  expect(Number(observed.disk['/res/n.txt'])).toBeGreaterThanOrEqual(100);
+  expect(observed.disk['/res/whole.txt']).toBe('ENOENT');
 });
 
 /** A forked child that keeps what its parent's end looks like, served on SIDE; it prints `KID`. */
@@ -1152,6 +1216,10 @@ const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
   'an uncaught exception': inWait('ran'),
 };
 
+/** In `inPage`: tells the program on `stopped` once the page hears its ports go, which is the stop. */
+const cueAtTheStop = `const cue = new BroadcastChannel('stopped');
+    sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) cue.postMessage('stopped'); });`;
+
 /** What a program with fs calls in flight at the stop (alive until its first quiet turn) may do then. */
 const WINDOW = {
   ways: '',
@@ -1232,7 +1300,7 @@ http.createServer((q, s) => {
     // Egress is the boundary: the request is seen leaving, then refused at once (no DNS wait).
     await page.context().route('https://leak.test/**', (route) => route.abort());
     const heardStop = await page.evaluate(
-      async ({ root, cli, port, egress, hold }) => {
+      async ({ root, cli, port, egress, hold, worker }) => {
         const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const open = (namespace: string) =>
           sdk.createSandbox({
@@ -1240,7 +1308,7 @@ http.createServer((q, s) => {
             serviceWorkerUrl: '/sw.js',
             storage: { namespace, persistence: 'required' },
             toolchain: {
-              workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+              workerUrl: `/@fs${root}/${worker}`,
             },
           });
         const sandbox = await open('kit-stop-window');
@@ -1298,6 +1366,7 @@ http.createServer((q, s) => {
         cli,
         port: PORT,
         egress: EGRESS,
+        worker: HELD_BOUND,
         hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 2500 })));`,
       },
     );
@@ -1388,6 +1457,40 @@ http.createServer((q, s) => {
     expect(observed).toEqual(WINDOW_EXPECTED[mode as keyof typeof WINDOW]);
   });
 
+// The wait row's exit on the shipped bound; the page passes on the stop as it hears it.
+test("stopResident(): a program that exits in the wait runs its 'exit' listener, whose write is saved", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const observed = await inPage<{ report: unknown; disk: Record<string, string> }>(
+    page,
+    'kit-stop-exit-in-wait',
+    `const fs = require('node:fs');
+process.on('exit', (code) => fs.writeFileSync('/res/exit.txt', 'exit ' + code));
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/go') return s.end('ok');
+  (function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
+  new BroadcastChannel('stopped').onmessage = () => process.exit(3);
+  s.end('going');
+}).listen(${PORT});`,
+    `
+    await start();
+    ${client('kit-stop-exit-in-wait-client')}
+    if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
+      throw new Error('not going');
+    ${cueAtTheStop}
+    const report = await sandbox.stopResident();
+    void client.dispose();
+    return { report, disk: await read(sandbox, ['/res/exit.txt']) };
+    `,
+  );
+  expect(observed).toEqual({
+    report: { unflushedWrites: false, resident: null },
+    disk: { '/res/exit.txt': 'exit 3' },
+  });
+});
+
 for (const caller of callers)
   test(`${caller}(): a runBin in flight ends as on main, never as a clean exit`, async ({
     page,
@@ -1460,10 +1563,9 @@ test("stopResident(): a server an eval binds in the wait goes at the death, not 
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   // Not a run's: the death's own end of the net is all that closes it (a run's port also goes with
-  // the run, the wait row). Its chain keeps it alive till the bind, then it dies; each held flush write
-  // (3 s) keeps the Worker past that. Without the death's end the port goes at terminate, a request
-  // to it hanging till then. Measured: the `[]` 5.8–6.0 s before the call settles; at terminate
-  // 0.46–0.51 s.
+  // the run, the wait row). It binds as it hears of the stop from the page, and its writes without a
+  // pause keep it till its bound; each held flush write (3 s) keeps the Worker past that. Without the
+  // death's end the port goes with the Worker, a request to it hanging till then.
   const observed = await inPage<{
     unflushed: boolean;
     ports: number[][];
@@ -1481,9 +1583,10 @@ test("stopResident(): a server an eval binds in the wait goes at the death, not 
     const ports = [];
     sandbox.runtime.on((event) => { if (event.type === 'ports') ports.push(event.ports.map(({ port }) => port)); });
     void sandbox.runtime
-      .eval("const fs = require('node:fs'); (function chain() { if (!globalThis.bound) fs.writeFile('/res/e.txt', 'e', chain); })(); console.log('EVAL'); await new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 600 })); await new Promise((r) => require('node:http').createServer((q, s) => s.end('eval')).listen(${SIDE}, r)); globalThis.bound = true;")
+      .eval("const fs = require('node:fs'); (function chain() { fs.writeFile('/res/e.txt', 'e', chain); })(); console.log('EVAL'); await new Promise((r) => { new BroadcastChannel('stopped').onmessage = r; }); require('node:http').createServer((q, s) => s.end('eval')).listen(${SIDE}); await new Promise(() => {});")
       .catch(() => {});
     while (!out.includes('EVAL')) await new Promise((resolve) => setTimeout(resolve, 10));
+    ${cueAtTheStop}
     let settledAt = null;
     const waiting = sandbox.stopResident().finally(() => { settledAt = performance.now(); });
     while (ports.length < 3) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1496,7 +1599,7 @@ test("stopResident(): a server an eval binds in the wait goes at the death, not 
     `,
   );
   expect(observed).toEqual({
-    unflushed: false,
+    unflushed: true, // it wrote on past the bound
     ports: [[], [SIDE], []],
     after: { fetched: 'failed', bound: 'bound' },
     inWait: true,
