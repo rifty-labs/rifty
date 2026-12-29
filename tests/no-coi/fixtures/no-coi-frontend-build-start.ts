@@ -61,7 +61,7 @@ export function startFrontendBuildSet(
       return {
         start: noCoiOwner({
           capabilities: ['child-process', 'worker-threads', ...capabilities],
-          program: () => import('@riftydev/workbench/internal/no-coi/program'),
+          program: () => import('./no-coi-frontend-build-program.ts') as never,
           // No `install` (row 7): `toolchain.install` refuses naming 'npm-install'.
           install: undefined,
           // No `projectCommand` unless the entry composes the shell (row 5): `project.run` refuses naming 'shell'.
