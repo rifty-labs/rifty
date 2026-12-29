@@ -651,19 +651,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       const head = await readHead(repo);
       if (input.mode === 'soft') await assertNoSoftReset(repo);
       // Before the first commit there is no HEAD to move.
-      if (input.mode === 'mixed' && input.target === 'HEAD' && !head.oid) {
-        await resetIndex(repo, undefined);
-        return clearOperation(repo);
-      }
-      const oid = await resolveRevision(input.target);
-      if (input.mode === 'hard') {
+      const unborn = input.mode === 'mixed' && input.target === 'HEAD' && !head.oid;
+      const oid = unborn ? undefined : await resolveRevision(input.target);
+      if (oid && input.mode === 'hard') {
         await preflightTreeUnion([oid], oid);
-        const cwd = insideOf(dir, input.cwd);
-        const move = { ...repo, from: undefined, to: oid, force: true, cwd, recurses: false };
-        await switchTree(move);
+        const move = { ...repo, from: undefined, to: oid, force: true, recurses: false };
+        await switchTree({ ...move, cwd: insideOf(dir, input.cwd) });
       }
       if (input.mode === 'mixed') await resetIndex(repo, oid);
-      await moveHeadTo(oid);
+      if (oid) await moveHeadTo(oid);
       await clearOperation(repo);
     },
     async show(rev) {
@@ -740,9 +736,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return (await network(args.url)).serverRefs(args);
     },
     abortMerge: (cwd) => abortMerge(mergeRepo, bound.fs, cwd),
-    async merge(input) {
-      return mergeRef(mergeRepo, input);
-    },
+    merge: (input) => mergeRef(mergeRepo, input),
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);
     },

@@ -170,9 +170,7 @@ async function stageStatusEntries(
   // Status sees no change in a conflict with the version of HEAD on the disk.
   const unmerged = new Set(await g.unmergedPaths());
   // `100` is out of the index already: `remove` would take the files staged under that name.
-  const changed = entries.filter(
-    (e) => unmerged.has(e.filepath) || (e.status !== '111' && e.status !== '100'),
-  );
+  const changed = entries.filter((e) => unmerged.has(e.filepath) || !/^1(00|11)$/.test(e.status));
   for (const e of changed) if (e.status[1] === '0') await g.remove(e.filepath);
   const there = changed.filter((e) => e.status[1] !== '0').map((e) => e.filepath);
   if (there.length > 0) await g.add(there, opts);
