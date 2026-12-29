@@ -10,12 +10,16 @@ import { format } from '@riftydev/io/internal';
 import type { TtyMode } from '@riftydev/kernel';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { nodeError } from '../internal/node-validators.ts';
+import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import {
+  OUTPUT_FD,
+  OUTPUT_OPTIONS,
+  type OutputFdSource,
   PROCESS_FDS,
   type ProcessFdSources,
   TTY_FDS,
-  outputOptions,
   terminalInputWriter,
+  writeOutput,
 } from './stdio-fd-source.ts';
 import { queueRequestTurn } from './timers.ts';
 import { getColorDepth, hasColors } from './tty-colors.ts';
@@ -165,8 +169,9 @@ interface ScreenWriter {
   emit(event: string, ...args: unknown[]): void;
 }
 
+/** The running process: a same-realm child's own, never the realm's first. */
 function ttyProcess() {
-  return loadBuiltin('process') as {
+  return (readActiveNodeProcess() ?? loadBuiltin('process')) as {
     [PROCESS_FDS]: ProcessFdSources;
     [TTY_FDS]?: readonly boolean[];
     [TTY_SCREEN]: TtyScreen;
@@ -203,10 +208,31 @@ export const ttyControls = {
 };
 
 function control(name: string, ...args: unknown[]) {
-  const fn = loadBuiltin('readline')?.[name];
+  const readline = loadBuiltin('readline');
+  const fn = readline?.[name];
   if (typeof fn !== 'function') throw new NotImplementedError(`tty.WriteStream.${name}`);
-  return fn(...args);
+  return Reflect.apply(fn, readline, args);
 }
+
+/** On the prototype, as Node's: a subclass's own run, and reach these through `super`. */
+const writerHooks = {
+  _read() {
+    throw new NotImplementedError('tty.WriteStream.read');
+  },
+  _write(
+    this: { [OUTPUT_FD]: OutputFdSource },
+    chunk: string | Uint8Array,
+    encoding: string,
+    done: (error?: Error) => void,
+  ) {
+    writeOutput(this[OUTPUT_FD], chunk, encoding, done);
+  },
+  _destroy(this: ScreenWriter, error: Error | null, done: (error: Error | null) => void) {
+    done(error);
+    // The handle closes after the turn's immediates.
+    deferTask(() => queueRequestTurn(() => this.emit('close', !!error)));
+  },
+};
 
 function openWriter(
   fd: number,
@@ -224,27 +250,16 @@ function openWriter(
     if (fd === 0 ? stdin?.isFile() : typeof on === 'object' || typeof on === 'string') initFailed();
     throw new NotImplementedError('tty.WriteStream', 'pipe');
   }
-  const output = fd === 0 ? terminalInputWriter(proc) : fd === 1 ? stdout : stderr;
-  if (!output) initFailed();
   const { cols, rows } = proc[TTY_SCREEN];
   const stream: Duplex = Reflect.construct(
     Core,
-    [
-      {
-        readableHighWaterMark: 0,
-        ...outputOptions(output),
-        read() {
-          throw new NotImplementedError('tty.WriteStream.read');
-        },
-        destroy(this: ScreenWriter, error: Error | null, done: (error: Error | null) => void) {
-          done(error);
-          // The handle closes after the turn's immediates.
-          deferTask(() => queueRequestTurn(() => this.emit('close', !!error)));
-        },
-      },
-    ],
+    [{ readableHighWaterMark: 0, ...OUTPUT_OPTIONS }],
     target,
   );
+  // Asked per use: a prompt can open fd 0 and send its bytes elsewhere.
+  Object.defineProperty(stream, OUTPUT_FD, {
+    get: () => (fd === 0 ? terminalInputWriter(proc) : source),
+  });
   // stdout/stderr share the prototype. A CLI can probe their absent _handle or bytesWritten.
   socketGaps(stream, 'WriteStream');
   return Object.assign(stream, { columns: cols, rows });
@@ -254,10 +269,13 @@ function socketGaps(target: object, key: string): void {
   const gap = (name: string) => () => {
     throw new NotImplementedError(`tty.${key}.${name}`);
   };
+  // A subclass's own member stays.
   for (const name of SOCKET_METHODS) {
+    if (name in target) continue;
     Object.defineProperty(target, name, { value: gap(name), writable: true, configurable: true });
   }
   for (const name of SOCKET_PROPERTIES) {
+    if (name in target) continue;
     Object.defineProperty(target, name, { get: gap(name), configurable: true });
   }
 }
@@ -283,19 +301,21 @@ export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
     Object.setPrototypeOf(Class, DuplexClass);
     const proto = Class.prototype;
     Object.setPrototypeOf(proto, DuplexClass.prototype);
-    const methods: Record<string, (this: TtyReadable, flag: unknown) => unknown> = {
+    const methods: Record<string, unknown> = {
       // Only an active read can hold the loop. Writes to the terminal are synchronous.
-      ref() {
+      ref(this: TtyReadable) {
         if (Class === ReadStream) holdLoop(this, true, 'ref');
         return this;
       },
-      unref() {
+      unref(this: TtyReadable) {
         if (Class === ReadStream) holdLoop(this, false, 'unref');
         return this;
       },
     };
-    if (Class === ReadStream) methods.setRawMode = setRawMode;
-    if (Class === ReadStream) socketGaps(proto, 'ReadStream');
+    if (Class === ReadStream) {
+      methods.setRawMode = setRawMode;
+      socketGaps(proto, 'ReadStream');
+    } else Object.assign(methods, writerHooks);
     for (const [name, value] of Object.entries(methods)) {
       Object.defineProperty(proto, name, {
         value,

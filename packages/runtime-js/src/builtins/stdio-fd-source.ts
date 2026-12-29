@@ -44,22 +44,21 @@ export function encodeChunk(chunk: string | Uint8Array, encoding = 'utf8'): Uint
 }
 
 /** One write path for stdio and a program's own tty.WriteStream. */
-export function outputOptions(descriptor: OutputFdSource) {
-  return {
-    decodeStrings: false,
-    emitClose: false,
-    allowHalfOpen: false,
-    write(chunk: string | Uint8Array, encoding: string, done: (error?: Error) => void) {
-      assertGuestAlive();
-      try {
-        descriptor.write(encodeChunk(chunk, encoding));
-      } catch (error) {
-        done(error as Error);
-        return;
-      }
-      done();
-    },
-  };
+export const OUTPUT_OPTIONS = { decodeStrings: false, emitClose: false, allowHalfOpen: false };
+export function writeOutput(
+  descriptor: OutputFdSource,
+  chunk: string | Uint8Array,
+  encoding: string,
+  done: (error?: Error) => void,
+): void {
+  assertGuestAlive();
+  try {
+    descriptor.write(encodeChunk(chunk, encoding));
+  } catch (error) {
+    done(error as Error);
+    return;
+  }
+  done();
 }
 
 // Of the load: a program may replace the global one, and Node writes its report natively.

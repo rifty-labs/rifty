@@ -19,6 +19,15 @@ Workbench lacks the device. `tty.ReadStream` construction throws by name
 ([compat](../../public/compat/process.md)). Try `node -p "require('ttys').stdin.isTTY" < file`
 with ttys installed and a regular file.
 
+A terminal fd reached without stdout or stderr on it needs the same channel. Node writes to the
+terminal in both, rifty refuses by name:
+
+- fd 0 written while fds 1 and 2 are redirected (`node p.js 2>&1 | cat`, a child with
+  `stdio: ['inherit', 'pipe', 'pipe']`): `require('tty').WriteStream(0).write('x')` and
+  `process.stdin.write('x')` → `tty.ReadStream.write`. Opening the writer works.
+- `tty.WriteStream(1)` in a `worker_threads` thread → `tty.WriteStream`; `tty.isatty(1)` is false there
+  (Node: true).
+
 Linux PTY, Node v24.16.0. At `ready`, type x, then y after the first report.
 
 ```sh

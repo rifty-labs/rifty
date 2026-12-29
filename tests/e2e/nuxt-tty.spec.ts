@@ -50,6 +50,14 @@ for (const [scenario, line, result] of [
     const install = 'npm install --no-audit --no-fund';
     await runTerminalLineSettled(page, install, 180_000);
     expect(await terminalHistoryExitCode(page, install), await terminalBuffer(page)).toBe(0);
+    if (scenario === 'e2e-nuxt-consent') {
+      // Only stdin is the terminal: std-env's isMinimal skips the question, nothing is saved.
+      const piped = `${line} 2>&1 | cat`;
+      await runTerminalLineSettled(page, piped, 60_000);
+      await expectTerminalContains(page, 'Nuxt telemetry is enabled on your machine.');
+      expect(await terminalHistoryExitCode(page, piped), await terminalBuffer(page)).toBe(0);
+      expect(await terminalBuffer(page)).not.toContain('Are you interested in participating?');
+    }
     await runTerminalLine(page, line);
     await expectTerminalContains(page, 'Are you interested in participating?', 60_000);
     await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();

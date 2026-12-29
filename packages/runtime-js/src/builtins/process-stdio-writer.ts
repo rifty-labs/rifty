@@ -8,10 +8,11 @@ import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import {
   OUTPUT_FD,
+  OUTPUT_OPTIONS,
   type OutputFdSource,
   encodeChunk,
   outputFd,
-  outputOptions,
+  writeOutput,
 } from './stdio-fd-source.ts';
 import { ttyClasses, ttyControls } from './tty-classes.ts';
 
@@ -173,7 +174,9 @@ export function installOutputStreams(
     if (!writer || !descriptor) continue;
     const stream = new DuplexClass({
       readable: false,
-      ...outputOptions(descriptor),
+      ...OUTPUT_OPTIONS,
+      write: (chunk: string | Uint8Array, encoding: string, done: WriteCallback) =>
+        writeOutput(descriptor, chunk, encoding, done),
       destroy: stdioDestroy(process),
     } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
     Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
