@@ -1,0 +1,2 @@
+- A project with `workspaces` installs as npm installs it: each member is a link in `node_modules`, with what it needs, its commands and its scripts; `npm ci` empties the members' `node_modules` too. Eddy is not asked.
+- `npm ci` and `npm install` go on, as npm, where the lock lacks what a package below a linked directory needs; `npm ci` refused such a lock as out of sync.

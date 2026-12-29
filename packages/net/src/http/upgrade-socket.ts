@@ -21,6 +21,8 @@ export interface WebSocketBridgeFrame {
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
+  /** On `open` of a page: it says `wss:`, and not after its site. */
+  tls?: boolean;
   /** The path as the client wrote it; a page's client has only its URL. */
   target?: string;
   /** On `open`; none: `GET`, a browser's. */

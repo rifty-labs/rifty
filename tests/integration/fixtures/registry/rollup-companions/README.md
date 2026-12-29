@@ -50,7 +50,7 @@ browser-registry closure test rejects a bake whose required originals are absent
 
 2026-12-26, Node24.16.0/npm11.21.3, same command: `twin-optional` (Rollup4.71.1:
 from 4.67.5 only `@rollup/wasm-node` asks for `@napi-rs/lzma-linux-x64-gnu`, so the npm lock has
-no pin for it) and `repick` (`esbuild@^0.28.0`, npm pins 0.28.2; no-COI rifty picks 0.28.0).
+no pin for it) and `repick` (`esbuild@^0.28.0`, npm pins 0.28.2, and so does rifty).
 Original exact-version responses added: Rollup/@rollup/wasm-node4.71.1, @types/estree1.0.11
 (with tarballs). No esbuild0.28.2 answer: rifty drops npm's pin of it before Arborist runs.
 `provenance.json` `metadata`: original responses with no tarball, for packages rifty never downloads — lzma1.5.3, fsevents2.3.3, the 26 `@esbuild/*`0.28.0. The loader

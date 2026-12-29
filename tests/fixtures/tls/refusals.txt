@@ -1,0 +1,9 @@
+rootCertificates NotImplementedError Not implemented: tls.rootCertificates
+getCACertificates() NotImplementedError Not implemented: tls.rootCertificates
+getCACertificates('bundled') NotImplementedError Not implemented: tls.rootCertificates
+getCACertificates('system') NotImplementedError Not implemented: tls.rootCertificates
+enableTrace NotImplementedError Not implemented: tls.TLSSocket.enableTrace
+enableTrace() NotImplementedError Not implemented: tls.TLSSocket.enableTrace
+clientCertEngine Error error:13000084:engine routines::dso not found
+privateKeyEngine Error error:13000084:engine routines::dso not found
+onread NotImplementedError Not implemented: net.Socket.onread

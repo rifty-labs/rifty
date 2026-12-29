@@ -336,13 +336,13 @@ describe('public caller-pinned dependency snapshot producer', () => {
     };
     const sourceRoot = new URL('../../../../tools/shadow-registry/src/fixtures/', import.meta.url);
     const source = JSON.parse(
-      await readFile(new URL('lightningcss-wasm-1.32.0-registry.json', sourceRoot), 'utf8'),
+      await readFile(new URL('lightningcss-wasm-1.33.0-registry.json', sourceRoot), 'utf8'),
     ) as {
       dist: { integrity: string };
       name: string;
       version: string;
     };
-    const tarball = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+    const tarball = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz`;
     const twin = {
       name: source.name,
       'dist-tags': { latest: source.version },
@@ -357,7 +357,7 @@ describe('public caller-pinned dependency snapshot producer', () => {
         return Response.json(triggerPackument('lightningcss', twin));
       if (url === tarball)
         return new Response(
-          new Uint8Array(await readFile(new URL('lightningcss-wasm-1.32.0.tgz', sourceRoot)))
+          new Uint8Array(await readFile(new URL('lightningcss-wasm-1.33.0.tgz', sourceRoot)))
             .buffer,
         );
       throw new Error(`Unexpected shadow producer fetch ${url}`);
@@ -374,18 +374,14 @@ describe('public caller-pinned dependency snapshot producer', () => {
     const restoredLock = JSON.parse(
       await readFile(join(root, 'payload/package-lock.json'), 'utf8'),
     ) as { packages: Record<string, { version: string; inBundle?: boolean }> };
-    expect(restoredLock.packages['node_modules/lightningcss-wasm']?.version).toBe('1.32.0');
+    expect(restoredLock.packages['node_modules/lightningcss-wasm']?.version).toBe('1.33.0');
     expect(
       restoredLock.packages['node_modules/lightningcss-wasm/node_modules/napi-wasm']?.inBundle,
     ).toBe(true);
-    expect(requests).toEqual([
-      `${registryUrl}/lightningcss`,
-      `${registryUrl}/lightningcss-wasm`,
-      tarball,
-    ]);
+    expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarball]);
     const expected = execFileSync('tar', [
       '-xzOf',
-      new URL('lightningcss-wasm-1.32.0.tgz', sourceRoot).pathname,
+      new URL('lightningcss-wasm-1.33.0.tgz', sourceRoot).pathname,
       'package/node_modules/napi-wasm/package.json',
     ]);
     expect(
@@ -423,81 +419,82 @@ describe('public caller-pinned dependency snapshot producer', () => {
     await registry(true);
     await expect(produce(options)).rejects.toThrow(/integrity/i);
   });
-  // A twin the caller pinned is replaced by nobody: whatever this install would put there instead is
-  // refused, another version (0.0.0 runs in no tier) or another `resolved`.
+  // A twin the caller pinned is replaced by nobody: another version (0.0.0 runs in no tier) is
+  // refused, and the pinned one comes from where the lock has it.
   it.each([
-    ['version the recipe cannot run (0.0.0)', '0.0.0', 'tarball'],
-    ['runnable version, moved resolved (mirror)', '1.32.0', 'mirror'],
-  ] as const)(
-    'rejects a retained acquisition pin drift before emitting an archive: %s',
-    async (_case, pin, at) => {
-      const produce = producer();
-      const { options, lock } = await inputs();
-      const realLock = JSON.parse(
-        await readFile(
-          new URL(
-            '../../../../tests/e2e/fixtures/npm-lock-replay/vite8/package-lock.json',
-            import.meta.url,
-          ),
-          'utf8',
+    [
+      'refuses a version the recipe cannot run (0.0.0)',
+      '0.0.0',
+      'tarball',
+      'Error: Dependency snapshot requires a caller lockfile pin for node_modules/lightningcss-wasm; refusing newly resolved or changed identity',
+    ],
+    ['takes it from the lock’s mirror', '1.33.0', 'mirror', 'emitted'],
+  ] as const)('keeps the twin the caller pinned: %s', async (_case, pin, at, expected) => {
+    const produce = producer();
+    const { options, lock } = await inputs();
+    const realLock = JSON.parse(
+      await readFile(
+        new URL(
+          '../../../../tests/e2e/fixtures/npm-lock-replay/vite8/package-lock.json',
+          import.meta.url,
         ),
-      ) as {
-        packages: Record<string, Record<string, unknown>>;
-      };
-      const deps = { lightningcss: '^1.32.0' };
-      lock.packages = {
-        '': { ...manifest, dependencies: deps },
-        'node_modules/lightningcss': bareEntry(realLock.packages['node_modules/lightningcss']!),
-      };
-      const sourceRoot = new URL(
-        '../../../../tools/shadow-registry/src/fixtures/',
-        import.meta.url,
-      );
-      const source = JSON.parse(
-        await readFile(new URL('lightningcss-wasm-1.32.0-registry.json', sourceRoot), 'utf8'),
-      ) as {
-        dist: { integrity: string };
-        name: string;
-        version: string;
-      };
-      const tarball = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
-      const mirror = `${registryUrl}/mirror/lightningcss-wasm-1.32.0.tgz`;
-      const twin = {
-        name: source.name,
-        'dist-tags': { latest: source.version },
-        versions: { [source.version]: { ...source, dist: { ...source.dist, tarball } } },
-      };
-      const requests: string[] = [];
-      vi.stubGlobal('fetch', async (input: string | URL | Request) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        requests.push(url);
-        if (url === `${registryUrl}/lightningcss-wasm`) return Response.json(twin);
-        if (url === `${registryUrl}/lightningcss`)
-          return Response.json(triggerPackument('lightningcss', twin));
-        if (url === tarball || url === mirror)
-          return new Response(
-            new Uint8Array(await readFile(new URL('lightningcss-wasm-1.32.0.tgz', sourceRoot)))
-              .buffer,
-          );
-        throw new Error(`Unexpected shadow producer fetch ${url}`);
-      });
-      lock.packages['node_modules/lightningcss-wasm'] = {
-        version: pin,
-        resolved: at === 'mirror' ? mirror : tarball,
-        integrity: source.dist.integrity,
-      };
-      const outcome = await produce({
-        ...options,
-        packageJsonText: JSON.stringify({ ...manifest, dependencies: deps }),
-        packageLockText: JSON.stringify(lock),
-      }).then(
-        () => 'emitted',
-        (error: unknown) => String(error),
-      );
-      expect(outcome).toBe(
-        'Error: Dependency snapshot requires a caller lockfile pin for node_modules/lightningcss-wasm; refusing newly resolved or changed identity',
-      );
-    },
-  );
+        'utf8',
+      ),
+    ) as {
+      packages: Record<string, Record<string, unknown>>;
+    };
+    const deps = { lightningcss: '^1.32.0' };
+    lock.packages = {
+      '': { ...manifest, dependencies: deps },
+      'node_modules/lightningcss': bareEntry(realLock.packages['node_modules/lightningcss']!),
+    };
+    const sourceRoot = new URL('../../../../tools/shadow-registry/src/fixtures/', import.meta.url);
+    const source = JSON.parse(
+      await readFile(new URL('lightningcss-wasm-1.33.0-registry.json', sourceRoot), 'utf8'),
+    ) as {
+      dependencies: Record<string, string>;
+      bundleDependencies: string[];
+      dist: { integrity: string };
+      name: string;
+      version: string;
+    };
+    const tarball = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz`;
+    const mirror = `${registryUrl}/mirror/lightningcss-wasm-1.33.0.tgz`;
+    const twin = {
+      name: source.name,
+      'dist-tags': { latest: source.version },
+      versions: { [source.version]: { ...source, dist: { ...source.dist, tarball } } },
+    };
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requests.push(url);
+      if (url === `${registryUrl}/lightningcss-wasm`) return Response.json(twin);
+      if (url === `${registryUrl}/lightningcss`)
+        return Response.json(triggerPackument('lightningcss', twin));
+      if (url === tarball || url === mirror)
+        return new Response(
+          new Uint8Array(await readFile(new URL('lightningcss-wasm-1.33.0.tgz', sourceRoot)))
+            .buffer,
+        );
+      throw new Error(`Unexpected shadow producer fetch ${url}`);
+    });
+    lock.packages['node_modules/lightningcss-wasm'] = {
+      version: pin,
+      resolved: at === 'mirror' ? mirror : tarball,
+      integrity: source.dist.integrity,
+      dependencies: source.dependencies,
+      bundleDependencies: source.bundleDependencies,
+    };
+    const outcome = await produce({
+      ...options,
+      packageJsonText: JSON.stringify({ ...manifest, dependencies: deps }),
+      packageLockText: JSON.stringify(lock),
+    }).then(
+      () => 'emitted',
+      (error: unknown) => String(error),
+    );
+    expect(outcome).toBe(expected);
+    if (at === 'mirror') expect(requests).toEqual([mirror]);
+  });
 });

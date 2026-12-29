@@ -13,7 +13,14 @@ export const files = {
   '.npmrc': 'progress=false\nupdate-notifier=false\naudit=false\nfund=false\n',
   'a.js': "console.log('ran a.js')",
   'test/a.cjs': "it('loads', () => require('../a.js'))",
+  'unit/a.test.cjs': "require('node:test')('loads', () => require('../a.js'))",
   'coverage.env': 'NODE_V8_COVERAGE=private-dir',
+  'written.cjs': `
+const fs = require('node:fs')
+const written = fs.readdirSync('private-dir').map((name) => JSON.parse(fs.readFileSync('private-dir/' + name, 'utf8')))
+const [{ url, functions }] = written.map(({ result }) => result.find(({ url }) => url.endsWith('/a.js')))
+console.log(written.length, url.split('/').pop(), functions[0].ranges[0].count)
+`,
   'fg.cjs': "require('foreground-child').foregroundChild(process.execPath, ['a.js'])",
   'limits.cjs': `
 const { spawn, spawnSync } = require('node:child_process')
@@ -54,10 +61,12 @@ export const commands = [
   'node fg.cjs',
   'npx c8 node a.js',
   'npm test',
+  'npx c8 node --test unit/a.test.cjs',
   'node coverage.cjs',
   'NODE_V8_COVERAGE=private-dir node a.js',
-  'NODE_V8_COVERAGE= node a.js',
+  'node written.cjs',
   'node --env-file=coverage.env a.js',
+  'NODE_V8_COVERAGE= node a.js',
   'node limits.cjs',
 ];
 
@@ -67,33 +76,43 @@ interface Result {
   stderr: string;
 }
 
-// Node v24.16.0: foreground-child prints the child's output, c8 and c8 mocha both report
-// a.js at 100%. Without V8 coverage a successful empty report would be misleading.
+// Node v24.16.0's, colours aside.
+const TABLE = `----------|---------|----------|---------|---------|-------------------
+File      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+----------|---------|----------|---------|---------|-------------------
+All files |     100 |      100 |     100 |     100 |                   
+ a.js     |     100 |      100 |     100 |     100 |                   
+----------|---------|----------|---------|---------|-------------------
+`;
+const plain = (text = '') => stripVTControlCharacters(text).replaceAll('\r\n', '\n');
+
 export function checkRuns([
   install,
   fg,
   c8,
   test,
+  nodeTest,
   children,
   direct,
-  empty,
+  written,
   envFile,
+  empty,
   limits,
 ]: Result[]) {
   expect(install?.code, install?.stderr).toBe(0);
   expect.soft(fg).toMatchObject({ code: 0, stdout: 'ran a.js\n', stderr: '' });
-  for (const run of [c8, test, direct]) {
-    expect.soft(run?.code).toBe(1);
-    expect.soft(run?.stdout).not.toMatch(/ran a.js|All files/);
-    const error = stripVTControlCharacters(run?.stderr ?? '').trim();
-    expect
-      .soft(error)
-      .toMatch(/^(NotImplementedError|node): Not implemented: NODE_V8_COVERAGE .*without c8.*$/);
-    expect.soft(error).not.toContain('private-dir');
-  }
-  expect
-    .soft(stripVTControlCharacters(children?.stdout ?? ''))
-    .toBe(`${'NotImplementedError NODE_V8_COVERAGE\n'.repeat(2)}exec true 0 true\n`);
+  expect.soft(c8?.code, c8?.stderr).toBe(0);
+  expect.soft(plain(c8?.stdout)).toBe(`ran a.js\n${TABLE}`);
+  expect.soft(test?.code, test?.stderr).toBe(0);
+  expect.soft(plain(test?.stdout)).toMatch(/ran a\.js\n[\s\S]*1 passing/);
+  expect.soft(plain(test?.stdout).slice(-TABLE.length)).toBe(TABLE);
+  expect.soft(nodeTest?.code, nodeTest?.stderr).toBe(0);
+  expect.soft(plain(nodeTest?.stdout).slice(-TABLE.length)).toBe(TABLE);
+  expect.soft(children?.code, children?.stderr).toBe(0);
+  expect.soft(plain(children?.stdout)).toBe('ran a.js\nran a.js\nexec false 9 false\n');
+  // Of the three children and the program itself.
+  expect.soft(direct).toMatchObject({ code: 0, stdout: 'ran a.js\n', stderr: '' });
+  expect.soft(plain(written?.stdout)).toBe('4 a.js 1\n');
   expect.soft(limits).toMatchObject({ code: 0, stdout: 'child_process.spawn.stdio\n'.repeat(11) });
   // Node v24.16.0 runs both and writes no coverage.
   for (const run of [empty, envFile])

@@ -10,6 +10,8 @@ const clean = (text) => text.replaceAll('file://' + cwd, '<cwd>').replaceAll(cwd
   .replace(/hostname="[^"]*"/g, 'hostname=""')
   // An error's props open after its last frame, and Node's last one here is its own.
   .replace(/^( *(?:at )?.*:\\d+:\\d+\\)?) \\{$/gm, '$1')
+  // How many of the runner's frames an error and its cause share.
+  .replace(/^ *\\.{3} \\d+ lines matching cause stack trace \\.{3}\\n/gm, '')
   // A stack keeps the program's own places: no frame of the runner.
   .replace(/^ *(?:at (?![^\\n]*<cwd>)|(?:async )?[^\\n(]* \\((?!<cwd>)(?:node:|blob:|https?:|<anonymous>|file:|\\/)|async Promise\\.all).*\\n/gm, '');
 const one = ([args, env]) => new Promise((resolve) => {

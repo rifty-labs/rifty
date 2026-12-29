@@ -29,7 +29,7 @@ import {
 import type { Lockfile, LockfileEntry } from './linker.ts';
 
 const MATERIALIZATION_LINE =
-  'npm: lightningcss@^1.32.0 materialized from shadow registry (rifty.shadow-substitution.lightningcss.v2)';
+  'npm: lightningcss@^1.32.0 materialized from shadow registry (rifty.shadow-substitution.lightningcss.wasm.v1)';
 
 type EmbeddedLockfileEntry = LockfileEntry & {
   bundleDependencies?: string[];
@@ -114,7 +114,7 @@ function expectedSources(scope: Scope, isLocked = false) {
     scope === 'root'
       ? [{ name: SOURCE, version: SOURCE_VERSION, url: SOURCE_URL }]
       : [
-          { name: SOURCE, version: '1.32.1', url: `https://registry.test/${SOURCE}-1.32.1.tgz` },
+          { name: SOURCE, version: '1.31.1', url: `https://registry.test/${SOURCE}-1.31.1.tgz` },
           {
             name: 'nested-host',
             version: '1.0.0',
@@ -216,7 +216,7 @@ class DelayedFirstNestedTarballRegistry extends LedgerRegistry {
 
   override async getTarball(url: string): Promise<Uint8Array> {
     const bytes = await super.getTarball(url);
-    if (url === `https://registry.test/${SOURCE}-1.32.1.tgz`) {
+    if (url === `https://registry.test/${SOURCE}-1.31.1.tgz`) {
       await this.nestedHostCached;
     }
     return bytes;

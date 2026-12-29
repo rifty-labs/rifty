@@ -27,8 +27,10 @@ export interface NpmSettings extends NpmConfig {
 }
 export type NpmContext = CommandContext & {
   readonly config: NpmSettings;
-  /** Where npm was called; `cwd` is its prefix. */
+  /** Where npm was called; `cwd` is the package it is asked in: its prefix or a member. */
   readonly calledFrom: string;
+  /** `cwd` is a member of the monorepo whose root the settings are of. */
+  readonly isMember?: boolean;
 };
 
 /** On demand: only a command that is npm reads them. */

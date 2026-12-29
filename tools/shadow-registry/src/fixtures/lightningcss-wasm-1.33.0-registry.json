@@ -1,0 +1,13 @@
+{
+  "name": "lightningcss-wasm",
+  "version": "1.33.0",
+  "dist": {
+    "integrity": "sha512-OLAtqEyInBSVWjPrTjpLzcZUMUHO0q+2PFBXKr86nxZOu0P38givj/ZMtRaZ0d38pMTb9wQx+LtaLtHclv+sEA=="
+  },
+  "dependencies": {
+    "napi-wasm": "^1.0.1"
+  },
+  "optionalDependencies": {},
+  "peerDependencies": {},
+  "bundleDependencies": ["napi-wasm"]
+}

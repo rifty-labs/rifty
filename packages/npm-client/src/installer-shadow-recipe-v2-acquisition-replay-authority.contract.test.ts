@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nodeEntryOf } from './_test-fixtures/lightningcss-node-entry.ts';
 import { npmLockText } from './_test-fixtures/npm-lock-text.ts';
 import {
   TAR_TRAILER,
@@ -100,9 +101,11 @@ async function registryEntry(
     dist: { tarball: `https://registry.test/${encodeURIComponent(name)}-${version}.tgz` },
   };
   const { dist: _dist, ...packageManifest } = manifest;
+  const node = nodeEntryOf(name);
   const chunks: Uint8Array[] = [];
   for (const [path, text] of Object.entries({
-    'package.json': JSON.stringify(packageManifest),
+    'package.json': JSON.stringify({ ...node.fields, ...packageManifest }),
+    ...node.files,
     ...files,
   })) {
     const bytes = new TextEncoder().encode(text);
@@ -420,10 +423,10 @@ async function expectValidationIngressAcrossSources(scope: 'root' | 'nested'): P
     await registryEntry(BUNDLED, BUNDLED_VERSION),
   ];
   const dependencies: Record<string, string> =
-    scope === 'root' ? { lightningcss: '^1.32.0' } : { [SOURCE]: '1.32.1', 'nested-host': '1.0.0' };
+    scope === 'root' ? { lightningcss: '^1.32.0' } : { [SOURCE]: '1.31.1', 'nested-host': '1.0.0' };
   if (scope === 'nested') {
     entries.push(
-      await registryEntry(SOURCE, '1.32.1'),
+      await registryEntry(SOURCE, '1.31.1'),
       await registryEntry('nested-host', '1.0.0', {
         dependencies: { lightningcss: '^1.32.0' },
       }),
@@ -442,7 +445,7 @@ async function expectValidationIngressAcrossSources(scope: 'root' | 'nested'): P
   expect.soft(cache.gets, `${scope}: source cache get`).toContain(`${SOURCE}@${SOURCE_VERSION}`);
   expect.soft(cache.puts, `${scope}: source cache put`).toContain(`${SOURCE}@${SOURCE_VERSION}`);
   expect(reports).toContain(
-    'npm: lightningcss@^1.32.0 materialized from shadow registry (rifty.shadow-substitution.lightningcss.v2)',
+    'npm: lightningcss@^1.32.0 materialized from shadow registry (rifty.shadow-substitution.lightningcss.wasm.v1)',
   );
 
   cache.clearLedger();
