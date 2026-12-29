@@ -1,5 +1,10 @@
 import { type Page, expect, test } from '@playwright/test';
-import { answerInPause, pausedAnswers, slowRoute } from '../fixtures/preview-paused.ts';
+import {
+  answerInPause,
+  lostAnswers,
+  pausedAnswers,
+  slowRoute,
+} from '../fixtures/preview-paused.ts';
 import {
   bootOwner,
   closeOwner,
@@ -100,7 +105,7 @@ test('a socket made while a debugger pauses the host opens after it', async ({ p
     const heard = page.evaluateHandle((name) => {
       const types: string[] = [];
       const host = new BroadcastChannel(name);
-      host.onmessage = ({ data }) => types.push(data.type);
+      host.onmessage = ({ data }) => data.passed || types.push(data.type);
       // biome-ignore lint/suspicious/noDebugger: the pause under test
       debugger;
       return types;
@@ -123,13 +128,36 @@ test('a socket made while a debugger pauses the host opens after it', async ({ p
     }, name);
     await debug.send('Debugger.resume');
     expect(await said.evaluate(({ end }) => end)).toBe('open');
-    // The host missed the first one.
-    expect((await (await heard).jsonValue())[0]).not.toBe('open');
+    // A channel of the page itself missed it, and no second one was needed.
+    expect(await (await heard).jsonValue()).not.toContain('open');
+  });
+});
+
+test('an answer of a server that closed comes while a debugger pauses the host', async ({
+  page,
+}) => {
+  await withServer(page, async () => {
+    const said = await answerInPause(page, `/preview/${PORT}/`, PORT, 'POST', '/closes');
+    expect(said).toEqual({ status: 200, text: 'done' });
   });
 });
 
 for (const { method, ...said } of pausedAnswers)
   test(`a ${method} whose answer comes while a debugger pauses the host`, async ({ page }) => {
+    await withServer(page, async () => {
+      expect(await answerInPause(page, `/preview/${PORT}/`, PORT, method)).toEqual(said);
+    });
+  });
+
+for (const { method, ...said } of lostAnswers)
+  test(`a page that may start no Worker of its own loses the answer to a ${method} in a pause`, async ({
+    page,
+  }) => {
+    await page.route('**/unit-harness.html', async (route) => {
+      const response = await route.fetch();
+      const headers = { ...response.headers(), 'content-security-policy': "worker-src 'self'" };
+      await route.fulfill({ response, headers });
+    });
     await withServer(page, async () => {
       expect(await answerInPause(page, `/preview/${PORT}/`, PORT, method)).toEqual(said);
     });

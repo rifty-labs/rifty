@@ -8,7 +8,7 @@ import { lstatOrNull } from '../glue/vfs-entries.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
 const decodedSize = 13_103_076;
-const digest = 'sha256:bbdae7afcfbc38ea9424759c2bb899db5af82053739a88e783ef0c9084d1e0da';
+const digest = 'sha256:08b18c5648d656964ecdab01a848ba21200a9f15c936821d5953719c8720dc46';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';

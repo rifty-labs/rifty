@@ -7,6 +7,7 @@ const c: ParityCase = {
     const { parseArgs } = util;
     const d = Object.getOwnPropertyDescriptor(util, 'parseArgs');
     console.log(parseArgs.name, parseArgs.length, d.enumerable, d.writable, d.configurable);
+    console.log(Reflect.ownKeys(parseArgs), Object.getPrototypeOf(parseArgs) === Function.prototype, { parseArgs });
 
     const show = (label, config) => {
       try {
@@ -66,6 +67,11 @@ const c: ParityCase = {
     require('node:process').argv = ['node', 'script.js', '--color', '--port', '1'];
     show('process.argv', { options });
     show('no config', undefined);
+    try {
+      new parseArgs();
+    } catch (error) {
+      console.log(error.name, error.message);
+    }
   `,
 };
 

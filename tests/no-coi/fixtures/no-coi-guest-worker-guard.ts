@@ -16,4 +16,4 @@ if (self.name === 'rifty-no-coi-node-child/v1') {
   });
 }
 
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');
