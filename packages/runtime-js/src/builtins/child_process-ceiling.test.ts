@@ -275,7 +275,7 @@ describe('no-COI toolchain without a Service Worker', () => {
   });
   it('keeps argument validation synchronous', () => {
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
-    expect(() => spawn('node', ['-e', '0'], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })).toThrow(
+    expect(() => spawn('node', ['-e', '0'], { stdio: ['ipc', 'pipe', 'pipe'] })).toThrow(
       expect.objectContaining({ feature: 'child_process.spawn.stdio' }),
     );
   });

@@ -493,6 +493,8 @@ const ARGUMENTS = {
   'crypto Hmac': ['sha256', 'k'],
   'fs ReadStream': ['handed-rs.txt'],
   'fs WriteStream': ['constructed-ws.txt'],
+  // fd 1 here is no terminal.
+  'tty WriteStream': [1],
   'fs Utf8Stream': [{ dest: 'constructed-utf8.txt' }],
   'stream/web CompressionStream': ['gzip'],
   'stream/web DecompressionStream': ['gzip'],
