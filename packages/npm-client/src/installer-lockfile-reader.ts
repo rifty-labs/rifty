@@ -6,6 +6,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
+import type { NpmTreeOptions } from './ideal-tree.ts';
 import {
   type ShadowSubstitutionPlan,
   planShadowSubstitutionsFromLockfile,
@@ -135,13 +136,17 @@ async function lockfileText(
   cwd: string,
   lockfile: Lockfile,
   current: Uint8Array | null,
+  options: NpmTreeOptions | undefined,
 ): Promise<string> {
   const path = joinPath(cwd, 'package.json');
   const manifest = (await vfs.exists(path)) ? await vfs.readFileText(path) : '';
   const { indent, newline } = jsonLayout(manifest);
   // npm keeps version 2 and makes any other a 3.
   const written = isVersion2(current)
-    ? await (await import('./legacy-lockfile.ts')).asVersion2(vfs, cwd, lockfile, manifest)
+    ? await (await import('./legacy-lockfile.ts')).asVersion2(
+        { vfs, cwd, manifest, options },
+        lockfile,
+      )
     : lockfile;
   return serializeWithLayout(written, { indent: indent || '  ', newline: newline || '\n' });
 }
@@ -164,10 +169,12 @@ export async function writeLockfileIfChanged(
   vfs: Vfs,
   cwd: string,
   lockfile: Lockfile,
+  /** Those the tree was made with. */
+  options?: NpmTreeOptions,
 ): Promise<boolean> {
   const path = joinPath(cwd, 'package-lock.json');
   const current = (await vfs.exists(path)) ? await vfs.readFile(path) : null;
-  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile, current));
+  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile, current, options));
   if (current?.length === next.length && current.every((byte, at) => byte === next[at]))
     return false;
   await vfs.writeFile(path, next);

@@ -636,7 +636,7 @@ export async function executeNpmInstallOperation(
           root[section] = sortedDependencies(lockMaps[section]);
         else delete root[section];
       }
-      await writeLockfileIfChanged(deps.vfs, ctx.cwd, result.lockfile);
+      await writeLockfileIfChanged(deps.vfs, ctx.cwd, result.lockfile, npmOptions);
       // An edited one was not what the tree was made of: the text of then stays its identity.
       if (!edited) packageJsonTextAtInstall = intendedSave;
     }

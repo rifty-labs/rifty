@@ -118,6 +118,14 @@ describe('a lock of version 2', () => {
       },
       ['npm install', 'npm install host'],
     ],
+    [
+      'peers left alone',
+      {
+        '.npmrc': 'legacy-peer-deps=true\n',
+        'package.json': manifest({ dependencies: { plugin: '1.0.0', tool: '1.0.0' } }),
+      },
+      ['npm install', 'npm install leaf@2.0.0', 'npm uninstall tool', 'npm ci'],
+    ],
     ['of no packages', { 'package.json': manifest({}) }, ['npm install', 'npm install leaf']],
   ])('%s', ROW, (_, files, lines) => expectSameAsNpm(files, lines));
 

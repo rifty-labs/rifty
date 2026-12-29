@@ -1,5 +1,4 @@
-import type { Vfs } from '@riftydev/vfs';
-import { createNpm } from './ideal-tree.ts';
+import { type NpmHost, createNpm } from './ideal-tree.ts';
 import type { Lockfile } from './linker.ts';
 
 const SECTIONS = [
@@ -11,11 +10,17 @@ const SECTIONS = [
 
 /** The same lock as version 2: npm's own code makes the `dependencies` older npms read. */
 export async function asVersion2(
-  vfs: Vfs,
-  cwd: string,
+  /** The lock may be ahead of `manifest`. */
+  {
+    vfs,
+    cwd,
+    manifest,
+    options,
+  }: Pick<NpmHost, 'vfs' | 'cwd'> & {
+    readonly manifest: string;
+    readonly options: NpmHost['options'] | undefined;
+  },
   lockfile: Lockfile,
-  /** package.json's text; the lock may be ahead of it. */
-  manifest: string,
 ): Promise<object> {
   const root = lockfile.packages[''];
   const project = {
@@ -24,6 +29,7 @@ export async function asVersion2(
   };
   const npm = createNpm({
     ...{ vfs, cwd, manifest: JSON.stringify(project), registry: '' },
+    ...(options && { options }),
     canStay: () => true,
     packument: () => Promise.reject(new Error('a lock is read alone')),
   });

@@ -676,7 +676,7 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile, opts.npmOptions);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
