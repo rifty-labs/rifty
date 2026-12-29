@@ -14,6 +14,7 @@ export const ISOLATE_LACKS = {
   crypto:
     'Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify diffieHellman generateKey generateKeyPair generateKeyPairSync generateKeySync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt scrypt scryptSync sign verify',
   perf_hooks: 'eventLoopUtilization',
+  tls: 'convertALPNProtocols getCACertificates getCiphers rootCertificates setDefaultCACertificates',
   url: 'URLPattern',
 };
 /** Of `names`, those the objects have after all; `lacked`: the program's export. */
@@ -26,13 +27,17 @@ export const staleOn = (names: Record<string, string>, lacked: Record<string, st
   );
 
 const CHECK = `
-const THREW = Symbol('threw');
-// The value a read gives, or [THREW, feature] for a read that throws.
+// The value a read gives, or a Threw for a read that throws.
+class Threw {
+  constructor(error) {
+    this.what = String(error?.feature ?? error);
+  }
+}
 const read = (get) => {
   try {
     return get();
   } catch (error) {
-    return [THREW, String(error?.feature ?? error)];
+    return new Threw(error);
   }
 };
 // The gap a loud function names when called (a loud Proxy makes a new one per read).
@@ -46,7 +51,7 @@ const gap = (fn) => {
 };
 const same = (a, b) => {
   if (Object.is(a, b)) return true;
-  if (Array.isArray(a) && a[0] === THREW) return Array.isArray(b) && b[0] === THREW && a[1] === b[1];
+  if (a instanceof Threw) return b instanceof Threw && a.what === b.what;
   if (typeof a !== 'function' || typeof b !== 'function') return false;
   // Distinct functions only from a loud Proxy: the same named gap.
   const named = gap(a);
@@ -65,7 +70,7 @@ for (const [module, list, m] of modules) {
     if (!(name in m.ns)) differ.push(\`node:\${module} \${name} (not in ns)\`);
     const property = read(() => m.def[name]);
     if (property === undefined) (missing[module] ??= []).push(name);
-    if (Array.isArray(property) && property[0] === THREW) threw.push(\`node:\${module} \${name}\`);
+    if (property instanceof Threw) threw.push(\`node:\${module} \${name}\`);
     if (!same(read(named[j]), property)) differ.push(\`node:\${module} \${name} (import)\`);
     if (!same(read(() => m.ns[name]), property)) differ.push(\`node:\${module} \${name} (ns)\`);
   }

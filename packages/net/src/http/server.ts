@@ -10,6 +10,7 @@
 
 import {
   Buffer,
+  type HttpParserFile,
   NotImplementedError,
   callProgram,
   deferTick,
@@ -21,6 +22,7 @@ import { clearInterval, runTurn, setInterval } from '@riftydev/io/internal';
 import { AbortController, Response } from '@riftydev/io/internal/web-classes';
 import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
+  HttpFramedSocket,
   Server as NetServer,
   type ServerOptions,
   acceptBytes,
@@ -51,9 +53,10 @@ import {
   lateChannel,
   parseUniqueHeadersOption,
 } from './node-messages.ts';
+import { httpParser } from './own-socket.ts';
 import { connectionReset } from './reply.ts';
 import { receive, responseAbortedError } from './request.ts';
-import { ServerSocket, refuseForeignSocket, socketOnError } from './server-socket.ts';
+import { ServerSocket, socketOnError } from './server-socket.ts';
 import { judged, strict } from './strict-tools.ts';
 import type { EmitRequest } from './strict.ts';
 import {
@@ -88,10 +91,11 @@ const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: s
   ];
 
 const kMessages = Symbol('messages');
-const kConnections = Symbol('connections');
+export const kConnections = Symbol('connections');
 const kChecker = Symbol('connectionsChecker');
 const kStopUpgrades = Symbol('stopUpgrades');
 const kRegistration = Symbol('registration');
+const kBytes = Symbol('bytes');
 
 /** Node's `http.Server`. What each timeout and option does here: `docs/public/compat/http.md`. */
 export interface HttpServer extends NetServer {
@@ -103,6 +107,7 @@ export interface HttpServer extends NetServer {
   connectionsCheckingInterval: number;
   requireHostHeader: boolean;
   rejectNonStandardBodyWrites: boolean;
+  shouldUpgradeCallback: (request: IncomingMessage) => boolean;
   maxHeaderSize: number | undefined;
   insecureHTTPParser: boolean | undefined;
   joinDuplicateHeaders: boolean | undefined;
@@ -120,6 +125,8 @@ export interface HttpServer extends NetServer {
   [kConnections]: Set<ServerSocket>;
   [kChecker]?: ReturnType<typeof setInterval> | undefined;
   [kStopUpgrades]?: () => void;
+  /** It has had a connection of bytes. */
+  [kBytes]?: HttpParserFile;
   /** Of its last `listen()`. */
   [kRegistration]?: PortRegistration | undefined;
 }
@@ -131,7 +138,7 @@ export interface HttpServerConstructor {
 }
 
 /** `_http_server.js` `storeHTTPOptions` */
-function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
+export function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
   for (const [name, check] of OPTIONS) if (options[name] !== undefined) check(options[name], name);
   const { shouldUpgradeCallback, uniqueHeaders } = options;
   if (shouldUpgradeCallback !== undefined && typeof shouldUpgradeCallback !== 'function')
@@ -161,6 +168,9 @@ function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
   server.requireHostHeader = set.requireHostHeader ?? true;
   server.joinDuplicateHeaders = set.joinDuplicateHeaders;
   server.rejectNonStandardBodyWrites = set.rejectNonStandardBodyWrites ?? false;
+  server.shouldUpgradeCallback = function () {
+    return this.listenerCount('upgrade') > 0;
+  };
   server[kMessages] = {
     IncomingMessage: (options.IncomingMessage as typeof IncomingMessage) || IncomingMessage,
     ServerResponse: (options.ServerResponse as typeof ServerResponse) || ServerResponse,
@@ -169,9 +179,10 @@ function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
 }
 
 /** `_http_server.js` `setupConnectionsTracking`: a request that stalls is answered 408. */
-function checkConnections(this: HttpServer): void {
+export function checkConnections(this: HttpServer): void {
   clearInterval(this[kChecker]);
   const checker = setInterval(() => {
+    this[kBytes]?.check(this);
     if (this.requestTimeout === 0) return;
     // `ConnectionsList::Expired` swaps the two when the headers' is the longer one.
     const limit = Math.max(this.requestTimeout, this.headersTimeout);
@@ -180,6 +191,21 @@ function checkConnections(this: HttpServer): void {
   checker.unref?.();
   this[kChecker] = checker;
 }
+
+/** An exchange brings its request itself; any other connection is bytes. */
+export function connectionListener(this: HttpServer, socket: object): void {
+  const exchange = socket instanceof ServerSocket || socket instanceof WebSocketUpgradeSocket;
+  if (exchange && (socket as { server?: unknown }).server === this) return;
+  // One request, no stream: net/net-framed-reply-framing.
+  if (exchange || socket instanceof HttpFramedSocket)
+    throw new NotImplementedError(
+      'http.Server.connection',
+      'the connection another server hands on is one request of `http.request`, `fetch` or a page, not a stream of bytes',
+    );
+  this[kBytes] ??= httpParser();
+  this[kBytes].serve(this, socket, this[kMessages], kChecker in this);
+}
+Object.defineProperty(connectionListener, 'name', { value: 'connectionListener' });
 
 /** `_http_server.js:560`, a constructor function: `http.Server(app)` runs as in Node. */
 function defineHttpServer(): HttpServerConstructor {
@@ -207,7 +233,7 @@ function defineHttpServer(): HttpServerConstructor {
       highWaterMark,
     });
     if (listener) this.on('request', listener as never);
-    this.on('connection', refuseForeignSocket);
+    this.on('connection', connectionListener as never);
     this.on('listening', checkConnections as never);
     this.httpAllowHalfOpen = false;
     this.timeout = 0;
@@ -228,10 +254,12 @@ function defineHttpServer(): HttpServerConstructor {
   proto.closeAllConnections = function closeAllConnections() {
     for (const socket of this[kConnections]) socket.destroy();
     endKept(this, true);
+    this[kBytes]?.end(this, true);
   };
 
   proto.closeIdleConnections = function closeIdleConnections() {
     endKept(this, false);
+    this[kBytes]?.end(this, false);
   };
 
   proto.close = function close(cb) {

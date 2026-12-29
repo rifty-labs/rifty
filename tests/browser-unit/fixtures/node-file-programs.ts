@@ -58,6 +58,8 @@ import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runn
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
 import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
+import serverOnAPathCase from '../../../tools/node-parity-runner/cases/http/server-on-a-path.case.ts';
+import serverOwnConnectionCase from '../../../tools/node-parity-runner/cases/http/server-own-connection.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -559,6 +561,16 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'net-raw-close-order',
     files: { 'main.js': rawCloseOrderCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-server-own-connection',
+    files: { 'main.js': serverOwnConnectionCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-server-on-a-path',
+    files: { 'main.js': serverOnAPathCase.code },
     argv: ['main.js'],
   },
   {

@@ -1,17 +1,29 @@
-// What a mail client and a server without options come to: the server offers STARTTLS.
+// Mail over TLS: begun on the open connection (STARTTLS, a mail client's and server's default), and from its start.
+import { readFileSync } from 'node:fs';
 import nodemailer from 'nodemailer';
-import { serve } from './server.mjs';
+import { SMTPServer } from 'smtp-server';
 
-const { port, stop } = await serve('mail', true);
+const read = (name) => readFileSync(new URL(`./${name}.pem`, import.meta.url));
 const mail = { from: 'a@own.test', to: 'b@own.test', text: 'hi' };
-const send = async (options) => {
-  const transport = nodemailer.createTransport({ host: 'localhost', port, ...options });
-  try {
-    console.log((await transport.sendMail(mail)).response);
-  } catch (error) {
-    console.log(error.code, error.message);
+for (const secure of [false, true]) {
+  const server = new SMTPServer({
+    secure,
+    key: read('agent1-key'),
+    cert: read('agent1-cert'),
+    authOptional: true,
+    onData(stream, session, done) {
+      stream.resume().on('end', () => done(null, `over ${session.tlsOptions?.standardName}`));
+    },
+  });
+  server.on('error', () => {});
+  await new Promise((ok) => server.listen(0, ok));
+  const { port } = server.server.address();
+  for (const tls of [{}, { ca: read('ca1-cert'), servername: 'agent1' }]) {
+    const transport = nodemailer.createTransport({ host: 'localhost', port, secure, tls });
+    await transport.sendMail(mail).then(
+      ({ response }) => console.log(response),
+      ({ code, message }) => console.log(code, message),
+    );
   }
-};
-await send({});
-await send({ ignoreTLS: true });
-await stop();
+  await new Promise((ok) => server.close(ok));
+}

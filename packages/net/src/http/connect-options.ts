@@ -566,7 +566,7 @@ export function connectRefusal(
     key === 'host' || key === 'port'
       ? `the agent connects to ${String(options[key])}, not the request's ${String(target[key])}`
       : r.key === 'path'
-        ? 'rifty has no IPC sockets'
+        ? 'there is no TLS over a path'
         : key === 'noDelay'
           ? 'the transport connects with TCP_NODELAY'
           : fetchTls

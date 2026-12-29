@@ -32,6 +32,8 @@
     "http-connection-close-beside-timers": "node",
     "http-connection-close-order": "node",
     "net-raw-close-order": "node",
+    "http-server-own-connection": "node",
+    "http-server-on-a-path": "node",
     "net-end-then-close": "node",
     "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
@@ -800,11 +802,7 @@
       "stderr": "<root>/main.js:2\n  if (bytes.length === 4) throw new Error('random');\n                          ^\n\nError: random\n    at <root>/main.js:2:33\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "report-pbkdf2": {
-      "stdout": "",
-      "stderr": "<root>/main.js:2\n  throw new Error('derived');\n  ^\n\nError: derived\n    at cls.<anonymous> (<root>/main.js:2:9)\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "report-pbkdf2": "node",
     "report-dns-lookup": "node",
     "report-eval-own-fields": "node",
     "report-stack-getter-exits-once": "node",
@@ -1170,6 +1168,8 @@
     "http-connection-close-beside-timers": "node",
     "http-connection-close-order": "node",
     "net-raw-close-order": "node",
+    "http-server-own-connection": "node",
+    "http-server-on-a-path": "node",
     "net-end-then-close": "node",
     "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
@@ -2085,11 +2085,7 @@
       "stderr": "<root>/main.js:2\n  if (bytes.length === 4) throw new Error('random');\n                          ^\n\nError: random\n    at <root>/main.js:2:33\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "report-pbkdf2": {
-      "stdout": "",
-      "stderr": "<root>/main.js:2\n  throw new Error('derived');\n  ^\n\nError: derived\n    at cls.<anonymous> (<root>/main.js:2:9)\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "report-pbkdf2": "node",
     "report-dns-lookup": "node",
     "report-thread-message-listener": "node",
     "report-thread-exit-listener": {

@@ -65,26 +65,39 @@ export const cluster = (): object => nodeMembers().cluster.cluster();
  * sees; whatever it does with one opens the file, for all of them (an instance of one class leads to
  * another: `mime.params.constructor`). `arrow`: Node's are arrow functions, without a `prototype`.
  */
-export function lateMembers<From extends object>(
+export const lateMembers = <From extends object>(
   take: (all: Members) => From,
   names: string,
   arrow = false,
+): Record<string, unknown> => lateFrom(() => take(nodeMembers()), names, { arrow });
+
+interface Late {
+  readonly arrow?: boolean;
+  /** Answers a `new` without the file, or not. */
+  readonly early?: (args: unknown[], make: () => object) => object | undefined;
+}
+
+/** The same over another file: `read` opens it. */
+export function lateFrom<From>(
+  read: () => From,
+  names: string,
+  how: Late = {},
 ): Record<string, unknown> {
   const fills: ((from: From) => void)[] = [];
   const open = (): void => {
     if (fills.length === 0) return;
-    const from = take(nodeMembers()); // a file that did not come leaves them waiting: the next use asks again
+    const from = read(); // a file that did not come leaves them waiting: the next use asks again
     for (let i = 0; i < fills.length; i++) fills[i]?.(from);
     fills.length = 0;
   };
-  return Object.fromEntries(names.split(' ').map((name) => [name, late(name, fills, open, arrow)]));
+  return Object.fromEntries(names.split(' ').map((name) => [name, late(name, fills, open, how)]));
 }
 
 function late<From>(
   name: string,
   fills: ((from: From) => void)[],
   open: () => void,
-  arrow: boolean,
+  { arrow, early }: Late,
 ): AnyFunction {
   let real: AnyFunction | undefined;
   function called(): void {}
@@ -105,9 +118,14 @@ function late<From>(
         get:
           (_, step: string) =>
           (...args: unknown[]) => {
-            open();
-            if (step === 'apply' || step === 'construct') args[0] = real;
-            return steps.apply(steps[step] as AnyFunction, undefined, args);
+            const run = () => {
+              open();
+              if (step === 'apply' || step === 'construct') args[0] = real;
+              return steps.apply(steps[step] as AnyFunction, undefined, args);
+            };
+            const light =
+              step === 'construct' && !real && early?.(args[1] as unknown[], run as () => object);
+            return light || run();
           },
       },
     ),

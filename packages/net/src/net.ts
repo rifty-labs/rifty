@@ -326,7 +326,8 @@ function bindPath(server: Server, path: string, options: ListenOptions): void {
 function accepting(server: Server, handle: Server['_handle']): AcceptConnection {
   const accept = bindFrame(
     (pipe: typeof Pipe, connection: string, realm: string, ends?: SocketEnds, inflow?: Inflow) =>
-      server[acceptBytes]?.(pipe, connection, realm, ends, inflow),
+      // At a path an `http.Server` reads them too.
+      (server[acceptBytes] ?? acceptPipe).call(server, pipe, connection, realm, ends, inflow),
   );
   const loaded = import('./pipe.ts');
   loaded.catch(() => {}); // The first connection tells.
@@ -402,6 +403,36 @@ export function openConnection(server: Server, localPort: number): Connection {
   };
   return { handle, answered, close };
 }
+
+/** `net.js` `onconnection` */
+const acceptPipe: NonNullable<Server[typeof acceptBytes]> = function (
+  this: Server,
+  pipe,
+  connection,
+  realm,
+  ends,
+  inflow,
+) {
+  if (isFull(this)) {
+    const dropped = Socket.accept(pipe, connection, realm, {}, ends, inflow, () => {});
+    const { localAddress, localPort, localFamily } = dropped;
+    const { remoteAddress, remotePort, remoteFamily } = dropped;
+    dropped.destroy();
+    const local = { localAddress, localPort, localFamily };
+    this.emit('drop', ends && ({ ...local, remoteAddress, remotePort, remoteFamily } as never));
+    return;
+  }
+  this._connections++;
+  this[kHolding]++;
+  const socket = Socket.accept(pipe, connection, realm, this, ends, inflow, () => {
+    this._connections--;
+    this[kHolding]--;
+    this._emitCloseIfDrained();
+  });
+  Object.assign(socket, { server: this, _server: this });
+  emitConnection(this, socket, () => {});
+  Socket.answer(socket);
+};
 
 /** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */
 export function inheritServer(Server: { prototype: object }, Base: { prototype: object }): void {
@@ -484,11 +515,6 @@ function defineServer(): ServerConstructor {
     } else if (typeof port === 'number' || typeof port === 'string') {
       bind(this, validatePort(port));
     } else if (isPipeName(path)) {
-      if (!this[acceptBytes])
-        throw new NotImplementedError(
-          'net.Server.listen.path',
-          'http.Server answers requests to a port; a plain net.Server takes a path',
-        );
       bindPath(this, path, options);
     } else throw listenArgumentError(options);
     return this;
@@ -560,28 +586,7 @@ function defineServer(): ServerConstructor {
     },
   });
 
-  // `net.js` `onconnection`
-  proto[acceptBytes] = function acceptPipe(this: Server, pipe, connection, realm, ends, inflow) {
-    if (isFull(this)) {
-      const dropped = Socket.accept(pipe, connection, realm, {}, ends, inflow, () => {});
-      const { localAddress, localPort, localFamily } = dropped;
-      const { remoteAddress, remotePort, remoteFamily } = dropped;
-      dropped.destroy();
-      const local = { localAddress, localPort, localFamily };
-      this.emit('drop', ends && ({ ...local, remoteAddress, remotePort, remoteFamily } as never));
-      return;
-    }
-    this._connections++;
-    this[kHolding]++;
-    const socket = Socket.accept(pipe, connection, realm, this, ends, inflow, () => {
-      this._connections--;
-      this[kHolding]--;
-      this._emitCloseIfDrained();
-    });
-    Object.assign(socket, { server: this, _server: this });
-    emitConnection(this, socket, () => {});
-    Socket.answer(socket);
-  };
+  proto[acceptBytes] = acceptPipe;
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
     const connection = openConnection(this, this._handle?.port ?? 0);

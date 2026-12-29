@@ -1,0 +1,5 @@
+- `tls.connect` to a port of the project, to a path or with a `socket` of the program's own makes a TLS connection. It threw `node:https.loopback` or `tls.connect.socket`.
+- `https.createServer` and `https.Server` make Node's HTTPS server, over the project's own TLS (ADR-0739); `https` requests and agents reach it with `ca`, client certificates and `rejectUnauthorized`. The preview opens it. They threw `NotImplementedError`.
+- `fetch('https://localhost:<port>')` reaches the project's own HTTPS server, and so do redirects and links to such an address in the preview. They went to the machine's own localhost.
+- In the preview a page's `wss://localhost:<port>` reaches the project's server on a site without TLS too: webpack-dev-server's hot update with `--server-type https`.
+- A page's WebSocket to an `https.Server` of the project works when the page speaks first (Next's hot update).
