@@ -288,4 +288,28 @@ describe('the client’s bytes of a file', () => {
       expect(await kept(reads)).toBe(0);
     }
   });
+
+  it('of another file are let go when a put fails', async () => {
+    const reads: WeakRef<Uint8Array>[] = [];
+    const store = createEsmTransformStoreClient({
+      call: () => {
+        // Read while the first file is loaded, never asked for.
+        const data = utf8(big('b'));
+        reads.push(new WeakRef(data));
+        store.decoded('/work/b.mjs', big('b'), data);
+        return new Uint8Array(0);
+      },
+      callBinary: () => {
+        throw new Error('no transport');
+      },
+      admits: () => true,
+    });
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/work', { recursive: true });
+    fs.writeFileSync('/work/a.mjs', utf8(big('a')));
+    const loader = createModuleLoader(fs, { cwd: '/work', esmTransformStore: store });
+    expect((await loader.import('/work/a.mjs', '/work/e.mjs')).v).toBe('a');
+    expect(reads.length).toBe(1);
+    expect(await kept(reads)).toBe(0);
+  });
 });
