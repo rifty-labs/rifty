@@ -177,7 +177,7 @@ return node;
 };
 const go = (win, url, e, from) => {
 const { navigationType: history, info, destination } = e, doc = (from?.win ?? win).document, how = from?.how ?? howOf(from?.by, from?.form);
-const formData = e.formData && (from?.data ?? e.formData);
+const formData = e.formData && (from?.data || e.formData);
 if (!formData) {
 const link = make(doc, 'a', [['href', url], ...how]);
 if (from && history === 'push' && (from.win !== win || link.relList.contains('noreferrer') || link.referrerPolicy)) return clickLink.call(link);
