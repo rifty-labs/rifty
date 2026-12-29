@@ -243,8 +243,8 @@ function runSync(
     }
     if (end === undefined) continue;
     if (end.pid === 0) return resultOf(file, args, end, null);
-    const output = plan.expose.map((piped, fd): Output => {
-      if (!piped || fd === 0) return null;
+    const output = Array.from({ length: plan.slots }, (_, fd): Output => {
+      if (!plan.expose[fd] || fd === 0) return null;
       const bytes = unpooledConcat(collected[fd] as Uint8Array[]);
       return encoding && encoding !== 'buffer' ? bytes.toString(encoding as BufferEncoding) : bytes;
     });

@@ -70,7 +70,7 @@ interface CommandHooks {
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
-  flush(): Promise<'memory' | 'flushed'>;
+  flush(terminalGap: boolean): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
   install?(
     args: readonly string[],
@@ -106,7 +106,7 @@ function terminalExit(
   evaluating: boolean,
 ): { readonly exitCode: number; readonly live: boolean } | null {
   const exitCode = processExitCode(settlement);
-  if (exitCode === null || declaredGapCause(settlement) !== null) return null;
+  if (exitCode === null) return null;
   invocation.killChildren();
   invocation.clearWork();
   takeUnhandledRejection();
@@ -138,6 +138,7 @@ export async function runNoCoiProjectCommand(
   const retirement = hooks.retirement ?? { afterFlush: false };
   let lostSlot: string | null = null;
   let liveAfterExit = false;
+  let terminalGap: NotImplementedError | null = null;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -145,6 +146,13 @@ export async function runNoCoiProjectCommand(
   const { npmAnalysis } = hooks;
   const analyses = npmAnalysis && {
     precomputedAnalysis: analysisTableLookup(NPM_ROOT, npmAnalysis),
+  };
+  /** A gap ended the program: cut the line, but keep its files before replacing the realm. */
+  const cutLineAtGap = (end: unknown): void => {
+    terminalGap = declaredGapCause(end);
+    if (terminalGap === null) return;
+    liveAfterExit = true;
+    throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
   };
   const runInPlace = async (
     entry: RunNodeEntryOptions,
@@ -244,6 +252,7 @@ export async function runNoCoiProjectCommand(
             cause: error,
           });
         }
+        cutLineAtGap(error);
       }
       if (terminal !== null) {
         if (terminal.live) liveAfterExit = true;
@@ -267,6 +276,7 @@ export async function runNoCoiProjectCommand(
       }
       const exitCode = processExitCode(naturalExit);
       if (exitCode === null) throw naturalExit;
+      cutLineAtGap(naturalExit);
       return exitCode;
     } finally {
       endHttp?.();
@@ -337,7 +347,7 @@ export async function runNoCoiProjectCommand(
     if (restored?.retire === 'after-flush') retirement.afterFlush = true;
     lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
-    if (unrestored !== null) {
+    if (unrestored !== null && terminalGap === null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
       requiresTermination = true;
       failure = new Error(
@@ -497,11 +507,16 @@ export async function runNoCoiProjectCommand(
   }
   let persistence: ToolchainCommandResult['effects']['persistence'];
   try {
-    persistence = await hooks.flush();
+    persistence = await hooks.flush(terminalGap !== null);
   } catch (error) {
     persistence = 'failed';
     failed = true;
     failure = error;
+  }
+  if (terminalGap !== null) {
+    failed = true;
+    exitCode = null;
+    failure = terminalGap;
   }
   return {
     status: failed ? 'failed' : signal.aborted ? 'cancelled' : 'exited',

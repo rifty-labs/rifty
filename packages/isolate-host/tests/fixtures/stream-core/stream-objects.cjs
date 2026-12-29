@@ -40,6 +40,8 @@ const ARGUMENTS = {
   'crypto Hmac': ['sha256', 'k'],
   'fs ReadStream': [__filename],
   'fs WriteStream': ['constructed-ws.txt'],
+  // fd 1 here is no terminal.
+  'tty WriteStream': [1],
 };
 const isClass = (v) =>
   typeof v === 'function' &&
