@@ -43,6 +43,9 @@
   min-width: 0;
   flex: 1;
 }
+.rf-terminal-choices {
+  display: contents;
+}
 .rf-terminal-tab {
   height: 100%;
   display: flex;
@@ -187,7 +190,7 @@
     margin-left: 2px;
   }
 }
-/* Give sessions their own row when the console is narrow but tall enough. */
+/* Make room for actions above the tabs when the console is narrow but tall enough. */
 @container (min-width: 380px) and (max-width: 465px) and (min-height: 244px) {
   .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
     & .rf-console__head,
@@ -201,30 +204,37 @@
       padding-bottom: var(--rf-session-row);
       position: relative;
     }
-    & .rf-terminal-tabs {
+    & .rf-terminal-choices {
+      display: flex;
       position: absolute;
       inset: calc(var(--rf-consolehead-h) - 1px) 0 auto;
       height: var(--rf-session-row);
       border-top: 1px solid var(--rf-divider);
-      background: var(--rf-inset);
+    }
+    & .rf-terminal-tabs {
+      flex: 1;
     }
     & .rf-terminal-tabs .rf-terminal-tab {
       padding-inline: 12px 7px;
     }
     & .rf-terminal-tab--problems {
-      margin-right: 10px;
+      padding-inline: 6px 10px;
+      margin-right: 0;
+    }
+    & .rf-switcher {
+      gap: 4px;
+      padding-inline: 7px;
+      margin-left: 0;
     }
     & .rf-terminal-action {
-      margin-left: auto;
       gap: 4px;
-    }
-    & .rf-terminal-tabs:not([data-rows]) ~ .rf-terminal-action {
       width: auto;
+      margin-left: 3px;
       padding-inline: 7px;
       font: 500 12px / 18px var(--rf-font-sans);
       color: var(--rf-text-dim);
     }
-    & .rf-terminal-tabs:not([data-rows]) ~ .rf-terminal-action span,
+    & .rf-terminal-action span,
     & .rf-terminal-modehint summary span,
     & .rf-switcher__kind {
       display: inline;

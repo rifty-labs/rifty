@@ -143,7 +143,12 @@ export function StatusBar(props: {
         title={exportTitle()}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <span>{props.exportDisabled && props.onStop ? 'Stop to export' : 'Export'}</span>
+        <span>
+          Export
+          <Show when={props.exportDisabled && props.onStop}>
+            <span> when stopped</span>
+          </Show>
+        </span>
       </button>
       <button
         type="button"

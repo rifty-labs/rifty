@@ -1,5 +1,60 @@
 import { expect, test } from '@playwright/test';
-import { bootProjectFiles } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  openShellTerminal,
+  runTerminalLineSettled,
+} from './helpers/playground.ts';
+
+test.beforeEach(({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
+  test.setTimeout(120_000);
+});
+
+test('a late Cyrillic font preserves terminal cell widths and word selection', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, 'echo WWWWWWWWW');
+  await page.evaluate(() => document.fonts.ready);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requested = false;
+  await page.route('**/fonts/*-cyr.woff2', async (route) => {
+    requested = true;
+    await gate;
+    await route.continue();
+  });
+  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  const word = rows.filter({ hasText: /^Кириллица$/ });
+  try {
+    await runTerminalLineSettled(page, 'echo Кириллица');
+    await expect(word).toBeVisible();
+    await expect.poll(() => requested).toBe(true);
+  } finally {
+    release();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  const bounds = (el: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  };
+  const latin = await rows.filter({ hasText: /^WWWWWWWWW$/ }).evaluate(bounds);
+  await expect.poll(async () => (await word.evaluate(bounds)).width).toBeCloseTo(latin.width, 0);
+  const at = await word.evaluate(bounds);
+  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
+  await page.keyboard.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Кириллица');
+});
 
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -44,9 +99,18 @@ test('narrow Split keeps the server beside the selected shell and returns space 
   await expect(row).toBeVisible();
   expect
     .soft(await row.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
-    .toBeGreaterThanOrEqual(12);
+    .toBeGreaterThanOrEqual(13);
   await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(shell).toBeInViewport({ ratio: 0.99 });
+  const problems = page.getByTestId('problems-tab');
+  const items = (await tabs.boundingBox())!;
+  expect.soft((await problems.boundingBox())!.y).toEqual(items.y);
+  expect.soft((await add.boundingBox())!.y).toBeLessThan(items.y);
+  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
+  await problems.click();
+  await expect(problems).toHaveAttribute('aria-selected', 'true');
+  await shell.click();
+  await expect(shell).toHaveAttribute('aria-selected', 'true');
   const help = page.locator('.rf-terminal-slot[data-active=true] summary');
   await expect(help).toHaveAccessibleName('Shell input help');
   await help.click();
@@ -73,6 +137,19 @@ test('switching a single pane keeps code and the running page at the same top ed
   const editor = page.getByTestId('editor');
   const preview = page.getByTestId('preview').locator('iframe');
   const top = (await editor.boundingBox())!.y;
+  const link = page.getByRole('button', { name: 'Open preview in new tab' });
+  expect.soft(top).toBeLessThanOrEqual(120);
+  expect.soft((await link.boundingBox())!.height).toBeLessThanOrEqual(28);
+  const opened = page.waitForEvent('popup');
+  await link.press('Enter');
+  const tab = await opened;
+  try {
+    await expect(
+      tab.frameLocator('iframe').getByRole('heading', { name: 'Workspace anatomy' }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await tab.close();
+  }
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   await expect(preview).toBeVisible();
   expect.soft((await preview.boundingBox())!.y).toEqual(top);
@@ -169,4 +246,97 @@ test('Git aligns actions beneath mixed paths and keeps Discard separate in the n
     expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
     await expect.soft(discard).toBeInViewport({ ratio: 0.99 });
   }
+});
+
+test('in a compact Git panel the first file keeps its actions when another file changes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const edit = async () => {
+    await page.getByTestId('editor').locator('.view-line').first().click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('// note\n');
+  };
+  await edit();
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
+  await expect(stage).toBeVisible({ timeout: 30_000 });
+  const discard = page.getByRole('button', { name: 'Discard src/main.js' });
+  const path = page.locator('.rf-scm__path').filter({ hasText: 'src/main.js' });
+  const filename = (await path.boundingBox())!;
+  const first = (await stage.boundingBox())!;
+  const last = (await discard.boundingBox())!;
+  expect.soft(first.y).toBeGreaterThan(filename.y + filename.height);
+  expect.soft(first.x).toEqual(filename.x);
+  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
+  await stage.click();
+  const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
+  await expect(undo).toBeVisible({ timeout: 30_000 });
+  const position = await undo.boundingBox();
+  expect.soft(position).toEqual(first);
+  await page.getByRole('tab', { name: 'project-summary.js' }).click();
+  await edit();
+  await expect(page.getByRole('button', { name: 'Stage src/project-summary.js' })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect.soft(await undo.boundingBox()).toEqual(position);
+  await expect.soft(undo.locator('svg')).toBeVisible();
+});
+
+test('Git explains what is missing and commits only staged changes by keyboard', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  // Check the inline actions with space for both the full path and controls.
+  await page.getByRole('separator', { name: 'Resize sidebar' }).press('End');
+  const git = page.getByRole('tab', { name: 'GIT', exact: true });
+  await git.click();
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  const commit = page.getByRole('button', { name: 'Commit', exact: true });
+  await message.fill('Summarize project files');
+  await expect(commit).toBeDisabled({ timeout: 1500 });
+  await expect(commit).toHaveAccessibleDescription('Working tree clean');
+  await message.press('Control+Enter');
+  await expect(message).toHaveValue('Summarize project files');
+  await expect(page.locator('.rf-toast')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// Project overview\n');
+  await git.click();
+  const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
+  await expect(stage).toBeVisible({ timeout: 30000 });
+  await expect(stage).toHaveText('Stage');
+  const discard = page.getByRole('button', { name: 'Discard src/main.js' });
+  await expect(discard).toHaveText('Discard');
+  const path = page.locator('.rf-scm__path', { hasText: 'src/main.js' });
+  expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  expect((await stage.boundingBox())!.y).toBeLessThan((await path.boundingBox())!.y + 10);
+  const label = (await path.boundingBox())!;
+  expect.soft((await stage.boundingBox())!.x - label.x - label.width).toBeGreaterThanOrEqual(10);
+  const hint = (await message.boundingBox())!;
+  const action = (await discard.boundingBox())!;
+  expect.soft(action.x + action.width).toBeLessThanOrEqual(hint.x + hint.width);
+  expect((await discard.boundingBox())!.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(
+    54,
+  );
+  await expect(commit).toHaveAccessibleDescription('Stage changes to commit');
+  await stage.click();
+  await expect(commit).toHaveAccessibleDescription('Enter a commit message');
+  await message.fill('Summarize project files');
+  await expect(commit).toBeEnabled();
+  const unstage = page.getByRole('button', { name: 'Unstage src/main.js' });
+  await expect(unstage).toHaveText('Unstage');
+  await unstage.click();
+  await expect(stage).toBeVisible();
+  await expect(commit).toBeDisabled();
+  await stage.click();
+  await expect(commit).toBeEnabled();
+  await message.press('Control+Enter');
+  await expect(page.locator('.rf-scm__history')).toContainText('Summarize project files');
+  await expect(message).toHaveValue('');
+  await expect(commit).toBeDisabled();
+  await expect(commit).toHaveAccessibleDescription('Working tree clean');
 });

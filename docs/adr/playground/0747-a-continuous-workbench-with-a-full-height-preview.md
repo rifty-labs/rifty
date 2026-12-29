@@ -16,8 +16,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs.
 - Keep the lime mark. Inter for controls, JetBrains Mono for the project switcher,
-  code, paths and terminal. The narrow output row uses Noto Sans Mono and single-cell
-  Cascadia symbols to fit build columns at natural spacing. All fonts are local.
+  code, paths and terminal. The narrow output row uses Inconsolata, Noto Sans Mono
+  for Cyrillic and Cascadia symbols to fit build columns. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px move Files/Git into a
   second header row to reclaim the rail width. From 720 to 799 px an

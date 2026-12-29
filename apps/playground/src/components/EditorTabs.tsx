@@ -19,9 +19,7 @@ function PreviewTabAction(props: { ready: boolean; open(): void }) {
       onClick={() => props.open()}
     >
       <Icon name="external-link" size={14} />
-      <span>
-        <strong>Preview</strong> in new tab
-      </span>
+      <span>Preview in new tab</span>
     </button>
   );
 }

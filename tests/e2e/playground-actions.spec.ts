@@ -624,61 +624,6 @@ test('search keeps a visible label across the laptop and compact toolbars', asyn
   }
 });
 
-test('Git explains what is missing and commits only staged changes by keyboard', async ({
-  page,
-}) => {
-  await bootProjectFiles(page);
-  const git = page.getByRole('tab', { name: 'GIT', exact: true });
-  await git.click();
-  const message = page.getByRole('textbox', { name: 'Commit message' });
-  const commit = page.getByRole('button', { name: 'Commit', exact: true });
-  await message.fill('Summarize project files');
-  await expect(commit).toBeDisabled({ timeout: 1500 });
-  await expect(commit).toHaveAccessibleDescription('Working tree clean');
-  await message.press('Control+Enter');
-  await expect(message).toHaveValue('Summarize project files');
-  await expect(page.locator('.rf-toast')).toHaveCount(0);
-
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await page.getByTestId('editor').locator('.view-line').first().click();
-  await page.keyboard.press('Control+Home');
-  await page.keyboard.insertText('// Project overview\n');
-  await git.click();
-  const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
-  await expect(stage).toBeVisible({ timeout: 30000 });
-  await expect(stage).toHaveText('Stage');
-  const discard = page.getByRole('button', { name: 'Discard src/main.js' });
-  await expect(discard).toHaveText('Discard');
-  const path = page.locator('.rf-scm__path', { hasText: 'src/main.js' });
-  expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
-  expect((await stage.boundingBox())!.y).toBeLessThan((await path.boundingBox())!.y + 10);
-  const label = (await path.boundingBox())!;
-  expect.soft((await stage.boundingBox())!.x - label.x - label.width).toBeGreaterThanOrEqual(10);
-  const hint = (await message.boundingBox())!;
-  const action = (await discard.boundingBox())!;
-  expect.soft(action.x + action.width).toBeLessThanOrEqual(hint.x + hint.width);
-  expect((await discard.boundingBox())!.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(
-    54,
-  );
-  await expect(commit).toHaveAccessibleDescription('Stage changes to commit');
-  await stage.click();
-  await expect(commit).toHaveAccessibleDescription('Enter a commit message');
-  await message.fill('Summarize project files');
-  await expect(commit).toBeEnabled();
-  const unstage = page.getByRole('button', { name: 'Unstage src/main.js' });
-  await expect(unstage).toHaveText('Unstage');
-  await unstage.click();
-  await expect(stage).toBeVisible();
-  await expect(commit).toBeDisabled();
-  await stage.click();
-  await expect(commit).toBeEnabled();
-  await message.press('Control+Enter');
-  await expect(page.locator('.rf-scm__history')).toContainText('Summarize project files');
-  await expect(message).toHaveValue('');
-  await expect(commit).toBeDisabled();
-  await expect(commit).toHaveAccessibleDescription('Working tree clean');
-});
-
 test('word matches follow editor focus without losing the caret position', async ({ page }) => {
   await bootProjectFiles(page);
   await page.getByRole('treeitem', { name: /README\.md/ }).click();

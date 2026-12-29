@@ -90,93 +90,95 @@ export function BottomPanel(props: {
     >
       <div class="rf-console__head">
         <div class="rf-terminal-tabsbar">
-          <div
-            class="rf-terminal-tab rf-terminal-tab--problems"
-            data-active={view() === 'problems'}
-            data-running={false}
-          >
-            <button
-              type="button"
-              role="tab"
-              class="rf-terminal-tab__select"
-              data-testid="problems-tab"
-              title="Problems"
-              aria-label={problemCount() ? `Problems ${problemCount()}` : 'Problems'}
-              aria-selected={view() === 'problems'}
-              onClick={() => {
-                if (props.collapsed) props.onToggleCollapse();
-                setView('problems');
-              }}
+          <div class="rf-terminal-choices">
+            <div
+              class="rf-terminal-tab rf-terminal-tab--problems"
+              data-active={view() === 'problems'}
+              data-running={false}
             >
-              <Icon name="triangle-exclamation-fill" size={15} />
-              <span class="rf-terminal-tab__label">Problems</span>
-              <Show when={problemCount() > 0}>
-                <span class="rf-console__badge" data-testid="problems-count">
-                  {problemCount()}
-                </span>
-              </Show>
-            </button>
-          </div>
-          <div
-            ref={(el) =>
-              followActiveTab(
-                el,
-                () => (view() === 'terminal' ? props.activeSessionId : ''),
-                () => props.sessions.length,
-              )
-            }
-            class="rf-terminal-tabs"
-            role="tablist"
-            aria-label="Console tabs"
-          >
-            <For each={sessionIds()}>
-              {(id) => {
-                const session = () => sessionById(id);
-                const isActive = () => view() === 'terminal' && id === props.activeSessionId;
-                const isRunning = () => session()?.status === 'running';
-                return (
-                  <Show when={session()}>
-                    {(current) => (
-                      <div
-                        class="rf-terminal-tab"
-                        data-active={isActive()}
-                        data-running={isRunning()}
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          class="rf-terminal-tab__select"
-                          title={current().title}
-                          data-session-id={id}
-                          aria-selected={isActive()}
-                          onClick={() => selectTerminal(id)}
+              <button
+                type="button"
+                role="tab"
+                class="rf-terminal-tab__select"
+                data-testid="problems-tab"
+                title="Problems"
+                aria-label={problemCount() ? `Problems ${problemCount()}` : 'Problems'}
+                aria-selected={view() === 'problems'}
+                onClick={() => {
+                  if (props.collapsed) props.onToggleCollapse();
+                  setView('problems');
+                }}
+              >
+                <Icon name="triangle-exclamation-fill" size={15} />
+                <span class="rf-terminal-tab__label">Problems</span>
+                <Show when={problemCount() > 0}>
+                  <span class="rf-console__badge" data-testid="problems-count">
+                    {problemCount()}
+                  </span>
+                </Show>
+              </button>
+            </div>
+            <div
+              ref={(el) =>
+                followActiveTab(
+                  el,
+                  () => (view() === 'terminal' ? props.activeSessionId : ''),
+                  () => props.sessions.length,
+                )
+              }
+              class="rf-terminal-tabs"
+              role="tablist"
+              aria-label="Console tabs"
+            >
+              <For each={sessionIds()}>
+                {(id) => {
+                  const session = () => sessionById(id);
+                  const isActive = () => view() === 'terminal' && id === props.activeSessionId;
+                  const isRunning = () => session()?.status === 'running';
+                  return (
+                    <Show when={session()}>
+                      {(current) => (
+                        <div
+                          class="rf-terminal-tab"
+                          data-active={isActive()}
+                          data-running={isRunning()}
                         >
-                          <Icon name="terminal" size={16} />
-                          <span class="rf-terminal-tab__label">{current().title}</span>
-                        </button>
-                        {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
-                        <button
-                          type="button"
-                          class="rf-terminal-tab__close"
-                          aria-label={
-                            isRunning()
-                              ? `Close ${current().title} and stop its running command`
-                              : `Close ${current().title}`
-                          }
-                          title={isRunning() ? 'Close and stop the running command' : undefined}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            props.onCloseSession(id, isActive());
-                          }}
-                        >
-                          <Icon name="x" size={14} />
-                        </button>
-                      </div>
-                    )}
-                  </Show>
-                );
-              }}
-            </For>
+                          <button
+                            type="button"
+                            role="tab"
+                            class="rf-terminal-tab__select"
+                            title={current().title}
+                            data-session-id={id}
+                            aria-selected={isActive()}
+                            onClick={() => selectTerminal(id)}
+                          >
+                            <Icon name="terminal" size={16} />
+                            <span class="rf-terminal-tab__label">{current().title}</span>
+                          </button>
+                          {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
+                          <button
+                            type="button"
+                            class="rf-terminal-tab__close"
+                            aria-label={
+                              isRunning()
+                                ? `Close ${current().title} and stop its running command`
+                                : `Close ${current().title}`
+                            }
+                            title={isRunning() ? 'Close and stop the running command' : undefined}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onCloseSession(id, isActive());
+                            }}
+                          >
+                            <Icon name="x" size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </Show>
+                  );
+                }}
+              </For>
+            </div>
           </div>
           <Show when={props.sessions.length > 1}>
             <span class="rf-switcher" title={`All ${props.sessions.length} terminals`}>

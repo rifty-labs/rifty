@@ -48,6 +48,14 @@ export function fitViewport(
   const writes = term.onWriteParsed(() => {
     if (adjustedTop !== undefined) adjust();
   });
+  // A new script can load its first subset long after the Latin font is ready.
+  // xterm caches the fallback width for each glyph it has already drawn.
+  const fonts = term.element?.ownerDocument.fonts;
+  const loaded = (event: FontFaceSetLoadEvent) => {
+    if (event.fontfaces.some((face) => term.options.fontFamily?.includes(face.family)))
+      onFontChange();
+  };
+  fonts?.addEventListener('loadingdone', loaded);
   return {
     fit() {
       if (term.buffer.active.type === 'normal') release();
@@ -75,6 +83,9 @@ export function fitViewport(
         onFontChange();
       }
     },
-    dispose: () => writes.dispose(),
+    dispose() {
+      writes.dispose();
+      fonts?.removeEventListener('loadingdone', loaded);
+    },
   };
 }

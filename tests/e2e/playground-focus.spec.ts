@@ -735,9 +735,10 @@ test('the footer states the export prerequisite once and keeps the storage warni
 }) => {
   await bootProjectFiles(page);
   const footer = page.locator('.rf-statusbar');
-  const exportStatus = footer.getByRole('button', { name: /Stop to export/ });
+  const exportStatus = footer.getByRole('button', { name: 'Export when stopped', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 60000 });
-  expect.soft(await exportStatus.innerText()).toBe('Stop to export');
+  expect.soft(await exportStatus.innerText()).toBe('Export when stopped');
+  await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,
   );

@@ -167,11 +167,7 @@ export function ScmPanel(props: {
   }
 
   return (
-    <div
-      class="rf-scm"
-      aria-label="Git"
-      data-multiple={groups().staged.length + groups().changes.length > 1}
-    >
+    <div class="rf-scm" aria-label="Git">
       <div class="rf-explorer__head">
         <Icon name="branch" size={16} class="rf-explorer__title" />
         <Show when={props.branch}>

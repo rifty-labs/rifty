@@ -351,9 +351,9 @@ export function TerminalPanel(props: {
       ...TERMINAL_APPEARANCE,
       fontFamily: (width) =>
         narrowSplit(width)
-          ? `"Noto Sans Mono", "Cascadia Mono", ${MONO_FONT_STACK}`
+          ? `Inconsolata, "Noto Sans Mono", "Cascadia Mono", ${MONO_FONT_STACK}`
           : MONO_FONT_STACK,
-      fontSize: (width) => (narrowSplit(width) ? 12 : TERMINAL_APPEARANCE.fontSize),
+      fontSize: (width) => (narrowSplit(width) ? 14 : TERMINAL_APPEARANCE.fontSize),
       letterSpacing: (width) => (narrowSplit(width) ? 0 : TERMINAL_APPEARANCE.letterSpacing(width)),
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
