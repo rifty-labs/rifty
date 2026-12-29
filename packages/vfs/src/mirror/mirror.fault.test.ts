@@ -10,8 +10,20 @@ import { describe, expect, it } from 'vitest';
 import { VfsError } from '../errors.ts';
 import { MemoryFsSync } from '../sync-mirror.ts';
 import { ShmMirrorClient } from './client.ts';
-import { CAP, ROOT_PATH, ROOT_PATH_LEN, STATE, VER, mirrorBuffer } from './layout.ts';
+import {
+  CAP,
+  E_DATA,
+  E_FIRST,
+  type GrowableSharedArrayBuffer,
+  ROOT,
+  ROOT_PATH,
+  ROOT_PATH_LEN,
+  STATE,
+  VER,
+  mirrorBuffer,
+} from './layout.ts';
 import { ShmMirrorPublisher } from './publisher.ts';
+import { MirrorWriter } from './writer.ts';
 
 interface ReaderReport {
   readonly local: number;
@@ -156,6 +168,50 @@ describe('a reader while the owner rebinds the buffer to another store', () => {
   }, 120_000);
 });
 
+describe('a reader while the owner writes over the bytes it copies', () => {
+  it.each([64, 4096])(
+    '%i bytes of one turn, whole, or the owner is asked',
+    async (size) => {
+      const store = new MemoryFsSync();
+      store.mkdirSync('/r', {});
+      store.writeFileSync('/r/c', new Uint8Array(size));
+      const buffer = mirrorBuffer();
+      new ShmMirrorPublisher(store, { buffer }).cover('/r');
+      const view = new Int32Array(buffer, 0, buffer.byteLength >> 2);
+      const entry = Atomics.load(view, Atomics.load(view, ROOT) + E_FIRST);
+      const bytes = new Uint8Array(buffer, Atomics.load(view, entry + E_DATA) * 4, size);
+      const flags = new SharedArrayBuffer(4);
+      const url = new URL('./fixtures/bytes-reader.ts', import.meta.url);
+      const workers = [0, 1].map(() => new Worker(url, { workerData: { buffer, flags } }));
+      try {
+        await Promise.all(workers.map(started));
+        const reports = workers.map(report) as unknown as Promise<{
+          whole: number;
+          mixed: number;
+        }>[];
+        const writer = new MirrorWriter(buffer as GrowableSharedArrayBuffer);
+        // A publish writes its whole index before a file's bytes; here they come right after the off
+        // turn, so a copy that ends late meets them.
+        for (let turn = 0; turn < 300_000; turn++) {
+          writer.setState(false);
+          bytes.fill(turn);
+          writer.setState(true);
+          for (let spin = turn % 64; spin > 0; spin--) Atomics.load(view, VER);
+        }
+        Atomics.store(new Int32Array(flags), 0, 1);
+        for (const { whole, mixed } of await Promise.all(reports)) {
+          expect(mixed).toBe(0);
+          expect(whole).toBeGreaterThan(0);
+        }
+      } finally {
+        Atomics.store(new Int32Array(flags), 0, 1);
+        await Promise.all(workers.map((worker) => worker.terminate()));
+      }
+    },
+    60_000,
+  );
+});
+
 describe('many readers of one snapshot', () => {
   it.each([2, 8])(
     '%i Workers copying at once: every read local, the count unmoved',
@@ -181,8 +237,14 @@ describe('many readers of one snapshot', () => {
           declined: number;
           errors: string[];
         }>[];
-        // [1]: files read by all of them.
-        while (Atomics.load(shared, 1) < 200 * n) await new Promise((r) => setTimeout(r, 1));
+        // [1]: files read by all of them. A reader that met errors reports early: its errors, not a hang.
+        let ended = false;
+        const early = () => {
+          ended = true;
+        };
+        Promise.race(reports).then(early, early);
+        while (!ended && Atomics.load(shared, 1) < 200 * n)
+          await new Promise((r) => setTimeout(r, 1));
         Atomics.store(shared, 0, 1);
         for (const result of await Promise.all(reports)) {
           expect(result).toMatchObject({ errors: [], declined: 0 });

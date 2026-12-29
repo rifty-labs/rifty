@@ -71,6 +71,9 @@ const sized = (initialBytes: number, maxBytes?: number) => ({
 
 /** What a caller sees: a JSON-carried value, or the error's identity. */
 function outcome(call: () => unknown): unknown {
+  // A walk through a link loop makes 40 errors a call: their stacks were half of a seed's time.
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 0;
   try {
     const value = call();
     return { value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) };
@@ -80,6 +83,8 @@ function outcome(call: () => unknown): unknown {
     return error instanceof VfsError
       ? { name, message, code: error.code, path: error.path }
       : { name, message };
+  } finally {
+    Error.stackTraceLimit = limit;
   }
 }
 

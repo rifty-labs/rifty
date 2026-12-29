@@ -15,7 +15,7 @@ Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply ri
 
 ## Decision
 
-1. **Layout** (`layout.ts`). One growable `SharedArrayBuffer` (1 MiB initial, `maxByteLength` 64 MiB), fixed-length `Int32Array` views recreated after `grow` (length-tracking views: 4–5× slower reads). Header `VER`, `STATE` (1 = answer locally), `ROOT`, root path text, `TABLE`, `CAP`, `GEN`. Table: `CAP` (power of 2) slots `[hash, entry]`, key = (parent entry, name), FNV-1a over parent + UTF-16 units, linear probing, load ≤ ½. Entry (30 words): kind, parent, first child, next sibling, name, link target, stat template + ≤ 10 float64 numbers. Texts are UTF-16 code units (lone surrogates kept; no encoder). Bump allocation, nothing freed: a restart starts over.
+1. **Layout** (`layout.ts`). One growable `SharedArrayBuffer` (1 MiB initial, `maxByteLength` 64 MiB), fixed-length `Int32Array` views recreated after `grow` (length-tracking views: 4–5× slower reads). Header `VER`, `STATE` (1 = answer locally), `ROOT`, root path text, `TABLE`, `CAP`, `GEN`. Table: `CAP` (power of 2) slots `[hash, entry]`, key = (parent entry, name), FNV-1a over parent + UTF-16 units, linear probing, load ≤ ½. Entry (32 words): kind, parent, first child, next sibling, name, link target, stat template + ≤ 10 float64 numbers. Texts are UTF-16 code units (lone surrogates kept; no encoder). Bump allocation, nothing freed: a restart starts over.
 2. **Stat encoding.** The `lstat` as the RPC encodes it: per-shape JSON template (`template.ts`, `JSON.stringify` order, numbers cut out; ≤ 64 shapes per generation, interned once) + the numbers in binary. The reader rebuilds the text and `JSON.parse`s it inside its section: answers equal the RPC's by construction. No shape / > 10 numbers / > 64 shapes → entry opaque, its stat asked of the owner.
 3. **Every buffer access is an `Atomics` op**, both sides; a file's bytes excepted (§File bytes). Seq-cst = the version check is sound on ARM64 too.
 4. **Writer** (`ShmMirrorPublisher(store, { buffer })`, not an `FsSync`: reads the store, never wraps it). `cover(root)` / `resync()`: `STATE` 0 and `VER` +1, then `GEN` +1, the index rebuilt from the store's subtree (`lstat`/`readdir`/`readlink`, depth-first), then `STATE` 1 and `VER` +1. The index is written only while `STATE` is 0 and never while 1. `uncover()`: `STATE` 0, `VER` +1.
@@ -30,7 +30,7 @@ Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply ri
 
 ~165 B per entry (node_modules-like tree, ≥ 100k entries, Node 24): 100k entries = 16.5 MB, ~400k at the limit → off. A reservation commits nothing (Node 24: sixteen 64 MiB reservations +0 MiB RSS; one grown to 64 MiB and touched +63). Why not 1 GiB: V8 accounts the reservation as external memory → more GC (Chromium, write generator: 4.15–4.38 s vs 3.6–3.8 without; 64 MiB: 3.73–3.79). A buffer never shrinks.
 
-Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a name, link target or template over 64k code units (`MAX_TEXT`); a torn `readdir` walks at most `buffer words / 30` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
+Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a name, link target or template over 64k code units (`MAX_TEXT`); a torn `readdir` walks at most `buffer words / 32` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
 
 A store whose `readdir` omits a name its `lstat` finds is published as listed (ENOENT where the store's `lstat` answers): OPFS after an `rmSync` that threw mid-recursion (`vfs/opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree`, a store bug on main).
 
@@ -42,7 +42,7 @@ A publisher that wraps the store as an `FsSync` and publishes each mutation befo
 
 ### File bytes (correction 2026-12-29)
 
-`readFileBytesSync`/`readFileRangeSync` under the root are answered from the same snapshot: a file's entry holds the offset and length of its bytes, copied in at `cover`/`resync` with the entry (32 words an entry now). No option: the one caller wants them, a tree of metadata alone has none.
+`readFileBytesSync`/`readFileRangeSync` under the root are answered from the same snapshot: a file's entry holds the offset and length of its bytes, copied in at `cover`/`resync` with the entry. No option: the one caller wants them, a tree of metadata alone has none.
 
 - **Immutable by the claim above** (Decision 5), nothing new: the npm image's store is filled before `cover`, its only holder is the mount, which refuses every write under the root by path or handle (`npmMount.protect`, `EROFS`/`EXDEV`). One turn of `STATE`/`VER` covers entries and bytes: a reader gets both of one snapshot, or asks the owner.
 - **Plain copy, ordered by a read-modify-write.** Bytes are copied by plain reads (one bulk `set`), then the reader does `Atomics.add(VER, 0)`, then the section closes as every section does (`VER` loaded, compared).
@@ -50,10 +50,10 @@ A publisher that wraps the store as an `FsSync` and publishes each mutation befo
   2. Why the +0: on ARM64 a plain read may complete after a later `Atomics.load`, so the closing load alone could see the old `VER` over new bytes. If the +0 comes before the writer's +1, that +1 reads what the +0 wrote: the copy happens before every new byte, it holds none. If after, the closing load sees the moved `VER`: dropped.
   3. Harmless to the writer and to other readers: both sides use atomic read-modify-writes, so no +1 is lost and the count stays the writer's turns exactly; no reader compares anything but `VER`'s value, which +0 leaves.
   4. Metadata needs no +0: its data reads are `Atomics` loads (Decision 3), in one total order with `VER`. One closing for both, in `#section`.
-  Argued from the memory model, not observed: x86 does not reorder loads. The rebind row of `mirror.fault.test.ts` is the one to run on an arm64 machine.
+  Argued from the memory model, not observed: x86 does not reorder loads. The row to run on an arm64 machine: `mirror.fault.test.ts` "a reader while the owner writes over the bytes it copies"; a green run counts only where the row goes red without the +0. The rebind row cannot show it: ~2 300 stores (over 20 µs) lie between its +1 and the first new byte (Apple M2: 0 red of 200 with the +0, 0 of 200 without).
 - **Readers write this one word**, by +0; the buffer is mapped writable in every Worker already, and nothing checksums the header.
 - **Fit**: the image is 13.1 MB decoded, of 64 MiB. A tree whose bytes do not fit, or a file the store cannot read → off whole, as for entries: metadata RPC again too.
-- **Memory**: one more copy of the image per owner that mounted it, none per guest. The owner's copy stays the authority: it never reads the buffer back.
+- **Memory**: one more copy of the image per owner that mounted it (the buffer grows 1 → 16 MiB, 12.8 MB used), none per guest; `cover` 14 ms, 6 without bytes (Node 24). The owner's copy stays the authority: it never reads the buffer back.
 
 ### Not done
 
