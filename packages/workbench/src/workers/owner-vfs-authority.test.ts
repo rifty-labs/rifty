@@ -69,6 +69,56 @@ describe.each(backends)('%s owner VFS revision authority', (_name, makeFs) => {
     return createOwnerVfsAuthority(makeFs(), { ownerEpoch: 'owner-test-epoch' });
   }
 
+  it('tracks exactly the tree of the store through random changes', () => {
+    const fs = makeFs();
+    const authority = createOwnerVfsAuthority(fs, { ownerEpoch: 'owner-test-epoch' });
+    const tree = (dir = '/', out: string[] = []): string[] => {
+      for (const { name, isDirectory } of fs.readdirSync(dir)) {
+        const path = dir === '/' ? `/${name}` : `${dir}/${name}`;
+        out.push(path);
+        if (isDirectory) tree(path, out);
+      }
+      return out;
+    };
+    let seed = 1069;
+    const random = (limit: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * limit);
+    };
+    let removed = 0;
+    for (let i = 0; i < 400; i++) {
+      const held = tree();
+      const dirs = ['/', ...held.filter((path) => authority.lstatSync(path).isDirectory)];
+      const dir = dirs[random(dirs.length)] as string;
+      const path = `${dir === '/' ? '' : dir}/${'abcd'[random(4)]}`;
+      const action = random(6);
+      if (held.includes(path)) {
+        const to = `/moved-${i}`;
+        const inside = held.filter((p) => p === path || p.startsWith(`${path}/`));
+        const before = new Map(held.map((p) => [p, authority.versionOf(p)]));
+        if (action < 3) authority.rmSync(path, { recursive: true });
+        else authority.renameSync(path, to);
+        for (const p of inside) expect(authority.versionOf(p)).toBeNull();
+        // Beside it nothing changes but the parents of either name.
+        for (const p of held)
+          if (!inside.includes(p) && !`${path}/`.startsWith(`${p}/`))
+            expect(authority.versionOf(p)).toBe(before.get(p));
+        removed += inside.length;
+      } else if (action < 2) authority.writeFileSync(path, encoder.encode(path));
+      // The files layout of OPFS has no links.
+      else if (action === 2 && _name === 'MemoryFsSync') authority.symlinkSync(`x${i}`, path);
+      else authority.mkdirSync(`${path}/in`, { recursive: true });
+      expect(
+        authority
+          .snapshot()
+          .entries.map((e) => e.path)
+          .filter((p) => p !== '/')
+          .sort(),
+      ).toEqual(tree().sort());
+    }
+    expect(removed).toBeGreaterThan(200);
+  });
+
   it('snapshots every entry with epoch, revision, opaque version, and uncapped bytes', () => {
     const authority = make();
     const large = new Uint8Array(192 * 1024 + 7);

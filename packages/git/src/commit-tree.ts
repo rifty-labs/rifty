@@ -96,7 +96,10 @@ async function treeWith(
 }
 
 /** `fs` with one file in memory: what is written to it is `held()`, and the disk keeps its own. */
-export function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array | undefined } {
+export function holding(
+  fs: GitFs,
+  file: string,
+): { fs: GitFs; held: () => Uint8Array | undefined } {
   const io = fs.promises;
   let bytes: Uint8Array | undefined;
   const readFile: typeof io.readFile = async (path, opts) =>
