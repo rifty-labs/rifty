@@ -70,8 +70,9 @@ export interface FsOpenRequest {
   readonly closed: readonly number[];
 }
 /**
- * `fs.openForWrite`: the look, the create or the truncate, and the open; `null` = a link is on
- * the path: nothing changed, the caller follows it by the separate calls. Any refusal is the answer itself. Its own method: an owner of an older build refuses it, `fs.open` would drop `write`.
+ * `fs.openForWrite`: the look, the create or the truncate, and the open; `null` = a link is on the path, or
+ * (a relay's answer) no writable mount shows it: nothing changed, the separate calls answer. Any refusal is
+ * the answer itself. Its own method: an owner of an older build refuses it, `fs.open` would drop `write`.
  */
 export interface FsOpenForWriteRequest extends FsOpenRequest {
   readonly write: FsOpenForWrite;
