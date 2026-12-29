@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@riftydev/io';
+import { loopbackHost } from '@riftydev/io/internal/primitives';
 import { registryOrigin } from '@riftydev/net/page';
 
 export interface SandboxToolchainOptions {
@@ -52,14 +52,14 @@ export function sandboxRegistry({
   )
     throw new TypeError('toolchain.registryUrl must be a credential-free HTTP(S) path');
   if (origin === undefined) {
-    if (isLoopbackHost(base.hostname))
+    if (loopbackHost.test(base.hostname))
       throw new TypeError(
         'Original npm needs toolchain.registryOrigin for a loopback registry proxy',
       );
     return { ...npm(base.href), registryUrl: base.href };
   }
   const upstream = registryOrigin(origin);
-  if (npmImageUrl !== undefined && isLoopbackHost(new URL(upstream).hostname))
+  if (npmImageUrl !== undefined && loopbackHost.test(new URL(upstream).hostname))
     throw new TypeError('Original npm needs a non-loopback toolchain.registryOrigin');
   return {
     ...npm(upstream),

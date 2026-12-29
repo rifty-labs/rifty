@@ -9,6 +9,7 @@ import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { PortAnswer, PortHead } from '../port-exchange.ts';
 import type { ServedRequest } from '../port-registrations.ts';
 import type { SocketPeer } from './connect-options.ts';
+import type { Handshake } from './open-upgrade.ts';
 
 type Pair = readonly [name: string, value: string];
 
@@ -29,6 +30,8 @@ export interface Line {
   /** Of the peer. */
   readonly authority: URL;
   readonly send: (request: WireRequest) => Promise<PortAnswer>;
+  /** A WebSocket handshake; `open-upgrade.ts` tells what it answers. */
+  readonly upgrade: (asked: Omit<Handshake, 'address'>) => Promise<PortAnswer | undefined>;
   /** The connection was lost: with its error, or as the server's FIN without one. */
   readonly lost: (error: unknown) => Error | undefined;
   readonly refusal: (feature: string) => Error;
@@ -79,6 +82,8 @@ interface Head {
   readonly headers: readonly Pair[];
   readonly close: boolean;
   readonly body: boolean;
+  /** What follows it is no request. */
+  readonly upgrade: boolean;
 }
 
 const tokens = (value: string): string[] =>
@@ -98,7 +103,7 @@ class Decoder {
   #target: { method: string; path: string } | undefined;
   readonly #fields: string[] = [];
   #headBytes = 0;
-  #state: 'head' | 'size' | 'data' | 'delimiter' | 'end' = 'head';
+  #state: 'head' | 'size' | 'data' | 'delimiter' | 'end' | 'upgrade' = 'head';
   #left = 0;
   #chunked = false;
   #uploaded = 0;
@@ -110,7 +115,16 @@ class Decoder {
 
   /** In the middle of a request. */
   get partial(): boolean {
-    return this.#state !== 'head' || this.#headBytes > 0;
+    return !(this.#state === 'head' || this.upgrade) || this.#headBytes > 0;
+  }
+
+  /** Behind a handshake: no request, unless its server serves that one as any other. */
+  get upgrade(): boolean {
+    return this.#state === 'upgrade';
+  }
+
+  plain(): void {
+    this.#state = 'head';
   }
 
   /** In the middle of a request's head. */
@@ -120,6 +134,7 @@ class Decoder {
 
   *write(chunk: Buffer): Generator<Head | Uint8Array | typeof END, void, void> {
     for (let at = 0; at < chunk.length; ) {
+      if (this.upgrade) throw this.#line.refusal('upgrade');
       if (this.#state === 'data') {
         // In pieces: the server takes one at a time.
         const part = chunk.subarray(at, at + Math.min(this.#left, UPLOAD_ROOM));
@@ -179,6 +194,7 @@ class Decoder {
       this.#target = undefined;
       this.#headBytes = 0;
       this.#uploaded = 0;
+      if (head.upgrade) this.#state = 'upgrade';
       yield head;
       if (!head.body) yield END;
       return;
@@ -241,7 +257,11 @@ class Decoder {
         throw refusal('host');
     }
     const connection = tokens(all('connection').join());
-    if (all('upgrade').length || connection.includes('upgrade')) throw refusal('upgrade');
+    const to = all('upgrade').join().toLowerCase();
+    const upgrade = to !== '' && connection.includes('upgrade');
+    // Half of it is a plain request, and the browser would drop that half.
+    const half = !upgrade && (to !== '' || connection.includes('upgrade'));
+    if (upgrade ? method !== 'GET' || to !== 'websocket' : half && !own) throw refusal('upgrade');
     if (!own && all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
@@ -266,6 +286,7 @@ class Decoder {
       headers: own ? headers : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
       close: connection.includes('close'),
       body,
+      upgrade,
     };
   }
 }
@@ -359,7 +380,7 @@ export class Wire {
   readonly #line: Line;
   readonly #tools: WireTools;
   readonly #decoder: Decoder;
-  readonly #unwatch: () => void;
+  #unwatch: () => void;
   /** Its answer is not all with the program. */
   #exchange: Exchange | undefined;
   /** Whose upload the program is writing: a server may answer before it has all of it. */
@@ -378,6 +399,8 @@ export class Wire {
   /** The stream asked for more since it was last given something. */
   #wanted = false;
   #resume: (() => void) | undefined;
+  /** The WebSocket the connection became: bytes go through as they are. */
+  #tunnel: Duplex | undefined;
 
   constructor(line: Line, tools: WireTools) {
     this.#line = line;
@@ -395,6 +418,12 @@ export class Wire {
   async write(chunk: Buffer): Promise<void> {
     const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
+    const tunnel = this.#tunnel;
+    if (tunnel)
+      return new Promise((resolve) => {
+        activity();
+        tunnel.write(this.#tools.copy(chunk), () => resolve());
+      });
     // What arrives starts the server's wait again.
     if (this.#due === 'next') this.#due = undefined;
     if (this.#due === 'fin') {
@@ -447,6 +476,7 @@ export class Wire {
   final(done: (error?: Error) => void): void {
     const { refusal, served } = this.#line;
     this.#ended = true;
+    if (this.#tunnel) return void this.#tunnel.end(() => done());
     this.#tools.turn(() => {
       // A server may answer before it has the whole of an upload.
       const answered = this.#shut || this.#uploading?.known;
@@ -472,13 +502,14 @@ export class Wire {
     this.#unwatch();
     clearTimeout(this.#timer);
     this.#abort();
+    this.#tunnel?.destroy();
     this.#resume?.();
   }
 
   /** The one place that decides what comes next: the server's FIN, the end of a wait, or nothing. */
   #settle(inTurn = false): void {
     const { socket, refusal, http } = this.#line;
-    if (socket.destroyed || this.#due === 'fin') return;
+    if (socket.destroyed || this.#due === 'fin' || this.#tunnel) return;
     let due: Due | undefined;
     if (this.#exchange) due = undefined;
     else if (this.#shut || this.#ended) due = 'fin';
@@ -545,7 +576,9 @@ export class Wire {
         for (const [name, value] of headers) text += `${name}: ${value}\r\n`;
         void this.#push(this.#tools.bytes(`${text}\r\n`));
       };
-      const response = await send({ method, path, headers, body, signal, interim });
+      const refused = head.upgrade ? await this.#upgrade(exchange) : undefined;
+      if (refused === null) return;
+      const response = refused ?? (await send({ method, path, headers, body, signal, interim }));
       exchange.answered();
       if (socket.destroyed) await response.body?.cancel();
       else await this.#answer(exchange, response);
@@ -555,6 +588,66 @@ export class Wire {
       if (reason) await this.#turn(() => socket.destroy(reason));
       else await this.#broken(exchange);
     }
+  }
+
+  /** `client-upgrade.ts` speaks to a request; this socket's program reads the bytes. `null`: nothing to answer. */
+  async #upgrade(exchange: Exchange): Promise<PortAnswer | undefined | null> {
+    const { signal, head } = exchange;
+    const { method, path, headers } = head;
+    const { authority, upgrade } = this.#line;
+    const refused = await new Promise<PortAnswer | undefined | null>((resolve, onFailure) => {
+      signal.addEventListener('abort', () => resolve(null));
+      upgrade({
+        url: path.startsWith('/') ? authority.origin + path : authority.href,
+        target: path,
+        headers: Object.fromEntries(headers.map(([name, value]) => [name.toLowerCase(), value])),
+        method,
+        sent: headers,
+        signal,
+        onFailure,
+        onEnd: () => void this.#turn(() => this.#over()),
+        onUpgrade: (response, tunnel) => {
+          const { statusMessage, rawHeaders } = response as {
+            statusMessage: string;
+            rawHeaders: string[];
+          };
+          let head = `HTTP/1.1 101 ${statusMessage}`;
+          for (const [i, part] of rawHeaders.entries()) head += (i % 2 ? ': ' : '\r\n') + part;
+          this.#turn(() => this.#become(`${head}\r\n\r\n`, tunnel)).then(() => resolve(null));
+        },
+      }).then(resolve, onFailure);
+    });
+    if (refused === undefined) this.#decoder.plain();
+    else {
+      // The connection is no more of those its HTTP server ends.
+      this.#unwatch();
+      this.#unwatch = () => exchange.abort();
+    }
+    return refused;
+  }
+
+  /** The server ended the connection: heard once the program has read what came before. */
+  #over(): void {
+    this.#shut = true;
+    this.#settle(true);
+  }
+
+  #become(head: string, tunnel: Duplex): void {
+    const { socket, activity } = this.#line;
+    this.#tunnel = tunnel;
+    this.#exchange = undefined;
+    socket.push(this.#tools.bytes(head));
+    // The bridge has no backpressure (`net/ws-bridge-flow-control`): a pause would lose what waits behind it.
+    tunnel.on('data', (chunk) => {
+      activity();
+      socket.push(chunk);
+    });
+    tunnel.on('error', (error) => socket.destroy(error as Error));
+    tunnel.on('close', () => {
+      this.#tunnel = undefined;
+      this.#over();
+    });
+    if (this.#ended) tunnel.end();
   }
 
   async #answer(exchange: Exchange, response: PortAnswer): Promise<void> {
@@ -601,6 +694,8 @@ export class Wire {
   #frame({ method, close }: Head, response: PortAnswer) {
     const { bodyless, headerIn, shownHeaders, bytes } = this.#tools;
     const own = this.#line.kind === 'loopback';
+    // Its server's socket wrote it, and ends the connection itself.
+    const refused = this.#decoder.upgrade;
     const { status, statusText } = response;
     const shown = (own ? undefined : shownHeaders(method, response)) ?? response.headers;
     const connection = tokens(headerIn(shown, 'connection') ?? '');
@@ -620,7 +715,11 @@ export class Wire {
     const coded = headerIn(shown, 'transfer-encoding') ?? '';
     const chunked = !empty && told === null && (!own || /(?:^|\W)chunked(?:$|\W)/i.test(coded));
     const last =
-      close || ends || connection.includes('close') || (own && !empty && told === null && !chunked);
+      !refused &&
+      (close ||
+        ends ||
+        connection.includes('close') ||
+        (own && !empty && told === null && !chunked));
     if (!own) {
       // A parser still waits for the end of a 205. HEAD and 304 may tell the length of what they stand for.
       if (method !== 'HEAD' && status === 205) head += 'content-length: 0\r\n';
@@ -631,8 +730,9 @@ export class Wire {
     }
     // Another process tells its `keepAliveTimeout` in whole seconds; its buffer is one.
     const limit = own ? /timeout=(\d+)/.exec(headerIn(shown, 'keep-alive') ?? '')?.[1] : undefined;
-    const keepMs =
-      this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined);
+    const keepMs = refused
+      ? undefined
+      : (this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined));
     const length = told === null && !chunked ? undefined : told;
     return { first: bytes(`${head}\r\n`), close: last, empty, length, keepMs };
   }

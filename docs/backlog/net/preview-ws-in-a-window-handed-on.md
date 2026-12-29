@@ -17,6 +17,9 @@ code: [packages/net/src/ws/browser-client-script.ts]
    page of 4000 has taken the window. On localhost the browser closes it with the document.
 3. Eight `open(blobUrl)` in one task: each document has the bridge, an empty frame a script of it adds at once often has
    the browser's own `WebSocket` (14 of 16). A second `blob:` set to such a window 60 ms later: 6 of 8 without.
+4. An SVG page of a server in a new window (no HTML, so no script goes in) finds the `WebSocket` of a window it opens itself
+   to be the bridge's, not the browser's: 2 of about 60 runs of `preview-fetched` (`/drawn`) on a slow machine, 2026-12-28. Its
+   `open` was still the one of the empty document before it.
 
 ## Next
 

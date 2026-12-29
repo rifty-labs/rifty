@@ -1,8 +1,11 @@
 import {
+  type HttpExchange,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
   browserGlobals,
+  exchangeOver,
   isLoopbackUrl,
   primordials,
   uploadingFetch,
@@ -21,7 +24,7 @@ import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
-const { DOMException, Headers } = globalThis;
+const { DOMException, Headers, TypeError: HostTypeError } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
@@ -33,17 +36,16 @@ const browserOwnHeaders = new Set([
   'host',
   'user-agent',
 ]);
+/** What a proxy passes on of a page's request (the user's choice, 2026-12-29): sent without them, and told. */
+const pageHeaders = new Set(['cookie', 'origin', 'referer', 'sec-fetch-site']);
 /** The browser drops these too, and with them what the caller means. */
 const forbiddenHeaders = new Set([
   'access-control-request-headers',
   'access-control-request-method',
-  'cookie',
   'cookie2',
   'date',
   'expect',
   'keep-alive',
-  'origin',
-  'referer',
   'set-cookie',
   'te',
   'trailer',
@@ -54,10 +56,15 @@ const forbiddenHeaders = new Set([
 
 /**
  * What a browser request can carry of the caller's headers. SDKs always set `user-agent`: dropping
- * one of `browserOwnHeaders` warns once per name; any other the browser drops is a loud ceiling.
+ * one of `browserOwnHeaders` warns once per name, `pageHeaders` once per site; other `sec-*` are the
+ * browser's own (ADR-0704 §3); any other it drops is a loud ceiling.
  */
-function browserHeaders(entries: Iterable<readonly [string, string]>): [string, string][] {
+function browserHeaders(
+  { origin }: URL,
+  entries: Iterable<readonly [string, string]>,
+): [string, string][] {
   const sent: [string, string][] = [];
+  const lost: string[] = [];
   for (const [originalName, value] of entries) {
     const name = originalName.toLowerCase();
     if (browserOwnHeaders.has(name)) {
@@ -67,10 +74,14 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
       );
       continue;
     }
+    if (pageHeaders.has(name)) {
+      if (value) lost.push(name);
+      continue;
+    }
+    if (name.startsWith('sec-')) continue;
     if (
       forbiddenHeaders.has(name) ||
       name.startsWith('proxy-') ||
-      name.startsWith('sec-') ||
       (['x-http-method', 'x-http-method-override', 'x-method-override'].includes(name) &&
         /\b(CONNECT|TRACE|TRACK)\b/iu.test(value))
     ) {
@@ -78,6 +89,11 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
     }
     sent.push([originalName, value]);
   }
+  if (lost.length > 0)
+    warnOnce(
+      `fetch headers ${origin}`,
+      `fetch: the '${lost.sort().join(', ')}' ${lost.length > 1 ? 'headers are' : 'header is'} not sent to ${origin}: a browser sends no 'cookie' of the program's (a login kept in it does not reach the server) and its own 'origin', 'referer' and 'sec-fetch-site'`,
+    );
   return sent;
 }
 
@@ -89,11 +105,11 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
   const own = new Map([
     ['host', [new URL(url).host]],
     ['connection', ['keep-alive', method === 'HEAD' ? 'close' : '']],
-    ['sec-fetch-mode', ['cors']],
     ['user-agent', ['node']],
     ['accept-encoding', ['gzip, deflate', 'br, gzip, deflate']],
   ]);
   return browserHeaders(
+    new URL(url),
     headers.filter(
       ([name, value]) =>
         name !== 'content-length' &&
@@ -103,26 +119,58 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
   );
 }
 
-const fetchCaller = (): FetchCaller => {
+/** Its warnings are the caller's, as a direct request's. */
+async function redirectedOutside(
+  browser: boolean,
+  exchange: HttpExchange,
+  request: HttpExchangeRequest,
+  { owner, end }: FetchCaller,
+) {
+  const asCaller = <T>(run: () => T): T => (owner ? owner.run(run) : run());
+  const headers = asCaller(() => redirectHeaders(request));
+  try {
+    return await exchange({ ...request, headers });
+  } catch (error) {
+    if (!browser || request.signal.aborted || !(error instanceof HostTypeError)) throw error;
+    throw noAnswer(new URL(request.url), undefined, (warn) => {
+      if (!end?.aborted) asCaller(warn);
+    });
+  }
+}
+
+export const fetchCaller = (): FetchCaller => {
   const owner = sameRealmCallbacks();
   return { owner, end: commandHttpEnd() ?? owner?.end };
 };
+
+const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+const realm = globalThis as typeof globalThis & { [DISPATCHER]?: Dispatcher };
+const hostDispatcher = realm[DISPATCHER];
+/** The one the program gave undici for all its requests, if it did. */
+export const programDispatcher = (): Dispatcher | undefined =>
+  realm[DISPATCHER] === hostDispatcher ? undefined : realm[DISPATCHER];
 
 /**
  * The first loopback `fetch` loads undici's algorithm: 10 KB
  * no boot pays, and a module that imports nothing — a bundler that keeps one file (the isolate's)
  * wraps in a call all that an `import()` reaches.
  */
-function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
+function lazyTransport(bindings: UndiciBindings, classes: FetchClasses, browser: boolean) {
   let algorithm: FetchAlgorithm | undefined;
   let transport: FetchTransport | undefined;
   /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
-  return async (request: Request, given?: Dispatcher): Promise<Response> => {
-    const caller = fetchCaller();
+  return async (
+    request: Request,
+    given?: Dispatcher,
+    over?: HttpExchangeOver,
+  ): Promise<Response> => {
+    const caller = { ...fetchCaller(), over };
     let release = algorithm === undefined ? holdHostIo(caller.owner, 'TCPSocketWrap') : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
-      transport ??= createTransport(algorithm, classes, redirectHeaders);
+      transport ??= createTransport(algorithm, classes, (...redirected) =>
+        redirectedOutside(browser, ...redirected),
+      );
       if (release) {
         const named = release;
         release = holdHostIo(caller.owner); // the exchange has its own name
@@ -131,6 +179,7 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
       if (!caller.end?.aborted)
         return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
+      over?.drop();
       release?.();
     }
     return new Promise(() => {}); // Its process ended meanwhile.
@@ -256,16 +305,43 @@ function browserSignal(signal: AbortSignal): AbortSignal {
   return own.signal;
 }
 
+/** Node's words for a URL that names no site. */
+const NO_SITE: Readonly<Record<string, string>> = {
+  'about:': 'about scheme is not supported',
+  'blob:': 'invalid method',
+  'data:': 'failed to fetch the data URL',
+  'file:': 'not implemented... yet...',
+};
+
+/** The `cause` of Node's error. A browser names no reason, so it has no code; a program may print neither. */
+function noAnswer(
+  url: URL,
+  asked: { redirect: string; integrity: string } | undefined,
+  owner: (run: () => void) => void,
+): Error {
+  if (!/^https?:$/.test(url.protocol)) return new Error(NO_SITE[url.protocol] ?? 'unknown scheme');
+  const mixed =
+    url.protocol === 'http:' && browserGlobals().location?.origin.startsWith('https:')
+      ? ', or is http: under an https: page'
+      : '';
+  const own =
+    asked && (asked.redirect === 'error' || asked.integrity)
+      ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
+      : '';
+  const why = `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
+  owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
+  return new Error(why);
+}
+
 /** One network body, owned by the JS Response; consumers never get a second view. */
 export function createGuestFetch(
   classes: FetchClasses,
   bindings: UndiciBindings,
   nativeFetch: typeof fetch,
 ): typeof fetch {
-  const loopbackFetch = lazyTransport(bindings, classes);
-  const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
-  const realm = globalThis as typeof globalThis & { [dispatcherKey]?: unknown };
-  const hostDispatcher = realm[dispatcherKey];
+  // Read once, before a program can define one.
+  const browser = browserGlobals().location !== undefined;
+  const loopbackFetch = lazyTransport(bindings, classes, browser);
   const guestFetch = async function fetch(
     input: RequestInfo | URL,
     init: RequestInit | undefined = undefined,
@@ -285,15 +361,16 @@ export function createGuestFetch(
       cancel?.(signal.reason);
       return rejected;
     }
-    const chosen = classes.getRequestDispatcher(requestObject) ?? realm[dispatcherKey];
-    if (chosen !== undefined && chosen !== hostDispatcher)
-      return loopbackFetch(requestObject, chosen as Dispatcher);
+    const chosen = classes.getRequestDispatcher(requestObject) ?? programDispatcher();
+    if (chosen !== undefined) return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) return loopbackFetch(requestObject);
+    const over = exchangeOver?.(url);
+    if ((over && (await over.taken)) || isLoopbackUrl(url))
+      return loopbackFetch(requestObject, undefined, over);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
-    const headers = browserHeaders(request.headersList.entriesList);
+    const headers = browserHeaders(url, request.headersList.entriesList);
     const referrer = transportReferrer(request);
-    return holdNetwork(async (release, holdRead, end) => {
+    return holdNetwork(async (release, holdRead, end, owner) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
       // Consume the real JS multipart/body bytes; native never re-encodes them.
@@ -316,6 +393,12 @@ export function createGuestFetch(
         mode: 'cors',
         referrer,
         referrerPolicy: request.referrerPolicy,
+      }).catch((error: unknown) => {
+        // An abort rejects with the caller's reason, whatever it is.
+        const refused = browser && !signal.aborted && error instanceof HostTypeError;
+        throw refused
+          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
+          : error;
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
     }, requestObject);
@@ -330,7 +413,13 @@ const activeRequests = new (primordials.SafeSet as SetConstructor)<Request>();
 
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
 function holdNetwork(
-  run: (release: () => void, holdRead?: HoldRead, end?: AbortSignal) => Promise<Response>,
+  run: (
+    release: () => void,
+    holdRead: HoldRead | undefined,
+    end: AbortSignal | undefined,
+    /** Runs as the process that asked; a same-realm child's not at all once it has ended. */
+    owner: (run: () => void) => void,
+  ) => Promise<Response>,
   request?: Request,
   lifetime?: 'socket',
 ): Promise<Response> {
@@ -356,7 +445,11 @@ function holdNetwork(
   };
   end?.addEventListener('abort', release, { once: true });
   if (end?.aborted) release();
-  return run(release, holdRead, end).then(
+  const owner = (task: () => void): void => {
+    if (child) child.run(task);
+    else if (root) task();
+  };
+  return run(release, holdRead, end, owner).then(
     (response) => {
       cpuResumes();
       headers?.();

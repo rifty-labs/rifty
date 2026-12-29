@@ -825,6 +825,8 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
     [`${own}/done?a=1#h`, '5173 GET /done?a=1', '/done?a=1#h'],
     ['http://127.0.0.1:5173/done', '5173 GET /done', '/done'],
     ['http://[::1]:5173/done', '5173 GET /done', '/done'],
+    ['http://[::]:5173/done', '5173 GET /done', '/done'],
+    ['http://localhost.:5173/done', '5173 GET /done', '/done'],
     ['//localhost:5173/done', '5173 GET /done', '/done'],
     ['/done', '5173 GET /done', '/done'],
   ];
@@ -928,6 +930,8 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
     [link(`${own}/x?q=1#h`), '5173 GET /x?q=1', '/x?q=1#h'],
     [link(`${own}/a?q=1#there`), '5173 GET /a?q=1', '/a?q=1#there'],
     [link('http://127.0.0.1:5173/x'), '5173 GET /x', '/x'],
+    [link('http://[::]:3000/x'), '3000 GET /x', '/x'],
+    [`location.href = 'http://localhost.:5173/x'`, '5173 GET /x', '/x'],
     [link(`${other}/x?q=1#h`), '3000 GET /x?q=1', '/x?q=1#h'],
     [link(`${other}/preview/5173/x`), '3000 GET /preview/5173/x', '/preview/5173/x'],
     [`location.href = '${own}/x'`, '5173 GET /x', '/x'],

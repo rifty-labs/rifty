@@ -15,6 +15,7 @@ import {
   PREVIEW_PAGE_LISTENS,
   PREVIEW_RETURN_ASK,
   buildPreviewPath,
+  loopbackHost,
 } from '@riftydev/io/internal/primitives';
 
 /** A server's head comes within five minutes (ADR-0688); a frame gone before it ends its download. */
@@ -106,7 +107,7 @@ const state = nav.currentEntry?.getState();
 history.replaceState(history.state, '', location.origin + (path.slice(own.length) || '/') + location.search + location.hash);
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
-const now = Date.now, later = setTimeout;
+const now = Date.now, later = setTimeout, loopback = new RegExp(${JSON.stringify(loopbackHost.source)}, 'i');
 let returns, stopped, going, sending, went = [], seen = [], left = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
@@ -208,7 +209,7 @@ on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(c
 if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left = left.filter(waits).concat({ win, doc, at: now() }); });
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
-const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
+const local = to.origin !== location.origin && to.protocol === 'http:' && loopback.test(to.hostname);
 const mine = local && +(to.port || 80) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to)) : undefined;
 const from = !by || found?.by === by ? found : { by, form: e.formData && (Element.prototype.matches.call(by, 'form') ? by : by.form), win, go };
 if (mine) to.href = base + to.href.slice(to.href.indexOf('/', 7));

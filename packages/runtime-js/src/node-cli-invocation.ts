@@ -57,8 +57,11 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
   if (values.get('--v8-options') === true) return { kind: 'v8Options' };
   if (gap !== null) throw nodeOptionGap(gap);
-  // Printed by a started process, after its preloads (`node-entry.ts`).
-  if (values.get('--help') === true)
+  // Node's runner asks its watcher which test file loaded what: `watch-mode.js` keeps no such record.
+  if (values.get('--test') === true && values.get('--watch') === true)
+    throw new NotImplementedError('node.option.--watch', 'node --test --watch');
+  // Of a started process (`node-entry.ts`): help after its preloads, the runner of `--test`.
+  if (values.get('--help') === true || values.get('--test') === true)
     return { kind: 'eval', source: '', print: false, execArgv, scriptArgs: positionals };
   const source = values.get('--eval') as string | undefined;
   const print = values.get('--print') === true;

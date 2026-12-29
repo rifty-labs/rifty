@@ -3,7 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
-import { now, setTimeout } from '@riftydev/io/internal';
+import { isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
@@ -22,14 +22,14 @@ import { dnsFamily } from './connect-options.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
 
-// How often a client asks who holds its port. Without a table of ports, and no realm holding this one:
-// one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
+// How often a client asks whether its port's holder still has it.
 export const CROSS_REALM_PROBE_MS = 500;
 
-/** The address of a loopback host; `family`: the one its name is looked up to. */
-export function loopbackAddress(hostname: string, family?: unknown): string {
-  const six = hostname.includes(':') || (hostname === 'localhost' && dnsFamily(family) === 6);
-  return six ? '::1' : '127.0.0.1';
+/** The address of a loopback host, as a refusal names it: a literal as it is written, a name by `family`. */
+export function askedAddress(host: string, family?: unknown): string {
+  const literal = host.replace(/^\[|\]$/g, '');
+  if (isIP(literal)) return literal;
+  return dnsFamily(family) === 6 ? '::1' : '127.0.0.1';
 }
 
 /** `claimWon`, and its server is bound: that takes a tick. */
@@ -62,19 +62,14 @@ export const exchangeWithPort = async (...asked: Parameters<typeof askPort>): Pr
  */
 export async function portAnswers(port: number): Promise<number> {
   if (await bindWon(port)) return localServer(port) ? 1 : 0;
-  const until = now() + CROSS_REALM_PROBE_MS;
-  for (;;) {
-    const holder = await portHolder(port, hasPortTable());
-    if (holder || hasPortTable() || now() > until) return holder;
-    await new Promise<void>((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
-  }
+  return portHolder(port, hasPortTable());
 }
 
 export const exchangeHttp: HttpExchange = async (request) => {
   const { url, method, headers, body, signal } = request;
   const target = new URL(url);
   if (isLoopbackUrl(target))
-    return exchangeWithPort(Number(target.port || 80), loopbackAddress(target.hostname), request);
+    return exchangeWithPort(Number(target.port || 80), askedAddress(target.hostname), request);
   const response = await fetchHttp(url, {
     method,
     headers: headers as [string, string][],

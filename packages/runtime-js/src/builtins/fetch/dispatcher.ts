@@ -6,9 +6,11 @@
 import {
   type HttpExchange,
   type HttpExchangeAnswer,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   NotImplementedError,
   deferTask,
+  exchangeOver,
   httpExchange,
   isLoopbackUrl,
   primordials,
@@ -24,23 +26,30 @@ import type { FetchClasses } from './generated/classes.js';
 export interface FetchCaller {
   readonly owner: SameRealmCallbacks | undefined;
   readonly end: AbortSignal | undefined;
+  /** The program's own `connect` is in place. */
+  readonly over?: HttpExchangeOver | undefined;
 }
 
 export type FetchTransport = (caller: FetchCaller, request: Request) => Promise<Response>;
 
 type Landed = (url: string | undefined) => void;
 
-/** `outsideHeaders`: what a browser request can carry of undici's. */
+/** `outside`: a redirect's request, through the browser. */
 export function createTransport(
   algorithm: FetchAlgorithm,
   classes: Pick<FetchClasses, 'getResponseState'>,
-  outsideHeaders: (request: HttpExchangeRequest) => [string, string][],
+  outside: (
+    exchange: HttpExchange,
+    request: HttpExchangeRequest,
+    caller: FetchCaller,
+  ) => Promise<HttpExchangeAnswer>,
 ): FetchTransport {
-  const send: HttpExchange = (request) => {
+  const send = (request: HttpExchangeRequest, caller: FetchCaller) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
-    if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
-    return httpExchange({ ...request, headers: outsideHeaders(request) });
+    return isLoopbackUrl(new URL(request.url))
+      ? httpExchange(request)
+      : outside(httpExchange, request, caller);
   };
   return async (caller, asked) => {
     let last: string | undefined;
@@ -56,7 +65,11 @@ export function createTransport(
           handler.onError(error);
           return false;
         }
-        void new Exchange(algorithm.errors, request, caller).run(send, landed);
+        const untaken: HttpExchange = (it) => send(it, caller);
+        void new Exchange(algorithm.errors, request, caller).run((sent) => {
+          const over = caller.over ?? exchangeOver?.(new URL(sent.url));
+          return over ? over(sent, untaken) : untaken(sent);
+        }, landed);
         return true;
       },
     });

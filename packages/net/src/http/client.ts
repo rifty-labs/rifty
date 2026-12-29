@@ -9,27 +9,26 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { hasPortTable, isLoopbackHost, nodeNetwork, portOwner } from '@riftydev/io';
-import { clearTimeout, isNodeUrl, setTimeout, urlHttpOptions } from '@riftydev/io/internal';
+import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { clearTimeout, isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
-import { channelHeld } from '../cross-realm/realm-life.ts';
-import { type PortAnswer, checkTarget } from '../port-exchange.ts';
+import { checkTarget } from '../port-exchange.ts';
 import { getHandler } from '../registry.ts';
-import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
-import { connResetException, handoffUpgrade } from './client-connection.ts';
+import {
+  type TransportExchange,
+  connResetException,
+  handoffUpgrade,
+  transportExchange,
+} from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest } from './client-request.ts';
 import { kFamily, socketRefusal } from './client-socket.ts';
 import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
-import {
-  connRefusedError,
-  isWebSocketUpgradeHeaders,
-  openNativeWebSocketClientUpgrade,
-  openWebSocketClientUpgrade,
-} from './client-upgrade.ts';
+import { connRefusedError, isWebSocketUpgradeHeaders } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { CROSS_REALM_PROBE_MS, askPort, loopbackAddress } from './exchange.ts';
+import { askPort, askedAddress } from './exchange.ts';
+import { openUpgrade } from './open-upgrade.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import { Socket } from './socket.ts';
@@ -98,7 +97,7 @@ type ClientRoute =
  * instead of leaking to the host machine's real loopback. Anything else
  * (external hosts, `https:`) keeps real `fetch` egress.
  */
-function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
+function routeClientRequest(host: string, { url, socket }: OutgoingRequest): ClientRoute {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -109,7 +108,8 @@ function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  return { kind: 'refused', address: loopbackAddress(parsed.hostname, socket[kFamily]), port };
+  const dialled = socket instanceof Socket ? socket.dialled : undefined;
+  return { kind: 'refused', address: dialled ?? askedAddress(host, socket[kFamily]), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -121,67 +121,32 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
   return record;
 }
 
-/** The no-COI tier's mark on its realms (`runtime-js` `sandbox-toolchain-realm.ts`). */
-const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
-
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out);
+  const given = out.socket instanceof Socket && !out.socket.minted ? out.socket : undefined;
+  const { host } = transportExchange.get(req) as TransportExchange;
+  let route = given ? given.route() : routeClientRequest(host, out);
   if (!route) throw connResetException('socket hang up');
-  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out);
+  if (route.kind === 'refused' && (await claimWon(route.port)))
+    route = routeClientRequest(host, out);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
-  if (out.socket instanceof Socket && headers.upgrade) {
+  if (given && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
-    if (route.kind === 'refused' && Reflect.get(globalThis, NO_COI_REALM) === true) {
-      // Commands share a realm there, and their drains count no connection: a timer holds the process.
-      const waiting = setTimeout(() => {}, 60_000);
-      const server = await channelHeld(portChannelNameForPort(route.port)).finally(() =>
-        clearTimeout(waiting),
-      );
-      throw server
-        ? socketRefusal('upgrade', 'the no-COI tier reaches no WebSocket server of another process')
-        : connRefusedError(route.address, route.port);
-    }
-    out.signal.throwIfAborted();
-    const { url, target } = out;
-    if (route.kind === 'fetch') {
-      checkTarget(target);
-      nodeNetwork()?.upgradeHeaders?.(url, headers);
-    }
-    const opts = {
-      url,
+    const response = await openUpgrade(route.kind === 'fetch' ? undefined : route.port, {
+      url: out.url,
+      target: out.target,
+      address: route.kind === 'refused' ? route.address : '127.0.0.1',
       headers,
+      method: out.method,
+      sent: out.headers,
+      signal: out.signal,
       onUpgrade: handoffUpgrade.bind(null, req),
       onFailure: (err: Error) => req.socket?.destroy(err),
-    };
-    let onResponse!: (response?: PortAnswer) => void;
-    // Never, once upgraded or failed.
-    const refused = new Promise<PortAnswer | undefined>((resolve) => {
-      onResponse = resolve;
     });
-    const opened =
-      route.kind === 'fetch'
-        ? openNativeWebSocketClientUpgrade(opts)
-        : openWebSocketClientUpgrade({
-            ...opts,
-            address: '127.0.0.1',
-            ...route,
-            probeTimeoutMs: CROSS_REALM_PROBE_MS,
-            method: out.method,
-            target,
-            sent: out.headers,
-            onResponse,
-          });
-    // The request's socket was destroyed.
-    out.signal.addEventListener('abort', () => {
-      opened.socket.destroy();
-      opened.cleanup();
-    });
-    const response = await refused;
     if (response) return { response };
   }
   const { method } = out;

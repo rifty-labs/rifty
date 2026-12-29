@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+import { transformSync } from 'esbuild';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const FILE = readFileSync(
@@ -45,6 +46,39 @@ describe('node-members.js', () => {
     expect(util.diff('a', 'a')).toEqual([]);
     rmSync(at);
     expect(util.toUSVString('\ud800')).toBe('\ufffd');
+  });
+
+  // webpack and Rspack minify every `.js` they emit (ADR-0640).
+  it('gives the names of Node once a host has minified it', async () => {
+    writeFileSync(at, transformSync(FILE.toString(), { minify: true }).code);
+    const { loadBuiltin } = await import('../../src/builtins/index.ts');
+    const util = loadBuiltin('util') as unknown as typeof import('node:util');
+    const { createPerfHooks } = await import('../../src/builtins/perf_hooks.ts');
+    const perf = createPerfHooks(setImmediate, setInterval as never, process)
+      .builtin as unknown as typeof import('node:perf_hooks');
+    const { checkServerIdentity } = loadBuiltin('tls') as unknown as typeof import('node:tls');
+    const { createHistogram, monitorEventLoopDelay } = perf;
+    expect(
+      [
+        util.parseArgs,
+        util.MIMEType,
+        util.diff,
+        checkServerIdentity,
+        createHistogram,
+        monitorEventLoopDelay,
+        createHistogram().constructor,
+        monitorEventLoopDelay().constructor,
+      ].map(({ name }) => name),
+    ).toEqual([
+      'parseArgs',
+      'MIMEType',
+      'diff',
+      'checkServerIdentity',
+      'createHistogram',
+      'monitorEventLoopDelay',
+      'RecordableHistogram',
+      'ELDHistogram',
+    ]);
   });
 
   it('nothing keeps the functions of a module object that is gone', async () => {

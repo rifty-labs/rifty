@@ -52,9 +52,22 @@ export interface ProbeFrame {
 export const portName = (port: number): string =>
   channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
 
+export type FrameChannel = Pick<
+  BroadcastChannel,
+  'postMessage' | 'close' | 'addEventListener' | 'removeEventListener'
+> & {
+  /** What had come to the channel by now is heard. A native one has no queue of its own before the page's. */
+  readonly settled?: () => Promise<void>;
+};
+/** Channels of the exchanges, and of a client at a port: a page's by its ear (`page-ear.ts`), there before the first one. */
+export let openFrames: (name: string) => FrameChannel = openHostBroadcastChannel;
+export const openFramesBy = (open: typeof openFrames): void => {
+  openFrames = open;
+};
+
 /** First frames this realm sent, to any port. */
 let sends = 0;
-const clients = new Map<number, { readonly channel: BroadcastChannel; requests: number }>();
+const clients = new Map<number, { readonly channel: FrameChannel; requests: number }>();
 
 /**
  * A port's channel, one for all requests of this realm it has not accepted yet: each hears the
@@ -65,7 +78,7 @@ function portClient(port: number): {
   close(): void;
 } {
   const shared = clients.get(port) ?? {
-    channel: openHostBroadcastChannel(portName(port)),
+    channel: openFrames(portName(port)),
     requests: 0,
   };
   clients.set(port, shared);
@@ -113,9 +126,9 @@ export function knockAtPort(
       early.push(next);
       channel.post(next);
     },
-    /** `false`: the port is another's by now. `known`: who has the request, whatever became of the port. */
-    async ask(known = false): Promise<boolean> {
-      const held = known || (await holds());
+    /** `false`: the port is another's by now. */
+    async ask(): Promise<boolean> {
+      const held = await holds();
       if (waits !== undefined) return true;
       if (!held) letGo();
       else if (open && sent > 0) channel.post({ probe: id, realm: REALM, sent });

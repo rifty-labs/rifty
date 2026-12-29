@@ -88,12 +88,14 @@ it('says which headers of the caller the browser does not send, not which undici
       await row('plain');
       await row('agent', { 'user-agent': 'sdk/1' });
       await row('origin', { origin: 'http://o' });
+      await row('te', { te: 'trailers' });
     `),
   );
   const lines = output.trim().split('\n');
   expect(lines[0]).toBe('plain sent');
   const warned = [...output.matchAll(/\[RIFTY_FETCH_HEADER\] Warning: fetch: the '(.*?)'/g)];
-  expect(warned.map(([, name]) => name)).toEqual(['user-agent']);
+  expect(warned.map(([, name]) => name)).toEqual(['user-agent', 'origin']);
   expect(lines).toContain('agent sent');
-  expect(lines.at(-1)).toMatch(/^origin fetch\.requestHeaders .*origin/);
+  expect(lines).toContain('origin sent');
+  expect(lines.at(-1)).toMatch(/^te fetch\.requestHeaders .*te/);
 });

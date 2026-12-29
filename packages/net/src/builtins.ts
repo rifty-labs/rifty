@@ -14,13 +14,14 @@ import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-cla
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { clientRequestClass } from './http/client-request-class.ts';
-import { requestWithAgent } from './http/client.ts';
+import { request, requestWithAgent } from './http/client.ts';
 import { checkSecureContext } from './http/connect-options.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
 import { connectOptions } from './http/socket-peer.ts';
-import { Socket } from './http/socket.ts';
+import { Socket, replaced } from './http/socket.ts';
+import { theirSocket } from './http/their-socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { handleNames, registrations, startProgram } from './port-registrations.ts';
@@ -36,7 +37,8 @@ import {
 /**
  * Peers can tell that this realm lives. A host waits for it before every program, not `listen` for
  * itself: Chromium sends a worker's first request for a lock once its thread is free, and a client
- * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead.
+ * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead. So does
+ * one told of a port (`portHolder`): the port's lock must not be its realm's first (ADR-0180).
  */
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
@@ -54,12 +56,16 @@ export const netBuiltins: BuiltinGroup = {
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
-    registerHttpExchange(exchangeHttp);
+    registerHttpExchange(
+      exchangeHttp,
+      (url) => (replaced() ? httpParser().over(url, theirSocket) : undefined),
+      request,
+    );
     registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
-        ? connectHttp(options, true)
+        ? (theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true))
         : Socket.open(options, true, args.at(-1));
     }, checkSecureContext);
   },

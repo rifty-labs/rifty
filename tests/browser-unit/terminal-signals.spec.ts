@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { outsideOrigin } from '../outside-origin.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
@@ -464,7 +465,8 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
   const steps = [dies, { after: 'child stops', key: 'typed\r' }];
   try {
     await writeOwnerFile(page, '/scratch/wakes.cjs', readFileSync(program, 'utf8'));
-    await writeOwnerFile(page, '/scratch/outside.txt', `ws://127.0.0.1:${port}`);
+    const url = outsideOrigin(`ws://127.0.0.1:${port}`);
+    await writeOwnerFile(page, '/scratch/outside.txt', url);
     const alive = await execLineKeys(page, 'node wakes.cjs alive', steps);
     expect
       .soft(lines(alive.out).filter((line) => line.startsWith('parent woke')))

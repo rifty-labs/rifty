@@ -3,12 +3,13 @@
  * reading, AGENTS §Fidelity): a host may install its engine's reading (the
  * parity harness: `node:v8`; the isolate host installs none yet); with none, Chromium's
  * `performance.memory` supplies `heap_size_limit`, `total_heap_size` and
- * `used_heap_size`. A Worker has no such API: it inherits the page's limit and, on a
- * cross-origin isolated page, reads the tab's heap as `process.memoryUsage()` does
- * (ADR-0639). A field with no source is a getter that throws.
+ * `used_heap_size`. A Worker has no such API: it inherits the page's limit and reads the tab's
+ * heap as `process.memoryUsage()` does, `NaN` where nothing measures it (ADR-0639). A field with
+ * no source is a getter that throws.
  */
 
-import { NotImplementedError, inheritedPageMemory, readTabMemory, realmRecord } from '@riftydev/io';
+import { NotImplementedError, inheritedPageMemory, realmRecord } from '@riftydev/io';
+import { hasEngineMemoryUsage, tabMemoryUsage } from './memory-usage.ts';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -94,15 +95,15 @@ export function getHeapStatistics(): Record<HeapStatisticsField, number> {
   const installed = (realmRecord as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
   if (installed != null) return heapStatisticsOf(installed());
   const page = inheritedPageMemory();
-  if (page !== undefined) {
-    const tab = readTabMemory(page.tab);
-    return heapStatisticsOf({
-      heap_size_limit: page.heapSizeLimit,
-      ...(typeof tab === 'string'
-        ? {}
-        : { total_heap_size: tab.heapTotal, used_heap_size: tab.heapUsed }),
-    });
+  if (page === undefined) {
+    const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
+    if (performance?.memory !== undefined || hasEngineMemoryUsage())
+      return heapStatisticsOf(chromiumHeapFields(performance?.memory));
   }
-  const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
-  return heapStatisticsOf(chromiumHeapFields(performance?.memory));
+  const { heapTotal, heapUsed } = tabMemoryUsage();
+  return heapStatisticsOf({
+    heap_size_limit: page?.heapSizeLimit,
+    total_heap_size: heapTotal,
+    used_heap_size: heapUsed,
+  });
 }

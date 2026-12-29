@@ -26,6 +26,9 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   (2026-12-28, ADR-0594 §7: `tests/no-coi/no-coi-fatal-end.spec.ts`).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
+- `for await (const event of run({ files, isolation: 'none' }))` of `node:test` at a module's top level: Node's
+  runner ends its stream in `'beforeExit'`, which comes after the evaluation here: Node ends, no-COI does not
+  (2026-12-27; with COI as Node).
 - an `import()` that settles while a module of its graph stays suspended (it rejects: a sibling
   threw): the run ends with the promise, and the suspended module resumes inside a later run.
   Repro (review round 3, Opus): `main.mjs` `import('./a.mjs').then(() => {}, (e) =>
