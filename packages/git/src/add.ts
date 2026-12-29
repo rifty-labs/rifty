@@ -1,11 +1,13 @@
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
+import { GitIndexManager } from 'isomorphic-git/managers';
+import { FileSystem } from 'isomorphic-git/models';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { gitdirOf } from './repo-config.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
-import { parentsOf } from './worktree-entry.ts';
+import { parentsOf, worktreeMode } from './worktree-entry.ts';
 
 /** Files read together, then written to the index at once: each batch is in memory whole. */
 const BATCH = { files: 100, bytes: 1024 * 1024 };
@@ -24,9 +26,18 @@ export async function addPaths(
   force = false,
 ): Promise<void> {
   const repo: Repo = { fs, dir, cache: {} };
-  const index = new Set(await git.listFiles(repo));
-  const rules = new IgnoreRules({ fs, dir, gitdir: await gitdirOf(fs, dir) });
-  const directories = new Set([...index].flatMap(parentsOf));
+  const gitdir = await gitdirOf(fs, dir);
+  const track = await tracksFileMode(fs, dir);
+  const index = new Map<string, number>();
+  await GitIndexManager.acquire(
+    { fs: new FileSystem(fs), gitdir, cache: repo.cache, allowUnmerged: true },
+    async (stage) => {
+      // Of a conflict the mode of ours counts, else of the first side there is.
+      for (const entry of stage.entries) index.set(entry.path, (entry.stages[2] ?? entry).mode);
+    },
+  );
+  const rules = new IgnoreRules({ fs, dir, gitdir });
+  const directories = new Set([...index.keys()].flatMap(parentsOf));
   const [gone, there] = [new Set<string>(), new Set<string>()];
   for (const spec of specs) {
     const filepath = spec === '.' ? '.' : normalizePath(spec);
@@ -62,16 +73,28 @@ export async function addPaths(
   // isomorphic-git's removal takes everything under the path with it.
   for (const path of [...there].flatMap(parentsOf)) if (index.has(path)) gone.add(path);
   for (const path of gone) await git.remove({ ...repo, filepath: path });
-  await stage({ ...repo, fs: filesOnly(repo, there) }, there);
+  await stage({ ...repo, fs: filesOnly(repo, there, track ? undefined : index) }, there);
 }
 
 /** `git.add` takes a directory whole, whatever the rules say: one in the place of a file fails. */
-function filesOnly({ fs, dir }: Repo, paths: Iterable<string>): GitFs {
+function filesOnly(
+  { fs, dir }: Repo,
+  paths: Iterable<string>,
+  index?: ReadonlyMap<string, number>,
+): GitFs {
   const inner = fs.promises;
-  const files = new Set([...paths].map((path) => normalizePath(joinPath(dir, path))));
+  const files = new Map([...paths].map((path) => [normalizePath(joinPath(dir, path)), path]));
   return {
     promises: {
       ...inner,
+      async lstat(path) {
+        const stat = await inner.lstat(path);
+        if (!index || !stat.isFile()) return stat;
+        const file = files.get(normalizePath(path));
+        return file === undefined
+          ? stat
+          : { ...stat, mode: worktreeMode(stat.mode, index.get(file), false) };
+      },
       async readdir(path) {
         if (!files.has(normalizePath(path))) return inner.readdir(path);
         throw Object.assign(new Error(`'${path}' became a directory`), { code: 'EISDIR' });

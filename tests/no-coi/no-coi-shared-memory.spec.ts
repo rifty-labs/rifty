@@ -1,6 +1,10 @@
 // A program without cross-origin isolation has Node's `SharedArrayBuffer`, for the memory of its own
 // thread (ADR-0694): vitest with jsdom 31, whose dependency reads it as it loads, reports as in Node.
-import { readFile } from 'node:fs/promises';
+// Stock and the frontend-build set put it on the global by one Worker dispatch
+// (`startNoCoiWorker`), owner and child realm.
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Run, report, runsInNode, toFiles } from '../browser-unit/native-project.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
@@ -87,3 +91,67 @@ test('SharedArrayBuffer and vitest with jsdom 31 are as in Node', async ({ page,
   expect([observed.stopped, observed.after]).toEqual(['cancelled', '2\n']);
   expect(observed.page).toEqual([false, 'undefined']);
 });
+
+const REALM_MEMORY = 'tests/no-coi/fixtures/shared-memory/realm-memory.cjs';
+/** Node's lines for the probe, owner and its fork child. */
+async function nodeRealmMemory(): Promise<{ owner: string; child: string }> {
+  const dir = await mkdtemp(join(tmpdir(), 'rifty-realm-memory-'));
+  try {
+    await copyFile(join(root, REALM_MEMORY), join(dir, 'realm-memory.cjs'));
+    execFileSync(process.execPath, ['realm-memory.cjs'], { cwd: dir, stdio: 'pipe' });
+    const text = (realm: string) => readFile(join(dir, `${realm}.txt`), 'utf8');
+    return { owner: await text('owner'), child: await text('child') };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+for (const [name, worker] of [
+  ['stock', 'packages/workbench/src/workers/no-coi-toolchain-worker.ts'],
+  ['the frontend-build set', 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts'],
+] as const)
+  test(`${name}: a program and its fork child have SharedArrayBuffer as in Node`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const native = await nodeRealmMemory();
+    await page.goto('/no-coi-harness.html');
+    const observed = await page.evaluate(
+      async ({ root, worker, probe }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: { workerUrl: `/@fs${root}/${worker}` },
+        });
+        try {
+          await sandbox.fs.writeFile('/memory/realm-memory.cjs', probe);
+          // The linker's launcher shim: it runs its target in the owner's realm.
+          await sandbox.fs.writeFile(
+            '/memory/node_modules/.bin/memory',
+            "import('../../realm-memory.cjs');\n",
+          );
+          const run = await sandbox.toolchain.runBin({
+            cwd: '/memory',
+            binPath: '/memory/node_modules/.bin/memory',
+            args: [],
+          });
+          const text = (path: string) =>
+            sandbox.fs
+              .readFile(path)
+              .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+          return {
+            coi: crossOriginIsolated,
+            exitCode: run.exitCode,
+            owner: await text('/memory/owner.txt'),
+            child: await text('/memory/child.txt'),
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, worker, probe: await readFile(join(root, REALM_MEMORY), 'utf8') },
+    );
+    expect(observed).toEqual({ coi: false, exitCode: 0, ...native });
+  });

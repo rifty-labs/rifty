@@ -4,7 +4,6 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configBoolean } from './config-text.ts';
 import {
   BrokenBranchError,
   NoCommitCheckedOutError,
@@ -13,11 +12,11 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
+import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
 import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
-import { parentsOf } from './worktree-entry.ts';
+import { parentsOf, worktreeMode } from './worktree-entry.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -57,7 +56,8 @@ export interface CommitWords {
   readonly committer: GitIdentity;
 }
 
-type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
+/** A file without a mode keeps the one `base` has, 100644 of a new one. */
+type Leaf = Pick<TreeEntry, 'oid' | 'type'> & { readonly mode?: string };
 
 /** `base` with `leaves` put in, or out where one is undefined; undefined for an empty tree. */
 async function treeWith(
@@ -75,7 +75,8 @@ async function treeWith(
   for (const [path, leaf] of leaves) {
     const slash = path.indexOf('/');
     if (slash < 0) {
-      if (leaf !== undefined) entries.set(path, { path, ...leaf });
+      const mode = entries.get(path)?.mode === '100755' ? '100755' : '100644';
+      if (leaf !== undefined) entries.set(path, { path, mode, ...leaf });
       else if (entries.get(path)?.type !== 'tree') entries.delete(path);
       continue;
     }
@@ -151,10 +152,6 @@ async function assertUnborn(repo: { fs: GitFs; dir: string }, gitdir: string): P
     throw new BrokenBranchError(branch);
 }
 
-const LINK = 0o120000;
-const FILE = 0o100644;
-const EXEC = 0o100755;
-
 /** Puts a commit together: the index it leaves, its tree and its parents. */
 export async function nextCommit(
   fs: GitFs,
@@ -181,7 +178,7 @@ export async function nextCommit(
   if (before) assertWholeIndex(before);
   const { fs: apart, held } = holding(fs, file);
   const reader = new FileSystem(fs);
-  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const track = await tracksFileMode(fs, dir);
   const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
   let initial: Uint8Array | undefined;
@@ -201,9 +198,8 @@ export async function nextCommit(
         continue;
       }
       if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
-      const kept = old?.mode === FILE || old?.mode === EXEC ? old.mode : FILE;
-      const told = stat.mode & 0o100 ? EXEC : FILE;
-      const mode = stat.isSymbolicLink() ? LINK : modesCount ? told : kept;
+      const ours = old?.stages[2] ?? old; // Its mode counts in a conflict.
+      const mode = stat.isSymbolicLink() ? 0o120000 : worktreeMode(stat.mode, ours?.mode, track);
       if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
       const blob = stat.isSymbolicLink()
         ? new TextEncoder().encode(await io.readlink(path))
@@ -229,12 +225,15 @@ export async function nextCommit(
         type: mode === 0o160000 ? 'commit' : 'blob',
       });
   });
+  // With core.fileMode off a commit by path has no mode to go by: a staged one stays staged.
+  const own = (leaf?: Leaf): Leaf | undefined =>
+    track || !leaf?.mode?.startsWith('100') ? leaf : { oid: leaf.oid, type: leaf.type };
   const tree =
     (only
       ? await treeWith(
           repo,
           head?.commit.tree,
-          new Map(take.map(({ filepath }) => [filepath, staged.get(filepath)])),
+          new Map(take.map(({ filepath }) => [filepath, own(staged.get(filepath))])),
         )
       : await treeWith(repo, undefined, staged)) ?? (await git.writeTree({ ...repo, tree: [] }));
   // git reads a commit whose parents were not fetched as having none.

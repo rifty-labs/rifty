@@ -29,7 +29,7 @@ const VALUES: Record<string, string[]> = {
   'color.ui': ['never', 'auto'],
   'branch.autosetupmerge': ['false', 'true', 'simple'],
   'core.autocrlf': ['false'],
-  'core.filemode': ['true'],
+  'core.filemode': ['true', 'false'],
   'core.fsmonitor': ['false'],
   'core.ignorecase': ['false'],
   'core.longpaths': ['true'],

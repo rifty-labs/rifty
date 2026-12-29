@@ -3,6 +3,7 @@ import { unpooledCopy } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
+import { parseError } from './client-headers.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 import { sha1 } from './sha1.ts';
 
@@ -20,6 +21,8 @@ export interface WebSocketBridgeFrame {
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
+  /** The path as the client wrote it; a page's client has only its URL. */
+  target?: string;
   /** On `open`; none: `GET`, a browser's. */
   method?: string;
   /** On `open`, as `rawHeaders`: all a program sends; of a page, what the rest does not say. */
@@ -550,11 +553,7 @@ export function headerOverflow(first: string, raw: readonly string[], limit: num
 }
 
 export function headerOverflowError(): Error {
-  const reason = 'Header overflow';
-  return Object.assign(new Error(`Parse Error: ${reason}`), {
-    code: 'HPE_HEADER_OVERFLOW',
-    reason,
-  });
+  return parseError('Header overflow', 'HPE_HEADER_OVERFLOW');
 }
 
 function connectionHasUpgrade(value: string | undefined): boolean {

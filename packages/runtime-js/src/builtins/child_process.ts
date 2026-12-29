@@ -323,7 +323,7 @@ export function processCommandIo(): ChildCommandIo {
     stderr: { write: (chunk) => void stderr!.write(chunk) },
     spawn: (file, argv, found, stdio) =>
       start(pid, file, argv, found, stdio, host.childTerminal(stdio)),
-    programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+    programs: MACHINE_PROGRAMS,
     ...host.stdio,
   };
 }
