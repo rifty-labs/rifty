@@ -503,7 +503,20 @@ export function TerminalPanel(props: {
       />
       <Show when={props.modeHint}>
         {(hint) => (
-          <details class="rf-terminal-modehint" data-testid="terminal-mode-hint">
+          <details
+            class="rf-terminal-modehint"
+            data-testid="terminal-mode-hint"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.open) return;
+              event.preventDefault();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }}
+            onFocusOut={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                event.currentTarget.open = false;
+            }}
+          >
             <summary title="Shell input help" aria-label="Shell input help">
               <Icon name="help" size={15} /> <span>Help</span>
             </summary>

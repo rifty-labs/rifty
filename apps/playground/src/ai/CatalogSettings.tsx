@@ -118,8 +118,11 @@ export function CatalogSettings(props: {
           />
         </label>
         <label>
-          API key (optional)
+          <span class="rf-ai__field-heading">
+            API key <small>Optional</small>
+          </span>
           <input
+            aria-label="API key (optional)"
             type="password"
             placeholder="Only for this chat"
             autocomplete="off"
@@ -221,7 +224,7 @@ export function CatalogSettings(props: {
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
         <div class="rf-ai__more-models">
-          <span>Need another model?</span>
+          <span>More connections</span>
           <button
             type="button"
             class="rf-btn rf-ai__add"

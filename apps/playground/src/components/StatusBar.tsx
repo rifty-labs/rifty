@@ -38,13 +38,12 @@ export function StatusBar(props: {
   };
   const storageTone = (): 'ok' | 'warn' =>
     !memory() && props.storagePersisted === true ? 'ok' : 'warn';
-  const storageSummary = () => {
-    if (memory()) return storageLabel();
-    if (props.storagePersisted === undefined) return 'Browser storage · status unknown';
-    return props.storagePersisted
-      ? 'Browser storage · persistent'
-      : 'Browser storage · may be cleared';
-  };
+  const durability = () =>
+    props.storagePersisted === undefined
+      ? 'status unknown'
+      : props.storagePersisted
+        ? 'persistent'
+        : 'may be cleared';
   const storageTitle = (): string => {
     if (props.storageReason) return props.storageReason;
     const scope = memory()
@@ -118,8 +117,21 @@ export function StatusBar(props: {
         title={`${storageLabel()} · ${storageTitle()}`}
       >
         <Icon name="database" size={14} />
-        <span class="rf-status__storage-label">{storageSummary()}</span>
-        <span class="rf-status__storage-short">{memory() ? 'Session only' : 'Local files'}</span>
+        <Show
+          when={!memory()}
+          fallback={
+            <span>
+              <span class="rf-status__scope">Memory · </span>Session only
+            </span>
+          }
+        >
+          <span>
+            <span class="rf-status__scope">
+              Browser<span class="rf-status__storage-label"> storage</span> ·{' '}
+            </span>
+            {durability()}
+          </span>
+        </Show>
       </span>
       <span
         class="rf-status__item rf-status__coi"

@@ -13,50 +13,66 @@ export function PaneToggle(props: {
 }) {
   const active = () => props.layout.mode() === props.pane;
   const single = () => props.pane !== 'terminal' && !props.layout.geometry().canSplit;
-  const label = () =>
-    single()
-      ? props.pane === 'preview'
-        ? 'Show editor'
-        : 'Show preview'
-      : active()
-        ? `Restore ${props.pane} layout`
-        : `Maximize ${props.pane}`;
+  const label = () => (active() ? `Restore ${props.pane} layout` : `Maximize ${props.pane}`);
+  function switchTo(pane: 'preview' | 'editor', trigger: HTMLButtonElement) {
+    if (props.pane === pane) return;
+    const area = trigger.closest('.rf-editorarea');
+    props.layout.toggleFocus('preview');
+    area
+      ?.querySelector<HTMLButtonElement>(
+        `.rf-${pane === 'preview' ? 'preview__chrome' : 'tabsbar'} [aria-pressed=true]`,
+      )
+      ?.focus({ preventScroll: true });
+  }
   return (
-    <>
-      <Show when={single() && props.layout.geometry().splitWithRail}>
+    <Show
+      when={single()}
+      fallback={
         <button
           type="button"
-          class="rf-iconbtn rf-pane-toggle rf-split"
-          title="Collapse the sidebar to show editor and preview together"
-          aria-label="Split editor and preview"
-          onClick={props.layout.splitWithRail}
+          class="rf-iconbtn rf-pane-toggle"
+          title={label()}
+          aria-label={label()}
+          onClick={() => props.layout.toggleFocus(props.pane)}
         >
-          <Icon name="columns" size={16} /> Split
+          <Icon name={active() ? 'restore' : 'maximize'} size={16} />
         </button>
-      </Show>
-      <button
-        type="button"
-        class="rf-iconbtn rf-pane-toggle"
-        data-switch={single()}
-        title={label()}
-        aria-label={label()}
-        onClick={() => props.layout.toggleFocus(single() ? 'preview' : props.pane)}
-      >
-        <Icon
-          name={
-            single()
-              ? props.pane === 'preview'
-                ? 'code'
-                : 'browser'
-              : active()
-                ? 'restore'
-                : 'maximize'
-          }
-          size={16}
-        />
-        <Show when={single()}>{props.pane === 'preview' ? 'Editor' : 'Preview'}</Show>
-      </button>
-    </>
+      }
+    >
+      <fieldset class="rf-views" aria-label="Workspace view">
+        <button
+          type="button"
+          aria-label="Show editor"
+          title="Show editor"
+          aria-pressed={props.pane === 'editor'}
+          onClick={(e) => switchTo('editor', e.currentTarget)}
+        >
+          <Icon name="code" size={15} />
+          <span>Editor</span>
+        </button>
+        <Show when={props.layout.geometry().splitWithRail}>
+          <button
+            type="button"
+            title="Collapse the sidebar to show editor and preview together"
+            aria-label="Split editor and preview"
+            onClick={props.layout.splitWithRail}
+          >
+            <Icon name="columns" size={15} />
+            <span>Split</span>
+          </button>
+        </Show>
+        <button
+          type="button"
+          aria-label="Show preview"
+          title="Show preview"
+          aria-pressed={props.pane === 'preview'}
+          onClick={(e) => switchTo('preview', e.currentTarget)}
+        >
+          <Icon name="browser" size={15} />
+          <span>Preview</span>
+        </button>
+      </fieldset>
+    </Show>
   );
 }
 

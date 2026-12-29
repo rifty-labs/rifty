@@ -1375,7 +1375,7 @@ export function App(props: AppProps) {
   const terminalModeHint = (): TerminalModeHint => ({
     label: 'Shell',
     detail:
-      'Type shell commands; running programs own stdin. Use + to open another shell while a program is running.',
+      'Type a command and press Enter. Your input goes to the active program. Use + for another shell while running programs own stdin.',
   });
 
   const livePillLabel = (): string => {

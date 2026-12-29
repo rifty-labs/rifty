@@ -58,9 +58,6 @@
   border-color: transparent;
   color: var(--rf-text-dim);
 }
-.rf-ai__more-models .rf-ai__add {
-  color: var(--rf-accent-text);
-}
 .rf-ai__session-actions .rf-btn:disabled,
 .rf-ai__more-models .rf-ai__add:disabled {
   opacity: 1;
@@ -116,8 +113,9 @@
 .rf-ai__settings textarea {
   font: 12px / 1.5 var(--rf-font-mono);
 }
-.rf-ai__settings input::placeholder {
-  color: var(--rf-text-faint);
+.rf-ai__settings input::placeholder,
+.rf-ai__settings .rf-ai__field-heading small {
+  color: #b9bdc7;
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;

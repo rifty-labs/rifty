@@ -271,7 +271,9 @@ export function PreviewPanel(props: {
             }
           >
             <span class="rf-switcher" title={`Preview server · ${selectedEntry()?.label}`}>
-              <span class="rf-preview__host">localhost:{selectedEntry()?.port}</span>
+              <span class="rf-preview__host">
+                <span>localhost</span>:{selectedEntry()?.port}
+              </span>
               <select
                 class="rf-preview__switcher"
                 aria-label="Preview server"

@@ -208,6 +208,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                       <button
                         type="button"
                         class="rf-palette__item"
+                        data-file={item.icon === 'file'}
                         data-description={section === 'Starters'}
                         title={item.hint}
                         data-active={isActive(item)}

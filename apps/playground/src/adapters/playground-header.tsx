@@ -33,7 +33,12 @@ export function PlaygroundHeader(props: {
       </span>
       <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
       <span class="rf-livepill" data-state={props.state} title={props.detail}>
-        <span class="rf-livepill__dot" aria-hidden="true" />
+        <Show
+          when={props.status === 'COMPLETED'}
+          fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+        >
+          <Icon name="circle-check" size={15} />
+        </Show>
         {props.status}
       </span>
       <button
