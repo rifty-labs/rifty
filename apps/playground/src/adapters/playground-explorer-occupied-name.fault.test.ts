@@ -164,7 +164,9 @@ describe('Explorer create/rename racing a guest write to the target name', () =>
     const { owner, mirror, mutations } = racing({ '/src/main.ts': 'main' }, '/src/new.ts');
     expect(mirror.existsSync('/src/new.ts')).toBe(false);
 
-    await expect(mutations.createFile('/src/new.ts')).rejects.toThrow();
+    await expect(mutations.createFile('/src/new.ts')).rejects.toThrow(
+      'Project path already exists: /src/new.ts',
+    );
 
     expect(owner.read('/src/new.ts')).toBe('written by guest');
     mirror.dispose();
@@ -174,7 +176,9 @@ describe('Explorer create/rename racing a guest write to the target name', () =>
     const { owner, mirror, mutations } = racing({ '/src/a.ts': 'source' }, '/src/b.ts');
     expect(mirror.existsSync('/src/b.ts')).toBe(false);
 
-    await expect(mutations.renamePath('/src/a.ts', '/src/b.ts')).rejects.toThrow();
+    await expect(mutations.renamePath('/src/a.ts', '/src/b.ts')).rejects.toThrow(
+      'Project path already exists: /src/b.ts',
+    );
 
     expect(owner.read('/src/a.ts')).toBe('source');
     expect(owner.read('/src/b.ts')).toBe('written by guest');

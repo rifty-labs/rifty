@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { type Page, expect, test } from '@playwright/test';
 import {
   type TerminalSessionTarget,
+  commandOutputAfterEcho,
   expectViteDevServerReady,
   insertTerminalLineSettled,
   openLauncher,
@@ -484,12 +485,14 @@ test.describe('GIT file manager', () => {
     await page.locator('.rf-row__input').press('Escape');
     await expect(explorerRow(page, move, 'file')).toBeVisible();
 
-    await runShellLine(
-      page,
-      shell,
-      `grep keep-${seq} src/${keep} && grep move-${seq} src/${move} && echo occupied-ok-${seq}`,
-    );
-    await expectShellContains(page, shell, `occupied-ok-${seq}`);
+    // Only the output counts: the echoed command line names both files.
+    const readBoth = `cat src/${keep} src/${move}`;
+    await runShellLine(page, shell, readBoth);
+    await expect
+      .poll(async () => commandOutputAfterEcho(await terminalBuffer(page, shell), readBoth), {
+        timeout: 15_000,
+      })
+      .toMatch(new RegExp(`^keep-${seq}\\nmove-${seq}\\n`, 'u'));
   });
 
   test('GIT stage uses the latest pending editor bytes', async ({ page, browserName }) => {
