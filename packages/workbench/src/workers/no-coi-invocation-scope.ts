@@ -10,6 +10,7 @@ import {
   captureTrapListeners,
   clearTimersSince,
 } from '@riftydev/runtime-js/internal';
+import { closeOwnSqliteFiles } from '../glue/no-coi-sqlite-files.ts';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
@@ -63,6 +64,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     },
     end() {
       endEnvironment();
+      closeOwnSqliteFiles();
       for (const retire of listenerScopes) retire();
       dropTrapListeners();
       killChildren();

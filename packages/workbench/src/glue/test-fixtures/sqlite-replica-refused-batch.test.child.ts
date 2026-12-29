@@ -1,5 +1,5 @@
 /**
- * Guest half of `../sqlite-replica-refused-batch.fault.test.ts`: a program's `node:sqlite` in its own thread,
+ * Guest half of `../sqlite-replica-refused-batch.fault.test.ts`: a program's database in its own thread,
  * over the production sync-RPC client (SAB ring); the owner is the test's thread. Each message is one step.
  */
 import { parentPort, workerData } from 'node:worker_threads';
@@ -9,6 +9,7 @@ import { initSqliteEngineSync } from '@riftydev/net/sqlite/engine';
 import { installRemoteSyncFs } from '@riftydev/runtime-js/internal';
 import { installSqliteFiles } from '../sqlite-files.ts';
 import { sqliteCall } from '../sqlite-owner.ts';
+import { BetterDatabase } from './better-sqlite3-database.ts';
 
 const data = workerData as { sab: SharedArrayBuffer; wasm: Uint8Array; db: string };
 // The DOM Worker scope a kernel child has.
@@ -23,7 +24,10 @@ installRemoteSyncFs(call, callBinary);
 installSqliteFiles(sqliteCall({ call, callBinary }));
 initSqliteEngineSync(data.wasm);
 
-const steps: Record<string, (db: DatabaseSync) => unknown> = {
+const engines = { 'node:sqlite': DatabaseSync, 'better-sqlite3': BetterDatabase };
+type Database = DatabaseSync | BetterDatabase;
+
+const steps: Record<string, (db: Database) => unknown> = {
   create: (db) =>
     db.exec(
       'CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER, pad BLOB);' +
@@ -40,11 +44,11 @@ const steps: Record<string, (db: DatabaseSync) => unknown> = {
   }),
 };
 
-parentPort?.on('message', (step: string) => {
-  let db: DatabaseSync | undefined;
+parentPort?.on('message', ({ engine, name }: { engine: keyof typeof engines; name: string }) => {
+  let db: Database | undefined;
   try {
-    db = new DatabaseSync(data.db);
-    parentPort?.postMessage({ ok: true, result: steps[step]?.(db) ?? null });
+    db = new engines[engine](data.db);
+    parentPort?.postMessage({ ok: true, result: steps[name]?.(db) ?? null });
   } catch (error) {
     parentPort?.postMessage({ ok: false, error: String(error) });
   } finally {

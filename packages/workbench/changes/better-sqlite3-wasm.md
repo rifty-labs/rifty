@@ -1,0 +1,1 @@
+- `better-sqlite3` opens the project's database files, with and without cross-origin isolation, under one table of locks for every process of the project; a process that ends, killed too, leaves none (ADR-0743).

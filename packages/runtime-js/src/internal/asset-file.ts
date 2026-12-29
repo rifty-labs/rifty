@@ -1,6 +1,6 @@
 /**
  * Files a program's first use reads (`node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`,
- * `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `node-options.js`, `watch-mode.js`;
+ * `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `better-sqlite3.wasm`, `node-source-map.js`, `fs-cp.js`, `node-options.js`, `watch-mode.js`;
  * ADR-0640): the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
 import { browserGlobals, primordials } from '@riftydev/io';

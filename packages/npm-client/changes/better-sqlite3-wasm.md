@@ -1,0 +1,1 @@
+- `npm install` of `better-sqlite3` 11 and 12 does not run the script that downloads or builds its Linux binary: rifty has its own (ADR-0743).

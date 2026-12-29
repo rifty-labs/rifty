@@ -137,6 +137,7 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   // With the section of JS that drives them.
   'zlib.wasm': zlibFile,
   'brotli.wasm': brotli.file,
+  'better-sqlite3.wasm': generatedPin('builtins/better-sqlite3'),
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',

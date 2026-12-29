@@ -45,6 +45,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'vm-engine.js'
       | 'module-hooks.js'
       | 'parcel-watcher.js'
+      | 'better-sqlite3.wasm'
       | 'fs-cp.js'
       | 'watch-mode.js'
       | 'node-options.js'

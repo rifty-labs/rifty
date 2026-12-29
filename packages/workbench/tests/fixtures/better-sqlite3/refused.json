@@ -1,0 +1,52 @@
+{
+  "wal": [
+    "Database#close() should delete the database's associated temporary files",
+    "Database#pragma() should obey PRAGMA changes",
+    "Database#pragma() should respect readonly connections",
+    "Database#pragma('wal_checkpoint(RESTART)') when used without a specified database every insert should increase the size of the WAL file",
+    "Database#pragma('wal_checkpoint(RESTART)') when used without a specified database inserts after a checkpoint should NOT increase the size of the WAL file",
+    "Database#pragma('wal_checkpoint(RESTART)') when used on a specific database every insert should increase the size of the WAL file",
+    "Database#pragma('wal_checkpoint(RESTART)') when used on a specific database inserts after a checkpoint should NOT increase the size of the WAL file",
+    "node::AtExit() should close all databases when the process exits gracefully"
+  ],
+  "extension": [
+    "Database#loadExtension() \"before all\" hook for \"should throw an exception if a string argument is not given\"",
+    "integrity checks Database#loadExtension() \"before all\" hook for \"while iterating (blocked)\""
+  ],
+  "descriptor": [
+    "new Database(fd) should open a database from file descriptors",
+    "new Database(fd) should open an existing database",
+    "new Database(fd) should not take ownership of the file descriptors",
+    "new Database(fd) should throw when a file descriptor is not open",
+    "new Database(fd) should throw when a file descriptor is not a regular file",
+    "new Database(fd) should throw when a file descriptor is not readable",
+    "new Database(fd) should throw when a file descriptor is in append mode",
+    "new Database(fd) should throw when both file descriptors refer to the same file",
+    "new Database(fd) should throw when a file has already been deleted",
+    "new Database(fd) should require the \"readonly\" option for read-only file descriptors",
+    "new Database(fd) should respect the \"readonly\" option for writable file descriptors",
+    "new Database(fd) should throw when the database is in WAL mode",
+    "new Database(fd) should not allow WAL mode",
+    "new Database(fd) should never delete the journal file",
+    "new Database(fd) should support transactions and rollbacks",
+    "new Database(fd) should allow attaching path-based databases",
+    "new Database(fd) should not allow transactions that write to multiple databases",
+    "new Database(fd) should not allow attaching other file descriptor databases by name",
+    "new Database(fd) should not allow different journal files for the same database",
+    "new Database(fd) when a file is deleted or replaced should fail closed if the database file is deleted",
+    "new Database(fd) when a file is deleted or replaced should fail closed if the database file is replaced",
+    "new Database(fd) when a file is deleted or replaced should fail closed if the journal file is deleted",
+    "new Database(fd) when a file is deleted or replaced should fail closed if the journal file is replaced",
+    "new Database(fd) when a file is deleted or replaced should fail closed if a path-based connection deletes the journal",
+    "new Database(fd) when a file is deleted or replaced should fail closed if the journal is deleted during a read transaction",
+    "new Database(fd) when a file is deleted or replaced should not attach an unreported error message to an unrelated error",
+    "new Database(fd) crash recovery should be performed by file descriptor connections",
+    "new Database(fd) crash recovery should be performed by path-based connections",
+    "new Database(fd) crash recovery should not be performed by readonly connections",
+    "new Database(fd) locking should coordinate between connections sharing file descriptors",
+    "new Database(fd) locking should allow writes after a read-only connection opens the database first",
+    "new Database(fd) locking should coordinate with path-based connections in other processes",
+    "new Database(fd) locking should coordinate between processes using separately opened file descriptors",
+    "new Database(fd) locking should coordinate between processes using file descriptors inherited from the same open() call"
+  ]
+}

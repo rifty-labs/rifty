@@ -1,0 +1,132 @@
+{
+  "betterSqlite3": {
+    "version": "13.2.0",
+    "url": "https://registry.npmjs.org/better-sqlite3/-/better-sqlite3-13.2.0.tgz",
+    "sha256": "40487589df3496f2ee0079d22b73c63fccebe7db0e8ee9a2c42421861e321e0b"
+  },
+  "emnapi": {
+    "version": "1.11.3",
+    "url": "https://registry.npmjs.org/emnapi/-/emnapi-1.11.3.tgz",
+    "sha256": "e7f4fd97d1b171e20b5eb3e3e58cde82831d099102529ae87afa921ac192120b"
+  },
+  "nodeAddonApi": {
+    "version": "8.9.2",
+    "url": "https://registry.npmjs.org/node-addon-api/-/node-addon-api-8.9.2.tgz",
+    "sha256": "4cd65698541b19a33f798f1dc25c02c6ed1c9d7749b8824b1a1ccecdd197c8ea"
+  },
+  "vendor": {
+    "emnapi-core.mjs": "155f38d1af58977a570e58e160bb3827828da0e3575cbefd66fd57067b926a12",
+    "emnapi-runtime.mjs": "128524bad4d58351a34320df8813604c9364591cf337aa1ec42fcd22176de80c",
+    "emnapi-wasi-threads.mjs": "be244781491b9f44e57ac77fb172061fa8664ed798c342b2b1566e66d4c609c6"
+  },
+  "toolchain": {
+    "release": "wasi-sdk-34",
+    "hosts": {
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-macos.tar.gz",
+        "sha256": "9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz",
+        "sha256": "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-linux.tar.gz",
+        "sha256": "f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971"
+      }
+    }
+  },
+  "binaryen": {
+    "release": "version_133",
+    "node": "v24.16.0",
+    "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-node.tar.gz",
+    "sha256": "3507aedecef25c46f2889530a7da304677e97122869274125f782b586cb508ab"
+  },
+  "build": {
+    "defines": [
+      "-DHAVE_INT16_T=1",
+      "-DHAVE_INT32_T=1",
+      "-DHAVE_INT8_T=1",
+      "-DHAVE_STDINT_H=1",
+      "-DHAVE_UINT16_T=1",
+      "-DHAVE_UINT32_T=1",
+      "-DHAVE_UINT8_T=1",
+      "-DHAVE_USLEEP=1",
+      "-DSQLITE_DEFAULT_CACHE_SIZE=-16000",
+      "-DSQLITE_DEFAULT_FOREIGN_KEYS=1",
+      "-DSQLITE_DEFAULT_MEMSTATUS=0",
+      "-DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1",
+      "-DSQLITE_DQS=0",
+      "-DSQLITE_ENABLE_COLUMN_METADATA",
+      "-DSQLITE_ENABLE_DBSTAT_VTAB",
+      "-DSQLITE_ENABLE_DESERIALIZE",
+      "-DSQLITE_ENABLE_FTS3",
+      "-DSQLITE_ENABLE_FTS3_PARENTHESIS",
+      "-DSQLITE_ENABLE_FTS4",
+      "-DSQLITE_ENABLE_FTS5",
+      "-DSQLITE_ENABLE_GEOPOLY",
+      "-DSQLITE_ENABLE_JSON1",
+      "-DSQLITE_ENABLE_MATH_FUNCTIONS",
+      "-DSQLITE_ENABLE_PERCENTILE",
+      "-DSQLITE_ENABLE_RTREE",
+      "-DSQLITE_ENABLE_STAT4",
+      "-DSQLITE_ENABLE_UPDATE_DELETE_LIMIT",
+      "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS",
+      "-DSQLITE_OMIT_DEPRECATED",
+      "-DSQLITE_OMIT_PROGRESS_CALLBACK",
+      "-DSQLITE_OMIT_SHARED_CACHE",
+      "-DSQLITE_OMIT_TCL_VARIABLE",
+      "-DSQLITE_SOUNDEX",
+      "-DSQLITE_TRACE_SIZE_LIMIT=32",
+      "-DSQLITE_USE_URI=0"
+    ],
+    "flags": {
+      "target": [
+        "--target=wasm32-wasip1",
+        "-O2",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-w"
+      ],
+      "own": [
+        "-DSQLITE_THREADSAFE=0",
+        "-DSQLITE_OS_OTHER=1",
+        "-DSQLITE_TEMP_STORE=3",
+        "-DSQLITE_OMIT_LOAD_EXTENSION"
+      ],
+      "addon": [
+        "-std=c++20",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-DNAPI_VERSION=10",
+        "-DNAPI_DISABLE_CPP_EXCEPTIONS",
+        "-DNODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS",
+        "-DSQLITE_THREADSAFE=0"
+      ],
+      "link": [
+        "-mexec-model=reactor",
+        "-Wl,--export=malloc,--export=free,--export=napi_register_wasm_v1",
+        "-Wl,--export-if-defined=node_api_module_get_api_version_v1",
+        "-Wl,--export-table,--growable-table,--allow-undefined,--gc-sections,--strip-debug"
+      ],
+      "wasmOpt": [
+        "-O2",
+        "--strip-debug",
+        "--strip-producers",
+        "--strip-target-features"
+      ]
+    },
+    "toolchain": "wasi-sdk 34.0 (llvm 23.1.0 895aa2c896ad, wasi-libc 2e6fb9d8ee0c) + wasm-opt version 133 (version_133) (node v24.16.0)",
+    "vfs": "975ee85117c932cae189e158c907ffc3f5c34dbb1aa2fe98ce103f9986bb3eb0"
+  },
+  "code": {
+    "bytes": 1645236,
+    "sha256": "6432130e44fe14657f3af5ca78ded29d4a4b6bb89097ec373329ea849b8e098e"
+  },
+  "licence": "ebaec0716c9f38f4f59567683b379454409b8a39d8a5ccfa616b60160dfaa416",
+  "esbuild": "0.28.0",
+  "wasm": {
+    "bytes": 1895302,
+    "sha256": "61b5bdd9ee8d99699ff3615ed5b275227033fdc142c3fbcd01c8623177bef1b7"
+  }
+}

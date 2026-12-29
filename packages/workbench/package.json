@@ -155,6 +155,10 @@
     "semver": "7.8.4"
   },
   "devDependencies": {
-    "@types/semver": "7.7.1"
+    "@types/semver": "7.7.1",
+    "bindings": "1.5.0",
+    "chai": "4.5.0",
+    "fs-extra": "11.3.4",
+    "mocha": "11.7.5"
   }
 }
