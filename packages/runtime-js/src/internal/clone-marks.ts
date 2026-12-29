@@ -93,6 +93,8 @@ const weakAdd = WeakSet.prototype.add;
 const ownKeys = Reflect.ownKeys;
 const getDescriptor = Object.getOwnPropertyDescriptor;
 const hasOwn = Object.prototype.hasOwnProperty;
+const getPrototypeOf = Object.getPrototypeOf;
+const TypeErrorPrototype = TypeError.prototype;
 const DOMExceptionCtor = DOMException;
 const isArray = Array.isArray;
 const isView = ArrayBuffer.isView;
@@ -109,6 +111,7 @@ const getter = (proto: object, key: string): NativeMethod => {
 };
 const mapBrand = Map.prototype.has as NativeMethod;
 const setBrand = Set.prototype.has as NativeMethod;
+const stringBrand = String.prototype.valueOf as NativeMethod;
 /** Intrinsic brands (internal-slot checks): the mark is ignored, the native clone types them. */
 const intrinsicBrands: readonly NativeMethod[] = [
   Date.prototype.getTime as NativeMethod,
@@ -116,7 +119,7 @@ const intrinsicBrands: readonly NativeMethod[] = [
   getter(ArrayBuffer.prototype, 'byteLength'),
   Boolean.prototype.valueOf as NativeMethod,
   Number.prototype.valueOf as NativeMethod,
-  String.prototype.valueOf as NativeMethod,
+  stringBrand,
   BigInt.prototype.valueOf as NativeMethod,
   Symbol.prototype.valueOf as NativeMethod,
   ...(typeof SharedArrayBuffer === 'function'
@@ -150,7 +153,9 @@ function branded(method: NativeMethod, value: object): boolean {
   try {
     apply(method, value, [undefined]);
     return true;
-  } catch {
+  } catch (error) {
+    // No stack left is no answer.
+    if (getPrototypeOf(error) !== TypeErrorPrototype) throw error;
     return false;
   }
 }
@@ -172,12 +177,20 @@ function refuseTagged(value: object): void {
   if (apply(weakHas, marks.uncloneable, [value]) === true) throw dataCloneError();
 }
 
-function walk(value: unknown, visited: WeakSet<object>, transfer?: readonly unknown[]): void {
+/** `exact` asks the brands of the intrinsics too, a throw each on any other object. */
+interface Walk {
+  readonly visited: WeakSet<object>;
+  readonly transfer: readonly unknown[] | undefined;
+  readonly exact: boolean;
+}
+
+function walk(value: unknown, by: Walk): void {
   if (!isObjectLike(value) || typeof value === 'function') return;
-  if (apply(weakHas, visited, [value]) === true) return;
-  apply(weakAdd, visited, [value]);
+  if (apply(weakHas, by.visited, [value]) === true) return;
+  apply(weakAdd, by.visited, [value]);
   if (installedProxyIdentity()?.isProxy(value) === true) return;
   if (isGuestStream(value)) {
+    const { transfer } = by;
     if (transfer) for (let i = 0; i < transfer.length; i++) if (transfer[i] === value) return;
     throw new DOMExceptionCtor(
       'Object that needs transfer was found in message but not listed in transferList',
@@ -185,7 +198,7 @@ function walk(value: unknown, visited: WeakSet<object>, transfer?: readonly unkn
     );
   }
   if (isArray(value)) {
-    walkOwnData(value, visited, transfer);
+    walkOwnData(value, by);
     return;
   }
   // Views are leaves. Check their slot before Map and Set each throw on a view.
@@ -193,24 +206,26 @@ function walk(value: unknown, visited: WeakSet<object>, transfer?: readonly unkn
   if (branded(mapBrand, value)) {
     apply(mapForEach, value, [
       (entry: unknown, key: unknown) => {
-        walk(key, visited, transfer);
-        walk(entry, visited, transfer);
+        walk(key, by);
+        walk(entry, by);
       },
     ]);
     return;
   }
   if (branded(setBrand, value)) {
-    apply(setForEach, value, [(entry: unknown) => walk(entry, visited, transfer)]);
+    apply(setForEach, value, [(entry: unknown) => walk(entry, by)]);
     return;
   }
-  if (isIntrinsic(value)) return;
+  if (by.exact && isIntrinsic(value)) return;
+  // A `String` object has a property for each character.
+  if (apply(hasOwn, value, ['length']) && branded(stringBrand, value)) return;
   refuseTagged(value);
   if (errorBrand(value)) {
     const cause = getDescriptor(value, 'cause');
-    if (cause !== undefined && isData(cause)) walk(cause.value, visited, transfer);
+    if (cause !== undefined && isData(cause)) walk(cause.value, by);
     return;
   }
-  walkOwnData(value, visited, transfer);
+  walkOwnData(value, by);
 }
 
 /** Descriptor is a fresh object; `in` would also see a guest `Object.prototype.value` accessor. */
@@ -219,18 +234,14 @@ function isData(descriptor: PropertyDescriptor): boolean {
 }
 
 /** Own enumerable string-keyed data properties; accessors are never read. */
-function walkOwnData(
-  source: object,
-  visited: WeakSet<object>,
-  transfer?: readonly unknown[],
-): void {
+function walkOwnData(source: object, by: Walk): void {
   const keys = ownKeys(source);
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     if (typeof key !== 'string') continue;
     const descriptor = getDescriptor(source, key);
     if (descriptor !== undefined && descriptor.enumerable === true && isData(descriptor)) {
-      walk(descriptor.value, visited, transfer);
+      walk(descriptor.value, by);
     }
   }
 }
@@ -243,5 +254,10 @@ function walkOwnData(
  */
 export function assertCloneable(value: unknown, transfer?: readonly unknown[]): void {
   if (!marks.state.any && !hasStreams) return;
-  walk(value, new WeakSetCtor(), transfer);
+  try {
+    // Goes wherever the exact walk goes, and into the own data of a Date or a buffer as well.
+    walk(value, { visited: new WeakSetCtor(), transfer, exact: false });
+  } catch {
+    walk(value, { visited: new WeakSetCtor(), transfer, exact: true });
+  }
 }

@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import { Redis } from 'ioredis';
 import mysql from 'mysql2/promise';
+import nodemailer from 'nodemailer';
 import pg from 'pg';
 import { createClient } from 'redis';
 import { serve } from './server.mjs';
@@ -34,6 +35,21 @@ const programs = {
     await other.publish('news', 'hi');
     console.log(await other.get('a'), String(await other.get('none')), (await message).join());
     console.log(await other.quit(), await heard.quit());
+  },
+  async mail(port) {
+    const from = 'a@own.test';
+    const to = ['b@own.test', 'c@own.test'];
+    const options = { host: 'localhost', port, ignoreTLS: true };
+    const auth = { user: 'me', pass: 'secret' };
+    const one = nodemailer.createTransport({ ...options, auth });
+    console.log(await one.verify());
+    console.log((await one.sendMail({ from, to, text: 'x'.repeat(400_000) })).response);
+    const pool = nodemailer.createTransport({ ...options, pool: true, maxConnections: 2 });
+    const sent = await Promise.all([1, 2, 3].map((n) => pool.sendMail({ from, to, text: `${n}` })));
+    console.log(sent.map(({ accepted, response }) => `${accepted.length} ${response}`).join());
+    pool.close();
+    const url = nodemailer.createTransport(`smtp://me:secret@localhost:${port}?ignoreTLS=true`);
+    console.log((await url.sendMail({ from, to, text: 'url' })).response);
   },
   async mysql(port) {
     const client = await mysql.createConnection({ host, port, user: 'me' });

@@ -124,6 +124,8 @@ export {
   netAddresses,
   fileGetters,
   type NetAddresses,
+  checkSecureContext,
+  NO_OWN_TLS,
   registerReadLines,
   readLinesInterface,
   registerHttpParser,

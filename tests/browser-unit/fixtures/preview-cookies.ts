@@ -76,21 +76,24 @@ export async function proveSocketIo(page: Page, url: string): Promise<void> {
     ).toBe('ann');
 }
 
-/** Its page asks for a token kept in a cookie, its session is a second one. */
+/**
+ * Its page asks for a token kept in a cookie, its session is a second one. By the buttons of its own pages:
+ * their forms and the redirects after them name `http://localhost:<port>`.
+ */
 export async function proveAuthJs(page: Page, url: string): Promise<void> {
+  const shown = page.frameLocator('[name=program]');
   await openFrame(page, `${url}me`, 'program');
   await shows(page, 'Auth.js nobody');
-  await openFrame(page, `${url}auth/signin`, 'program');
-  // Not by the button: the page writes its form's address with `http://localhost:<port>`, and the browser
-  // leaves the preview for it (compat, "Redirect to a localhost address in the preview").
-  await program(page).evaluate(async () => {
-    const form = document.querySelector('form') as HTMLFormElement;
-    const body = new URLSearchParams([...new FormData(form)] as [string, string][]);
-    body.set('user', 'eve');
-    await fetch(new URL(form.action).pathname, { method: 'POST', body });
-  });
-  await openFrame(page, `${url}me`, 'program');
+  await openFrame(page, `${url}auth/signin?callbackUrl=/me`, 'program');
+  expect(await shown.locator('form').getAttribute('action')).toMatch(/^http:\/\/localhost:5173\//);
+  await shown.locator('input[name=user]').fill('eve');
+  await shown.locator('button[type=submit]').click();
   await shows(page, 'Auth.js eve');
+  expect(await program(page).evaluate(() => location.pathname)).toBe('/me');
+  await openFrame(page, `${url}auth/signout`, 'program');
+  await shown.locator('button[type=submit]').click();
+  await shows(page, 'Auth.js nobody');
+  expect(await program(page).evaluate(() => location.pathname)).toBe('/me');
 }
 
 /** Of a page logged in: the preview in a tab of its own is the same browser. */

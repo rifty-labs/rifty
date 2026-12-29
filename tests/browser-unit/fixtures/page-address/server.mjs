@@ -1,7 +1,6 @@
 // A program whose pages name what the server got, for every way a page is reached.
 import { createServer, get } from 'node:http';
 
-const PORT = Number(process.argv[2]);
 const types = { '.js': 'text/javascript', '.json': 'application/json' };
 const page = (seen) => `<!doctype html><html><head><title>${seen}</title>
 <script>window.atStart = { path: location.pathname, state: history.state, length: history.length, base: document.baseURI };</script>
@@ -15,7 +14,7 @@ const page = (seen) => `<!doctype html><html><head><title>${seen}</title>
 
 /** Resolved with what lets the request for `/held` go on, once it has come. */
 let held = Promise.withResolvers();
-createServer(async (request, response) => {
+const answer = (PORT) => async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   let body = '';
   for await (const chunk of request) body += chunk;
@@ -51,6 +50,8 @@ createServer(async (request, response) => {
     const byFetch = (await fetch(redirect, { redirect: 'manual' })).headers.get('location');
     return get(redirect, ({ headers }) => send('text/plain', `${headers.location} ${byFetch}`));
   }
+  if (url.pathname === '/refresh')
+    return send('text/html', page(seen), { refresh: `0;url=${target}` });
   if (url.pathname.startsWith('/api/')) return send('text/plain', seen);
   if (url.pathname === '/data.json') return send(types['.json'], '{"json":true}');
   if (url.pathname === '/worker.js')
@@ -72,4 +73,6 @@ createServer(async (request, response) => {
       `${page(seen)}<iframe name="inner" src="/inner"></iframe><iframe name="srcdoc" srcdoc="<body><script>fetch('/api/srcdoc').then((r) => r.text()).then((t) => document.body.append(t))</script><a id='out' target='_blank' href='/from-srcdoc'>o</a>"></iframe>`,
     );
   send('text/html', page(seen));
-}).listen(PORT, () => console.log(`listening ${PORT}`));
+};
+for (const port of process.argv.slice(2).map(Number))
+  createServer(answer(port)).listen(port, () => console.log(`listening ${port}`));

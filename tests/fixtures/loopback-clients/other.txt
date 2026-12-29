@@ -4,6 +4,7 @@ ai ["one ","released","two ","three"]
 trpc [["hi a","hi b"],2,["TRPCClientError","BAD_REQUEST"]]
 mcp [["add"],[{"type":"text","text":"3"}]]
 axios [["xhr","http","fetch"],[200,[{"type":"text","text":"hi"}]],{"agent":"axios","length":16},["AxiosError","ERR_BAD_REQUEST",404],"first"]
+axios with a family [200,200,"connect ECONNREFUSED 127.0.0.1:3499",200,200,"connect ECONNREFUSED ::1:3499"]
 axios with a cookie jar ["","sid=1","sid=1"]
 axios with form-data "true undefined"
 cut after first

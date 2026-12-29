@@ -155,7 +155,7 @@ describe('CI gate reducer', () => {
     noCoi: 'skipped',
     browserFloor: 'skipped',
   };
-  // the lanes a PR run leaves to the probe, the queue and main (`packed` never to a probe alone)
+  // the lanes a draft's run leaves to the ready mark
   const browserSkipped = {
     packed: 'skipped',
     e2e: 'skipped',
@@ -166,12 +166,41 @@ describe('CI gate reducer', () => {
   };
   // a PR run's node lanes report (`run`, isolate-host, host-load); browser lanes upload none
   const prIds = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
-  const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
+  const pr = { event: 'pull_request', action: 'synchronize', ...browserSkipped, testIds: prIds };
+  // the ready mark's run: every lane, its verdict is the required `CI gate`
+  const ready = { event: 'pull_request', action: 'ready_for_review' };
 
-  // A PR (draft or ready) runs static + build + node: its green gate admits it to the
-  // merge queue, whose candidate runs the browser lanes (ADR-0588).
-  it('passes a PR run: static + build + node green, browser lanes skipped', () => {
-    expect(gate(pr)).toEqual([]);
+  // A draft's push runs static + build + node; its gate is `CI draft gate`, which admits nothing
+  // (ADR-0588 correction 2026-12-28b).
+  it("passes a draft's run: static + build + node green, browser lanes skipped", () => {
+    for (const action of ['opened', 'synchronize', 'reopened'])
+      expect(gate({ ...pr, action }), action).toEqual([]);
+  });
+
+  it('passes a ready PR only with every lane green: a browser one red, cancelled or never run is red', () => {
+    expect(gate(ready)).toEqual([]);
+    for (const lane of ['unit', 'packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+      for (const result of ['failure', 'cancelled', 'skipped', ''])
+        expect(gate({ ...ready, [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
+    for (const lane of TEST_ID_LANES as string[])
+      expect(gate({ ...ready, testIds: complete().filter((r) => r.lane !== lane) }), lane).toEqual([
+        `${lane}: no test-ids report — a shard never ran or did not upload`,
+      ]);
+    // a ready PR judged on a draft's lanes
+    expect(
+      gate({ ...pr, ...ready }).filter((e: string) => e.endsWith("expected 'success'")),
+    ).toHaveLength(6);
+  });
+
+  it('passes a documentation-only or process-only ready PR without a heavy lane', () => {
+    expect(gate({ ...ready, code: 'false', ...heavySkipped, testIds: [] })).toEqual([]);
+    const process = { process: 'true', staticProcess: 'true', build: 'skipped' };
+    expect(gate({ ...ready, code: 'false', ...process, ...heavySkipped, testIds: [] })).toEqual([]);
+  });
+
+  it('a ready PR rests on no proof: neither a queue run nor a browser run stands in', () => {
+    for (const o of [{ proof: '123' }, { browserProof: '8' }])
+      expect(gate({ ...ready, ...o, ...heavySkipped, testIds: [] }).length).toBeGreaterThan(6);
   });
 
   it('fails a PR run whose node lane was withheld or failed, or whose browser lanes ran', () => {
@@ -462,7 +491,7 @@ describe('CI gate reducer', () => {
         'no-coi-chromium',
         'browser-floor-chromium',
       ];
-      const run = async (red?: string) => {
+      const run = async (red?: string, over: Record<string, string> = {}) => {
         const results = Object.fromEntries(
           wired.map(([env, job]) => [
             env,
@@ -477,6 +506,7 @@ describe('CI gate reducer', () => {
           BROWSER_PROOF: '8',
           TEST_IDS_DIR: root,
           ...results,
+          ...over,
         };
         return new Promise<{ code: unknown; errors: string[] }>((ok) =>
           execFile(
@@ -492,6 +522,14 @@ describe('CI gate reducer', () => {
         );
       };
       expect(await run()).toEqual({ code: 0, errors: [] });
+      // the same lanes as a PR's run: a draft's gate is green, a ready PR's names what never ran
+      const asPr = { EVENT: 'pull_request', BROWSER_PROOF: '', PACKED_RESULT: 'skipped' };
+      const statics = { LINT_RESULT: 'success', STATIC_QUEUE_RESULT: 'skipped' };
+      const draft = await run('', { ...asPr, ...statics, ACTION: 'synchronize' });
+      expect(draft).toEqual({ code: 0, errors: [] });
+      const ready = await run('', { ...asPr, ...statics, ACTION: 'ready_for_review' });
+      expect(ready.code).toBe(1);
+      expect(ready.errors.filter((e) => e.endsWith("expected 'success'"))).toHaveLength(6);
       expect(wired.map(([, job]) => job)).toHaveLength(11);
       const runs = await Promise.all(wired.map(async ([, job]) => [job, await run(job)] as const));
       for (const [job, { code, errors }] of runs) {
@@ -505,10 +543,10 @@ describe('CI gate reducer', () => {
     }
   });
 
-  it('names the probe a candidate rests on, and what a push still owes', () => {
-    expect(expectation('merge_group', '', 'true', '', '8')).toContain('browser probe run 8');
+  it("names the run a candidate's browser lanes rest on, and what a push still owes", () => {
+    expect(expectation('merge_group', '', 'true', '', '8')).toContain('run 8 passed them');
     expect(expectation('merge_group', '', 'true', '', '')).toContain('every lane');
-    expect(expectation('merge_group', '', 'true', '', '')).toContain('no green browser probe');
+    expect(expectation('merge_group', '', 'true', '', '')).toContain('no green browser run');
     const line = expectation('push', '123', 'true', '', '');
     expect(line).toContain('merge_group run 123');
     expect(line).toContain('browser lanes run here');
@@ -518,8 +556,11 @@ describe('CI gate reducer', () => {
   });
 
   it('says on every event which lanes it expects', () => {
-    expect(expectation('pull_request', '')).toContain('browser lanes run in a probe of this head');
-    expect(expectation('pull_request', '')).toContain('gh workflow run ci.yml --ref <branch>');
+    expect(expectation('pull_request', '')).toContain('the ready mark runs every lane');
+    expect(expectation('pull_request', '', '', '', '', 'ready_for_review')).toContain('every lane');
+    expect(expectation('pull_request', '', '', '', '', 'ready_for_review')).toContain(
+      'admits the PR to the merge queue',
+    );
     expect(expectation('workflow_dispatch', '')).toContain('browser probe');
     expect(expectation('workflow_dispatch', '')).toContain(
       'neither admits to the queue nor blocks',
@@ -640,7 +681,7 @@ describe('CI gate reducer', () => {
     if (r.event === 'merge_group')
       return is(node, 'success') && is(browser, r.browserProof ? 'skipped' : 'success');
     if (r.browserProof) return false;
-    if (r.event === 'pull_request')
+    if (r.event === 'pull_request' && r.action !== 'ready_for_review')
       return r.unit === 'success' && is(['packed', ...browser], 'skipped');
     if (r.event === 'workflow_dispatch')
       return r.unit === 'skipped' && is(['packed', ...browser], 'success');
@@ -656,12 +697,13 @@ describe('CI gate reducer', () => {
   const greensOn: Record<string, Record<string, number>> = {
     // the event's lanes, or a docs-only scope
     pull_request: { '|': 2 },
+    'pull_request ready_for_review': { '|': 2 },
     merge_group: { '|': 2, '|8': 1 },
     push: { '|': 2, '7|': 1, '7|8': 1 },
     workflow_dispatch: { '|': 1 },
     '': { '|': 2 },
   };
-  for (const event of Object.keys(greensOn))
+  for (const [key, event, action] of Object.keys(greensOn).map((k) => [k, ...k.split(' ')]))
     for (const lint of classes)
       for (const [proof, browserProof] of [
         ['', ''],
@@ -669,11 +711,11 @@ describe('CI gate reducer', () => {
         ['', '8'],
         ['7', '8'],
       ] as const)
-        it(`is green only for what its event may rest on: '${event}', lint '${lint}', proofs '${proof}' '${browserProof}'`, async () => {
+        it(`is green only for what its event may rest on: '${key}', lint '${lint}', proofs '${proof}' '${browserProof}'`, async () => {
           const staticSkipped = event === 'merge_group' || event === 'workflow_dispatch';
           const want =
             lint === (staticSkipped ? 'skipped' : 'success')
-              ? (greensOn[event]?.[`${proof}|${browserProof}`] ?? 0)
+              ? (greensOn[key]?.[`${proof}|${browserProof}`] ?? 0)
               : 0;
           let greens = 0;
           for (const code of ['true', 'false', '', 'maybe'])
@@ -681,7 +723,7 @@ describe('CI gate reducer', () => {
               for (const staticQueue of classes)
                 for (const build of classes) {
                   await new Promise<void>((resolve) => setImmediate(resolve));
-                  const scope = { event, proof, browserProof, code, changeScope };
+                  const scope = { event, action, proof, browserProof, code, changeScope };
                   for (const row of laneRows)
                     if (verdict({ ...scope, lint, staticQueue, build, ...row })) greens++;
                 }
@@ -690,14 +732,22 @@ describe('CI gate reducer', () => {
 
   it('turns red on any raw result of any one job off a green row', () => {
     let greens = 0;
-    for (const event of Object.keys(greensOn))
+    for (const [event = '', action = ''] of Object.keys(greensOn).map((k) => k.split(' ')))
       for (const pair of ['|', '7|', '|8', '7|8'])
         for (const code of ['true', 'false'])
           for (const row of laneRows) {
             const [proof = '', browserProof = ''] = pair.split('|');
             const queue = event === 'merge_group';
             const base: Row = {
-              ...{ event, proof, browserProof, code, changeScope: 'success', build: 'success' },
+              ...{
+                event,
+                action,
+                proof,
+                browserProof,
+                code,
+                changeScope: 'success',
+                build: 'success',
+              },
               lint: queue || event === 'workflow_dispatch' ? 'skipped' : 'success',
               staticQueue: queue ? 'success' : 'skipped',
               ...row,
@@ -710,7 +760,7 @@ describe('CI gate reducer', () => {
                   result === base[job],
                 );
           }
-    expect(greens).toBe(12);
+    expect(greens).toBe(14);
   });
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy

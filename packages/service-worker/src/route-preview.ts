@@ -18,7 +18,7 @@
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import { downloadUrl } from './preview-download.ts';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
-import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
+import { type PreviewAddressOf, askedRedirect, redirectIntoPreview } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -122,6 +122,19 @@ export async function routePreview(
     );
   }
 
+  const ownUrl = new URL(request.url);
+  const intoPreview = (response: Response, url: string): Promise<Response> =>
+    redirectIntoPreview(
+      response,
+      url,
+      async (port) =>
+        port === match.port ||
+        ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
+      addressOf,
+    );
+  const asked = askedRedirect(ownUrl, match.path);
+  if (asked) return intoPreview(asked, synthesizePreviewUrl('/', match.port));
+
   const channel = new MessageChannel();
   const bodyBytes =
     request.method === 'GET' || request.method === 'HEAD'
@@ -144,7 +157,7 @@ export async function routePreview(
   // scheme on both peers in lockstep.
   const serialised: SerializedRequest = {
     port: match.port,
-    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? new URL(request.url)).search}`,
+    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? ownUrl).search}`,
     method: request.method,
     headers,
     body: bodyBytes,
@@ -227,12 +240,5 @@ export async function routePreview(
       [channel.port2],
     );
   });
-  return redirectIntoPreview(
-    response,
-    serialised.url,
-    async (port) =>
-      port === match.port ||
-      ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
-    addressOf,
-  );
+  return intoPreview(response, serialised.url);
 }

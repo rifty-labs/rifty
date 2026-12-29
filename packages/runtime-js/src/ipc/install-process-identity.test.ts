@@ -7,6 +7,7 @@ import { type KernelProcessSpec, publishKernelEntryBootstrap } from '@riftydev/k
 import { afterEach, describe, expect, it } from 'vitest';
 import { NODE_ENTRY_BOOTSTRAP_PROTOCOL } from '../builtins/node-entry-runtime-config.ts';
 import { installNodeProcessShim } from './install-process.ts';
+import { read } from './test-fixtures/process-channel.ts';
 
 // The live Node's: `installNodeProcessShim()` replaces `globalThis.process`, so expectations read this.
 const originalProcess = process;
@@ -33,8 +34,6 @@ function spec(
     },
   };
 }
-
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
 afterEach(() => {
   publishKernelEntryBootstrap(null);
@@ -217,7 +216,7 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(proc.connected).toBeUndefined();
 
     control.port2.postMessage({ kind: 'ipc:tty-resize', cols: 132, rows: 44 });
-    await tick();
+    await read(control);
 
     expect(proc.stdout).toMatchObject({ isTTY: true, columns: 132, rows: 44 });
     expect(proc.stderr).toMatchObject({ isTTY: true, columns: 132, rows: 44 });

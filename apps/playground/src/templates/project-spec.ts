@@ -222,7 +222,7 @@ export function projectScripts(spec: ProjectSpec): Record<string, string> {
 
 const GIT_INIT_CONFIG = `[core]
 \trepositoryformatversion = 0
-\tfilemode = false
+\tfilemode = true
 \tbare = false
 \tlogallrefupdates = true
 \tsymlinks = false

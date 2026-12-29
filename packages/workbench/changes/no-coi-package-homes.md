@@ -1,0 +1,1 @@
+- The stock `no-coi-toolchain-worker` entry's dispatch (child-name test, `SharedArrayBuffer`, storage mark) is a module of its own, `startNoCoiWorker({ owner, child })`, no package entry yet; the published entry is one file as before. A host bundling the entry from workspace sources with esbuild gets 2 files (was 1).

@@ -367,7 +367,7 @@ export function createPreviewInterceptor(
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);
-      event.respondWith(serve(frame));
+      event.respondWith(frames.after(event, frame).then(serve));
       return;
     }
     // One without a referrer may be a `noreferrer` link of the program.
@@ -381,7 +381,7 @@ export function createPreviewInterceptor(
     // Once a client, and only while a program's page is open: the host's later requests pass by.
     event.respondWith(
       frames.identify(event).then((frame) => {
-        if (frame) return serve(frame);
+        if (frame) return frames.after(event, frame).then(serve);
         frames.set(resultingClientId, 'host');
         return fetch(request);
       }),
