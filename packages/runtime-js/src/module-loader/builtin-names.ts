@@ -16,8 +16,6 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     console: 'context createTask profile profileEnd timeStamp',
     crypto:
       'Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify argon2 argon2Sync checkPrime checkPrimeSync createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify decapsulate diffieHellman encapsulate generateKey generateKeyPair generateKeyPairSync generateKeySync generatePrime generatePrimeSync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomUUIDv7 scrypt scryptSync secureHeapUsed setEngine setFips sign verify',
-    dns: 'Resolver getServers setServers',
-    'dns/promises': 'Resolver getServers setServers',
     http: '_connectionListener setGlobalProxyFromEnv setMaxIdleHTTPParsers',
     module: '_debug _initPaths',
     net: 'Stream _createServerHandle _normalizeArgs',

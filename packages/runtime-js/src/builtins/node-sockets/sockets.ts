@@ -17,10 +17,12 @@ import { isIP } from '@riftydev/io/internal';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { nodeError } from '../../internal/node-validators.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
-import { lookupService, promises, resolveRecords, reverse, validatePort } from './name-service.ts';
+import { ChannelWrap, QueryReqWrap, strerror } from './name-channel.ts';
+import { lookupService, promises, validatePort } from './name-service.ts';
 import {
   ErrnoException,
   REFUSED,
@@ -68,6 +70,21 @@ function BufferSizeError(context: UvContext) {
   error.message = `Could not get or set buffer size: ${context.syscall} returned ${context.code} (${context.message})`;
   return error;
 }
+/** Node's own, called with `new`: a `code` of c-ares, or a libuv errno. */
+function DNSException(code: number | string, syscall: string, hostname?: string): Error {
+  const error = (
+    typeof code === 'number'
+      ? ErrnoException(code, syscall, hostname)
+      : new HostError(`${syscall} ${code}${hostname ? ` ${hostname}` : ''}`)
+  ) as SystemError;
+  if (typeof code === 'string') {
+    error.errno = undefined as never;
+    error.code = code;
+    error.syscall = syscall;
+  }
+  if (hostname) error.hostname = hostname;
+  return error;
+}
 const text = (message: string) => () => message;
 /** Of Node's `lib/internal/errors.js`, which io's set does not carry. */
 const codes = {
@@ -75,6 +92,17 @@ const codes = {
     HostRangeError,
     'ERR_BUFFER_OUT_OF_BOUNDS',
     (_, name: string) => `"${name}" is outside of buffer bounds`,
+  ),
+  ERR_DNS_SET_SERVERS_FAILED: nodeError(
+    HostError,
+    'ERR_DNS_SET_SERVERS_FAILED',
+    (_, reason: string, servers: unknown) =>
+      `c-ares failed to set servers: "${reason}" [${inspect(servers)}]`,
+  ),
+  ERR_INVALID_IP_ADDRESS: nodeError(
+    HostTypeError,
+    'ERR_INVALID_IP_ADDRESS',
+    (_, address: string) => `Invalid IP address: ${address}`,
   ),
   ERR_IP_BLOCKED: nodeError(
     HostError,
@@ -132,12 +160,16 @@ const MODULES: Readonly<Record<string, unknown>> = {
   },
   'internal/buffer': { FastBuffer: primordials.Uint8Array },
   'internal/errors': {
+    DNSException,
     ErrnoException,
     ExceptionWithHostPort,
     codes: { ...errors.codes, ...codes },
   },
   'internal/events/abort_listener': nodeEventsShared('internal/events/abort_listener'),
   'internal/net': { isIP },
+  // Read by nothing that is used of them: the order is `dns`'s, no observer hears of it.
+  'internal/options': { getOptionValue: () => '' },
+  'internal/perf/observe': { hasObserver: () => false },
   'internal/url': { URLParse: (text: string) => new URLConstructor(text) },
   'internal/util': {
     customInspectSymbol: (primordials.SymbolFor as SymbolConstructor['for'])(
@@ -152,6 +184,7 @@ const MODULES: Readonly<Record<string, unknown>> = {
     promisify,
   },
   'internal/util/inspect': { inspect },
+  'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
   'internal/util/types': { isArrayBufferView: primordials.ArrayBufferIsView },
   'internal/validators': {
     ...nodeInternals('internal/validators'),
@@ -171,6 +204,7 @@ const MODULES: Readonly<Record<string, unknown>> = {
 };
 const BINDINGS: Readonly<Record<string, unknown>> = {
   block_list: { BlockList: BlockListHandle, SocketAddress: AddressHandle, AF_INET, AF_INET6 },
+  cares_wrap: { ChannelWrap, QueryReqWrap, strerror },
   constants: { os: { UV_UDP_REUSEADDR: 4 } },
   symbols: { owner_symbol },
   udp_wrap: { constants: { UV_UDP_IPV6ONLY: 1, UV_UDP_REUSEPORT: 8 }, SendWrap, UDP },
@@ -190,6 +224,43 @@ function isImplicit(options: unknown): boolean {
   const { port, exclusive } = options as Record<string, unknown>;
   return port === 0 && exclusive === true && primordials.ObjectKeys(options).length === 2;
 }
+
+type Asked = 'callback' | 'promise';
+interface Resolver {
+  setServers(servers: unknown): void;
+}
+type ResolverClass = (new () => Resolver) & { readonly prototype: Record<string, unknown> };
+const classes: Readonly<Record<Asked, ResolverClass>> = node.resolvers;
+/** What the functions of `dns` and of `dns.promises` ask: Node binds them to one, `setServers` to another. */
+const own = new primordials.SafeWeakMap<object, Record<Asked, Resolver>>();
+/** A child in its parent's realm has the parent's `program`. */
+const keyOf = (program: object): object => sameRealmCallbacks() ?? program;
+const ownOf = (program: object): Record<Asked, Resolver> => {
+  const key = keyOf(program);
+  let both = own.get(key);
+  if (both === undefined) {
+    const one = new classes.callback();
+    both = { callback: one, promise: one };
+    own.set(key, both);
+  }
+  return both;
+};
+const resolvers = {
+  classes,
+  ask(program: object, kind: Asked, name: string, args: readonly unknown[]): unknown {
+    const { prototype } = classes[kind];
+    return primordials.ReflectApply(prototype[name] as never, ownOf(program)[kind], args);
+  },
+  /** `dns.setServers` is for the promises too. */
+  setServers(program: object, kind: Asked, servers: unknown): void {
+    const one = new classes[kind]();
+    one.setServers(servers);
+    own.set(keyOf(program), {
+      callback: kind === 'callback' ? one : ownOf(program).callback,
+      promise: one,
+    });
+  },
+};
 
 export const nodeSockets = {
   BlockList: node.BlockList,
@@ -226,9 +297,8 @@ export const nodeSockets = {
   openSockets,
   closeSockets,
   lookupService,
-  reverse,
-  resolveRecords,
   promises,
+  resolvers,
   /** `net.js`, `connect` and `createServer`: what a wrong `blockList` hears. */
   checkBlockList(value: unknown): void {
     if (!node.BlockList.isBlockList(value))

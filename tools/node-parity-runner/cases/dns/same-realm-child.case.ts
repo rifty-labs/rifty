@@ -7,10 +7,13 @@ import type { ParityCase } from '../../src/types.ts';
 const CALLS = {
   lookup: "dns.lookup('localhost', done)",
   resolve4: "dns.resolve4('localhost', done)",
+  'Resolver.resolve4': "new dns.Resolver().resolve4('localhost', done)",
   reverse: "dns.reverse('1.2.3.4', done)",
   lookupService: "dns.lookupService('127.0.0.1', 80, done)",
   'promises.lookup': "dns.promises.lookup('localhost').then(done, done)",
   'promises.resolve4': "dns.promises.resolve4('localhost').then(done, done)",
+  'promises.Resolver.resolve4':
+    "new dns.promises.Resolver().resolve4('localhost').then(done, done)",
   'promises.reverse': "dns.promises.reverse('1.2.3.4').then(done, done)",
   'promises.lookupService': "dns.promises.lookupService('127.0.0.1', 80).then(done, done)",
 };

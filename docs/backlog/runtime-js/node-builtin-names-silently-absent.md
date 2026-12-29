@@ -20,7 +20,7 @@ Two cases (manager's split, 2026-12-27):
 
 Measured on the COI Workbench, `main` 448283f794 with this item's PR: every
 `Object.getOwnPropertyNames(require(id))` of Node 24.16.0 (`_*`, `node:test`, `node:sea` left out) read
-off rifty's module; the names given since (2026-12-28) are out of the table. 252 names of 25 modules read `undefined` where Node has a value; `trace_events`
+off rifty's module; the names given since (2026-12-28) are out of the table. 246 names of 23 modules read `undefined` where Node has a value; `trace_events`
 is `Cannot find module`. Stand-ins of `loudProxy` modules (`cluster`, `repl`, …) are not in the count: they
 refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 
@@ -33,8 +33,6 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `console` | 11 | _stdoutErrorHandler _stderrErrorHandler _ignoreErrors _times profile profileEnd timeStamp context createTask _stdout _stderr |
 | `constants` | 2 | EBADMSG ENOSTR |
 | `crypto` | 17 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
-| `dns` | 3 | Resolver setServers getServers |
-| `dns/promises` | 3 | Resolver setServers getServers |
 | `http` | 4 | _connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv |
 | `module` | 8 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths |
 | `net` | 5 | _createServerHandle _normalizeArgs BlockList SocketAddress Stream |

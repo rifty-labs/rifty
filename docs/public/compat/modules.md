@@ -113,8 +113,6 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 | `child_process` | `_forkChild` |
 | `console` | `profile profileEnd timeStamp context createTask` |
 | `crypto` | `argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed` |
-| `dns` | `Resolver setServers getServers` |
-| `dns/promises` | `Resolver setServers getServers` |
 | `http` | `_connectionListener setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
 | `module` | `_debug _initPaths` |
 | `net` | `_createServerHandle _normalizeArgs Stream` |
