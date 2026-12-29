@@ -56,6 +56,8 @@ export interface IdealTreeRequest {
   readonly held?: readonly string[];
   /** Paths whose entries are not npm's own any more: a twin was added, or what one needs is gone. */
   readonly changed?: readonly string[];
+  /** Of packages rifty adds: their conflicts are not the user's, neither told nor fatal. */
+  readonly isOwn?: boolean;
 }
 
 export interface Npm {
@@ -116,9 +118,14 @@ export function createNpm(host: NpmHost): Npm {
       if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
       return found;
     },
-    hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
+    hostProcess(
+      { ...host, warn: (heading, text) => isMuted || host.warn?.(heading, text) },
+      (conflict) => npm.eresolve.explain(conflict, PLAIN, 2),
+    ),
   ) as ArboristModules;
-  const arboristOver = (lock: string | null) => {
+  let isMuted = false;
+  const arboristOver = (lock: string | null, isOwn = false) => {
+    isMuted = isOwn;
     overlay.set(joinPath(cwd, 'package-lock.json'), lock);
     return new npm.Arborist({
       path: cwd,
@@ -128,16 +135,17 @@ export function createNpm(host: NpmHost): Npm {
       ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
+      ...(isOwn && { strictPeerDeps: false }),
       packumentCache: new Map(), // pacote's; the registry client has its own
     });
   };
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, uninstall, held = [], changed = [] } = {}) {
+    async idealTree({ lock, record }, { add, uninstall, held = [], changed = [], isOwn } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
-      const arborist = arboristOver(lock);
+      const arborist = arboristOver(lock, isOwn);
       const load = arborist.loadVirtual.bind(arborist);
       arborist.loadVirtual = async (options) => {
         const tree = await load(options);

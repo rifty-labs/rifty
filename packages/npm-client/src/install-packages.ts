@@ -190,7 +190,7 @@ export function omissionOf(
 
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
-  { root, leftOut }: InstallTree,
+  { root, leftOut, bindings }: InstallTree,
   policy: TreePolicy,
   omissions: Omissions,
   onWarning?: (line: string) => void,
@@ -201,6 +201,7 @@ export function warnLeftOut(
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
+      if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
       if (error instanceof KeyNotSentError && onWarning)
         withoutKey.set(error.packageName, error.message);
@@ -410,7 +411,7 @@ export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): re
 }
 
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
-function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
+export function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
   const entry = packages[location]!;
   if (entry.integrity) return;
   const { name, version, resolved, ...rest } = entry;

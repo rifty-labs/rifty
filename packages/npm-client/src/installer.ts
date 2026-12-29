@@ -34,6 +34,7 @@ import {
   withoutUnlinked,
 } from './installed-tree-cleanup.ts';
 import {
+  absentBuildsOf,
   dropTreeRecord,
   finishedPackages,
   installedEntries,
@@ -421,7 +422,11 @@ export async function install(
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
-      { lock: existingLockfile, record: recorded, frozen: isFrozen },
+      {
+        ...{ lock: existingLockfile, record: recorded, frozen: isFrozen },
+        absentBuilds: absentBuildsOf(recorded),
+        isForeign: opts.foreignTree === true,
+      },
       downloads,
       source !== 'eddy',
     );
@@ -461,6 +466,8 @@ export async function install(
         ...([acquisition.name, acquisition.version] as const),
       );
   const lockfile = recordShadowSubstitutionPlan(tree.lockfile, shadowPlan);
+  const saved =
+    tree.saved === tree.lockfile ? lockfile : recordShadowSubstitutionPlan(tree.saved, shadowPlan);
   /** What a recipe stands on: its own install scripts and patches have no place there. */
   const twinPaths = new Set(
     shadowPlan.substitutions.map((fact) => registryAcquisitionInstallPath(fact)),
@@ -527,6 +534,8 @@ export async function install(
         preparedPackages.filter(
           ({ relativePath, package: pkg }) =>
             !pkg.isInstalled &&
+            // No script runs of what the lock does not name: a build and what it needs.
+            saved.packages[relativePath] !== undefined &&
             !twinPaths.has(relativePath) &&
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
@@ -685,12 +694,13 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
   );
-  if (scripts || isFrozen)
+  // A binding is in no lock: the record alone tells it is there.
+  if (scripts || isFrozen || resolved.bindings.length + resolved.absentBuilds.length > 0)
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,
@@ -701,8 +711,15 @@ export async function install(
           .filter(({ relativePath }) => !removed.has(relativePath))
           .map(({ target }) => target),
       ]),
+      resolved.absentBuilds,
     );
   throwIfAborted(opts.signal);
+  for (const { of, name, version, location } of resolved.bindings) {
+    if (removed.has(location)) continue; // with its package, whose script failed
+    substitutions.line(
+      `npm: ${of} runs on its WebAssembly build ${name}@${version}, which it does not list`,
+    );
+  }
   substitutions.flush();
   const result: InstallResult = {
     packages: [
@@ -713,7 +730,7 @@ export async function install(
           ...{ name, version, files: {}, dependencies: {}, installPath: relativePath },
         })),
     ],
-    lockfile,
+    lockfile: saved,
     conflicts: [],
     ...(Object.keys(skipped).length === 0 ? {} : { skippedOptionalDependencies: skipped }),
     ...(scripts ? { installScripts: scripted.filter(({ owner }) => !removed.has(owner)) } : {}),

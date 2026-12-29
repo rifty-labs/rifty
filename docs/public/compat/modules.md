@@ -226,7 +226,7 @@ without a test measured in Chromium on 2026-12-24 and 2026-12-26):
 | Workbench, jest 30.5.2 | `npx jest --watchAll` | Runs again for a write, as in Node (`tests/browser-unit/parcel-watcher.spec.ts`); on the no-COI toolchain too, with `@unrs/resolver-binding-wasm32-wasi` among the dependencies |
 | Workbench, jest 30.5.2 | `npx jest -o`, `--changedSince`, `--lastCommit`, `--watch` | The tests of changed files, as in Node (`tests/browser-unit/jest-30.spec.ts`) |
 | jest 29 and 30, ES module tests | `NODE_OPTIONS=--experimental-vm-modules npx jest` | ❌ The test file fails: `Must use import to load ES Module`. There is no `vm.SourceTextModule` |
-| No-COI toolchain, jest 30.5.2 | `npx jest` | ❌ Stops at start (`jest-circus/build/runner.js in the testRunner option was not found`): no build of `unrs-resolver` for rifty is installed (`backlog/npm-client/jest-30-native-resolver`). With `@unrs/resolver-binding-wasm32-wasi` among the project's dependencies it reports as Node: Babel, ts-jest, node and jsdom environments (`tests/no-coi/no-coi-jest.spec.ts`) |
+| No-COI toolchain, jest 30.5.2 | `npx jest` | ✅ Reports as Node: Babel, ts-jest, node and jsdom environments (`tests/no-coi/no-coi-jest.spec.ts`). `npm install` adds the build of `unrs-resolver` it runs on (ADR-0745) |
 
 Shared, faithful on both engines: writes from context code (assignments incl.
 compound/update/destructuring, `var`/function declarations incl. statement-position destructuring
