@@ -10,7 +10,7 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
 }) => {
   test.setTimeout(180_000);
   const files = await projectFiles('prisma');
-  const [validate, format, script, settings, own, main, push] = await runsInWorkbench(
+  const [validate, format, script, settings, own, version, main, push] = await runsInWorkbench(
     page,
     'prisma',
     files,
@@ -20,6 +20,7 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
       'npm run generate',
       'node settings.cjs',
       'PRISMA_SCHEMA_ENGINE_BINARY=/nowhere npx prisma validate',
+      'npx prisma -v',
       'node main.ts',
       'npx prisma db push',
     ],
@@ -34,6 +35,7 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
   // The program's own engine is asked for.
   expect(own?.exit).toBe(1);
   expect(own?.err.join('\n')).toContain('/nowhere');
+  expect(version).toMatchObject({ exit: 0, out: expect.stringContaining('rifty-refuses') });
   expect(main).toMatchObject({
     exit: 0,
     out: "{ id: 1, email: 'a@b.c' }\nP2002\n[ { id: 1, email: 'a@b.c' } ]\n",

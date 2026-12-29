@@ -26,8 +26,13 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
-  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. */
-  readonly mainSource?: (fs: FsSync, id: string, dir: string | null) => string | undefined;
+  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. `load`: rifty's own files too. */
+  readonly mainSource?: (
+    fs: FsSync,
+    id: string,
+    dir: string | null,
+    load: (id: string) => unknown,
+  ) => string | undefined;
   readonly accepts?: (
     name: string,
     version: string,
@@ -60,7 +65,7 @@ export interface TwinSubstitutionHook {
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns?(scope: PackageScope): boolean;
   clearCaches?(): void;
-  mainSource?(id: string, dir: string | null): string | undefined;
+  mainSource?(id: string, dir: string | null, load: (id: string) => unknown): string | undefined;
 }
 
 /**
@@ -96,7 +101,7 @@ export function createTwinSubstitutionHook(
     matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
     ...(options.mainSource && {
-      mainSource: (id: string, dir: string | null) => options.mainSource?.(vfs, id, dir),
+      mainSource: (id, dir, load) => options.mainSource?.(vfs, id, dir, load),
     }),
     owns({ dir, pkg }) {
       return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;

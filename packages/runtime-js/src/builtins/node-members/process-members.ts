@@ -40,7 +40,7 @@ export const processMembers = {
       const text = `${filename}: cannot open shared object file: No such file or directory`;
       throw Object.assign(new Error(text), { code: 'ERR_DLOPEN_FAILED' });
     }
-    throw addonRefusal(filename, content);
+    throw addonRefusal(filename, () => content);
   },
   /** libuv's answer where nothing limits the process. */
   availableMemory(): number {

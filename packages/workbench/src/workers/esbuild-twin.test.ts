@@ -154,8 +154,10 @@ it.each([false, true])('replaces the admitted installer main (twin hints %s)', a
     : { catalogue: [], results: [] };
   expect(ready.catalogue.length > 0).toBe(hinted);
   const hook = (await invocationTwins(ready))(fs);
-  expect(hook.mainSource?.(`${packageRoot}/install.js`, packageRoot)).toContain(
+  expect(hook.mainSource?.(`${packageRoot}/install.js`, packageRoot, () => undefined)).toContain(
     `expected esbuild-wasm@' + version + ' --version`,
   );
-  expect(hook.mainSource?.(`${packageRoot}/lib/main.js`, packageRoot)).toBeUndefined();
+  expect(
+    hook.mainSource?.(`${packageRoot}/lib/main.js`, packageRoot, () => undefined),
+  ).toBeUndefined();
 });

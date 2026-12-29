@@ -15,7 +15,7 @@ export function detectTwins(missing: (name: string, version: string) => never): 
   const { accepts } = browserTwinHooks;
   return (vfs) => ({
     matches: matchesBrowserTwin,
-    mainSource: (id, dir) => browserTwinHooks.mainSource(vfs, id, dir),
+    mainSource: (id, dir, load) => browserTwinHooks.mainSource(vfs, id, dir, load),
     redirect(path, owner, bytes): undefined {
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const { name } = owner.pkg;

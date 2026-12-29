@@ -1,4 +1,4 @@
-import { isBuiltinSpecifier, isNodeBuiltinSpecifier, primordials } from '@riftydev/io';
+import { isBuiltinSpecifier, isNodeBuiltinSpecifier, loadBuiltin, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
@@ -347,7 +347,7 @@ export function createResolver(
       twinHook?.clearCaches?.();
     },
     ...(twinHook?.mainSource && {
-      mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
+      mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir, loadBuiltin),
     }),
     resolvePath,
     readResolved: finish,

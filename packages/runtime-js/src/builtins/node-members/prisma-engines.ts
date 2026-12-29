@@ -15,7 +15,9 @@ const SCHEMA_ENGINE = `#!/usr/bin/env node
 // rifty's, in the place of Prisma's native schema engine.
 const refusal = (command) => 'Not implemented: prisma.schema-engine.' + command + ' (${WHY})';
 const args = process.argv.slice(2);
-if (args.includes('cli') || args.includes('--version')) {
+if (args.includes('--version')) {
+  console.log('schema-engine-cli rifty-refuses-its-commands');
+} else if (args.includes('cli')) {
   const message = refusal(args.at(-1));
   console.error('\\n' + JSON.stringify({ level: 'ERROR', target: 'schema_engine::logger', fields: { message } }));
   process.exitCode = 1;

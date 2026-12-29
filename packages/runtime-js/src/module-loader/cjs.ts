@@ -1,6 +1,8 @@
+import type { FsSync } from '@riftydev/vfs';
 import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
+import { addonRefusal } from '../internal/native-addon.ts';
 import { callNoting, rethrow } from '../internal/throw-place.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
@@ -355,6 +357,13 @@ export function registeredExtension(filename: string, { extensions }: CjsLoaderD
     if (extensions[suffix]) return suffix;
   return '.js';
 }
+
+/** The default `.node` handler. */
+export const refuseNativeAddon =
+  (fs: Pick<FsSync, 'readFileBytesSync'>): CjsExtensionHook =>
+  (_module, filename) => {
+    throw addonRefusal(filename, () => fs.readFileBytesSync(filename));
+  };
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
