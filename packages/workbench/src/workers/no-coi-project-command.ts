@@ -42,7 +42,7 @@ import { npxContext } from '../glue/npm-commands.ts';
 import type { NpmContext } from '../glue/npm-config.ts';
 import { NPM_CLI, NPM_ROOT, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
-import { routeNpm } from '../glue/npm-route.ts';
+import { isGlobalInstall, routeNpm } from '../glue/npm-route.ts';
 import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import {
   runCapturedShellCommand,
@@ -428,10 +428,15 @@ export async function runNoCoiProjectCommand(
           },
     );
     const npm: ShellCommand = async (args, ctx) => {
-      const route = routeNpm(args, ctx.env);
-      if (route.by === 'refusal') throw npmRefusal(route);
+      const route = routeNpm(args);
+      if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
-      return ownNpm(args, ctx);
+      try {
+        return await ownNpm(args, ctx);
+      } catch (error) {
+        if (hooks.npmImage && isGlobalInstall(error)) return runNpmFile(NPM_CLI, args, ctx);
+        throw error;
+      }
     };
     if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {

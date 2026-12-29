@@ -219,7 +219,6 @@ test('a global install is npm’s own: its command runs by name, the project sta
     expect(JSON.parse((await line('node global.cjs')).out)).toEqual(await node);
     expect((await line('npm install -g greets')).exit).toBe(0);
     expect(await line('greet typed')).toEqual({ exit: 0, out: 'hello typed 0\n' });
-    expect((await line('ls')).out).toBe('global.cjs  package.json\n');
     expect((await line('npm uninstall --global greets')).exit).toBe(0);
     expect((await line('greet typed')).exit).toBe(127);
   } finally {

@@ -17,7 +17,7 @@ sources: [docs/public/compat/package-tooling.md, "ecosystem survey 2026-12-26 at
 | `corepack enable` | exit 0; puts `pnpm`, `pnpx`, `yarn`, `yarnpkg` beside itself | exit 127, `corepack: command not found` |
 
 Not measured: what `pnpm install` through corepack needs next. Other ways to the same tools:
-`npx -y pnpm@11 install` and `npm i -g pnpm@11` work (11.29.1).
+`npx -y pnpm@11 install` and, with COI, `npm i -g pnpm@11` work (11.29.1).
 
 Dedup: the word is in no item, ADR, trap or compat row.
 

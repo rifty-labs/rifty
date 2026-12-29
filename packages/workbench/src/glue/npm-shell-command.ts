@@ -234,7 +234,7 @@ export function formatInstallDuration(ms: number): string {
 /** What an install does with an option, as `NpmWords` has it. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'prefer-online' | 'no-op' | 'unknown' {
   switch (flag) {
     case '--save-dev':
       return 'dev';
@@ -242,8 +242,6 @@ function installFlagKind(
       return 'prod';
     case '--save-exact':
       return 'exact';
-    case '--global':
-      return 'global';
     // The stale-window escape hatch (ADR-0216): forces a fresh server-side
     // recompute AND bypasses pins/prefetch client-side (installer semantics).
     case '--prefer-online':
@@ -256,6 +254,10 @@ function installFlagKind(
     case '--prefer-offline':
     // The one processor this npm installs for.
     case '--cpu=wasm32':
+    // A global install does not come here (`npm-scripts.ts`).
+    case '--no-global':
+    case '--location=project':
+    case '--location=user':
       return 'no-op';
     default:
       return 'unknown';
@@ -290,13 +292,6 @@ export function parseNpmInstallRequest(
     if (!flag.startsWith('-')) continue;
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(flag)) continue;
     const kind = installFlagKind(flag);
-    if (kind === 'global') {
-      return {
-        status: 'rejected',
-        message:
-          "npm: global installs aren't supported in the browser sandbox — install into the project instead\n",
-      };
-    }
     if (kind === 'dev') target = 'devDependencies';
     else if (kind === 'prefer-online') prefer = 'online';
     else if (kind === 'exact') saveExact = true;

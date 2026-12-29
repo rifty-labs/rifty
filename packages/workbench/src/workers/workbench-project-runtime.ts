@@ -19,7 +19,7 @@ import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { npxContext } from '../glue/npm-commands.ts';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
-import { routeNpm } from '../glue/npm-route.ts';
+import { isGlobalInstall, routeNpm } from '../glue/npm-route.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import {
@@ -413,12 +413,13 @@ export function createWorkbenchProjectRuntime(
     );
     if (!originalNpm)
       shell.registerCommand('npm', async (args, ctx) => {
-        const route = routeNpm(args, ctx.env);
-        if (route.by === 'refusal') throw npmRefusal(route);
+        const route = routeNpm(args);
+        if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
         if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, 'npm', args, ctx);
         try {
           return await npm(args, ctx);
         } catch (error) {
+          if (options.npm && isGlobalInstall(error)) return spawnNpm(NPM_CLI, 'npm', args, ctx);
           return namespace.rethrowOwnerError(error);
         }
       });

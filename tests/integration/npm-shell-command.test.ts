@@ -1505,7 +1505,20 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
     expect(pkg.devDependencies ?? {}).toEqual({});
   });
 
-  it('npm i -g <pkg> → directed browser-sandbox message, exit 1, no install', async () => {
+  // What makes an install global is npm's own reading of its settings; the original npm answers it.
+  it.each([
+    ['npm i -g typescript', true],
+    ['npm i typescript --location=global', true],
+    ['npm uninstall --location global typescript', true],
+    ['npm ci -g', true],
+    ['npm_config_global=true npm i typescript', true],
+    ['npm_config_global=1 npm i typescript', true],
+    ['NPM_CONFIG_GLOBAL=true npm i typescript', true],
+    ['npm_config_location=global npm i typescript', true],
+    ['npm_config_global=true npm i --no-global typescript', false],
+    ['npm_config_global= npm i typescript', false],
+    ['npm i --location=global --location=project typescript', false],
+  ])('%s: global %s', async (line, global) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const { install, calls } = makeRealInstall();
@@ -1515,12 +1528,13 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
       createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
     );
 
-    const { exitCode, rec } = await runShell(shell, 'npm i -g typescript');
+    const { exitCode, rec } = await runShell(shell, line);
+    const said = rec.stderr.join('');
+    if (!global) return void expect(said).not.toContain('npm.global');
     expect(exitCode).toBe(1);
-    expect(rec.stderr.join('')).toContain(
-      "global installs aren't supported in the browser sandbox",
-    );
+    expect(said).toContain('Not implemented: npm.global (a global install needs the npm image');
     expect(calls).toEqual([]);
+    expect(await vfs.exists('/proj/package.json')).toBe(false);
   });
 
   it('npm test / start / stop / restart alias to npm run <name>', async () => {

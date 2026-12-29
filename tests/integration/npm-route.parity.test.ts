@@ -22,8 +22,6 @@ interface Parsed {
   readonly usage?: boolean;
   readonly version?: boolean;
   readonly versions?: boolean;
-  readonly global?: boolean;
-  readonly location?: unknown;
   readonly argv: { readonly remain: readonly string[] };
 }
 
@@ -108,9 +106,6 @@ const WORDS = [
   '--usage=false',
   '--version=true',
   '--global=x',
-  '--location',
-  '--location=global',
-  'global',
   '--registry',
   '--registry=x',
   '--reg',
@@ -136,10 +131,9 @@ describe('npm arguments are read as npm reads them', () => {
     const ours = parseNpmArguments(argv);
     const { remain } = npm.argv;
     const version = npm.version === true || npm.versions === true;
-    const global = npm.global === true || npm.location === 'global';
     return [
-      JSON.stringify([argv, ours.remain, ours.usage, ours.version, ours.global]),
-      JSON.stringify([argv, remain, npm.usage === true, version, global]),
+      JSON.stringify([argv, ours.remain, ours.usage, ours.version]),
+      JSON.stringify([argv, remain, npm.usage === true, version]),
     ] as const;
   };
   const same = (argv: readonly string[]) => {
@@ -198,22 +192,12 @@ describe('who answers', () => {
     ['init -y'],
     ['create vite@latest'],
     ['audit'],
-    // The global tree is npm's own.
-    ['i -g typescript'],
-    ['install typescript --location=global'],
-    ['install --location global typescript'],
-    ['rm -g typescript'],
     ['ls -w packages/a'],
     ['init -w packages/a -y'],
     ['nope'],
     [''],
   ])('the original npm: npm %s', (line) => {
     expect(routeNpm(line.split(' ').filter(Boolean))).toEqual({ by: 'original' });
-  });
-  it('the original npm: what a script of a global install starts', () => {
-    expect(routeNpm(['install'], { npm_config_global: 'true' })).toEqual({ by: 'original' });
-    expect(routeNpm(['install'], { npm_config_global: '' })).toEqual({ by: 'rifty' });
-    expect(routeNpm(['i', '--no-global', 'x'])).toEqual({ by: 'rifty' });
   });
   it.each([
     ['update', 'update'],
@@ -225,8 +209,6 @@ describe('who answers', () => {
     ['audit fix --force', 'audit fix'],
     ['--json audit --force fix', 'audit fix'],
     ['it', 'install-test'],
-    ['update -g', 'update -g'],
-    ['up --location=global typescript', 'update -g'],
   ])('a named refusal: npm %s', (line, command) => {
     expect(routeNpm(line.split(' '))).toMatchObject({ by: 'refusal', command });
   });
