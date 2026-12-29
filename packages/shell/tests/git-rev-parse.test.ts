@@ -8,6 +8,9 @@ import { Shell } from '../src/index.ts';
 
 const ENV = {
   HOME: '/home/user',
+  // A clock-dependent object id can start with the branch name 'cafe' (#2022).
+  GIT_AUTHOR_DATE: '1600000000 +0000',
+  GIT_COMMITTER_DATE: '1600000000 +0000',
   GIT_AUTHOR_NAME: 'T',
   GIT_AUTHOR_EMAIL: 't@example.invalid',
   GIT_COMMITTER_NAME: 'T',
@@ -60,6 +63,7 @@ it('rev-parse answers as git does', async () => {
     const { git, ours } = await both('git rev-parse HEAD');
     ids.git.push(String(git[1]).trim());
     ids.ours.push(String(ours[1]).trim());
+    expect(ids.ours.at(-1)).toBe(ids.git.at(-1));
     expect(ids.ours.at(-1)).toMatch(/^[0-9a-f]{40}$/);
   };
 
@@ -116,6 +120,7 @@ it('rev-parse answers as git does', async () => {
   );
   // An annotated tag is its own object.
   const tag = await both('git rev-parse v1');
+  expect(tag.ours).toEqual(tag.git);
   expect(tag.ours[1]).toMatch(/^[0-9a-f]{40}\n$/);
   const id = String(tag.ours[1]);
   for (const short of [id.slice(0, 8), id.slice(0, 8).toUpperCase()])
