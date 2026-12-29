@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { NPM_CLI } from '../glue/npm-entry.ts';
-import { routeNpm } from '../glue/npm-route.ts';
+import { isGlobalInstall, routeNpm } from '../glue/npm-route.ts';
 import type { NpmInstallCall } from './npm-install-route.ts';
 
 export interface NpmProcessHost {
@@ -32,7 +32,13 @@ export async function enterNpm(
     }
     if (entry !== NPM_CLI) throw npmImageMissing('npx');
     const { runNpmHere } = await import('./npm-process-run.ts');
-    return await runNpmHere(args, proc, host.install);
+    try {
+      return await runNpmHere(args, proc, host.install);
+    } catch (error) {
+      if (mount === undefined || !isGlobalInstall(error)) throw error;
+      mount();
+      return undefined;
+    }
   } catch (error) {
     proc.stderr.write(`npm: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
