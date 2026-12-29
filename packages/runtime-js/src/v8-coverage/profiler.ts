@@ -37,7 +37,8 @@ const cell = asyncContext as typeof asyncContext & {
 };
 const FIRST: EsmEdit[] = [{ start: 0, end: 1, open: 'ª', close: '' }];
 
-const scripts = new Map<string, Script>();
+/** From the first start: this is part of `node-members.js`, which a program without a `Map` may load too. */
+let scripts: Map<string, Script>;
 let used = 0;
 let ids = 0;
 /** At a start of what is started: V8 counts the calls anew, and goes on with the blocks. */
@@ -99,6 +100,7 @@ export function startPreciseCoverage(of?: object): void {
     return;
   }
   before = undefined;
+  scripts ??= new Map();
   if (scripts.size > 0) for (const { ran } of scripts.values()) ran.clear();
   coverage.of = of;
   coverage.counted = true;
