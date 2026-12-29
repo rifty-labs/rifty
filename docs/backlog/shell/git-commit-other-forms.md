@@ -25,14 +25,14 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   text of `index.lock` before their own reason, also where git finds nothing to do (`merge` of HEAD, `switch -C new`, `stash create` in a clean tree).
 - `status.showUntrackedFiles` is not read: with a word git does not know git ends with 128 and rifty commits; with `no` the last line
   of a commit with nothing in it still speaks of untracked files. `git status` reads it (`untrackedMode` in `_git-status.ts`).
-- A commit that ends a `merge` or a `cherry-pick` (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, left there by another git) is refused
-  by name. While one file has a conflict git commits another by its path; rifty refuses as without the path.
+- A commit that ends a `cherry-pick` (`CHERRY_PICK_HEAD` left by another git) is refused
+  by name. With a stash conflict git commits another file by its path; rifty refuses as without the path.
 - A commit does not see a submodule at another commit, or one that is gone (`-a` leaves it, its path is unknown): `status` lists none.
   With a file or link in its place `commit sub` says `did not match any file(s)`, 1; git commits it. After `git add sub` they agree.
 - An index of version 3 or 4 (`git add -N`, skip-worktree) is refused by name by every verb that reads it (a sparse checkout
   too); one split in two files (`git update-index --split-index`) by `commit` alone, the other verbs read half of it.
 - A lone CR in a message is lost. A blob the index names and the repository lacks is committed; git refuses.
-- No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message. `--no-edit` after a
+- A commit without `-m` or `-F` ends with 1 except during merge or amend. `--no-edit` after a
   `merge --squash` or a `revert -n` of another git does not take the message git left in `.git`: `empty commit message`.
 - No identity anywhere: git ends with 128 where the host gives none, rifty commits as `rifty@localhost`.
 - An ambiguous `commit --ver`, `commit --no` or `mv --no` is refused, but git names another pair (`--verbose or --no-no-verify`),

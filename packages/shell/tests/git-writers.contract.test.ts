@@ -32,6 +32,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   addRemote: { line: 'git remote add other http://localhost:1/r' },
   deleteRemote: { line: 'git remote remove origin' },
   merge: { line: 'git merge side' },
+  abortMerge: { line: 'git merge --abort' },
   cherryPick: { line: 'git cherry-pick side' },
   stash: { line: 'git stash' },
   pull: { line: 'git pull origin main' },

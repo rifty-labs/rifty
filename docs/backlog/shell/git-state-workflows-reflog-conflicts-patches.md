@@ -19,6 +19,11 @@ Implement only when the state model is real and parity-tested:
 
 ## Delivered Boundary
 
+- A two-parent merge left by Git can be finished with `commit` or `merge --continue`, or cancelled with `merge --abort`.
+  Starting a conflicting merge or pull still refuses. Nested cherry-pick, sequencer, octopus and autostash state refuse by name.
+  Without an editor a merge accepts its proposed message. Other imported operations can still need an explicit message.
+  A process killed during writes can leave partial state. No recovery journal.
+
 - `git revert <commit>` supports the clean single-parent case only: clean worktree, touched paths still match the reverted commit's post-image, then an inverse `Revert "<subject>"` commit is written. Dirty worktrees, merge commits/mainline, multiple commits, `--no-commit`, sequencer modes, and content conflicts throw directed `NotImplementedError('git.revert.<x>')` before mutation.
 - `git revert` of a commit that adds, moves or removes a submodule throws `git.revert.submodule`; git 2.53 reverts it.
   A submodule a file takes the place of is reverted as in git.

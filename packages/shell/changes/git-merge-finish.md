@@ -1,0 +1,2 @@
+- Finish a merge left by Git with `git commit` or `git merge --continue`, or cancel it with `git merge --abort`. The proposed merge message is accepted without opening an editor.
+- `git switch` now stops during a merge, cherry-pick, revert or rebase and warns during a bisect.

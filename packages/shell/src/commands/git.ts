@@ -765,6 +765,11 @@ async function doGitRm(
 }
 
 async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+  if (args.length === 2 && args[1] === '--abort')
+    return g.abortMerge(ctx.cwd).then(
+      () => 0,
+      (error) => renderMergeError(error, ctx),
+    );
   const flags: MergeFlags = {};
   const operands = args.slice(1).filter((arg) => !takeMergeFlag('merge', arg, flags));
   const flag = operands.find((a) => a.startsWith('-'));

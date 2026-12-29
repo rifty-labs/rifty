@@ -41,6 +41,7 @@ import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
+import { abortMerge } from './merge-abort.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
 import { pendingOperation } from './merge-state.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
@@ -222,6 +223,7 @@ export interface Git {
   addRemote(remote: string, url: string): Promise<void>;
   deleteRemote(remote: string): Promise<void>;
   lsRemote(args: { url: string; prefix?: string; forPush?: boolean }): Promise<ServerRef[]>;
+  abortMerge(cwd?: string): Promise<void>;
   merge(input: MergeInput): Promise<MergeSummary>;
   cherryPick(input: CherryPickInput): Promise<string>;
   /** `ref`: list position or object id. `index` restores the staged version too. */
@@ -730,6 +732,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async lsRemote(args) {
       return (await network(args.url)).serverRefs(args);
     },
+    abortMerge: (cwd) => abortMerge(mergeRepo, bound.fs, cwd),
     async merge(input) {
       return mergeRef(mergeRepo, input);
     },

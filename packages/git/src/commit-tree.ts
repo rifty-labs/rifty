@@ -96,7 +96,7 @@ async function treeWith(
 }
 
 /** `fs` with one file in memory: what is written to it is `held()`, and the disk keeps its own. */
-function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array | undefined } {
+export function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array | undefined } {
   const io = fs.promises;
   let bytes: Uint8Array | undefined;
   const readFile: typeof io.readFile = async (path, opts) =>
@@ -122,7 +122,7 @@ function isUtf8(bytes: Uint8Array): boolean {
  * gitformat-index`): isomorphic-git reads past it, and the commit would lose files. A name that is
  * not UTF-8 it would write back as another one.
  */
-function assertWholeIndex(bytes: Uint8Array): void {
+export function assertWholeIndex(bytes: Uint8Array): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 12) return;
   let at = 12;
