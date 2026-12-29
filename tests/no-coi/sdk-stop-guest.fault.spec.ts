@@ -1153,7 +1153,7 @@ http.createServer((q, s) => {
       exit: 'RIFTY_PROCESS_EXIT',
       reallyExit: 'RIFTY_PROCESS_EXIT',
       'kill self': 'RIFTY_PROCESS_EXIT',
-      abort: 'TypeError: process.abort is not a function', // alive too: backlog runtime-js/process-abort-missing
+      abort: 'RIFTY_PROCESS_EXIT',
     },
     outside: [],
     report: { unflushedWrites: false, resident: null },
@@ -1214,6 +1214,8 @@ const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
   ways: inWait('not run'),
   'process.exit()': inWait('ran'),
   'an uncaught exception': inWait('ran'),
+  // Node v24.16.0: SIGABRT, no 'exit'.
+  'process.abort()': inWait('not run'),
 };
 
 /** In `inPage`: tells the program on `stopped` once the page hears its ports go, which is the stop. */
@@ -1225,6 +1227,7 @@ const WINDOW = {
   ways: '',
   'process.exit()': 'process.exit(3);',
   'an uncaught exception': "setTimeout(() => { throw new Error('boom'); });",
+  'process.abort()': 'process.abort();',
 } as const;
 
 for (const [mode, end] of Object.entries(WINDOW))
