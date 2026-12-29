@@ -195,3 +195,47 @@ it.each([
     oracle('show', '-s', '--format=%P%n%T%n%B'),
   );
 });
+
+for (const verb of ['cherry-pick', 'revert'])
+  it.each([
+    [true, ['reset', '--hard']],
+    [true, ['checkout', 'HEAD']],
+    [false, ['reset', '--hard']],
+  ] as [boolean, string[]][])(
+    `switch after a row of ${verb} (last step: %s) and %j`,
+    async (last, args) => {
+      const { oracle, write, takeOver, rifty, disk } = await pair();
+      const run = (...a: string[]) =>
+        expect(oracle(...a), a.join(' ')).toMatchObject({ status: 0 });
+      run('checkout', '-b', 'side');
+      write('b', 'fine\n');
+      run('commit', '-am', 'fine');
+      write('a', 'theirs\n');
+      run('commit', '-am', 'conflict');
+      write('c', 'tail\n');
+      run('commit', '-am', 'tail');
+      if (verb === 'cherry-pick') run('checkout', 'main');
+      write('a', 'ours\n');
+      run('commit', '-am', 'ours');
+      const [fine, conflict, tail] = ['side~2', 'side~1', 'side'].map((r) =>
+        oracle('rev-parse', verb === 'revert' ? `${r}~1` : r).stdout.trim(),
+      ) as [string, string, string];
+      const row = last ? [fine, conflict] : [conflict, tail];
+      expect(oracle(verb, ...row).status).toBe(1);
+      write('a', 'resolved\n');
+      run('add', 'a');
+      takeOver();
+      expect(disk.existsSync('/r/.git/sequencer')).toBe(true);
+      expect(oracle(...args).status).toBe(0);
+      const mine = await rifty(...args);
+      if (args[0] === 'checkout' && verb === 'cherry-pick') {
+        expect(mine.stderr).toContain('git.checkout.sequencer');
+        return;
+      }
+      expect(mine.status).toBe(0);
+      const real = oracle('switch', '-c', 'new');
+      expect(real.status).toBe(last ? 0 : 128);
+      expect((await rifty('switch', '-c', 'new')).status).toBe(real.status);
+      expect(disk.existsSync('/r/.git/sequencer')).toBe(!last);
+    },
+  );

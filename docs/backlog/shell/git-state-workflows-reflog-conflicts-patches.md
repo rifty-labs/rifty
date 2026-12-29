@@ -28,6 +28,7 @@ Implement only when the state model is real and parity-tested:
   an index of version 3 or 4 or split, with `core.autocrlf` or `eol=crlf` a merged file with CRLF (`not uptodate`). With them it writes LF, git CRLF.
   With `core.symlinks=false` it makes a link, git a file. A 0600 file keeps its mode, git makes it 0644.
 - `merge --quit`, `checkout --ours`/`--theirs` and options beside `--abort`/`--continue` are refused by name.
+- `reset --soft` and a plain `checkout` refuse an index of version 3, as other verbs do. `checkout` is refused during a row of cherry-picks (`git.checkout.sequencer`), git cancels the pick.
 - With both `SQUASH_MSG` and `MERGE_MSG` git joins the texts, rifty takes `MERGE_MSG`. A `merge` that finds nothing to do leaves an old `MERGE_MSG`.
 
 - `git revert <commit>` supports the clean single-parent case only: clean worktree, touched paths still match the reverted commit's post-image, then an inverse `Revert "<subject>"` commit is written. Dirty worktrees, merge commits/mainline, multiple commits, `--no-commit`, sequencer modes, and content conflicts throw directed `NotImplementedError('git.revert.<x>')` before mutation.

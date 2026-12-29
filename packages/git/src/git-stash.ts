@@ -162,6 +162,8 @@ export async function stashChanges(
     await syncStash(repo, saved, head, index);
     if (op === 'create') return saved;
     await logStash(logRepo, saved, subject);
+    // Before the files: a clean tree has nothing for the command to do when repeated.
+    await clearOperation(repo);
   } else {
     const entries = await manager.readStashReflogs({});
     if (op === 'store' && typeof ref !== 'string')
@@ -367,7 +369,6 @@ export async function stashChanges(
     if ((index && !restoreIndex) || conflicts.size) staged.set(path, target);
   }
   await writeStaged(repo, staged, conflicts);
-  if (op === 'push') await clearOperation(repo);
   await retire();
   if (conflicts.size) throw new StashRefusal('Index was not unstashed.', 1, op === 'pop');
   return saved;

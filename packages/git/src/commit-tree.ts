@@ -253,7 +253,7 @@ export async function nextCommit(
     if (head.commit.parent.slice(1).includes(other.oid))
       throw new NotImplementedError(
         'git.commit.already-merged',
-        'the merge is committed, git merge --abort ends it',
+        'the merge is committed, git reset ends it and keeps the files',
       );
     parents.push(other.oid);
   }

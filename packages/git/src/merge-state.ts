@@ -60,6 +60,18 @@ export async function clearOperation({ fs, dir }: Repo): Promise<void> {
   const io = fs.promises;
   if (await io.lstat(joinPath(gitdir, 'MERGE_AUTOSTASH')).catch(absentOnProbe)) return;
   for (const name of STATE) await io.unlink(joinPath(gitdir, name)).catch(absentOnProbe);
+  // A row of picks or reverts is over with its last step.
+  const row = joinPath(gitdir, 'sequencer');
+  const todo = await io.readFile(joinPath(row, 'todo'), 'utf8').catch(absentOnProbe);
+  if (
+    todo === false ||
+    String(todo)
+      .split('\n')
+      .filter((line) => /^[^#]/.test(line)).length > 1
+  )
+    return;
+  for (const name of await io.readdir(row)) await io.unlink(joinPath(row, name));
+  await io.rmdir(row);
 }
 
 /** What a checkout of a branch says it cancels. */
