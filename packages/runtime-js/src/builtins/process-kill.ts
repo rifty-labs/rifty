@@ -13,6 +13,7 @@ import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
+import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { inspect } from '../repl/inspect.ts';
 import { afterDueTimers, setTimeout } from './timers.ts';
 
@@ -207,6 +208,8 @@ export class ProcessSignals {
 
   #raise(signal: SignalName): void {
     if (!catches(this.#host.process, signal)) {
+      // Node's own `kill` of itself ends the measurement; `abort` does not.
+      if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
       this.#defaultAction(signal);
       return;
     }

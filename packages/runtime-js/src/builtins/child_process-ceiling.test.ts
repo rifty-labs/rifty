@@ -280,3 +280,11 @@ describe('no-COI toolchain without a Service Worker', () => {
     );
   });
 });
+
+it('a child in its parent’s realm is not measured: refused before it starts, not run without a word', () => {
+  writeFileSync('/covered.cjs', '');
+  const env = { NODE_V8_COVERAGE: 'cov' };
+  expect(() => spawn('node', ['/covered.cjs'], { env })).toThrow(
+    'Not implemented: NODE_V8_COVERAGE',
+  );
+});

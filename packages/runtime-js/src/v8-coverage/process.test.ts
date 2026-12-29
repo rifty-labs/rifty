@@ -6,7 +6,6 @@ import { coverProcess } from './process.ts';
 
 afterEach(() => {
   coverage.process?.stop();
-  vi.useRealTimers();
 });
 function measured(files: Record<string, string> = {}) {
   const vfs = new MemoryFsSync();
@@ -26,28 +25,48 @@ function measured(files: Record<string, string> = {}) {
 }
 
 it('two of one millisecond are two files, and none is written after the stop', () => {
-  vi.useFakeTimers({ now: 1000 });
   const { vfs, cover } = measured();
   cover();
   coverage.process?.write();
   coverage.process?.write();
   coverage.process?.stop();
   coverage.process?.write();
-  expect(
-    vfs
-      .readdirSync('/cov')
-      .map(({ name }) => name)
-      .sort(),
-  ).toEqual(['coverage-7-1000-0.json', 'coverage-7-1001-0.json']);
+  expect(vfs.readdirSync('/cov')).toHaveLength(2);
   expect(coverage).toMatchObject({ edits: undefined, of: undefined, process: undefined });
 });
 
+it('what a program made of the globals has no part in it', () => {
+  const { vfs, told, cover } = measured();
+  cover();
+  vi.spyOn(JSON, 'stringify').mockReturnValue('stubbed');
+  vi.spyOn(Date, 'now').mockImplementation(() => {
+    throw new Error('stubbed');
+  });
+  vi.stubGlobal('performance', undefined);
+  vi.stubGlobal('TextEncoder', undefined);
+  try {
+    coverage.process?.write();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+  const [file] = vfs.readdirSync('/cov');
+  expect(JSON.parse(new TextDecoder().decode(vfs.readFileBytesSync(`/cov/${file?.name}`)))).toEqual(
+    {
+      result: [],
+      timestamp: expect.any(Number),
+    },
+  );
+  expect(told).toEqual([]);
+});
+
 it('a directory that cannot be made is told of, and the program goes on', () => {
-  vi.useFakeTimers({ now: 1000 });
   const { told, cover } = measured({ '/cov': 'a file' });
   cover();
   coverage.process?.write();
-  expect(told).toEqual(['ENOTDIR: Failed to write file /cov/coverage-7-1000-0.json\n']);
+  expect(told).toEqual([
+    expect.stringMatching(/^ENOTDIR: Failed to write file \/cov\/coverage-7-\d+-0\.json\n$/),
+  ]);
 });
 
 it('a second program of the realm is refused by name', () => {

@@ -218,7 +218,8 @@ export function keepSourceMap(file: string, source: string, module?: object): vo
   pending.set(name, new SafeWeakRef(maps));
   files.set(url, true);
   if (alias !== undefined) files.set(urlOf(alias), true);
-  if (throws) node();
+  // A program that measures may remove what it built before its end.
+  if (throws || coverage.process !== undefined) node();
 }
 
 /** Node's `getSourceMapErrorSource`: the place and the line of the source, the `^` below. */

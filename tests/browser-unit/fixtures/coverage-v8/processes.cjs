@@ -66,12 +66,20 @@ for (const mode of [
   'reject',
   'reallyExit',
   'take',
+  'signal',
+  'abort',
+  'replaced',
   'delete',
   'on exit',
 ])
   run(mode, ['covered.cjs', mode]);
 run('module', ['own.mjs']);
 run('source map', ['mapped.cjs']);
+fs.writeFileSync(
+  'gone.cjs',
+  "require('./mapped.cjs');\nrequire('node:fs').unlinkSync('mapped.map');\n",
+);
+run('source map gone', ['gone.cjs']);
 run('preload', ['-r', './pick.cjs', 'own.mjs']);
 run('empty', ['own.mjs'], { NODE_V8_COVERAGE: '' });
 run('from a file', ['--env-file=cov.env', 'own.mjs'], {});

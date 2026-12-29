@@ -492,6 +492,12 @@ function spawnViaSameRealm(
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
+  // Not run unmeasured: c8 would print an empty table.
+  if (env.NODE_V8_COVERAGE)
+    throw new NotImplementedError(
+      'NODE_V8_COVERAGE',
+      'a same-realm child runs in its parent realm and is not measured',
+    );
   const execution = buildChildExecutionPlan(parent.cwd, opts.cwd, args[0]);
   const resolvedArgs =
     execution.entryPath === undefined ? args.slice() : [execution.entryPath, ...args.slice(1)];

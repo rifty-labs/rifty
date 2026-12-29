@@ -3,7 +3,7 @@
  * command line's options, read once from the process it was given (`process.execArgv`, `argv`,
  * `env`) — whichever launcher made it. The one place an option takes effect.
  */
-import { loadBuiltin } from '@riftydev/io';
+import { loadBuiltin, unpooledFromString } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
@@ -21,6 +21,7 @@ import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import { coverProcess } from './node-members/index.ts';
 import { exitStateOf } from './process-lifecycle-events.ts';
+import { PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 
 interface StartingProcess {
   readonly pid?: number;
@@ -28,6 +29,7 @@ interface StartingProcess {
   readonly execArgv?: readonly string[];
   readonly env?: Record<string, string | undefined>;
   readonly stderr?: { write(text: string): unknown };
+  readonly [PROCESS_FDS]?: ProcessFdSources;
   removeAllListeners?(event: string): unknown;
   exit?(code: number): never;
 }
@@ -87,9 +89,17 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
       of: process,
       vfs,
       directory: env.NODE_V8_COVERAGE,
-      threadId: () => (loadBuiltin('worker_threads') as { threadId: number }).threadId,
+      threadId: () =>
+        worker ? (loadBuiltin('worker_threads') as { threadId: number }).threadId : 0,
       sourceMaps: sourceMapCache,
-      tell: (text) => process.stderr?.write(text),
+      tell: (text) => {
+        // Node writes to fd 2, not through a stream the program may have replaced.
+        try {
+          process[PROCESS_FDS]?.stderr?.write(unpooledFromString(text, 'utf8'));
+        } catch {
+          // Closed.
+        }
+      },
     });
   }
   if (named && program === undefined) assignMissing(env, found);

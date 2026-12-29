@@ -27,6 +27,24 @@ if (mode === 'take') {
   f(0);
   later();
 }
+// Of a signal it sends itself, once every listener has heard it.
+if (mode === 'signal') {
+  process.once('SIGTERM', () => {
+    f();
+    process.kill(process.pid, 'SIGTERM');
+  });
+  process.kill(process.pid, 'SIGTERM');
+  setTimeout(() => {}, 5000);
+}
+if (mode === 'abort') process.abort();
+// What a test leaves behind.
+if (mode === 'replaced') {
+  Date.now = () => {
+    throw new Error('stubbed');
+  };
+  JSON.stringify = () => 'stubbed';
+  for (const name of ['Date', 'performance', 'TextEncoder']) globalThis[name] = undefined;
+}
 if (mode === 'delete') process.env.NODE_V8_COVERAGE = undefined;
 if (mode === 'on exit') {
   process.on('exit', () => {

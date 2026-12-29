@@ -7,6 +7,14 @@ import type { FsSync } from '@riftydev/vfs';
 import { coverage } from '../module-loader/coverage-edits.ts';
 import { startPreciseCoverage, stopPreciseCoverage, takePreciseCoverage } from './profiler.ts';
 
+/** Before the program: what a test makes of them is still there at its end. */
+const { stringify } = JSON;
+const { now } = Date;
+const { max } = Math;
+const uptime = performance.now.bind(performance);
+const encoder = new TextEncoder();
+const encode = encoder.encode.bind(encoder);
+
 export interface CoveredProcess {
   /** Its end writes the last file. */
   readonly of: { readonly pid?: number };
@@ -20,7 +28,7 @@ export interface CoveredProcess {
 }
 
 export function coverProcess(process: CoveredProcess): void {
-  // A child in its parent's realm: the counters are one realm's.
+  // The counters are one realm's.
   if (coverage.edits)
     throw new NotImplementedError('NODE_V8_COVERAGE', 'one measured program of a realm at a time');
   startPreciseCoverage(process.of);
@@ -30,18 +38,18 @@ export function coverProcess(process: CoveredProcess): void {
     write() {
       const { vfs, directory, threadId, sourceMaps, tell } = process;
       // Two of one millisecond are two files.
-      last = Math.max(Date.now(), last + 1);
+      last = max(now(), last + 1);
       const path = `${directory}/coverage-${pid}-${last}-${threadId()}.json`;
       try {
         const taken = {
           result: takePreciseCoverage(),
-          timestamp: performance.now() / 1000,
+          timestamp: uptime() / 1000,
           'source-map-cache': sourceMaps(),
         };
         try {
           vfs.mkdirSync(directory, { recursive: true });
         } catch {} // The write says why.
-        vfs.writeFileSync(path, new TextEncoder().encode(JSON.stringify(taken)));
+        vfs.writeFileSync(path, encode(stringify(taken)));
       } catch (error) {
         tell(`${(error as { code?: string }).code}: Failed to write file ${path}\n`);
       }

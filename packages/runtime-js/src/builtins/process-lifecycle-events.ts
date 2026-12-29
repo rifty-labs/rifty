@@ -7,7 +7,7 @@ import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
-import { coverage } from '../module-loader/coverage-edits.ts';
+import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { formatFatalReport } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -329,10 +329,7 @@ export class NodeProcessExit {
     )
       throw signal;
 
-    if (coverage.of === this.#host.process) {
-      coverage.process?.write();
-      coverage.process = coverage.edits = undefined; // its realm may run another
-    }
+    endCoverage(this.#host.process);
     this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;
     this.onEnd?.();
