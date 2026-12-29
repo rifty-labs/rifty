@@ -97,6 +97,21 @@ export default {
       replaceMore();
       flags = allowed.size;
     }, () => flags);
+    const legacy = require('node:url');
+    let href;
+    first('url.parse', () => {
+      replaceObject();
+      const names = ['getOwnPropertyDescriptors', 'entries', 'keys', 'create'];
+      for (let i = 0; i < names.length; i++) {
+        taken[i] = [Object, names[i], Object[names[i]]];
+        Object[names[i]] = fail(names[i]);
+      }
+      taken[4] = [globalThis, 'XMLHttpRequest', globalThis.XMLHttpRequest];
+      taken[5] = [Array.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]];
+      Array.prototype[Symbol.iterator] = fail('iterator');
+      globalThis.XMLHttpRequest = fail('XMLHttpRequest');
+      href = legacy.format(legacy.parse('http://a.b:1/c?d=e#f'));
+    }, () => href);
     // Last: a program's replacements stay, as its comparisons run under them in Node too.
     const util = require('node:util');
     const assert = require('node:assert');

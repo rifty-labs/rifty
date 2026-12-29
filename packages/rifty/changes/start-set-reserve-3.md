@@ -1,0 +1,1 @@
+- The start bundle is 7 KB gzipped smaller: the first `url.parse` or `url.format` reads `node-members.js` (36 KB gzipped, before 30), and a sandbox without `toolchain` loads a chunk of the worker's with its first child process.

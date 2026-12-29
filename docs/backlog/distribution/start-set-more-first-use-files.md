@@ -76,7 +76,7 @@ inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, 
 | `readline` | 13.6 | Vite, Vitest, Prettier, inquirer, Sass, Next |
 | `perf_hooks` | 8.9 | all: the global `performance` |
 | `wasi` | 7.2 | none here; Vite 8 in rifty, in each rolldown thread: not taken (ADR-0640) |
-| `url.parse`/`format`/`resolve` | 6.6 | `url.format`: axios; the class `Url` needs wrappers, a frame each |
+| `url.parse`/`format`/`resolve` | 6.6 | taken 2026-12-29 (−5.1): the class `Url` stays, its methods come with the file |
 | `lib/zlib.js` | 6.1 | Express and most tools at `require` |
 | deep equality | 5.6 | taken 2026-12-27 |
 | `v8` serializer | 5.5 | wrappers, a frame each (ADR-0640) |

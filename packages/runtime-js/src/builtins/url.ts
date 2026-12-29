@@ -1,6 +1,6 @@
 /**
  * `node:url`. Legacy API (`Url`, `parse`, `resolve`, `resolveObject`, `format`): Node v24.16.0's
- * own `lib/url.js`, generated (ADR-0574, `url-legacy/`). WHATWG members: the realm's `URL` /
+ * own `lib/url.js`, generated (ADR-0574, `url-legacy/`), all but the class in `node-members.js` (ADR-0640). WHATWG members: the realm's `URL` /
  * `URLSearchParams`, rifty's POSIX file-URL conversions, and the domain helpers over the realm's host parser.
  */
 
@@ -12,8 +12,10 @@ import {
   fileURLFromResolvedPath,
   fileURLToPathPosix,
 } from '../internal/posix-file-url.ts';
+import { lateFrom, nodeMembers } from './node-members/index.ts';
 import { resolve as resolvePath } from './path.ts';
-import { legacy, toASCII } from './url-legacy/bindings.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { toASCII } from './url-legacy/bindings.ts';
 import { punycodeToCodePoints } from './url-legacy/to-ascii.ts';
 
 // No binding named `URL`/`URLSearchParams` here: a bundle holding one renames a bundled class of
@@ -73,11 +75,42 @@ function urlToHttpOptions(url: URL): object {
   return urlHttpOptions(url);
 }
 
-const { url: node } = legacy;
+/** Node's: `parseurl` (Express, Vite) makes one for each request, and reads no file. The key keeps its name in a minified bundle. */
+const { Url } = {
+  Url: function (this: Record<string, unknown>): void {
+    this.protocol = null;
+    this.slashes = null;
+    this.auth = null;
+    this.host = null;
+    this.port = null;
+    this.hostname = null;
+    this.hash = null;
+    this.search = null;
+    this.query = null;
+    this.pathname = null;
+    this.path = null;
+    this.href = null;
+  },
+};
+
+let made: ReturnType<ReturnType<typeof nodeMembers>['legacyUrl']> | undefined;
+const legacy = (): NonNullable<typeof made> => {
+  made ??= nodeMembers().legacyUrl(Url, {
+    NativeURL: URLConstructor as typeof URL | undefined,
+    toASCII,
+    publicNodeProcess,
+  });
+  return made;
+};
+Object.assign(
+  Url.prototype,
+  lateFrom(() => legacy().methods, 'parse format resolve resolveObject parseHost'),
+);
+const node = lateFrom(() => legacy().exports, 'parse resolve resolveObject format');
 
 // Node's key order; `fileURLToPathBuffer` is not a rifty member.
 const url = {
-  Url: node.Url,
+  Url,
   parse: node.parse,
   resolve: node.resolve,
   resolveObject: node.resolveObject,

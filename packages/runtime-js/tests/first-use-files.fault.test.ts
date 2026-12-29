@@ -222,7 +222,8 @@ describe('FileHandle, in node-members.js', () => {
   it('is read by the first fs.promises.open; without it none is opened or made', async () => {
     const fs = load('fs') as typeof import('node:fs');
     expect(await fs.promises.readFile('/from/a.txt', 'utf8')).toBe('a');
-    const failed = '`fs.promises.open`, `util.parseArgs`, `cluster` or a rare member of';
+    const failed =
+      '`fs.promises.open`, `url.parse`, `util.parseArgs`, `cluster` or a rare member of';
     for (let i = 0; i < 2; i++)
       await expect(fs.promises.open('/new.txt', 'w')).rejects.toThrow(failed);
     expect(fs.existsSync('/new.txt')).toBe(false);

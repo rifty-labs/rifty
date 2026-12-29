@@ -1,0 +1,2 @@
+- `url.parse`, `url.format`, `url.resolve` and the methods of the class `url.Url` are in `node-members.js` (36 KB gzipped): the first call reads it. `new url.Url()` reads nothing. Without the file that call fails, naming it and its URL.
+- What runs a child in its parent's thread is a chunk of the worker's build, loaded with the first such child; only a runtime without the toolchain starts one. Without the chunk the child ends with 1 and its stderr names it.
