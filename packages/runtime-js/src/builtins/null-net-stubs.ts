@@ -19,8 +19,8 @@ import {
 import { isIP } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
+import { wrapFunction } from './host-async-hold.ts';
 import { http2Constants } from './http2-constants.ts';
 import { lateMembers } from './node-members/index.ts';
 import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
@@ -226,21 +226,30 @@ export const dns = {
 Object.defineProperty(dns.lookup, kCustomPromisifyArgs, { value: ['address', 'family'] });
 Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostname', 'service'] });
 
-// `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
+/** As shipped: a child gets nothing of what the program does to its own. */
+const shipped = { ...dns, promises: { ...dns.promises } };
+
 /** A same-realm child's `dns`: `run` calls each function as the child, from a promise's continuation too. */
 export function childDnsModule(run: <T>(call: () => T) => T): typeof dns {
-  const bound = <T extends object>(module: T): T => {
-    const own = Object.getOwnPropertyDescriptors(module) as Record<string, PropertyDescriptor>;
-    for (const property of Object.values(own))
-      if (typeof property.value === 'function')
-        property.value = runtimeProxy(property.value as () => unknown, {
-          apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
-        });
-    return Object.defineProperties({}, own) as T;
-  };
-  return bound({ ...dns, promises: bound(dns.promises) });
+  // `dns` and `dns.promises` have some functions in common.
+  const own = new Map<unknown, unknown>();
+  const bound = <T extends object>(module: T): T =>
+    Object.fromEntries(
+      Object.entries(module).map(([name, value]) => {
+        if (typeof value === 'function' && !own.has(value))
+          own.set(
+            value,
+            wrapFunction(value as () => unknown, {
+              apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
+            }),
+          );
+        return [name, own.get(value) ?? value];
+      }),
+    ) as T;
+  return bound({ ...shipped, promises: bound(shipped.promises) });
 }
 
+// `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
 tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
 
 export const createTls = (): Record<string, unknown> => {
