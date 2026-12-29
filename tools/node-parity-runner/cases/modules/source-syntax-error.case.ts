@@ -21,6 +21,8 @@ const slips: Readonly<Record<string, string>> = {
   character: 'const a = 1 @ 2;\n',
   hashbang: '#!/usr/bin/env node\nlet x = ;\n',
   jsx: 'const a = <div/>;\n',
+  wide: `'1' + ${' '.repeat(3000)}+ a = 2;\n`,
+  declared: `const a = 1, ${'b,'.repeat(50)} c;\n`,
   crlf: 'const a = 1;\r\nlet x = ;\r\n',
 };
 const modules: Readonly<Record<string, string>> = {
@@ -31,6 +33,8 @@ const modules: Readonly<Record<string, string>> = {
   'm-with': 'with (a) {}\n',
   'm-after': "import fs from 'node:fs';\nexport default {\n  a: 1,,\n};\n",
   'm-slash': "import/ './a.mjs';\n",
+  'm-html': '<!-- a\nlet x = ;\n',
+  'm-target': 'console.log(new.target);\n',
   'm-return': 'const a = 1;\nreturn a;\n',
 };
 export default {
@@ -62,6 +66,9 @@ const shown = (error) => [error.name, error.message, error.code, error instanceo
     try { require('./' + file); console.log(file, 'ran'); } catch (error) { console.log('require', file, shown(error)); }
     await import('./' + file + '?again').then(() => console.log(file, 'ran'), (error) => console.log('import', file, shown(error)));
   }
+  Error.prepareStackTrace = (error, frames) => frames;
+  try { require('./value.cjs'); } catch (error) { console.log(error.name, error.message, Array.isArray(error.stack)); }
+  delete Error.prepareStackTrace;
   try { module._compile('let x = ;', '/virtual/file.js'); } catch (error) { console.log(shown(error)); }
 })();
 `,

@@ -14,28 +14,34 @@ const isParsers = (error: unknown): error is ModuleLoadError =>
 export const syntaxGap = (file: string, error: Error): NotImplementedError =>
   new NotImplementedError('module-loader.syntax', `${file}: ${error.message}`);
 
-/** The syntax file did not come (offline): still a `SyntaxError` that names the file, in the parser's words. */
-function unread(file: string, { message }: Error): SyntaxError {
-  const [, words = message, line] = /([^:]*?)(?: \((\d+):\d+\))?$/u.exec(message) ?? [];
-  const thrown = new SyntaxError(words.trim());
-  setFatalSource(thrown, `${file}${line === undefined ? '' : `:${line}`}\n`);
-  return thrown;
+/** `null`: the syntax file did not come (offline), or the text is too deep for it. */
+function ask<T>(question: (syntax: SourceSyntax) => T): T | null {
+  try {
+    return question(sourceSyntax());
+  } catch {
+    return null;
+  }
 }
 
-function open(): SourceSyntax | undefined {
-  try {
-    return sourceSyntax();
-  } catch {
-    return undefined;
-  }
+/** Then still a `SyntaxError` that names the file and, where the parser told it, the line; its own words. */
+function plain(file: string, error: Error, inStack: boolean): Error {
+  const [, words = error.message, line] = /([^:]*?)(?: \((\d+):\d+\))?$/u.exec(error.message) ?? [];
+  // Too deep a text is no wrong one.
+  if (words.includes('call stack')) return syntaxGap(file, error);
+  const thrown = new SyntaxError(words.trim());
+  const place = `${file}${line === undefined ? '' : `:${line}`}\n`;
+  if (inStack) {
+    thrown.stack = `${place}\n${thrown.stack}`;
+    markFatalDecorated(thrown);
+  } else setFatalSource(thrown, place);
+  return thrown;
 }
 
 /** `error`: what stopped the compilation of `code`. */
 export function cjsSyntaxError(error: unknown, code: string, filename: string): unknown {
   if (!isParsers(error) && !(error instanceof SyntaxError)) return error;
-  const syntax = open();
-  if (syntax === undefined) return unread(filename, error);
-  const refused = syntax.commonJsError(code, filename);
+  const refused = ask((syntax) => syntax.commonJsError(code, filename));
+  if (refused === null) return plain(filename, error, true);
   if (refused === undefined) return syntaxGap(filename, error);
   // Node's `stack` has the place, the report prints it from there.
   markFatalDecorated(refused);
@@ -45,9 +51,8 @@ export function cjsSyntaxError(error: unknown, code: string, filename: string): 
 /** `error`: rifty's parser's. A module's `stack` has no place: Node's report alone tells it. */
 export function esmSyntaxError(error: unknown, code: string, url: string): unknown {
   if (!isParsers(error)) return error;
-  const syntax = open();
-  if (syntax === undefined) return unread(url, error);
-  const refused = syntax.moduleError(code, url);
+  const refused = ask((syntax) => syntax.moduleError(code, url));
+  if (refused === null) return plain(url, error, false);
   if (refused === undefined) return syntaxGap(url, error);
   const [words, place] = refused;
   const thrown = new SyntaxError(words);

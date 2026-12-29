@@ -67,17 +67,17 @@ const TOKEN =
   /^(?:\.?\d[\w.]*|[\w$]+|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\$]|\$(?!\{))*(?:`|\$\{)?|\/\*.*|.)/s;
 /** V8 marks the last token it has read. */
 const READ =
-  /^(?:missing \) after|Missing (?:initializer in const|catch or|\} in)|await is only|Function statements|Private field)/;
+  /^(?:missing \) after|Missing (?:initializer in (?:const|(?:await )?using)|catch or|\} in)|await is only|Function statements|Private field)/;
 /** What a token starts with that the message names by its kind. */
 const KINDS: Readonly<Record<string, RegExp>> = {
   string: /^["']/,
   number: /^\.?\d/,
   template: /^`/,
 };
-/** The left-hand side of an assignment. */
-const TARGET = /^.*?(?=\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>]))/s;
+/** An assignment's operator. */
+const ASSIGNS = /(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>])/;
 const REGEXP = /^\/(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\\/[])*\/\w*|^./;
-const PATTERN = /\b(?:const|let|var)\s+((?:(?!\b(?:const|let|var)\s).)*\S)\s*$/s;
+const DECLARES = /\b(?:const|let|var)\s+/g;
 
 /** V8's position of the expression that the last of `tokens` ends: of a call, the name before `(`. */
 function expressionStart(tokens: readonly Token[]): number {
@@ -133,11 +133,16 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
     return at(skip(next + (/^(?:break|continue)/.exec(code.slice(next))?.[0].length ?? 0)));
   if (message.startsWith('Malformed arrow') && before)
     return [expressionStart(tokens.slice(0, tokens.indexOf(before) + 1)), before.start];
-  if (message.startsWith('Invalid left-hand side in assignment')) return at(pos, TARGET);
+  if (message.startsWith('Invalid left-hand side in assignment')) {
+    const rest = code.slice(pos);
+    const { index } = ASSIGNS.exec(rest) ?? { index: 0 };
+    return [pos, pos + rest.slice(0, index).trimEnd().length];
+  }
   if (message.startsWith('Missing initializer in destructuring')) {
-    const [all = '', pattern = ''] = PATTERN.exec(code.slice(0, pos)) ?? [];
-    const start = pos - all.length + all.indexOf(pattern);
-    return [start, start + pattern.length];
+    const before = code.slice(0, pos);
+    let start = pos;
+    for (const { 0: word, index } of before.matchAll(DECLARES)) start = index + word.length;
+    return [start, before.trimEnd().length];
   }
   if (/^Cannot use 'import\.meta'/.test(message)) return at(code.indexOf('meta', pos));
   // One character of a name declared twice.
@@ -160,8 +165,11 @@ export function placeAbove(message: string, code: string, stop: Stop, script: Pl
   const [line = ''] = lines(code.slice(start));
   const endColumn = (lines(code.slice(0, end)).at(-1) as string).length;
   // Node's: nothing where the mark ends on another line, before the column it starts at.
+  // And room for 1020 characters.
   const mark =
-    endColumn < own.length ? '' : own.replace(/[^\t]/g, ' ') + '^'.repeat(endColumn - own.length);
+    endColumn < own.length
+      ? ''
+      : (own.replace(/[^\t]/g, ' ') + '^'.repeat(endColumn - own.length)).slice(0, 1020);
   const head = `${script.filename ?? 'evalmachine.<anonymous>'}:${before.length + (script.lineOffset ?? 0)}`;
   return `${head}\n${own}${line}\n${mark}\n`;
 }

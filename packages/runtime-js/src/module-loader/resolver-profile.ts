@@ -111,16 +111,24 @@ export function detectJavaScriptKind(
 /** Node's syntax detection of a file no package type classifies: ES module only if it fails as CommonJS and parses as one, or breaks there on module syntax. */
 export function detectSyntax(source: string): 'cjs' | 'esm' {
   if (parsesAsCommonJs(source)) return 'cjs';
-  return parsesWithAcorn(source, 'module') || isBrokenEsModule(source) ? 'esm' : 'cjs';
+  return parsesWithAcorn(source, 'module') || breaksOnModuleSyntax(source, CJS_WRAPPER_PARAMS)
+    ? 'esm'
+    : 'cjs';
 }
+
+/** No CommonJS, and a whole ES module: `-e` strips the types of a text that is neither. */
+export const isWholeEsModule = (source: string): boolean =>
+  !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module');
 
 /**
  * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
  * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
  */
-export function isBrokenEsModule(source: string): boolean {
+export const isBrokenEsModule = (source: string): boolean => breaksOnModuleSyntax(source, '');
+
+function breaksOnModuleSyntax(source: string, params: string): boolean {
   try {
-    new HostFunction(stripLeadingHashbang(source));
+    new HostFunction(params, stripLeadingHashbang(source));
     return false;
   } catch (error) {
     return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(

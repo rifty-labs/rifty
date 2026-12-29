@@ -116,6 +116,7 @@ const MODULE_ONLY: readonly (readonly [RegExp, string])[] = [
   [/^'return' outside of function$/u, 'Illegal return statement'],
   [/^Duplicate export '(.*)'$/u, "Duplicate export of '$1'"],
   [/^(Export '.*' is not defined)$/u, '$1 in module'],
+  [/^'new\.target' can only.*$/u, 'new.target expression is not allowed here'],
 ];
 
 /** V8's words for a token it did not expect. */
@@ -154,9 +155,11 @@ interface ModuleParser {
  * V8's words for the fault of a module acorn refuses. No host compiles module source without
  * running it, so V8 reads it as a strict async body, `import` and `export` blanked up to the fault.
  */
-function moduleFault(source: string, place: Place): string {
+function moduleFault(source: string, place: Place): string | undefined {
   const { message, pos } = place;
   for (const [acorn, v8] of MODULE_ONLY) if (acorn.test(message)) return message.replace(acorn, v8);
+  if (/^(?:<!--|-->)/u.test(source.slice(pos, pos + 4)))
+    return 'HTML comments are not allowed in modules';
   if (message.startsWith("'import' and 'export' may only"))
     return unexpected(source, source.startsWith('import', pos) ? pos + 6 : pos);
   const cuts: { readonly start: number; end: number; text: string }[] = [];
@@ -195,15 +198,21 @@ function moduleFault(source: string, place: Place): string {
     body += source.slice(from, start) + text;
     from = end;
   }
+  let accepted: boolean;
   try {
     new AsyncFunction(`"use strict";${body}${source.slice(from)}`);
+    accepted = true;
   } catch (fault) {
+    // The realm's constructor may have routed the text by rifty's parser once V8 has taken it.
+    accepted = !(fault instanceof SyntaxError);
     const words = (fault as Error).message;
     const closed = closing(source, place, words);
     if (closed !== null) return closed;
     if (words.startsWith('await is only valid')) return 'Unexpected reserved word';
-    if (!MODULE_SYNTAX.includes(words)) return words;
+    if (!accepted && !MODULE_SYNTAX.includes(words)) return words;
   }
+  // The blanked imports hide what they declare; else it is syntax only V8 knows.
+  if (accepted) return message.endsWith('has already been declared') ? message : undefined;
   if (message === 'Unexpected token') return unexpected(source, pos);
   if (/^(?:Unterminated string|Unexpected character)/.test(message))
     return 'Invalid or unexpected token';
@@ -217,40 +226,15 @@ function moduleWords(source: string): string | undefined {
   return place === null ? undefined : moduleFault(body, place);
 }
 
-/** `isModule`: Node's detection for a file of no type. */
-function faultOf(
-  source: string,
-  format: 'module' | 'commonjs' | undefined,
-  isModule: (source: string) => boolean,
-): unknown {
-  // A hashbang line is a comment to V8 at the start of input only.
-  const body = source.replace(/^#!/u, '//');
-  if (format === 'module') {
-    const place = placeOf('', source, 'module');
-    return place === null ? undefined : new SyntaxError(moduleFault(body, place));
-  }
-  try {
-    new Function(...COMMONJS_PARAMS, body);
-    return undefined;
-  } catch (fault) {
-    if (!(fault instanceof SyntaxError)) return fault;
-    if (format === undefined) {
-      if (MODULE_SYNTAX.includes(fault.message)) return undefined;
-      if (isModule(source)) return undefined;
-    }
-    const place = placeOf('', source, 'commonjs');
-    const closed = place && closing(source, place, fault.message);
-    return closed ? new SyntaxError(closed) : fault;
-  }
-}
-
 /** V8's error for a CommonJS file, Node's place in its `stack`; none for a text V8 takes. */
 function commonJsError(code: string, filename: string): SyntaxError | undefined {
   const text = code.replace(/^#!/, HASHBANG);
   const script = { code, filename, lineOffset: 0, columnOffset: 0, importModule: undefined };
   const refused = unknownBody(text, COMMONJS_PARAMS, new SyntaxError(), script, commonJsError);
   if (!(refused instanceof SyntaxError)) return undefined;
-  if (!refused.stack?.startsWith(filename)) refused.stack = `${filename}\n\n${refused.stack}`;
+  // A program's own `prepareStackTrace` may have made it no text.
+  if (typeof refused.stack === 'string' && !refused.stack.startsWith(filename))
+    refused.stack = `${filename}\n\n${refused.stack}`;
   return refused;
 }
 
@@ -265,5 +249,5 @@ function moduleError(
   return [words, placeAbove(words, code, stop, { filename: url, lineOffset: 0 })];
 }
 
-export const sourceSyntax = { placeOf, faultOf, commonJsError, moduleError };
+export const sourceSyntax = { placeOf, commonJsError, moduleError };
 export type SourceSyntax = typeof sourceSyntax;

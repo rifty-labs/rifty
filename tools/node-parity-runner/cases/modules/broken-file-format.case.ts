@@ -12,6 +12,7 @@ const FILES: Readonly<Record<string, string>> = {
   'meta-first.js': 'const u = import.meta.url;\nlet x = ;\n',
   'await-first.js': 'await 1;\nlet x = ;\n',
   'no-module.js': 'const a = 1;\nlet x = ;\n',
+  'wrapper-name.js': 'const require = 2;\nexport const a = ;\n',
   'typed/export.js': 'export const a = 1;\nlet x = ;\n',
 };
 export default {

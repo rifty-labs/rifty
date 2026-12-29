@@ -84,11 +84,32 @@ it('a syntax error reads it, and without it is still a SyntaxError that names th
   };
   const cjs = () => caught(() => require('/a.cjs', '/main.cjs'));
   const esm = () => caught(() => load('/a.mjs', '/main.mjs'));
-  expect(await cjs()).toBe("/a.cjs\nSyntaxError: Unexpected token ';'");
+  expect(await cjs()).toBe("/a.cjs\n\nSyntaxError: Unexpected token ';'");
   expect(await esm()).toBe('file:///a.mjs:2\nSyntaxError: Unexpected token');
   put();
   expect(await cjs()).toBe("/a.cjs:1\nlet x = ;\n        ^\n\nSyntaxError: Unexpected token ';'");
   expect(await esm()).toBe(
     "file:///a.mjs:2\nlet x = ;\n        ^\nSyntaxError: Unexpected token ';'",
   );
+});
+
+it('a text V8 takes and rifty does not is a gap that names the file; a wide line takes no time', async () => {
+  put();
+  const { createModuleLoader } = await import('../../src/module-loader/index.ts');
+  const { MemoryFsSync } = await import('@riftydev/vfs/internal');
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/late.mjs': 'export function update() { f()++; }',
+    '/late.cjs': 'function update() { f()++; } // import',
+    '/wide.cjs': `'1' + ${' '.repeat(256_000)}+ a = 2;`,
+  });
+  const { require, import: load } = createModuleLoader(vfs);
+  await expect(load('/late.mjs', '/main.mjs')).rejects.toThrow(
+    'Not implemented: module-loader.syntax (file:///late.mjs: ',
+  );
+  expect(() => require('/late.cjs', '/main.cjs')).toThrow(
+    'Not implemented: module-loader.syntax (/late.cjs: ',
+  );
+  // Quadratic work on it takes over a minute: the hang guard's.
+  expect(() => require('/wide.cjs', '/main.cjs')).toThrow('Invalid left-hand side in assignment');
 });

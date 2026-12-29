@@ -1,10 +1,8 @@
 /**
  * `node --check` (Node `internal/main/check_syntax`): the program compiled as Node would load it,
- * never run or linked. Its fault: `builtins/vm/source-syntax.ts`.
+ * never run or linked. Its fault: `module-loader/source-error.ts`.
  */
 import type { FsSync } from '@riftydev/vfs';
-import type { markFatalDecorated } from '../../builtins/fatal-report.ts';
-import type { sourceSyntax } from '../../builtins/vm/scope-engine-file.ts';
 import type { refuseImportFormat } from '../../module-loader/import-format-gap.ts';
 import type { createPkgCache, findPackageScope } from '../../module-loader/package-scope.ts';
 import type {
@@ -13,10 +11,12 @@ import type {
   packageTypeOf,
 } from '../../module-loader/resolved-module-read.ts';
 import type { detectJavaScriptKind } from '../../module-loader/resolver-profile.ts';
+import type { cjsSyntaxError, esmSyntaxError } from '../../module-loader/source-error.ts';
+import type { HostFunction } from '../host-function.ts';
 
 /** The bundle's own, of `module-loader/check-syntax.ts`. */
 export interface SyntaxTools {
-  readonly markFatalDecorated: typeof markFatalDecorated;
+  readonly HostFunction: typeof HostFunction;
   readonly refuseImportFormat: typeof refuseImportFormat;
   readonly createPkgCache: typeof createPkgCache;
   readonly findPackageScope: typeof findPackageScope;
@@ -24,7 +24,10 @@ export interface SyntaxTools {
   readonly nodeExtname: typeof nodeExtname;
   readonly packageTypeOf: typeof packageTypeOf;
   readonly detectJavaScriptKind: typeof detectJavaScriptKind;
-  readonly sourceSyntax: typeof sourceSyntax;
+  readonly cjsSyntaxError: typeof cjsSyntaxError;
+  readonly esmSyntaxError: typeof esmSyntaxError;
+  /** What rifty's parser says of a module it does not take. */
+  readonly moduleRefusal: (source: string, name: string) => unknown;
 }
 
 export type CheckedProgram =
@@ -32,6 +35,8 @@ export type CheckedProgram =
   | { readonly module: boolean };
 
 type Format = 'module' | 'commonjs' | undefined;
+
+const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
 /**
  * Node's `defaultGetFormat`; every other known extension compiles as CommonJS. TypeScript is not
@@ -69,16 +74,18 @@ export async function checkNodeSyntax(
     : program.module
       ? 'module'
       : 'commonjs';
-  const { faultOf, placeOf } = tools.sourceSyntax();
-  const fault = faultOf(
-    source,
-    format,
-    (text) => tools.detectJavaScriptKind(undefined, text, true) === 'esm',
-  );
-  if (fault === undefined) return;
-  if (fault instanceof SyntaxError) {
-    tools.markFatalDecorated(fault);
-    fault.stack = `${placeOf(name, source, format === 'module' ? 'module' : 'commonjs', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
+  if (format === 'module') {
+    const refused = tools.moduleRefusal(source, name);
+    if (refused === undefined) return;
+    throw tools.esmSyntaxError(refused, source, name);
   }
-  throw fault;
+  try {
+    // A hashbang line is a comment to V8 at the start of input only.
+    new tools.HostFunction(...COMMONJS_PARAMS, source.replace(/^#!/u, '//'));
+  } catch (refused) {
+    // ES module syntax in a file of no type is no fault.
+    if (format === undefined && tools.detectJavaScriptKind(undefined, source, true) === 'esm')
+      return;
+    throw tools.cjsSyntaxError(refused, source, name);
+  }
 }
