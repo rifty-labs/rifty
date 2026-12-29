@@ -14,7 +14,7 @@ const ANSWERED_BY = { 'Rifty-Sync-Fs': 'v1' };
 
 export interface SyncFsBridge {
   readonly endpoint: string;
-  /** False when the SW answers that it has no preview routing; an SW from before `parts` has it. */
+  /** False when the SW answers that it has no preview routing; an answer without `parts` (stock's older `sw.js`) reads as true. */
   readonly routesPreview: boolean;
   dispose(): void;
 }

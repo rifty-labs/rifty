@@ -201,7 +201,7 @@ export function createTransportErrorToken(): string {
 
 /**
  * On the SW scope while preview routing is installed there: the sync-fs handshake states the part by
- * it. A registered symbol: a host bundles the two parts from separate entries (ADR-0622).
+ * it. A registered symbol: the package root and `internal/*` hold a copy of this module each (ADR-0622).
  */
 export const ROUTES_PREVIEW = Symbol.for('rifty.service-worker.routes-preview.v1');
 
