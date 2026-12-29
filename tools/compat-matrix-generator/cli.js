@@ -538,7 +538,7 @@ const matrices = [
       [
         '`clone --recursive` / `--recurse-submodules`, `-b` / `--branch`, `-n` / `--no-checkout`',
         '⚠️',
-        'Recursion writes `submodule.active = .`. A branch wins over a tag of the same name, the default one too. `-b` also takes a tag, without the advice on a detached HEAD. With `-n` the clone has HEAD but no index or working files, and the next `checkout` or `switch` writes them (a bare `git checkout` does not). Recursive clone refuses a submodule pathspec or a gitlink in the selected tree before writing working files, even with `-n` (`git.clone.recurse-submodules`, 128). It removes a destination it created. Git skips submodules with `-n` and keeps the parent after a submodule download fails (1).',
+        'Recursion writes `submodule.active = .`. A branch wins over a tag of the same name, the default one too. `-b` also takes a tag, without the advice on a detached HEAD. With `-n` the clone has HEAD but no index or working files, and the next `checkout` or `switch` writes them. Recursive clone refuses a submodule pathspec or a gitlink in the selected tree before writing working files, even with `-n` (`git.clone.recurse-submodules`, 128). It removes a destination it created. Git skips submodules with `-n` and keeps the parent after a submodule download fails (1).',
       ],
       [
         '`corsProxy`',
@@ -569,7 +569,7 @@ const matrices = [
       [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
         '⚠️',
-        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `--build-options` prints the version, default ref format and hash. `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. A server whose HEAD is detached at a tag: the clone fails. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; `clone --bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
+        "`git version 2.53.0`, the git whose text and codes rifty's are compared with. `--build-options` prints the version, default ref format and hash. `--git-dir`, `--work-tree`, `-p` and others → `NotImplementedError('git.<x>')`. A wrong line of `tag`, `mv` or `clone` is refused with git's text and code. `clone --depth` takes one branch, as git does; an annotated tag of a one-branch clone is two requests of its own. A clone of an empty repository is on `main`, whatever the server calls its branch. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` that name another repository than the one found → `NotImplementedError('git.GIT_DIR')`. `mv` leaves what is not staged unstaged; `clone --bare`, `-o` and others → `NotImplementedError('git.<verb>.<x>')`. " +
           'Repo discovery walks up to `.git/HEAD`; cwd-relative pathspecs are translated to root-relative paths for add/diff/log/checkout/restore/reset/rm/mv. Writers take bracketed names such as `app/[slug]/page.tsx` literally and refuse patterns that would also take another path (`git.<verb>.glob-pathspec`, `git.reset.pathspec-magic`). Output paths remain repo-root-relative like the existing porcelain surface',
       ],
       [

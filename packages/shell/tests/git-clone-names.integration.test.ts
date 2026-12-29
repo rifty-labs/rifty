@@ -1,9 +1,10 @@
 /** The branch a clone checks out beside a tag of its name, and what a later checkout makes of `-n`. */
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
+import { gitHttpBackend, gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, native, root, save, state } from './_host-git.ts';
 
 const real = gitHttpBackendAvailable();
@@ -106,12 +107,20 @@ it.runIf(real)('checkout main after the clone stays on the branch', async () => 
 });
 
 const after: [line: string, file?: string][] = [
+  ['checkout'],
   ['checkout main'],
   ['checkout side'],
   ['checkout v1'],
   ['switch main'],
   ['checkout -b x'],
   ['checkout -b x v1'],
+  ['checkout --detach'],
+  ['switch --detach'],
+  ['switch --detach HEAD'],
+  ['switch -C x'],
+  ['checkout -B x'],
+  ['checkout side', 'added'],
+  ['switch --detach', 'item'],
   ['checkout main', 'item'],
   ['checkout side', 'other'],
 ];
@@ -119,4 +128,37 @@ for (const [line, file] of after)
   it.runIf(real)(`clone -n, then ${line}${file ? ` over a file ${file}` : ''}`, async () => {
     const { git, rifty } = await cloned('v1', ['-n'], [line], file);
     expect(rifty).toEqual(git);
+  });
+
+it.runIf(real)('clone -b of an empty repository finds no branch', async () => {
+  new Repo(join(root, 'empty')).mkdir('.').git('init', '-qb', 'main');
+  installMemoryFs();
+  const shell = new Shell({ cwd: '/', env: ENV });
+  const url = `http://localhost:${served.port}/empty/.git`;
+  const git = native(root, ['clone', '-q', '-b', 'main', `file://${root}/empty`, 'none']);
+  const rifty = await shell.run(`git clone -q -b main ${url} r`);
+  expect([rifty.exitCode, rifty.stderr]).toEqual([git.code, git.err]);
+  expect((await shell.run('test -e r')).exitCode).toBe(1);
+});
+
+// The branch is asked for by the first request, the tag by the second.
+for (const broken of [1, 2])
+  it.runIf(real)(`clone -b <tag>, request ${broken} fails: said so, nothing left`, async () => {
+    let request = 0;
+    const { server, port } = await startGitServer(root, (env) =>
+      ++request === broken
+        ? { cgi: spawn('printf', ['Status: 500\\r\\n\\r\\n']) }
+        : gitHttpBackend(env),
+    );
+    try {
+      installMemoryFs();
+      const shell = new Shell({ cwd: '/', env: ENV });
+      const run = await shell.run(`git clone -q -b v1 http://localhost:${port}/v1/.git r`);
+      expect(run.exitCode).toBe(128);
+      expect(run.stderr).toContain('500');
+      expect(request).toBe(broken);
+      expect((await shell.run('test -e r')).exitCode).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });

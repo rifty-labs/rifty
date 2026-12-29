@@ -48,8 +48,6 @@ export async function cloneInto(
   /** The host's word on the files of a commit, before the first is written. */
   preflight: (refs: string[]) => Promise<void>,
 ): Promise<{ empty: boolean }> {
-  const selected = args.ref?.startsWith('refs/heads/') ? args.ref : undefined;
-  const name = selected?.slice('refs/heads/'.length);
   const file = { fs: fileFs, dir };
   const url = escapedLogin(args.url);
   // An empty repository leaves the name of its branch unsaid.
@@ -63,8 +61,10 @@ export async function cloneInto(
   else await setSetting(fileFs, dir, 'remote.origin.fetch', fetchOf('origin'));
   if (saveProxy && net.corsProxy)
     await setSetting(fileFs, dir, 'http.corsProxy', withoutLogins(net.corsProxy, [net.corsProxy]));
-  const absent = `fatal: Remote branch ${name} not found in upstream origin`;
-  const bring = (ref = args.ref) =>
+  const { branch: named } = args;
+  const absent = `fatal: Remote branch ${named} not found in upstream origin`;
+  const wanted = named === undefined ? args.ref : `refs/heads/${named}`;
+  const bring = (ref = wanted) =>
     git.fetch({
       ...{ fs, dir, ...net, remote: 'origin', url, ref },
       singleBranch: args.singleBranch,
@@ -73,31 +73,30 @@ export async function cloneInto(
     });
   let tagged = false;
   const { defaultBranch, fetchHead } = await bring().catch((error: unknown) => {
-    if (!selected || !isMissingThere(error, selected)) throw error;
-    // No such branch: git takes a tag then.
-    const tag = `refs/tags/${name}`;
+    if (named === undefined || !isMissingThere(error, `refs/heads/${named}`)) throw error;
+    const tag = `refs/tags/${named}`;
     tagged = true;
     return bring(tag).catch((error: unknown) => {
       throw isMissingThere(error, tag) ? new Error(absent) : error;
     });
   });
   if (fetchHead === null) {
-    if (selected) throw new Error(absent);
+    if (named !== undefined) throw new Error(absent);
     await (await follow(file, 'main', { remote: 'origin', branch: 'main' }))();
     if (args.singleBranch) await narrow(file, 'main');
     return { empty: true };
   }
   // HEAD of the remote can be a commit, even one with a tag, and then it is one here.
   const branch = defaultBranch?.startsWith('refs/heads/') ? defaultBranch : fetchHead;
-  let ref = tagged ? fetchHead : args.ref || branch;
-  const short = ref.replace(/^refs\/heads\//, '');
-  const tracking = `refs/remotes/origin/${short}`;
-  const value = await git.resolveRef({ fs, dir, ref: tracking }).catch(orAbsent);
-  if (value !== undefined) {
+  let ref = tagged ? fetchHead : wanted && wanted !== 'HEAD' ? wanted : branch;
+  const full = ref.startsWith('refs/heads/');
+  if (full || (await git.resolveRef({ fs, dir, ref }).catch(orAbsent)) === undefined) {
+    const name = ref.replace(/^refs\/heads\//, '');
+    const value = await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${name}` });
     // In full: isomorphic-git takes a tag before a branch of the same name.
-    ref = `refs/heads/${short}`;
-    await git.writeRef({ fs, dir, ref, value });
-    await (await follow(file, short, { remote: 'origin', branch: short }))();
+    ref = `refs/heads/${name}`;
+    await git.writeRef({ fs, dir, ref, value, force: true });
+    await (await follow(file, name, { remote: 'origin', branch: name }))();
   }
   // The files come last: what may still fail, fails before them. A host may refuse the paths.
   await git.checkout({ fs, dir, ref, noCheckout: true, track: false });

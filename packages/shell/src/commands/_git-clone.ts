@@ -80,14 +80,14 @@ interface ClonePlan {
   readonly noTags: boolean;
   readonly noCheckout: boolean;
   readonly recurseSubmodules: boolean;
-  readonly ref?: string;
+  readonly branch?: string;
 }
 
 export function parseClone(args: readonly string[]): ClonePlan {
   const { options, operands } = parseOptions(CLONE, args.slice(1));
   const on: Record<string, boolean> = { quiet: false, tags: true, checkout: true };
   let depth: number | undefined;
-  let ref: string | undefined;
+  let branch: string | undefined;
   let recurseSubmodules = false;
   for (const { name, value } of options) {
     const bare = name.replace(/^no-/, '');
@@ -97,7 +97,7 @@ export function parseClone(args: readonly string[]): ClonePlan {
       recurseSubmodules = name === bare;
     } else if (name === 'branch') {
       if (!value) throw lacking(CLONE, 'branch');
-      ref = value;
+      branch = value;
     } else if (name === 'depth' && value !== undefined) {
       if (!/^-?\d+$/.test(value))
         throw new GitUsageError(`transport: invalid depth option '${value}'`, 128);
@@ -116,7 +116,7 @@ export function parseClone(args: readonly string[]): ClonePlan {
     noTags: !on.tags,
     noCheckout: !on.checkout,
     recurseSubmodules,
-    ...(ref === undefined ? {} : { ref }),
+    ...(branch === undefined ? {} : { branch }),
     ...(dir === undefined ? {} : { dir }),
     ...(depth === undefined ? {} : { depth }),
   };
@@ -208,7 +208,7 @@ export async function doClone(
     if (!quiet) ctx.stderr.write(`Cloning into '${display}'...\n`);
     const { empty } = await gitAt(target).clone({
       url,
-      ...(plan.ref && { ref: `refs/heads/${plan.ref}` }),
+      ...(plan.branch && { branch: plan.branch }),
       ...(plan.recurseSubmodules && { recurseSubmodules: true }),
       ...(plan.noCheckout && { noCheckout: true }),
       ...(depth !== undefined ? { depth } : {}),

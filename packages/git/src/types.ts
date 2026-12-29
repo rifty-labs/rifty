@@ -120,7 +120,10 @@ export interface MakeGitOptions {
 /** Args for `clone()` — smart-HTTP only (transport guarded). */
 export interface CloneArgs {
   url: string;
+  /** A ref of the server; a short one is a tag before a branch. */
   ref?: string;
+  /** `-b`, in place of `ref`: a branch by its name, else the tag of that name. */
+  branch?: string;
   singleBranch?: boolean;
   depth?: number;
   noTags?: boolean;
@@ -225,6 +228,8 @@ export type CheckoutInput =
       force?: boolean;
       /** Leave HEAD on the commit even when `ref` names a branch. */
       detach?: boolean;
+      /** `git switch` without a commit: where there is no index it writes no files. */
+      refsOnly?: boolean;
       /** Absolute directory of the caller: it stays when the switch empties it. */
       cwd?: string;
     }
