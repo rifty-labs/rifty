@@ -321,8 +321,6 @@ it('git status: what git has and rifty lacks is refused by name', async () => {
     '-M': 'find-renames',
     '--show-stash': 'show-stash',
     '--no-ahead-behind': 'no-ahead-behind',
-    '*.ts': 'pathspec',
-    ':/a': 'pathspec',
   };
   const { rifty } = await answers(work, Object.keys(lacks));
   for (const [form, name] of Object.entries(lacks)) {

@@ -70,6 +70,10 @@ export async function getSetting(
 export const getSwitch = (fs: GitFs, dir: string, key: string): Promise<string | undefined> =>
   getSetting(fs, dir, key, 'true');
 
+/** Off: a file of the target's text stands for a link. */
+export const tracksLinks = async (fs: GitFs, dir: string) =>
+  configBoolean((await getSwitch(fs, dir, 'core.symlinks')) ?? 'true') !== false;
+
 export const tracksFileMode = async (fs: GitFs, dir: string) =>
   configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
 

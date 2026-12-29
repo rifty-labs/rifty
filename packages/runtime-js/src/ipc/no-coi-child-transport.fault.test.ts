@@ -3,9 +3,16 @@
  * `XMLHttpRequest` is an absent browser API in Node; the answers are the ones
  * the rifty SW (marked) or a host's server (unmarked) gives.
  */
-import { encodeReply, encodeRequest } from '@riftydev/kernel';
+import { decodeReply, encodeReply, encodeRequest } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNoCoiChildSyncApi } from './no-coi-child-transport.ts';
+import {
+  answerNoCoiChild,
+  createNoCoiChildSyncApi,
+  heldTicket,
+  noCoiRouteCaller,
+  openNoCoiChildRoute,
+  setNoCoiChildTransport,
+} from './no-coi-child-transport.ts';
 import { noCoiOwnerUnanswered } from './owner-unanswered.ts';
 
 function answering(status: number, headers: Record<string, string>, body: Uint8Array) {
@@ -109,6 +116,40 @@ describe('an endpoint from a SW that predates the marks (still active after an u
     expect(() => call(status, {}, text, LEGACY)).toThrow(
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
+  });
+});
+
+describe('an answer the disk had no room for (ADR-0737)', () => {
+  it('is taken through the Service Worker by its number, and its question is not asked again', async () => {
+    setNoCoiChildTransport({ endpoint: MARKING, workerUrl: 'w' });
+    const child = openNoCoiChildRoute(false);
+    const caller = new URL(child.transport.endpoint).searchParams.get('caller') as string;
+    const { hold } = noCoiRouteCaller(child.transport.endpoint) as {
+      hold(number: number, answer: Uint8Array): void;
+    };
+    const asked: Uint8Array[] = [];
+    vi.stubGlobal(
+      'XMLHttpRequest',
+      class extends answering(200, { ...sw, ...octets }, encodeReply({ ok: true, value: 'big' })) {
+        override send(body?: Uint8Array) {
+          asked.push(body as Uint8Array);
+          super.send();
+        }
+      },
+    );
+    expect(createNoCoiChildSyncApi(MARKING, () => 258).call('stat', {})).toBe('big');
+    expect(asked).toEqual([Uint8Array.of(2, 1, 0, 0)]);
+    // The page was blocked: the child gave up on 257, whose request comes when 258 is held.
+    hold(258, encodeReply({ ok: true, value: 'big' }));
+    expect(heldTicket(0xfffffffe)).toEqual(Uint8Array.of(254, 255, 255, 255));
+    const take = async (number: number) =>
+      decodeReply(await answerNoCoiChild(heldTicket(number), caller));
+    const gone = { message: 'this answer is no longer held; mutation outcome unknown' };
+    expect(await take(257)).toMatchObject({ ok: false, error: gone });
+    vi.stubGlobal('DataView', undefined);
+    expect(await take(258)).toEqual({ ok: true, value: 'big' });
+    expect(await take(258)).toMatchObject({ ok: false, error: gone });
+    child.close();
   });
 });
 

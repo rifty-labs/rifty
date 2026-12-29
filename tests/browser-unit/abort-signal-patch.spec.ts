@@ -7,6 +7,7 @@ import {
   ABORT_SIGNAL_DECLARED_PROGRAM,
   ABORT_SIGNAL_ENGINE_FACTS_PROGRAM,
   ABORT_SIGNAL_PARITY_PROGRAM,
+  GC_BOUNDS_KIB,
 } from './fixtures/abort-signal-patch-programs.ts';
 
 function runNodeJson(code: string): Record<string, unknown> {
@@ -183,12 +184,11 @@ test('Cs AbortSignal.prototype patch: worker-realm GC retention rows in Chromium
       (result.pathAOnceAbort as { callbacksAfter: number }).callbacksAfter,
     ).toBeLessThanOrEqual(1);
     expect(result.droppedTargetsWithSignal).toBeLessThanOrEqual(1);
-    // Path (b): 20k unique event types on kept AbortSignal; measured ~+67 KiB (unfixed: ~+1220 KiB), >=2x headroom.
-    expect(result.pathBUnique20kKiB as number).toBeLessThan(400);
-    // manyOwners (kept signals): 10k resisting {signal} once fired on kept AbortSignal; >=2x headroom vs unpruned >1500 KiB.
-    expect(result.manyOwnersKeptSignalKiB as number).toBeLessThan(600);
-    // Path (a) 5k batches: {signal} collected before remove; >=2x headroom vs unfixed >1000 KiB.
-    expect(result.pathARemove5kKiB as number).toBeLessThan(600);
+    expect(result.pathBUnique20kKiB as number).toBeLessThan(GC_BOUNDS_KIB.pathBUnique20k);
+    expect(result.manyOwnersKeptSignalKiB as number).toBeLessThan(
+      GC_BOUNDS_KIB.manyOwnersKeptSignal,
+    );
+    expect(result.pathARemove5kKiB as number).toBeLessThan(GC_BOUNDS_KIB.pathARemove5k);
     await context.close();
   } finally {
     await browser.close();
