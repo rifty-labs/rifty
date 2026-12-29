@@ -91,7 +91,7 @@ test('manual Split shows all four files at once at 720px and retains normal code
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect.poll(within).toBe(true);
   }
-  await expect(page.getByRole('combobox', { name: 'Switch editor' })).toBeInViewport();
+  await expect(page.getByRole('combobox', { name: 'Switch editor' })).toBeHidden();
   await expect(page.getByTestId('preview')).toBeInViewport();
   await expect(page.getByTestId('terminal')).toBeInViewport();
 });
@@ -191,7 +191,26 @@ test('a narrow split leaves a full row for the tabs and indents wrapped imports'
     )
     .toBe(1);
   const path = lines.filter({ hasText: './project-summary.js' });
-  await expect.soft(path).toHaveText(/^\s+'\.\/project-summary\.js'/, { timeout: 1500 });
+  await expect
+    .soft(path)
+    .toHaveText("import { describeProject, formatFileList } from './project-summary.js';", {
+      timeout: 1500,
+    });
+  // Exercise continuation indent with an import longer than the full window.
+  await lines.first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText(
+    "import { describeProject as describeSecondProject, formatFileList as formatSecondFileList } from './project-summary.js';\n",
+  );
+  await expect(path).toHaveCount(2);
+  // Monaco reuses nodes. The topmost import need not be the first DOM child.
+  const continuation = path.filter({ hasText: 'formatSecondFileList' });
+  await expect(continuation).toHaveText(
+    /^\s+formatSecondFileList\s+}\s+from\s+'\.\/project-summary\.js';$/,
+  );
+  const first = (await lines.filter({ hasText: 'describeSecondProject' }).boundingBox())!;
+  const second = (await continuation.boundingBox())!;
+  expect(second.y).toBeCloseTo(first.y + first.height, 0);
 });
 
 test('the narrow tab list stays with the files and leaves each preview tool reachable', async ({
@@ -207,21 +226,56 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   const code = page.getByTestId('editor').locator('.view-lines').first();
   await expect(code).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  const spacing = await code.evaluate((el) => getComputedStyle(el).letterSpacing);
-  expect.soft(spacing === 'normal' || Number.parseFloat(spacing) >= -0.5).toBe(true);
+  await expect.soft(code).toHaveCSS('font-family', /^"JetBrains Mono"/, { timeout: 1500 });
+  await expect.soft(code).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1500 });
+  const editor = page.getByTestId('editor');
+  const terminal = page.getByTestId('terminal-panel');
+  const frame = await preview.locator('iframe').elementHandle();
+  for (const file of ['README.md', 'package.json', 'index.html', 'package-lock.json']) {
+    await page.getByRole('button', { name: 'Show files panel' }).click();
+    await page.getByRole('treeitem', { name: file }).first().click();
+    await expect(list.getByRole('tab', { name: file })).toHaveAttribute('aria-selected', 'true');
+  }
+  await expect(switcher).toBeInViewport();
+  await expect(switcher.getByRole('option')).toHaveCount(8);
+  await switcher.selectOption({ label: 'main.js' });
+  await expect(list.getByRole('tab', { name: /^main\.js/ })).toBeInViewport({ ratio: 0.99 });
   for (const width of [720, 760, 799]) {
     await page.setViewportSize({ width, height: 760 });
+    await expect.poll(() => editor.evaluate((node) => node.clientWidth)).toBe(width);
+    const source = (await editor.boundingBox())!;
+    const output = (await terminal.boundingBox())!;
+    const result = (await preview.boundingBox())!;
+    expect(source.y + source.height).toBeLessThanOrEqual(output.y);
+    expect(result.y).toBe(output.y);
+    expect(result.height).toBe(output.height);
+    expect(result.x).toBeGreaterThanOrEqual(output.x + output.width);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
     expect.soft(picker.y).toBeGreaterThanOrEqual(tabs.y);
     expect.soft(picker.y + picker.height).toBeLessThanOrEqual(tabs.y + tabs.height);
     expect.soft(picker.x).toBeGreaterThanOrEqual(tabs.x + tabs.width);
     const host = preview.locator('.rf-preview__host');
+    expect(await host.innerText()).toContain('localhost:5174');
     expect(await host.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       await preview.getByRole('button', { name }).click({ trial: true });
     }
   }
+  const resize = page.getByRole('separator', { name: 'Resize console and preview' });
+  const initial = (await preview.boundingBox())!;
+  await resize.press('ArrowUp');
+  await expect.poll(async () => (await preview.boundingBox())!.height).toBe(initial.height + 16);
+  await resize.press('Enter');
+  await page.getByRole('button', { name: 'Collapse panel' }).click();
+  await expect.poll(() => preview.evaluate((el) => el.clientWidth)).toBe(799);
+  await page.getByRole('button', { name: 'Expand panel' }).click();
+  await expect.poll(() => preview.boundingBox()).toEqual(initial);
+  await page.setViewportSize({ width: 800, height: 760 });
+  await expect
+    .poll(async () => (await preview.boundingBox())!.y)
+    .toBe((await list.boundingBox())!.y);
+  expect(await frame.evaluate((node) => node.isConnected)).toBe(true);
 });
 
 test('a single pane with room for search keeps its text prompt beside the files button', async ({
@@ -233,4 +287,36 @@ test('a single pane with room for search keeps its text prompt beside the files 
   expect(await search.innerText()).toContain('Search workspace');
   await search.click();
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
+});
+
+test('a folded path identifies the open document separately from the folder contents', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const directory = page.getByRole('treeitem', { name: 'src', exact: true });
+  const current = directory.getByRole('button', { name: 'Reveal src/main.js in Files' });
+  const name = directory.locator('.rf-row__name');
+  await expect(current).toBeVisible();
+  expect.soft((await current.boundingBox())!.y).toBeLessThan((await name.boundingBox())!.y);
+  await expect.soft(current.getByText('Open', { exact: true })).toBeVisible({ timeout: 1200 });
+  await name.click();
+  await expect(current).toBeHidden();
+  await expect(page.getByRole('treeitem', { name: /^main\.js/ })).toBeVisible();
+});
+
+test('the palette footer leaves the last visible result uncovered', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  const next = palette.getByRole('button', { name: 'More results' });
+  await expect(next).toBeVisible();
+  const footer = palette.locator('footer');
+  const covered = await footer.evaluate((el) => {
+    const overlay = getComputedStyle(el, '::before');
+    return overlay.backgroundImage !== 'none' && Number.parseFloat(overlay.top) < 0;
+  });
+  expect.soft(covered).toBe(false);
+  await next.click();
+  await expect(palette.locator('.rf-palette__item[data-active=true]')).toBeInViewport();
 });

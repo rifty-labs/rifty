@@ -64,11 +64,19 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const temporaryRail = splitWithRail && focus() === 'split';
     const side = temporaryRail ? RAIL_WIDTH : preferredSide;
     const available = columns - side;
-    const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
+    // Below the side-by-side threshold Split shares a row between the two outputs.
+    const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
+    const outputRow = optionalSplit && focus() === 'split' && hasPreview();
+    const maxPreview = clampSize(
+      available - (outputRow ? 399 : minEditor),
+      ...LAYOUT_BOUNDS.previewW,
+    );
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
+      : outputRow
+        ? clampSize(Math.floor(height * 0.38), 162, 390)
+        : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -80,8 +88,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       preview: Math.min(previewW(), maxPreview),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
-      // Offer two panes from 720px. The default keeps the full editor until 800px.
-      optionalSplit: headerTools() && !chat && width >= 720 && available < minSplit,
+      optionalSplit,
+      outputRow,
       splitWithRail,
       temporaryRail,
     };

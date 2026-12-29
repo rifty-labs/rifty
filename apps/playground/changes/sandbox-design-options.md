@@ -1,7 +1,7 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
-  720–799 px you can opt into Split. Open files and preview controls
-  share a toolbar. Compact layouts move Files and Git
+  720–799 px Split places the terminal and page side by side below
+  the full-width editor. Compact layouts move Files and Git
   to the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters

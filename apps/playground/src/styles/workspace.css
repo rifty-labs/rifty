@@ -117,6 +117,45 @@
   grid-row: 1;
 }
 
+/* Keep source full width when there is only room for the two outputs side by side. */
+.rf-editorarea[data-output-row="true"] {
+  --rf-consolehead-h: var(--rf-tabbar-h);
+  grid-template-rows: minmax(0, 1fr) 1px var(--rf-console-h);
+  & .rf-main {
+    display: contents;
+  }
+  & .rf-editorslot {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  & .rf-main > .rf-splitter {
+    display: block;
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  & .rf-console {
+    grid-area: 3 / 1;
+  }
+  & > .rf-splitter {
+    grid-area: 3 / 2;
+  }
+  & .rf-pane {
+    grid-area: 3 / 3;
+  }
+  &:has(.rf-main[data-console="collapsed"]) {
+    grid-template-rows: minmax(0, 1fr) 1px calc(var(--rf-console-h) - var(--rf-consolehead-h)) var(
+        --rf-consolehead-h
+      );
+    & .rf-console {
+      grid-area: 4 / 1 / 5 / -1;
+    }
+    & .rf-pane {
+      grid-column: 1 / -1;
+    }
+    & > .rf-splitter {
+      display: none;
+    }
+  }
+}
+
 /* Pointer hit area straddles the hairline. */
 .rf-splitter {
   position: relative;
@@ -731,52 +770,6 @@ body.rf-resizing iframe {
   }
   .rf-tabs[data-packed] .rf-tab__close {
     width: 17px;
-  }
-}
-/* In the smallest split, files and preview tools share the full window width. */
-@media (min-width: 720px) and (max-width: 799px) {
-  .rf-editorarea[data-surface="split"] {
-    --preview-tools: clamp(202px, 100vw - 538px, 254px);
-    position: relative;
-    & .rf-tabsbar {
-      position: absolute;
-      inset: 0 var(--preview-tools) auto 0;
-      z-index: 4;
-      gap: 0;
-    }
-    & .rf-editor__surface {
-      grid-row: 2;
-    }
-    & > .rf-splitter {
-      margin-top: var(--rf-tabbar-h);
-    }
-    & .rf-tabsbar .rf-switcher {
-      display: flex;
-      padding-inline: 4px;
-    }
-    & .rf-tab {
-      border: 0;
-    }
-    & .rf-tabs[data-packed] .rf-tab {
-      flex-grow: 1;
-    }
-    & .rf-tabs[data-packed] .rf-tab:not([data-active="true"]) {
-      padding-inline: 8px;
-      font-size: 12.5px;
-    }
-    & .rf-preview__chrome {
-      margin-left: auto;
-      width: var(--preview-tools);
-      border-left: 1px solid var(--rf-divider);
-      gap: 1px;
-      padding-right: 5px;
-    }
-    & .rf-preview__address {
-      padding-inline: 7px 3px;
-    }
-    & .rf-preview__status {
-      margin-right: 3px;
-    }
   }
 }
 @media (max-width: 560px) {

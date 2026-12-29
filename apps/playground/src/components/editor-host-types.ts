@@ -108,7 +108,6 @@ export interface EditorApi {
 export interface EditorHostProps {
   readonly tabState: EditorTabState;
   readonly compact?: boolean;
-  readonly narrowSplit?: boolean;
   readonly initialEditorFiles: Accessor<readonly string[]>;
   readonly root: Accessor<string>;
   readonly vfs: FsOpsTarget;

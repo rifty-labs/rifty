@@ -42,10 +42,13 @@ export function RevealFile(props: { path: string; depth: number; onReveal(): voi
         props.onReveal();
       }}
     >
+      <small>Open</small>
       <FileGlyph name={props.path} />
       <span id="rf-active-path">
-        <span>{parts().slice(props.depth, -1).join('/')}/</span>
-        <span>{parts().at(-1)}</span>
+        <bdi dir="ltr">
+          <span>{parts().slice(props.depth, -1).join('/')}/</span>
+          <span>{parts().at(-1)}</span>
+        </bdi>
       </span>
       <span>Reveal</span>
     </button>

@@ -148,17 +148,11 @@ export function EditorHost(props: EditorHostProps) {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
-    // A narrower face keeps wraps legible without squeezing full-width glyphs.
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
       lineHeight: props.compact ? 21 : 23,
-      fontFamily: props.narrowSplit ? `Iosevka, ${MONO_FONT_STACK}` : MONO_FONT_STACK,
-      letterSpacing: props.narrowSplit ? -0.25 : 0,
-      lineDecorationsWidth: props.narrowSplit ? 2 : props.compact ? 4 : 10,
-      scrollbar: {
-        verticalScrollbarSize: props.narrowSplit ? 6 : props.compact ? 8 : 10,
-        horizontalScrollbarSize: 10,
-      },
+      lineDecorationsWidth: props.compact ? 4 : 10,
+      scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: props.compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
     editor = monaco.editor.create(container, {
@@ -167,6 +161,7 @@ export function EditorHost(props: EditorHostProps) {
       automaticLayout: true,
       minimap: { enabled: false },
       ...metrics(),
+      fontFamily: MONO_FONT_STACK,
       lineNumbersMinChars: 3,
       fontLigatures: true,
       wordWrap: 'on',
@@ -194,13 +189,10 @@ export function EditorHost(props: EditorHostProps) {
       if (source === 'mouse' || source === 'keyboard')
         container?.toggleAttribute('data-cursor-moved', true);
     });
-    // The narrow face can first load when the user switches views.
-    const measure = () => {
+    // Monaco can cache fallback glyph widths during the first layout.
+    void document.fonts.ready.then(() => {
       if (container?.isConnected) monaco.editor.remeasureFonts();
-    };
-    void document.fonts.ready.then(measure);
-    document.fonts.addEventListener('loadingdone', measure);
-    onCleanup(() => document.fonts.removeEventListener('loadingdone', measure));
+    });
     dirtyGutterDecorations = editor.createDecorationsCollection();
     editorOpenerDisposable = monaco.editor.registerEditorOpener({
       openCodeEditor(source, resource, selectionOrPosition) {

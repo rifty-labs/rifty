@@ -223,9 +223,10 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect.soft(label).toHaveCSS('font-size', '13px', { timeout: 600 });
   }
-  await page.setViewportSize({ width: 720, height: 768 });
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  // A real overflow: three direct choices, the fourth in the list.
+  await page.setViewportSize({ width: 490, height: 768 });
   await expect(picker).toBeInViewport();
+  await expect(tabs.getByRole('tab', { name: /workspace\.css/ })).not.toBeInViewport();
   await expect(picker).toHaveAttribute('title', 'All 4 tabs');
   expect(await picker.locator('[aria-hidden="true"]').first().innerText()).toContain('4 tabs');
   expect.soft(await picker.locator('[aria-hidden="true"]').first().innerText()).toBe('All 4 tabs');
