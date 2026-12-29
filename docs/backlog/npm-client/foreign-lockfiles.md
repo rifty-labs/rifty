@@ -24,6 +24,14 @@ without `packages` npm reads by its `dependencies`, as v1; rifty refuses it (`â€
 Measured beside npm 11.21.3, 2026-12-29: with conflict markers npm merges a lock and keeps its version, rifty
 resolves anew and writes v3; `lockfile-version` in `.npmrc` changes nothing in rifty.
 
+The `dependencies` of a v2 lock, for npm 6 and older, differs from npm's (`packages` does not) where:
+
+- a package with bundled ones and an optional one the registry has not are both there: `{"optional": true}` of the
+  latter is lost, the tree is read anew from the lock (`finished`);
+- `npm install <name>` changes what an override's `$name` stands for: `requires` has the version until the next
+  `npm install`, npm's has the saved range;
+- nested `overrides`, 3 of 524 random commands: `requires`.
+
 ## Next
 
 The three files against real npm: fresh install, `npm install <name>`, `npm uninstall`, reopening.
