@@ -72,7 +72,7 @@ try {
           import { createHash } from 'node:crypto';
           const result=await compiler.transform('const x: number = 1 + 2; export default x;', { loader:'ts' });
           console.log(compiler.version,createHash('sha256').update(result.code).digest('hex'));
-          await compiler.stop();
+          await compiler.stop?.(); // none in 0.17
         `),
         );
         const result = await host.run(vfs, '/project/main.mjs');

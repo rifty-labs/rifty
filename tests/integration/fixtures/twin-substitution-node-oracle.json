@@ -183,6 +183,18 @@
   },
   "rangeBounds": {
     "esbuild": {
+      "0.17.11": {
+        "version": "0.17.11",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
+      "0.18.20": {
+        "version": "0.18.20",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
+      "0.19.10": {
+        "version": "0.19.10",
+        "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
+      },
       "0.21.5": {
         "version": "0.21.5",
         "transformSha": "c00606d2c0de61f5ee6521e214a2406ba34c929672fd764a898e06b80e73c54f"
