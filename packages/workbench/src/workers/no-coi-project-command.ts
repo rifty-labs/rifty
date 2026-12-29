@@ -146,6 +146,13 @@ export async function runNoCoiProjectCommand(
   const analyses = npmAnalysis && {
     precomputedAnalysis: analysisTableLookup(NPM_ROOT, npmAnalysis),
   };
+  /** A gap ended the program: cut the line, but keep its files before replacing the realm. */
+  const cutLineAtGap = (end: unknown): void => {
+    terminalGap = declaredGapCause(end);
+    if (terminalGap === null) return;
+    liveAfterExit = true;
+    throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
+  };
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -237,16 +244,14 @@ export async function runNoCoiProjectCommand(
       } catch (error) {
         endHttp?.();
         terminal = terminalExit(error, invocation, evaluating || cutShort);
-        if (terminal !== null) terminalGap = declaredGapCause(error);
-        if (terminal === null || terminalGap !== null) {
-          // A gap ended the program: cut the line, but keep its files before replacing the realm.
-          requiresTermination = terminal === null;
-          liveAfterExit = terminalGap !== null;
+        if (terminal === null) {
+          requiresTermination = true;
           failure = error;
           throw new ShellCommandLifecycleError('Node event-loop settlement failed', {
             cause: error,
           });
         }
+        cutLineAtGap(error);
       }
       if (terminal !== null) {
         if (terminal.live) liveAfterExit = true;
@@ -270,6 +275,7 @@ export async function runNoCoiProjectCommand(
       }
       const exitCode = processExitCode(naturalExit);
       if (exitCode === null) throw naturalExit;
+      cutLineAtGap(naturalExit);
       return exitCode;
     } finally {
       endHttp?.();

@@ -16,6 +16,8 @@ const cases = {
   timer: 'setTimeout(fail, 0)',
   callback: "fs.stat('.', fail)",
   rejection: 'Promise.resolve().then(fail)',
+  exit: "process.on('exit', fail)",
+  'exit job': "process.on('exit', async () => { await 0; fail(); })",
   spawn: "require('node:child_process').spawn('node', ['worker.js'])",
   child: 'fail()',
 };

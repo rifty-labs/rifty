@@ -51,6 +51,8 @@ test('no-COI: a gap inside a shell line, npm script or optional install still fa
             'npm run build',
             'npm install',
             'node globals.js',
+            // The realm cannot take this binding back; the gap still keeps the files.
+            `node -e "Object.defineProperty(globalThis, '__dirname', { value: 1, configurable: false }); require('./a.js')"`,
           ].entries()) {
             const project = sandbox.project({ root: `/app${index}` });
             await project.fs.writeFile('package.json', manifest);
