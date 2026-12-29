@@ -1,12 +1,13 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type VfsDirent, dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
-import type {
-  ProjectDocument,
-  ProjectDocumentSnapshot,
-  ProjectDocuments,
-  ProjectFileEntry,
-  ProjectFiles,
-  ProjectFilesSnapshot,
+import {
+  FileConflictError,
+  type ProjectDocument,
+  type ProjectDocumentSnapshot,
+  type ProjectDocuments,
+  type ProjectFileEntry,
+  type ProjectFiles,
+  type ProjectFilesSnapshot,
 } from '@riftydev/workbench';
 import type { PlaygroundScm, PlaygroundScmSupportedChange } from '@riftydev/workbench/playground';
 import type { FileExplorerMutations } from '../components/FileExplorer.tsx';
@@ -404,8 +405,14 @@ export function createPlaygroundFileMutations(
 
   // Create/rename never replace: the owner commit itself refuses an occupied target
   // (expected version null), so a name taken after this check is refused too.
+  const occupied = (path: string): Error => new Error(`Project path already exists: ${path}`);
   const assertAbsent = (path: string): void => {
-    if (mirror.existsSync(path)) throw new Error(`Project path already exists: ${path}`);
+    if (mirror.existsSync(path)) throw occupied(path);
+  };
+  /** The owner's own refusal of an occupied target, in the same words. */
+  const refused = (error: unknown): never => {
+    const taken = error instanceof FileConflictError && error.expectedVersion === null;
+    throw taken ? occupied(error.path) : error;
   };
 
   return {
@@ -413,7 +420,7 @@ export function createPlaygroundFileMutations(
       const logical = projectPath(path);
       assertAbsent(logical);
       await beforeMutation([logical]);
-      await files.writeFile(logical, new Uint8Array(), { expectedVersion: null });
+      await files.writeFile(logical, new Uint8Array(), { expectedVersion: null }).catch(refused);
       await mirror.ensureFile(logical);
     },
 
@@ -440,10 +447,12 @@ export function createPlaygroundFileMutations(
       assertAbsent(target);
       await beforeMutation([sourcePath, target]);
       const source = requiredEntry(mirror, sourcePath);
-      await files.rename(source.path, target, {
-        expectedSourceVersion: source.version,
-        expectedTargetVersion: null,
-      });
+      await files
+        .rename(source.path, target, {
+          expectedSourceVersion: source.version,
+          expectedTargetVersion: null,
+        })
+        .catch(refused);
     },
 
     async renameMany(changes) {
