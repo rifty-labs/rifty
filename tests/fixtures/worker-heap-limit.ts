@@ -4,7 +4,8 @@ import { type Page, expect } from '@playwright/test';
 export const HEAP_FIELDS = `
 const stats = require('node:v8').getHeapStatistics();
 const fields = Object.keys(stats).map(key => {
-  try { return [key, stats[key]]; }
+  // JSON has no NaN.
+  try { return [key, Number.isNaN(stats[key]) ? 'NaN' : stats[key]]; }
   catch (error) { return [key, error.name, error.feature]; }
 });
 const [first] = fields.find(field => field.length === 3);
@@ -45,17 +46,13 @@ export async function pageLimit(
 
 /**
  * `heap`: the realm reads heap sizes too (a page its own, a cross-origin isolated page's Worker the tab's); else they
- * are `none`: `NaN`, which JSON has as `null`.
+ * are `NaN`.
  */
-export function expectedFields(
-  limit: number | undefined,
-  heap: boolean,
-  none: number | null = null,
-) {
+export function expectedFields(limit: number | undefined, heap: boolean) {
   return Object.keys(getHeapStatistics()).map((key) => {
     if (key === 'heap_size_limit' && limit !== undefined) return [key, limit];
     if (key === 'total_heap_size' || key === 'used_heap_size')
-      return [key, heap && limit !== undefined ? expect.any(Number) : none];
+      return [key, heap && limit !== undefined ? expect.any(Number) : 'NaN'];
     return [key, 'NotImplementedError', `v8.getHeapStatistics.${key}`];
   });
 }

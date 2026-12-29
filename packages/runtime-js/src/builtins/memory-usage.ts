@@ -4,7 +4,7 @@
  * no number: all of it on a page that cannot measure its tab; the buffers always, a measurement does not
  * tell them from the JavaScript heap.
  */
-import { NotImplementedError, pageMemoryForWorker, readTabMemory } from '@riftydev/io';
+import { NotImplementedError, pageMemoryForWorker, readTabMemory, realmRecord } from '@riftydev/io';
 
 export interface MemoryUsage {
   rss: number;
@@ -16,15 +16,18 @@ export interface MemoryUsage {
 
 export type EngineMemoryReading = () => MemoryUsage | undefined;
 
-let engine: EngineMemoryReading | null = null;
+// On the realm: a Worker bootstrap and its entry can hold separate copies of this module.
+const ENGINE = Symbol.for('rifty.runtime-js.engine-memory-usage.v1');
+const engineOf = (): EngineMemoryReading | null =>
+  (realmRecord as { [ENGINE]?: EngineMemoryReading | null })[ENGINE] ?? null;
 
 /** Install (or with `null` remove) the host's reading of the memory its guest uses; undefined: it has none. */
 export function installEngineMemoryUsage(read: EngineMemoryReading | null): void {
-  engine = read;
+  Object.defineProperty(realmRecord, ENGINE, { value: read, configurable: true, writable: true });
 }
 
 /** Whether the host reads its guest's memory for itself. */
-export const hasEngineMemoryUsage = (): boolean => engine !== null;
+export const hasEngineMemoryUsage = (): boolean => engineOf() !== null;
 
 /** The tab's, or `NaN` in each field. */
 export function tabMemoryUsage(): MemoryUsage {
@@ -35,6 +38,7 @@ export function tabMemoryUsage(): MemoryUsage {
 }
 
 function read(feature: string): MemoryUsage {
+  const engine = engineOf();
   if (engine !== null) {
     const usage = engine();
     if (usage === undefined)

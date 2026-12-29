@@ -109,8 +109,8 @@ siblings and a competing parent too. In Workbench and SDK Workers on main
 and #814, one reader gets three bytes, competing readers get six in total.
 Keep release on exit with an open writer.
 
-2026-12-23: `memoryUsage` (ADR-0639) and `cpuUsage` (ADR-0681: the realm's) are there; without a reading they throw by name
-(`loud-members.test.ts`).
+2026-12-23: `memoryUsage` (ADR-0639) and `cpuUsage` (ADR-0681: the realm's) are there; without a reading the first gives `NaN`,
+the second throws by name (`loud-members.test.ts`).
 
 ## Next
 

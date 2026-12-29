@@ -69,8 +69,8 @@ of `SharedArrayBuffer`, 120 of wasm memory:
   formatter that refuses `NaN` (`pretty-bytes`) throws on them.
 - Where the browser refuses, nothing in the result tells the page's heap from a measurement; compat says so.
 
-- Without a measurement programs print `NaN MB` (`(rss / 1024 / 1024).toFixed(2)`: `NaN`), JSON has `null`, and every comparison
-  with a limit is false: a guard at a memory limit never acts (`next dev` restarts its server at 80 % of the heap limit).
+- Without a measurement programs print `NaN MB` (`(rss / 1024 / 1024).toFixed(2)`: `NaN`), JSON has `null`, and `<` and `>`
+  with a limit are false: a guard at a memory limit never acts (`next dev` restarts its server at 80 % of the heap limit).
 
 ## Rejected
 

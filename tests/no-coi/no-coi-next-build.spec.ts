@@ -1,6 +1,6 @@
 /**
- * `next build` without cross-origin isolation. Next reads `process.memoryUsage()` in the trace of each of its
- * phases: `NaN` here (ADR-0639).
+ * `next build` without cross-origin isolation. Next reads `process.memoryUsage()` and `v8.getHeapStatistics()` in the
+ * trace of each of its phases: `NaN` here (ADR-0639).
  */
 import { readFileSync } from 'node:fs';
 import { registryLockFile } from '../registry-locks/locks.ts';
@@ -9,7 +9,7 @@ import { expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 const manifest = new URL('../registry-locks/nocoi-next-build/package.json', import.meta.url);
 
-test('no-COI: next build ends, and what it built is served', async ({ page }) => {
+test('no-COI: next build ends, and has rendered the page', async ({ page }) => {
   test.setTimeout(300_000);
   const files = {
     'package.json': readFileSync(manifest, 'utf8'),
@@ -53,5 +53,5 @@ test('no-COI: next build ends, and what it built is served', async ({ page }) =>
   const out = seen.build.stdout + seen.build.stderr;
   expect(seen.build.exitCode, out).toBe(0);
   expect(out).not.toContain('Not implemented');
-  expect(seen.html).toContain('built');
+  expect(seen.html.replaceAll('<!-- -->', '')).toContain('<h1>built 2</h1>');
 });
