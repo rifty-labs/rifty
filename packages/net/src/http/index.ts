@@ -14,7 +14,7 @@ import {
   validateHeaderName,
   validateHeaderValue,
 } from './node-messages.ts';
-import { HttpServer, createServer } from './server.ts';
+import { HttpServer, connectionListener, createServer } from './server.ts';
 
 export { IncomingMessageFromFetch } from './request.ts';
 export { IncomingMessage, OutgoingMessage, STATUS_CODES, ServerResponse } from './node-messages.ts';
@@ -29,6 +29,7 @@ const { CloseEvent, MessageEvent } = globalThis;
 const WebSocketPrototype = globalThis.WebSocket?.prototype;
 
 const http = {
+  _connectionListener: connectionListener,
   createServer,
   request,
   get,

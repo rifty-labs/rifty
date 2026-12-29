@@ -1,9 +1,5 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
-import {
-  hasBrowserTwin,
-  runsOnThreads,
-  threadsRefused,
-} from '@riftydev/shadow-registry/runtime/twin-triggers';
+import { runsOnThreads, threadsRefused } from '@riftydev/shadow-registry/runtime/threaded-bindings';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -209,8 +205,8 @@ export function warnThreaded(
   }
 }
 
-/** Next.js downloads a WebAssembly build when it finds no native one. */
-const FALLS_BACK: ReadonlySet<string> = new Set(['next']);
+/** Next.js downloads a WebAssembly build when it finds no native one; tsc 7 runs its load-time twin. */
+const RUNS_WITHOUT: ReadonlySet<string> = new Set(['next', 'typescript']);
 /** Their scripts download the native part or build it; nothing in the manifest says so. */
 const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);
 
@@ -223,8 +219,8 @@ export function warnNativeOnly(
   const lines = new Set<string>();
   for (const node of placedPackages(root)) {
     const { inert, optional, location, packageName: name, version } = node;
-    if (inert || optional || bindings.has(location) || FALLS_BACK.has(name)) continue;
-    if (isSubstituted(node, policy) || isPatched(name, version) || hasBrowserTwin(name)) continue;
+    if (inert || optional || bindings.has(location) || RUNS_WITHOUT.has(name)) continue;
+    if (isSubstituted(node, policy) || isPatched(name, version)) continue;
     if (!NATIVE_BY_SCRIPT.has(name) && !hasOnlyNativeBuilds(node)) continue;
     // A page without isolation has no `node:sqlite` (`net/sqlite-registration-path`).
     const instead = name === 'better-sqlite3' && policy.runtimeTier === 'coi';

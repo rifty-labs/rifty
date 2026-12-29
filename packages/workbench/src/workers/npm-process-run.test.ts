@@ -22,6 +22,13 @@ it('the owner is given what the program gave npm, and reads its settings itself'
   expect(await sentBy(args, '/app/in', env)).toEqual({ op: 'start', args, cwd: '/app/in', env });
 });
 
+it('its scripts measure into the directory it was given, wherever they run', async () => {
+  const given = async (NODE_V8_COVERAGE: string) =>
+    (await sentBy(['i', 'ms'], '/app/in', { NODE_V8_COVERAGE })) as unknown as { env: object };
+  expect((await given('tmp')).env).toEqual({ NODE_V8_COVERAGE: '/app/in/tmp' });
+  expect((await given('/cov')).env).toEqual({ NODE_V8_COVERAGE: '/cov' });
+});
+
 async function sentBy(args: readonly string[], cwd = '/app', env = {}) {
   const sent: NpmInstallMessage[] = [];
   const proc = {

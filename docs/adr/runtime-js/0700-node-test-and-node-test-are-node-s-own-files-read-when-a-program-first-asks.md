@@ -4,8 +4,8 @@ Status: Accepted
 Date: 2026-12-27
 
 > TL;DR: `node:test`, `node:test/reporters` and `node --test` run Node v24.16.0's `lib/internal/test_runner/*`,
-> edited only by ADR-0636's rewrite and one `toSorted` (past ADR-0469's floor), over rifty bindings: one file (193 KB, 47 KB gzipped) read when a program first
-> asks. Coverage, snapshots, watch, module mocks and reruns are refused by name.
+> edited only by ADR-0636's rewrite and one `toSorted` (past ADR-0469's floor), over rifty bindings: one file (202 KB, 49 KB gzipped) read when a program first
+> asks. Coverage, watch, module mocks and reruns are refused by name.
 
 ## Context
 
@@ -30,7 +30,7 @@ stays behind; Node's files are ~6000 lines that already are the contract.
    Worker). Without one `node --test` is refused at once and names `--test-isolation=none`; `run()` in a program fails
    each file with the same name, as any child there.
 6. **Refused, each by name, when used**: coverage as Node reports a coverage it cannot start (the tests run, a warning
-   names the gap, exit code 1); snapshots at the assertion, `mock.module` at the call; `--watch` and
+   names the gap, exit code 1); `mock.module` at the call; `--watch` and
    `--test-rerun-failures` at the command line. Loading `node:test` refuses nothing.
 7. `node:test` and `node:sqlite` are builtins only with the scheme, as in Node.
 8. The isolate guest does not carry it: its bundle would hold the whole file, and a guest there is a service, not a

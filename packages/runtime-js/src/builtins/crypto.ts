@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { invalidArgType, invalidCallback, outOfRange } from '../internal/node-received.ts';
+import { nodeCryptoAvailable } from '../node-crypto/load.ts';
 import { Buffer } from './buffer.ts';
 import { cryptoCiphers } from './crypto-ciphers.ts';
 import { constants } from './crypto-constants.ts';
@@ -269,7 +270,7 @@ const cryptoModule = {
   ...cryptoCiphers,
   Hash: DeprecatedHash,
   Hmac: DeprecatedHmac,
-  ...lateMembers((all) => all.crypto, 'X509Certificate'),
+  ...(nodeCryptoAvailable ? {} : lateMembers((all) => all.crypto, 'X509Certificate')),
 };
 
 const roGetter = (fn: () => unknown): PropertyDescriptor => ({

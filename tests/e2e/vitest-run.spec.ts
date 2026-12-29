@@ -405,7 +405,10 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       expect(dom.exitCode, dom.output).toBe(0);
       expect(dom.output).toMatch(/Tests\s+2 passed/u);
     }
-    await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
+    const covered = await run(page, 'vitest run --coverage', 180_000);
+    expect(covered.exitCode, covered.output).toBe(0);
+    expect(covered.output).toContain('Coverage report from v8');
+    expect(covered.output).toMatch(/Tests\s+2 passed/u);
     await expectCeiling(
       'vitest run --pool=vmThreads',
       'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',

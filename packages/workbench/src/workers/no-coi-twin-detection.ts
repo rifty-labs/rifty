@@ -2,12 +2,14 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import {
-  browserTwinHooks,
-  matchesBrowserTwin,
   matchesThreaded,
-  needsBrowserTwin,
   needsThreads,
   threadsRefused,
+} from '@riftydev/shadow-registry/runtime/threaded-bindings';
+import {
+  browserTwinHooks,
+  matchesBrowserTwin,
+  needsBrowserTwin,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
 
 /** A page without isolation looks at what works in threads too. */

@@ -8,7 +8,6 @@
 import {
   Duplex,
   type EventEmitter,
-  NotImplementedError,
   type WriteChunk,
   deferTick,
   unpooledFromString,
@@ -31,7 +30,6 @@ import {
 } from './node-messages.ts';
 import { Reply, connectionReset, refuseHead } from './reply.ts';
 import { demand } from './request.ts';
-import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 
 type Done = (err?: Error | null) => void;
 type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
@@ -335,13 +333,4 @@ function canceled(): Error {
     code: 'ECANCELED',
     syscall: 'write',
   });
-}
-
-/** A connection event with a socket the program made itself: Node parses HTTP off it. */
-export function refuseForeignSocket(socket: unknown): void {
-  if (socket instanceof ServerSocket || socket instanceof WebSocketUpgradeSocket) return;
-  throw new NotImplementedError(
-    'http.Server.connection',
-    'only connections from the port registry carry HTTP; there is no parser for a supplied socket',
-  );
 }
