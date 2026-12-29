@@ -541,6 +541,16 @@ describe('the npm command', () => {
     'libs/a/cli.js': A['app/libs/a/cli.js'],
   });
   const linked = { dependencies: { a: 'file:libs/a' } };
+  const monorepo = (own: object) => ({
+    'package.json': JSON.stringify({
+      ...{ name: 'app', version: '1.0.0', workspaces: ['packages/*'] },
+      ...own,
+    }),
+  });
+  const workspace = (name: string, own: object) => ({
+    [`packages/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', ...own }),
+    [`packages/${name}/cli.js`]: A['app/libs/a/cli.js'],
+  });
 
   it.each<[string, Readonly<Record<string, string>>, readonly string[]]>([
     ['a typed directory', files({}), ['npm install ./libs/a', 'npm install', 'npm uninstall a']],
@@ -640,6 +650,33 @@ describe('the npm command', () => {
         'libs/tool/package.json': JSON.stringify({ name: 'tool', version: '1.5.0' }),
       },
       ['npm install', 'npm install tool@1.0.0 bad'],
+    ],
+    [
+      'a monorepo: its members, their commands and scripts, a package more and less',
+      {
+        ...monorepo({ scripts: { postinstall: step('root') } }),
+        ...workspace('web', { dependencies: { a: '*', leaf: '1.0.0' }, scripts }),
+        ...workspace('a', { bin: 'cli.js', scripts: { prepare: step('prepare') } }),
+      },
+      ['npm install', 'npm install', 'npm ci', 'npm install tool@1.0.0', 'npm uninstall tool'],
+    ],
+    [
+      'a monorepo whose member fails to prepare',
+      {
+        ...monorepo({ dependencies: { tool: '1.0.0' } }),
+        ...workspace('a', { scripts: { prepare: 'exit 3' } }),
+      },
+      ['npm install', 'npm install --ignore-scripts'],
+    ],
+    [
+      'a monorepo with a member of nobody, and no scripts',
+      { ...monorepo({}), ...workspace('a', { devDependencies: { none: '1.0.0' } }) },
+      ['npm install', 'npm ci'],
+    ],
+    [
+      'a monorepo that says `workspaces` wrong',
+      { ...monorepo({ workspaces: 'packages/*' }), ...workspace('a', {}) },
+      ['npm install'],
     ],
     [
       "the user's files in its `node_modules`",

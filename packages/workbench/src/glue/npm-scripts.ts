@@ -120,7 +120,7 @@ export async function untypedInstall(
   const stdout = { write: say };
   const shell = { cwd, env: { ...login, PWD: cwd }, stdout, stderr: stdout };
   const { ctx } = await readNpm(deps, ['install'], shell, registry);
-  await refuseWorkspaces(deps.vfs, ctx);
+  refuseMember(ctx);
   refuseOtherPackages(ctx, 'install');
   checkSettings(ctx, npmLog(ctx));
   return ctx;
@@ -260,7 +260,7 @@ async function installProject(
   install: NpmInstallHandler,
   command: NpmInstallCommand,
 ): Promise<ShellCommandResult> {
-  await refuseWorkspaces(deps.vfs, ctx);
+  refuseMember(ctx);
   refuseOtherPackages(ctx, command);
   const installed = await install([...words.flags, ...words.operands], ctx, command);
   if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
@@ -489,12 +489,12 @@ async function workspaceAt(vfs: Vfs, root: string): Promise<WorkspaceRoot | unde
   return { manifest, patterns: npmWorkspaceDeclaration(manifest.workspaces) };
 }
 
-/** An install with members: links to them, and their packages in the one tree and lock of the root. */
-async function refuseWorkspaces(vfs: Vfs, { cwd, isMember }: NpmContext): Promise<void> {
-  if (isMember || (await workspaceAt(vfs, cwd)))
+/** npm installs for the member alone, in the tree and the lock of the root. */
+function refuseMember({ isMember }: NpmContext): void {
+  if (isMember)
     throw new NotImplementedError(
       'npm.workspaces',
-      'rifty installs no project with workspaces yet; their scripts run (npm run)',
+      "rifty installs a project with workspaces from its root, not from a member's directory",
     );
 }
 

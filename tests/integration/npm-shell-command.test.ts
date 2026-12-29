@@ -282,12 +282,11 @@ describe('npm-shell-command — happy path', () => {
   it.each([
     ['discovered', '/proj/src', 'npm install kleur@4.1.5'],
     ['explicit --prefix', '/outside', 'npm --prefix /proj install kleur@4.1.5'],
-  ])('rejects npm workspaces at the %s package root', async (_form, cwd, line) => {
+  ])('installs at the %s root of a monorepo', async (_form, cwd, line) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/src', { recursive: true });
     await vfs.mkdir('/outside');
-    const packageJson = '{"name":"root","workspaces":[]}\n';
-    await vfs.writeFile('/proj/package.json', packageJson);
+    await vfs.writeFile('/proj/package.json', '{"name":"root","workspaces":[]}\n');
     const { install, calls } = makeRealInstall();
     const shell = new Shell({ cwd });
     shell.registerCommand(
@@ -297,10 +296,8 @@ describe('npm-shell-command — happy path', () => {
 
     const result = await runShell(shell, line);
 
-    expect(result.exitCode).toBe(1);
-    expect(result.rec.stderr.join('')).toContain('Not implemented: npm.workspaces');
-    expect(calls).toEqual([]);
-    expect(await vfs.readFileText('/proj/package.json')).toBe(packageJson);
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([{ root: 'root', deps: { kleur: '4.1.5' }, cwd: '/proj' }]);
   });
 
   it.each([
