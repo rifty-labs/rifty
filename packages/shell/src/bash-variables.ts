@@ -1,4 +1,5 @@
 /** The numbers bash keeps itself and gives when asked: `RANDOM`, `SECONDS`, `EPOCHSECONDS`. */
+import { dateNow } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Those this shell does not keep, a value given to them or not. */
@@ -27,7 +28,7 @@ export function bashNumber(word: string): bigint | undefined {
 }
 
 /** Whole seconds of the clock: `SECONDS` counts their changes. */
-const now = (): number => Math.floor(Date.now() / 1000);
+const now = (): number => Math.floor(dateNow() / 1000);
 
 export class BashNumbers {
   /** Of the generator, 32 bits: a seed gives the numbers live bash gives. */

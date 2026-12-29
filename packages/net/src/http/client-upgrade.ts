@@ -6,9 +6,17 @@ import {
   Buffer,
   NotImplementedError,
   openHostBroadcastChannel,
+  ownTarget,
   unpooledFromString,
 } from '@riftydev/io';
-import { hostWebSocket, runTurn } from '@riftydev/io/internal';
+import {
+  clearTimeout,
+  dateNow,
+  hostWebSocket,
+  queueMicrotask,
+  runTurn,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import type { PortAnswer } from '../port-exchange.ts';
@@ -84,7 +92,7 @@ export function openWebSocketClientUpgrade(
   },
 ): ClientUpgrade {
   const wsUrl = toWebSocketUrl(opts.url);
-  const cid = `http-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const key = headerValue(opts.headers, 'sec-websocket-key');
   if (!isValidWebSocketKey(key)) {
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
@@ -237,7 +245,7 @@ export function openWebSocketClientUpgrade(
     }
   };
 
-  for (const channel of channels) channel.addEventListener('message', onMessage);
+  for (const channel of channels) ownTarget(channel).addEventListener('message', onMessage);
   void holdRealm().then(() => {
     if (closed) return;
     post({
@@ -278,7 +286,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): ClientUp
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
   }
   const protocols = splitHeaderList(headerValue(opts.headers, 'sec-websocket-protocol'));
-  const cid = `http-native-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-native-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let opened = false;
   let closed = false;
   const native = new WebSocket(wsUrl, [...protocols]);
@@ -362,7 +370,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): ClientUp
   };
 
   native.addEventListener('open', onOpen);
-  native.addEventListener('message', onMessage);
+  ownTarget(native).addEventListener('message', onMessage);
   native.addEventListener('close', onClose);
   native.addEventListener('error', onError);
   socket.once('close', cleanup);

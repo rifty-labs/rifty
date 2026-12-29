@@ -5,11 +5,14 @@
  * direct ports and names the child by a token it made: the owner hears it by the parent's host port,
  * and ends it by a sync call, so nothing the child asks after that is served.
  */
-import { browserGlobals } from '@riftydev/io/internal/primitives';
+import { browserGlobals, ownTarget } from '@riftydev/io/internal/primitives';
 import { readKernelSyncApi } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
+import { type ReplyFileOffer, offerReplyFile } from './child-reply-file.ts';
 import {
   NO_COI_CHILD_NAME,
+  answerNoCoiChild,
+  callerOf,
   noCoiChildTransport,
   noCoiRouteCaller,
 } from './no-coi-child-transport.ts';
@@ -101,6 +104,14 @@ export function hostNoCoiChild(
   const children = new Set<string>();
   const host = new HostChannel();
   let live = true;
+  // Once: a program may replace `URL` later.
+  const asker = callerOf(init.transport.endpoint);
+  const replies = offerReplyFile(
+    (question) => answerNoCoiChild(question, asker),
+    caller.hold,
+    // Nothing it asks after that is answered: it ends, saying why.
+    (message) => events.postMessage({ type: 'error', message }),
+  );
   // Once: its token leaves `hosted` first.
   const end = (): void => {
     live = false;
@@ -111,6 +122,7 @@ export function hostNoCoiChild(
     parent?.children.delete(token);
     for (const child of [...children]) endNoCoiChild(child);
     setPorts(token, root, []);
+    replies.end();
   };
   hosted.set(token, end);
   parent?.children.add(token);
@@ -124,10 +136,17 @@ export function hostNoCoiChild(
   const ready = (event: MessageEvent): void => {
     if (event.data?.type !== 'no-coi-child-ready' || !live) return;
     worker.removeEventListener('message', ready);
-    worker.postMessage(init, [...transfer, host.port2]);
+    const start = (offer: ReplyFileOffer): void => {
+      if (!live) return;
+      const ports = 'port' in offer ? [offer.port] : [];
+      worker.postMessage({ ...init, replies: offer }, [...transfer, host.port2, ...ports]);
+    };
+    // Not `instanceof Promise`: a program may have put its own there.
+    if ('then' in replies.offer) void replies.offer.then(start);
+    else start(replies.offer);
   };
-  worker.addEventListener('message', ready);
-  host.port1.onmessage = (event: MessageEvent) => {
+  ownTarget(worker).addEventListener('message', ready);
+  ownTarget(host.port1).onmessage = (event: MessageEvent) => {
     const [lane, ...transfer] = event.ports;
     const frame = event.data as {
       token?: unknown;

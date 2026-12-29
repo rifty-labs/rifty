@@ -104,9 +104,9 @@ describe('the lists of git diff beside git', () => {
     expect(refused.rifty.said).toMatchObject(refused.git.said.map(() => ({ code: 128, err })));
   });
 
-  it('a pattern that fits another name too is refused', async () => {
+  it('a pattern selects its literal name and the other matches', async () => {
     const page = 'app/[slug]/page.tsx';
-    const { rifty } = await session(
+    const { git, rifty } = await session(
       (r) => routes(r).git('rm', '-q', 'app/s/page.tsx').git('commit', '-qm', 'gone'),
       [
         ['diff', '--name-only', 'main~2...HEAD~1', '--', page],
@@ -115,8 +115,7 @@ describe('the lists of git diff beside git', () => {
         ['diff', 'HEAD~1', page],
       ],
     );
-    const err = expect.stringContaining('git.diff.glob-pathspec');
-    expect(rifty.said).toMatchObject(Array(4).fill({ code: 128, err }));
+    expect(rifty).toEqual(git);
     const alone = await session(
       (r) => commit(r.write(page, '1\n'), 'route').write(page, '2\n'),
       [...each('main~1...HEAD', '--', page), ...each('--', page), ...each('HEAD', page)],

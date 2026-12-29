@@ -107,13 +107,15 @@ export function nsOf(ms: number): bigint {
   const whole = Math.floor(ms);
   return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
 }
+// A program may replace the global's.
+const HostDate = Date;
 function dateAccessor(field: (typeof TIMES)[number]): PropertyDescriptor {
   const ms = `${field}Ms` as const;
   return {
     enumerable: true,
     configurable: true,
     get(this: Stats | BigIntStats) {
-      const value = new Date(Math.round(Number(this[ms])));
+      const value = new HostDate(Math.round(Number(this[ms])));
       this[field] = value;
       return value;
     },

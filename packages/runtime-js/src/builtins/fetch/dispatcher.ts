@@ -97,7 +97,7 @@ class Exchange {
   readonly #owner: FetchCaller['owner'];
   readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  #timer: ReturnType<typeof globalThis.setTimeout> | undefined;
   #answered = false;
 
   constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
@@ -141,17 +141,17 @@ class Exchange {
       const closed = code === 'ECONNRESET' && syscall === undefined;
       this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       release();
       inFlight.delete(this);
       this.#processEnd?.removeEventListener('abort', close);
     }
   }
 
-  /** In place of the one before; the request holds the process, not its clock. */
+  /** In place of the one before; the request holds the process, not its clock. The program's timers, as undici's. */
   #limit(Expired: new () => Error): void {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
+    globalThis.clearTimeout(this.#timer);
+    this.#timer = globalThis.setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
     (this.#timer as { unref?(): void }).unref?.();
   }
 
@@ -199,7 +199,7 @@ class Exchange {
         pull: async (controller) => {
           try {
             // No answer is late while the upload waits for its own program.
-            if (!this.#answered) clearTimeout(this.#timer);
+            if (!this.#answered) globalThis.clearTimeout(this.#timer);
             const chunk = first ?? (await next());
             first = undefined;
             if (chunk !== undefined) controller.enqueue(chunk);
@@ -248,7 +248,7 @@ class Exchange {
       });
       if (run(() => resume()) === false && !signal.aborted) await resumed;
     };
-    clearTimeout(this.#timer);
+    globalThis.clearTimeout(this.#timer);
     if (signal.aborted) return void reader?.cancel().catch(() => {});
     request.onResponseStarted();
     const headers = [...answer.headers].flat().map((text) => Buffer.from(text, 'latin1'));
@@ -271,7 +271,7 @@ class Exchange {
           throw error;
         })
         .finally(release);
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       if (done || signal.aborted) break;
       await deliver(() =>
         request.onData(Buffer.from(value.buffer, value.byteOffset, value.byteLength)),

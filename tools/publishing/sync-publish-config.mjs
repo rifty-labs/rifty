@@ -91,6 +91,8 @@ const SPEC = {
       './internal/web-streams': './src/streams/web-streams.ts',
       // The realm's web classes: of a page only its lazy preview half reads them, `internal` its start too.
       './internal/web-classes': './src/util/realm-web-classes.ts',
+      // Rifty's own timers, for the same half: a page's start reads `internal` and needs none.
+      './internal/timers': './src/util/realm-timers.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },

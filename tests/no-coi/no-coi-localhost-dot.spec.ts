@@ -19,7 +19,7 @@ test('no-COI: `localhost.` is the project to a program', async ({ page }) => {
       try {
         for (const [path, body] of Object.entries(files))
           await sandbox.fs.writeFile(`/app/${path}`, body);
-        const { completion } = sandbox.project({ root: '/app' }).run('node main.cjs');
+        const { completion } = sandbox.project({ root: '/app' }).run('node --no-warnings main.cjs');
         const { exitCode, stdout, stderr } = await completion;
         return { exitCode, stdout, stderr };
       } finally {

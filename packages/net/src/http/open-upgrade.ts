@@ -1,4 +1,5 @@
 import { nodeNetwork } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import { type PortAnswer, checkTarget } from '../port-exchange.ts';
 import { isPortBound } from '../registry.ts';

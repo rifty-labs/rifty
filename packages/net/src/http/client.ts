@@ -10,7 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
-import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
+import { clearTimeout, isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { checkTarget } from '../port-exchange.ts';
 import { getHandler } from '../registry.ts';

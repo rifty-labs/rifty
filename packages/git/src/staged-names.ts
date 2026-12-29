@@ -3,32 +3,39 @@ import { byBytes } from './branch.ts';
 import { changedPairs } from './changed-files.ts';
 import { diffEntry } from './diff-entry.ts';
 import { isBinary } from './line-count.ts';
-import { pathspecMatch } from './pathspec.ts';
-import type { BracketPath, ChangedName, LogOptions } from './types.ts';
-import type { BlobRef } from './worktree-entry.ts';
+import { selects } from './pathspec.ts';
+import type { BracketPath, ChangedName, DiffPaths, LogOptions } from './types.ts';
+import { type BlobRef, GITLINK } from './worktree-entry.ts';
 
-export function blobPairs(from: BlobRef[], to: BlobRef[], paths: string[] = []) {
+/** From a commit to the index. The index decides, a commit is picked by the rules of trees besides. */
+export function blobPairs(from: BlobRef[], to: BlobRef[], paths: DiffPaths = []) {
   const old = new Map(from.map((b) => [b.filepath, b]));
   const now = new Map(to.map((b) => [b.filepath, b]));
+  const picked = (tree: boolean, blob?: BlobRef) =>
+    blob && selects(paths, blob.filepath, blob.mode === GITLINK, tree) ? blob : undefined;
   const pairs = [];
   for (const filepath of [...new Set([...old.keys(), ...now.keys()])].sort(byBytes)) {
-    if (paths.length && !paths.some((spec) => pathspecMatch(filepath, spec))) continue;
-    const before = old.get(filepath);
-    const after = now.get(filepath);
-    if (before?.oid !== after?.oid || before?.mode !== after?.mode)
-      pairs.push({ filepath, before, after });
+    const [was, is] = [old.get(filepath), now.get(filepath)];
+    if (was?.oid === is?.oid && was?.mode === is?.mode) continue;
+    if (!picked(false, is ?? was)) continue;
+    const before = picked(true, was);
+    if (before || is) pairs.push({ filepath, before, after: is });
   }
   return pairs;
 }
 
+/** Patches: rifty has none of a submodule. */
 export async function diffPairs(
   pairs: ReturnType<typeof blobPairs>,
   read: (oid: string) => Promise<Uint8Array>,
 ) {
-  const side = async (blob?: BlobRef) => blob && { mode: blob.mode, bytes: await read(blob.oid) };
+  const side = async (blob?: BlobRef) =>
+    blob && blob.mode !== GITLINK ? { ...blob, bytes: await read(blob.oid) } : undefined;
   const entries = [];
-  for (const { filepath, before, after } of pairs)
-    entries.push(diffEntry(filepath, await side(before), await side(after)));
+  for (const pair of pairs) {
+    const [before, after] = [await side(pair.before), await side(pair.after)];
+    if (before || after) entries.push(diffEntry(pair.filepath, before, after));
+  }
   return entries;
 }
 

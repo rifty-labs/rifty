@@ -1,3 +1,4 @@
+import { queueMicrotask } from '@riftydev/io/internal';
 /** Resolved by the abort race when the foreground run is cancelled. */
 export const ABORTED = Symbol('shell.aborted');
 

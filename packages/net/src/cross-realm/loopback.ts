@@ -7,10 +7,12 @@
 import {
   hasPortTable,
   openHostBroadcastChannel,
+  ownTarget,
   ownsPort,
   portBind,
   registerSocketEnd,
 } from '@riftydev/io';
+import { clearInterval, setInterval, setTimeout } from '@riftydev/io/internal/timers';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import type { Inflow, PipeFrame } from '../pipe.ts';
 import {
@@ -191,7 +193,7 @@ class RealmExchange {
     if (socket && hasPortTable())
       this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
     this.#channel = openFrames(exchangeName(requestId));
-    this.#channel.addEventListener('message', this.#onMessage);
+    ownTarget(this.#channel).addEventListener('message', this.#onMessage);
   }
 
   /** Aborts when the connection is over, however it ended. */
@@ -421,10 +423,10 @@ export function openBacklog(
   const probe = randomId();
   const channel = openHostBroadcastChannel(portName(port));
   const frames: Backlog['frames'] = [];
-  channel.onmessage = ({ data }) => void frames.push(data);
+  ownTarget(channel).onmessage = ({ data }) => void frames.push(data);
   backlogs.set(port, { channel, frames });
   const answers = openHostBroadcastChannel(exchangeName(probe));
-  answers.onmessage = answered;
+  ownTarget(answers).onmessage = answered;
   return {
     ask: () => channel.postMessage({ probe, realm: REALM, sent: 0 } satisfies ProbeFrame),
     settled: () => answers.close(),
@@ -498,7 +500,7 @@ export function serveSiblingRealms(port: number, handler: PortHandler): () => vo
       throw error;
     });
   };
-  channel.onmessage = ({ data }: MessageEvent<PortFrame>) => {
+  ownTarget(channel).onmessage = ({ data }: MessageEvent<PortFrame>) => {
     if ('to' in data) {
       inflows.get(data.to)?.(data.frame);
       return;

@@ -3,7 +3,7 @@
  * removed or renamed in it, not by a write to a file it has (Linux; `find -mtime`, `fs.statSync`).
  * What a reopened store does not know reads as the time of opening: never as an old directory.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FsSync } from './fs-sync.ts';
 import type { ReplicaImage, ReplicaRecord } from './opfs-replica-types.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
@@ -12,15 +12,22 @@ import { MemoryFsSync } from './sync-mirror.ts';
 
 const root = { kind: 'directory', name: '' } as unknown as FileSystemDirectoryHandle;
 const bytes = new Uint8Array([1]);
-const START = 1_700_000_000_000;
+// Before the stores load: they keep the clock they find, a program may replace it later.
+const START = vi.hoisted(() => {
+  const start = 1_700_000_000_000;
+  vi.useFakeTimers({ now: start });
+  return start;
+});
 
 beforeEach(() => {
   vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
-  vi.useFakeTimers({ now: START });
+  vi.setSystemTime(START);
 });
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
+});
+afterAll(() => {
+  vi.useRealTimers();
 });
 
 const backends: ReadonlyArray<[string, () => FsSync]> = [

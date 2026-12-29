@@ -1,5 +1,6 @@
 /** The way to another realm's port: a client's first frames, sent again only where nobody heard them. */
 import { hasPortTable, openHostBroadcastChannel } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal/timers';
 import type { PipeFrame } from '../pipe.ts';
 import type { ConnectionEnds } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
@@ -47,9 +48,6 @@ export interface ProbeFrame {
   /** Which of its realm's first frames the last one of this exchange was: they are heard in turn. */
   readonly sent: number;
 }
-
-// Now: a program may put a clock of its own in their place (a test's fake timers).
-const { setTimeout: hostTimeout, clearTimeout: clearHostTimeout } = globalThis;
 
 export const portName = (port: number): string =>
   channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
@@ -113,7 +111,7 @@ export function knockAtPort(
   const channel = portClient(port);
   let open = true;
   let sent = 0;
-  let waits: ReturnType<typeof hostTimeout> | undefined;
+  let waits: ReturnType<typeof setTimeout> | undefined;
   const early: PassedFrame[] = [];
   const send = (): void => {
     if (!open) return;
@@ -145,16 +143,16 @@ export function knockAtPort(
     },
     /** Who has the port now heard it before it had it: the last one may have let it in. */
     again(wanted = () => true): void {
-      clearHostTimeout(waits);
+      clearTimeout(waits);
       // For the delivery of an `accept` alone: it was sent before the port was let go.
-      waits = hostTimeout(() => {
+      waits = setTimeout(() => {
         waits = undefined;
         if (open && wanted()) send();
       }, LAST_FRAMES_MS);
     },
     stop(): void {
       open = false;
-      clearHostTimeout(waits);
+      clearTimeout(waits);
       channel.close();
     },
   };

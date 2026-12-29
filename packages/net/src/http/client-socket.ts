@@ -18,7 +18,13 @@ import {
   pollEnded,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  clearTimeout,
+  keptSetImmediate,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
@@ -102,14 +108,14 @@ export const connected = new WeakSet<object>();
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  loopTurn(() => deferTask(run));
+  loopTurn(() => deferTask(run), setTimeout);
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
 export function handleCompletion(run: () => void): void {
-  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
-    | ((fn: () => void) => unknown)
-    | undefined;
+  const setImmediate = (keptSetImmediate() ??
+    loadBuiltin('timers')?.setImmediate ??
+    globalThis.setImmediate) as ((fn: () => void) => unknown) | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
   pollEnded();

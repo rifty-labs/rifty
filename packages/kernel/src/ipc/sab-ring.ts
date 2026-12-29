@@ -47,9 +47,12 @@ function atomicsWaitAsync(ia: Int32Array, i: number, v: number, t: number): Wait
   return (Atomics as unknown as AtomicsWithWaitAsync).waitAsync(ia, i, v, t);
 }
 
+/** A program may put a clock of its own over the global's later. */
+const now = /* @__PURE__ */ performance.now.bind(performance);
+
 function waitDeadline(timeout: number): number {
   const duration = Number.isNaN(timeout) ? Number.POSITIVE_INFINITY : Math.max(0, timeout);
-  return Number.isFinite(duration) ? performance.now() + duration : Number.POSITIVE_INFINITY;
+  return Number.isFinite(duration) ? now() + duration : Number.POSITIVE_INFINITY;
 }
 
 export const SAB_RING_HEADER_BYTES = 20;
@@ -289,7 +292,7 @@ export class SabRing {
     for (;;) {
       this.assertCallerOwnsLiveRequest();
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
-      const remaining = deadline - performance.now();
+      const remaining = deadline - now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
       const result = Atomics.wait(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
       if (result === 'timed-out') throw new RingTimeoutError(timeout, this.headerState());
@@ -304,7 +307,7 @@ export class SabRing {
     for (;;) {
       this.assertCallerOwnsLiveRequest();
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
-      const remaining = deadline - performance.now();
+      const remaining = deadline - now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
       const pending = atomicsWaitAsync(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
       const result = pending.async ? await pending.value : pending.value;

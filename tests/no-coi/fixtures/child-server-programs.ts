@@ -74,6 +74,25 @@ let rest = '';`,
   ),
   'fork.cjs': `${parent(4574, "fork('./fork-server.js', [], { silent: true })", '')}
 child.on('message', async (m) => { console.log(m, await ask('/fork')); child.send('stop'); });`,
+  // A test's fake clock in place of the timers, from the child's first word to its end.
+  'clock.cjs': parent(
+    4571,
+    "spawn('node', ['server.js'])",
+    `for (const where of [globalThis, require('node:timers')])
+    for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'])
+      where[name] = () => ({ ref() {}, unref() {} });
+  globalThis.queueMicrotask = () => {};
+  Date.now = performance.now = () => 0;
+  require('node:fs').writeFileSync('stamped', '');
+  console.log('stamped', require('node:fs').statSync('stamped').mtimeMs > 0);
+  console.log(await ask('/a'), await ask('/b'));
+  const answer = await new Promise((done) => {
+    const socket = require('node:net').connect(4571, () => socket.write('GET /net HTTP/1.1\\r\\nHost: a\\r\\nConnection: close\\r\\n\\r\\n'));
+    let text = ''; socket.on('data', (part) => { text += part; }).on('close', () => done(text));
+  });
+  console.log(answer.split('\\r\\n')[0], answer.includes('from /net'));
+  http.get('http://localhost:4570').on('error', (e) => { console.log(e.code); child.kill(); });`,
+  ),
   // `exit()` beside a child that still serves; on Node the child follows its closed channel.
   'left-server.js': `require('node:http').createServer((q, s) => s.end('from ' + q.url))
   .listen(4576, () => process.send('ready'));

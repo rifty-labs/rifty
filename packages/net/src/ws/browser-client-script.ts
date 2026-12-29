@@ -43,6 +43,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   if (typeof BroadcastChannel === 'undefined') return;
   // By property: a Worker's program may have a 'const self' or 'const window' of its own.
   var scope = globalThis.window || globalThis;
+  // Before a program's own scripts put a fake clock there: the browser's WebSocket asks none.
+  var { setTimeout, clearTimeout } = globalThis;
   // What a relative address is resolved against. Read at each use: pushState changes it.
   function baseUrl() {
     return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';

@@ -188,6 +188,39 @@
           }
         }
       }
+    },
+    {
+      "include": [
+        "packages/net/src/**",
+        "packages/io/src/**",
+        "packages/runtime-js/src/builtins/**",
+        "packages/runtime-js/src/internal/**",
+        "packages/runtime-js/src/ipc/**",
+        "packages/kernel/src/**",
+        "packages/shell/src/**",
+        "packages/vfs/src/**"
+      ],
+      "ignore": ["**/*.test.ts", "**/*.test-helper.ts", "**/*.fixture.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": [
+                  "setTimeout",
+                  "clearTimeout",
+                  "setInterval",
+                  "clearInterval",
+                  "setImmediate",
+                  "clearImmediate",
+                  "queueMicrotask"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

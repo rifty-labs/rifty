@@ -5,6 +5,7 @@
  */
 import { deferTask } from '@riftydev/io';
 import { hasPortTable, portBind } from '@riftydev/io/internal/primitives';
+import { setTimeout } from '@riftydev/io/internal/timers';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
