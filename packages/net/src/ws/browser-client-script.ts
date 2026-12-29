@@ -324,6 +324,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // carries the one the page has on localhost.
       this.__frameUrl = guestFrameUrl(target);
       this.__frameOrigin = pageOrigin();
+      // On a site with TLS it is the scheme of the site, which a program copies from its page.
+      this.__tls = remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:';
       this.protocol = '';
       this.extensions = '';
       this.binaryType = 'blob';
@@ -345,8 +347,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__over = new AbortController();
       this.__opening = true;
       if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
-      // 'wss:' too: to an HTTPS server of the project, past its TLS, or the scheme of the site, which a
-      // program copies from its page.
       if (opaque) {
         setTimeout(() => this.__lost());
         return;
@@ -373,6 +373,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             type: 'open',
             cid: this.__cid,
             url: this.__frameUrl,
+            tls: this.__tls,
             headers: ['Origin', this.__frameOrigin],
             protocols: this.__protocols,
             realm: realm

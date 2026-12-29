@@ -123,16 +123,37 @@ export async function routePreview(
   }
 
   const ownUrl = new URL(request.url);
+  const post = (request: SerializedRequest, reply: MessagePort): void =>
+    client.postMessage(
+      {
+        type: SW_PREVIEW_REQUEST,
+        requestId: readiness.nextRequestId(),
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+        request,
+      },
+      [reply],
+    );
+  /** The server of a port answers it for its program: 204, or 502. */
+  const hasTls = (port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) => resolve(data.status === 204);
+      const url = `https://localhost:${port}/`;
+      post({ port, url, method: 'HEAD', headers: {}, body: null }, port2);
+    });
+  const asked = askedRedirect(ownUrl, match.path);
   const intoPreview = (response: Response, url: string): Promise<Response> =>
     redirectIntoPreview(
       response,
       url,
-      async (port) =>
-        port === match.port ||
-        ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
+      async (port, tls) =>
+        (port === match.port ||
+          ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false)) &&
+        // What a page of a site with TLS asks for may have the site's scheme.
+        (!tls || (asked !== null && ownUrl.protocol === 'https:') || hasTls(port)),
       addressOf,
     );
-  const asked = askedRedirect(ownUrl, match.path);
   if (asked) return intoPreview(asked, synthesizePreviewUrl('/', match.port));
 
   const channel = new MessageChannel();
@@ -140,7 +161,6 @@ export async function routePreview(
     request.method === 'GET' || request.method === 'HEAD'
       ? null
       : new Uint8Array(await request.arrayBuffer());
-  const requestId = readiness.nextRequestId();
   const file = downloadUrl(request);
   const sent = new Headers(request.headers);
   // The frame that asks for a file sends a document's.
@@ -229,16 +249,7 @@ export async function routePreview(
       }
       resolve(new Response(body, { status: data.status, statusText: data.statusText, headers }));
     };
-    client.postMessage(
-      {
-        type: SW_PREVIEW_REQUEST,
-        requestId,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        request: serialised,
-      },
-      [channel.port2],
-    );
+    post(serialised, channel.port2);
   });
   return intoPreview(response, serialised.url);
 }

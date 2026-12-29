@@ -267,7 +267,15 @@ function bind(server: Server, requested: number): void {
   const handle = { port, bound: false };
   server._handle = handle;
   // In the async context `listen()` was called in, as Node's connection handles.
-  const serve = portHandler(bindFrame((request: PortRequest) => server[serveRequest](request)));
+  const serve = portHandler(
+    bindFrame((request: PortRequest) =>
+      // The preview's question before it leads a page to `https:`: no program writes such a request.
+      // A server that reads bytes has TLS, or tells itself what they are.
+      request.target === undefined && request.url.startsWith('https:')
+        ? new Response(null, { status: use === 'bytes' ? 204 : 502 })
+        : server[serveRequest](request),
+    ),
+  );
   if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
   const open = (): void => {
     handle.bound = true;

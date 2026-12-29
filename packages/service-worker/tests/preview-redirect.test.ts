@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { askedRedirect, redirectIntoPreview } from '../src/preview-redirect.ts';
 
-/** The page of 5173 shows no prefix; the project listens on 3000 and 80 too. */
+/** The page of 5173 shows no prefix; the project listens on 3000, with TLS, and 80 too. */
 const location = async (value: string, status = 302): Promise<string | null> => {
   const response = await redirectIntoPreview(
     new Response(null, { status, headers: { location: value } }),
     'http://localhost:5173/a/b?q',
-    async (port) => [80, 3000, 5173].includes(port),
+    async (port, tls) => (tls ? [3000] : [80, 3000, 5173]).includes(port),
     (port) => (port === 5173 ? 'http://x' : `http://x/preview/${port}`),
   );
   return response.headers.get('location');
@@ -38,6 +38,7 @@ describe('where a redirect of the project leads in the preview', () => {
 
   it.each([
     'http://localhost:3999/x',
+    'https://localhost:5173/x',
     'ws://localhost:5173/x',
     'http://localhost.other.test:5173/x',
     'http://other.test/x',
