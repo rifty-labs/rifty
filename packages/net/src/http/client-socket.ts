@@ -186,7 +186,8 @@ export class ClientSocket extends HttpSocketStream {
   timeout = 0;
   readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
-  readonly #open = { timed: false };
+  readonly #open = { timed: false, refed: true };
+  #refChange: (() => void) | undefined;
   /** Its handle calls back in the store of the request it carries, not of who destroys it. */
   #frame = asyncContext.c;
   #error: Error | null = null;
@@ -213,6 +214,29 @@ export class ClientSocket extends HttpSocketStream {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
+    return this;
+  }
+
+  /** Whether its request holds the process; the idle timer too, which stands for the transport. */
+  get refed(): boolean {
+    return this.#open.refed;
+  }
+
+  follow(change: () => void): void {
+    this.#refChange = change;
+  }
+
+  ref(): this {
+    this.#open.refed = true;
+    if (this.used) this.#timer?.ref?.();
+    this.#refChange?.();
+    return this;
+  }
+
+  unref(): this {
+    this.#open.refed = false;
+    this.#timer?.unref?.();
+    this.#refChange?.();
     return this;
   }
 
@@ -288,7 +312,7 @@ export class ClientSocket extends HttpSocketStream {
   /** The request body's end, which `destroySoon` performs. */
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
-    this.#timer?.ref?.();
+    if (this.refed) this.#timer?.ref?.();
     clientConnections.add(this.#open);
   }
 
@@ -333,7 +357,7 @@ export class ClientSocket extends HttpSocketStream {
       this.emit('timeout');
     }, this.timeout);
     // Node's timer never holds the process; a request's does here, for its transport.
-    if (!this.used) this.#timer.unref?.();
+    if (!this.used || !this.refed) this.#timer.unref?.();
     this.#open.timed = true;
   }
 

@@ -1,0 +1,1 @@
+- The socket of a request (`req.on('socket')`, `req.socket`) has `ref()` and `unref()`: after `unref()` the process ends without waiting for the answer, as in Node. They were missing, and a client that calls them stopped with `e.ref is not a function` (`fetch-nodeshim`: `npx expo start`).

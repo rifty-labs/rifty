@@ -2,7 +2,13 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
+import {
+  type HttpExchange,
+  type SocketRef,
+  deferTask,
+  hasPortTable,
+  isLoopbackUrl,
+} from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
@@ -44,12 +50,12 @@ export async function askPort(
   port: number,
   address: string,
   request: PortRequest,
-  refed?: () => boolean,
+  socket?: SocketRef,
 ): Promise<PortAnswer> {
   const handler = getHandler(port) ?? ((await bindWon(port)) ? getHandler(port) : null);
   if (handler) return askHandler(handler, arriving(request));
   const refused = connRefusedError(address, port);
-  return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
+  return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, socket);
 }
 
 /** `askPort` for a client that has fetch's classes. */

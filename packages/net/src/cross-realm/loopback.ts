@@ -5,6 +5,7 @@
  * most a window ahead of the reader's `pull`s: the backpressure of both bodies.
  */
 import {
+  type SocketRef,
   hasPortTable,
   openHostBroadcastChannel,
   ownTarget,
@@ -175,7 +176,7 @@ class RealmExchange {
    */
   readonly #forget: (() => void) | undefined;
   #waiting = true;
-  readonly #refed: () => boolean;
+  readonly #ref: SocketRef | undefined;
 
   /** `lost`: the connection ended with this error before both halves did. */
   constructor(
@@ -183,9 +184,10 @@ class RealmExchange {
     sending: boolean,
     lost: (err: Error) => void,
     socket?: SocketTimer,
-    refed = () => true,
+    ref?: SocketRef,
   ) {
-    this.#refed = refed;
+    this.#ref = ref;
+    ref?.follow(() => !this.over.aborted && this.#hold(this.#waiting));
     this.#serving = socket === undefined;
     this.#sending = sending;
     this.#lost = lost;
@@ -304,7 +306,7 @@ class RealmExchange {
 
   #hold(waiting: boolean): void {
     this.#waiting = waiting;
-    if (this.#sending || (waiting && this.#refed())) this.#socket?.ref?.();
+    if (this.#sending || (waiting && (this.#ref?.refed ?? true))) this.#socket?.ref?.();
     else this.#socket?.unref?.();
   }
 
@@ -606,7 +608,7 @@ async function answer(
  * The client. Where no realm holds the port: `refused`. A realm that holds it is waited for without a
  * clock, as a connection in the kernel's backlog is, and asked for every `probeMs`; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
- * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
+ * `table`: whether the server's realm has the table of ports too. `ref`: whether the socket holds the
  * process once its server has the request.
  */
 export async function askSiblingRealm(
@@ -615,7 +617,7 @@ export async function askSiblingRealm(
   probeMs: number,
   refused: Error,
   table = hasPortTable(),
-  refed?: () => boolean,
+  ref?: SocketRef,
 ): Promise<PortAnswer> {
   // The connection on this process's event loop, from the start; its clock asks who is there.
   let ask = async (): Promise<void> => {};
@@ -640,13 +642,7 @@ export async function askSiblingRealm(
       knock.stop();
       reject(err);
     };
-    const exchange = new RealmExchange(
-      requestId,
-      body !== null,
-      lost,
-      socket as SocketTimer,
-      refed,
-    );
+    const exchange = new RealmExchange(requestId, body !== null, lost, socket as SocketTimer, ref);
     exchange.over.addEventListener('abort', () => clearInterval(socket));
     // After the answer too: the server's connection ends with the client's.
     const abort = (): void => {
@@ -726,10 +722,10 @@ export async function requestSiblingRealm(
   probeMs: Asked[2],
   refused: Asked[3],
   table?: Asked[4],
-  refed?: Asked[5],
+  ref?: Asked[5],
   onHead?: (headers: HeaderPairs) => void,
 ): Promise<Response> {
-  const answer = await askSiblingRealm(port, request, probeMs, refused, table, refed);
+  const answer = await askSiblingRealm(port, request, probeMs, refused, table, ref);
   onHead?.([...answer.headers]);
   return responseOf(answer);
 }
