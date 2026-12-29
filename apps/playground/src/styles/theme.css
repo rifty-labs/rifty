@@ -58,7 +58,7 @@
   --rf-divider: #313239;
   --rf-control-line: #666a76;
   --rf-placeholder: #adb1bd;
-  --rf-disabled: #9297a4;
+  --rf-disabled: #9da2af;
 
   /* — text — */
   --rf-text: #edeef2;
@@ -2819,7 +2819,7 @@ button.rf-status__item:disabled {
   text-transform: uppercase;
 }
 .rf-starters__head:not(:first-child) {
-  margin-top: 9px;
+  margin-top: 12px;
   border-top: 1px solid var(--rf-divider);
 }
 .rf-starters__headnote {

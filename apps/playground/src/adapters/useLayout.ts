@@ -68,14 +68,14 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
     const outputRow = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(
-      available - (outputRow ? 399 : minEditor),
+      available - (outputRow ? 392 : minEditor),
       ...LAYOUT_BOUNDS.previewW,
     );
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
       : outputRow
-        ? clampSize(Math.floor(height * 0.42), 162, 390)
+        ? clampSize(Math.floor(height * 0.45), 162, 390)
         : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {

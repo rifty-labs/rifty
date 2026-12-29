@@ -403,3 +403,51 @@ test('both output panes have room for content and a shared resize handle in narr
   await separator.press('ArrowUp');
   await expect(grip).not.toHaveCSS('background-color', idle, { timeout: 1200 });
 });
+
+test('the active file always has a discoverable close button before hover', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.evaluate(() => document.fonts.ready);
+  const active = page.locator('.rf-tab[aria-selected="true"]');
+  const close = active.getByRole('button', { name: /^Close / });
+  await page.mouse.move(0, 0);
+  for (const width of [1024, 800, 620, 490, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect.soft(close).toHaveCSS('opacity', '1', { timeout: 800 });
+    const title = (await active.locator('.rf-tab__label').boundingBox())!;
+    const target = (await close.boundingBox())!;
+    expect.soft(target.x).toBeGreaterThanOrEqual(title.x + title.width);
+  }
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await active.focus();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await close.press('Enter');
+  await expect(page.getByRole('tab', { name: /^main\.js/ })).toHaveCount(0);
+});
+
+test('the output resize grip does not cover text in the editor', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const handle = page.getByRole('separator', { name: 'Resize console and preview' });
+  const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
+  const code = (await page.getByTestId('editor').boundingBox())!;
+  const preview = (await page.getByTestId('preview').boundingBox())!;
+  expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
+  expect.soft(grip.y + grip.height).toBeLessThanOrEqual(preview.y);
+});
+
+test('the desktop launcher keeps the following starter icon clear of the footer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const gallery = page.getByTestId('gallery');
+  const socket = gallery.locator('[data-preset=socket-lab] .rf-starters__tile');
+  await expect(socket).toBeAttached({ timeout: 30000 });
+  await page.evaluate(() => document.fonts.ready);
+  const bottom = (await page.locator('.rf-launcher__footer').boundingBox())!.y;
+  expect((await socket.boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
+  await page.getByRole('button', { name: 'More starters', exact: true }).click();
+  await expect(socket).toBeInViewport({ ratio: 0.99 });
+});

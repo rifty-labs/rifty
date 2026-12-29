@@ -72,7 +72,7 @@
 .rf-drawer-backdrop {
   position: absolute;
   inset: 0;
-  background: #08090c80;
+  background: #08090cb0;
   border: 0;
   z-index: 8;
 }
@@ -119,7 +119,8 @@
 
 /* Keep source full width when there is only room for the two outputs side by side. */
 .rf-editorarea[data-output-row="true"] {
-  grid-template-rows: minmax(0, 1fr) 1px var(--rf-console-h);
+  --rf-tabbar-h: 38px;
+  grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
   & .rf-preview__chrome {
     height: var(--rf-consolehead-h);
   }
@@ -134,6 +135,7 @@
     grid-area: 2 / 1 / 3 / -1;
   }
   & .rf-main > .rf-splitter .rf-splitter__grip {
+    inset-block: 1px;
     inset-inline: calc(50% - 15px);
     border-radius: 3px;
     --rf-grip-bg: var(--rf-control-line);
@@ -148,7 +150,7 @@
     grid-area: 3 / 3;
   }
   &:has(.rf-main[data-console="collapsed"]) {
-    grid-template-rows: minmax(0, 1fr) 1px calc(var(--rf-console-h) - var(--rf-consolehead-h)) var(
+    grid-template-rows: minmax(0, 1fr) 5px calc(var(--rf-console-h) - var(--rf-consolehead-h)) var(
         --rf-consolehead-h
       );
     & .rf-console {
@@ -262,9 +264,12 @@ body.rf-resizing iframe {
 }
 
 .rf-tabsbar {
-  padding-inline: 0 8px;
+  padding-inline: 0;
   gap: 2px;
   container-type: inline-size;
+}
+.rf-tabsbar > :is(.rf-tabs__actions, .rf-switcher):last-child {
+  margin-right: 8px;
 }
 .rf-tabsbar .rf-switcher {
   display: flex;
@@ -280,17 +285,6 @@ body.rf-resizing iframe {
   box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   border-radius: var(--rf-r-xs);
   font: 500 12px / 1 var(--rf-font-sans);
-}
-.rf-tabsbar .rf-switcher__arrow {
-  width: 13px;
-}
-@container (max-width: 465px) {
-  .rf-tab-action {
-    padding-inline: 4px;
-  }
-  .rf-tab-action > span {
-    display: none;
-  }
 }
 .rf-tabsbar .rf-switcher:hover {
   background: var(--rf-hover-2);
@@ -423,8 +417,7 @@ body.rf-resizing iframe {
 }
 .rf-tabs__actions {
   display: flex;
-  padding-left: 5px;
-  margin-left: 3px;
+  padding-left: 3px;
 }
 .rf-tab-action {
   width: auto;
@@ -434,17 +427,20 @@ body.rf-resizing iframe {
   box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   font: 500 12px / 18px var(--rf-font-sans);
   white-space: nowrap;
-  padding: 0 8px;
+  padding: 0 7px;
   color: var(--rf-text-dim);
 }
-@container (max-width: 630px) {
-  .rf-tabs__actions {
-    margin-left: 0;
-    padding-left: 4px;
-  }
+@container (max-width: 465px) {
   .rf-tab-action {
-    gap: 4px;
-    letter-spacing: -.01em;
+    padding-inline: 4px;
+  }
+  .rf-tab-action > span {
+    display: none;
+  }
+}
+@container (min-width: 466px) and (max-width: 630px) {
+  .rf-tab-action svg {
+    display: none;
   }
 }
 .rf-file-glyph {
@@ -743,22 +739,21 @@ body.rf-resizing iframe {
 }
 @container (max-width: 530px) {
   .rf-tabs[data-packed] .rf-tab {
-    padding-inline: 7px 8px;
+    padding-inline: 4px 1px;
+    justify-content: center;
+    flex-grow: 1;
+    letter-spacing: -.022em;
+    gap: 2px;
+  }
+  .rf-tabs[data-packed] .rf-file-glyph {
+    width: 13px;
+    margin-right: 3px;
   }
   .rf-tabs[data-packed] .rf-tab__close {
-    position: absolute;
-    right: 3px;
-    background: var(--rf-panel);
-    width: 20px;
-    opacity: 0;
-    pointer-events: none;
+    width: 14px;
   }
-  .rf-tabs[data-packed] .rf-tab:is(:hover, :focus-within) .rf-tab__close {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .rf-tabs[data-packed] .rf-tab:is(:hover, :focus-within) .rf-tab__label {
-    mask-image: linear-gradient(to left, transparent 14px, black 20px);
+  .rf-tabs[data-packed] .rf-tab[data-active="false"] .rf-file-glyph {
+    visibility: hidden;
   }
 }
 @container (max-width: 475px) {
@@ -771,9 +766,17 @@ body.rf-resizing iframe {
   .rf-tabsbar .rf-switcher__arrow {
     width: 12px;
   }
+}
+@container (max-width: 360px) {
   .rf-tabs[data-packed] .rf-tab {
-    padding-inline: 5px;
-    letter-spacing: -.016em;
+    padding-inline: 2px 0;
+    letter-spacing: -.025em;
+  }
+  .rf-tabs[data-packed] .rf-file-glyph {
+    margin-right: 2px;
+  }
+  .rf-tabs[data-packed] .rf-tab__close {
+    width: 13px;
   }
 }
 @media (max-width: 560px) {
