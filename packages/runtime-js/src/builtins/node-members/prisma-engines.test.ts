@@ -1,4 +1,4 @@
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { namePrismaEngines } from './prisma-engines.ts';
 
@@ -34,4 +34,15 @@ it('gives way to what dotenv sets later', () => {
   if (!Object.hasOwn(env, 'PRISMA_SCHEMA_ENGINE_BINARY'))
     env.PRISMA_SCHEMA_ENGINE_BINARY = '/from/.env';
   expect(env.PRISMA_SCHEMA_ENGINE_BINARY).toBe('/from/.env');
+});
+
+it('writes nothing through a link that stands in its place', () => {
+  const store = new MemoryFsSync();
+  const fs = linkView(store);
+  fs.mkdirSync('/tmp/rifty-prisma-engines', { recursive: true });
+  fs.writeFileSync('/schema.prisma', new TextEncoder().encode('mine'));
+  fs.symlinkSync('/schema.prisma', schema);
+  namePrismaEngines(fs, '7.10.1', {});
+  expect(new TextDecoder().decode(fs.readFileBytesSync('/schema.prisma'))).toBe('mine');
+  expect(new TextDecoder().decode(fs.readFileBytesSync(schema))).toMatch(/^#!/);
 });

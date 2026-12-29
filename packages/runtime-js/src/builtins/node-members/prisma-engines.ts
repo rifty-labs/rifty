@@ -67,6 +67,8 @@ export function namePrismaEngines(
     if (!of.test(version) || settings.some((setting) => env[setting])) continue;
     const path = `${ENGINES}/${name}`;
     fs.mkdirSync(ENGINES, { recursive: true });
+    // Not through a link that stands there.
+    fs.rmSync(path, { force: true });
     fs.writeFileSync(path, new TextEncoder().encode(text), mode);
     named[settings[0]] = path;
   }

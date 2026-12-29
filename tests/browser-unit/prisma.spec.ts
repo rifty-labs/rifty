@@ -50,8 +50,9 @@ test('Prisma 6: its client with an adapter works, the default one tells what to 
 }) => {
   test.setTimeout(180_000);
   const files = await projectFiles('prisma-6');
-  const [client, native, main, push] = await runsInWorkbench(page, 'prisma-6', files, [
+  const [client, own, native, main, push] = await runsInWorkbench(page, 'prisma-6', files, [
     'npx prisma generate --schema client.prisma',
+    'cat own.txt',
     'npx prisma generate --schema default.prisma',
     'node main.cjs',
     'npx prisma db push --schema client.prisma',
@@ -62,6 +63,8 @@ test('Prisma 6: its client with an adapter works, the default one tells what to 
     exit: 0,
     out: "{ id: 1, email: 'a@b.c' }\nP2002\n[ { id: 1, email: 'a@b.c' } ]\nengineType = \"client\"\n",
   });
+  // A generator that is a program of its own downloads nothing either.
+  expect(own?.out).toBe('[[],"/tmp/rifty-prisma-engines/schema-engine"]');
   expect(push?.exit).toBe(1);
   expect(push?.err.join('\n')).toContain('Not implemented: prisma.schema-engine.');
 });
