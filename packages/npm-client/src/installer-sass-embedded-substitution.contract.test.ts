@@ -1190,6 +1190,23 @@ describe('sass-embedded required traversal, materialization, and replay', () => 
       .toEqual(freshTree);
   });
 
+  it('takes a sass whose tarball names a package both required and optional: optional, as npm', async () => {
+    const watcher = { '@parcel/watcher': '^2.4.1' };
+    const both = await auxiliaryRegistryEntry(SASS_SOURCE, SASS_SOURCE_VERSION, watcher, {
+      optionalDependencies: watcher,
+    });
+    // The registry's metadata has it as npm normalizes it at publish.
+    const sass = { ...both, manifest: { ...both.manifest, dependencies: {} } };
+    const { lockfile } = await installFixture(
+      { dependencies: { [SASS_TRIGGER]: SASS_TRIGGER_VERSION } },
+      await project(),
+      new SassFixtureRegistry([sass]),
+      new LedgerTarballCache(),
+      [],
+    );
+    expect(lockfile.packages[`node_modules/${SASS_SOURCE}`]?.version).toBe(SASS_SOURCE_VERSION);
+  });
+
   it.each([
     ['without node_modules', false],
     ['over the installed tree', true],

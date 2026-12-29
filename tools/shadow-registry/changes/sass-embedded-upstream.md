@@ -2,6 +2,6 @@
   the manifest of that `sass` names, less `@parcel/watcher`. The catalog digest changes: `npm install` writes the trace of
   an earlier rifty's `package-lock.json` anew, versions kept; a dependency snapshot an earlier rifty made is refused by
   name: make it again.
-- The facade has no `Compiler`, `AsyncCompiler`, `initCompiler`, `initAsyncCompiler` over a `sass` before 1.70, as the
-  native package.
+- Over a `sass` before 1.70 `require('sass-embedded')` has no `Compiler`, `AsyncCompiler`, `initCompiler`,
+  `initAsyncCompiler`, as the native package.
 - `sass-embedded` compiles with a `logger` that has no `warn`: Sass writes the warning itself, as natively. It threw.

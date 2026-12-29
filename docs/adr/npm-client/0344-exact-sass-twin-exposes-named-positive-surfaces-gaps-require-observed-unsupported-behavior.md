@@ -107,4 +107,5 @@ and working upstream behavior while still missing unenumerated inputs.
   the same facade over the other versions behaves as the native package does. Measured on Node v24.16.0 with the shared
   probe: 1.108.2 and 1.109.0 equal; what differs in 1.77.8 to 1.100.0, 2.0.1 and 2.3.0 is in
   `docs/public/compat/sass-embedded.md`. The suite holds 1.100.0 and 1.108.2. What a `sass` depends on comes from its own
-  manifest; `@parcel/watcher` is left out by name. Before 1.70 there are no compiler exports, as in the native one.
+  manifest; `@parcel/watcher` is left out by name. Before 1.70 `require` gives no compiler
+  exports, as the native one; `import { initCompiler }` gives `undefined` there, natively a `SyntaxError`.
