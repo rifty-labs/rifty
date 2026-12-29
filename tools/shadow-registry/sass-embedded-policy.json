@@ -70,7 +70,7 @@
     {
       "surface": "Direct CommonJS and ESM loading",
       "status": "partial",
-      "notes": "The namespace of sass-embedded through require() and import(). One list of ESM names serves every version: a name a version lacks is there as `undefined` (`SassModule` through 1.100.0, `renderSync` in 2.x). Through 1.77.8 CommonJS also has `SassBoolean`, which the native package lacks. In 2.x `import sass from` works, natively it is a `SyntaxError` (no default export)."
+      "notes": "The namespace of sass-embedded through require() and import(). One list of ESM names serves every version: a name a version lacks is there as `undefined` (`SassModule` through 1.100.0, `initCompiler` before 1.70, `renderSync` in 2.x). Through 1.77.8 CommonJS also has `SassBoolean`, which the native package lacks. In 2.x `import sass from` works, natively it is a `SyntaxError` (no default export)."
     },
     {
       "surface": "Compile and initialized compiler lifecycle",
@@ -116,7 +116,7 @@
       "surface": "The betas and the release candidate of 1.0.0",
       "kind": "runtime-throw",
       "feature": "sass-embedded.version",
-      "notes": "No `sass` of that version is published, or it lacks `compileString` (before 1.45): refused at install or where it is loaded. No range picks them; the first release after them is 1.49.7."
+      "notes": "No `sass` of that version is published, or it lacks `compileString` (before 1.45): refused at install or where it is loaded. Only a range of 1.0.0 pre-releases picks them (`~1.0.0-beta.8`); the first release after them is 1.49.7."
     },
     {
       "surface": "Sass CLI/bin",

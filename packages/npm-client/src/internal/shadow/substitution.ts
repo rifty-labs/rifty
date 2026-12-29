@@ -106,10 +106,11 @@ function assertNamesAll(
 ): void {
   if (recipe.acquisition.kind !== 'registry' || recipe.acquisition.dependencyProjection) return;
   const manifest: unknown = JSON.parse(new TextDecoder().decode(files['package.json']));
-  const needs = isRecord(manifest) && isRecord(manifest.dependencies) ? manifest.dependencies : {};
-  const lost = Object.keys(needs).filter(
-    (name) => !(name in dependencies) && !(name in optionalDependencies),
-  );
+  if (!isRecord(manifest) || !isRecord(manifest.dependencies)) return;
+  // One named in both is optional to npm; the registry's metadata has it there alone.
+  const optional = isRecord(manifest.optionalDependencies) ? manifest.optionalDependencies : {};
+  const known = { ...optional, ...dependencies, ...optionalDependencies };
+  const lost = Object.keys(manifest.dependencies).filter((name) => !(name in known));
   if (lost.length === 0) return;
   throw Object.assign(
     new Error(

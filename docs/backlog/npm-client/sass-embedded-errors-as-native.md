@@ -33,6 +33,7 @@ Also differ (review of #2050, same Node, 60 calls on ten versions):
 | an error thrown by a custom function or an importer | `Error: mine` | `mine` |
 | `renderSync({ file, outFile, sourceMap: true })` | `sources: ["../src/app.scss"]` | `sources: ["file:///…/src/app.scss"]` |
 | `renderSync` of a missing file | `status` 1, `file`, `line` | `status` 3 without them |
+| a warning of `renderSync` with a `logger` that has no `warn` | `- 1:1`, `Deprecation` | `stdin 1:1`, `DEPRECATION WARNING` |
 | a function that returns `SassCalculation.calc(new CalculationOperation(…))`, 1.77.8 and 1.90.0 | `calc(1px + 2%)` | `TypeError`; from 1.100.0 equal |
 
 Without a `logger` Sass writes the warnings to stderr itself, so the facade does not see them; what the native one
