@@ -16,6 +16,7 @@ export interface DispatchRequest {
   readonly path: string;
   readonly method: string;
   readonly host: string | null;
+  readonly upgrade: string | null;
   /** `connection: close` asked for. */
   readonly reset: boolean | null;
   readonly contentLength: number | null;
@@ -32,6 +33,7 @@ export interface DispatchRequest {
     resume: () => void,
     statusText: string,
   ): boolean | undefined;
+  onUpgrade(status: number, headers: readonly Uint8Array[], socket: object): boolean;
   onData(chunk: Uint8Array): boolean | undefined;
   onComplete(trailers: readonly Uint8Array[]): void;
   onError(error: unknown): void;

@@ -1,0 +1,2 @@
+- `git config --local` lets simple-git-hooks install in the configured directory in COI. Without COI, the installer still catches the `execSync` refusal and can silently delete hooks in `.git/hooks`.
+- `git config` supports `--add`, `--get-all`, `--get-regexp`, `--list`, `--show-origin` and `--null` for tools including simple-git and commitlint.

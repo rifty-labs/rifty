@@ -100,6 +100,7 @@ for (const entry of [
   'close-late',
   'net',
   'fork',
+  'clock',
   'exit',
   'parent-server',
   'html',

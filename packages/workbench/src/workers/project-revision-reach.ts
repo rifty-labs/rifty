@@ -94,40 +94,41 @@ function changedAncestors(root: string, records: readonly OwnerVfsAppliedRevisio
       for (const dir of visible) ancestors.add(dir);
     }
   }
-  return ancestors.size > 0 ? ancestors : null;
+  return ancestors;
 }
 
-/** ADR-0599 and ADR-0611. Unpublished or recovered revisions break incremental delivery. */
+/**
+ * ADR-0599, ADR-0611, ADR-0741. `null`: no revision of `records` changes what the page has.
+ * `began`: the revision an admitted change began at; `null` where none did, or the page may miss one.
+ * An update is right where all that the page sees of `records` is that change's.
+ */
 export function projectState(
   authority: OwnerVfsAuthority,
   projectRoot: string,
   fromTreeRevision: number,
   records: readonly OwnerVfsAppliedRevision[],
-  mode: 'force' | 'guarded' | 'background',
+  began: 'force' | number | null,
 ): ProjectVfsStateMessage | null {
-  const mutations = projectMutations(projectRoot, records);
-  if (
-    mode !== 'force' &&
-    mutations.length === 0 &&
-    !records.some(
-      (record) =>
-        record.paths === null || record.paths.some((path) => snapshotReads(projectRoot, path)),
-    )
-  ) {
-    return null;
-  }
+  const seen = records.filter(
+    (record) =>
+      record.paths === null ||
+      record.paths.some((path) => snapshotReads(projectRoot, path)) ||
+      projectMutations(projectRoot, [record]).length > 0,
+  );
+  if (began !== 'force' && seen.length === 0) return null;
+  const mutations = projectMutations(projectRoot, seen);
   let update: ProjectVfsStateMessage['frame'] | null = null;
   if (
-    mode === 'guarded' &&
-    records.every((record, index) => record.treeRevision === fromTreeRevision + index + 1) &&
+    typeof began === 'number' &&
+    seen.every((record) => record.treeRevision > began) &&
     !mutations.some((mutation) => mutation.kind === 'reset')
   ) {
-    const record = records.length === 1 ? records[0] : undefined;
+    const record = seen.length === 1 ? seen[0] : undefined;
     if (record?.mutations.length === 0 && record.paths?.length === 1) {
       update = collectFileUpdate(authority, projectRoot, record.paths[0] as string);
     }
     if (update === null) {
-      const ancestors = changedAncestors(projectRoot, records);
+      const ancestors = changedAncestors(projectRoot, seen);
       if (ancestors) update = collectDirVersions(authority, projectRoot, ancestors);
     }
   }

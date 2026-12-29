@@ -4,7 +4,7 @@ import type { VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
-import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
+import { collectFileUpdate, collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import { SnapshotFs } from '../workbench/internal/snapshot-fs.ts';
 import { inspectOwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
@@ -1035,7 +1035,7 @@ describe('Workbench project VFS owner adapter', () => {
         type: 'workbench:project-vfs-state',
         fromTreeRevision: baselineRevision,
         mutations: [],
-        frame: collectSnapshot(h.authority, ROOT),
+        frame: collectFileUpdate(h.authority, ROOT, path),
       },
     ]);
   });
@@ -2081,10 +2081,157 @@ describe('guest file publication against full collection', () => {
     await h.vfs.mutationGuard([{ kind: 'write', path: `${ROOT}/node_modules/hidden` }], () =>
       fs.writeFileSync(`${ROOT}/node_modules/hidden`, encoder.encode('private')),
     );
-    await apply(path, encoder.encode('after gap'), 'snapshot');
-    await apply(path, encoder.encode('after full'));
+    await apply(path, encoder.encode('after a hidden write'));
+    await apply(path, encoder.encode('after an update'));
     expect(observed).toHaveLength(9);
     await h.vfs.close();
+  });
+});
+
+// Unpacking a repository makes its directories one by one: each sent the page every file (ADR-0741).
+describe('publication of one new entry', () => {
+  const opened = () => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const mirror = new SnapshotFs(ROOT);
+    mirror.bindOwner(OWNER_EPOCH);
+    mirror.update(collectSnapshot(h.authority, ROOT));
+    const apply = async (intent: VfsMutationIntent, mutate: () => void) => {
+      const count = h.emitted.length;
+      h.directoryReads.length = 0;
+      await h.vfs.mutationGuard([intent], mutate);
+      expect(h.emitted).toHaveLength(count + 1);
+      const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted[count]));
+      if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
+      const walked = h.directoryReads.includes(ROOT);
+      mirror.update(state.frame);
+      const expected = new SnapshotFs(ROOT);
+      expected.bindOwner(OWNER_EPOCH);
+      expected.update(collectSnapshot(h.authority, ROOT));
+      expect(mirror.entries()).toEqual(expected.entries());
+      expect(mirror.nodeModulesPresent).toBe(expected.nodeModulesPresent);
+      for (const entry of expected.entries())
+        if (entry.kind === 'dir')
+          expect(mirror.readdirSync(entry.path)).toEqual(expected.readdirSync(entry.path));
+      expect(mirror.readdirSync(ROOT)).toEqual(expected.readdirSync(ROOT));
+      return { type: state.frame.type, paths: state.frame.entries.map((e) => e.path), walked };
+    };
+    return { h, fs: h.authority, apply };
+  };
+  const src = `${ROOT}/src`;
+  const made = `${src}/made`;
+
+  it('sends a new directory, a new link and what is made in them as themselves', async () => {
+    const { h, fs, apply } = opened();
+    const own = { type: 'file-update', walked: false };
+    const mkdir = (path: string) =>
+      apply({ kind: 'mkdir', path }, () => fs.mkdirSync(path, { recursive: true }));
+    const link = (path: string, target: string) =>
+      apply({ kind: 'symlink', path }, () => fs.symlinkSync(target, path));
+    expect(await mkdir(`${ROOT}/top`)).toEqual({ ...own, paths: [`${ROOT}/top`] });
+    expect(await mkdir(made)).toEqual({ ...own, paths: [src, made] });
+    expect(await mkdir(`${made}/in`)).toEqual({ ...own, paths: [src, made, `${made}/in`] });
+    expect(await link(`${made}/to`, 'in')).toEqual({ ...own, paths: [src, made, `${made}/to`] });
+    // Metadata of either, once the page has it.
+    expect(
+      await apply({ kind: 'write', path: `${made}/in` }, () =>
+        fs.utimes(`${made}/in`, 1_000, 1_000),
+      ),
+    ).toEqual({ ...own, paths: [src, made, `${made}/in`] });
+    expect(
+      await apply({ kind: 'write', path: `${made}/to` }, () =>
+        fs.lutimesSync(`${made}/to`, 1_000, 1_000),
+      ),
+    ).toEqual({ ...own, paths: [src, made, `${made}/to`] });
+    // A link is its own entry whatever it names: a directory, nothing, by the name of an excluded one.
+    expect(await link(`${made}/node_modules`, 'gone')).toMatchObject(own);
+    expect(
+      await apply({ kind: 'write', path: `${made}/in/a` }, () =>
+        fs.writeFileSync(`${made}/in/a`, encoder.encode('a')),
+      ),
+    ).toMatchObject(own);
+    await h.vfs.close();
+  });
+
+  it('sends the full tree for a directory that holds something, or that the page leaves out', async () => {
+    const { h, fs, apply } = opened();
+    const full = { type: 'snapshot', walked: true };
+    const mkdir = (path: string) =>
+      apply({ kind: 'mkdir', path }, () => fs.mkdirSync(path, { recursive: true }));
+    expect(await mkdir(`${made}/two/levels`)).toMatchObject(full);
+    expect(await mkdir(`${src}/node_modules`)).toMatchObject(full);
+    expect(await mkdir(`${ROOT}/dist`)).toMatchObject(full);
+    // `made` is in the page's tree and is not empty.
+    expect(
+      await apply({ kind: 'write', path: made }, () => fs.utimes(made, 1_000, 1_000)),
+    ).toMatchObject(full);
+    await h.vfs.close();
+  });
+
+  it('matches full collection over random directories, links, files, moves and removals', async () => {
+    const { h, fs, apply } = opened();
+    let seed = 741;
+    const random = (limit: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * limit);
+    };
+    const types = new Map<string, number>();
+    for (let i = 0; i < 400; i++) {
+      const held = collectSnapshot(fs, ROOT).entries;
+      const dirs = [ROOT, ...held.filter((e) => e.kind === 'dir').map((e) => e.path)];
+      const dir = dirs[random(dirs.length)] as string;
+      const name = ['a', 'B', 'c', 'dist', 'node_modules'][random(5)] as string;
+      const path = `${dir}/${name}`;
+      const kind = random(4);
+      let type: string;
+      // A write of the store between two, read by the owner or not.
+      fs.writeFileSync(`${OUTSIDE}/secret.ts`, encoder.encode(`${i}`));
+      if (random(2)) await h.vfs.publicationBarrier();
+      if (fs.versionOf(path) !== null) {
+        const to = `${dir}/moved-${i}`;
+        type = (
+          random(2)
+            ? await apply({ kind: 'rm', path }, () => fs.rmSync(path, { recursive: true }))
+            : await apply({ kind: 'rename', sourcePath: path, targetPath: to }, () =>
+                fs.renameSync(path, to),
+              )
+        ).type;
+      } else if (kind === 0) {
+        type = (
+          await apply({ kind: 'write', path }, () => fs.writeFileSync(path, encoder.encode(path)))
+        ).type;
+      } else if (kind === 1) {
+        type = (await apply({ kind: 'symlink', path }, () => fs.symlinkSync(`x${i}`, path))).type;
+      } else {
+        const made = random(4) ? path : `${path}/deep`;
+        type = (
+          await apply({ kind: 'mkdir', path: made }, () => fs.mkdirSync(made, { recursive: true }))
+        ).type;
+      }
+      types.set(type, (types.get(type) ?? 0) + 1);
+    }
+    expect(types.get('file-update')).toBeGreaterThan(100);
+    expect(types.get('snapshot')).toBeGreaterThan(50);
+    await h.vfs.close();
+  });
+
+  it('refuses an update that leaves out a parent the page does not have', () => {
+    const { h } = opened();
+    const mirror = new SnapshotFs(ROOT);
+    mirror.bindOwner(OWNER_EPOCH);
+    const at = collectSnapshot(h.authority, ROOT);
+    mirror.update(at);
+    const dir = (path: string) => ({ path, kind: 'dir', size: 0, version: `new:${path}` }) as const;
+    expect(() =>
+      mirror.update({
+        type: 'file-update',
+        root: ROOT,
+        ownerEpoch: OWNER_EPOCH,
+        treeRevision: at.treeRevision + 1,
+        entries: [dir(`${ROOT}/lost`), dir(`${ROOT}/lost/leaf`)],
+      }),
+    ).toThrow('conflicts');
+    expect(mirror.existsSync(`${ROOT}/lost`)).toBe(false);
   });
 });
 
@@ -2093,7 +2240,7 @@ describe('nested excluded directory publication', () => {
   const modules = `${app}/node_modules`;
   const path = `${modules}/x`;
 
-  it.each(['hidden', 'recovered', 'failed recording', 'claim'] as const)(
+  it.each(['recovered', 'failed recording', 'claim'] as const)(
     'publishes a complete snapshot for %s revisions',
     async (fault) => {
       const failure = new Error(fault);
@@ -2106,10 +2253,7 @@ describe('nested excluded directory publication', () => {
       const fromTreeRevision = fs.treeRevision;
       const write = () => fs.writeFileSync(path, encoder.encode('new'));
       const intents = [{ kind: 'write', path }] as const;
-      if (fault === 'hidden') {
-        fs.writeFileSync(`${OUTSIDE}/secret.ts`, encoder.encode('hidden'));
-        await h.vfs.publicationBarrier();
-      } else if (fault === 'recovered') {
+      if (fault === 'recovered') {
         await expect(
           h.vfs.recoverableMutation(intents, () => {
             write();
@@ -2140,6 +2284,126 @@ describe('nested excluded directory publication', () => {
       await h.vfs.close();
     },
   );
+
+  // ADR-0741: an install writes its store and `app/node_modules` in turns.
+  it.each(['read by the owner', 'not read yet'] as const)(
+    'publishes only what changed past hidden revisions %s',
+    async (when) => {
+      const h = harness();
+      const fs = h.authority;
+      fs.mkdirSync(modules, {});
+      fs.mkdirSync(`${ROOT}/node_modules`, {});
+      h.vfs.publishSnapshot();
+      h.contentReads.length = 0;
+      h.directoryReads.length = 0;
+      let fromTreeRevision = fs.treeRevision;
+      for (const [target, type, entries] of [
+        [path, 'dir-versions', [app]],
+        [`${app}/main.ts`, 'file-update', [app, `${app}/main.ts`]],
+        [`${modules}/y`, 'dir-versions', [app]],
+      ] as const) {
+        fs.writeFileSync(`${OUTSIDE}/secret.ts`, encoder.encode(target));
+        fs.renameSync(`${OUTSIDE}/secret.ts`, `${OUTSIDE}/moved.ts`);
+        fs.writeFileSync(`${ROOT}/node_modules/hidden`, encoder.encode(target));
+        if (when === 'read by the owner') await h.vfs.publicationBarrier();
+        await h.vfs.mutationGuard([{ kind: 'write', path: target }], () =>
+          fs.writeFileSync(target, encoder.encode(target)),
+        );
+        const state = h.emitted.at(-1);
+        if (state?.type !== 'workbench:project-vfs-state') throw new Error('missing state');
+        expect(state).toMatchObject({ fromTreeRevision, mutations: [], frame: { type } });
+        expect(state.frame.entries.map((entry) => entry.path)).toEqual(entries);
+        fromTreeRevision = fs.treeRevision;
+      }
+      expect(h.emitted).toHaveLength(4);
+      expect(h.directoryReads).not.toContain(ROOT);
+      expect(h.contentReads).not.toContain(`${app}/nested/child.ts`);
+      await h.vfs.close();
+    },
+  );
+
+  // pnpm moves each package into place so; an open document of it hears of the move.
+  it('publishes a move and a removal inside the excluded directory of the root as facts alone', async () => {
+    const h = harness();
+    const fs = h.authority;
+    const stage = `${ROOT}/node_modules/.pnpm/a_stage`;
+    const placed = `${ROOT}/node_modules/.pnpm/a`;
+    fs.mkdirSync(stage, { recursive: true });
+    fs.writeFileSync(`${stage}/index.js`, encoder.encode('a'));
+    h.vfs.publishSnapshot();
+    const mirror = new SnapshotFs(ROOT);
+    mirror.bindOwner(OWNER_EPOCH);
+    mirror.update(collectSnapshot(fs, ROOT));
+    h.directoryReads.length = 0;
+    const apply = async (intent: VfsMutationIntent, mutate: () => void, fact: object) => {
+      const from = fs.treeRevision;
+      await h.vfs.mutationGuard([intent], mutate);
+      const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted.at(-1)));
+      if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
+      expect(state).toMatchObject({
+        fromTreeRevision: from,
+        mutations: [fact],
+        frame: { type: 'dir-versions', entries: [] },
+      });
+      mirror.update(state.frame);
+      expect(h.directoryReads).not.toContain(ROOT);
+    };
+    await apply(
+      { kind: 'rename', sourcePath: stage, targetPath: placed },
+      () => fs.renameSync(stage, placed),
+      { kind: 'rename', sourcePath: stage, targetPath: placed },
+    );
+    await apply({ kind: 'rm', path: placed }, () => fs.rmSync(placed, { recursive: true }), {
+      kind: 'remove',
+      path: placed,
+      recursive: true,
+    });
+    const expected = new SnapshotFs(ROOT);
+    expected.bindOwner(OWNER_EPOCH);
+    expected.update(collectSnapshot(fs, ROOT));
+    expect(mirror.entries()).toEqual(expected.entries());
+    expect(mirror.nodeModulesPresent).toBe(true);
+    // The directory itself is on the page.
+    const modulesOfRoot = `${ROOT}/node_modules`;
+    await h.vfs.mutationGuard([{ kind: 'rm', path: modulesOfRoot }], () =>
+      fs.rmSync(modulesOfRoot, { recursive: true }),
+    );
+    expect(h.emitted.at(-1)).toMatchObject({ frame: { type: 'snapshot' } });
+    await h.vfs.close();
+  });
+
+  it('publishes the full tree past hidden revisions behind a change nobody told of', async () => {
+    const failure = new Error('recovered');
+    const h = harness();
+    const fs = h.authority;
+    fs.mkdirSync(modules, {});
+    h.vfs.publishSnapshot();
+    const fromTreeRevision = fs.treeRevision;
+    const intents = [{ kind: 'write', path }] as const;
+    await expect(
+      h.vfs.recoverableMutation(intents, () => {
+        fs.writeFileSync(path, encoder.encode('tentative'));
+        return { status: 'recoverable-failure', error: failure };
+      }),
+    ).rejects.toBe(failure);
+    fs.writeFileSync(`${OUTSIDE}/secret.ts`, encoder.encode('hidden'));
+    await h.vfs.publicationBarrier();
+    const write = (text: string) =>
+      h.vfs.mutationGuard(intents, () => fs.writeFileSync(path, encoder.encode(text)));
+    await write('first');
+    expect(h.emitted.slice(1)).toEqual([
+      {
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision,
+        mutations: [],
+        frame: collectSnapshot(fs, ROOT),
+      },
+    ]);
+    // The page has it all again.
+    await write('second');
+    expect(h.emitted.at(-1)).toMatchObject({ frame: { type: 'dir-versions' } });
+    await h.vfs.close();
+  });
 
   it('publishes the full tree when the next admitted write overtakes failed recording', async () => {
     const failure = new Error('recording failed');
@@ -2192,12 +2456,17 @@ describe('nested excluded directory publication', () => {
     mirror.subscribeRevisions((frame) => {
       revision = frame.treeRevision;
     });
+    let hidden = async (): Promise<void> => {};
+    const hide = () => hidden();
+    const types: string[] = [];
     const apply = async (
       intents: readonly VfsMutationIntent[],
       mutate: () => void,
       failure?: string,
     ) => {
       const count = h.emitted.length;
+      await hide();
+      expect(h.emitted).toHaveLength(count);
       h.contentReads.length = 0;
       h.directoryReads.length = 0;
       const result = h.vfs.mutationGuard(intents, mutate);
@@ -2219,6 +2488,7 @@ describe('nested excluded directory publication', () => {
       expected.update(full);
       expect(mirror.entries()).toEqual(expected.entries());
       expect(mirror.nodeModulesPresent).toBe(full.nodeModulesPresent);
+      types.push(state.frame.type);
       return state.frame;
     };
 
@@ -2275,12 +2545,36 @@ describe('nested excluded directory publication', () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return Math.floor((seed / 2 ** 32) * limit);
     };
-    for (let i = 0; i < 160; i++) {
+    // Between any two: writes the page has no part of, read by the owner before the next one or not.
+    const store = `${OUTSIDE}/store`;
+    fs.mkdirSync(store, {});
+    hidden = async () => {
+      for (let left = random(4); left > 0; left--) {
+        const file = `${store}/s${random(3)}`;
+        if (random(3) === 0 && fs.existsSync(file)) fs.renameSync(file, `${store}/renamed`);
+        else fs.writeFileSync(file, encoder.encode(`${left}`));
+        if (random(2)) await h.vfs.publicationBarrier();
+      }
+    };
+    types.length = 0;
+    for (let i = 0; i < 400; i++) {
       const dirs = [modules, other, dist];
       const dir = dirs[random(dirs.length)] as string;
       const file = `${dir}/f${random(4)}`;
-      const action = random(8);
-      if (!fs.existsSync(dir)) {
+      const action = random(9);
+      if (action === 8) {
+        // Over the border, both ways.
+        fs.writeFileSync(`${store}/crossing`, encoder.encode(`${i}`));
+        const inside = `${fs.existsSync(dir) ? dir : app}/crossed`;
+        for (const [sourcePath, targetPath] of [
+          [`${store}/crossing`, inside],
+          [inside, `${store}/crossing`],
+        ] as const) {
+          await apply([{ kind: 'rename', sourcePath, targetPath }], () =>
+            fs.renameSync(sourcePath, targetPath),
+          );
+        }
+      } else if (!fs.existsSync(dir)) {
         const frame = await apply([{ kind: 'mkdir', path: dir }], () => fs.mkdirSync(dir, {}));
         expect(frame.type).toBe('snapshot');
       } else if (action === 0) {
@@ -2298,6 +2592,7 @@ describe('nested excluded directory publication', () => {
         await write(file);
       }
     }
+    for (const type of ['dir-versions', 'file-update', 'snapshot']) expect(types).toContain(type);
     await h.vfs.close();
   });
 });
