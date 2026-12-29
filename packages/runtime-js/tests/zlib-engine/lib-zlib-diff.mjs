@@ -239,9 +239,18 @@ const STATE = {
   },
   'close(cb) after an error': async ({ z }) => {
     const e = new z.Inflate();
-    e.on('error', () => {});
+    const failed = new Promise((r) => e.on('error', r));
+    e.resume();
     e.end(BAD);
-    await tick();
+    await failed;
+    const r = await new Promise((res) => e.close((err) => res(err ? val(err) : 'cb()')));
+    return { r, state: snap(e) };
+  },
+  'close(cb) with nobody reading': async ({ z }) => {
+    const e = new z.Inflate();
+    e.end(BAD);
+    // Each output chunk is a turn of Node's thread pool; the full buffer stops it short of the error.
+    while (e.readableLength < e.readableHighWaterMark) await new Promise(setImmediate);
     const r = await new Promise((res) => e.close((err) => res(err ? val(err) : 'cb()')));
     return { r, state: snap(e) };
   },
