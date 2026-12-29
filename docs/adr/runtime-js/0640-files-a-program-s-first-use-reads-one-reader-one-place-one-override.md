@@ -129,3 +129,9 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   host revalidates, so every start of Vite made a request for each file it opens. Its build names them by content now
   (`workbench-workers-plugin.ts`), in the chunk that asks too. The published packages keep fixed names (`__RIFTY_ASSETS_URL`
   is a directory of them): a host serves a release's directory `immutable` under the release's own path.
+- 2026-12-28 — into `node-members.js` (64 KB, 18 KB gzipped): `util.parseArgs` and the histograms of `perf_hooks`, whole, from the
+  timeline's set (−5.0 KB gzipped of the start set). One instance a process as before: over its `argv`, over its timers. Cost: a frame
+  of the stand-in in the stack of an error they throw, `require('cluster')` and each Vitest worker (`process.binding('natives')`) read 6 KB more, and the first `parseArgs` of a program takes
+  3–4 ms, 5–8 in a fresh browser, with and without COI (it took 0.3; localhost, five browsers each). A program may have replaced built-ins
+  before its first `parseArgs`, so opening the file and `parseArgs` call none of theirs: tables are made by their first reader. A histogram calls the program's `Math` and `BigInt.asIntN`; Node's does not. The file is
+  printed with esbuild's `keepNames`: a bundler that minifies it changed every function's `name`.

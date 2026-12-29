@@ -57,6 +57,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
   'node-websocket.js': requireRuntime.resolve('@riftydev/runtime-js/node-websocket.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'node-test.js': requireRuntime.resolve('@riftydev/runtime-js/node-test.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
   'parcel-watcher.js': requireRuntime.resolve('@riftydev/runtime-js/parcel-watcher.js'),

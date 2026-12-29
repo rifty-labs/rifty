@@ -31,11 +31,13 @@ import {
 } from '../port-registrations.ts';
 import {
   type ConnectFrame,
+  type FrameChannel,
   type HeaderPairs,
   type OpenFrame,
   type PortFrame,
   type ProbeFrame,
   knockAtPort,
+  openFrames,
   portName,
 } from './port-knock.ts';
 import {
@@ -136,7 +138,7 @@ interface SocketTimer {
 }
 
 class RealmExchange {
-  readonly #channel: BroadcastChannel;
+  readonly #channel: FrameChannel;
   readonly #lost: (err: Error) => void;
   readonly #over = new AbortController();
   /** A half not finished yet: this side's body, the peer's. */
@@ -188,7 +190,7 @@ class RealmExchange {
     this.#socket = socket;
     if (socket && hasPortTable())
       this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
-    this.#channel = openHostBroadcastChannel(exchangeName(requestId));
+    this.#channel = openFrames(exchangeName(requestId));
     this.#channel.addEventListener('message', this.#onMessage);
   }
 
@@ -199,6 +201,10 @@ class RealmExchange {
 
   post(frame: ExchangeFrame): void {
     if (!this.#over.signal.aborted) this.#channel.postMessage(frame);
+  }
+
+  async settled(): Promise<void> {
+    await this.#channel.settled?.();
   }
 
   /** The peer's reader is there. */
@@ -538,7 +544,7 @@ export function serveSiblingRealms(port: number, handler: PortHandler): () => vo
 
 /** Posts frames of a connection this side holds no channel of. */
 export function postOnce(requestId: string, ...frames: (ExchangeFrame | PipeFrame)[]): void {
-  const channel = openHostBroadcastChannel(exchangeName(requestId));
+  const channel = openFrames(exchangeName(requestId));
   for (const frame of frames) channel.postMessage(frame);
   channel.close();
 }
@@ -654,7 +660,10 @@ export async function askSiblingRealm(
     signal.addEventListener('abort', abort, { once: true });
     failed = (err) => exchange.reset(err);
     const gone = (error: Error, still: () => boolean): void => {
-      setTimeout(() => still() && exchange.reset(error), LAST_FRAMES_MS);
+      setTimeout(async () => {
+        await exchange.settled();
+        if (still()) exchange.reset(error);
+      }, LAST_FRAMES_MS);
     };
     const knock = knockAtPort(
       port,

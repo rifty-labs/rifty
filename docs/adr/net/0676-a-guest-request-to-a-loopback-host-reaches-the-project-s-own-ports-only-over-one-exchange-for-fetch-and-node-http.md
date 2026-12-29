@@ -48,7 +48,8 @@ flattened to an object, a server process's death unseen.
    `accept-encoding`, `connection`, `content-length`, `dnt`, `host`, `user-agent`: the browser sends its own
    or none and the server's answer is the same, so they are dropped and a process warning
    (`RIFTY_FETCH_HEADER`) says so once per name. `cookie`, `origin`, `referer`, `expect` and the
-   rest carry meaning the caller would lose: they still reject. On a loopback request nothing is
+   rest carry meaning the caller would lose: they still reject (`cookie`, `origin`, `referer` no longer, since
+   2026-12-29: ADR-0541). On a loopback request nothing is
    forbidden.
 6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181).
 
@@ -71,8 +72,8 @@ flattened to an object, a server process's death unseen.
   hang up`. A `head` names its realm as an `accept` does, which may be the one lost. The preview's bridge then asks a `GET` or `HEAD` of a page once more, as a browser does where a connection
   it had ends without an answer; Node's client repeats nothing. Rejected: the ids of the requests that ran, for a
   time (a pause has no end), or until the client confirms (a frame more for each request).
-  Not cured (`backlog/net/preview-messages-in-a-debugger-pause.md`): a `chunk` or `end` lost behind the head, a server
-  that closed as its answer without a body was lost, and a port that changes hands without a table.
+  It does not cure a `chunk` or `end` lost behind the head, a server that closed as its answer without a body was
+  lost, and a port that changes hands without a table: a page's bridge loses none of them where it may have a Worker (ADR-0740).
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm finds the lock asked for in that turn (ADR-0180 D2).
 - npm `undici` goes over a socket of its own (ADR-0689). undici's connection pool is not carried. A streamed upload

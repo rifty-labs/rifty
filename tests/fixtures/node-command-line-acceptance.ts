@@ -103,6 +103,7 @@ export const COMMAND_LINES: readonly string[] = [
   'node --import=./tracing.mjs -p instrumented',
   'node untraced.js',
   'node db.js',
+  'node --test db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',
   'node --check open.js',

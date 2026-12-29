@@ -41,27 +41,31 @@ const functionNames = (module: string) => {
   return Object.keys(node).filter((name) => typeof node[name] === 'function');
 };
 
+/** `sqlite` is a package's name in Node: the builtin is `node:sqlite` alone. */
+const bareName = (module: string) => (module === 'sqlite' ? 'node:sqlite' : module);
+
 it.each(MODULES)('node:%s: one stand-in per function by every way in', async (module) => {
   const names = functionNames(module);
+  const bare = bareName(module);
   expect(names.length).toBeGreaterThan(0);
   const vfs = new MemoryFsSync();
   vfs.loadFixture({
     '/work/package.json': '{}',
     '/work/main.mjs': `
 import * as ns from 'node:${module}';
-import def, { ${names.map((name, i) => `${name} as n${i}`).join(', ')} } from '${module}';
+import def, { ${names.map((name, i) => `${name} as n${i}`).join(', ')} } from '${bare}';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 export const named = [${names.map((_, i) => `n${i}`).join(', ')}];
 export const viaNs = ${JSON.stringify(names)}.map((name) => ns[name]);
 export const viaDefault = ${JSON.stringify(names)}.map((name) => def[name]);
 export const viaRequire = ${JSON.stringify(names)}.map((name) => require('node:${module}')[name]);
-export const same = def === ns.default && def === require('${module}');`,
+export const same = def === ns.default && def === require('${bare}');`,
   });
   const loader = createModuleLoader(vfs, { cwd: '/work' });
   const main = (await loader.import('./main.mjs', FROM)) as Record<string, unknown>;
   expect(main.same).toBe(true);
-  const required = loader.require(module, FROM) as Record<string, unknown>;
+  const required = loader.require(bare, FROM) as Record<string, unknown>;
   const twice = names.map((name) => required[name]);
   expect(names.map((name) => typeof required[name])).toEqual(names.map(() => 'function'));
   for (const way of ['named', 'viaNs', 'viaDefault', 'viaRequire'])
@@ -111,7 +115,7 @@ it.each(MODULES)('node:%s: each stand-in is wrapped at load, as Node’s functio
   const loader = createModuleLoader(vfs, { cwd: '/work' });
   type Wrap = (fn: unknown, message: string) => unknown;
   const util = loader.require('util', FROM) as Record<string, Wrap>;
-  const absent = loader.require(module, FROM) as Record<string, unknown>;
+  const absent = loader.require(bareName(module), FROM) as Record<string, unknown>;
   for (const name of functionNames(module))
     for (const wrap of ['promisify', 'callbackify', 'deprecate'])
       expect(typeof util[wrap]?.(absent[name], 'old'), `${wrap} ${name}`).toBe('function');

@@ -67,9 +67,11 @@ async function bootSandbox(page: Page, workerUrl = toolchainWorkerUrl): Promise<
         'Worker',
         new Proxy(NativeWorker, {
           construct(target, args) {
+            const worker = Reflect.construct(target, args) as Worker;
+            // The page's ear (ADR-0740): no Worker of a program.
+            if (args[1]?.name === 'rifty preview') return worker;
             const count = Reflect.get(globalThis, '__riftyWorkerCount') as number;
             Reflect.set(globalThis, '__riftyWorkerCount', count + 1);
-            const worker = Reflect.construct(target, args) as Worker;
             worker.addEventListener('message', (event) => {
               if (event.data?.type === 'recovery-probe') {
                 Reflect.set(globalThis, '__riftyRecoveryProbe', event.data);

@@ -27,6 +27,7 @@ const PREVIEW_ROUTING = [
   sw('preview-redirect'),
   sw('ready-clients'),
   sw('route-preview'),
+  sw('sw-preview'),
 ];
 
 async function emitted(entry: string): Promise<string[]> {

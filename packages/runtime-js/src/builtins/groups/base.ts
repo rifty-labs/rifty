@@ -8,6 +8,7 @@ import {
   setReceivedInspect,
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
+import { groupHooks } from '../../internal/group-hooks.ts';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
 import { loadHttpParser } from '../../node-http-parser/load.ts';
 import bufferModule from '../buffer.ts';
@@ -52,9 +53,12 @@ import utilModule, { format as utilFormat } from '../util.ts';
 
 let installed = false;
 
-/** Rebind `node:process` to the active realm and evict its cached namespace. */
+/** Rebind `node:process` and `node:test` to the program that starts: their cached namespaces go. */
 export function refreshRuntimeJsProcessBuiltin(): void {
   registerBuiltin('process', publicNodeProcess);
+  const { nodeTest } = groupHooks;
+  for (const name in nodeTest?.builtins)
+    registerBuiltin(name, nodeTest.builtins[name] as () => unknown);
   bindFileStdoutFactory(publicNodeProcess(), fsModule);
   if (installed) installRootStreams(publicNodeProcess());
 }

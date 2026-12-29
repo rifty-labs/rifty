@@ -1044,7 +1044,7 @@ const shellLines = [
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =
-  /^packages\/shell\/src\/(?!(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
+  /^packages\/shell\/src\/(?!(?:exec-commands(?:-part)?|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
 
 test('the frontend-build set without the shell: owner and child exec a file as stock, refuse sh and its commands by name', async ({
   page,

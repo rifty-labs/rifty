@@ -106,6 +106,208 @@ const EVERY = [
 ].join('|');
 
 const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?: string]> = {
+  'diff-filter selects commits and names before max-count': [
+    (r) => {
+      commit(r.write('memo', 'first\n').write('b', 'two\n'), 'added');
+      commit(r.rm('memo'), 'removed');
+      commit(r.write('memo', 'different\n'), 'back');
+      commit(r.write('memo', 'new\n'), 'edited');
+    },
+    [
+      log('--diff-filter=A', '--max-count=1', '--pretty=format:%h', '--', 'memo'),
+      log('--diff-filter=AC', '--follow', '--max-count=1', '--pretty=format:%H:%p', 'memo'),
+      s('--diff-filter', 'D', '--name-only', '--', 'memo'),
+      s('--diff-filter=AM', '--name-status'),
+      s('--diff-filter=m', '--name-status'),
+      s('--diff-filter=d', '--diff-filter=a', '--name-only', '-z'),
+      s('--diff-filter=M*', '--name-status'),
+      s('--diff-filter=A', '--first-parent', '--name-status'),
+      s('--diff-filter=A', '--merges'),
+      s('--diff-filter=A', '--skip=1', '--max-count=2', '--name-status'),
+      s('--diff-filter=A', '--max-count=2', '--name-only', 'v1..HEAD'),
+      s('--diff-filter=A', '--first-parent', '--no-diff-merges'),
+      s('--diff-filter=A', '--name-status', '--', 's'),
+      s('--diff-filter=Aa', '--name-status'),
+      s('--diff-filter=acdmrtuxb'),
+      s('--diff-filter=M', '--stat'),
+      s('--diff-filter=AM', '--oneline', '--name-status'),
+      s('--follow=1', '--', 'a'),
+      s('--diff-filter=Z'),
+      s('--diff-filter'),
+      s('--follow'),
+      s('--follow', '--', 'a', 'b'),
+      ['rev-parse', '--is-shallow-repository'],
+    ],
+  ],
+  'a trailing slash matches a submodule in both log and diff': [
+    (r) =>
+      dated(
+        r.git(
+          'update-index',
+          '--add',
+          '--cacheinfo',
+          `160000,${native(r.dir, ['rev-parse', 'HEAD']).out.trim()},sub`,
+        ),
+        'commit',
+        '-qm',
+        'submodule',
+      ),
+    [
+      s('--diff-filter=A', '--name-only', '--', 'sub/'),
+      ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', 'sub/'],
+      s('--name-status', '--', 'sub/'),
+    ],
+  ],
+  'a submodule that became a file, by its directory name': [
+    (r) => {
+      const link = `160000,${native(r.dir, ['rev-parse', 'HEAD']).out.trim()},sub`;
+      dated(r.git('update-index', '--add', '--cacheinfo', link), 'commit', '-qm', 'submodule');
+      commit(r.write('sub', 'text\n'), 'file');
+    },
+    [s('-1', '--name-status', '--', 'sub/'), ['diff', '--numstat', 'HEAD~1', 'HEAD', '--', 'sub/']],
+  ],
+  'diff-filter and empty files': [
+    (r) => {
+      commit(r.write('zero', ''), 'empty file');
+      commit(r.move('zero', 'nothing'), 'move empty');
+    },
+    [
+      s('--diff-filter=R', '--name-status'),
+      s('--diff-filter=AD', '--no-rename-empty', '--name-status'),
+      s('--follow', '--no-rename-empty', '--name-status', '--', 'nothing'),
+    ],
+  ],
+  'diff-filter and follow across renames and copies': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\nlast line\n';
+      commit(r.write('old', text), 'create');
+      commit(r.move('old', 'new').write('b', '2\n'), 'move');
+      commit(r.move('new', 'later').write('later', `${text}more\n`), 'edit and move');
+      commit(r.write('copy', `${text}more\n`), 'copy');
+    },
+    [
+      ...['copy', 'later'].map((path) =>
+        log('--diff-filter=AC', '--follow', '--max-count=1', '--pretty=format:%H:%p', path),
+      ),
+      s('--follow', '--name-status', '--', 'copy'),
+      s('--follow', '--diff-filter=A', '--name-only', '--', 'later'),
+      s('--diff-filter=R', '--name-status'),
+      s('--diff-filter=R', '--name-only', '-z'),
+      s('--diff-filter=A', '--name-status', '--', 'later'),
+      s('--diff-filter=AD', '--name-status', '--no-renames'),
+      s('--diff-filter=AD', '--name-status', '--', 'old', 'new'),
+      s('--follow', '--diff-filter=A', '--', 's'),
+    ],
+  ],
+  'the executable bit alone is a change, not a type': [
+    (r) => {
+      commit(r.write('run', 'one line\nanother line\n').write('same', 'x\n'), 'create');
+      commit(r.chmod('run', 0o755), 'bit');
+      commit(r.move('run', 'moved').chmod('moved', 0o644), 'move and bit');
+      commit(r.rm('same').link('moved', 'same'), 'a link');
+      r.chmod('moved', 0o755);
+    },
+    [
+      ['commit', '-qam', 'bit here'],
+      ...['M', 'T', 'MT', 'm', 'R'].map((class_) => s(`--diff-filter=${class_}`, '--name-status')),
+      s('--diff-filter=M', '--numstat'),
+      s('--diff-filter=M', '--stat', '-2'),
+      s('--follow', '--name-status', '--', 'moved'),
+      s('--follow', '--diff-filter=M', '--name-only', '--', 'moved'),
+      s('--follow', '--diff-filter=T', '--', 'moved'),
+      s('--follow', '--diff-filter=AC', '--max-count=1', '--', 'moved'),
+      ['status', '--short'],
+    ],
+  ],
+  'follow takes a file that went before one that stayed': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\none more line\nlast line\n';
+      commit(r.write('kept', text).write('d/named', text), 'both stay');
+      commit(r.write('went', text).write('went-2', text.replace('last', 'other')), 'both go');
+      commit(r.move('went', 'exact').move('went-2', 'close').write('close', `${text}x\n`), 'moved');
+      commit(r.write('x/named', text), 'the same name');
+      r.git('config', 'diff.renameLimit', '1');
+    },
+    ['exact', 'close', 'x/named'].flatMap((path) => [
+      s('--follow', '--name-status', '--', path),
+      s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
+    ]),
+  ],
+  'follow keeps the name of a branch that is not merged': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\nlast line\n';
+      commit(r.write('kept', text), 'create');
+      r.git('checkout', '-qb', 'early');
+      commit(r.write('e', '1\n'), 'another file');
+      r.git('checkout', '-q', 'main');
+      commit(r.move('kept', 'new'), 'main renames');
+      r.git('checkout', '-qb', 'open');
+      commit(r.write('new', `${text}open\n`), 'open edits');
+      r.git('checkout', '-q', 'main');
+      dated(r, 'merge', '-q', '--no-ff', '-m', 'merge', 'early');
+    },
+    [
+      s('--follow', '--name-status', '--all', '--', 'new'),
+      s('--follow', '--diff-filter=M', 'main', 'open', '--', 'new'),
+    ],
+  ],
+  'follow among equal files: the same name first, else by the place it took': [
+    (r) => {
+      const text = Array.from({ length: 20 }, (_, n) => `a line ${n}\n`).join('');
+      for (const name of ['like/1', 'z/named']) r.write(name, text);
+      commit(r, 'two alike');
+      commit(r.write('q/named', text), 'the same name');
+      for (const name of ['1', '2', '3']) r.write(`other/${name}`, `${name}\n`);
+      for (const name of ['4', '5', '6', '7', '8']) r.write(`other/${name}`, `${text}x\n`);
+      commit(r.rm('like').rm('z').rm('q'), 'five alike after three others');
+      commit(r.write('zz', `${text}y\n`), 'edited copy');
+    },
+    [s('--follow', '--name-status', '--', 'q/named'), s('--follow', '--name-status', '--', 'zz')],
+  ],
+  'follow looks among the four files most like it, past the limit among the changed': [
+    (r) => {
+      const like = (count: number, name: string) =>
+        Array.from({ length: 20 }, (_, n) => `line ${n} of ${n < count ? 'all' : name}\n`).join('');
+      commit(r.write('went', like(12, 'went')).write('p', like(19, 'p')), 'two');
+      commit(r.write('q', like(18, 'q')).write('r', like(17, 'r')), 'four');
+      commit(r.rm('went').write('three', like(20, '')), 'one of four went');
+      commit(r.write('went', like(12, 'went')).write('t', like(16, 't')).rm('three'), 'five');
+      commit(r.rm('went').write('four', like(20, '')), 'one of five went');
+      commit(r.write('went', like(12, 'went')).rm('four'), 'again');
+      commit(r.rm('went').write('a', 'edited\n').write('limited', like(20, '')), 'an edit counts');
+    },
+    ['three', 'four']
+      .flatMap((path) => [
+        s('--follow', '--name-status', '--', path),
+        s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
+      ])
+      .concat([
+        ['-c', 'diff.renameLimit=1', ...s('--follow', '--name-status', '--', 'limited')],
+        ['-c', 'diff.renameLimit=2', ...s('--follow', '--name-status', '--', 'limited')],
+      ]),
+  ],
+  'a filter by class counts the lines of the files it lists': [
+    (r) => {
+      commit(r.rm('a').write('a/b', 'y\n'), 'a file, now a directory');
+      commit(r.rm('a').write('a', 'z\n'), 'and back');
+    },
+    ['A', 'D'].flatMap((class_) =>
+      ['--numstat', '--stat'].map((form) => s(`--diff-filter=${class_}`, '-2', form)),
+    ),
+  ],
+  'one warning for all renames past the limit': [
+    (r) => {
+      commit(r.write('e1', 'a').write('e2', 'b'), 'start');
+      commit(r.rm('e1').rm('e2').write('f1', 'c').write('f2', 'd'), 'next');
+      commit(r.rm('f1').rm('f2').write('g1', 'e').write('g2', 'f').write('g3', 'g'), 'last');
+      r.git('config', 'diff.renameLimit', '1');
+    },
+    [s('--diff-filter=R', '--name-status')],
+  ],
+  'a list of shallow commits that is none': [
+    (r) => r.write('.git/shallow', 'bad\n'),
+    [s(), s('--diff-filter=A')],
+  ],
   'the whole of it': [same, [log(), log('--oneline'), log('--all', '--oneline', '--decorate')]],
   'the named styles': [
     same,
@@ -873,6 +1075,79 @@ describe('git log beside git', () => {
       expect(rifty.said).toEqual(git.said);
     });
   }
+
+  // git 2.56: each side of a merge goes on from its own name of the file. 2.53 has one name for all.
+  it('follow goes through a merge', async () => {
+    const text = 'a whole line\nanother whole line\nlast line\n';
+    const credit = ['--follow', '--diff-filter=AC', '--max-count=1', '--'];
+    const lines = [
+      s('--follow', '--name-status', '--', 'new'),
+      s('--follow', '--no-merges', '--', 'new'),
+      s('--follow', '--skip=1', '--', 'new'),
+      s('--follow', '--first-parent', '--name-status', '--', 'new'),
+      s(...credit, 'new'),
+      s(...credit, 'inside'),
+    ];
+    const { git, rifty } = await session((r) => {
+      commit(r.write('old', text).write('memo', `memo\n${text}`), 'create');
+      r.git('checkout', '-qb', 'topic');
+      commit(r.move('old', 'new'), 'topic renames');
+      r.git('checkout', '-q', 'main');
+      commit(r.write('old', `${text}more\n`), 'main edits');
+      r.git('merge', '-q', '--no-commit', 'topic').git('mv', 'memo', 'inside');
+      commit(r, 'merge');
+    }, lines);
+    const out = [
+      'main edits\n\nM\told\ntopic renames\n\nR100\told\tnew\ncreate\n\nA\told\n',
+      'topic renames\ncreate\n',
+      'topic renames\ncreate\n',
+      'merge\n\nR100\told\tnew\nmain edits\n\nM\told\ncreate\n\nA\told\n',
+      'create\n',
+      'create\n',
+    ];
+    expect(rifty.said).toMatchObject(out.map((out) => ({ code: 0, out, err: '' })));
+    if (!older) expect(rifty.said).toEqual(git.said);
+  });
+
+  it('follow with --first-parent goes on along a side that is a tip too', async () => {
+    const lines = [s('--follow', '--name-status', '--all', '--first-parent', '--', 'new')];
+    const { git, rifty } = await session((r) => {
+      commit(r.write('kept', 'all of it\n'), 'create');
+      r.git('checkout', '-qb', 'topic');
+      commit(r.move('kept', 'right'), 'topic renames');
+      r.git('checkout', '-q', 'main');
+      commit(r.move('kept', 'new'), 'main renames');
+      dated(r, 'merge', '-qs', 'ours', '-m', 'merge', 'topic');
+    }, lines);
+    const out =
+      'main renames\n\nR100\tkept\tnew\ntopic renames\n\nR100\tkept\tright\ncreate\n\nA\tkept\n';
+    expect(rifty.said).toMatchObject([{ code: 0, out, err: '' }]);
+    if (!older) expect(rifty.said).toEqual(git.said);
+  });
+
+  it('names unsupported combinations instead of listing unfiltered changes', async () => {
+    const { rifty } = await session(
+      (r) => {
+        commit(r.move('b', 'renamed'), 'rename');
+      },
+      [
+        s('--diff-filter=R', '--stat'),
+        s('--follow', '--reverse', '--', 'renamed'),
+        s('--follow', '--', '[id]'),
+        ['-c', 'diff.renames=copies', ...s('--diff-filter=C')],
+        ['stash', 'list', '--diff-filter=A'],
+      ],
+    );
+    expect(rifty.said).toMatchObject(
+      [
+        'log.rename-stat',
+        'log.reverse-filter',
+        'log.follow-glob',
+        'log.copies',
+        'stash.list.diff-filter',
+      ].map((name) => ({ code: 128, err: expect.stringContaining(`git.${name}`) })),
+    );
+  });
 
   it('a byte of a character is refused by name', async () => {
     const { rifty } = await session(same, [log('--format=%xc3%xa9')]);

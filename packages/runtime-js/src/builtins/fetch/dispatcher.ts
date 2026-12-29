@@ -34,17 +34,22 @@ export type FetchTransport = (caller: FetchCaller, request: Request) => Promise<
 
 type Landed = (url: string | undefined) => void;
 
-/** `outsideHeaders`: what a browser request can carry of undici's. */
+/** `outside`: a redirect's request, through the browser. */
 export function createTransport(
   algorithm: FetchAlgorithm,
   classes: Pick<FetchClasses, 'getResponseState'>,
-  outsideHeaders: (request: HttpExchangeRequest) => [string, string][],
+  outside: (
+    exchange: HttpExchange,
+    request: HttpExchangeRequest,
+    caller: FetchCaller,
+  ) => Promise<HttpExchangeAnswer>,
 ): FetchTransport {
-  const send: HttpExchange = (request) => {
+  const send = (request: HttpExchangeRequest, caller: FetchCaller) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
-    if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
-    return httpExchange({ ...request, headers: outsideHeaders(request) });
+    return isLoopbackUrl(new URL(request.url))
+      ? httpExchange(request)
+      : outside(httpExchange, request, caller);
   };
   return async (caller, asked) => {
     let last: string | undefined;
@@ -60,9 +65,10 @@ export function createTransport(
           handler.onError(error);
           return false;
         }
+        const untaken: HttpExchange = (it) => send(it, caller);
         void new Exchange(algorithm.errors, request, caller).run((sent) => {
           const over = caller.over ?? exchangeOver?.(new URL(sent.url));
-          return over ? over(sent, send) : send(sent);
+          return over ? over(sent, untaken) : untaken(sent);
         }, landed);
         return true;
       },

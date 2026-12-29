@@ -71,6 +71,8 @@
     "./node-source-map.js": "./src/source-maps/generated/node-source-map.js",
     "./node-assert.js": "./src/builtins/node-assert/generated/node-assert.js",
     "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js",
+    "./internal/builtins/node-test": "./src/builtins/groups/node-test.ts",
+    "./node-test.js": "./src/builtins/node-test/generated/node-test.js",
     "./node-members.js": "./src/builtins/node-members/generated/node-members.js",
     "./node-sockets.js": "./src/builtins/node-sockets/generated/node-sockets.js",
     "./node-websocket.js": "./src/builtins/fetch/generated/node-websocket.js",
@@ -223,6 +225,10 @@
         "types": "./dist/internal/builtins/web-streams.d.ts",
         "import": "./dist/internal/builtins/web-streams.js"
       },
+      "./internal/builtins/node-test": {
+        "types": "./dist/internal/builtins/node-test.d.ts",
+        "import": "./dist/internal/builtins/node-test.js"
+      },
       "./amaro.wasm": "./dist/amaro.wasm",
       "./vm-engine.js": "./dist/vm-engine.js",
       "./module-hooks.js": "./dist/module-hooks.js",
@@ -240,7 +246,8 @@
       "./node-members.js": "./dist/node-members.js",
       "./node-sockets.js": "./dist/node-sockets.js",
       "./node-websocket.js": "./dist/node-websocket.js",
-      "./node-glob.js": "./dist/node-glob.js"
+      "./node-glob.js": "./dist/node-glob.js",
+      "./node-test.js": "./dist/node-test.js"
     }
   },
   "scripts": {

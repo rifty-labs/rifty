@@ -6,8 +6,6 @@
  */
 import { withCode } from '../../internal/primordial-error.ts';
 
-const now = performance.now.bind(performance);
-const hrtime = (): bigint => BigInt(Math.floor(now() * 1e6));
 const INT64_MAX = 2n ** 63n - 1n;
 
 /** log2 as the C code takes it. */
@@ -30,7 +28,8 @@ function bucketsToCover(highest: bigint, subBuckets: number, unit: number): numb
   return buckets;
 }
 
-class Histogram {
+/** Not `Histogram`: esbuild would rename Node's class of that name. */
+class Handle {
   /** log2 of the narrowest bucket's width. */
   readonly #unit: number;
   readonly #halfMagnitude: number;
@@ -44,8 +43,15 @@ class Histogram {
   #count = 0;
   #exceeds = 0;
   #previous = 0n;
+  readonly #now: () => number;
 
-  constructor(lowest: number | bigint, highest: number | bigint, figures: number) {
+  constructor(
+    now: () => number,
+    lowest: number | bigint,
+    highest: number | bigint,
+    figures: number,
+  ) {
+    this.#now = now;
     const low = BigInt.asIntN(64, BigInt(lowest));
     this.#highest = BigInt.asIntN(64, BigInt(highest));
     this.#halfMagnitude = Math.ceil(log2(2 * 10 ** figures)) - 1;
@@ -109,11 +115,11 @@ class Histogram {
   }
   /** Records the time since the last call; the first only starts the clock. */
   recordDelta(): void {
-    const time = hrtime();
+    const time = BigInt(Math.floor(this.#now() * 1e6));
     if (this.#previous > 0n) this.#recordOne(time - this.#previous);
     this.#previous = time;
   }
-  add(other: Histogram): void {
+  add(other: Handle): void {
     this.#count += other.#count;
     this.#exceeds += other.#exceeds;
     if (other.#previous > this.#previous) this.#previous = other.#previous;
@@ -217,13 +223,13 @@ interface Repeating {
 export type Repeat = (callback: () => void, delay: number) => Repeating;
 
 /** `IntervalHistogram`: the time between fires of an unref'd repeating timer. */
-class EventLoopDelay extends Histogram {
+class EventLoopDelay extends Handle {
   readonly #repeat: Repeat;
   readonly #resolution: number;
   #timer: Repeating | undefined;
 
-  constructor(repeat: Repeat, resolution: number) {
-    super(1000, INT64_MAX, 3);
+  constructor(now: () => number, repeat: Repeat, resolution: number) {
+    super(now, 1000, INT64_MAX, 3);
     this.#repeat = repeat;
     this.#resolution = resolution;
   }
@@ -236,7 +242,12 @@ class EventLoopDelay extends Histogram {
   }
 }
 
-export const performanceBinding = (repeat: Repeat) => ({
-  Histogram,
-  createELDHistogram: (resolution: number) => new EventLoopDelay(repeat, resolution),
+/** `now`: the host's clock, whatever the program has put in its place. */
+export const performanceBinding = (now: () => number, repeat: Repeat) => ({
+  Histogram: class extends Handle {
+    constructor(lowest: number | bigint, highest: number | bigint, figures: number) {
+      super(now, lowest, highest, figures);
+    }
+  },
+  createELDHistogram: (resolution: number) => new EventLoopDelay(now, repeat, resolution),
 });

@@ -8,6 +8,8 @@ import { forgetBuiltin, realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
+  /** The given options by Node's full name. */
+  readonly values: NodeCommandLine['values'];
   /** `--require` operands in order, resolved from the program's cwd. */
   readonly preloads: readonly string[];
   /** `--import` operands in order, imported from the program's cwd after `preloads`. */
@@ -51,6 +53,7 @@ function compile(
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
   return Object.freeze({
+    values,
     preloads: list('--require'),
     imports: list('--import'),
     conditions: list('--conditions'),

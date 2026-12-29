@@ -52,6 +52,7 @@ for (const name of [
   'node-sockets.js',
   'node-websocket.js',
   'node-glob.js',
+  'node-test.js',
   'vm-engine.js',
   'module-hooks.js',
   'parcel-watcher.js',
