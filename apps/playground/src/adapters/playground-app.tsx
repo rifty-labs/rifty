@@ -1552,6 +1552,7 @@ export function App(props: AppProps) {
         status={livePillLabel()}
         port={activePreview()?.port}
         onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
+        drawer={layout.drawer() ? layout.view() : undefined}
         onOpenPreviewTab={layout.headerTools() && detachedPreview() ? openDetached : undefined}
         state={livePillState()}
         detail={modeLabel()}

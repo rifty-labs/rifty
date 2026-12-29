@@ -212,7 +212,7 @@ export function CatalogSettings(props: {
         </div>
         <button
           type="submit"
-          class="rf-btn"
+          class="rf-btn rf-btn--lime"
           disabled={!complete()}
           aria-label="Apply and reset chat"
           title={
@@ -223,6 +223,9 @@ export function CatalogSettings(props: {
                 : 'Starts a new conversation. Your draft and attachments are kept.'
           }
         >
+          <Show when={!complete() || props.disabled}>
+            <Icon name="lock" size={15} />
+          </Show>
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
         <div class="rf-ai__more-models">
@@ -234,7 +237,7 @@ export function CatalogSettings(props: {
             title={complete() ? 'Add another model' : 'Enter the current model and base URL first'}
             onClick={addModel}
           >
-            <Icon name="plus" size={15} /> Add model
+            <Icon name={!complete() || props.disabled ? 'lock' : 'plus'} size={15} /> Add model
           </button>
         </div>
       </fieldset>

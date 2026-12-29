@@ -14,7 +14,7 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
 - Keep Editor, Split and Preview together in the header. When the page is
-  hidden, link to a separate tab beside the live port or the editor tabs.
+  hidden, offer a separate tab beside the view controls or editor tabs.
 - Keep the lime mark. Inter for controls, JetBrains Mono for the project switcher,
   code, paths and terminal.
   Supersedes ADR-0140 for chrome only. Both families are local.

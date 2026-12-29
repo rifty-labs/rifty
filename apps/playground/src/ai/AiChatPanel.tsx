@@ -128,6 +128,8 @@ export function AiChatPanel(
   let list: HTMLDivElement | undefined;
   let followOutput = true;
   const running = () => status() === 'running' || busy();
+  const canSend = () =>
+    !!settings().model && !running() && (!!input().trim() || !!attachments().length);
 
   createEffect(() => {
     items().map((item) =>
@@ -200,10 +202,10 @@ export function AiChatPanel(
   }
 
   async function send() {
+    if (!canSend()) return;
     const draft = input();
     const text = draft.trim();
     const pendingAttachments = attachments();
-    if ((!text && !pendingAttachments.length) || running() || !settings().model) return;
     restoredDraft = undefined;
     const images = pendingAttachments.flatMap((attachment) =>
       attachment.image ? [attachment.image] : [],
@@ -661,11 +663,10 @@ export function AiChatPanel(
                 type="submit"
                 class="rf-btn rf-btn--lime"
                 title={settings().model ? 'Send (Enter)' : 'Connect a model to send'}
-                disabled={
-                  !settings().model || running() || (!input().trim() && !attachments().length)
-                }
+                disabled={!canSend()}
+                aria-describedby="rf-send-hint"
               >
-                Send <Icon name="send" size={15} />
+                <Icon name={canSend() ? 'send' : 'lock'} size={15} /> Send
               </button>
             }
           >
@@ -674,7 +675,7 @@ export function AiChatPanel(
             </button>
           </Show>
         </div>
-        <small class="rf-ai__keys">
+        <small id="rf-send-hint" class="rf-ai__keys">
           {settings().model
             ? 'Enter to send · Shift+Enter for a new line'
             : 'Connect a model to send your draft'}

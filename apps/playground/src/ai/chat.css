@@ -122,21 +122,10 @@
   display: none;
 }
 .rf-ai__settings button[type="submit"] {
-  background: var(--rf-accent);
-  color: var(--rf-accent-ink);
   justify-content: center;
   margin-top: 6px;
   min-height: 34px;
   font-size: 13px;
-}
-.rf-ai__settings button[type="submit"]:enabled:hover {
-  background: var(--rf-accent-hover);
-}
-.rf-ai__settings button[type="submit"]:disabled {
-  opacity: 1;
-  background: var(--rf-hover);
-  border-color: transparent;
-  color: var(--rf-disabled);
 }
 .rf-ai fieldset {
   border: 0;
@@ -320,11 +309,6 @@
   padding: 0;
   clip-path: inset(50%);
 }
-.rf-ai__sendbar .rf-btn:disabled {
-  opacity: 1;
-  background: var(--rf-hover);
-  color: var(--rf-disabled);
-}
 .rf-ai .rf-ai__keys {
   position: absolute;
   top: calc(100% + 7px);
@@ -332,6 +316,7 @@
   right: 0;
   text-align: center;
   font-size: 12px;
+  color: var(--rf-text-dim);
 }
 .rf-ai__resources {
   margin: 0 12px 10px;

@@ -56,7 +56,7 @@ export function ProjectDialogs(props: {
             >
               <Show when={is('save')}>
                 <div class="rf-dialog__icon" data-tone="lime">
-                  <Icon name="circle-check" size={20} />
+                  <Icon name="folder-plus" size={20} />
                 </div>
                 <h2 class="rf-dialog__title" id="rf-dialog-title">
                   Save as project

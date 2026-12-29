@@ -206,7 +206,7 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
   const picker = page.getByRole('combobox', { name: 'Switch editor' }).locator('..');
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    const stop = page.getByRole('button', { name: 'Stop server' });
+    const stop = page.getByRole('button', { name: 'Stop project' });
     expect.soft(await stop.innerText()).toContain('Stop');
     await expect.soft(stop.locator('svg')).toBeVisible({ timeout: 500 });
     if (width < 800) {
@@ -232,6 +232,8 @@ test('Files marks the folder containing the active tab and lets the user expand 
   await bootProjectFiles(page);
   const src = page.getByRole('treeitem', { name: /^src\b/ });
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
+  await expect(src).toHaveAccessibleDescription('Active main.js');
+  await expect(src).toHaveText(/^src\s+Active main.js/);
   await expect(src).toContainText('main.js', { timeout: 1500 });
   await src.click();
   const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
@@ -299,11 +301,27 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   await expect(newTab).toBeInViewport();
   await files.click();
   await expect(page.getByRole('tree')).toBeVisible();
+  await expect(files).toHaveAttribute('aria-expanded', 'true');
+  const git = header.getByRole('button', { name: 'Show Git panel' });
+  await expect(git).toHaveAttribute('aria-expanded', 'false');
+  await git.click();
+  await expect(git).toHaveAttribute('aria-expanded', 'true');
+  await expect(files).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('tab', { name: 'GIT', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(git).toBeFocused();
+  await git.click();
+  await expect(git).toHaveAttribute('aria-expanded', 'true');
+  await files.click();
+  await expect(files).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(files).toBeFocused();
+  await expect(files).toHaveAttribute('aria-expanded', 'false');
   const split = header.getByRole('button', { name: 'Split editor and preview' });
+  const position = await split.boundingBox();
   await split.click();
   await expect(split).toHaveAttribute('aria-pressed', 'true');
+  expect(await split.boundingBox()).toEqual(position);
   await expect(newTab).toBeHidden();
   await expect(editor).toBeInViewport();
   await expect(preview).toBeInViewport();
@@ -359,7 +377,7 @@ test('browser details explain when export is unavailable and offer a working dow
   await expect(exportCopy).toBeDisabled({ timeout: 1500 });
   await expect(panel).toContainText(/stop the project first/i);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Stop server' }).click();
+  await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
   await badge.click();
   await expect(exportCopy).toBeEnabled();
@@ -422,7 +440,7 @@ test('a running project can be stopped and exported without leaving browser deta
   });
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
-  const stop = panel.getByRole('button', { name: 'Stop server' });
+  const stop = panel.getByRole('button', { name: 'Stop project' });
   await expect(stop).toBeVisible({ timeout: 1500 });
   await stop.click();
   const archive = panel.getByRole('button', { name: 'Export archive' });
@@ -476,4 +494,43 @@ test('search keeps a visible label across the laptop and compact toolbars', asyn
     expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
     await expect(search).toBeInViewport({ ratio: 0.99 });
   }
+});
+
+test('Git explains what is missing and commits only staged changes by keyboard', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const git = page.getByRole('tab', { name: 'GIT', exact: true });
+  await git.click();
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  const commit = page.getByRole('button', { name: 'Commit', exact: true });
+  await message.fill('Summarize project files');
+  await expect(commit).toBeDisabled({ timeout: 1500 });
+  await expect(commit).toHaveAccessibleDescription('Working tree clean');
+  await message.press('Control+Enter');
+  await expect(message).toHaveValue('Summarize project files');
+  await expect(page.locator('.rf-toast')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// Project overview\n');
+  await git.click();
+  const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
+  await expect(stage).toBeVisible({ timeout: 30000 });
+  await expect(commit).toHaveAccessibleDescription('Stage changes to commit');
+  await stage.click();
+  await expect(commit).toHaveAccessibleDescription('Enter a commit message');
+  await message.fill('Summarize project files');
+  await expect(commit).toBeEnabled();
+  await page.getByRole('button', { name: 'Unstage src/main.js' }).click();
+  await expect(stage).toBeVisible();
+  await expect(commit).toBeDisabled();
+  await stage.click();
+  await expect(commit).toBeEnabled();
+  await message.press('Control+Enter');
+  await expect(page.locator('.rf-scm__history')).toContainText('Summarize project files');
+  await expect(message).toHaveValue('');
+  await expect(commit).toBeDisabled();
+  await expect(commit).toHaveAccessibleDescription('Working tree clean');
 });

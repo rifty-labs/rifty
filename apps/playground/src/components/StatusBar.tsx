@@ -139,7 +139,7 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <span>{props.exportDisabled ? 'Export (stop first)' : 'Export'}</span>
+        <span>{props.exportDisabled ? 'Export · stop first' : 'Export'}</span>
       </button>
       <button
         type="button"
@@ -162,7 +162,7 @@ export function StatusBar(props: {
             <span class="rf-status__scope">
               <span>Browser </span>storage ·{' '}
             </span>
-            {durability()}
+            <span class="rf-status__durability">{durability()}</span>
           </span>
         </Show>
       </button>
@@ -208,7 +208,7 @@ export function StatusBar(props: {
           <div class="rf-browser-details__export">
             <Show when={props.onStop}>
               <button class="rf-btn" type="button" onClick={() => props.onStop?.()}>
-                <Icon name="stop" size={14} /> Stop server
+                <Icon name="stop" size={14} /> Stop project
               </button>
             </Show>
             <button
@@ -220,7 +220,8 @@ export function StatusBar(props: {
                 props.onExport?.();
               }}
             >
-              <Icon name="file-arrow-down" size={15} /> Export archive
+              <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={15} /> Export
+              archive
             </button>
           </div>
         </Show>

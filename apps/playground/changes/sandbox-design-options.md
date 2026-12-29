@@ -15,5 +15,7 @@
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Export the active project's
   archive from its menu or browser storage details once the project stops.
-- Stop the project server or run the project again from the header. CLI
+- Git shows when a commit needs staged changes or a message. The same
+  requirements apply to the Commit button and Ctrl+Enter or Cmd+Enter.
+- Stop the project or run it again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

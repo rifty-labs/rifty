@@ -2,7 +2,7 @@ import { type JSX, Show, createEffect } from 'solid-js';
 import { Splitter } from '../components/Splitter.tsx';
 import { containTab } from '../components/contain-tab.ts';
 import { Icon } from '../components/icons.tsx';
-import { LAYOUT_BOUNDS, LAYOUT_DEFAULTS } from '../glue/layout-store.ts';
+import { LAYOUT_BOUNDS, LAYOUT_DEFAULTS, type SidebarView } from '../glue/layout-store.ts';
 import { SidebarRecoveryAffordance } from './playground-sidebar-recovery.tsx';
 import type { PlaygroundSelectableSidebarView } from './playground-sidebar-view.ts';
 import type { LayoutController } from './useLayout.ts';
@@ -79,14 +79,20 @@ export function WorkspaceViews(props: { layout: LayoutController }) {
 
 export function WorkspaceNavigation(props: {
   select(view: PlaygroundSelectableSidebarView): void;
+  drawer?: SidebarView;
 }) {
   return (
     <nav class="rf-rail" aria-label="Workspace">
-      <SidebarRecoveryAffordance collapsed={true} onExpand={() => props.select('explorer')} />
+      <SidebarRecoveryAffordance
+        collapsed={true}
+        expanded={props.drawer === 'explorer'}
+        onExpand={() => props.select('explorer')}
+      />
       <button
         type="button"
-        class="rf-iconbtn"
+        class="rf-iconbtn rf-git-recovery"
         aria-label="Show Git panel"
+        aria-expanded={props.drawer === 'scm'}
         title="Show Git panel"
         onClick={() => props.select('scm')}
       >
@@ -113,22 +119,24 @@ export function PlaygroundWorkspace(props: {
   let shell!: HTMLDivElement;
   const drawerOpen = () => layout.compact() && layout.drawer();
 
-  createEffect((wasOpen: boolean) => {
-    const open = drawerOpen();
-    if (open !== wasOpen)
+  createEffect((previous: SidebarView | undefined) => {
+    const current = drawerOpen() ? layout.view() : undefined;
+    if (current !== previous)
       queueMicrotask(() => {
-        if (open) sidebar.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+        if (current) sidebar.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
         else if (
           sidebar.contains(document.activeElement) ||
           document.activeElement === document.body
-        )
+        ) {
+          const toggle = previous === 'scm' ? '.rf-git-recovery' : '.rf-sidebar-recovery';
           shell
             .closest('.rf-app')
-            ?.querySelector<HTMLElement>('.rf-sidebar-recovery, .rf-sidebar [aria-selected="true"]')
+            ?.querySelector<HTMLElement>(`${toggle}, .rf-sidebar [aria-selected="true"]`)
             ?.focus();
+        }
       });
-    return open;
-  }, false);
+    return current;
+  });
 
   function drawerKey(e: KeyboardEvent) {
     if (!drawerOpen() || e.defaultPrevented) return;

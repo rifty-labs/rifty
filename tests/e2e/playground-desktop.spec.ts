@@ -642,7 +642,7 @@ test('a live project can be stopped for export and started again without losing 
   const original = await terminal.elementHandle();
   const stop = page
     .locator('header.rf-header')
-    .getByRole('button', { name: 'Stop server', exact: true });
+    .getByRole('button', { name: 'Stop project process', exact: true });
   await stop.click({ timeout: 3000 });
   const run = page.getByRole('button', { name: 'Run again', exact: true });
   await expect(run).toBeEnabled({ timeout: 30_000 });

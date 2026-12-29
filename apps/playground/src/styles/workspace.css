@@ -51,6 +51,10 @@
   height: 34px;
   width: 32px;
 }
+.rf-header .rf-rail [aria-expanded="true"] {
+  color: var(--rf-accent);
+  background: var(--rf-accent-sel);
+}
 .rf-header .rf-tab-action {
   padding-inline: 7px;
   color: var(--rf-text-dim);

@@ -23,6 +23,7 @@ export function createSidebarTogglePaletteItem(layout: SidebarToggleAuthority): 
 
 export function SidebarRecoveryAffordance(props: {
   readonly collapsed: boolean;
+  readonly expanded?: boolean;
   readonly onExpand: () => void;
 }) {
   return (
@@ -31,6 +32,7 @@ export function SidebarRecoveryAffordance(props: {
         type="button"
         class="rf-iconbtn rf-sidebar-recovery"
         aria-label="Show files panel"
+        aria-expanded={!!props.expanded}
         title="Show files panel"
         onClick={props.onExpand}
       >

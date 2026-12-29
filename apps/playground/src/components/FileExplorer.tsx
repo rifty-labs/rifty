@@ -897,7 +897,7 @@ export function FileExplorer(props: {
                   <Show when={activeChild(row)}>
                     {(path) => (
                       <span class="rf-row__child" id="rf-active-child" aria-hidden="true">
-                        / {path()}
+                        <span> Active</span> {path()}
                       </span>
                     )}
                   </Show>

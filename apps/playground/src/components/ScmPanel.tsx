@@ -21,96 +21,91 @@ function ResourceGroup(props: {
   title: string;
   rows: readonly ScmPanelRow[];
   onOpen(row: ScmResourceRow): void;
-  onStage(row: ScmResourceRow): Promise<void>;
-  onUnstage(row: ScmResourceRow): Promise<void>;
-  onDiscard(row: ScmResourceRow): Promise<void>;
   pendingKey?: string;
   runAction(kind: 'stage' | 'unstage' | 'discard', row: ScmResourceRow): void;
 }) {
   const canDiscard = (row: ScmResourceRow): boolean => row.badge !== 'U';
   return (
-    <section class="rf-scm__group">
+    <section class="rf-scm__group" hidden={props.rows.length === 0}>
       <h3 class="rf-scm__group-title">
         {props.title}
         <span class="rf-scm__count">{props.rows.length}</span>
       </h3>
-      <Show when={props.rows.length > 0} fallback={<p class="rf-scm__empty">No files</p>}>
-        <div class="rf-scm__rows">
-          <For each={props.rows}>
-            {(row) =>
-              'rawStatusMatrixCode' in row ? (
-                <div
-                  class="rf-scm__row"
-                  data-code="!"
-                  title={`Unsupported Git status matrix ${row.rawStatusMatrixCode}: ${row.relativePath}`}
-                >
-                  <span class="rf-scm__open">
-                    <span class="rf-scm__badge" aria-hidden="true">
-                      !
-                    </span>
-                    <span class="rf-scm__path">{row.relativePath}</span>
+      <div class="rf-scm__rows">
+        <For each={props.rows}>
+          {(row) =>
+            'rawStatusMatrixCode' in row ? (
+              <div
+                class="rf-scm__row"
+                data-code="!"
+                title={`Unsupported Git status matrix ${row.rawStatusMatrixCode}: ${row.relativePath}`}
+              >
+                <span class="rf-scm__open">
+                  <span class="rf-scm__badge" aria-hidden="true">
+                    !
                   </span>
-                </div>
-              ) : (
-                <div
-                  class="rf-scm__row"
-                  data-code={row.badge}
-                  title={`rifty-git status: ${row.code} ${row.relativePath}`}
-                >
-                  <button type="button" class="rf-scm__open" onClick={() => props.onOpen(row)}>
-                    <span class="rf-scm__badge" aria-hidden="true">
-                      {row.badge}
-                    </span>
-                    <span class="rf-scm__path">{row.relativePath}</span>
-                  </button>
-                  <span class="rf-scm__actions">
-                    <Show
-                      when={props.kind === 'staged'}
-                      fallback={
-                        <>
+                  <span class="rf-scm__path">{row.relativePath}</span>
+                </span>
+              </div>
+            ) : (
+              <div
+                class="rf-scm__row"
+                data-code={row.badge}
+                title={`rifty-git status: ${row.code} ${row.relativePath}`}
+              >
+                <button type="button" class="rf-scm__open" onClick={() => props.onOpen(row)}>
+                  <span class="rf-scm__badge" aria-hidden="true">
+                    {row.badge}
+                  </span>
+                  <span class="rf-scm__path">{row.relativePath}</span>
+                </button>
+                <span class="rf-scm__actions">
+                  <Show
+                    when={props.kind === 'staged'}
+                    fallback={
+                      <>
+                        <button
+                          type="button"
+                          class="rf-iconbtn rf-iconbtn--xs"
+                          title={`Stage ${row.relativePath}`}
+                          aria-label={`Stage ${row.relativePath}`}
+                          disabled={props.pendingKey !== undefined}
+                          onClick={() => props.runAction('stage', row)}
+                        >
+                          <Icon name="plus" size={12} />
+                        </button>
+                        <Show when={canDiscard(row)}>
                           <button
                             type="button"
                             class="rf-iconbtn rf-iconbtn--xs"
-                            title={`Stage ${row.relativePath}`}
-                            aria-label={`Stage ${row.relativePath}`}
+                            title={`Discard ${row.relativePath}`}
+                            aria-label={`Discard ${row.relativePath}`}
                             disabled={props.pendingKey !== undefined}
-                            onClick={() => props.runAction('stage', row)}
+                            onClick={() => props.runAction('discard', row)}
                           >
-                            <Icon name="plus" size={12} />
+                            <Icon name="arrow-rotate-left" size={12} />
                           </button>
-                          <Show when={canDiscard(row)}>
-                            <button
-                              type="button"
-                              class="rf-iconbtn rf-iconbtn--xs"
-                              title={`Discard ${row.relativePath}`}
-                              aria-label={`Discard ${row.relativePath}`}
-                              disabled={props.pendingKey !== undefined}
-                              onClick={() => props.runAction('discard', row)}
-                            >
-                              <Icon name="arrow-rotate-left" size={12} />
-                            </button>
-                          </Show>
-                        </>
-                      }
+                        </Show>
+                      </>
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="rf-iconbtn rf-iconbtn--xs"
+                      title={`Unstage ${row.relativePath}`}
+                      aria-label={`Unstage ${row.relativePath}`}
+                      disabled={props.pendingKey !== undefined}
+                      onClick={() => props.runAction('unstage', row)}
                     >
-                      <button
-                        type="button"
-                        class="rf-iconbtn rf-iconbtn--xs"
-                        title={`Unstage ${row.relativePath}`}
-                        aria-label={`Unstage ${row.relativePath}`}
-                        disabled={props.pendingKey !== undefined}
-                        onClick={() => props.runAction('unstage', row)}
-                      >
-                        <Icon name="minus" size={12} />
-                      </button>
-                    </Show>
-                  </span>
-                </div>
-              )
-            }
-          </For>
-        </div>
-      </Show>
+                      <Icon name="minus" size={12} />
+                    </button>
+                  </Show>
+                </span>
+              </div>
+            )
+          }
+        </For>
+      </div>
     </section>
   );
 }
@@ -130,6 +125,15 @@ export function ScmPanel(props: {
   const [pendingKey, setPendingKey] = createSignal<string | undefined>();
   const [commitMessage, setCommitMessage] = createSignal('');
   const [commitPending, setCommitPending] = createSignal(false);
+  const commitReason = createMemo(() => {
+    if (commitPending()) return 'Committing…';
+    if (pendingKey()) return 'Updating changes…';
+    const { staged, changes } = groups();
+    if (changes.some((row) => 'rawStatusMatrixCode' in row)) return 'Unsupported Git status';
+    if (!staged.length) return changes.length ? 'Stage changes to commit' : 'Working tree clean';
+    if (!commitMessage().trim()) return 'Enter a commit message';
+    return '';
+  });
 
   async function runAction(
     kind: 'stage' | 'unstage' | 'discard',
@@ -150,12 +154,10 @@ export function ScmPanel(props: {
   }
 
   async function submitCommit(): Promise<void> {
-    if (commitPending()) return;
-    const message = commitMessage();
-    if (message.trim().length === 0) return;
+    if (commitReason()) return;
     setCommitPending(true);
     try {
-      await props.onCommit(message);
+      await props.onCommit(commitMessage());
       setCommitMessage('');
     } catch {
       // App owns the user-visible error; keep the message for retry.
@@ -202,34 +204,32 @@ export function ScmPanel(props: {
           />
           <button
             type="submit"
-            class="rf-scm__commitbtn"
-            disabled={commitPending() || commitMessage().trim().length === 0}
+            class="rf-btn rf-btn--lime rf-scm__commitbtn"
+            aria-describedby="rf-commit-hint"
+            disabled={!!commitReason()}
           >
-            <Icon name="check" size={13} />
+            <Icon name={commitReason() ? 'lock' : 'check'} size={15} />
             Commit
           </button>
+          <span id="rf-commit-hint" class="rf-scm__hint" aria-live="polite">
+            {commitReason() || (/Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl + Enter')}
+          </span>
         </form>
         <ResourceGroup
           kind="staged"
           title="Staged Changes"
           rows={groups().staged}
           onOpen={props.onOpenChange}
-          onStage={props.onStage}
-          onUnstage={props.onUnstage}
-          onDiscard={props.onDiscard}
           pendingKey={pendingKey()}
-          runAction={(kind, row) => void runAction(kind, row)}
+          runAction={runAction}
         />
         <ResourceGroup
           kind="changes"
           title="Changes"
           rows={groups().changes}
           onOpen={props.onOpenChange}
-          onStage={props.onStage}
-          onUnstage={props.onUnstage}
-          onDiscard={props.onDiscard}
           pendingKey={pendingKey()}
-          runAction={(kind, row) => void runAction(kind, row)}
+          runAction={runAction}
         />
 
         <section class="rf-scm__group">

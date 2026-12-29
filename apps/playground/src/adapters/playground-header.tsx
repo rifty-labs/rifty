@@ -4,6 +4,7 @@ import { PreviewTabAction } from '../components/EditorTabs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
+import type { SidebarView } from '../glue/layout-store.ts';
 import type { PlaygroundSelectableSidebarView } from './playground-sidebar-view.ts';
 import { WorkspaceNavigation } from './playground-workspace.tsx';
 
@@ -18,6 +19,7 @@ export function PlaygroundHeader(props: {
   launcherOpen: boolean;
   status: string;
   port?: number;
+  drawer?: SidebarView;
   onSelectSidebar?(view: PlaygroundSelectableSidebarView): void;
   onOpenPreviewTab?(): void;
   state: 'stopped' | 'starting' | 'running' | 'switching';
@@ -33,6 +35,38 @@ export function PlaygroundHeader(props: {
   onToggleChat(): void;
   onShare(): void;
 }) {
+  const projectControl = () => (
+    <>
+      <Show when={props.showStop}>
+        <button
+          type="button"
+          class="rf-btn rf-stop"
+          aria-label="Stop project process"
+          title="Stop project"
+          onClick={props.onStop}
+        >
+          <Icon name="stop" size={16} />
+          <span>
+            Stop<span> project</span>
+          </span>
+        </button>
+      </Show>
+      <Show when={props.showRun}>
+        <button
+          type="button"
+          class="rf-btn rf-run"
+          aria-label="Run again"
+          title="Run this project again"
+          disabled={props.runDisabled}
+          onClick={props.onRun}
+        >
+          <Icon name="play" size={15} />
+          <span>Run again</span>
+        </button>
+      </Show>
+    </>
+  );
+
   return (
     <header class="rf-header rf-card" data-tools={!!props.onSelectSidebar}>
       <div class="rf-header__project">
@@ -76,10 +110,10 @@ export function PlaygroundHeader(props: {
             </Show>
           </span>
         </span>
-        <Show when={props.onOpenPreviewTab}>{(open) => <PreviewTabAction open={open()} />}</Show>
+        <Show when={props.onSelectSidebar}>{projectControl()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
-        {(select) => <WorkspaceNavigation select={select()} />}
+        {(select) => <WorkspaceNavigation select={select()} drawer={props.drawer} />}
       </Show>
       <button
         type="button"
@@ -98,31 +132,8 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
-        <Show when={props.showStop}>
-          <button
-            type="button"
-            class="rf-btn rf-stop"
-            aria-label="Stop server"
-            title="Stop the project server"
-            onClick={props.onStop}
-          >
-            <Icon name="stop" size={16} />
-            <span>Stop</span>
-          </button>
-        </Show>
-        <Show when={props.showRun}>
-          <button
-            type="button"
-            class="rf-btn rf-run"
-            aria-label="Run again"
-            title="Run this project again"
-            disabled={props.runDisabled}
-            onClick={props.onRun}
-          >
-            <Icon name="play" size={15} />
-            <span>Run again</span>
-          </button>
-        </Show>
+        <Show when={props.onOpenPreviewTab}>{(open) => <PreviewTabAction open={open()} />}</Show>
+        <Show when={!props.onSelectSidebar}>{projectControl()}</Show>
         <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button
           type="button"
