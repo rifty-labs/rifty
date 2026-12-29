@@ -6,7 +6,8 @@ export function restartBusyError(): Error {
   return error;
 }
 
-/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer. */
+/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer;
+ * then its program has as long, from the stop's arrival there, to finish the fs calls it began (ADR-0697). */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
@@ -45,7 +46,7 @@ async function flushOpfs(ending: ToolchainRuntimeController['ending']): Promise<
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    const probe = ending.stopGuest().then(
+    const probe = ending.stopGuest(RESTART_LIVENESS_TIMEOUT_MS).then(
       () => 'answers' as const,
       () => false,
     );

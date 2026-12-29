@@ -183,7 +183,8 @@ export function requestStop(answer: Promise<FsResult>): Promise<void> {
 }
 
 export interface GuestStop {
-  stopGuest(): Promise<void>;
+  /** `within`: how long its program may run on to finish the fs calls it began. */
+  stopGuest(within: number): Promise<void>;
 }
 
 /** One typed client for raw and project-scoped transports. */

@@ -720,7 +720,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,
     () => (besideCommand() ? linkView(projectContext.host()) : undefined),
-    () => stopOwner(installContext.applicationFs),
+    (within) => stopOwner(installContext.applicationFs, within),
   );
   installNoCoiChildFsOwner(
     self,

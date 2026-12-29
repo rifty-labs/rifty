@@ -1193,11 +1193,12 @@ describe('toolchain stopGuest() (ADR-0697)', () => {
       if (request?.type !== 'fs' || request.request.op !== 'stop') throw new Error('no stop sent');
       worker.emit({ type: 'fs-result', result: { id: request.request.id, ...result } } as never);
     };
-    const refused = runtime.ending.stopGuest();
+    const refused = runtime.ending.stopGuest(1000);
+    expect(worker.sent.at(-1)).toMatchObject({ request: { op: 'stop', within: 1000 } });
     answer({ ok: false, error: { name: 'SandboxToolchainBusyError', message: 'busy' } });
     await expect(refused).rejects.toMatchObject({ name: 'SandboxToolchainBusyError' });
     runtime.close();
-    const stopped = runtime.ending.stopGuest();
+    const stopped = runtime.ending.stopGuest(1000);
     answer({ ok: true });
     await expect(stopped).resolves.toBeUndefined();
     runtime.dispose();

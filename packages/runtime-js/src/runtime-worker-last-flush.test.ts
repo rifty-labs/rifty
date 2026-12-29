@@ -35,7 +35,9 @@ beforeAll(async () => {
   vi.stubGlobal('self', {
     name: '',
     postMessage: (message: ToolchainWorkerMessage) => {
-      if (message.type === 'fs-result') done.push(message.ended ? 'last answer' : 'answer');
+      if (message.type !== 'fs-result') return;
+      done.push(message.ended ? 'last answer' : 'answer');
+      if (!message.result.ok) done.push(message.result.error.message);
     },
     addEventListener: (_: string, listener: typeof hear) => {
       hear = listener;
@@ -47,7 +49,13 @@ beforeAll(async () => {
     acquireRoot: async () => ({}),
     install: async () => setSyncMirror(store),
   } as unknown as OpfsStorage;
-  await bootRuntimeWorker({ load: () => Promise.reject(new Error('no program')) }, opfs).backend;
+  const cut = () => Promise.reject(new Error('the program was ended with fs calls in flight'));
+  await bootRuntimeWorker(
+    { load: () => Promise.reject(new Error('no program')) },
+    opfs,
+    undefined,
+    cut,
+  ).backend;
 });
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
@@ -91,4 +99,21 @@ it('an ordinary flush ends nothing', async () => {
   landed();
   await answered;
   expect(done).toEqual(['answer']);
+});
+
+it('a program its bound ended (ADR-0697): what it wrote lands, then the answer is that error', async () => {
+  await hear({ data: { type: 'fs', request: { id: 2, op: 'stop', within: 1000 } } });
+  done.length = 0;
+  const answered = flush(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(done).toEqual([]);
+  landed();
+  await answered;
+  expect(store.pending).toBe(false);
+  expect(done).toEqual([
+    'freed',
+    'last answer',
+    'the program was ended with fs calls in flight',
+    'closed',
+  ]);
 });

@@ -11,6 +11,8 @@ import { stopNoCoiChildRequests } from '@riftydev/runtime-js/internal/runtime-wo
 import type { FsSync } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
+/** The host's, at load: the program's timers replace it later. */
+const { setTimeout: hostSetTimeout } = globalThis;
 
 interface OwnerGuest {
   /** Its servers, claims and connections end; it runs on. */
@@ -51,8 +53,9 @@ let death: Promise<void> | undefined;
 
 /** `store`: the realm's OPFS store (`closeAll` seals it; its drain, commit and flush go on). One
  * without it (no OPFS: the page sends no stop) throws: the stop answers that, unflushed. Settles
- * once the program is dead and the store sealed. */
-export function stopOwner(store: FsSync): Promise<void> {
+ * once the program is dead and the store sealed; rejects where it ran on past
+ * `within` ms, its fs calls in flight, and was ended where it stood. */
+export function stopOwner(store: FsSync, within: number): Promise<void> {
   if (death) return death;
   stopped = true;
   const seal = store as FsSync & { closeAll(): void };
@@ -60,10 +63,13 @@ export function stopOwner(store: FsSync): Promise<void> {
   stopNoCoiChildRequests();
   guest?.stopServing();
   // No program yet: none has a request to wait for.
-  death = (guest ? guest.untilQuiet() : Promise.resolve()).then(() => {
+  const quiet = guest ? guest.untilQuiet().then(() => true) : Promise.resolve(true);
+  const over = new Promise<false>((end) => hostSetTimeout(end, within, false));
+  death = Promise.race([quiet, over]).then((quiet) => {
     seal.closeAll();
     died = true;
     guest?.stopGuest();
+    if (!quiet) throw new Error('the program was ended with fs calls in flight');
   });
   return death;
 }

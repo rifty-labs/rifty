@@ -93,7 +93,7 @@ export function bootRuntimeWorker(
   besideCommand: () => ReturnType<typeof syncMirror> | undefined = () => undefined,
   /** The page's `stop`: this realm's guest dies before its final flush (no-COI owner, ADR-0697);
    * the stop answers at once, what follows it (the flush) waits for that death. */
-  stopGuest?: () => Promise<void>,
+  stopGuest?: (within: number) => Promise<void>,
 ): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
@@ -374,28 +374,23 @@ export function bootRuntimeWorker(
             post({ type: 'fs-result', result: { id: msg.request.id, ok: true } });
             break;
           }
-          const [result, died] = stopped(msg.request.id, stopGuest);
+          const [result, died] = stopped(msg.request, stopGuest);
           dead ??= died;
           post({ type: 'fs-result', result });
           break;
         }
-        try {
-          await dead;
-        } catch (error) {
-          const failed = {
-            id: msg.request.id,
-            ok: false as const,
-            error: serializeRuntimeError(error),
-          };
-          post({ type: 'fs-result', result: failed });
-          break;
-        }
-        const result = await handleWorkerFsRequest(msg.request, {
+        const failed = await dead?.then(
+          () => undefined,
+          (error: unknown) => ({ error: serializeRuntimeError(error) }),
+        );
+        const done = await handleWorkerFsRequest(msg.request, {
           fs,
           invalidate,
           flush: flushWorkerFs,
           changes: isSandboxToolchainRealm(),
         });
+        // What was written still lands; the answer is the death's error.
+        const result: FsResult = failed ? { id: msg.request.id, ok: false, ...failed } : done;
         const last = msg.request.op === 'flush' && msg.request.last === true;
         const freed = last && storage?.release?.() === true;
         post({ type: 'fs-result', result, ...(freed ? { ended: true } : {}) });
@@ -429,13 +424,13 @@ export function bootRuntimeWorker(
 }
 
 function stopped(
-  id: number,
-  stopGuest: (() => Promise<void>) | undefined,
+  { id, within }: { readonly id: number; readonly within: number },
+  stopGuest: ((within: number) => Promise<void>) | undefined,
 ): [FsResult, Promise<void> | undefined] {
   try {
     if (stopGuest === undefined) throw new Error('this runtime Worker has no guest to stop');
     // Its rejection is the flush's to tell: it then answers that error, unflushed.
-    return [{ id, ok: true }, stopGuest()];
+    return [{ id, ok: true }, stopGuest(within)];
   } catch (error) {
     return [{ id, ok: false, error: serializeRuntimeError(error) }, undefined];
   }

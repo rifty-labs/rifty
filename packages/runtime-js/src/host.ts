@@ -776,7 +776,7 @@ function createRuntimeController(
           true,
         ),
       ),
-      stopGuest: () => requestStop(requestFs({ op: 'stop', id: nextId++ }, true)),
+      stopGuest: (within) => requestStop(requestFs({ op: 'stop', within, id: nextId++ }, true)),
       ended,
     },
     async restoreToolchainState(state) {

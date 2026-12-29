@@ -138,6 +138,10 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const restarting = replace(sandbox);
     await idle();
     expect(worker(0).fsOps()).toEqual(['stop']);
+    // Its program has the same 1 s to finish what it began (ADR-0697).
+    expect(worker(0).sent.at(-1)).toMatchObject({
+      request: { within: RESTART_LIVENESS_TIMEOUT_MS },
+    });
     worker(0).answer('stop', STOPPED);
     await idle();
     expect(worker(0).fsOps()).toEqual(['stop', 'flush']);

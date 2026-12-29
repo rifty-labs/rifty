@@ -6,8 +6,8 @@ Date: 2026-12-27
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
 > in its turn nothing but fs answers and `ports` reaches the page and the owner's program's ports end; the program dies,
 > as a dead child realm's does, at the first check (a host timer) that finds no fs request in flight (what it began
-> lands), and the store takes no new write. Then the last flush: with its answer the Worker frees the storage and
-> ends itself, or the page terminates it (§5).
+> lands), and the store takes no new write. Then the barrier, then the answer, then terminate. Since
+> 2026-12-29 its run past the stop is bounded, and the last flush may end the Worker: Corrections.
 
 ## Context
 
@@ -45,8 +45,8 @@ Within the wait the old resident answered other realms and held its port (backlo
      in the wait itself lives until its death: below) and lets the realm's lock go
      (`leaveRealm()`, called, not a hook): without a table of ports a peer tells the end of a connection by
      that lock alone;
-   - the program's end no longer ends the Worker (`exited` once its port went, or its `self.close()`):
-     the page's flush may come late (§5).
+   - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
+     `self.close()`): the page's flush may come late, the page terminates it after.
 
    Then, at the first check (a host timer task, its microtasks and ticks done) that finds no fs request of its
    own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
@@ -72,25 +72,6 @@ Within the wait the old resident answered other realms and held its port (backlo
    `givePortsUpAtDeath`, the mirror's from `installRemoteSyncFs`); its fs paths ask no guard of their own
    but `fs-fd` and `fs-stdio`. The mirror and the store's door are its whole fs border. The realm's own work (flush, drain,
    commit, heal, the page's RPC) never asks.
-5. **One order of the end, with ADR-0377's last flush (its correction 2026-12-28).** The page sends `stop` →
-   the inputs close → the program dies at its quiet point → the store is sealed → the page's last flush
-   (`last`) lands or fails → the Worker frees its writer lock, answers `ended` and ends its realm (the native
-   `close`, bound at load, not the program's). The page's `terminate()` follows every outcome; it is what
-   ends the Worker only where no `ended` came:
-
-   | Case | Ends the Worker |
-   |---|---|
-   | the last flush landed or failed, no native I/O under way | itself, with the answer |
-   | native I/O under way at the answer | the page; the lock stays until then |
-   | no answer in 1 s (stuck), the stop refused (a start-bin launch), 30 s over, the stop failed | the page |
-   | beside a project command (nothing dies, no seal) | as the first two rows; the command ends with it |
-   | past the stop, the program's own end or `close()` | not that: the rows above |
-   | memory storage, crashed | the page, at once (no stop, no flush) |
-
-   Dead and sealed, nothing adds a write, yet one may still be under way at the answer: an op the disk never
-   settles is reported failed after the vfs's 30 s from its own start (ADR-0358), which may be before the
-   page's 30 s from the call. The flush then answers a failure with the op pending: no `ended`, and the seal's
-   own release waits for that op too. Beside a command its program may write in the turn of the answer.
 
 Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the seal is the store's
 `closeAll`; the stop rides the fs lane's order and busy rule.
@@ -128,3 +109,44 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   empty.
 - Report `true` whenever code may run: every resident restart dirty.
 - End child realms at the stop too: the next PR, with ADR-0548's retention measured.
+
+## Corrections (active)
+
+- 2026-12-29 (the owner's decision) — **the wait of §2 is at most 1 s.** The program is given
+  `RESTART_LIVENESS_TIMEOUT_MS`, sent in the `stop` (`within`) and read once, in `stopOwner`; counted on the
+  Worker's host clock from the turn that takes the stop, once for the whole wait, not per fs call. Quiet
+  before it → as §2. Still an fs call in flight then → the same death where it stands: the store sealed, the
+  program dead, the flush after it saves what it had written, and its answer is that error:
+  `unflushedWrites: true`. The page's bounds are unchanged (1 s to answer the stop, 30 s in total, both from
+  the call). Before: only the 30 s ended a program that never pauses, and `restart()` took them all. The
+  price: a chain with more than 1 s of calls left is cut, and reported. Slow storage lengthens none: a call
+  is answered from the realm's memory, `fsync` too (ADR-0576, note 2026-12-26).
+- 2026-12-29 — **one order of the end, with ADR-0377's last flush (its correction 2026-12-28).** The page sends
+  `stop` → the inputs close → the program dies, at its quiet point or its bound → the store is sealed → the
+  page's last flush (`last`) lands or fails → the Worker frees its writer lock, answers `ended` and ends its
+  realm (the native `close`, bound at load, not the program's). The page's `terminate()` follows every
+  outcome; it is what ends the Worker only where no `ended` came. §2's "the Worker no longer closes itself"
+  is of the program's end and `close()`: neither ends it past the stop.
+
+  | Case | Ends the Worker |
+  |---|---|
+  | the last flush landed or failed, no native I/O under way | itself, with the answer |
+  | native I/O under way at the answer | the page; the lock stays until then |
+  | no answer in 1 s (stuck), the stop refused (a start-bin launch), 30 s over | the page |
+  | beside a project command (nothing dies, no seal) | as the first two rows; the command ends with it |
+  | past the stop, the program's own end or `close()` | not that: the rows above |
+  | memory storage, crashed | the page, at once (no stop, no flush) |
+
+  Dead and sealed, nothing adds a write, yet one may still be under way at the answer: an op the disk never
+  settles is reported failed after the vfs's 30 s from its own start (ADR-0358), maybe before the page's 30 s
+  from the call. The flush then answers a failure with that op pending: no `ended`. Beside a command its
+  program may write in the turn of the answer.
+
+  The bound expiring with a native write of the program's under way cuts the program, never that write: a
+  call whose turn came is in the store, the disk's part is the store's own (one whose turn did not come is
+  refused with the program). The seal refuses new mutations
+  only; the flush behind it waits that write like any other. It lands → its bytes are on disk, the answer (the
+  bound's error, `true`) carries `ended`, and the next Worker finds the lock free. It never settles → as
+  above: no `ended`, the page terminates at the vfs's report or its own 30 s, and until the browser has ended
+  the thread the next Worker hears `waiting-for-storage-writer`. It then opens the last committed HEAD: a
+  batch cut before its HEAD is not there at all, never in part.

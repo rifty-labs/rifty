@@ -1,5 +1,6 @@
 // The stop over the shipped replica store; only the native OPFS handles are supplied (ADR-0697).
 import { untilNoIoRequest as untilQuiet } from '@riftydev/runtime-js/internal';
+import type { FsSync } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { expect, it, vi } from 'vitest';
 import { nativeReplica } from './native-replica.test-fixture.ts';
@@ -37,7 +38,7 @@ it('in its turn only fs answers reach the page and the servers end; past the tur
   });
 
   // The store the owner passes: its install composition's over the realm's.
-  const death = stopOwner(createNoCoiInstallContext().applicationFs);
+  const death = stopOwner(createNoCoiInstallContext().applicationFs, 1000);
   expect(steps).toEqual(['serving ends']);
   for (const type of ['toolchain-result', 'stdout', 'toolchain-terminal', 'fs-result'])
     self.postMessage({ type });
@@ -77,7 +78,7 @@ it('a stop ahead of the program seals the store all the same; one that installs 
   vi.stubGlobal('self', { postMessage: () => {} });
   const { ownGuest, stopOwner } = await import('./no-coi-owner-stop.ts');
   const { createNoCoiInstallContext: compose } = await import('./no-coi-install-context.ts');
-  const death = stopOwner(compose().applicationFs);
+  const death = stopOwner(compose().applicationFs, 1000);
   const steps: string[] = [];
   ownGuest({
     stopServing: () => steps.push('serving ends'),
@@ -93,4 +94,33 @@ it('a stop ahead of the program seals the store all the same; one that installs 
   await fsSync.flush();
   expect(batches.flat()).not.toContain('/early.txt');
   vi.unstubAllGlobals();
+});
+
+/** `packages/rifty` `sandbox-restart.ts`, which sends it: the layer above. */
+const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
+
+it('a program that never pauses is ended at its bound, from the stop: sealed, dead, and the stop says so', async () => {
+  vi.resetModules();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('self', { postMessage: () => {} });
+  try {
+    const { ownGuest, stopOwner } = await import('./no-coi-owner-stop.ts');
+    const steps: string[] = [];
+    ownGuest({
+      stopServing: () => {},
+      untilQuiet: () => new Promise(() => {}),
+      stopGuest: () => steps.push('dies'),
+    });
+    const store = { closeAll: () => steps.push('sealed') } as unknown as FsSync;
+    stopOwner(store, RESTART_LIVENESS_TIMEOUT_MS).catch((error: Error) =>
+      steps.push(error.message),
+    );
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
+    expect(steps).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(steps).toEqual(['sealed', 'dies', 'the program was ended with fs calls in flight']);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
