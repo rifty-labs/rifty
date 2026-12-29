@@ -220,6 +220,42 @@ describe('small', () => {
       extra: [],
     });
   });
+  it.each([
+    'const f = (a) => (b) => { return a + b }\n(function () { log(1) })()\nlog(typeof f)',
+    'const f = (a) => (b) => { return b }\n[1, 2].forEach(log)\nlog(typeof f)',
+    'const f = (a) => (b) => {}\n/x/.test("x") && log(1)',
+    'let i = 1; const c = 1\nc && i++\n[1].forEach(log)\nc ? i : i--\n;(() => log(i))()',
+    'let i = 1\ni ? i++ : i--\n(() => log(i))()',
+    'const n = 5\nlet g = (x) => x && n\n+n\nlog(typeof g)',
+    'const h = 0 ? 1 : () => {}\n`${log(2)}`',
+    'const g = function* () { yield\n[1, 2].forEach(log); return 1 }\nlog([...g()].length)',
+    'class A { f = () => { return 1 }\n["b"]() { return 2 }\nc = 1 ? 0 : () => {}\n*g() { yield 4 }\nstatic s = () => { return 1 }\n["t"]() {} }\nconst a = new A()\nlog(a.f(), a.b(), a.c, [...a.g()][0], A.s())',
+    'const t = (x) => { if (x) return x && 1\nelse throw x || 2 }\nlog(t(1))\ntry { t(0) } catch (e) { log(e) }',
+    'const o = { a: 1 }\no?.a\n;[1].forEach(log)\ndo log(4)\nwhile (0)\nlog(5)',
+  ])('a line end closes what it closed: %#', (source) => {
+    const said = (text: string): unknown[] => {
+      const all: unknown[] = [];
+      try {
+        vm.runInThisContext(`(function (log) {${text}\n})`)((...given: unknown[]) =>
+          all.push(given),
+        );
+      } catch (error) {
+        all.push(String(error));
+      }
+      return all;
+    };
+    const { edits, counters } = planCoverage(source, markOf(source), { ecmaVersion: 'latest' }, 0);
+    const counter = class {
+      ª: unknown;
+      constructor(_: number, value: unknown) {
+        this.ª = value;
+      }
+    };
+    cell({ k: new Float64Array(counters), j: counter, l: counter, v: counter });
+    const native = said(source);
+    expect(native).not.toEqual([]);
+    expect(said(applyEdits(source, [edits]).body)).toEqual(native);
+  });
   it('a script keeps its value', () => {
     for (const source of [
       '1; if (0) 2;',

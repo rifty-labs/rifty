@@ -150,6 +150,13 @@ export function planCoverage(
   const counted = (node: Node, at: number): void =>
     wrap(node.start, node.end, `(${count(at)},`, ')');
 
+  /**
+   * What a line end closes stays closed: a `)` of ours at its end would take the next line's `(` or `[` for its own.
+   * Before the insertions inside, so it stands after them.
+   */
+  const ends = (node: Node): void => {
+    if (source[node.end - 1] !== ';') wrap(node.start, node.end, '', ';');
+  };
   /** A continuation right after a statement: the outermost of one place, none for a list's last. */
   const after = (node: Node, position: number, last: boolean): void => {
     if (claim(position) && !last) wrap(node.start, node.end, '', `;${counts(slot(position, -1))}`);
@@ -169,6 +176,7 @@ export function planCoverage(
   const expression = (node: Node | null): void => naming(() => visit(node));
 
   function statement(node: Node, last: boolean): void {
+    if (/^(?:Expression|Return|Throw)Statement$|^VariableDeclaration$/.test(node.type)) ends(node);
     switch (node.type) {
       case 'EmptyStatement':
         return;
@@ -347,6 +355,9 @@ export function planCoverage(
       case 'Identifier':
         noted(node.name, true);
         return;
+      case 'ExportNamedDeclaration':
+        if (node.declaration?.type === 'VariableDeclaration') ends(node.declaration);
+        break;
       case 'ExportDefaultDeclaration':
         gives(null, 'default', node.declaration);
         visit(node.declaration);
@@ -467,7 +478,9 @@ export function planCoverage(
   }
 
   const keyText = (key: Node): string =>
-    key.type === 'PrivateIdentifier' ? `#${key.name}` : `${key.name ?? key.value ?? ''}`;
+    key.type === 'PrivateIdentifier'
+      ? `#${key.name}`
+      : `${key.type === 'Literal' ? key.value : (key.name ?? '')}`;
   function keyName({ key, kind }: Node): string {
     const name = keyText(key);
     return kind === 'get' || kind === 'set' ? `${kind} ${name}` : name;
@@ -489,6 +502,7 @@ export function planCoverage(
         continue;
       }
       if (member.computed) visit(member.key);
+      if (member.type !== 'StaticBlock') ends(member);
       (member.static || member.type === 'StaticBlock' ? statics : fields).push(member);
     }
     const outer = own;

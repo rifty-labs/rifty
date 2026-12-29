@@ -33,10 +33,12 @@ it('two of one millisecond are two files, and none is written after the stop', (
   coverage.process?.write();
   coverage.process?.stop();
   coverage.process?.write();
-  expect(vfs.readdirSync('/cov').map(({ name }) => name).sort()).toEqual([
-    'coverage-7-1000-0.json',
-    'coverage-7-1001-0.json',
-  ]);
+  expect(
+    vfs
+      .readdirSync('/cov')
+      .map(({ name }) => name)
+      .sort(),
+  ).toEqual(['coverage-7-1000-0.json', 'coverage-7-1001-0.json']);
   expect(coverage).toEqual({ edits: undefined, process: undefined });
 });
 
