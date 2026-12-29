@@ -25,14 +25,10 @@ test('pnpm 12 says that the page is not isolated', async ({ page, browserName })
         await p.fs.writeFile('package.json', '{"name":"app","private":true}');
         await p.fs.writeFile(
           'child.cjs',
-          "process.exitCode = require('node:child_process').spawnSync('npx', ['pnpm', '--version'], { stdio: 'inherit' }).status;",
+          "require('node:child_process').spawn('npx', ['pnpm', '--version'], { stdio: 'inherit' }).on('close', (code) => { process.exitCode = code; });",
         );
         const results = [];
-        for (const line of [
-          'npm install pnpm@12.31.0',
-          'npx pnpm --version',
-          'node child.cjs',
-        ]) {
+        for (const line of ['npm install pnpm@12.31.0', 'npx pnpm --version', 'node child.cjs']) {
           const { status, exitCode, stdout, stderr, error } = await p.run(line).completion;
           results.push({ status, exitCode, stdout, told: `${stderr}${error?.message ?? ''}` });
         }
