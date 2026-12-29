@@ -262,8 +262,10 @@ export function logChanges(
         const match = await sourceOf(added, gone, edited, kept, read, limit);
         const source = match.oldPath ?? path;
         at.set(parent, source);
-        if (isShown || hidden) last = source;
-        if (isShown) shown = select([match], 0);
+        if (isShown) {
+          last = source;
+          shown = select([match], 0);
+        }
       } else if (isShown && before !== now) {
         const pairs = await changedPairs(repo, parent, oid, follow ? [path] : specs);
         const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);

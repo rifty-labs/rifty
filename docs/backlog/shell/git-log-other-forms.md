@@ -14,7 +14,8 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
   `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
 - Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; here only staged name lists do, and `log` with `--diff-filter` or `--follow`.
   Ties may differ. `diff.renames=copies` is refused there if a copy could show. A score can be a few percent off git's. Share the search with the other lists of `log`, `status` and the summary of `commit`.
-- `--follow --skip=<n>` over a merge, also a single one with `--all`, can go on from the name on the other side.
+- `--follow` of a copy with an edit: a symbolic link takes one of git's four places, here none. Files `p`, `q` unlike it, `s1`,
+  the link `s2`, `s3` equal to `s1`: git `C099 s3 new`, rifty `C099 s1 new`.
 - `--follow` beside 100 or more byte-identical files: `c/a000.md` to `c/a099.md` and `c/y.md` alike, `git mv c/y.md c/z.md`;
   git `C100 c/a000.md c/z.md`, rifty `R100 c/y.md c/z.md`. Measured: with 99 before it by path both say `R100`, with 100 not.
   Declared: rifty's answer leads to the commit that added the file.

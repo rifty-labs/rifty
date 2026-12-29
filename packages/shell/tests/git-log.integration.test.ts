@@ -233,6 +233,37 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
     ]),
   ],
+  'follow keeps the name of a branch that is not merged': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\nlast line\n';
+      commit(r.write('kept', text), 'create');
+      r.git('checkout', '-qb', 'early');
+      commit(r.write('e', '1\n'), 'another file');
+      r.git('checkout', '-q', 'main');
+      commit(r.move('kept', 'new'), 'main renames');
+      r.git('checkout', '-qb', 'open');
+      commit(r.write('new', `${text}open\n`), 'open edits');
+      r.git('checkout', '-q', 'main');
+      dated(r, 'merge', '-q', '--no-ff', '-m', 'merge', 'early');
+    },
+    [
+      s('--follow', '--name-status', '--all', '--', 'new'),
+      s('--follow', '--diff-filter=M', 'main', 'open', '--', 'new'),
+    ],
+  ],
+  'follow among equal files: the same name first, else by the place it took': [
+    (r) => {
+      const text = Array.from({ length: 20 }, (_, n) => `a line ${n}\n`).join('');
+      for (const name of ['like/1', 'z/named']) r.write(name, text);
+      commit(r, 'two alike');
+      commit(r.write('q/named', text), 'the same name');
+      for (const name of ['1', '2', '3']) r.write(`other/${name}`, `${name}\n`);
+      for (const name of ['4', '5', '6', '7', '8']) r.write(`other/${name}`, `${text}x\n`);
+      commit(r.rm('like').rm('z').rm('q'), 'five alike after three others');
+      commit(r.write('zz', `${text}y\n`), 'edited copy');
+    },
+    [s('--follow', '--name-status', '--', 'q/named'), s('--follow', '--name-status', '--', 'zz')],
+  ],
   'follow looks among the four files most like it, past the limit among the changed': [
     (r) => {
       const like = (count: number, name: string) =>

@@ -27,6 +27,7 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
 | `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |
 | `git fetch -p --prune-tags`, a new annotated tag `dir` where `dir/x` was, its pack breaks off | 128 | 0, no `dir` until the next one |
+| `git fetch origin shallow-fix`, any branch with `shallow` in its name that the server has not | `couldn't find remote ref …` | 128, `git push from a shallow clone is not supported …` (`isShallowPushError`) |
 | `git fetch --deepen=<n>`, the branch asked for by a second request (the one followed is gone or another) | n commits more | 2n where both reach |
 | `git fetch --deepen=<n>`, ids in capitals or CRLF in `.git/shallow` | deepens | the boundary stays |
 | `git fetch --tags`, a tag `v1` where an empty directory `refs/tags/v1` is left | brings `v1` | 0, no `v1`; `-p --prune-tags` brings it |
