@@ -1,0 +1,1 @@
+- A TLS socket to another machine (`tls.connect(443, host)`, the socket of `https.get`) is an `instanceof tls.TLSSocket` again, as in Node.
