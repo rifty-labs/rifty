@@ -75,6 +75,8 @@ joins it in a step of its own. No fourth carrier.
   too. A tab killed, or a sandbox disposed, with a child alive leaves its last answer there until a sandbox of
   the origin opened later first starts one.
 - 64 KB of quota for each living child, and the size of its largest answer.
+- A child whose Worker the Service Worker no longer intercepts (the host removed the registration) runs; by the
+  Service Worker it is refused by name. The bridge at the sandbox's opening is still needed (ADR-0539 §1).
 - The page's thread is no longer on the way: a blocked page does not stop a child.
 - A page left while its child asks, then come back to: by the Service Worker the child ends with a 503
   (2 of 3, 3 of 3 in another run), by the file it goes on (3 of 3). A question still open after 30 s away is

@@ -3,4 +3,4 @@
 // come through the Service Worker (ADR-0737 §6).
 Reflect.deleteProperty(FileSystemSyncAccessHandle.prototype, 'mode');
 
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');
