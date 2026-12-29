@@ -256,7 +256,13 @@ export function PreviewPanel(props: {
   });
 
   return (
-    <section class="rf-pane rf-card" data-testid="preview">
+    <section
+      id="rf-preview"
+      aria-label="Preview"
+      tabIndex={-1}
+      class="rf-pane rf-card"
+      data-testid="preview"
+    >
       <div class="rf-preview__chrome">
         <div class="rf-preview__address">
           <Show

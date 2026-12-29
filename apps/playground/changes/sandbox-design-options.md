@@ -15,12 +15,14 @@
 - Chat offers direct model setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   Choosing a view takes precedence.
-- Opening the editor, chat or model setup places the cursor in its input.
-  A pane that finishes loading after focus has moved leaves it alone.
+- Clicking a view focuses its pane. Keyboard navigation stays in the
+  view switcher. Chat and model setup focus their first input unless
+  you moved focus while loading.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Export the active project's
   archive from its menu or browser storage details once the project stops.
-- Git shows when a commit needs staged changes or a message. The same
-  requirements apply to the Commit button and Ctrl+Enter or Cmd+Enter.
+- Git wraps long paths above the actions and shows when a commit needs
+  staged changes or a message. The same requirements apply to the Commit
+  button and Ctrl+Enter or Cmd+Enter.
 - Stop the project or run it again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

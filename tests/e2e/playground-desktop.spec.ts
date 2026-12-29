@@ -231,6 +231,30 @@ test('single-column pane switches keep the running document and code intact', as
   await expect(page.getByTestId('terminal')).toBeInViewport();
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(page.getByTestId('preview')).toBeFocused({ timeout: 1200 });
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('combobox', { name: 'Preview server' })).toBeFocused();
+});
+
+test('Git keeps long filenames readable above actions at minimum sidebar width', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.getByRole('tab', { name: /^project-summary\.js/ }).click();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// review\n');
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  const path = page.locator('.rf-scm__path', { hasText: 'src/project-summary.js' });
+  await expect(path).toBeVisible({ timeout: 30_000 });
+  const stage = page.getByRole('button', { name: 'Stage src/project-summary.js' });
+  const discard = page.getByRole('button', { name: 'Discard src/project-summary.js' });
+  for (const narrow of [false, true]) {
+    if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
+    expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect((await box(path)).bottom).toBeLessThan((await box(stage)).top);
+    expect.soft((await box(discard)).left - (await box(stage)).right).toBeGreaterThanOrEqual(12);
+  }
 });
 
 test('chat leaves room for code and offers a direct path to model setup', async ({ page }) => {

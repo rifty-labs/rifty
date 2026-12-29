@@ -37,7 +37,9 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
   function switchTo(next: 'editor' | 'split' | 'preview', event: MouseEvent) {
     if (view() !== next) props.layout.showView(next === 'editor' && !maximize() ? 'work' : next);
     // Keep keyboard navigation in the view switcher.
-    if (event.detail > 0 && next !== 'preview') props.focusEditor();
+    if (!event.detail) return;
+    if (next === 'preview') document.getElementById('rf-preview')?.focus({ preventScroll: true });
+    else props.focusEditor();
   }
 
   return (
@@ -69,6 +71,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
       <button
         type="button"
         aria-label={previewLabel()}
+        aria-controls="rf-preview"
         title={previewLabel()}
         aria-pressed={view() === 'preview'}
         onClick={(event) => switchTo('preview', event)}

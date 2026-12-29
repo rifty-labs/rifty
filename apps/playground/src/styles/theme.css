@@ -915,15 +915,18 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 6px;
+  gap: 4px 6px;
   width: 100%;
   min-width: 0;
-  padding: 3px 0 5px;
+  padding: 5px 0;
   border-radius: var(--rf-r-xs);
   background: transparent;
   color: var(--rf-text-dim);
   font: 450 12px / 18px var(--rf-font-mono);
   text-align: left;
+}
+.rf-scm__row + .rf-scm__row {
+  border-top: 1px solid var(--rf-line-inner);
 }
 .rf-scm__open {
   flex: 1 1 max-content;
@@ -949,7 +952,7 @@ body {
 .rf-scm__actions {
   display: inline-flex;
   margin-left: auto;
-  gap: 10px;
+  gap: 14px;
 }
 .rf-scm__action {
   display: inline-flex;
@@ -969,10 +972,17 @@ body {
   background: var(--rf-hover-2);
 }
 .rf-scm__action--discard {
+  position: relative;
   color: #ffabb0;
   background: transparent;
   border-color: transparent;
   padding-inline: 4px;
+}
+.rf-scm__action--discard::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px -8px;
+  border-left: 1px solid var(--rf-control-line);
 }
 .rf-scm__action--discard:enabled:hover {
   color: var(--rf-err);
@@ -999,9 +1009,6 @@ body {
   .rf-scm__badge {
     width: 10px;
   }
-  .rf-scm__actions {
-    gap: 10px;
-  }
   .rf-scm__action {
     padding-inline: 5px;
   }
@@ -1024,7 +1031,9 @@ body {
 .rf-scm__row[data-code="D"] .rf-scm__badge {
   color: #ffb0a0;
 }
-.rf-scm__path,
+.rf-scm__path {
+  overflow-wrap: anywhere;
+}
 .rf-scm__subject {
   min-width: 0;
   overflow: hidden;
