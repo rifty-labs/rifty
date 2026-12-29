@@ -8,10 +8,7 @@ import {
 } from '../fixtures/foreground-child.ts';
 import { test } from './fixtures/test.ts';
 
-test('foreground-child inherits output and c8 reports what ran', async ({
-  page,
-  browserName,
-}) => {
+test('foreground-child inherits output and c8 reports what ran', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Chromium transport');
   await page.goto('/no-coi-harness.html');
   await serveImage(page);

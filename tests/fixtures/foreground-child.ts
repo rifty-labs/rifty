@@ -104,7 +104,7 @@ export function checkRuns([
   expect.soft(c8?.code, c8?.stderr).toBe(0);
   expect.soft(plain(c8?.stdout)).toBe(`ran a.js\n${TABLE}`);
   expect.soft(test?.code, test?.stderr).toBe(0);
-  expect.soft(plain(test?.stdout)).toMatch(/ran a\.js\n[^]*1 passing/);
+  expect.soft(plain(test?.stdout)).toMatch(/ran a\.js\n[\s\S]*1 passing/);
   expect.soft(plain(test?.stdout).slice(-TABLE.length)).toBe(TABLE);
   expect.soft(nodeTest?.code, nodeTest?.stderr).toBe(0);
   expect.soft(plain(nodeTest?.stdout).slice(-TABLE.length)).toBe(TABLE);
