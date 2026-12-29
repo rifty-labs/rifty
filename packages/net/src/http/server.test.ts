@@ -27,6 +27,7 @@ import type { ServerResponse } from './node-messages.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import type { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
+import './upgrade-file.fixture.ts';
 
 const requireFromHere = createRequire(import.meta.url);
 

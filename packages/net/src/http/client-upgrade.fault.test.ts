@@ -7,6 +7,7 @@ import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { portsHoldLoop } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import http, { type IncomingMessage } from './index.ts';
+import './upgrade-file.fixture.ts';
 
 type Mode =
   | '401cut'

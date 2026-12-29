@@ -34,6 +34,7 @@ import { portAnswers } from '../http/exchange.ts';
 import { type Handshake, openUpgrade } from '../http/open-upgrade.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { holdChannel } from './realm-life.ts';
+import '../http/upgrade-file.fixture.ts';
 
 const held: (() => void)[] = [];
 /** The locks of a server of another process: of its port, and of its upgrades. */
