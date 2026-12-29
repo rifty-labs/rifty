@@ -48,9 +48,11 @@ import {
 import linkDirectPnpmLayoutCase from '../../../tools/node-parity-runner/cases/fs/link-direct-pnpm-layout.case.ts';
 import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
+import openFlagsSyncCase from '../../../tools/node-parity-runner/cases/fs/open-flags-sync.case.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/read-write-buffer-pool.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
+import statsFunctionCase from '../../../tools/node-parity-runner/cases/fs/stats-function.case.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
@@ -774,6 +776,16 @@ console.log('done');
   {
     name: 'events-once-signal',
     files: { 'main.js': onceSignalCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-stats-function',
+    files: { 'main.js': statsFunctionCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-open-flags-sync',
+    files: { 'main.js': openFlagsSyncCase.code },
     argv: ['main.js'],
   },
   {
