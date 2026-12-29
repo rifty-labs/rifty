@@ -1,6 +1,6 @@
 /**
- * What git does with a ref isomorphic-git's `fetch` would write (`builtin/fetch.c`): judged on the very
- * refs it writes, so no other reading of the server or of a name can differ from them.
+ * What git does with a ref isomorphic-git's `fetch` would write: judged on the very refs it writes, so
+ * no other reading of the server or of a name can differ from them.
  */
 import git from 'isomorphic-git';
 import { configBoolean } from './config-text.ts';
@@ -15,14 +15,10 @@ interface Repo {
 }
 
 export interface Verdict {
-  readonly is: 'write' | 'drop' | 'reject';
+  readonly is: 'write' | 'reject';
   /** The server's ref a `fetch` line brings into this one; none for a tag brought, the remote's `HEAD`. */
   readonly source?: string | undefined;
 }
-
-/** A line `^…` is not one isomorphic-git reads: it is judged here. */
-export const withoutNegative = (config: string): string =>
-  config.replace(/^[ \t]*fetch[ \t]*=[ \t]*"?\^.*$/gim, '');
 
 /** Throws where the branch HEAD is on would be written. */
 export async function fetchRules(
@@ -42,18 +38,14 @@ export async function fetchRules(
   // Unasked, git takes each update for a fast-forward.
   const looks = await getSetting(fs, dir, 'fetch.showForcedUpdates');
   const asks = looks === undefined || configBoolean(looks) !== false;
-  const isLeftOut = (source: string) =>
-    lines.some(({ not, branch }) => not && mapRef(branch, source, source) !== undefined);
   return async (ref, value) => {
-    const by = lines.filter(({ not, kept }) => !not && kept);
-    const from = by.flatMap(({ branch, kept, force }) => {
-      const source = mapRef(kept, branch, ref);
+    if (ref === current) throw new CheckedOutBranchError(ref, dir);
+    // isomorphic-git leaves out what a `^` line does.
+    const from = lines.flatMap(({ branch, kept, force, not }) => {
+      const source = not || !kept ? undefined : mapRef(kept, branch, ref);
       return source === undefined ? [] : [{ source, force }];
     });
     const source = from[0]?.source;
-    if (source !== undefined && from.every((at) => isLeftOut(at.source)))
-      return { is: 'drop', source };
-    if (ref === current) throw new CheckedOutBranchError(ref, dir);
     // A tag here: git's own rule (`would clobber existing tag`), not judged here.
     const unforced = asks && !from.some(({ force }) => force) && !ref.startsWith('refs/tags/');
     if (source === undefined || !unforced || value.startsWith('ref: '))

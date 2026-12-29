@@ -8,8 +8,12 @@ import { Shell } from '../src/index.ts';
 import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, native, root, save, state } from './_host-git.ts';
 
-/** Before: a clone of `main` and `side`, then `setup`; the server's `main` and `side` go on; then `lines`. */
-const ROWS: Record<string, { setup: string[]; lines: string[] }> = {
+/**
+ * Before: a clone of `main`, `side` and `branches`, then `setup`; the server's `main` and `side` go on;
+ * then `lines`.
+ */
+const LONG = 'x'.repeat(60);
+const ROWS: Record<string, { branches?: string[]; setup: string[]; lines: string[] }> = {
   'every ref into its own name: the current branch is one': {
     setup: ['commit --allow-empty -m mine', 'config remote.origin.fetch +refs/*:refs/*'],
     lines: ['fetch'],
@@ -30,6 +34,18 @@ const ROWS: Record<string, { setup: string[]; lines: string[] }> = {
       'config --add remote.origin.fetch refs/heads/side:refs/heads/side2',
     ],
     lines: ['fetch', 'pull'],
+  },
+  'a branch into another without +, that one ahead, beside long names': {
+    branches: ['side-of-a-longer-name', LONG],
+    setup: [
+      'checkout -b work',
+      'commit --allow-empty -m mine',
+      'checkout main',
+      'config remote.origin.fetch refs/heads/main:refs/heads/work',
+      'config --add remote.origin.fetch refs/heads/side-of-a-longer-name:refs/heads/a',
+      `config --add remote.origin.fetch refs/heads/${LONG}:refs/heads/b`,
+    ],
+    lines: ['fetch'],
   },
   'a branch into another without +, that one behind': {
     setup: [
@@ -67,11 +83,12 @@ const ROWS: Record<string, { setup: string[]; lines: string[] }> = {
 };
 
 describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
-  it.each(Object.entries(ROWS))('%s', async (name, { setup, lines }) => {
+  it.each(Object.entries(ROWS))('%s', async (name, { branches = [], setup, lines }) => {
     const at = `into${Object.keys(ROWS).indexOf(name)}`;
     const up = new Repo(join(root, at));
     up.mkdir('.').git('init', '-q', '-b', 'main').write('a', '1\n').git('add', '.');
     up.git('commit', '-qm', 'one').git('branch', 'side');
+    for (const branch of branches) up.git('branch', branch);
     const { server, port } = await startGitServer(root);
     try {
       const [host, back] = [join(root, `${at}-host`), join(root, `${at}-back`)];

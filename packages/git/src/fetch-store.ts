@@ -3,7 +3,7 @@ import git, { type FetchResult, type FsClient } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
-import { fetchRules, rejectedLines, withoutNegative } from './fetch-rules.ts';
+import { fetchRules, rejectedLines } from './fetch-rules.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
@@ -44,8 +44,7 @@ export async function fetchWhole(
     // isomorphic-git writes by a remote's `fetch` setting: here is one whose refs go nowhere.
     async readFile(at, opts) {
       const data = await inner.readFile(at, opts);
-      if (typeof data !== 'string' || !at.endsWith('/config')) return data;
-      if (remote !== undefined) return withoutNegative(data);
+      if (remote !== undefined || typeof data !== 'string' || !at.endsWith('/config')) return data;
       return `${data}\n[remote "${nowhere}"]\n\tfetch = +refs/heads/*:refs/remotes/${nowhere}/*\n`;
     },
     async writeFile(at, data, opts) {
@@ -94,7 +93,7 @@ export async function fetchWhole(
     if (is !== text && !text.startsWith('ref: ')) await here(text.trim());
     const ref = at.slice(gitdir.length + 1);
     const { is: verdict, source } = await rule(ref, text);
-    if (source !== undefined && verdict !== 'drop') brought.push([source, ref]);
+    if (source !== undefined) brought.push([source, ref]);
     if (verdict === 'reject' && source !== undefined) rejected.push([source, ref]);
     if (verdict === 'write' && is !== text) written.push([at, text]);
   }
