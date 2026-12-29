@@ -17,10 +17,12 @@ const shell = async () =>
     : undefined;
 
 startNoCoiWorker({
-  child: async () =>
-    (await import('./child.ts')).startFrontendBuildChild(await zlib(), await shell()),
+  child: async () => {
+    const module = await import('./child.ts');
+    return { ...module, composition: module.composition(await zlib(), await shell()) };
+  },
   owner: async () => {
-    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+    const { noCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
     const capabilities: NoCoiCapability[] = [
       'child-process',
       'worker-threads',
@@ -28,29 +30,28 @@ startNoCoiWorker({
       'npm-install',
       ...(withShell ? (['shell', 'git'] as const) : []),
     ];
-    startNoCoiOwner({
-      capabilities,
-      program: async () => {
-        const module = await import('./program.ts');
-        return { ...module, list: module.list(await zlib(), await shell()) };
-      },
-      childEntry: async () => ({
-        composition: (await import('./child.ts')).composition(await zlib(), await shell()),
+    return {
+      start: noCoiOwner({
+        capabilities,
+        program: async () => {
+          const module = await import('./program.ts');
+          return { ...module, list: module.list(await zlib(), await shell()) };
+        },
+        install: {
+          installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
+          claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
+        },
+        projectCommand: withShell
+          ? () => import('@riftydev/workbench/internal/no-coi/project-command')
+          : undefined,
+        twins: Object.assign(
+          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
+          {
+            absent: true,
+          } as const,
+        ),
+        opfs: undefined,
       }),
-      install: {
-        installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
-        claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
-      },
-      projectCommand: withShell
-        ? () => import('@riftydev/workbench/internal/no-coi/project-command')
-        : undefined,
-      twins: Object.assign(
-        () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
-        {
-          absent: true,
-        } as const,
-      ),
-      opfs: undefined,
-    });
+    };
   },
 });
