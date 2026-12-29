@@ -469,3 +469,21 @@ it('a channel closed as it is heard out does not make its Worker a dead one', as
   release();
   await gone();
 });
+
+it('a Worker that ended is told of once, whoever waits for it, and leaves no clock', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { holdEar, knock } = await page();
+  const release = await holdEar();
+  const channels = [knock.openFrames('ear-dead'), knock.openFrames('ear-dead')];
+  for (const thread of alive) await thread.terminate();
+  const settled = channels.map((channel) => channel.settled?.());
+  await vi.advanceTimersByTimeAsync(5_000);
+  await Promise.all(settled);
+  expect(warned.mock.calls.map(([, error]) => (error as Error).message)).toEqual([
+    'silent for 5 s',
+  ]);
+  expect(vi.getTimerCount()).toBe(0);
+  for (const channel of channels) channel.close();
+  release();
+});

@@ -25,9 +25,10 @@ requests, the same page under Playwright lost some in each series.
    says nothing for 5 s, the page hears for itself as before, by ADR-0676's rules, and `console.warn` tells why, once.
 4. A server's death is told by a lock, not by a channel: its last frames may still wait in the Worker. The page has them passed on
    (`settled`) before it ends the exchange. It waits 5 s for that at most: a Worker that does not answer is given up, and
-   the page hears for itself from there on. No event tells of a Worker's end, and
-   nothing watches for it: a request whose server lives would wait on. In Chromium 148 no way was found to that: a Worker whose
-   code throws goes on, one out of memory takes its page along, CDP does not close it.
+   what the page opens from there on it hears itself. No event tells of a Worker's end, and nothing watches for it. What was
+   open stays deaf: a request whose server lives waits on, so does the next one to its port, and the sockets of a bridge
+   want a new bridge. In Chromium 148 no way was found to that: a Worker whose code throws goes on, one out of memory takes
+   its page along, CDP does not close it. So no mechanism for it.
 5. Its text is in the file that comes with the first bridge: nothing in a page's start set.
 
 ## Measured
@@ -45,11 +46,12 @@ Chromium 148, a loaded machine, 100 MB and small requests by the real preview in
 
 | | without | with |
 |---|---|---|
-| Ticks of a Worker the page itself missed, a run | 2.5 to 4.8 % | 2.4 to 8.5 % |
+| Ticks of a Worker the page itself missed, a run | 2.5 to 4.8 % | 2.6 to 4.7 % |
 | Requests that ended with a 502 | 8 | 0 |
-| Runs that agree with Node in all | 12 | 19 |
+| Runs that agree with Node in all | 12 | 20 |
 
-The one left is an SVG page that did not report; Node's own server loses it in the same browser too, now and then.
+20 runs of an earlier head had one red: an SVG page did not report. Node's own server loses it in the same browser too, now and
+then.
 
 ## Rejected
 

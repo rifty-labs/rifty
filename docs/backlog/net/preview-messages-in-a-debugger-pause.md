@@ -32,6 +32,9 @@ the body is short; of a server that called `close()` meanwhile nobody answers, a
 Without a table of ports, where the port changes hands as the `accept` is lost, the next owner tells the page `again` (ADR-0731), and
 both run the request.
 
+Told `again` by the next owner of a port (ADR-0731) a client waits 100 ms for the `accept` of the last one, by the clock alone: where
+that comes behind the `again` and a pause holds it for longer, the request runs twice. Seen only with a server made by hand.
+
 `vfs-snapshot-port.ts` of the Workbench has channels in the page too; what a pause takes from them is not measured.
 
 No match in `docs/backlog`, `docs/process/traps.md` or the declined concepts (searched: debugger, pause,
