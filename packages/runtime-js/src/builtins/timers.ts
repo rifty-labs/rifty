@@ -582,7 +582,7 @@ function runImmediateTurn(id: number): void {
 
 if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
-  ownTarget(channel.port1).onmessage = ({ data }) => runImmediateTurn(data);
+  channel.port1.onmessage = ({ data }) => runImmediateTurn(data);
   unrefImmediateHost?.();
 }
 const timersNow = () => sameRealmCallbacks()?.timers ?? root;

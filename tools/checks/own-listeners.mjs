@@ -28,6 +28,11 @@ export const ALLOWED = [
     1,
     '`parentPort`: Node has an `EventTarget` there',
   ],
+  [
+    'packages/runtime-js/src/builtins/timers.ts',
+    1,
+    'opens its own turn; its name is in program stacks',
+  ],
   ['packages/runtime-js/src/host.ts', 1, 'the page'],
   [
     'packages/runtime-js/src/ipc/no-coi-child-transport.ts',
