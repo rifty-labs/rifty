@@ -1217,6 +1217,66 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   }
 }
 
+/** `[name, how]`: `form` is in the page, `how` sends it. Its `formdata` listeners add, count, clear. */
+export const FORM_LISTENERS: [string, string][] = [
+  [
+    'once',
+    "form.addEventListener('formdata', (e) => e.formData.append('csrf', 'token'), { once: true }); form.requestSubmit()",
+  ],
+  [
+    'counter',
+    "let n = 0; form.addEventListener('formdata', (e) => e.formData.append('n', ++n)); form.requestSubmit()",
+  ],
+  [
+    'clear',
+    "form.addEventListener('formdata', () => { form.word.value = ''; }); form.requestSubmit()",
+  ],
+];
+
+/** The form changes once the browser took its data, before the navigation: no `formdata` listener. */
+export const FORM_CHANGES_AFTER_SUBMIT: [string, string][] = [
+  [
+    'timer',
+    "form.addEventListener('submit', () => setTimeout(() => { form.word.disabled = true; })); form.requestSubmit()",
+  ],
+  ['after submit()', "form.submit(); form.word.value = ''"],
+  [
+    'after a click',
+    "form.addEventListener('click', () => setTimeout(() => { form.word.value = ''; })); form.lastChild.click()",
+  ],
+];
+
+/**
+ * A form sent to `http://localhost:<port>` carries the data the browser took as it was submitted, as
+ * the same form to its own path does: that one the browser sends to the Service Worker itself.
+ */
+export async function proveFormsAsCollected(
+  page: Page,
+  url: string,
+  cases: [string, string][],
+): Promise<void> {
+  const sent = async (to: string, how: string) => {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(
+      frameOf(page, 'program'),
+      `const form = document.createElement('form'); form.method = 'post'; form.action = '${to}';
+       form.innerHTML = '<input name="word" value="good"><button>s</button>'; document.body.append(form); ${how}`,
+    );
+    const message = `${to}: ${how}`;
+    await expect
+      .poll(async () => (await shown(page, 'program'))?.seen ?? '', { message, timeout: 15_000 })
+      .toMatch(/^\d+ POST \/x/);
+    return (await seen(frameOf(page, 'program'))).seen;
+  };
+  for (const [name, how] of cases) {
+    const native = await sent('/x', how);
+    for (const port of [5173, 3000])
+      expect(await sent(`http://localhost:${port}/x`, how), name).toBe(
+        native?.replace(/^5173/, String(port)),
+      );
+  }
+}
+
 /** A page that sends no referrer keeps its frames and windows. */
 export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}unsaid`, 'program');
