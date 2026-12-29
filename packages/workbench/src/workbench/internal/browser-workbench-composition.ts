@@ -1,4 +1,4 @@
-import { awaitServiceWorkerReplacement } from '@riftydev/service-worker';
+import { awaitServiceWorkerReplacement, registerInTime } from '@riftydev/service-worker';
 import { type OpenWorkbenchDependencies, createOpenWorkbench } from '../open-workbench.ts';
 import { createBrowserWorkbenchOwnerPort } from '../workbench-browser-owner.ts';
 import type { WorkbenchOwnerPort } from '../workbench-owner-port.ts';
@@ -40,7 +40,7 @@ export function createBrowserOpenWorkbench(options: BrowserWorkbenchCompositionO
     serviceWorker: {
       register: async (url, registrationOptions) => {
         const container = globalThis.navigator.serviceWorker;
-        const registration = await container.register(url, registrationOptions);
+        const registration = await registerInTime(container, url, registrationOptions);
         await awaitServiceWorkerReplacement(container, registration, timers);
       },
       get controller() {
