@@ -52,6 +52,12 @@ export default {
             s.write('part1 '); s.write('part2 '); s.end('part3');
             await new Promise((done) => s.on('close', done));
           },
+          sync: async () => {
+            await fs.promises.writeFile(file, 'part1 ');
+            fs.appendFileSync(file, 'part2');
+            fs.writeSync(1, 'to stdout\\n');
+            fs.writeSync(2, 'to stderr\\n');
+          },
           opendir: async () => count(await fs.promises.opendir('d', { bufferSize: 1 })),
           opendirSync: async () => {
             await fs.promises.stat('d');
@@ -98,8 +104,8 @@ export default {
       });
     });
     (async () => {
-      for (const which of ['handle', 'module', 'callback', 'readFile', 'stream', 'opendir',
-        'opendirSync', 'opendirCallback', 'glob', 'globCallback']) await run(which);
+      for (const which of ['handle', 'module', 'callback', 'readFile', 'stream', 'sync',
+        'opendir', 'opendirSync', 'opendirCallback', 'glob', 'globCallback']) await run(which);
     })();
   `,
 } satisfies ParityCase;
