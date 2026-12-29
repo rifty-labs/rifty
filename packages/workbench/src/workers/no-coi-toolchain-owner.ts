@@ -1,13 +1,12 @@
 /// <reference lib="webworker" />
 /**
- * The stock no-COI owner: the core with every capability and every part (ADR-0622). It starts while
- * this module's graph evaluates, inside the entry's `import()`, as the owner did before it took a
- * composition.
+ * The stock no-COI owner: the core with every capability and every part (ADR-0622). The dispatch starts
+ * it once this module's `import()` settles.
  */
 import { opfsStorage } from '@riftydev/vfs/internal/opfs';
-import { startNoCoiOwner } from './no-coi-owner-core.ts';
+import { noCoiOwner } from './no-coi-owner-core.ts';
 
-startNoCoiOwner({
+export const start = noCoiOwner({
   capabilities: [
     'child-process',
     'worker-threads',
@@ -25,7 +24,6 @@ startNoCoiOwner({
     'opfs',
   ],
   program: () => import('./no-coi-owner-program.ts'),
-  childEntry: () => import('./no-coi-child-entry.ts'),
   install: {
     installer: () => import('./no-coi-toolchain-install.ts'),
     claims: () => import('./no-coi-install-claims.ts'),

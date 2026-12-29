@@ -12,9 +12,10 @@ import {
 import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import { installStampPath, reportHasFailure } from '../glue/install-stamp.ts';
+import { installStampPath } from '../glue/install-stamp.ts';
 import type { captureTwinHost } from './no-coi-install-context.ts';
 import { type PreparedTwins, invocationTwins } from './no-coi-twin-rules.ts';
+import { type TwinStore, twinSave } from './twin-save.ts';
 
 type TwinRequest = { name: string; version: string };
 interface Trigger extends TwinRequest {
@@ -120,6 +121,7 @@ export function createTwinPreparation(
   flush: () => Promise<PersistFailureReport | undefined>,
   registry: () => string | undefined,
   host?: ReturnType<typeof captureTwinHost>,
+  durability: Omit<TwinStore, 'flush'> = {},
 ) {
   let lookup = createTwinLookup(fs);
   let configured = registry();
@@ -175,13 +177,7 @@ export function createTwinPreparation(
         fs: store,
         host,
         cachePrefix,
-        flush: async (dir) => {
-          const report = await flush();
-          return (
-            !report ||
-            !reportHasFailure(report, (path) => path === dir || path.startsWith(`${dir}/`))
-          );
-        },
+        ...twinSave({ ...durability, flush }, cachePrefix, host),
         registry: twinRegistry(origin, base, host?.fetch),
         registryKey: JSON.stringify([origin, base]),
       });

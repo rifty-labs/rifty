@@ -69,6 +69,7 @@ export interface RunnerHost {
   readonly signal: AbortSignal;
   readonly last?: boolean;
   readonly bashProgram?: boolean;
+  readonly bashFile?: boolean;
 }
 
 export interface BuiltinHost {
