@@ -27,7 +27,7 @@ server.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (error,
       grpc.credentials.createInsecure(),
     );
     client.hi('x', { deadline: Date.now() + 5000 }, (failure) => {
-      console.log('client', failure.code, /Not implemented: [\w.]+/.exec(failure.message)?.[0]);
+      console.log('client', failure.code, /Not implemented: http2\.\w+/.exec(failure.message)?.[0]);
       process.exit();
     });
   });

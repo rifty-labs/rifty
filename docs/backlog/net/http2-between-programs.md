@@ -12,8 +12,12 @@ code: [packages/runtime-js/src/builtins/null-net-stubs.ts]
 
 ## Context
 
-Not taken (2026-12-29): large, HTTP/2 to a host outside stays out of reach (a page has no sockets), and no
-program that fails today for the want of it is named. `@grpc/grpc-js` stands in 10 of 111 surveyed lock files
+The first program that does not start at all without it: NestJS' own sample `sample/04-grpc` (12.6.2, server and
+client in one application). It installs and builds; `npm run start:prod` ends with code 1 at `http2.createServer` in
+`Server.bindManyPorts`, its HTTP part too (browser, 2026-12-29; Node serves `/hero`). OpenTelemetry's gRPC exporter
+without a collector says what it says in Node.
+
+Not taken yet (2026-12-29): large, and HTTP/2 to a host outside stays out of reach (a page has no sockets). `@grpc/grpc-js` stands in 10 of 111 surveyed lock files
 (habitica, insomnia, folo, gemini-cli, immich, uptime-kuma, nest, bruno, excalidraw, date-fns): in the tree, which
 does not say that they call it.
 
