@@ -1191,7 +1191,7 @@ const inWait = (exit: 'ran' | 'not run') => ({
     timer: 'done',
     microtask: 'done',
     'fetch loopback': 'done',
-    'fetch outside': 'TypeError: Failed to fetch',
+    'fetch outside': 'TypeError: fetch failed',
     'listen new port': 'done',
     'spawn starts': 'done',
     'spawn --version ends': 'done',
