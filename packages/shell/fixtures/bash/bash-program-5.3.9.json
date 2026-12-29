@@ -1,0 +1,506 @@
+{
+  "[\"bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></usr/bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></usr/bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "bash:/usr/bin/bash\nbash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "/bin/bash:/bin/bash\n/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "/usr/bin/bash:/usr/bin/bash\n/usr/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "bash: -c: line 1: syntax error near unexpected token `fi'\nbash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: -c: line 1: syntax error near unexpected token `fi'\n/bin/bash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: -c: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "/usr/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "bash: exit trap: line 1: syntax error near unexpected token `fi'\nbash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: exit trap: line 1: syntax error near unexpected token `fi'\n/bin/bash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: exit trap: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "bash: eval: line 1: syntax error near unexpected token `fi'\nbash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "/bin/bash: eval: line 1: syntax error near unexpected token `fi'\n/bin/bash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "/usr/bin/bash: eval: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$HOSTNAME:$OSTYPE:$UID:$EUID:$SHLVL:$OPTIND\\\"; env | grep ^SHLVL=\"]": {
+    "stdout": "project:test-os:seed:second:7:1\nSHLVL=7\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"true; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"true && node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\" && true\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"if true; then node -e \\\"process.kill(process.pid,15)\\\"; fi\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"{ node -e \\\"process.kill(process.pid,15)\\\"; }\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"( node -e \\\"process.kill(process.pid,15)\\\" )\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 ( node -e \"process.kill(process.pid,15)\" )\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo x | node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 echo x | node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"f(){ node -e \\\"process.kill(process.pid,15)\\\"; }; f\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap \\\"echo bye\\\" EXIT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "bye\n",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\" >/dev/null\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\" > /dev/null\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"set -e; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"trap \\\"\\\" EXIT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap \\\"\\\" INT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  }
+}

@@ -1,5 +1,5 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModuleLoader } from './loader.ts';
 import { preloadTsconfigPaths } from './tsconfig-preload.ts';
 
@@ -102,15 +102,30 @@ describe('resolver file: URL imports', () => {
     });
   });
 
+  it('works in a host page, which has no `process`', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/app/a.cjs': "try { require('b'); } catch (e) { module.exports = e.code; }",
+    });
+    vi.stubGlobal('process', undefined);
+    try {
+      expect(createModuleLoader(vfs, { cwd: '/app' }).require('/app/a.cjs')).toBe(
+        'MODULE_NOT_FOUND',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(['data:', 'DaTa:'])(
-    'keeps unsupported %s URLs on the same loud boundary',
+    'takes the module a %s URL is, for `import` alone',
     async (scheme) => {
       const vfs = new MemoryFsSync();
       const loader = createModuleLoader(vfs, { cwd: '/app' });
 
-      await expect(
-        loader.import(`${scheme}text/javascript,export default 42`, '/app/entry.mjs'),
-      ).rejects.toMatchObject({ code: 'UNSUPPORTED_PROTOCOL' });
+      const url = `${scheme}text/javascript,export default 42`;
+      expect(await loader.import(url, '/app/entry.mjs')).toMatchObject({ default: 42 });
+      expect(() => loader.require(url, '/app/entry.cjs')).toThrow(`Cannot find module '${url}'`);
     },
   );
 });

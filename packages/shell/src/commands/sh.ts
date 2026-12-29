@@ -4,6 +4,7 @@
  * `-c <line>` runs the line in a fresh shell with this command's cwd, env and stdio.
  */
 import type { FsSync } from '@riftydev/vfs';
+import { bashInvocation } from '../bash-program.ts';
 import { checkShFile } from '../sh-file.ts';
 import { type ShLine, fileArgv, parseShInvocation } from '../sh-invocation.ts';
 import { openShFile, readShFile } from '../sh-open.ts';
@@ -22,6 +23,16 @@ export function shFileHere(fileSystem: () => FsSync, runLine: RunLine): Run {
     if ('text' in read) return runLine(read.text, { zero: file, params: args, options }, ctx);
     ctx.stderr.write(read.message);
     return read.code;
+  };
+}
+
+export function bashCmd(runLine: RunLine): ShellCommand {
+  return async (args, ctx) => {
+    const name = ctx.argv0 ?? 'bash';
+    const invocation = bashInvocation(args, ctx.executable!, name, ctx.env);
+    if (invocation.line !== undefined) return runLine(invocation.line, invocation, ctx);
+    ctx.stderr.write(`${name}: -c: option requires an argument\n`);
+    return 2;
   };
 }
 
