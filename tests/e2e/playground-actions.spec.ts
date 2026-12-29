@@ -250,6 +250,11 @@ test('Files reveals the active editor on demand and respects manual folder colla
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
   const reveal = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
   await expect(reveal).toContainText('src/main.js', { timeout: 1500 });
+  await expect(src.getByRole('button', { name: 'Reveal src/main.js in Files' })).toBeVisible({
+    timeout: 1000,
+  });
+  await expect(src).toHaveAccessibleName('src');
+  await expect(reveal.getByText('main.js', { exact: true })).toBeVisible();
   expect((await reveal.boundingBox())!.height).toBeLessThanOrEqual(40);
   await expect(src).toHaveAccessibleDescription('src/main.js');
   await reveal.press('Enter');
@@ -263,6 +268,8 @@ test('Files reveals the active editor on demand and respects manual folder colla
   const json = page.getByRole('button', { name: 'Reveal src/project.json in Files' });
   await expect(json).toBeVisible();
   await expect(src).toHaveAccessibleDescription('src/project.json');
+  await src.hover();
+  await expect(src.getByRole('button', { name: 'New file in src' })).toBeVisible();
   await src.click();
   await expect(json).toBeHidden();
   await expect(page.getByRole('treeitem', { name: /^project\.json/ })).toHaveAttribute(
@@ -273,6 +280,55 @@ test('Files reveals the active editor on demand and respects manual folder colla
   await page.getByRole('treeitem', { name: /^README\.md/ }).click();
   await expect(json).toBeHidden();
   await expect(src).not.toHaveAttribute('aria-describedby');
+});
+
+test('folder actions leave the current file readable and return keyboard focus on Escape', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const folder = page.getByRole('treeitem', { name: 'src', exact: true });
+  const more = folder.getByRole('button', { name: 'More actions for src' });
+  const path = folder.locator('#rf-active-path');
+  await folder.hover();
+  await expect(more).toBeVisible({ timeout: 1500 });
+  await expect(folder.getByRole('button', { name: 'Delete src' })).toBeHidden();
+  expect(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
+  await folder.focus();
+  await expect(more).toBeInViewport();
+  expect(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await more.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'New File' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'New Folder' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await expect(page.getByRole('menu')).toBeHidden();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(folder.getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(folder).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('right-click names the target of file actions and Escape dismisses just the menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const file = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
+  await file.click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu).toHaveAccessibleName('Actions for src');
+  await expect.soft(menu.getByText('src', { exact: true })).toBeVisible({ timeout: 1000 });
+  const readme = page.getByRole('treeitem', { name: /README\.md/ });
+  await readme.click({ button: 'right', position: { x: 42, y: 12 } });
+  await expect(menu).toHaveAccessibleName('Actions for README.md');
+  await expect.soft(menu.getByText('README.md', { exact: true })).toBeVisible({ timeout: 1000 });
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden({ timeout: 1000 });
+  await expect(readme).toBeFocused();
 });
 
 test('footer hints fit when starting or searching on a phone', async ({ page }) => {

@@ -26,19 +26,26 @@ export function FileGlyph(props: { name: string }) {
 }
 
 /** The active tab can point inside a deliberately collapsed directory. */
-export function RevealFile(props: { path: string; onReveal(): void }) {
+export function RevealFile(props: { path: string; depth: number; onReveal(): void }) {
   const label = () => `Reveal ${props.path} in Files`;
+  const parts = () => props.path.split('/');
   return (
     <button
       type="button"
       class="rf-reveal-file"
       aria-label={label()}
       title={label()}
-      onClick={props.onReveal}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey) return;
+        event.stopPropagation();
+        props.onReveal();
+      }}
     >
-      <FileGlyph name={props.path} />
-      <span id="rf-active-path">{props.path}</span>
-      <span>Reveal</span>
+      <span id="rf-active-path">
+        <span>{parts().slice(props.depth, -1).join('/')}/</span>
+        <span>{parts().at(-1)}</span>
+      </span>
     </button>
   );
 }

@@ -9,8 +9,9 @@
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,
   use the tab list or arrow keys.
-- Reveal the current file inside a folded directory from the Files panel.
-  Switching editors leaves manually folded directories closed.
+- Select the current file next to its folded folder to reveal it in Files.
+  Switching editors leaves manually folded directories closed. In narrow
+  sidebars the row menu keeps actions available without covering the name.
 - Chat offers direct model setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   Choosing a view takes precedence.

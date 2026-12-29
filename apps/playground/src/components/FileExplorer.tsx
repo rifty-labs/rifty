@@ -10,7 +10,6 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
-import { Portal } from 'solid-js/web';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import {
   type FileManagerClipboard,
@@ -33,6 +32,7 @@ import {
 } from '../glue/git-decorations.ts';
 import type { NodeModulesCache } from '../glue/node-modules-cache.ts';
 import { FileGlyph, RevealFile } from './FileGlyph.tsx';
+import { FileMenu } from './FileMenu.tsx';
 import {
   type ContextMenuItem,
   type ContextMenuItemId,
@@ -44,7 +44,6 @@ import {
   type FileExplorerMutations,
   UPLOAD_BATCH,
   canOpenContextMenu,
-  clampMenuPosition,
   contextMenuItems,
   dropTargetForRow,
   ensureMovablePaths,
@@ -61,7 +60,7 @@ import {
   runClipboardActions,
   runUploadPlan,
 } from './file-explorer-core.ts';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
 import { keepTyping } from './keep-typing.ts';
 
 export type { FileExplorerMutations } from './file-explorer-core.ts';
@@ -80,6 +79,7 @@ type ContextMenuState = ExplorerRowCaps & {
   readonly depth: number;
   readonly x: number;
   readonly y: number;
+  readonly trigger?: HTMLButtonElement;
 };
 
 export function FileExplorer(props: {
@@ -121,30 +121,6 @@ export function FileExplorer(props: {
   const [clipboard, setClipboard] = createSignal<FileManagerClipboard | null>(null);
   const [dragging, setDragging] = createSignal<readonly string[] | null>(null);
   const [contextMenu, setContextMenu] = createSignal<ContextMenuState | null>(null);
-  const [contextMenuPosition, setContextMenuPosition] = createSignal<{
-    readonly x: number;
-    readonly y: number;
-  } | null>(null);
-  let contextMenuEl: HTMLDivElement | undefined;
-  createEffect(() => {
-    const menu = contextMenu();
-    if (!menu) {
-      contextMenuEl = undefined;
-      setContextMenuPosition(null);
-      return;
-    }
-    if (!contextMenuEl) return;
-    setContextMenuPosition(
-      clampMenuPosition({
-        x: menu.x,
-        y: menu.y,
-        menuWidth: contextMenuEl.offsetWidth,
-        menuHeight: contextMenuEl.offsetHeight,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      }),
-    );
-  });
   let editInputEl: HTMLInputElement | undefined;
   const gitDecorations = createMemo(() => gitStatusDecorationMaps(props.gitStatus ?? new Map()));
   // Per-directory async state of the node_modules subtree (ADR-0080). Written
@@ -253,11 +229,6 @@ export function FileExplorer(props: {
   }
 
   onMount(() => {
-    const closeContextMenu = (): void => {
-      setContextMenu(null);
-    };
-    document.addEventListener('click', closeContextMenu);
-    window.addEventListener('resize', closeContextMenu);
     const timer = setInterval(() => {
       if (!visibleNow) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -266,8 +237,6 @@ export function FileExplorer(props: {
     }, POLL_MS);
     onCleanup(() => {
       clearInterval(timer);
-      document.removeEventListener('click', closeContextMenu);
-      window.removeEventListener('resize', closeContextMenu);
     });
   });
 
@@ -421,7 +390,7 @@ export function FileExplorer(props: {
     props.onDownloadFile?.(row.path);
   }
 
-  function openContextMenu(e: MouseEvent, row: Row): void {
+  function openContextMenu(e: MouseEvent, row: Row, trigger?: HTMLButtonElement): void {
     const caps: ExplorerRowCaps = {
       kind: row.kind === 'dir' ? 'dir' : 'file',
       mutable: canMutateRow(row),
@@ -432,14 +401,15 @@ export function FileExplorer(props: {
     if (!canOpenContextMenu(caps)) return;
     e.preventDefault();
     if (!selectedPaths().has(row.path)) selectSingle(row.path);
-    setContextMenuPosition(null);
+    const anchor = trigger?.getBoundingClientRect();
     setContextMenu({
       ...caps,
+      trigger,
       path: row.path,
       name: row.name,
       depth: row.depth,
-      x: e.clientX,
-      y: e.clientY,
+      x: anchor?.left ?? e.clientX,
+      y: anchor?.bottom ?? e.clientY,
     });
   }
 
@@ -665,6 +635,25 @@ export function FileExplorer(props: {
     e.stopPropagation();
   }
 
+  function rowAction(label: string, icon: IconName, run: () => void) {
+    return (
+      <button
+        type="button"
+        class="rf-iconbtn rf-iconbtn--xs"
+        aria-label={label}
+        title={label}
+        disabled={busy()}
+        onKeyDown={stopButtonKeyPropagation}
+        onClick={(e) => {
+          e.stopPropagation();
+          run();
+        }}
+      >
+        <Icon name={icon} size={12} />
+      </button>
+    );
+  }
+
   function activateRow(row: Row): void {
     const action = rowActivation(row.kind);
     if (action === 'toggle-dir') toggleDir(row.path);
@@ -818,14 +807,6 @@ export function FileExplorer(props: {
         </span>
       </div>
 
-      <Show when={folded() && props.activePath}>
-        {(path) => (
-          <RevealFile
-            path={path().slice(root() === '/' ? 1 : root().length + 1)}
-            onReveal={() => reveal(path())}
-          />
-        )}
-      </Show>
       <div
         ref={tree}
         class="rf-explorer__scroll"
@@ -845,7 +826,10 @@ export function FileExplorer(props: {
                 data-kind={row.kind}
                 data-dim={row.kind === 'dir' && row.name === 'node_modules'}
                 data-active={row.kind === 'file' && props.activePath === row.path}
-                aria-describedby={folded() === row ? 'rf-active-path' : undefined}
+                aria-label={folded() === row ? row.name : undefined}
+                aria-describedby={
+                  folded() === row && !renameEditFor(row.path) ? 'rf-active-path' : undefined
+                }
                 data-selected={selectedPaths().has(row.path)}
                 data-cut={isCutSource(clipboard(), row.path)}
                 data-git={gitDecoration(row)?.kind}
@@ -896,9 +880,17 @@ export function FileExplorer(props: {
                   ) : (
                     <FileGlyph name={row.name} />
                   )}
-                  <span class="rf-row__name" data-target={row.target}>
-                    {row.name}
-                  </span>
+                  {folded() === row && props.activePath ? (
+                    <RevealFile
+                      path={props.activePath.slice(root() === '/' ? 1 : root().length + 1)}
+                      depth={row.depth}
+                      onReveal={() => props.activePath && reveal(props.activePath)}
+                    />
+                  ) : (
+                    <span class="rf-row__name" data-target={row.target}>
+                      {row.name}
+                    </span>
+                  )}
                   <Show when={gitDecoration(row)?.badge}>
                     {(badge) => (
                       <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>
@@ -909,81 +901,40 @@ export function FileExplorer(props: {
                   <Show when={canMutateRow(row) || canDownloadRow(row)}>
                     <span class="rf-row__actions">
                       <Show when={canDownloadRow(row)}>
-                        <button
-                          type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Download ${row.name}`}
-                          aria-label={`Download ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            downloadRow(row);
-                          }}
-                          onKeyDown={stopButtonKeyPropagation}
-                        >
-                          <Icon name="file-arrow-down" size={12} />
-                        </button>
+                        {rowAction(`Download ${row.name}`, 'file-arrow-down', () =>
+                          downloadRow(row),
+                        )}
                       </Show>
                       <Show when={canMutateRow(row)}>
                         <Show when={row.kind === 'dir'}>
-                          <button
-                            type="button"
-                            class="rf-iconbtn rf-iconbtn--xs"
-                            title={`New file in ${row.name}`}
-                            aria-label={`New file in ${row.name}`}
-                            disabled={busy()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              beginCreate('create-file', row.path, row.depth + 1);
-                            }}
-                            onKeyDown={stopButtonKeyPropagation}
-                          >
-                            <Icon name="file-plus" size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            class="rf-iconbtn rf-iconbtn--xs"
-                            title={`New folder in ${row.name}`}
-                            aria-label={`New folder in ${row.name}`}
-                            disabled={busy()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              beginCreate('create-dir', row.path, row.depth + 1);
-                            }}
-                            onKeyDown={stopButtonKeyPropagation}
-                          >
-                            <Icon name="folder-plus" size={12} />
-                          </button>
+                          {rowAction(`New file in ${row.name}`, 'file-plus', () =>
+                            beginCreate('create-file', row.path, row.depth + 1),
+                          )}
+                          {rowAction(`New folder in ${row.name}`, 'folder-plus', () =>
+                            beginCreate('create-dir', row.path, row.depth + 1),
+                          )}
                         </Show>
-                        <button
-                          type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Rename ${row.name}`}
-                          aria-label={`Rename ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            beginRename(row);
-                          }}
-                          onKeyDown={stopButtonKeyPropagation}
-                        >
-                          <Icon name="pencil-to-square" size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Delete ${row.name}`}
-                          aria-label={`Delete ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void deleteRow(row);
-                          }}
-                          onKeyDown={stopButtonKeyPropagation}
-                        >
-                          <Icon name="trash-bin" size={12} />
-                        </button>
+                        {rowAction(`Rename ${row.name}`, 'pencil-to-square', () =>
+                          beginRename(row),
+                        )}
+                        {rowAction(`Delete ${row.name}`, 'trash-bin', () => void deleteRow(row))}
                       </Show>
+                      <button
+                        type="button"
+                        class="rf-iconbtn rf-iconbtn--xs rf-row__more"
+                        aria-label={`More actions for ${row.name}`}
+                        title={`More actions for ${row.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={contextMenu()?.path === row.path}
+                        on:click={(e) => {
+                          e.stopPropagation();
+                          if (contextMenu()?.trigger === e.currentTarget) setContextMenu(null);
+                          else openContextMenu(e, row, e.currentTarget);
+                        }}
+                        onKeyDown={stopButtonKeyPropagation}
+                      >
+                        <Icon name="ellipsis" size={15} />
+                      </button>
                     </span>
                   </Show>
                 </Show>
@@ -997,34 +948,23 @@ export function FileExplorer(props: {
 
         <Show when={contextMenu()}>
           {(menu) => (
-            <Portal>
-              <div
-                ref={(element) => {
-                  contextMenuEl = element;
-                }}
-                class="rf-rowmenu rf-explorer__context"
-                role="menu"
-                style={{
-                  left: `${(contextMenuPosition() ?? menu()).x}px`,
-                  top: `${(contextMenuPosition() ?? menu()).y}px`,
-                }}
-              >
-                <For each={contextMenuItems(menu())}>
-                  {(item) => (
-                    <button
-                      type="button"
-                      class="rf-rowmenu__item"
-                      role="menuitem"
-                      disabled={menuItemDisabled(item.disabled)}
-                      onClick={() => runMenuItem(item.id, menu())}
-                    >
-                      <Icon name={item.icon} size={13} />
-                      {item.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Portal>
+            <FileMenu anchor={menu()} onClose={() => setContextMenu(null)}>
+              <For each={contextMenuItems(menu())}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="rf-rowmenu__item"
+                    classList={{ 'rf-rowmenu__item--danger': item.id === 'delete' }}
+                    role="menuitem"
+                    disabled={menuItemDisabled(item.disabled)}
+                    onClick={() => runMenuItem(item.id, menu())}
+                  >
+                    <Icon name={item.icon} size={13} />
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </FileMenu>
           )}
         </Show>
 
