@@ -68,13 +68,13 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * `target="_top"` and the first address of a frame are no navigations of this page. The program hears one
  * `navigate` of the two: to its own port the second, of its own origin, which its router may take over; to another
  * the first. `from`, the link or form that started it, maybe in another window (`sourceOf`): it goes from there, or
- * the server reads another page in `Referer`. `how`, its attributes, taken at `formdata`: a handler of `submit` sets
- * them, a caller of `submit()` may put them back. Chromium has two `formdata` for one form, the first is of what it
- * sends: `navigate` names UTF-8 in `_charset_`, and collects the form again as it comes, a task later. `data` is what it
- * sends, the first after the `submit` event's handlers. Ours goes without fields, they would hide its methods, and gets
- * that data at its own `formdata`, which the program does not hear. `onnavigate` that returns false has no other trace on
- * an event already cancelled. The address the page is at replaces its entry: `navigate` says `push` of it, as the
- * program named another origin.
+ * the server reads another page in `Referer`. `how`, its attributes, and `data`, what it sends, are taken at the first
+ * `formdata` once the handlers of `submit` are done: they set both, a caller of `submit()` may put them back. As
+ * `navigate` comes, a task later, Chromium collects the form again and names UTF-8 in `_charset_`: not what it sends.
+ * Of several submits at once it sends the last to collect; one cancelled, or an event of the program (`sends`), sends
+ * nothing. Ours goes without fields, they would hide its methods, and gets that data at its own `formdata`, which the
+ * program does not hear. `onnavigate` that returns false has no other trace on an event already cancelled. The address
+ * the page is at replaces its entry: `navigate` says `push` of it, as the program named another origin.
  *
  * Two ports of a project share the frame's history, and no address says which entry is whose: a page names
  * its own ones as it starts and leaves, and where it goes when it goes back (`returns`).
@@ -134,6 +134,7 @@ const addForm = (form, event) => {
 const by = event?.submitter ?? form, says = (name) => attribute(by, 'form' + name) ?? attribute(form, name);
 add(() => /^dialog$/i.test(says('method')) ? undefined : resolve(says('action') || form.ownerDocument.URL, form), form.ownerDocument, by, event, form);
 };
+const sends = ({ event }) => !event || (event.isTrusted && !event.eventPhase && !event.defaultPrevented);
 const leads = (it, url) => known(it).some((to) => to === url || it.form && to?.split('?')[0] === url.split('?')[0]);
 const howOf = (by, form) => form ? [['enctype', attribute(by, 'formenctype') ?? attribute(form, 'enctype')], ['accept-charset', attribute(form, 'accept-charset')], ['target', attribute(by, 'formtarget') ?? attribute(form, 'target')], ['rel', attribute(form, 'rel')]] : ['target', 'rel', 'referrerpolicy'].map((name) => [name, attribute(by, name)]);
 const isLink = (node) => node.matches?.('a[href],area[href]');
@@ -146,8 +147,8 @@ while (host !== host.parent && attempt(() => host.parent.document)) host = host.
 return host;
 };
 const tree = (win) => attempt(() => [win, ...Array.from(win).flatMap(tree)]) ?? [];
-Object.defineProperty(window, sources, { value: (url) => seen.filter((it) => leads(it, url)).pop() });
-const sourceOf = (url) => [...tree(highest()), window.opener].map((win) => attempt(() => win[sources](url))).filter(Boolean).sort((a, b) => a.at - b.at).pop();
+Object.defineProperty(window, sources, { value: (url, post) => seen.filter((it) => leads(it, url) && (!post || sends(it))).pop() });
+const sourceOf = (url, post) => [...tree(highest()), window.opener].map((win) => attempt(() => win[sources](url, post))).filter(Boolean).sort((a, b) => a.at - b.at).pop();
 const save = ({ url, name }) => {
 const host = highest();
 const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
@@ -172,7 +173,7 @@ for (const [name, value] of attributes) if (value !== null) node.setAttribute(na
 return node;
 };
 const go = (win, url, e, from) => {
-const { navigationType: history, info, destination } = e, doc = (from?.win ?? win).document, how = from?.how?.[0] ?? howOf(from?.by, from?.form);
+const { navigationType: history, info, destination } = e, doc = (from?.win ?? win).document, how = from?.how ?? howOf(from?.by, from?.form);
 const formData = e.formData && (from?.data ?? e.formData);
 if (!formData) {
 const link = make(doc, 'a', [['href', url], ...how]);
@@ -203,10 +204,11 @@ on('contextmenu', click);
 on('submit', (e) => addForm(e.target, e));
 on('formdata', (e) => {
 if (e.target !== sending?.form) {
-const it = seen.filter((it) => it.form === e.target).pop();
+const it = seen.filter((it) => it.form === e.target && !it.data && sends(it)).pop();
 if (!it) return;
-it.how = [it.how?.at(-1), Object.assign(howOf(it.by, it.form), { charset: e.formData.get('_charset_') })].filter(Boolean);
-if (!it.event?.eventPhase) it.data ??= e.formData;
+it.data = e.formData;
+it.how = Object.assign(howOf(it.by, it.form), { charset: e.formData.get('_charset_') });
+seen = seen.filter((other) => other !== it).concat(it);
 return;
 }
 e.stopImmediatePropagation();
@@ -217,7 +219,7 @@ if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
 const local = to.origin !== location.origin && /^https?:$/.test(to.protocol) && loopback.test(to.hostname);
-const mine = local && (to.protocol === 'http:' || location.protocol === 'https:') && +(to.port || (to.protocol > 'http:' ? 443 : 80)) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to)) : undefined;
+const mine = local && (to.protocol === 'http:' || location.protocol === 'https:') && +(to.port || (to.protocol > 'http:' ? 443 : 80)) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to), e.formData) : undefined;
 const from = !by || found?.by === by ? found : { by, form: e.formData && (Element.prototype.matches.call(by, 'form') ? by : by.form), win, go };
 if (mine) to.href = base + to.href.slice(to.href.indexOf('/', 8));
 const name = e.downloadRequest ?? (mine ? attribute(from?.by, 'download') : null), saves = name !== null;

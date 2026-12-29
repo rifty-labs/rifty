@@ -64,10 +64,7 @@ test('a form changed or submitted again before its navigation sends what the bro
   try {
     const url = await serve(page, 'node server.mjs 5173', 5173);
     await serve(page, 'node server.mjs 3000', 3000);
-    await proveFormsAsCollected(page, url, [
-      ...FORM_CHANGES_AFTER_SUBMIT,
-      ...FORM_SUBMITS_AT_ONCE,
-    ]);
+    await proveFormsAsCollected(page, url, [...FORM_CHANGES_AFTER_SUBMIT, ...FORM_SUBMITS_AT_ONCE]);
   } finally {
     await closeOwner(page);
   }
