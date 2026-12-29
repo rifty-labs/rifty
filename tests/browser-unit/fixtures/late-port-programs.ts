@@ -1,0 +1,162 @@
+import type { NodeFileProgram } from './node-file-programs.ts';
+
+/**
+ * `receiveMessageOnPort` of a message that holds ports and shared memory, read by a thread that sleeps in
+ * `Atomics.wait`: piscina's loop, as `ng build` runs it (ADR-0653).
+ */
+const main = (
+  send: string,
+): string => `const { Worker, MessageChannel } = require('node:worker_threads');
+const worker = new Worker('./thread.cjs');
+const { port1: tasks, port2: port } = new MessageChannel();
+const cell = new Int32Array(new SharedArrayBuffer(4));
+worker.postMessage({ port, cell }, [port]);
+worker.on('error', (e) => console.log('thread', e.name, e.message));
+worker.on('exit', (code) => { ends.push('exit ' + code); tasks.close(); });
+const wake = () => { Atomics.add(cell, 0, 1); Atomics.notify(cell, 0); };
+// The thread's lines first; what ended when differs from run to run.
+const said = [], ends = [];
+const log = (...line) => said.push(line);
+process.on('exit', () => { for (const line of said) console.log(...line); console.log(ends.sort().join()); });
+${send}`;
+/** \`run\` has the message as soon as the sleeping thread read it. */
+const thread = (
+  run: string,
+): string => `const { parentPort, receiveMessageOnPort, MessagePort } = require('node:worker_threads');
+const lines = [];
+const log = (...line) => lines.push(line.map(String).join(' '));
+const attempt = (name, f) => { try { log(name, f()); } catch (e) { log(name, e.name, e.message.split('\\n')[0]); } };
+const turn = () => new Promise((done) => setTimeout(done, 20));
+const end = () => { console.log(lines.join('\\n')); parentPort.close(); };
+parentPort.once('message', async ({ port, cell }) => {
+  Atomics.wait(cell, 0, 0);
+  const { message } = receiveMessageOnPort(port);
+  ${run}
+});
+`;
+const row = (name: string, send: string, run: string): NodeFileProgram => ({
+  name: `worker-threads-late-${name}`,
+  files: { 'main.js': main(send), 'thread.cjs': thread(run) },
+  argv: ['main.js'],
+});
+
+export const latePortPrograms: readonly NodeFileProgram[] = [
+  // Angular's `initialize`: one port to talk by events, one with shared memory to talk synchronously.
+  row(
+    'ports',
+    `const style = new MessageChannel(), web = new MessageChannel();
+const signal = new Int32Array(new SharedArrayBuffer(4));
+style.port1.on('message', (m) => { log('style', m); if (m === 'third') style.port1.postMessage('answer'); });
+web.port1.on('message', (m) => { web.port1.postMessage({ code: m + '!' }); Atomics.store(signal, 0, 1); Atomics.notify(signal, 0); });
+style.port1.on('close', () => ends.push('style closed'));
+web.port1.on('close', () => ends.push('web closed'));
+tasks.postMessage({ name: 'initialize', request: { list: [1, style.port2], style: style.port2, web: web.port2, signal } }, [style.port2, web.port2]);
+wake();
+`,
+    `const { request } = message;
+  const { style, web } = request;
+  log(style instanceof MessagePort, style === request.list[1], Object.keys(request), style.on('message', (m) => {
+    log('thread heard', m);
+    style.close();
+    port.close();
+    end();
+  }) === style);
+  style.postMessage('first');
+  style.postMessage({ toString() { return ''; } }.toString() + 'second');
+  await turn();
+  style.postMessage('third');
+  log('signal', request.signal instanceof Int32Array, request.signal.length);
+  for (const file of ['a', 'b']) {
+    Atomics.store(request.signal, 0, 0);
+    web.postMessage(file);
+    Atomics.wait(request.signal, 0, 0);
+    log('sync', receiveMessageOnPort(web).message.code);
+  }
+  web.close();`,
+  ),
+  // Declared: shared memory is there with the thread's next turn.
+  row(
+    'memory',
+    `const cells = new Int32Array(new SharedArrayBuffer(8), 4, 1);
+cells[0] = 7;
+tasks.postMessage({ cells, twice: [cells], plain: new Uint8Array([1, 2]) });
+wake();
+`,
+    `attempt('at once', () => message.cells[0]);
+  attempt('keys', () => Object.keys(message));
+  attempt('plain', () => message.plain);
+  await turn();
+  attempt('later', () => message.cells[0]);
+  attempt('one memory', () => message.cells === message.twice[0] && message.cells.byteOffset);
+  attempt('a member', () => JSON.stringify(Object.getOwnPropertyDescriptor(message, 'cells')));
+  port.close();
+  end();`,
+  ),
+  // Declared: what is posted before the port is there goes with the next turn, so nobody may sleep on it.
+  row(
+    'wait',
+    `const { port1, port2 } = new MessageChannel();
+const signal = new Int32Array(new SharedArrayBuffer(4));
+port1.on('message', (m) => { log('main heard', m); });
+tasks.postMessage({ port: port2 }, [port2]);
+wake();
+`,
+    `const own = new Int32Array(new SharedArrayBuffer(4));
+  message.port.postMessage('question');
+  attempt('a while', () => Atomics.wait(own, 0, 0, 5));
+  attempt('for ever', () => Atomics.wait(own, 0, 1));
+  attempt('a file', () => require('fs').readFileSync(__filename, 'utf8').length > 0);
+  attempt('sleep', () => typeof require('child_process').execSync('true'));
+  await turn();
+  attempt('for ever, later', () => Atomics.wait(own, 0, 1));
+  message.port.close();
+  port.close();
+  end();`,
+  ),
+  row(
+    'moves',
+    `const a = new MessageChannel(), b = new MessageChannel();
+a.port1.on('message', (m) => log('a', m));
+b.port1.on('message', (m) => log('b', m));
+tasks.postMessage({ a: a.port2, b: b.port2 }, [a.port2, b.port2]);
+tasks.postMessage('next');
+wake();
+`,
+    `port.close();
+  const { a, b } = message;
+  a.ref();
+  a.unref();
+  a.onmessage = null;
+  log(a.onmessage, a.start(), a.addEventListener('message', () => {}));
+  a.postMessage(new Map([[1, new Uint8Array([1])]]));
+  attempt('not cloneable', () => a.postMessage(() => {}));
+  await turn();
+  a.postMessage('after');
+  attempt('moved on', () => { const { port1 } = new MessageChannel(); port1.postMessage(b, [b]); });
+  a.close();
+  end();`,
+  ),
+  // The same message by an event: its ports tell their end, and answer a synchronous read.
+  {
+    name: 'worker-threads-late-event',
+    files: {
+      'main.js': main(`const { port1, port2 } = new MessageChannel();
+const signal = new Int32Array(new SharedArrayBuffer(4));
+port1.on('message', (m) => { port1.postMessage(m * 2); Atomics.store(signal, 0, 1); Atomics.notify(signal, 0); });
+port1.on('close', () => ends.push('closed'));
+tasks.postMessage({ port: port2, signal }, [port2]);
+`),
+      'thread.cjs': `const { parentPort, receiveMessageOnPort } = require('node:worker_threads');
+parentPort.once('message', ({ port }) => port.once('message', ({ port: inner, signal }) => {
+  inner.postMessage(21);
+  Atomics.wait(signal, 0, 0);
+  console.log(receiveMessageOnPort(inner).message, receiveMessageOnPort(inner));
+  inner.close();
+  port.close();
+  parentPort.close();
+}));
+`,
+    },
+    argv: ['main.js'],
+  },
+];

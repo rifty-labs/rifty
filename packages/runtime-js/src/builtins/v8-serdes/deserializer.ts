@@ -21,6 +21,13 @@ const invalid = (): never => {
 const OLDEST = 13;
 const DATA_ERROR = 'Unable to deserialize cloned data.';
 
+/** `_readHostObject`'s answer for a value that is not there yet: a member of an object or an array only. */
+export abstract class LateMember {
+  abstract put(target: object, key: PropertyKey): void;
+  abstract refuse(): never;
+}
+const here = (value: unknown): unknown => (value instanceof LateMember ? value.refuse() : value);
+
 /** What Node's `lib/v8.js` puts on the prototype, and a subclass on the instance. */
 interface Delegate {
   _readHostObject?: unknown;
@@ -181,8 +188,8 @@ export class Deserializer {
         this.#add(map);
         let length = 0;
         for (; !this.#ends(TAG.endMap); length += 2) {
-          const key = this.#object();
-          map.set(key, this.#object());
+          const key = here(this.#object());
+          map.set(key, here(this.#object()));
         }
         if (length !== this.#varint()) invalid();
         return map;
@@ -191,7 +198,7 @@ export class Deserializer {
         const set = new Set<unknown>();
         this.#add(set);
         let length = 0;
-        for (; !this.#ends(TAG.endSet); length++) set.add(this.#object());
+        for (; !this.#ends(TAG.endSet); length++) set.add(here(this.#object()));
         if (length !== this.#varint()) invalid();
         return set;
       }
@@ -237,6 +244,10 @@ export class Deserializer {
       if (typeof key !== 'string' && typeof key !== 'number') return invalid();
       const value = this.#object();
       if (Object.hasOwn(target, key)) return invalid();
+      if (value instanceof LateMember) {
+        value.put(target, key);
+        continue;
+      }
       Object.defineProperty(target, key, {
         value,
         writable: true,
@@ -256,7 +267,8 @@ export class Deserializer {
         if (this.#ends(TAG.theHole)) continue;
         const element = this.#object();
         // Before version 11 a hole was written as undefined.
-        if (this.#version >= 11 || element !== undefined) array[i] = element;
+        if (element instanceof LateMember) element.put(array, i);
+        else if (this.#version >= 11 || element !== undefined) array[i] = element;
       }
     const count = this.#properties(array, dense ? TAG.endDenseArray : TAG.endSparseArray);
     if (count !== this.#varint() || length !== this.#varint()) invalid();
@@ -296,7 +308,7 @@ export class Deserializer {
     const error = this.#add(new Ctor(message), id);
     error.stack = stack;
     if (tag === ERROR_TAG.cause) {
-      const value = this.#object();
+      const value = here(this.#object());
       Object.defineProperty(error, 'cause', { value, writable: true, configurable: true });
       tag = this.#varint();
     }
@@ -365,7 +377,7 @@ export class Deserializer {
   readValue(): unknown {
     const start = this.#at;
     try {
-      const value = this.#object();
+      const value = here(this.#object());
       // Without a header V8 reads its oldest format, where the whole buffer is one value.
       return this.#version > 0 || this.#at === this.#data.length ? value : invalid();
     } catch (error) {

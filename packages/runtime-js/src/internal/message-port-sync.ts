@@ -18,6 +18,7 @@ import {
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
 import { clearImmediate, setImmediate } from '../builtins/timers.ts';
+import type { MovedPort } from './message-port-link.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { hostSetTimeout } from './node-ipc-inbox.ts';
 import { invalidArgType } from './node-received.ts';
@@ -32,9 +33,14 @@ type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): u
 export interface PortMessageCodec {
   /**
    * The value's bytes in parts; `[null]` = they cannot carry it. `plainOnly`: it is not cloned yet; `undefined` =
-   * reading it could run the program's code, or the port will refuse it.
+   * reading it could run the program's code, or the port will refuse it. `late` takes the ports and the shared memory,
+   * in whose place the bytes have their number.
    */
-  encode(value: unknown, plainOnly: boolean): readonly (Uint8Array | null)[] | undefined;
+  encode(
+    value: unknown,
+    plainOnly: boolean,
+    late?: unknown[],
+  ): readonly (Uint8Array | null)[] | undefined;
   /** `postMessage`'s second argument, read and refused as Node's. */
   transferList(argument: unknown, port: object): readonly Transferable[];
   /** A clone's refusal in Node's words. */
@@ -42,8 +48,8 @@ export interface PortMessageCodec {
 }
 
 interface Outbox {
-  /** The clone the port is about to post. */
-  record(clone: unknown): void;
+  /** The clone the port is about to post; answers what of it bytes cannot carry. */
+  record(clone: unknown): readonly unknown[];
   /** Plain data needs no clone of its own: written as it is, or `false`. */
   recordPlain(value: unknown): boolean;
   transferList: PortMessageCodec['transferList'];
@@ -52,6 +58,21 @@ interface Outbox {
   undo(): void;
   readonly writer: PortLogWriter;
 }
+
+/** A message of a linked port that holds ports or shared memory, as the port itself carries it. */
+export interface Laden {
+  /** The pair's id, which no program knows. */
+  readonly pair: string;
+  readonly value: unknown;
+  readonly late: readonly unknown[];
+  readonly ports: readonly MovedPort[];
+}
+/** One read synchronously: its event brings the rest. */
+export interface LateMessage {
+  arrive(late: readonly unknown[]): void;
+}
+/** Ports that `message-port-late.ts` gives in place of ones on their way. */
+export const latePorts = new WeakSet<object>();
 
 /** What goes with an end: its way out and its way in, each absent where messages were before the split. */
 export interface PortLogs {
@@ -86,6 +107,10 @@ export interface PortRealm {
   frame(port: object): typeof asyncContext.c;
   /** Its `'close'` event was: `ref` holds nothing any more. */
   over(port: object): void;
+  /** The id of its pair, split between threads. */
+  pair(port: object): string | undefined;
+  /** Before the program gets the message they came in. */
+  adopt(ports: readonly MovedPort[]): void;
   /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
   hears(port: object, on: boolean): void;
 }
@@ -118,6 +143,10 @@ interface PortState {
   /** `start()` with no listener: what arrives is lost, as in Node. */
   flowing: boolean;
   inbox: PortLogReader | null;
+  /** Read synchronously, the rest of them on its way. */
+  readonly late: LateMessage[];
+  /** `close()` came before it: the port would lose it. */
+  closing: (() => void) | null;
 }
 
 export interface MessagePortSync {
@@ -137,7 +166,10 @@ export interface MessagePortSync {
   /** `then`, once each of `ports` whose messages are on their way had its `'close'`. */
   afterEnds(ports: readonly MessagePort[], then: () => void): void;
   /** `null`: nothing unread. */
-  receive(port: MessagePort): { readonly bytes: Uint8Array } | { readonly value: unknown } | null;
+  receive(
+    port: MessagePort,
+    decode: (bytes: Uint8Array) => { readonly value: unknown; readonly late: LateMessage | null },
+  ): { readonly value: unknown } | null;
   /** A port whose posts are written. */
   outbox(port: object): Outbox | undefined;
   /** Before a transfer of `port`. */
@@ -146,6 +178,8 @@ export interface MessagePortSync {
   left(port: object, sent: boolean): void;
   /** `on` listens to its `'close'`: its other end, moved, could not tell it. */
   hearsClose(port: object): boolean;
+  /** `close` waits for the rest of a message read synchronously; what is posted until then is dropped. */
+  closesLater(port: object, close?: () => void): boolean;
   /** Before `port.close(callback)` takes effect. */
   closing(port: object, callback: unknown): void;
   /** After it. */
@@ -182,6 +216,12 @@ export function installMessagePortSync(
     set(this: MessagePort, value: unknown): void;
   };
 
+  const ladenOf = (port: MessagePort, { data }: MessageEvent): Laden | undefined => {
+    const pair = realm.pair(port);
+    return pair !== undefined && (data as Laden | null)?.pair === pair && 'late' in data
+      ? data
+      : undefined;
+  };
   const listeners = (port: MessagePort, state: PortState): number =>
     state.added.filter(({ type }) => type === 'message').length +
     (onmessage.get.call(port) === null ? 0 : 1);
@@ -197,6 +237,8 @@ export function installMessagePortSync(
       arrived: 0,
       flowing: false,
       inbox: null,
+      late: [],
+      closing: null,
     };
     state = created;
     // Added before every other listener, so called first (a port has no capture phase). Two or more hear
@@ -206,17 +248,31 @@ export function installMessagePortSync(
       const { inbox } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
       created.arrived += 1;
+      const laden = inbox && ladenOf(port, event as MessageEvent);
+      if (laden) realm.adopt(laden.ports);
       if (inbox?.delivered() === false) {
         event.stopImmediatePropagation(); // read synchronously already
+        if (laden) created.late.shift()?.arrive(laden.late);
+        const { closing } = created;
+        if (closing && created.late.length === 0) {
+          created.closing = null;
+          closing();
+        }
         endIfClosed(port);
         return;
       }
       const hear = listeners(port, created);
       if (hear === 0 && created.flowing) return;
       const next = () => give(port, created);
-      const first = created.held.push(event as MessageEvent) === 1;
+      const given = laden
+        ? new NativeMessageEvent('message', {
+            data: laden.value,
+            ports: [...(event as MessageEvent).ports],
+          })
+        : (event as MessageEvent);
+      const first = created.held.push(given) === 1;
       const waits = hear === 0 || !first || turnMustWait(next);
-      if (!waits && hear === 1) {
+      if (!waits && hear === 1 && !laden) {
         created.held.pop();
         return;
       }
@@ -482,13 +538,17 @@ export function installMessagePortSync(
       if (reads) stateOf(port).inbox = new PortLogReader(reads);
       if (!writes) return;
       const writer = new PortLogWriter(writes);
-      const record = (value: unknown, plainOnly: boolean): boolean => {
-        const parts = codec.encode(value, plainOnly);
+      const record = (value: unknown, plainOnly: boolean, late?: unknown[]): boolean => {
+        const parts = codec.encode(value, plainOnly, late);
         if (parts) writer.append(...parts);
         return parts !== undefined;
       };
       outboxes.set(port, {
-        record: (clone) => record(clone, false),
+        record(clone) {
+          const late: unknown[] = [];
+          record(clone, false, late);
+          return late;
+        },
         recordPlain: (value) => record(value, true),
         transferList: codec.transferList,
         refusal: codec.refusal,
@@ -527,7 +587,7 @@ export function installMessagePortSync(
       ask();
     },
     outbox: (port) => outboxes.get(port),
-    receive(port) {
+    receive(port, decode) {
       const state = states.get(port);
       if (!state?.inbox && (told.has(port) || realm.detached(port))) return null;
       if (!state?.inbox)
@@ -542,21 +602,30 @@ export function installMessagePortSync(
       }
       // The port has its own copy of what is read here: started, it lets go of it.
       start.call(port);
-      const read = state.inbox.take();
+      let message: ReturnType<typeof decode> | undefined;
+      const read = state.inbox.take((bytes) => {
+        message = decode(bytes);
+      });
       if (read === 'none') return null;
       if (read === 'opaque')
         throw new NotImplementedError(
           `${RECEIVE}.message`,
-          'the message holds what bytes cannot carry (a port, shared memory, a platform object); a "message" listener gets it',
+          'the message holds what bytes cannot carry (a platform object); a "message" listener gets it',
         );
       if (read === 'gap')
         throw new NotImplementedError(
           `${RECEIVE}.unread`,
           'over 64 MiB of messages unread, or the other end went elsewhere than into a thread by worker_threads; a "message" listener gets them',
         );
-      return { bytes: read };
+      if (message?.late) state.late.push(message.late);
+      return message as { readonly value: unknown };
     },
     leaving(port) {
+      if (latePorts.has(port))
+        throw new NotImplementedError(
+          'MessagePort.transfer.late',
+          'a port that receiveMessageOnPort read before its message came does not move on',
+        );
       if (states.get(port)?.held.length)
         throw new NotImplementedError(
           'MessagePort.transfer.read',
@@ -574,6 +643,12 @@ export function installMessagePortSync(
       endSoon(port as MessagePort, true);
     },
     hearsClose: (port) => hearsClose(port, false),
+    closesLater(port, close) {
+      const state = states.get(port);
+      if (state === undefined || state.late.length === 0) return false;
+      if (close) state.closing ??= close;
+      return state.closing !== null;
+    },
     closing(port, callback) {
       if (typeof callback === 'function')
         add(port as MessagePort, 'close', callback as Listener, { once: true }, false);
