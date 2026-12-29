@@ -261,6 +261,10 @@ nothing. `88acf6b21` printed only `headers`. All exited 0. While the
 sink waits on the unref’ed timer, a full queue can stop host pulls
 even though the pipeline still needs the tail.
 
+A program from stdin or `-p` gets a message before it listens, then calls `process.disconnect()` in its
+`'message'` listener. Node 24.16.0 throws `TypeError: Cannot set properties of null (setting
+'Symbol(kPendingMessages)')`, exit 1; rifty exits 0 (20/20 each, PR #1954 review). A `fork` child that listens after 75 ms does the same.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.
