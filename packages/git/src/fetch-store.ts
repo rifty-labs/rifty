@@ -96,8 +96,8 @@ export async function fetchWhole(
     if (!(await isHere(repo, oid, cache))) throw brokenOff();
   };
   if (result.fetchHead) await here(result.fetchHead);
-  for (const oid of [...tags.values(), ...[...moves.values()].map((move) => move.oid)])
-    await here(oid);
+  for (const oid of tags.values()) await here(oid);
+  for (const { oid, old } of moves.values()) if (oid !== old) await here(oid);
   const { written, rejected } = await judgeMoves(repo, moves);
   if (after !== undefined) {
     const left = linesOf(after);

@@ -69,7 +69,7 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   const request = (remoteRef: string, singleBranch: boolean): Request => ({
     remote: url === undefined || asked.remote ? remote : undefined,
     remoteRef,
-    named: named !== undefined,
+    named: (asked.remoteRef ?? asked.ref) !== undefined,
     singleBranch,
     // git prunes where the branches asked for go: beside a named one that is nowhere.
     prune: named === undefined && prune === true,

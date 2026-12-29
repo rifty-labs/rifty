@@ -21,9 +21,11 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git remote remove origin` | deletes `origin/*` | leaves them |
 | `git fetch origin +side:refs/remotes/origin/side` | writes that ref | 128, `Could not find +side.` |
 | the first `git fetch` of a remote added by hand with one branch | makes `<remote>/HEAD` | does not |
-| `git fetch -p`, no branch is left on the server | deletes `origin/*` | leaves them |
-| `git fetch --tags origin side` | moves `origin/side` alone | `origin/main` too |
 | `git fetch`, the server's HEAD names another branch now | `origin/HEAD` stays | follows it |
+| `remote.origin.fetch = +refs/pull/*/head:refs/remotes/origin/pr/*` | brings them | 128, `git.fetch.refspec` |
+| a `fetch` line for `refs/pull/*`, `refs/notes/*` | brings them | 0, brings none; `-p` deletes none of them, nor `origin/*` under `+refs/*:refs/*` |
+| a `fetch` line for one ref the server has not; for one by a short name (`main:refs/heads/work`) | 128, `couldn't find remote ref …`; moves it | 0, the line is passed by |
+| `fetch = +refs/tags/x:refs/heads/y`, an annotated tag | 1, `y` stays | 0, `y` names the tag |
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
 | `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |
 | `git fetch -p --prune-tags`, a new annotated tag `dir` where `dir/x` was, its pack breaks off | 128 | 0, no `dir` until the next one |
@@ -38,7 +40,6 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | a password in an address with three slashes, `http:///u:p@host/r`: advice and server's words of `git push` | shown | shown; with two slashes it is hidden |
 | a server that says `version 1` before its list | 0 | 128 |
 | `git pull` with `remote.origin.fetch = +refs/heads/*:refs/heads/*` | 0, the branch and the files are the server's | 128, `git.pull.into-current-branch` |
-| `git fetch --tags origin side` with it, on a branch the server has | 0, takes `side` alone | 128, refused as `git fetch` is: `origin side` with `--tags` brings all branches |
 | `git clone --no-tags` | writes `remote.origin.tagOpt = --no-tags` | does not |
 | `git clone --single-branch -b <tag>`; the server's HEAD is a commit | `remote.origin.fetch` names the tag; there is none | names all branches |
 | `git clone` of an empty repository whose HEAD is `trunk` | the branch is `trunk` | `main` |

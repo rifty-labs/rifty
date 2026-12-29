@@ -11,7 +11,7 @@ import { CheckedOutBranchError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
 import { readRefs, refsNamed } from './refs.ts';
-import { getSettings, getSwitch } from './repo-config.ts';
+import { fetchOf, getSettings, getSwitch, listRemotes } from './repo-config.ts';
 import { mapRef, refspecOf } from './switch-ref.ts';
 
 interface Repo {
@@ -50,11 +50,30 @@ export interface FetchMap {
   readonly head: readonly [ref: string, text: string] | undefined;
 }
 
+const isTag = (ref: string): boolean => ref.startsWith('refs/tags/');
+
 /** A name of this side, as a `fetch` line may shorten it. */
 const fullName = (kept: string): string => {
   if (kept === '' || kept.startsWith('refs/')) return kept;
+  // git passes a pattern by.
+  if (kept.includes('*')) return '';
   return /^(heads|tags|remotes)\//.test(kept) ? `refs/${kept}` : `refs/heads/${kept}`;
 };
+
+async function linesOf(repo: Repo, remote: string) {
+  const { fs, dir } = repo;
+  const isSet = (await listRemotes(fs, dir)).some((entry) => entry.remote === remote);
+  // An address of the caller's, under a name the config has not.
+  const lines = isSet ? await getSettings(fs, dir, `remote.${remote}.fetch`) : [fetchOf(remote)];
+  return lines.map((line) => {
+    const { branch, kept, not } = refspecOf(remote, line);
+    // isomorphic-git tells of branches and tags alone. TODO(backlog: shell/git-fetch-other-forms)
+    const isTold = !kept || /^refs\/(heads|tags)\//.test(branch);
+    if (!isTold && [branch, kept].some((side) => /\*./.test(side)))
+      throw new NotImplementedError('git.fetch.refspec', line);
+    return { branch, kept: fullName(kept), not, force: line.startsWith('+') };
+  });
+}
 
 /**
  * `there` is the server's one answer: its refs, `HEAD` as `ref: <name>` where it is one. Refuses as git
@@ -65,13 +84,7 @@ export async function mapFetched(
   { remote, remoteRef = 'HEAD', named, prune, tags, pull }: Asked,
   there: ReadonlyMap<string, string>,
 ): Promise<FetchMap> {
-  const lines =
-    remote === undefined
-      ? []
-      : (await getSettings(repo.fs, repo.dir, `remote.${remote}.fetch`)).map((line) => {
-          const { branch, kept, not } = refspecOf(remote, line);
-          return { branch, kept: fullName(kept), not, force: line.startsWith('+') };
-        });
+  const lines = remote === undefined ? [] : await linesOf(repo, remote);
   const pairs = lines.filter(({ not, kept }) => !not && kept);
   // For a ref the user named git reads no `^` line.
   const leftOut = (source: string) =>
@@ -98,19 +111,23 @@ export async function mapFetched(
     const ref = `refs/heads/${branch}`;
     const move = moves.get(ref);
     if (move && !pull) throw new CheckedOutBranchError(ref, dir);
+    // A pull moves the branch of another worktree and leaves its files.
+    if (dir !== repo.dir) continue;
     // git moves the files after the branch. TODO(backlog: shell/git-fetch-other-forms)
     if (move && move.oid !== move.old)
       throw new NotImplementedError('git.pull.into-current-branch', ref);
   }
 
   const isStale = (ref: string) => {
-    const from = pairs.flatMap(({ branch, kept }) =>
-      kept.includes('*') ? (mapRef(kept, branch, ref) ?? []) : [],
-    );
-    // Unasked, isomorphic-git tells of no tag.
-    const isKept = (source: string) =>
-      there.has(source) || leftOut(source) || (!tags && source.startsWith('refs/tags/'));
-    return from.length > 0 && !from.some(isKept);
+    const from = pairs.flatMap(({ branch, kept }) => {
+      const source = mapRef(kept, branch, ref);
+      return source === undefined ? [] : [{ source, many: kept.includes('*') }];
+    });
+    // Of what isomorphic-git does not tell, nobody knows whether the server has it.
+    const isTold = (source: string) => source.startsWith('refs/heads/') || (tags && isTag(source));
+    const isKept = ({ source }: { source: string }) =>
+      there.has(source) || leftOut(source) || !isTold(source);
+    return from.some(({ many }) => many) && !from.some(isKept);
   };
   const stale = [...refs].flatMap(([ref, { target }]) =>
     prune && target === undefined && isStale(ref) ? [ref] : [],
@@ -127,7 +144,7 @@ export async function mapFetched(
     moves,
     leftOut: asked.some(leftOut),
     stale,
-    head: remote === undefined || !text ? undefined : [`refs/remotes/${remote}/HEAD`, text],
+    head: pairs.length === 0 || !text ? undefined : [`refs/remotes/${remote}/HEAD`, text],
   };
 }
 
@@ -149,7 +166,7 @@ export async function judgeMoves(
     if (source !== 'HEAD' && from.length + to.length + 25 < 80)
       width = Math.max(width, from.length);
     // A tag here: git's own rule (`would clobber existing tag`), not judged.
-    const free = force || !asks || old === undefined || ref.startsWith('refs/tags/');
+    const free = force || !asks || old === undefined || isTag(ref);
     if (free || (await isAhead(repo, oid, old))) written.push([ref, oid]);
     else rejected.push([from, to]);
   }
