@@ -140,12 +140,18 @@ interface SocketTimer {
   unref?(): void;
 }
 
+interface HoldState {
+  sending: boolean;
+  waiting: boolean;
+  accepted: boolean;
+  writing: boolean;
+}
+
 class RealmExchange {
   readonly #channel: FrameChannel;
   readonly #lost: (err: Error) => void;
   readonly #over = new AbortController();
   /** A half not finished yet: this side's body, the peer's. */
-  #sending: boolean;
   #receiving = true;
   /** The server's connection, which can outlive both: a head went out alone. */
   #serving: boolean;
@@ -178,10 +184,8 @@ class RealmExchange {
    * is ended. Not without a table of ports: there programs share a realm, and nothing parks.
    */
   readonly #forget: (() => void) | undefined;
-  #waiting = true;
-  #accepted = false;
-  /** What the program wrote waits for the server's reader. */
-  #writing = false;
+  /** What decides that hold; written by {@link #now} alone. `writing`: bytes wait for the server's reader. */
+  readonly #state: HoldState = { sending: false, waiting: true, accepted: false, writing: false };
   readonly #ref: SocketRef | undefined;
 
   /** `lost`: the connection ended with this error before both halves did. */
@@ -193,9 +197,9 @@ class RealmExchange {
     ref?: SocketRef,
   ) {
     this.#ref = ref;
-    ref?.follow(() => !this.over.aborted && this.#hold(this.#waiting));
+    ref?.follow(() => this.#now({}));
     this.#serving = socket === undefined;
-    this.#sending = sending;
+    this.#state.sending = sending;
     this.#lost = lost;
     this.#socket = socket;
     if (socket && hasPortTable())
@@ -219,10 +223,9 @@ class RealmExchange {
 
   /** The peer's reader is there. */
   opened(): void {
-    this.#accepted = true;
     this.#credits += WINDOW_BYTES;
     this.#credited?.();
-    this.#hold(this.#waiting);
+    this.#now({ accepted: true });
   }
 
   /** The server's connection closed; `broken`: with the rest of an upload it did not read. */
@@ -248,7 +251,7 @@ class RealmExchange {
         pull: async () => {
           if (this.#broken) return this.#fail();
           while (this.#sink && this.#inbox.length === 0 && this.#receiving) {
-            this.#hold(true);
+            this.#now({ waiting: true });
             await new Promise<void>((resolve) => {
               this.#arrived = resolve;
             });
@@ -256,7 +259,7 @@ class RealmExchange {
           if (this.#broken) return;
           const chunk = this.#inbox.shift();
           if (chunk) {
-            this.#hold(false);
+            this.#now({ waiting: false });
             this.post({ type: 'pull', bytes: chunk.byteLength });
             this.#sink?.enqueue(chunk);
           }
@@ -289,7 +292,7 @@ class RealmExchange {
       this.#source = reader;
       while (reader) {
         await this.#credit();
-        if (!this.#sending) {
+        if (!this.#state.sending) {
           await reader.cancel();
           break;
         }
@@ -307,39 +310,38 @@ class RealmExchange {
       this.reset(err);
       return;
     }
-    if (body && this.#sending) this.post({ type: 'end' });
-    this.#sending = false;
+    if (body && this.#state.sending) this.post({ type: 'end' });
+    this.#now({ sending: false });
     this.#finish();
   }
 
-  #hold(waiting: boolean): void {
-    this.#waiting = waiting;
-    const held =
-      (this.#ref?.refed ?? true) ? this.#sending || waiting : !this.#accepted || this.#writing;
+  #now(change: Partial<HoldState>): void {
+    const { sending, waiting, accepted, writing } = Object.assign(this.#state, change);
+    if (this.#over.signal.aborted) return;
+    const held = (this.#ref?.refed ?? true) ? sending || waiting : !accepted || writing;
     if (held) this.#socket?.ref?.();
     else this.#socket?.unref?.();
   }
 
   async #credit(): Promise<void> {
-    while (this.#credits <= 0 && this.#sending) {
-      this.#writing = true;
-      this.#hold(this.#waiting);
+    while (this.#credits <= 0 && this.#state.sending) {
+      this.#now({ writing: true });
       await new Promise<void>((resolve) => {
         this.#credited = resolve;
       });
     }
-    this.#writing = false;
+    this.#now({ writing: false });
   }
 
   #stopSending(): void {
-    this.#sending = false;
+    this.#now({ sending: false });
     this.#credited?.();
     this.#source?.cancel().catch(() => {});
   }
 
   #finish(): void {
-    if (!this.#sending && !this.#receiving && !this.#serving) this.#close();
-    else this.#hold(this.#waiting);
+    if (!this.#state.sending && !this.#receiving && !this.#serving) this.#close();
+    else this.#now({});
   }
 
   #end(err: Error): void {
@@ -378,7 +380,7 @@ class RealmExchange {
     switch (frame.type) {
       case 'accept':
         this.onAccept?.(frame.realm);
-        this.#hold(this.#waiting);
+        this.#now({});
         break;
       case 'unseen':
         this.onUnseen?.(frame.sent);

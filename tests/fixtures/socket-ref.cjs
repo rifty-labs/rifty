@@ -12,6 +12,7 @@ const HOW = {
   agent: () => get('/late', (socket) => socket.unref(), undefined, { keepAlive: true }),
   'half an upload': () => post((req) => req.write('start')),
   'a whole upload': () => post((req) => req.end(Buffer.alloc(3e6, 'a'))),
+  'an upload read late': () => post((req) => req.write(Buffer.alloc(5e6, 'a')), '/slow'),
   next: () => inTurn('/never'),
   'next ref': () => inTurn('/late', (socket) => socket.ref()),
 };
@@ -27,8 +28,8 @@ function get(path, onSocket, onResponse, options) {
   if (onSocket) req.on('socket', onSocket);
 }
 
-function post(send) {
-  const req = http.request({ port: process.argv[3], method: 'POST', path: '/upload' });
+function post(send, path = '/upload') {
+  const req = http.request({ port: process.argv[3], method: 'POST', path });
   req.on('socket', (socket) => socket.unref());
   send(req);
 }
@@ -55,9 +56,14 @@ if (process.argv[2]) {
   let got = [];
   const server = http.createServer((req, res) => {
     let bytes = 0;
-    req.on('data', (chunk) => {
-      bytes += chunk.length;
-    });
+    const read = () =>
+      req.on('data', (chunk) => {
+        bytes += chunk.length;
+      });
+    if (req.url === '/slow') {
+      res.write('early');
+      setTimeout(read, 400);
+    } else read();
     req.on('close', () => got.push(`${req.url} ${bytes}`));
     if (req.url === '/now') res.end();
     if (req.url === '/body') res.write('early');
