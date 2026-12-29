@@ -44,8 +44,6 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   stages 2 and 3, so `commit` says there is nothing and `checkout` that `a` needs a merge.
 - A submodule in the index, its directory gone or a file: `git add .` leaves the entry, git stages the change.
 - A refused `git commit -a` (nothing to commit) leaves what it staged in the index. Git restores it.
-- `core.fileMode = false`, `a` edited and `chmod 755 a`: `git add a` stages `100755`, git and `git commit -a` keep `100644`.
-- `chmod +x a && git add -A`. Git stages the mode, the builtin does not: status has no mode change.
 - A repository inside: git stages it as one entry, or exits 128 if it has no commit. The builtin stages its files.
 - `git add -A` or `git commit -a` after 1000 files are deleted writes the index 1000 times: isomorphic-git takes them out one by one.
 - A file that cannot be read among many, is gone or became a directory since the command began: git exits 128 and adds none, the builtin exits 1 and keeps the batches before it.

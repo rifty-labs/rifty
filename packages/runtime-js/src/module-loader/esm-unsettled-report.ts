@@ -16,7 +16,10 @@ const UNDERLINE_BUFSIZE = 1020;
 const encoder = new TextEncoder();
 
 /** The warnings for the entry `root`'s stalled modules, concatenated; '' when none is. */
-export function unsettledTopLevelAwaitWarnings(root: EsmJob, deps: EsmLoaderDeps): string {
+export function unsettledTopLevelAwaitWarnings(
+  root: EsmJob | undefined,
+  deps: EsmLoaderDeps,
+): string {
   let text = '';
   const visited = new Set<EsmJob>();
   const visit = (job: EsmJob): void => {
@@ -33,7 +36,7 @@ export function unsettledTopLevelAwaitWarnings(root: EsmJob, deps: EsmLoaderDeps
       visit(child);
     }
   };
-  visit(root);
+  if (root) visit(root);
   return text;
 }
 

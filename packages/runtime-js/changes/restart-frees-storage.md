@@ -1,0 +1,1 @@
+- A runtime Worker whose last flush is asked (`flush` with `last`, the SDK's `restart()`, `stopResident()`, `dispose()`) frees its storage, answers `ended` and ends its realm.

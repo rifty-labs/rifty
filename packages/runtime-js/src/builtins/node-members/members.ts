@@ -1,9 +1,16 @@
 /**
  * Functions of Node's modules that few programs call: this file, what is beside it and Node's own
- * `internal/mime`, `internal/util/diff`, `internal/assert/myers_diff` and `tls.checkServerIdentity` are
+ * `internal/mime`, `internal/util/diff`, `internal/assert/myers_diff`, `internal/util/parse_args`,
+ * `internal/histogram`, `internal/perf/event_loop_delay` and `tls.checkServerIdentity` are
  * `node-members.js` (`tools/publishing/generate-node-members.mjs`); `index.ts` reads it at the first call.
  */
-import { NotImplementedError, loadBuiltin, netHandles, primordials } from '@riftydev/io';
+import {
+  NotImplementedError,
+  loadBuiltin,
+  netHandles,
+  nodeInternals,
+  primordials,
+} from '@riftydev/io';
 import { loopTime } from '@riftydev/io/internal';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
@@ -12,9 +19,14 @@ import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
 import utilDiff from './generated/internal-diff.js';
+import eventLoopDelay from './generated/internal-event-loop-delay.js';
+import nodeHistogram from './generated/internal-histogram.js';
 import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
+import parseArgsUtils from './generated/internal-parse-args-utils.js';
+import nodeParseArgs from './generated/internal-parse-args.js';
 import tls from './generated/tls.js';
+import { type Repeat, performanceBinding } from './histogram-handle.ts';
 import { missingExportError } from './link-error.ts';
 import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
@@ -61,17 +73,22 @@ function received(value: unknown): string {
     : inspect(value);
 }
 
-const names = new Map(
-  systemErrors.split('\n').map((line) => {
-    const [, number, name, message] = /^(\S+) (\S+) (.*)$/.exec(line) as RegExpExecArray;
-    return [Number(number), [name, message]] as const;
-  }),
-);
+let names: Map<number, readonly (string | undefined)[]> | undefined;
+/** Made by its first reader: a program may have replaced built-ins before `parseArgs` or another opens the file. */
+const systemErrorNames = () => {
+  names ??= new Map(
+    systemErrors.split('\n').map((line) => {
+      const [, number, name, message] = /^(\S+) (\S+) (.*)$/.exec(line) as RegExpExecArray;
+      return [Number(number), [name, message]] as const;
+    }),
+  );
+  return names;
+};
 function systemError(err: unknown, part: 0 | 1): string {
   if (typeof err !== 'number') throw new ERR_INVALID_ARG_TYPE('err', 'number', err);
   if (err >= 0 || !Number.isSafeInteger(err))
     throw new codes.ERR_OUT_OF_RANGE('err', 'a negative integer', err);
-  return names.get(err)?.[part] ?? `Unknown system error ${err}`;
+  return systemErrorNames().get(err)?.[part] ?? `Unknown system error ${err}`;
 }
 
 const errors = { codes };
@@ -86,6 +103,15 @@ const identity = () =>
     isIP: (value) => (loadBuiltin('net') as { isIP(value: unknown): number }).isIP(value),
     canonicalizeIP,
   });
+
+type Internals = Parameters<typeof nodeInternals>[0];
+/** `require` of one of Node's files: `own` ids, else the realm's one copy. */
+const requiring = (own: Record<string, unknown>) => (id: string) =>
+  own[id] ?? nodeInternals(id as Internals);
+const internalUtil = () => ({
+  kEmptyObject: (primordials.ObjectFreeze as typeof Object.freeze)({ __proto__: null }),
+  customInspectSymbol: (primordials.SymbolFor as typeof Symbol.for)('nodejs.util.inspect.custom'),
+});
 
 /** As inet_ntop prints an address; `undefined` for no address. */
 function canonicalizeIP(given: string): string | undefined {
@@ -103,45 +129,48 @@ function canonicalizeIP(given: string): string | undefined {
 
 const constantsOf = (id: string) => (loadBuiltin(id) as { constants: object }).constants;
 /** `lib/internal/bootstrap/realm.js`: `processBindingAllowList`, `legacyWrapperList`. */
-const BINDINGS = (
-  'buffer cares_wrap config constants contextify fs fs_event_wrap icu inspector ' +
-  'js_stream os pipe_wrap process_wrap spawn_sync stream_wrap tcp_wrap tls_wrap tty_wrap ' +
-  'udp_wrap uv zlib util'
-).split(' ');
-/** Node's `process.binding('constants').trace`: each phase's letter. */
-const trace = Object.fromEntries(
+const bindingNames = () =>
   (
-    'BEGIN=66 END=69 COMPLETE=88 INSTANT=73 ' +
-    'ASYNC_BEGIN=83 ASYNC_STEP_INTO=84 ASYNC_STEP_PAST=112 ASYNC_END=70 ' +
-    'NESTABLE_ASYNC_BEGIN=98 NESTABLE_ASYNC_END=101 NESTABLE_ASYNC_INSTANT=110 FLOW_BEGIN=115 ' +
-    'FLOW_STEP=116 FLOW_END=102 METADATA=77 COUNTER=67 ' +
-    'SAMPLE=80 CREATE_OBJECT=78 SNAPSHOT_OBJECT=79 DELETE_OBJECT=68 ' +
-    'MEMORY_DUMP=118 MARK=82 CLOCK_SYNC=99 ENTER_CONTEXT=40 ' +
-    'LEAVE_CONTEXT=41 LINK_IDS=61'
-  )
-    .split(' ')
-    .map((phase) => phase.split('='))
-    .map(([name, code]) => [`TRACE_EVENT_PHASE_${name}`, Number(code)]),
-);
+    'buffer cares_wrap config constants contextify fs fs_event_wrap icu inspector ' +
+    'js_stream os pipe_wrap process_wrap spawn_sync stream_wrap tcp_wrap tls_wrap tty_wrap ' +
+    'udp_wrap uv zlib util'
+  ).split(' ');
+/** Node's `process.binding('constants').trace`: each phase's letter. */
+const trace = () =>
+  Object.fromEntries(
+    (
+      'BEGIN=66 END=69 COMPLETE=88 INSTANT=73 ' +
+      'ASYNC_BEGIN=83 ASYNC_STEP_INTO=84 ASYNC_STEP_PAST=112 ASYNC_END=70 ' +
+      'NESTABLE_ASYNC_BEGIN=98 NESTABLE_ASYNC_END=101 NESTABLE_ASYNC_INSTANT=110 FLOW_BEGIN=115 ' +
+      'FLOW_STEP=116 FLOW_END=102 METADATA=77 COUNTER=67 ' +
+      'SAMPLE=80 CREATE_OBJECT=78 SNAPSHOT_OBJECT=79 DELETE_OBJECT=68 ' +
+      'MEMORY_DUMP=118 MARK=82 CLOCK_SYNC=99 ENTER_CONTEXT=40 ' +
+      'LEAVE_CONTEXT=41 LINK_IDS=61'
+    )
+      .split(' ')
+      .map((phase) => phase.split('='))
+      .map(([name, code]) => [`TRACE_EVENT_PHASE_${name}`, Number(code)]),
+  );
 let constants: object | undefined;
 /** Node's `process.binding('natives')` without `internal/*`; a source is Node's own file, not here. */
-const NATIVES = (
-  '_http_agent _http_client _http_common _http_incoming _http_outgoing _http_server ' +
-  '_stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap ' +
-  '_stream_writable _tls_common _tls_wrap assert assert/strict async_hooks buffer ' +
-  'child_process cluster console constants crypto dgram diagnostics_channel dns ' +
-  'dns/promises domain events fs fs/promises http http2 https inspector ' +
-  'inspector/promises module net os path path/posix path/win32 perf_hooks process ' +
-  'punycode querystring quic readline readline/promises repl sea sqlite stream ' +
-  'stream/consumers stream/promises stream/web string_decoder sys test test/reporters ' +
-  'timers timers/promises tls trace_events tty url util util/types v8 vm wasi ' +
-  'worker_threads zlib configs'
-).split(' ');
+const nativeNames = () =>
+  (
+    '_http_agent _http_client _http_common _http_incoming _http_outgoing _http_server ' +
+    '_stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap ' +
+    '_stream_writable _tls_common _tls_wrap assert assert/strict async_hooks buffer ' +
+    'child_process cluster console constants crypto dgram diagnostics_channel dns ' +
+    'dns/promises domain events fs fs/promises http http2 https inspector ' +
+    'inspector/promises module net os path path/posix path/win32 perf_hooks process ' +
+    'punycode querystring quic readline readline/promises repl sea sqlite stream ' +
+    'stream/consumers stream/promises stream/web string_decoder sys test test/reporters ' +
+    'timers timers/promises tls trace_events tty url util util/types v8 vm wasi ' +
+    'worker_threads zlib configs'
+  ).split(' ');
 const natives = () =>
   Object.defineProperties(
     {},
     Object.fromEntries(
-      NATIVES.map((id) => [
+      nativeNames().map((id) => [
         id,
         {
           get(): never {
@@ -177,7 +206,7 @@ const makeUtil = () => ({
     return systemError(err, 1);
   },
   getSystemErrorMap: function getSystemErrorMap() {
-    return new Map([...names].map(([number, entry]) => [number, [...entry]]));
+    return new Map([...systemErrorNames()].map(([number, entry]) => [number, [...entry]]));
   },
   toUSVString(input: unknown): string {
     return `${input}`.replace(/\p{Surrogate}/gu, '\uFFFD');
@@ -211,6 +240,37 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  /** `util.parseArgs` of one process, over its `argv` and the source its `-e` runs (`''`: a file). */
+  parseArgs: (process: { readonly argv: unknown }, evalSource: () => string) =>
+    nodeParseArgs(
+      primordials,
+      requiring({
+        'internal/options': { getOptionValue: evalSource }, // asked for `--eval` only
+        'internal/util': internalUtil(),
+        'internal/util/parse_args/utils': parseArgsUtils(primordials, requiring({})),
+      }),
+      undefined,
+      process,
+    ),
+  /** One program's, over the host's clock and that program's `setInterval`. */
+  histograms(now: () => number, repeat: Repeat, markTransferMode: (value: object) => void) {
+    const binding = performanceBinding(now, repeat);
+    const own: Record<string, unknown> = {
+      util: { inspect },
+      'internal/util': internalUtil(),
+      'internal/worker/js_transferable': {
+        markTransferMode,
+        kClone: primordials.Symbol('messaging_clone_symbol'),
+        kDeserialize: primordials.Symbol('messaging_deserialize_symbol'),
+      },
+    };
+    const histogram = nodeHistogram(primordials, requiring(own), () => binding);
+    own['internal/histogram'] = histogram;
+    return {
+      createHistogram: histogram.createHistogram,
+      monitorEventLoopDelay: eventLoopDelay(primordials, requiring(own), () => binding),
+    };
+  },
   cluster: { cluster },
   missingExportError,
   get util() {
@@ -268,7 +328,7 @@ export const members = {
           fs: constantsOf('fs'),
           crypto: constantsOf('crypto'),
           zlib: constantsOf('zlib'),
-          trace: Object.assign(Object.create(null), trace),
+          trace: Object.assign(Object.create(null), trace()),
           internal: Object.assign(Object.create(null), {
             EXTENSIONLESS_FORMAT_JAVASCRIPT: 0,
             EXTENSIONLESS_FORMAT_WASM: 1,
@@ -277,7 +337,7 @@ export const members = {
         return constants;
       }
       if (name === 'natives') return natives();
-      if (BINDINGS.includes(name)) throw new NotImplementedError(`process.binding.${name}`);
+      if (bindingNames().includes(name)) throw new NotImplementedError(`process.binding.${name}`);
       throw new Error(`No such module: ${name}`);
     },
   },

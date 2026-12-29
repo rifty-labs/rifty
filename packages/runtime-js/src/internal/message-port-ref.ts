@@ -29,6 +29,7 @@ import {
   onSettled,
   otherOf,
   postedBy,
+  stopWaiting,
 } from './message-port-link.ts';
 import { createPortLog } from './message-port-log.ts';
 import {
@@ -337,6 +338,7 @@ export function installMessagePortReference(
     here.delete(keyOf(record.end));
     known.delete(record.end.id);
     endOver(record.end);
+    stopWaiting(otherOf(record.end));
   };
   /** Linked ends in this thread whose pair is split. */
   const here = new Map<string, PortRecord>();
@@ -344,11 +346,17 @@ export function installMessagePortReference(
   const known = new PortEnds();
   const know = (end: PortEnd): void => {
     if (!known.has(end.id))
-      known.add(end.id, end, (one) => isSettled(one) && isSettled(otherOf(one)));
+      known.add(end.id, end, (one) => {
+        const other = otherOf(one);
+        return isOver(one) || isOver(other) || (isSettled(one) && isSettled(other));
+      });
   };
-  /** An end here may still wait for its `'close'`. */
+  /** Until its other end is over, which alone waits for it; one here may still wait for its `'close'`. */
   const lives = (ends: ThreadEnds, end: PortEnd): void =>
-    ends.add(keyOf(end), end, (one) => isSettled(one) && !here.has(keyOf(otherOf(one))));
+    ends.add(keyOf(end), end, (one) => {
+      const other = otherOf(one);
+      return isOver(other) || (isSettled(one) && !here.has(keyOf(other)));
+    });
   const wholePair = (record: PortRecord): boolean =>
     record.peer !== record && !record.moved && !record.peer.moved;
   /** The other end, in another thread: it tells when it ends. */

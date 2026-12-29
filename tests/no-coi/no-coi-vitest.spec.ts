@@ -37,6 +37,8 @@ for (const { version, refused } of [
     },
   },
   { version: 4, refused: {} },
+  // Its pool's child asks `process.memoryUsage()` for its answer after each file.
+  { version: 3, refused: {} },
 ])
   test(`npm test runs Vitest ${version} as in Node`, async ({ page, baseURL }) => {
     test.setTimeout(240_000);

@@ -75,7 +75,7 @@ export function bridgeCrossRealmPreview(
     let response: Response | undefined;
     try {
       const [
-        { requestSiblingRealm },
+        { LostAnswer, requestSiblingRealm },
         { withoutCoding },
         { withPageScript },
         { browserHeaders },
@@ -104,21 +104,27 @@ export function bridgeCrossRealmPreview(
       }
       // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
       sent.delete('accept-encoding');
-      response = await requestSiblingRealm(
-        port,
-        {
-          url,
-          method,
-          headers: [...sent],
-          body: bytes && new Response(bytes as BodyInit).body,
-          signal,
-        },
-        PROBE_MS,
-        new Error(`nothing listens on port ${port}`),
-        opts.table,
-        undefined,
-        onHead,
-      );
+      const ask = () =>
+        requestSiblingRealm(
+          port,
+          {
+            url,
+            method,
+            headers: [...sent],
+            body: bytes && new Response(bytes as BodyInit).body,
+            signal,
+          },
+          PROBE_MS,
+          new Error(`nothing listens on port ${port}`),
+          opts.table,
+          undefined,
+          onHead,
+        );
+      response = await ask().catch((error) => {
+        // A page's once, as its browser does where a connection it had ends without an answer; never a form.
+        if (!(error instanceof LostAnswer) || !reads || !toWorker) throw error;
+        return ask();
+      });
       const type = mediaType(response.headers);
       // The page's own `httpGet` decodes for itself, as in Node.
       if (toWorker) response = withoutCoding(response);

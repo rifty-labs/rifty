@@ -21,7 +21,8 @@ Date: 2026-09-23
 > neither Node nor the object has still fails at link.
 
 > Correction 2026-12-23 (ADR-0639): `process.memoryUsage` and its `rss` return measured memory where
-> the host can measure it; §1, §4 and the rejected `performance.memory` row no longer cover them.
+> the host can measure it, `NaN` elsewhere (2026-12-29); §1, §4, the rejected `performance.memory` row and `logHeapUsage` under
+> Consequences no longer cover them.
 
 ## Context
 

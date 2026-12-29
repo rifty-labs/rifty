@@ -62,10 +62,12 @@ const c: ParityCase = {
     attempt('hkdf no callback', () => hkdf('sha256', 'k', 's', 'i', 16));
 
     const log = (label) => function (error, key) { console.log(label, error, show(key), this === undefined || this === globalThis, arguments.length); };
-    console.log('returns', scrypt('p', 's', 16, log('scrypt cb')));
+    let called;
+    const first = new Promise((done) => { called = done; });
+    console.log('returns', scrypt('p', 's', 16, function () { log('scrypt cb').apply(this, arguments); called(); }));
     console.log('sync end');
     (async () => {
-      await new Promise((done) => setTimeout(done, 200));
+      await first;
       await new Promise((done) => pbkdf2('p', 's', 10, 16, 'sha256', (...args) => { log('pbkdf2 cb')(...args); done(); }));
       await new Promise((done) => hkdf('sha256', 'k', 's', 'i', 16, (...args) => { log('hkdf cb')(...args); done(); }));
       console.log('promisify', show(await promisify(scrypt)('p', 's', 16, { N: 16 })), show(await promisify(pbkdf2)('p', 's', 1, 16, 'sha1')), show(await promisify(hkdf)('sha256', 'k', 's', 'i', 8)));

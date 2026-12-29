@@ -1,0 +1,2 @@
+- `http.request`, `http.get` and `http.Agent` take `family: 4` or `6` (`'IPv4'`, `'IPv6'`) for `localhost`, as axios's `family` asks: the project's server answers. They threw `NotImplementedError` (`http.request.family`, `http.Agent.family`). Outside the browser picks the address, and they still throw.
+- With `family: 6` a socket to `localhost` says `::1`, `IPv6`, and so does its `ECONNREFUSED`. It said `127.0.0.1`.

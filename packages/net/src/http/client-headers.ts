@@ -89,8 +89,21 @@ export function invalidHttpToken(label: string, name: unknown): TypeError {
   );
 }
 
+/** llhttp's, as Node tells it. */
+export function parseError(reason: string, code: string): Error {
+  return Object.assign(new Error(`Parse Error: ${reason}`), { code, reason });
+}
+
 export function isHttpToken(value: string): boolean {
   return TOKEN.test(value);
+}
+
+/** `_http_client.js:281` */
+export function requestMethod(method: unknown): string {
+  if (method !== null && method !== undefined && typeof method !== 'string')
+    throw invalidArgType('options.method', 'of type string', method);
+  if (method && !isHttpToken(method)) throw invalidHttpToken('Method', method);
+  return method ? method.toUpperCase() : 'GET';
 }
 
 export function headersSent(verb: 'set' | 'remove' | 'append' | 'render'): Error {
@@ -218,11 +231,13 @@ export class OutgoingHeaders {
     return [...this.entries.values()];
   }
 
-  /** Wire pairs: one pair per array element, values stringified (what Node writes). */
-  wire(): [string, string][] {
+  /** `processHeader`: a pair per array element, but of a cookie, and of the names in `unique`, one. */
+  wire(unique?: { has(name: string): boolean } | null): [string, string][] {
     const pairs: [string, string][] = [];
-    for (const [name, value] of this.entries.values()) {
-      if (Array.isArray(value)) for (const v of value) pairs.push([name, String(v)]);
+    for (const [key, [name, value]] of this.entries) {
+      if (Array.isArray(value) && ((key === 'cookie' && value.length > 1) || unique?.has(key)))
+        pairs.push([name, value.join('; ')]);
+      else if (Array.isArray(value)) for (const v of value) pairs.push([name, String(v)]);
       else pairs.push([name, String(value)]);
     }
     return pairs;
@@ -234,12 +249,15 @@ export function snapshot(value: unknown): unknown {
   return Array.isArray(value) ? value.map(snapshot) : value;
 }
 
-export function rawHeaderPairs(headers: readonly unknown[]): [string, string][] {
+export function rawHeaderPairs(
+  headers: readonly unknown[],
+  unique: Parameters<OutgoingHeaders['wire']>[0],
+): [string, string][] {
   const probe = new OutgoingHeaders();
   const pairs: [string, string][] = [];
   const add = (name: unknown, value: unknown): void => {
     probe.set(name, value);
-    for (const pair of probe.wire()) pairs.push(pair);
+    for (const pair of probe.wire(unique)) pairs.push(pair);
     probe.remove(name);
   };
   if (headers.length > 0 && Array.isArray(headers[0])) {

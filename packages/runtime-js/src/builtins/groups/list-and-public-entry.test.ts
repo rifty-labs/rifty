@@ -10,6 +10,7 @@ import { expect, it } from 'vitest';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { baseBuiltins } from './base.ts';
 import { childProcessBuiltins } from './child-process.ts';
+import { nodeTestBuiltins } from './node-test.ts';
 import { readlineBuiltins } from './readline.ts';
 import { vmBuiltins } from './vm.ts';
 import { wasiBuiltins } from './wasi.ts';
@@ -27,6 +28,7 @@ it("keeps a host's modules when a public entry loads into a realm with a list", 
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,
+    nodeTestBuiltins,
   ]);
   const names = listBuiltins();
   const { loadQuickjs, zlib } = groupHooks;

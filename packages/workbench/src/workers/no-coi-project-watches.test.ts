@@ -181,24 +181,23 @@ describe('no-COI command watcher retirement', () => {
 });
 
 it('a watchFile listener added inside a shared poll dies with its command', async () => {
-  // Node takes its initial stat asynchronously. Keep growing the file until a poll sees it.
-  const source = `
+  // Node takes its initial stat asynchronously: the file grows until a poll sees it. A loop that stood
+  // grows it again ahead of that answer: a listener counts the change that is the file as it stands.
+  const watching = (body: string) => `
     const fs = require('node:fs');
     const path = process.cwd() + '/watched';
-    const hold = require('node:timers').setInterval(() => fs.appendFileSync(path, 'x'), 20);
-    fs.watchFile(path, {interval: 2, persistent: false}, () => {
-      fs.watchFile(path, {persistent: false}, () => console.log('stale'));
-      console.log('attached');
+    let grow = true;
+    const hold = require('node:timers').setInterval(() => { if (grow) fs.appendFileSync(path, 'x'); }, 20);
+    fs.watchFile(path, {interval: 2, persistent: false}, (seen) => {
+      grow = false;
+      const last = fs.statSync(path);
+      if (seen.size !== last.size || seen.ctimeMs !== last.ctimeMs) return;
+      ${body}
       clearInterval(hold);
     });`;
-  const next = `
-    const fs = require('node:fs');
-    const path = process.cwd() + '/watched';
-    const hold = require('node:timers').setInterval(() => fs.appendFileSync(path, 'x'), 20);
-    fs.watchFile(path, {interval: 2, persistent: false}, () => {
-      console.log('fresh');
-      clearInterval(hold);
-    });`;
+  const source = watching(`fs.watchFile(path, {persistent: false}, () => console.log('stale'));
+      console.log('attached');`);
+  const next = watching("console.log('fresh');");
   const cwd = mkdtempSync(join(tmpdir(), 'timer-watch-'));
   try {
     writeFileSync(join(cwd, 'watched'), 'first');

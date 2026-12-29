@@ -36,8 +36,9 @@ const AUTHOR = 'vanilla-wave <vizetmail@gmail.com>';
 const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 
 // ─── Per-package publish spec ────────────────────────────────────────────────
-// sideEffects: false (pure, tree-shakeable) OR an array of built files that run
-// import-time registration/bootstrap and must never be tree-shaken away.
+// sideEffects: false (pure, tree-shakeable) OR an array of files that run import-time
+// registration/bootstrap and must never be tree-shaken away: each `dist` entry and its `src`
+// (a workspace host bundles sources; `tests/integration/effect-entries.test.ts`).
 // addExports: subpath exports to add to the dev exports map before deriving.
 // dropExports: dev-only subpaths to exclude from the published exports.
 const SPEC = {
@@ -110,7 +111,7 @@ const SPEC = {
       // Worker stdio, which come with what runs a program (ADR-0620).
       './internal/rpc': './src/rpc-handlers.ts',
     },
-    sideEffects: ['./dist/worker-entry.js'],
+    sideEffects: ['./src/worker-entry.ts', './dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
   '@riftydev/net': {
@@ -120,7 +121,12 @@ const SPEC = {
     dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
     assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
     extraFiles: ['vendor'],
-    sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
+    sideEffects: [
+      './src/register-builtins.ts',
+      './src/sqlite/register-builtins.ts',
+      './dist/register-builtins.js',
+      './dist/sqlite/register-builtins.js',
+    ],
     addExports: {
       // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/internal/builtins/*`).
       './internal/builtins': './src/builtins.ts',
@@ -132,7 +138,13 @@ const SPEC = {
   '@riftydev/runtime-js': {
     dir: 'packages/runtime-js',
     noticesLink: true, // bundles third-party code: dist/THIRD_PARTY_NOTICES.md
-    sideEffects: ['./dist/index.js', './dist/worker.js'],
+    sideEffects: [
+      './src/worker-entry.ts',
+      './src/ipc/install-process.ts',
+      './dist/index.js',
+      './dist/worker.js',
+      './dist/install-process.js',
+    ],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
     dropExports: [
@@ -148,6 +160,7 @@ const SPEC = {
       './node-members.js',
       './node-sockets.js',
       './node-glob.js',
+      './node-test.js',
       './vm-engine.js',
       './module-hooks.js',
       './parcel-watcher.js',
@@ -225,6 +238,10 @@ const SPEC = {
         dev: './src/builtins/node-glob/generated/node-glob.js',
         published: './dist/node-glob.js',
       },
+      './node-test.js': {
+        dev: './src/builtins/node-test/generated/node-test.js',
+        published: './dist/node-test.js',
+      },
     },
     build: 'tsup && node ../../tools/publishing/copy-runtime-files.mjs',
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
@@ -241,6 +258,7 @@ const SPEC = {
       './internal/builtins/base': './src/builtins/groups/base.ts',
       './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
       './internal/builtins/readline': './src/builtins/groups/readline.ts',
+      './internal/builtins/node-test': './src/builtins/groups/node-test.ts',
       './internal/builtins/web-streams': './src/builtins/groups/web-streams.ts',
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
@@ -276,7 +294,7 @@ const SPEC = {
   },
   '@riftydev/runtime-wasi': {
     dir: 'packages/runtime-wasi',
-    sideEffects: ['./dist/worker-entry.js'],
+    sideEffects: ['./src/worker-entry.ts', './dist/worker-entry.js'],
     addExports: { './wasi': './src/wasi.ts', './worker-entry': './src/worker-entry.ts' },
     keywords: ['wasi', 'wasm'],
   },
@@ -313,7 +331,7 @@ const SPEC = {
     // The kernel `serve`-worker boot self-installs on load (auto-boot guard) —
     // mark it side-effecting so tree-shaking can't drop it (mirrors kernel/
     // runtime-wasi worker-entry).
-    sideEffects: ['./dist/worker/entry.js'],
+    sideEffects: ['./src/worker/entry.ts', './dist/worker/entry.js'],
     // `./protocol` + `./lsp-types` are LIGHT subpaths (pure types/constants, NO
     // `typescript` engine) the playground page + owner relay import — so they get
     // the `rifty:ts-lsp` frame guards + LSP shapes WITHOUT pulling the whole TS
@@ -344,7 +362,7 @@ const SPEC = {
   },
   '@riftydev/service-worker': {
     dir: 'packages/service-worker',
-    sideEffects: ['./dist/sw.js'],
+    sideEffects: ['./src/sw.ts', './dist/sw.js'],
     keywords: ['service-worker', 'preview'],
   },
   '@riftydev/workbench': {
