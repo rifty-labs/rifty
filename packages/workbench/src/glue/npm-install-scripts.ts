@@ -73,6 +73,7 @@ export function installScriptHost(
               manifest,
             }),
             ...env,
+            ...withoutItsApp(manifest.name, context.env),
           },
           signal: sh.signal,
           ...(context.foreground === undefined ? {} : { foreground: context.foreground }),
@@ -107,6 +108,10 @@ export function installScriptHost(
     },
   };
 }
+
+/** Cypress's app is a desktop browser, none is built for here: its own switch installs the package without. */
+const withoutItsApp = (name: unknown, env: Readonly<Record<string, string | undefined>>) =>
+  name === 'cypress' && env.CYPRESS_INSTALL_BINARY === undefined && { CYPRESS_INSTALL_BINARY: '0' };
 
 const EXACT = /^=?v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 

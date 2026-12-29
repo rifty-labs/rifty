@@ -1,5 +1,9 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
-import { runsOnThreads, threadsRefused } from '@riftydev/shadow-registry/runtime/twin-triggers';
+import {
+  hasBrowserTwin,
+  runsOnThreads,
+  threadsRefused,
+} from '@riftydev/shadow-registry/runtime/twin-triggers';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -203,6 +207,42 @@ export function warnThreaded(
     const user = runsOnThreads(name);
     if (user) onWarning?.(`${user} will not run on this page: ${threadsRefused(name)}`);
   }
+}
+
+/** Next.js downloads a WebAssembly build when it finds no native one. */
+const FALLS_BACK: ReadonlySet<string> = new Set(['next']);
+/** Its install script downloads its app; nothing in the manifest says so. */
+const DOWNLOADS_ITS_APP: ReadonlySet<string> = new Set(['cypress']);
+
+/** Required, and its loader will find nothing: what it advises then does not help here. */
+export function warnNativeOnly(
+  { root, bindings }: InstallTree,
+  policy: TreePolicy,
+  onWarning?: (line: string) => void,
+): void {
+  const names = new Set<string>();
+  for (const node of placedPackages(root)) {
+    const { inert, optional, location, packageName: name, version } = node;
+    if (inert || optional || bindings.has(location) || FALLS_BACK.has(name)) continue;
+    if (isSubstituted(node, policy) || isPatched(name, version) || hasBrowserTwin(name)) continue;
+    if (DOWNLOADS_ITS_APP.has(name) || hasOnlyNativeBuilds(node)) names.add(`${name}@${version}`);
+  }
+  for (const name of names) onWarning?.(`${name} has only native builds and will not run here`);
+}
+
+/** Its own builds, by name: `@scope/…` of its scope, or its name within theirs. Others' only help it along. */
+function hasOnlyNativeBuilds({ packageName, edgesOut }: ArboristNode): boolean {
+  const [scope, own] = packageName.startsWith('@')
+    ? packageName.split('/')
+    : [undefined, packageName];
+  const builds = [...edgesOut.values()].filter(
+    ({ name, type }) =>
+      type === 'optional' && (name.includes(own ?? '') || name.startsWith(`${scope}/`)),
+  );
+  return (
+    builds.length > 1 &&
+    builds.every(({ to }) => to?.inert && !nativeSupported({ cpu: platformOf(to).cpu }))
+  );
 }
 
 /** npm says nothing of them; rifty has reasons of its own. */

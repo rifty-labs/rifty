@@ -28,6 +28,8 @@ export const runsOnThreads = (name: string): string | undefined => usersOfThread
 export const threadsRefused = (what: string) =>
   `${what} shares memory with its threads, and the page is not cross-origin isolated`;
 
+/** Its native part is replaced as it loads. */
+export const hasBrowserTwin = (name: string) => triggers.has(name);
 /** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}. */
 export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && triggers.has(name);
 

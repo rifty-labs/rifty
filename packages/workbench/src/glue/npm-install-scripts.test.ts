@@ -40,6 +40,21 @@ it('a script is a child of the job the install is', async () => {
   expect(run).toHaveBeenCalledWith('node a.js', expect.objectContaining({ process }));
 });
 
+it.each([
+  ['cypress', {}, '0'],
+  ['cypress', { CYPRESS_INSTALL_BINARY: '16.7.0' }, '16.7.0'],
+  ['other', {}, undefined],
+])("%s with %o: its script is told to leave Cypress's app out", async (name, env, told) => {
+  const run = vi.fn(starter.run);
+  const context = { cwd: '/app', env, stdout: { write() {} }, stderr: { write() {} } };
+  const script = { event: 'postinstall', command: 'x', path: '/app', env: {} } as const;
+  await installScriptHost({ ...starter, run }, { context, allowScripts: undefined }).run({
+    ...script,
+    manifest: { name },
+  });
+  expect(run.mock.calls[0]?.[1].env.CYPRESS_INSTALL_BINARY).toBe(told);
+});
+
 describe('a signal while scripts of packages run', () => {
   const script = { event: 'install', command: 'x', path: '/app', manifest: {}, env: {} } as const;
   const host = (run: PackageScriptStarter['run'], signal?: AbortSignal) => {

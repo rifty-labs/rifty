@@ -361,4 +361,79 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       "require('bcryptjs')",
     );
   });
+
+  describe('a package that comes and has native builds only', () => {
+    const builds = (...names: string[]) => ({
+      optionalDependencies: Object.fromEntries(names.map((name) => [name, '1.0.0'])),
+    });
+    const LINT = ['@lint/binding-linux-x64', '@lint/binding-darwin-arm64'];
+    const published = () =>
+      Promise.all([
+        entry('lint', '1.0.0', builds(...LINT)),
+        ...LINT.map((name) => entry(name, '1.0.0', { cpu: ['x64'] })),
+        entry('user', '1.0.0', { dependencies: { lint: '1.0.0' } }),
+        entry('polite', '1.0.0', builds('lint')),
+        // A WebAssembly build beside the native ones, or a part in JS.
+        entry('image', '1.0.0', builds('@image/linux-x64', '@image/darwin-x64', '@image/wasm32')),
+        entry('@image/linux-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@image/darwin-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@image/wasm32', '1.0.0', { cpu: ['wasm32'] }),
+        // Another's builds: they only speed it up, or are there for npm's own lock bug.
+        entry('site', '1.0.0', builds(...LINT, 'site-linux-x64')),
+        entry('site-linux-x64', '1.0.0', { cpu: ['x64'] }),
+        // Falls back to a build it downloads.
+        entry('next', '1.0.0', builds('@next/swc-linux-x64', '@next/swc-darwin-x64')),
+        entry('@next/swc-linux-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@next/swc-darwin-x64', '1.0.0', { cpu: ['x64'] }),
+        // rifty has its own for them.
+        entry('typescript', '7.1.2', builds('@typescript/ts-linux', '@typescript/ts-darwin')),
+        entry('@typescript/ts-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@typescript/ts-darwin', '1.0.0', { cpu: ['x64'] }),
+        // Its script downloads the app; nothing in the manifest says so.
+        entry('cypress', '16.7.0'),
+        // macOS only, any processor.
+        entry('watch', '1.0.0', builds('watch-events', 'watch-more')),
+        entry('watch-events', '1.0.0', { os: ['darwin'] }),
+        entry('watch-more', '1.0.0', { os: ['darwin'] }),
+      ]);
+    const warned = async (dependencies: Record<string, string>, optional = {}) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/app', { recursive: true });
+      const manifest = { name: 'root', version: '1.0.0', dependencies };
+      await vfs.writeFile(
+        '/app/package.json',
+        JSON.stringify({ ...manifest, optionalDependencies: optional }),
+      );
+      const said: string[] = [];
+      const registry = new FakeRegistry(db(await published()));
+      await install({ vfs, cwd: '/app', registry, onWarning: (line) => said.push(line) });
+      return said;
+    };
+    const LINE = 'lint@1.0.0 has only native builds and will not run here';
+
+    it.each([['lint'], ['user']])('is told of once, asked for as %s', async (name) => {
+      expect(await warned({ [name]: '1.0.0' })).toEqual([LINE]);
+    });
+
+    it('is cypress too, its app is native', async () => {
+      const said = 'cypress@16.7.0 has only native builds and will not run here';
+      expect(await warned({ cypress: '16.7.0' })).toEqual([said]);
+      expect(await warned({}, { cypress: '16.7.0' })).toEqual([]);
+    });
+
+    it('is not told of where nothing requires it', async () => {
+      expect(await warned({ polite: '1.0.0' }, { lint: '1.0.0' })).toEqual([]);
+    });
+
+    it.each([['image'], ['site'], ['next'], ['watch']])(
+      'is not what %s is, and nothing is told',
+      async (name) => {
+        expect(await warned({ [name]: '1.0.0' })).toEqual([]);
+      },
+    );
+
+    it('is not typescript 7, whose tsc runs here', async () => {
+      expect(await warned({ typescript: '7.1.2' })).toEqual([]);
+    });
+  });
 });
