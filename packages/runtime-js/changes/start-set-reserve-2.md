@@ -1,0 +1,1 @@
+- The parser of `.env` files is in `node-options.js`: the first `util.parseEnv`, `process.loadEnvFile` or `--env-file` reads it. Without the file that call fails, naming it and its URL.

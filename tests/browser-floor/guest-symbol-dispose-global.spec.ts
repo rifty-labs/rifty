@@ -8,6 +8,11 @@ import { build, transformSync } from 'esbuild';
 import ts from 'typescript';
 
 const root = process.cwd();
+/** The class of `FileHandle` is this file's (ADR-0640); a classic Worker has no URL of its own to find it by. */
+const nodeMembers = readFileSync(
+  resolve(root, 'packages/runtime-js/src/builtins/node-members/generated/node-members.js'),
+);
+const ASSETS = "self.__RIFTY_ASSETS_URL = '/';";
 const fixture = (name: string) =>
   readFileSync(resolve(root, 'tests/browser-floor/fixtures', name), 'utf8');
 const wasm = readFileSync(
@@ -118,7 +123,6 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
     import { primordials } from ${JSON.stringify(resolve(root, 'packages/io/src/primordials/node-primordials.ts'))};
     import { coreBindings, createNodeStreamCore } from ${JSON.stringify(resolve(root, 'packages/io/src/streams/node/index.ts'))};
     import { EventEmitter, addAbortListener, on as eventsOn } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/events.ts'))};
-    import { FileHandle } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-filehandle.ts'))};
     import { MemoryFsSync, setSyncMirror } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
     import fs from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs.ts'))};
     import { ensureRuntimeJsBuiltinsRegistered } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/index.ts'))};
@@ -265,7 +269,7 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
           dAsyncHasFn: typeof symAsyncDispose === 'symbol' && typeof dAsync[symAsyncDispose] === 'function',
           fhProtoHasFn:
             typeof symAsyncDispose === 'symbol' &&
-            typeof (FileHandle.prototype as unknown as Record<PropertyKey, unknown>)[symAsyncDispose] === 'function',
+            typeof (fh.constructor as unknown as { prototype: Record<PropertyKey, unknown> }).prototype[symAsyncDispose] === 'function',
           ioCoreReadableHasFn: typeof symAsyncDispose === 'symbol' && typeof readable[symAsyncDispose] === 'function',
           ioCoreWritableHasFn: typeof symAsyncDispose === 'symbol' && typeof writable[symAsyncDispose] === 'function',
           eventsAddAbortHasFn: typeof symDispose === 'symbol' && typeof abortDisp[symDispose] === 'function',
@@ -570,6 +574,11 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         });
         return;
       }
+      if (url.pathname === '/node-members.js') {
+        res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
+        res.end(nodeMembers);
+        return;
+      }
       if (url.pathname === '/quickjs.wasm') {
         res.writeHead(200, { 'content-type': 'application/wasm' });
         res.end(wasm);
@@ -578,7 +587,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       if (url.pathname === '/kernel-worker.js') {
         const preload = PRELOADS[url.searchParams.get('preload') ?? 'none'] ?? '';
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
-        res.end(`${preload}\n${kernelWorkerCode}`);
+        res.end(`${preload}\n${ASSETS}\n${kernelWorkerCode}`);
         return;
       }
       if (url.pathname === '/worker-entry.js') {

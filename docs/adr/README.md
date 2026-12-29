@@ -172,6 +172,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 | 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
+| 0738 | V8's coverage is counters in the module's text and V8's own rules for ranges |
 
 ### runtime-wasi
 
@@ -287,6 +288,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
 | 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
+| 0745 | npm install adds the WebAssembly build a napi-rs package declares and does not list |
 
 ### playground
 
@@ -549,6 +551,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
 | 0706 | The page hears every port its no-COI programs have open |
 | 0720 | The no-COI sandbox's public composition entry |
+| 0741 | A revision the page has no part of is no gap in its updates |
 
 ## Superseded (removed)
 
@@ -657,6 +660,8 @@ superseded.
 | 0580 §5 «the public inspect is main's», `emitterName`, and its inspect rows; 0577, 0590 inspect rows | 0663 / notes 2026-12-24 | Node's own `util.inspect` everywhere |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
+| 0611 §Decision «the guard must start at the page revision and cover every subsequent revision» | 0741 / note 2026-12-29 (§Corrections) | a revision that changes nothing the page has is passed over |
+| 0611 §Decision «naming one visible regular file can carry that file» | 0741 / note 2026-12-29 (§Corrections) | one new link or empty directory too |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
 | 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |

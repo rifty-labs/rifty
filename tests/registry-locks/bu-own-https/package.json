@@ -1,0 +1,14 @@
+{
+  "name": "bu-own-https",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vitejs/plugin-basic-ssl": "2.1.0",
+    "axios": "1.7.9",
+    "express": "5.1.0",
+    "got": "14.4.5",
+    "undici": "7.3.0",
+    "vite": "7.3.6",
+    "ws": "8.18.0"
+  }
+}

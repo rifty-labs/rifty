@@ -30,7 +30,8 @@ const BUILT = [
  * Held from outside `packages/<name>/src`: third-party packages by name; shadow-registry's files the
  * snapshot route's runtime tier (`installed.ts` → `planner.ts`: codec, catalog, canonical, recipe
  * selection, `runtime/`) and twin preparation's absence (`no-coi-twin-detection.ts` →
- * `twin-triggers.ts`, `esbuild-install.ts`, `typescript.ts`, `sync-sha256.ts`, `rollup-shim.ts`) read.
+ * `twin-triggers.ts`, `threaded-bindings.ts`: what it refuses by name, `esbuild-install.ts`,
+ * `typescript.ts`, `sync-sha256.ts`, `rollup-shim.ts`) read.
  */
 const OUTSIDE = [
   'acorn',
@@ -43,6 +44,7 @@ const OUTSIDE = [
   'tools/shadow-registry/src/rollup-shim.ts',
   'tools/shadow-registry/src/runtime/emnapi-core-install-policy.ts',
   'tools/shadow-registry/src/runtime/installed-files.ts',
+  'tools/shadow-registry/src/runtime/threaded-bindings.ts',
   'tools/shadow-registry/src/runtime/twin-triggers.ts',
   'tools/shadow-registry/src/twins/esbuild-install.ts',
   'tools/shadow-registry/src/twins/typescript.ts',

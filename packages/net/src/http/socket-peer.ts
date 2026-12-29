@@ -40,6 +40,20 @@ export interface SocketEnds {
   readonly remote: ConnectionEnds;
 }
 
+export const familyOf = (ends: ConnectionEnds | undefined): string | undefined =>
+  ends && (ends.address.includes(':') ? 'IPv6' : 'IPv4');
+
+/** Of `net.Socket`'s options: an OS socket to take over, a buffer to read into, a list of addresses. */
+export function refuseOptions(options: Options): void {
+  for (const key of ['fd', 'handle', 'onread'])
+    if (options[key] != null)
+      throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
+  if (options.blockList) {
+    checkBlockList(options.blockList);
+    throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
+  }
+}
+
 /** A connection to a loopback `asked`, as Linux tells its ends: the address of no machine is its loopback. */
 export function loopbackEnds(asked: string, port: number, from: number): SocketEnds {
   const short = isIPv4(asked) ? asked : new URL(`http://[${asked}]`).hostname.slice(1, -1);
@@ -84,6 +98,10 @@ export function connectOptions(args: unknown[], tls: boolean): Options {
   const options = second && typeof second === 'object' ? second : third;
   return { ...base, ...(options as Options) };
 }
+
+/** `tls.connect` to a program of the project, or over a stream of this one's: not the page's TLS. */
+export const ownTls = ({ socket, path, host }: Options): boolean =>
+  Boolean(socket || path) || isLoopbackHost(String(host || 'localhost'));
 
 /** Whom the options name; what a browser cannot do for them refuses here, before anything opens. */
 export function peerOf(options: Options, tls: boolean, unread?: string): Peer | Program {
@@ -138,8 +156,6 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   );
   if (refusal) throw refusal;
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
-  if (tls && kind === 'loopback')
-    throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
   const asked = askedAddress(host, options.family);
   const ask = asks ? askLookup(host, options) : undefined;

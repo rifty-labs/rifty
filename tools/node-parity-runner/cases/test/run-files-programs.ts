@@ -118,22 +118,26 @@ test('the next one', () => {});
 `,
   'two.js': `const assert = require('node:assert');
 const { describe, it } = require('node:test');
+let end; const over = new Promise((r) => { end = r; });
 describe('two at once', { concurrency: 2 }, () => {
-  it('passes', async () => { await new Promise((r) => setTimeout(r, 60)); });
+  it('passes', async () => { await over; });
   it('never calls done', (t, done) => {
-    setTimeout(async () => { await null; assert.strictEqual(1, 2); done(); }, 5);
+    setTimeout(async () => { setTimeout(end, 40); await null; assert.strictEqual(1, 2); done(); }, 5);
   });
 });
 `,
   'stranger.js': `const { test } = require('node:test');
-setTimeout(async () => { await null; throw new Error('of no test'); }, 20);
-test('not its error', async () => { await new Promise((r) => setTimeout(r, 60)); });
+let end; const over = new Promise((r) => { end = r; });
+setTimeout(async () => { setTimeout(end, 40); await null; throw new Error('of no test'); }, 20);
+test('not its error', async () => { await over; });
 `,
   'ended.js': `const { test } = require('node:test');
-test('ends first', () => { setTimeout(async () => { await null; throw new Error('late'); }, 5); });
-test('the next one', async () => { await new Promise((r) => setTimeout(r, 40)); });
+let end; const over = new Promise((r) => { end = r; });
+test('ends first', () => { setTimeout(async () => { setTimeout(end, 40); await null; throw new Error('late'); }, 5); });
+test('the next one', async () => { await over; });
 `,
 };
+// Who runs when an error comes is by order, not by a margin: `end` is due after the error only.
 /**
  * A rejection by the `reject` of the program's own `new Promise`: whose it is only Node knows. `one`: the test
  * that runs. Pinned: of `several` none is named, and the one that waits is ended with the program; `ended` made
@@ -147,21 +151,36 @@ test('the next one', () => {});
 `,
   'several.js': `const { describe, it, test } = require('node:test');
 for (const n of [1, 2]) describe('at once ' + n, { concurrency: 2 }, () => {
-  it('waits', (t, done) => { new Promise((_, reject) => setTimeout(reject, 5, new Error('held'))); });
-  it('passes', async () => { await new Promise((r) => setTimeout(r, 40)); });
+  let end; const over = new Promise((r) => { end = r; });
+  it('waits', (t, done) => { new Promise((_, reject) => setTimeout(() => { setTimeout(end, 40); reject(new Error('held')); }, 5)); });
+  it('passes', async () => { await over; });
 });
 test('the next one', () => {});
 `,
   'ended.js': `const { test } = require('node:test');
-test('ends first', () => { new Promise((_, reject) => setTimeout(reject, 20, new Error('late'))); });
-test('the next one', async () => { await new Promise((r) => setTimeout(r, 60)); });
+let end; const over = new Promise((r) => { end = r; });
+test('ends first', () => { new Promise((_, reject) => setTimeout(() => { setTimeout(end, 40); reject(new Error('late')); }, 20)); });
+test('the next one', async () => { await over; });
 `,
   'parent.js': `const { test } = require('node:test');
+let end; const over = new Promise((r) => { end = r; });
 test('parent', async (t) => {
-  new Promise((_, reject) => setTimeout(reject, 10, new Error('of the parent')));
-  await t.test('child', async () => { await new Promise((r) => setTimeout(r, 60)); });
+  new Promise((_, reject) => setTimeout(() => { setTimeout(end, 40); reject(new Error('of the parent')); }, 10));
+  await t.test('child', async () => { await over; });
 });
 `,
+};
+/** Prints what it wrote when it ends; read back, one of the two is another. */
+const SNAPSHOT = {
+  'reporter.cjs': REPORTER,
+  'snap.js': `const { test } = require('node:test');
+test('kept', (t) => { t.assert.snapshot({ a: '\`\${1}' }); t.assert.fileSnapshot([1], 'made/list.json'); });
+test('another', (t) => t.assert.snapshot('new'));
+process.on('exit', () => { for (const path of ['snap.js.snapshot', 'made/list.json']) console.log(require('node:fs').readFileSync(path, 'utf8')); });
+`,
+  'snap.js.snapshot':
+    'exports[`another 1`] = `\n"old"\n`;\n\nexports[`kept 1`] = `\n{\n  "a": "\\`\\${1}"\n}\n`;\n',
+  'made/list.json': '[\n  1\n]',
 };
 const REPORTED = '--test-reporter=./reporter.cjs';
 
@@ -184,6 +203,12 @@ export const commandPrograms = [
     files: HELD_FILES,
     argv: [REPORTED, `${name}.js`],
   })),
+  {
+    name: 'node-test-snapshots-updated',
+    files: SNAPSHOT,
+    argv: [REPORTED, '--test-update-snapshots', 'snap.js'],
+  },
+  { name: 'node-test-snapshots-read', files: SNAPSHOT, argv: [REPORTED, 'snap.js'] },
   // Pinned on no-COI: this page has no rifty Service Worker, so no child process.
   { name: 'node-test-process-per-file', files: FILES, argv: ['--test', REPORTED] },
 ];

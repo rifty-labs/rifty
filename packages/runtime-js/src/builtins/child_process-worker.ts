@@ -1,7 +1,6 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
-import { refuseNodeCoverage } from '../internal/node-command-line.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -194,7 +193,6 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
 export function snapshotChildEnvironment(
   supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
-  node = false,
 ): Record<string, string> {
   const pairs: [string, string][] = [];
   const env: Readonly<Record<string, unknown>> = supplied || inherited;
@@ -204,10 +202,7 @@ export function snapshotChildEnvironment(
     if (value !== undefined) pairs.push([key, `${value as string}`]);
   }
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
-  const snapshot = Object.fromEntries(pairs);
-  // Fail before spawn: a coverage runner could report success even after a child's failure.
-  if (node) refuseNodeCoverage(snapshot);
-  return snapshot;
+  return Object.fromEntries(pairs);
 }
 
 function chunkBytes(chunk: unknown): Uint8Array {
@@ -402,9 +397,8 @@ export function resolveWorkerStdio(
   requested: SpawnStdio | undefined,
   inherited: ParentStdio,
   forkMode: boolean,
-  silent: boolean,
 ): WorkerStdioPlan {
-  let stdio = requested === undefined ? (forkMode && !silent ? 'inherit' : 'pipe') : requested;
+  let stdio = requested === undefined ? (forkMode ? 'inherit' : 'pipe') : requested;
   if (stdio === 'pipe' || stdio === 'ignore' || stdio === 'inherit') {
     stdio = forkMode ? [stdio, stdio, stdio, 'ipc'] : [stdio, stdio, stdio];
   }

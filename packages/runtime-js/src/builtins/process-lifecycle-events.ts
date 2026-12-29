@@ -8,6 +8,7 @@ import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { latePosts } from '../internal/message-port-link.ts';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
+import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { formatFatalReport } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -334,6 +335,7 @@ export class NodeProcessExit {
     )
       throw signal;
 
+    endCoverage(this.#host.process);
     this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;
     this.onEnd?.();

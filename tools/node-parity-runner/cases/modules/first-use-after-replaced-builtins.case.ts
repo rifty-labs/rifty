@@ -74,7 +74,7 @@ export default {
           owners[owner][name] = fail(name);
         }
       }
-      for (let i = 0, all = ['Symbol', 'Map', 'Proxy']; i < all.length; i++) {
+      for (let i = 0, all = ['Symbol', 'Map', 'Set', 'Proxy']; i < all.length; i++) {
         taken[taken.length] = [globalThis, all[i], globalThis[all[i]]];
         globalThis[all[i]] = fail(all[i]);
       }
@@ -90,6 +90,13 @@ export default {
       histogram = createHistogram();
       histogram.record(5);
     }, () => histogram.max);
+    // The global process is the runner's own.
+    const { allowedNodeEnvironmentFlags: allowed } = require('node:process');
+    let flags;
+    first('allowedNodeEnvironmentFlags', () => {
+      replaceMore();
+      flags = allowed.size;
+    }, () => flags);
     // Last: a program's replacements stay, as its comparisons run under them in Node too.
     const util = require('node:util');
     const assert = require('node:assert');

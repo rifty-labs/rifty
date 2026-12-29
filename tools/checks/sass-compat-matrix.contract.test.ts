@@ -6,24 +6,16 @@ const policyUrl = new URL('../shadow-registry/sass-embedded-policy.json', import
 
 interface SassPolicy {
   readonly state: string;
-  readonly version: string;
-  readonly source: Readonly<{ package: string; version: string }>;
-  readonly admission: Readonly<{ kind: string; unsupportedFeature: string }>;
-  readonly acquisition: Readonly<{
-    dependencies: Readonly<Record<string, string>>;
-    optionalDependencies: Readonly<Record<string, string>>;
-    omittedOptionalDependencies: Readonly<Record<string, string>>;
-    peerDependencies: Readonly<Record<string, string>>;
-    bundledDependencies: readonly string[];
-    unsupportedFeature: string;
-  }>;
+  readonly provenVersions: readonly string[];
+  readonly source: string;
+  readonly leftOut: readonly string[];
   readonly facade: Readonly<{
     cjsOmittedExports: readonly string[];
     esmOmittedExports: readonly string[];
     esmUndefinedExports: readonly string[];
     adaptations: readonly Readonly<{ id: string }>[];
   }>;
-  readonly surfaces: readonly Readonly<{ surface: string }>[];
+  readonly surfaces: readonly Readonly<{ surface: string; status: 'supported' | 'partial' }>[];
   readonly divergence: Readonly<{ surface: string }>;
   readonly unsupported: readonly Readonly<
     | { surface: string; kind: 'runtime-throw'; feature: string; notes: string }
@@ -36,25 +28,13 @@ async function policy(): Promise<SassPolicy> {
 }
 
 describe('sass-embedded public compatibility contract', () => {
-  it('pins exact acquisition, the omitted watcher, and every named loud gap', async () => {
+  it('pins the source, the watcher left out, and every named loud gap', async () => {
     const value = await policy();
     expect(['contract-red', 'final-green']).toContain(value.state);
     expect(value).toMatchObject({
-      version: '1.100.0',
-      source: { package: 'sass', version: '1.100.0' },
-      admission: { kind: 'exact-only', unsupportedFeature: 'sass-embedded.version' },
-      acquisition: {
-        dependencies: {
-          chokidar: '^5.0.0',
-          immutable: '^5.1.5',
-          'source-map-js': '>=0.6.2 <2.0.0',
-        },
-        optionalDependencies: {},
-        omittedOptionalDependencies: { '@parcel/watcher': '^2.4.1' },
-        peerDependencies: {},
-        bundledDependencies: [],
-        unsupportedFeature: 'sass-embedded.acquisition',
-      },
+      provenVersions: ['1.100.0', '1.108.2'],
+      source: 'sass',
+      leftOut: ['@parcel/watcher'],
       facade: {
         cjsOmittedExports: ['cli_pkg_main_0_', 'load', 'loadParserExports_'],
         esmOmittedExports: ['parser_'],
@@ -63,6 +43,7 @@ describe('sass-embedded public compatibility contract', () => {
           'CustomFunction',
           'ListSeparator',
           'PromiseOr',
+          'SassModule',
         ],
       },
     });
@@ -97,8 +78,8 @@ describe('sass-embedded public compatibility contract', () => {
     const value = await policy();
     expect(value.state).toBe('final-green');
     const matrix = await readFile(matrixUrl, 'utf8').catch(() => '');
-    for (const { surface } of value.surfaces) {
-      expect(matrix).toContain(`| ${surface} | ⚠️ |`);
+    for (const { surface, status } of value.surfaces) {
+      expect(matrix).toContain(`| ${surface} | ${status === 'supported' ? '✅' : '⚠️'} |`);
     }
     expect(matrix).toContain(`| ${value.divergence.surface} | ⚠️ |`);
     for (const entry of value.unsupported) {

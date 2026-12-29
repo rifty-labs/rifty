@@ -202,20 +202,20 @@ describe('install: the twin checks run on the extracted twin, before any tree wr
 
   // 1.21.7 passes both twin checks, but its node entry lacks bundle, bundleAsync and
   // composeVisitors, which the facade re-exports (fixture `nodeEntryExports`). The twins rifty
-  // runs are the internals shim's proven range, ^1.32.0, gated before any tree write.
+  // runs are of a proven range, ^1.23.0, gated before any tree write.
   it.each([
     ['1.21.7', 'its real package.json', () => JSON.parse(fixture('1.21.7').packageJson)],
     [
-      '1.31.1',
-      "1.33.0's package.json, version 1.31.1",
-      (real: Record<string, unknown>) => ({ ...real, version: '1.31.1' }),
+      '1.22.1',
+      "1.33.0's package.json, version 1.22.1",
+      (real: Record<string, unknown>) => ({ ...real, version: '1.22.1' }),
     ],
   ] as const)(
     "lightningcss@%s (%s over 1.33.0's bytes): refused by the proven-range gate, nothing written",
     async (version, _manifest, manifestOf) => {
       const { outcome, vfs } = await installDoctoredTwin(version, manifestOf);
       expect(outcome).toBe(
-        `Not implemented: shadow-registry.lightningcss@${version} (internals shim is proven for lightningcss-wasm@^1.32.0 only — see docs/public/compat/incompatible-packages.md)`,
+        `Not implemented: shadow-registry.lightningcss@${version} (internals shim is proven for lightningcss-wasm@^1.23.0 only — see docs/public/compat/incompatible-packages.md)`,
       );
       expect(await vfs.exists('/project/node_modules')).toBe(false);
       expect(await vfs.exists('/project/package-lock.json')).toBe(false);

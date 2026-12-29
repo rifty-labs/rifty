@@ -1,0 +1,11 @@
+.card {
+  inset: 0;
+  user-select: none;
+  background: lab(52.2% 40.1 59.9);
+  & .title {
+    margin-inline: 4px;
+  }
+}
+.title {
+  transition: opacity 200ms ease-in-out, transform 200ms ease-in-out;
+}

@@ -9,6 +9,7 @@ import {
   fileURLFromResolvedPath,
   fileURLToPathPosix,
 } from '../internal/posix-file-url.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { nodeSourceMapOver } from './from-file.ts';
 import type { SourceMapClass, SourceMaps } from './node-source-map.ts';
 
@@ -40,5 +41,6 @@ export const openSourceMaps = (exposed: SourceMapClass): SourceMaps =>
     URLConstructor,
     pathToFileURL,
     fileURLToPath: fileURLToPathPosix,
+    covers: coverage.process !== undefined,
     exposed,
   });

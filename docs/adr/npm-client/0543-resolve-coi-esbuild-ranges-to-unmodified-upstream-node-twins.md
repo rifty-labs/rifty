@@ -109,3 +109,23 @@ existing no-COI byte oracle and the Vite starter pin remain independent.
   Node 24.16.0, 1.33.0, 1,000 suspended calls: ~1 ms per call to enter, ~1.2 MiB
   linear memory each. V8 instance count returned to baseline after 900 successes
   and 100 rejections. Remove when upstream passes the native overlap table.
+
+- 2026-12-29 — without COI esbuild takes the requested version too: from the lock, or the newest in range. The exact
+  0.28.0 admission and "a COI lock pin fails by name" are gone for esbuild; lightningcss: the next correction.
+  - The way it runs stays: upstream's Node entry through SW children, its synchronous calls in place, its CLI refused as
+    `esbuild.cli` (ADR-0539 §6). The facade differs from COI's by `lib/in-place.cjs`, which its `lib/main.cjs` loads, and by that CLI.
+  - No version allowlist, as with COI; the synchronous calls of 0.14.27 and older are refused by name. Synchronous calls measured against stock esbuild-wasm on Node 24.16.0, the same
+    answers: 0.17.19, 0.18.20, 0.19.12, 0.20.2, 0.21.5, 0.23.1, 0.24.2, 0.25.0, 0.25.12, 0.27.7, 0.28.0, 0.28.2; the gate
+    keeps 0.21.5, 0.25.12, 0.28.0, 0.28.2 (`esbuild-in-place.test.ts`). In Chromium: `vite build` of Vite 5 and 6 equals
+    Node's (`no-coi-vite-older.spec.ts`).
+  - The binding to the generated 0.28.0 client stays in the recipe and is read by nobody
+    (backlog `distribution/no-coi-activation-bindings-shrink`); it goes with that client.
+- 2026-12-29 — lightningcss has one recipe, for a page with isolation and without: the requested version in `^1.23.0`
+  (was `^1.32.0` with COI, exact 1.32.0 without). 1.23.0 is where the twin has a Node entry with all the facade
+  re-exports. Against native on Node 24.16.0 `transform`, CSS modules and `bundleAsync` are equal at 1.23.0, 1.25.1,
+  1.27.0, 1.28.2, 1.29.3, 1.30.2, 1.31.1, 1.32.0 and 1.33.0; the gate keeps `lightningcss-verified.json`.
+  - The refusal it replaces was the only end by name a new Vite 8 had without COI. So `@rolldown/binding-wasm32-wasi`
+    is refused where it runs there, `worker_threads.Worker.shared-memory`: started, its wasm waits for ever for a
+    thread. In place of its file runs one that writes the refusal and exits with 1; its path resolves. Thrown, the
+    refusal was lost: rolldown 1.0.3 (Vite 8.0.16) drops what its binding throws.
+    `npm install` passes and warns: what needs no rolldown runs.

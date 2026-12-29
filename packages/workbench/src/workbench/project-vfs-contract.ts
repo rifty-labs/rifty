@@ -44,14 +44,18 @@ export interface VfsSnapshotFrame extends OwnerVfsRevisionFrame {
   readonly nodeModulesPresent: boolean;
 }
 
-/** One ordinary file and its existing directory ancestors, outermost first (ADR-0611). */
+/** One ordinary file, link or empty directory (ADR-0741) and its existing directory ancestors, outermost
+ * first (ADR-0611). */
 export interface VfsFileUpdate extends OwnerVfsRevisionFrame {
   readonly type: 'file-update';
   readonly root: string;
   readonly entries: readonly VfsSnapshotEntry[];
 }
 
-/** Existing visible directory ancestors whose versions changed beneath excluded dirs. */
+/**
+ * Existing visible directory ancestors whose versions changed beneath excluded dirs.
+ * None for a removal or move beneath one at the root: its facts alone (ADR-0741).
+ */
 export interface VfsDirVersionsUpdate extends OwnerVfsRevisionFrame {
   readonly type: 'dir-versions';
   readonly root: string;

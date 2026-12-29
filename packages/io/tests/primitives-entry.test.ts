@@ -62,6 +62,7 @@ const PROGRAM_ONLY = [
   'isUtf8',
   'isWritable',
   'kCloneable',
+  'kConnect',
   'kDisallowCloneAndTransfer',
   'kEnhanceStackBeforeInspector',
   'kTransferable',
