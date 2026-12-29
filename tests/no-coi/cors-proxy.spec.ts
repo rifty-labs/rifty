@@ -13,7 +13,10 @@ import { expect, test } from './fixtures/test.ts';
 
 test.use({
   launchOptions: {
-    args: ['--host-resolver-rules=MAP proxy.test 127.0.0.1', '--no-proxy-server'],
+    args: [
+      '--host-resolver-rules=MAP proxy.test 127.0.0.1, MAP open.test 127.0.0.1, MAP next.test 127.0.0.1',
+      '--no-proxy-server',
+    ],
   },
   ignoreHTTPSErrors: true,
 });
@@ -39,9 +42,18 @@ test.beforeAll(async () => {
   server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) });
   server.on('request', async (req, res) => {
     const url = new URL(req.url, 'https://proxy.test');
+    const login = req.headers.authorization ?? 'no login';
+    // Two sites that let a page read them.
+    const own = /^(open|next)\.test(:\d+)$/.exec(String(req.headers[':authority']));
+    if (own && req.method !== 'OPTIONS') {
+      seen.push(`${own[1]} itself, ${login}`);
+      res.setHeader('access-control-allow-origin', '*');
+      if (own[1] === 'next') return res.end('after');
+      return res.writeHead(302, { location: `https://next.test${own[2]}/` }).end();
+    }
     const [, host = '', path = ''] = /^\/cors\/([^/]+)(\/.*)$/.exec(url.pathname) ?? [];
     res.setHeader('access-control-allow-origin', '*');
-    res.setHeader('access-control-allow-headers', '*');
+    res.setHeader('access-control-allow-headers', '*, authorization');
     if (req.method === 'OPTIONS') return res.end();
     const { cookie, referer, authorization } = req.headers;
     seen.push(`${req.method} ${host}${path}${url.search}`);
@@ -113,9 +125,10 @@ for (const coi of [true, false])
   test(`a site without CORS answers through the host's proxy (COI ${coi})`, async ({ page }) => {
     test.setTimeout(120_000);
     const { port } = server.address() as AddressInfo;
+    const open = [`https://open.test:${port}`, `https://next.test:${port}`];
     const corsProxy = {
       url: `https://proxy.test:${port}/cors/`,
-      origins: ['https://site.test', 'https://files.test'],
+      origins: ['https://site.test', 'https://files.test', ...open],
     };
     await page.goto(coi ? oracle : '/no-coi-harness.html');
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(coi);
@@ -182,6 +195,15 @@ for (const coi of [true, false])
         ...['GET site.test/a?b=c', 'GET site.test/a?b=c', ...moved, ...moved],
         ...['GET site.test/direct', ...away, ...away],
       ]);
+
+      // With a login a listed site is asked itself; the site it sends on to gets no login, nor does the proxy.
+      seen.length = 0;
+      const moved2 = await run(
+        `node -e "const u='${open[0]}/', headers={authorization:'Bearer t'};fetch(u,{headers}).then(async(r)=>{console.log(await r.text(), r.url);require('https').get(u,{headers},(r)=>r.on('data',(d)=>console.log(String(d))))})"`,
+      );
+      expect(moved2).toEqual({ exit: 0, out: `after ${open[1]}/\nafter\n` });
+      const asked = ['open itself, Bearer t', 'next itself, no login'];
+      expect(seen).toEqual([...asked, ...asked]);
 
       seen.length = 0;
       const clone = await run('git clone https://site.test/repo.git copy');
