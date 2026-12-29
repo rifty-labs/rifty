@@ -17,4 +17,4 @@ self.addEventListener('message', ({ data }) => {
 });
 globalThis.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) =>
   bound !== undefined && ms === bound ? 0 : host(run, ms, ...args)) as typeof setTimeout;
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');
