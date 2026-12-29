@@ -180,6 +180,11 @@ const ROWS: Record<string, Row> = {
     setup: ['tag mine', ...MAPS(TRACKED, '+refs/tags/*:refs/tags/*')],
     lines: ['fetch --prune'],
   },
+  'pruned: a tag the server has stays under a line that puts branches among the tags': {
+    first: ['tag v1', 'tag old'],
+    setup: ['tag vmine', ...MAPS(TRACKED, '+refs/heads/v*:refs/tags/v*')],
+    lines: ['fetch --prune'],
+  },
   'pruned: the current branch where the server has none such': {
     setup: ['checkout -b feature', 'commit --allow-empty -m mine', ...MAPS(MIRROR)],
     lines: ['fetch --prune'],
