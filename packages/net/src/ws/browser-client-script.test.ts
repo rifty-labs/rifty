@@ -553,6 +553,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly url?: string;
     readonly protocols?: readonly string[];
     readonly headers?: readonly string[];
+    readonly tls?: boolean;
   }
 
   function ackingPeer(guestPort: number): {
@@ -925,8 +926,9 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         ws.close();
       }
       const headers = ['Origin', 'http://localhost:9042'];
+      // The scheme of the site: it tells nothing of the server.
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers, tls: false }),
       ]);
       expect(other.opens).toEqual([
         expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
@@ -938,26 +940,24 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('refuses `wss:` on a site without TLS: no server of a project has it', async () => {
+  // webpack-dev-server writes it into its client with `--server-type https`.
+  it('tells the server of `wss:` on a site without TLS', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9046/' });
-    const peer = ackingPeer(9046);
+    const [own, other] = [ackingPeer(9046), ackingPeer(9056)];
 
     try {
       new Function(webSocketBridgeClientScript({ previewPort: 9046 }))();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
-      for (const url of ['wss://localhost:9046/', 'wss://localhost:5174/']) {
+      for (const url of ['wss://localhost:9046/ws', 'wss://localhost:9056/ws']) {
         const ws = new BrowserWebSocket(url);
-        const told: string[] = [];
-        ws.addEventListener('error', () => told.push('error'));
-        const closed = new Promise<number>((resolve) =>
-          ws.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
-        );
-        expect(await closed).toBe(1006);
-        expect(told).toEqual(['error']);
+        await expect(openOrClose(ws), url).resolves.toBe('open');
+        ws.close();
       }
-      expect(peer.opens).toEqual([]);
+      expect(own.opens).toMatchObject([{ url: 'ws://localhost:9046/ws', tls: true }]);
+      expect(other.opens).toMatchObject([{ url: 'ws://localhost:9056/ws', tls: true }]);
     } finally {
-      peer.close();
+      own.close();
+      other.close();
       restore();
     }
   });

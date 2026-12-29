@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { askedRedirect, redirectIntoPreview } from '../src/preview-redirect.ts';
 
-/** The page of 5173 shows no prefix; the project listens on 3000 and 80 too. */
+/** The page of 5173 shows no prefix; the project listens on 3000, with TLS, and 80 too. */
 const location = async (value: string, status = 302): Promise<string | null> => {
   const response = await redirectIntoPreview(
     new Response(null, { status, headers: { location: value } }),
     'http://localhost:5173/a/b?q',
-    async (port) => [80, 3000, 5173].includes(port),
+    async (port, tls) => (tls ? [3000] : [80, 3000, 5173]).includes(port),
     (port) => (port === 5173 ? 'http://x' : `http://x/preview/${port}`),
   );
   return response.headers.get('location');
@@ -22,6 +22,7 @@ describe('where a redirect of the project leads in the preview', () => {
     ['http://127.0.0.1:5173/x', 'http://x/x'],
     ['http://[::1]:3000/x', 'http://x/preview/3000/x'],
     ['http://localhost/x', 'http://x/preview/80/x'],
+    ['https://localhost:3000/x?y', 'http://x/preview/3000/x?y'],
     ['//localhost:3000/x', 'http://x/preview/3000/x'],
     ['/x', 'http://x/x'],
     ['c', 'http://x/a/c'],
@@ -83,10 +84,10 @@ describe('what a page asks for with its own navigation to a localhost address', 
       307,
       'http://localhost:3000/a?b=1&c#d',
     ]);
+    expect(asked(to('https://localhost:3000/'))).toEqual([307, 'https://localhost:3000/']);
   });
 
   it.each([
-    to('https://localhost:3000/'),
     to('http://other.test/'),
     to('http://localhost.other.test/'),
     to('javascript:alert(1)'),

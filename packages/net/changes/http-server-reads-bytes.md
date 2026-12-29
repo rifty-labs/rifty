@@ -1,0 +1,2 @@
+- `http.Server` listens on a path: `server.listen('/tmp/app.sock')`, Express's and Fastify's too, and `http.request({ socketPath })`, axios, got and undici reach it from any process of the project. Both threw `NotImplementedError`.
+- `httpServer.emit('connection', stream)` reads HTTP/1.1 off any `Duplex`: a child's pipes, a socket a `net.Server` hands on. Node's own connection listener and parser: pipelining, `Expect`, `CONNECT`, upgrades, header limits, `408`, `431`, `'clientError'`. It threw `http.Server.connection`. `http._connectionListener` is there.

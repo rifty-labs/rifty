@@ -25,7 +25,8 @@
     "./runtime": "./src/runtime/index.ts",
     "./runtime/common": "./src/runtime/common.ts",
     "./twins": "./src/twins/index.ts",
-    "./runtime/twin-triggers": "./src/runtime/twin-triggers.ts"
+    "./runtime/twin-triggers": "./src/runtime/twin-triggers.ts",
+    "./runtime/threaded-bindings": "./src/runtime/threaded-bindings.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -57,6 +58,10 @@
       "./runtime/twin-triggers": {
         "types": "./dist/runtime/twin-triggers.d.ts",
         "import": "./dist/runtime/twin-triggers.js"
+      },
+      "./runtime/threaded-bindings": {
+        "types": "./dist/runtime/threaded-bindings.d.ts",
+        "import": "./dist/runtime/threaded-bindings.js"
       }
     }
   },

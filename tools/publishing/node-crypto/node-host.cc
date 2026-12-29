@@ -1,6 +1,7 @@
 // The exports the JS side calls, and the parts of node-host.h that need the whole of it.
 #include "crypto/crypto_cipher.h"
 #include "crypto/crypto_common.h"
+#include "crypto/crypto_context.h"
 #include "crypto/crypto_dh.h"
 #include "crypto/crypto_dsa.h"
 #include "crypto/crypto_ec.h"
@@ -14,7 +15,10 @@
 #include "crypto/crypto_scrypt.h"
 #include "crypto/crypto_sig.h"
 #include "crypto/crypto_timing.h"
+#include "crypto/crypto_tls.h"
 #include "crypto/crypto_util.h"
+#include "crypto/crypto_x509.h"
+#include "js_stream.h"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
@@ -23,6 +27,11 @@ using Copies = std::vector<void*>;
 /** Those of the call in progress; a nested call (Node's C++ constructing a wrapper) has its own. */
 Copies copies;
 std::unordered_map<void*, Copies> owned;
+struct Fresh {
+  Handle buffer;
+  char* bytes;
+};
+std::vector<Fresh> fresh;
 void FreeAll(const Copies& list) {
   for (void* copy : list) free(copy);
 }
@@ -35,6 +44,24 @@ void* HostCallCopy(Handle bytes) {
   host_read_bytes(bytes, static_cast<char*>(copy));
   copies.push_back(copy);
   return copy;
+}
+void HostMarkFresh(Handle buffer) { fresh.push_back({buffer, nullptr}); }
+void* HostFreshBytes(Handle buffer) {
+  for (Fresh& made : fresh) {
+    if (made.buffer != buffer) continue;
+    if (made.bytes == nullptr) made.bytes = static_cast<char*>(calloc(host_byte_length(buffer) + 1, 1));
+    CHECK_NOT_NULL(made.bytes);
+    return made.bytes;
+  }
+  return nullptr;
+}
+void HostFlushFresh() {
+  for (const Fresh& made : fresh) {
+    if (made.bytes == nullptr) continue;
+    host_write_bytes(made.buffer, made.bytes);
+    free(made.bytes);
+  }
+  fresh.clear();
 }
 void HostFreeCopies(void* owner) {
   if (auto node = owned.extract(owner)) FreeAll(node.mapped());
@@ -82,45 +109,14 @@ v8::MaybeLocal<v8::Value> ToV8Value(v8::Local<v8::Context>, const std::vector<st
   return v8::Local<v8::Value>(host_new_array(handles.data(), handles.size()));
 }
 
-namespace crypto {
-// src/crypto/crypto_common.cc, whose other functions read certificates and TLS sessions.
-v8::MaybeLocal<v8::Object> ECPointToBuffer(Environment* env, const EC_GROUP* group,
-                                           const EC_POINT* point, point_conversion_form_t form) {
-  size_t len = EC_POINT_point2oct(group, point, form, nullptr, 0, nullptr);
-  if (len == 0) {
-    THROW_ERR_CRYPTO_OPERATION_FAILED(env, "Failed to get public key length");
-    return {};
-  }
-  std::string bytes(len, '\0');
-  len = EC_POINT_point2oct(group, point, form, reinterpret_cast<unsigned char*>(bytes.data()), len,
-                           nullptr);
-  if (len == 0) {
-    THROW_ERR_CRYPTO_OPERATION_FAILED(env, "Failed to get public key");
-    return {};
-  }
-  return Buffer::Copy(env, bytes.data(), len);
-}
-}  // namespace crypto
 }  // namespace node
-
-// No TLS in this module: `getSSLCiphers` and `getOpenSSLSecLevelCrypto`, which no landed member
-// calls, find no SSL_CTX and throw.
-extern "C" {
-const SSL_METHOD* TLS_method() { return nullptr; }
-SSL_CTX* SSL_CTX_new(const SSL_METHOD*) { return nullptr; }
-void SSL_CTX_free(SSL_CTX*) {}
-SSL* SSL_new(SSL_CTX*) { return nullptr; }
-void SSL_free(SSL*) {}
-int SSL_get_security_level(const SSL*) { return 0; }
-STACK_OF(SSL_CIPHER) * SSL_get_ciphers(const SSL*) { return nullptr; }
-const char* SSL_CIPHER_get_name(const SSL_CIPHER*) { return nullptr; }
-}
 
 /** One call of a bound function: `args` as FunctionCallbackInfo lays them out. */
 EXPORT(invoke) Handle Invoke(v8::FunctionCallback callback, Handle args, int length, bool construct) {
   Copies outer = std::exchange(copies, {});
   Handle result = kUndefined;
   callback(v8::FunctionCallbackInfo<v8::Value>(args, length, construct, &result));
+  HostFlushFresh();
   void* native = construct && !copies.empty() ? host_native(args - 1) : nullptr;
   if (native != nullptr) owned[native] = std::move(copies);
   else FreeAll(copies);
@@ -157,4 +153,17 @@ EXPORT(initialize) void Initialize(Handle target_handle) {
   Timing::Initialize(env, target);
   Util::Initialize(env, target);
   Verify::Initialize(env, target);
+  SecureContext::Initialize(env, target);
+  X509Certificate::Initialize(env, target);
+}
+/** `internalBinding('tls_wrap')` and `internalBinding('js_stream')`. */
+EXPORT(initialize_tls) void InitializeTls(Handle tls_wrap, Handle js_stream) {
+  const v8::Local<v8::Context> context;
+  node::crypto::TLSWrap::Initialize(v8::Local<v8::Object>(tls_wrap), {}, context, nullptr);
+  node::JSStream::Initialize(v8::Local<v8::Object>(js_stream), {}, context, nullptr);
+}
+EXPORT(run_immediate) void RunImmediate(std::function<void()>* run) {
+  (*run)();
+  HostFlushFresh();
+  delete run;
 }

@@ -51,7 +51,8 @@ flattened to an object, a server process's death unseen.
    rest carry meaning the caller would lose: they still reject (`cookie`, `origin`, `referer` no longer, since
    2026-12-29: ADR-0541). On a loopback request nothing is
    forbidden.
-6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181).
+6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181). Corrected by ADR-0739: it goes to
+   the project's port too, by a TLS client that checks the certificate.
 
 ## Consequences
 

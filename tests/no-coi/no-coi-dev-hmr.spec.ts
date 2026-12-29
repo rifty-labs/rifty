@@ -1174,6 +1174,11 @@ test('memory-backend restart restores the installed tree before resident relaunc
 test('real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED', async ({
   page,
 }) => {
+  // Vite imports `process`, and `import` takes the value of each name: its options' file stays unread (ADR-0640).
+  const optionFiles: string[] = [];
+  page.context().on('request', (request) => {
+    if (request.url().includes('/node-options')) optionFiles.push(request.url());
+  });
   await bootSandbox(page);
   const restartRegistryRequests: string[] = [];
   const trackRestartRequest = (request: Request): void => {
@@ -1332,6 +1337,7 @@ test('real Vite HMR survives explicit wedge restart and reports the dirty bounda
       workerCount: 4,
     });
     expect(restartRegistryRequests).toEqual([]);
+    expect(optionFiles.filter((url) => url.endsWith('.js'))).toEqual([]);
   } finally {
     page.off('request', trackRestartRequest);
     await disposeSandbox(page);

@@ -31,6 +31,7 @@ export {
   exchangeOver,
   isLoopbackHost,
   isLoopbackUrl,
+  kConnect,
   registerHttpExchange,
   type HttpExchange,
   type HttpExchangeAnswer,

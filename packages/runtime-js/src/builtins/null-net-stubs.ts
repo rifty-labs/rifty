@@ -8,24 +8,23 @@
  */
 import {
   NotImplementedError,
-  connectHttpTls,
   deferTick,
   dnsExports,
+  loadBuiltin,
   nodeInternals,
   noteDnsLookup,
   primordials,
-  tlsDefaults,
 } from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { constants as cryptoConstants } from './crypto-constants.ts';
 import { wrapFunction } from './host-async-hold.ts';
 import { http2Constants } from './http2-constants.ts';
-import { lateMembers, lateOf } from './node-members/index.ts';
+import { lateFrom } from './node-members/index.ts';
 import { nodeSockets } from './node-sockets/index.ts';
 import { askPool } from './pool-request.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
+import { publicNodeProcess } from './process-public.ts';
 import { deprecate } from './util.ts';
 
 const notImpl = (feature: string) => () => {
@@ -129,7 +128,7 @@ function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R
 type Kind = 'callback' | 'promise';
 /** Node's `Resolver`, and its functions over one that all of a program's share. */
 const resolver = (kind: Kind) =>
-  lateOf(() => ({ Resolver: nodeSockets().resolvers.classes[kind] }), 'Resolver');
+  lateFrom(() => ({ Resolver: nodeSockets().resolvers.classes[kind] }), 'Resolver');
 const setServers = (kind: Kind) =>
   asNode('defaultResolverSetServers', 1, (servers) =>
     nodeSockets().resolvers.setServers(nodeStartupOptions(), kind, servers),
@@ -266,31 +265,6 @@ export function childDnsModule(run: <T>(call: () => T) => T): typeof dns {
   return bound({ ...shipped, promises: bound(shipped.promises) });
 }
 
-// `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
-tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
-
-export const createTls = (): Record<string, unknown> => {
-  const late = lateMembers(
-    (all) => all.tls,
-    'TLSSocket Server SecureContext createSecureContext checkServerIdentity',
-  );
-  tlsDefaults.checkServerIdentity = late.checkServerIdentity;
-  return {
-    createServer: notImpl('tls.createServer'),
-    connect(...args: unknown[]) {
-      if (!connectHttpTls) throw new NotImplementedError('tls.connect');
-      return connectHttpTls(...args);
-    },
-    ...late,
-    CLIENT_RENEG_LIMIT: 3,
-    CLIENT_RENEG_WINDOW: 600,
-    DEFAULT_CIPHERS: tlsDefaults.ciphers,
-    DEFAULT_ECDH_CURVE: 'auto',
-    DEFAULT_MIN_VERSION: 'TLSv1.2',
-    DEFAULT_MAX_VERSION: 'TLSv1.3',
-  };
-};
-
 // `node:http2`: HTTP/2 multiplexes frames over one raw TCP/TLS connection, but
 // the browser/WASI realm has no raw socket API (rifty's `node:http` runs over the
 // page<->SW port registry; `node:tls`/raw `node:net` connect already loud-throw),
@@ -322,7 +296,32 @@ export const createHttp2 = () => ({
   connect: notImpl('http2.connect'),
   constants: http2Constants(),
   createServer: notImpl('http2.createServer'),
-  createSecureServer: notImpl('http2.createSecureServer'),
+  /** HTTP/1.1 alone, where the program takes it: Vite's HTTPS server (ADR-0739). */
+  createSecureServer(options?: { allowHTTP1?: boolean }, listener?: unknown): object {
+    if (options?.allowHTTP1 !== true)
+      throw new NotImplementedError(
+        'http2.createSecureServer',
+        'only with `allowHTTP1: true`, over HTTP/1.1',
+      );
+    const https = loadBuiltin('https') as {
+      createServer(...args: unknown[]): {
+        on(event: 'newListener', heard: (event: unknown) => void): object;
+        off(event: 'newListener', heard: (event: unknown) => void): object;
+      };
+    };
+    // As in Node the program's own list is not asked; `h2` is none of it here.
+    const server = https.createServer({ ...options, ALPNProtocols: ['http/1.1'] }, listener);
+    // A program may answer there alone.
+    const heard = (event: unknown): void => {
+      if (event !== 'stream' && event !== 'session') return;
+      server.off('newListener', heard);
+      (publicNodeProcess() as { emitWarning(text: string): void }).emitWarning(
+        `http2: '${event}' never comes, this server speaks HTTP/1.1 alone; answer in 'request'`,
+      );
+    };
+    server.on('newListener', heard);
+    return server;
+  },
   /** nghttp2's own: `@grpc/grpc-js` reads them before it connects. */
   getDefaultSettings: () => ({
     __proto__: null,
