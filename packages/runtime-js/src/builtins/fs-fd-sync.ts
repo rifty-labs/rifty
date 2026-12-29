@@ -5,7 +5,9 @@
  */
 
 import { NotImplementedError, unpooledFromString } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs/internal';
+import type { OpenFile } from '@riftydev/vfs';
+import { VfsError, linkStore } from '@riftydev/vfs/internal';
+import { openForWrite } from '../ipc/fs-rpc-protocol.ts';
 import type { Encoding } from './buffer.ts';
 import { notBytes, validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
@@ -321,14 +323,30 @@ export function writeBytesAt(
   return bytes.byteLength;
 }
 
-export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
-  const parsed = parseOpenFlags(flags);
-  const created = masked(parseFileMode(mode, 'mode', 0o666));
-  // Linux takes the descriptor before it looks at the path: nothing is created.
-  if (fdTable.size >= FD_LIMIT) throw fsError('EMFILE', pathToString(p), 'open');
+/**
+ * An open for writing in one exchange with a remote store, or `null`: links, directories, `.`/`..`, a
+ * slashed name and every refusal that comes before a change are {@link openPreflight}'s.
+ */
+function openInOneCall(p: PathLike, parsed: ParsedOpenFlags, mode: number): OpenFile | null {
+  if (!parsed.writable || parsed.directory) return null;
+  return withSyscall('open', p, () => {
+    const { entry, name, slashed } = asked(p);
+    if (slashed || name === '.' || entry.includes('..')) return null;
+    const { create, truncate } = parsed;
+    // An exclusive create stays the separate calls'.
+    if (create && parsed.exclusive) return null;
+    const write = { create, truncate, mode };
+    return openForWrite(linkStore(syncMirror()), entry, write);
+  });
+}
+
+/** open(2)'s file: what is at `p` checked, made with `created` when missing, emptied with `O_TRUNC`. */
+export function openFile(p: PathLike, parsed: ParsedOpenFlags, created: number): OpenFile {
+  const opened = openInOneCall(p, parsed, created);
+  if (opened !== null) return opened;
   const { existed } = openPreflight(p, { ...parsed, truncate: false }, created);
   // Taken first, then emptied: a file another process puts at the path meanwhile is the one opened.
-  const file = withSyscall('open', p, () => {
+  return withSyscall('open', p, () => {
     const taken = syncMirror().openFileSync(resolvePath(p));
     try {
       if (parsed.truncate && existed) taken.truncateSync(0);
@@ -338,6 +356,14 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | st
       throw error;
     }
   });
+}
+
+export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
+  const parsed = parseOpenFlags(flags);
+  const created = masked(parseFileMode(mode, 'mode', 0o666));
+  // Linux takes the descriptor before it looks at the path: nothing is created.
+  if (fdTable.size >= FD_LIMIT) throw fsError('EMFILE', pathToString(p), 'open');
+  const file = openFile(p, parsed, created);
   const fd = nextFd++;
   fdTable.set(fd, {
     file,

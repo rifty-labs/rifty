@@ -5,14 +5,16 @@
  */
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, OpenFile, VfsMutationGuard } from '@riftydev/vfs';
-import { guardVfsMutations } from '@riftydev/vfs/internal';
+import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
   type FsFdRequest,
+  type FsOpenForWrite,
   type FsOpenReply,
   type FsOpenRequest,
   decodeFsReadRangeRequest,
   decodeFsWriteRangeRequest,
+  isWriteOpener,
 } from './fs-rpc-protocol.ts';
 
 type Table = Map<number, OpenFile>;
@@ -48,6 +50,23 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
   return file;
 }
 
+/**
+ * What an open for writing meets: a plain file it may take, a free name it may make, or anything else
+ * (a link, a directory, a socket, a refusal).
+ */
+function writeTarget(
+  vfs: FsSync,
+  path: string,
+  { create }: FsOpenForWrite,
+): 'file' | 'free' | 'other' {
+  try {
+    const { isFile, socket } = vfs.statSync(path);
+    return isFile && socket === undefined ? 'file' : 'other';
+  } catch (error) {
+    return create && error instanceof VfsError && error.code === 'ENOENT' ? 'free' : 'other';
+  }
+}
+
 export function installFsFdHandlers(
   dispatcher: Pick<SyncRpcDispatcher, 'register'>,
   getVfs: () => FsSync,
@@ -69,17 +88,58 @@ export function installFsFdHandlers(
     });
   };
 
-  dispatcher.register(FS_METHODS.open, (payload, caller): FsOpenReply => {
-    const { path, closed } = payload as FsOpenRequest;
-    if (typeof path !== 'string' || !Array.isArray(closed))
-      throw new TypeError('fs.open: a path and the closed handles');
-    const table = tableOf(caller);
-    close(table, closed);
-    const file = getVfs().openFileSync(path);
-    const id = nextId++;
-    table.set(id, file);
-    return { id, ino: file.ino };
-  });
+  dispatcher.register(
+    FS_METHODS.open,
+    (payload, caller): FsOpenReply | null | Promise<FsOpenReply | null> => {
+      const { path, closed, write } = payload as FsOpenRequest;
+      if (typeof path !== 'string' || !Array.isArray(closed))
+        throw new TypeError('fs.open: a path and the closed handles');
+      const table = tableOf(caller);
+      close(table, closed);
+      const vfs = getVfs();
+      const id = nextId++;
+      const put = (file: OpenFile): FsOpenReply => {
+        table.set(id, file);
+        return { id, ino: file.ino };
+      };
+      if (write === undefined) return put(vfs.openFileSync(path));
+      // A relay's store is another realm's: one exchange there too.
+      if (isWriteOpener(vfs)) {
+        const file = vfs.openForWriteSync(path, write);
+        return file && put(file);
+      }
+      /** Refused, now or by the guard later: the caller learns no id, its file is closed. */
+      const refused = (error: unknown): never => {
+        close(table, [id]);
+        throw error;
+      };
+      const target = writeTarget(vfs, path, write);
+      if (target === 'other') return null;
+      try {
+        let done: FsOpenReply | null | Promise<FsOpenReply | null>;
+        if (target === 'file') {
+          const file = vfs.openFileSync(path);
+          const reply = put(file);
+          if (!write.truncate) return reply;
+          done = change(caller, file, 'write', () => {
+            file.truncateSync(0);
+            return reply;
+          });
+        } else {
+          done = guardVfsMutations(guard, [{ kind: 'write', path }], () => {
+            caller?.detached?.throwIfAborted();
+            // Another program's file, made while the guard held this one.
+            if (writeTarget(vfs, path, write) !== 'free') return null;
+            vfs.writeFileSync(path, new Uint8Array(), write.mode);
+            return put(vfs.openFileSync(path));
+          });
+        }
+        return done instanceof Promise ? done.catch(refused) : done;
+      } catch (error) {
+        return refused(error);
+      }
+    },
+  );
 
   dispatcher.register(
     FS_METHODS.fdRead,

@@ -1,0 +1,332 @@
+/**
+ * `fs.open` with `write` (ADR-0645): the look, the create or the truncate, and the open are one exchange.
+ * Another guest between a guest's exchanges, the owner's guard holding or refusing the change, the store
+ * refusing it, the guest's end meanwhile.
+ */
+import type { SyncRpcCallerContext } from '@riftydev/kernel';
+import { type FsSync, type OpenFile, OpfsFsSync, type VfsMutationGuard } from '@riftydev/vfs';
+import {
+  MemoryFsSync,
+  VfsError,
+  layeredFile,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from '../builtins/fs.ts';
+import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
+import type { FsOpenForWrite } from './fs-rpc-protocol.ts';
+import { createTestSyncRpcFs } from './sync-rpc-fs-test-api.ts';
+import type { SyncRpcFsSync } from './sync-rpc-fs.ts';
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+const read = (store: FsSync, path: string) =>
+  store.existsSync(path) ? new TextDecoder().decode(store.readFileBytesSync(path)) : null;
+const code = (run: () => unknown): string => {
+  try {
+    run();
+    return 'ok';
+  } catch (error) {
+    const { code, syscall } = error as NodeJS.ErrnoException;
+    return `${code} ${syscall}`;
+  }
+};
+
+type Handler = (payload: unknown, caller?: SyncRpcCallerContext) => unknown;
+interface Hooks {
+  readonly guard?: VfsMutationGuard;
+  /** A store call of the owner's: `throw`s to refuse it. */
+  readonly store?: (call: string, path: string) => void;
+}
+
+/** A store served to guests; `held`: its files opened and not closed. */
+function owner({ guard, store: hook }: Hooks = {}) {
+  const store = new MemoryFsSync();
+  store.mkdirSync('/d', {});
+  store.writeFileSync('/f', bytes('OLD'));
+  const held: string[] = [];
+  const seen = new Proxy<FsSync>(store, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        hook?.(String(key), String(args[0]));
+        const reply = Reflect.apply(value, target, args);
+        if (key !== 'openFileSync') return reply;
+        const path = String(args[0]);
+        held.push(path);
+        const file = layeredFile(reply as OpenFile, {
+          change: (at, _kind, run) => {
+            hook?.('change', at);
+            return run();
+          },
+        });
+        return {
+          ...file,
+          closeSync: () => {
+            held.splice(held.indexOf(path), 1);
+            file.closeSync();
+          },
+        };
+      };
+    },
+  });
+  const handlers = new Map<string, Handler>();
+  installRuntimeJsFsHandlers(
+    { register: (method: string, handler: Handler) => handlers.set(method, handler) } as never,
+    () => seen,
+    guard,
+  );
+  const guest = (between?: (exchange: number) => void) => {
+    const lifetime = new AbortController();
+    const caller: SyncRpcCallerContext = { callerPid: 1, detached: lifetime.signal };
+    let exchanges = 0;
+    const call = (method: string, payload: unknown) => {
+      // An answer that is an error is an exchange too.
+      try {
+        return (handlers.get(method) as Handler)(payload, caller);
+      } finally {
+        between?.(++exchanges);
+      }
+    };
+    const open = (path: string, write: Partial<FsOpenForWrite>) =>
+      call('fs.open', {
+        path,
+        closed: [],
+        write: { create: true, truncate: false, mode: 0o640, ...write },
+      }) as { id: number } | null | Promise<{ id: number } | null>;
+    return { fs: createTestSyncRpcFs(call), call, open, end: () => lifetime.abort() };
+  };
+  return { store, held, guest };
+}
+
+afterEach(() => resetSyncMirror());
+
+describe('another guest between any two exchanges of an open', () => {
+  /** `openSync` of `path` and one byte by its descriptor; `other` acts after exchange `at`. */
+  function opened(path: string, flags: string, at: number, other: (store: FsSync) => void) {
+    const { store, guest } = owner();
+    setSyncMirror(guest((exchange) => exchange === at && other(store)).fs);
+    const answer = code(() => fs.writeSync(fs.openSync(path, flags), 'Z'));
+    return { store, answer };
+  }
+
+  // Node: the descriptor is the file the open made; the one renamed over its name is not written.
+  it.each(['w', 'w+', 'a+'])("'%s' of a new name: a file renamed over it stands", (flags) => {
+    const rows = [1, 2, 3, 4, 5].map((at) => {
+      const { store, answer } = opened('/n', flags, at, (s) => {
+        if (!s.existsSync('/n')) return;
+        s.writeFileSync('/other', bytes('OTHER'));
+        s.renameSync('/other', '/n');
+      });
+      return `${answer} ${read(store, '/n')}`;
+    });
+    // After the open, after the write, never between: there are no more exchanges.
+    expect(rows).toEqual(['ok OTHER', 'ok OTHER', 'ok Z', 'ok Z', 'ok Z']);
+  });
+
+  it.each(['w', 'a', 'w+', 'r+'])("'%s' of a file renamed away meanwhile: no error", (flags) => {
+    for (const at of [1, 2, 3]) {
+      const { answer } = opened('/f', flags, at, (s) => s.renameSync('/f', '/f.1'));
+      expect(`${at} ${answer}`).toBe(`${at} ok`);
+    }
+  });
+});
+
+describe('under the owner’s guard', () => {
+  /** The guard asked, `apply` run when `free` is called; `after`: what it answers then. */
+  function guarded(after?: () => void) {
+    const asked: string[] = [];
+    let free!: () => void;
+    const released = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    const o = owner({
+      guard: async (intents, apply) => {
+        asked.push(...intents.map((i) => `${i.kind} ${'path' in i ? i.path : ''}`));
+        await released;
+        const reply = await apply();
+        after?.();
+        return reply;
+      },
+    });
+    return { ...o, asked, free };
+  }
+
+  it('is asked once for a file made and once for one emptied, for nothing else', () => {
+    const asked: string[] = [];
+    const { store, guest } = owner({
+      guard: (intents, apply) => {
+        asked.push(...intents.map((i) => `${i.kind} ${'path' in i ? i.path : ''}`));
+        return apply();
+      },
+    });
+    const { open } = guest();
+    const row = (path: string, write: Partial<FsOpenForWrite>) => {
+      asked.length = 0;
+      const reply = open(path, write);
+      return `${reply === null ? 'separate calls' : 'opened'}: ${asked.join()}`;
+    };
+    expect([
+      row('/n', {}),
+      row('/f', { truncate: true }),
+      row('/f', {}),
+      row('/f', { create: false }),
+      row('/d', { truncate: true }),
+      row('/none', { create: false, truncate: true }),
+      row('/f/x', {}),
+    ]).toEqual([
+      'opened: write /n',
+      'opened: write /f',
+      'opened: ',
+      'opened: ',
+      'separate calls: ',
+      'separate calls: ',
+      'separate calls: ',
+    ]);
+    expect([store.statSync('/n').mode, read(store, '/f')]).toEqual([0o640, '']);
+  });
+
+  it('held while the guest is killed: nothing made, nothing emptied, no file left open', async () => {
+    const { store, held, guest, free } = guarded();
+    const { open, end } = guest();
+    const [made, emptied] = [open('/n', {}), open('/f', { truncate: true })];
+    end();
+    free();
+    await expect(made).rejects.toThrow();
+    await expect(emptied).rejects.toThrow();
+    expect([read(store, '/n'), read(store, '/f'), held]).toEqual([null, 'OLD', []]);
+  });
+
+  it('killed once the file is made and before the answer: the file stays, closed', async () => {
+    const { store, held, guest, free } = guarded(() => g.end());
+    const g = guest();
+    const made = g.open('/n', {});
+    free();
+    await made;
+    expect([read(store, '/n'), held]).toEqual(['', []]);
+  });
+
+  it('held while another makes the file: it is not emptied', async () => {
+    const { store, asked, held, guest, free } = guarded();
+    const { open } = guest();
+    const reply = open('/n', {});
+    store.writeFileSync('/n', bytes('THEIRS'));
+    free();
+    expect(await reply).toBeNull();
+    expect([asked, read(store, '/n'), held]).toEqual([['write /n'], 'THEIRS', []]);
+  });
+
+  it('refused after the change (a publication that failed): its error, no file left open', async () => {
+    const { held, guest, free } = guarded(() => {
+      throw new Error('not published');
+    });
+    const { open } = guest();
+    const [made, emptied] = [open('/n', {}), open('/f', { truncate: true })];
+    free();
+    await expect(made).rejects.toThrow('not published');
+    await expect(emptied).rejects.toThrow('not published');
+    expect(held).toEqual([]);
+  });
+});
+
+describe('a store that refuses one step', () => {
+  const refusing = (call: string, error: string) =>
+    owner({
+      store: (name) => {
+        if (name === call) throw new VfsError(error as 'EIO', '/n');
+      },
+    });
+
+  it.each([
+    // The create: nothing is there.
+    ['writeFileSync', 'EDQUOT', '/n', 'w', null],
+    ['writeFileSync', 'EROFS', '/n', 'w', null],
+    // The open of a file just made: as by separate calls, the empty file is there.
+    ['openFileSync', 'EIO', '/n', 'w', ''],
+    ['openFileSync', 'EIO', '/f', 'w', 'OLD'],
+    // The truncate: the file as it was.
+    ['change', 'EPERM', '/f', 'w', 'OLD'],
+    // The look: the separate calls ask again.
+    ['statSync', 'EIO', '/f', 'w', 'OLD'],
+  ])(
+    '%s: %s of %s with %s is the program’s, no file left open',
+    (call, error, path, flags, left) => {
+      const { store, held, guest } = refusing(call, error);
+      const { fs: view, open } = guest();
+      setSyncMirror(view);
+      expect(code(() => fs.openSync(path, flags))).toBe(`${error} open`);
+      // A handle the guest let go of goes with its next open.
+      code(() => open('/d', {}));
+      expect([read(store, path), held]).toEqual([left, []]);
+    },
+  );
+});
+
+it('storage refuses the bytes of a file just made: reported and persisted as by the separate calls', async () => {
+  vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+  const native = () => Promise.reject(new Error('no native handle in this test'));
+  const directory = {
+    kind: 'directory',
+    name: '',
+    getFileHandle: native,
+    getDirectoryHandle: native,
+  };
+  async function run(oneExchange: boolean) {
+    const disk: string[] = [];
+    const store = new OpfsFsSync(directory as unknown as FileSystemDirectoryHandle, {
+      readFile: native,
+      writeFile: (path, data) => {
+        disk.push(`${path} ${data.byteLength}`);
+        return path === '/n' ? Promise.reject(new Error('quota')) : Promise.resolve();
+      },
+      rm: () => Promise.resolve(),
+    });
+    const handlers = new Map<string, Handler>();
+    installRuntimeJsFsHandlers(
+      { register: (method: string, handler: Handler) => handlers.set(method, handler) } as never,
+      () => store,
+    );
+    const view: SyncRpcFsSync = createTestSyncRpcFs((method, payload) =>
+      (handlers.get(method) as Handler)(payload),
+    );
+    if (!oneExchange) Object.defineProperty(view, 'openForWriteSync', { value: undefined });
+    setSyncMirror(view);
+    const answers = ['/n', '/m'].map((path) =>
+      code(() => {
+        const fd = fs.openSync(path, 'w');
+        fs.writeSync(fd, 'Z');
+        fs.closeSync(fd);
+      }),
+    );
+    const report = await store.flush();
+    const failed = report.failures.map((f) => JSON.stringify(f, ['path', 'code', 'message']));
+    return { answers, disk, total: report.total, failed, left: read(store, '/n') };
+  }
+  const separate = await run(false);
+  expect([separate.answers, separate.total > 0, separate.left]).toEqual([['ok', 'ok'], true, 'Z']);
+  expect(await run(true)).toEqual(separate);
+});
+
+it('through a relay (a Worker of a Worker): one exchange at each hop, the owner decides', () => {
+  const { store, guest } = owner();
+  const ownerCalls: string[] = [];
+  const top = guest(() => ownerCalls.push('exchange'));
+  const relayed = new Map<string, Handler>();
+  installRuntimeJsFsHandlers(
+    { register: (method: string, handler: Handler) => relayed.set(method, handler) } as never,
+    () => top.fs,
+  );
+  let hops = 0;
+  setSyncMirror(
+    createTestSyncRpcFs((method, payload) => {
+      hops++;
+      return (relayed.get(method) as Handler)(payload);
+    }),
+  );
+  const fd = fs.openSync('/n', 'w', 0o600);
+  expect([hops, ownerCalls.length, store.statSync('/n').mode]).toEqual([1, 1, 0o600]);
+  fs.writeSync(fd, 'x');
+  expect(read(store, '/n')).toBe('x');
+  expect(code(() => fs.openSync('/d', 'w'))).toBe('EISDIR open');
+});

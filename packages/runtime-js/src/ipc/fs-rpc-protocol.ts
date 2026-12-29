@@ -8,7 +8,7 @@
  * and the whole-file write's chunks are binary bodies too.
  */
 
-import type { FsSync } from '@riftydev/vfs';
+import type { FsSync, OpenFile } from '@riftydev/vfs';
 
 /** Raw bytes per chunk: one piece + its header and path fit the 1 MiB ring. */
 export const FS_RPC_CHUNK = 256 * 1024;
@@ -53,10 +53,23 @@ export const FS_METHODS = {
   space: 'fs.space',
 } as const;
 
-/** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). */
+/** open(2) for writing, what its file takes: the rest of the flags is the caller's fd's. */
+export interface FsOpenForWrite {
+  readonly create: boolean;
+  readonly truncate: boolean;
+  /** Of a file it makes. */
+  readonly mode: number;
+}
+
+/**
+ * `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). With `write` it is
+ * the look, the create or the truncate, and the open; `null` = anything but a plain file or a free name
+ * is there: nothing changed, no guard was asked, the caller's separate calls answer.
+ */
 export interface FsOpenRequest {
   readonly path: string;
   readonly closed: readonly number[];
+  readonly write?: FsOpenForWrite;
 }
 export interface FsOpenReply {
   readonly id: number;
@@ -302,6 +315,20 @@ export function base64ToBytes(b64: string): Uint8Array {
 export interface ReadFileHeadSource {
   /** Exact `fs.readFileHead` reply bytes: f64LE total size + first chunk. */
   readFileHeadReply(path: string): Uint8Array;
+}
+
+/** A view of a remote store: `fs.open` with `write` goes to it as one exchange. */
+export interface WriteOpener {
+  openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null;
+}
+
+/** `vfs`'s file at `path` opened for writing in one call; `null`: the separate calls answer. */
+export function openForWrite(vfs: FsSync, path: string, write: FsOpenForWrite): OpenFile | null {
+  return isWriteOpener(vfs) ? vfs.openForWriteSync(path, write) : null;
+}
+
+export function isWriteOpener(vfs: FsSync): vfs is FsSync & WriteOpener {
+  return typeof (vfs as Partial<WriteOpener>).openForWriteSync === 'function';
 }
 
 function isReadFileHeadSource(vfs: FsSync): vfs is FsSync & ReadFileHeadSource {
