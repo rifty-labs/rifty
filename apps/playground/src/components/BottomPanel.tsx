@@ -9,7 +9,7 @@ import type {
   TerminalRewriteRule,
 } from '@riftydev/terminal';
 import type { Diagnostic } from '@riftydev/ts-language-service/lsp-types';
-import { For, type JSX, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Index, type JSX, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type {
   TerminalCommandPresenter,
   TerminalSessionSnapshot,
@@ -60,6 +60,11 @@ export function BottomPanel(props: {
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
   // Problems tab. Terminal stays the default. The problem COUNT lives in the tab.
   const [view, setView] = createSignal<'terminal' | 'problems'>('terminal');
+  function selectTerminal(id: string) {
+    if (props.collapsed) props.onToggleCollapse();
+    setView('terminal');
+    props.onSelectSession(id);
+  }
   const problemCount = createMemo(() => {
     let n = 0;
     for (const diags of props.diagnostics?.values() ?? []) n += diags.length;
@@ -94,12 +99,15 @@ export function BottomPanel(props: {
               role="tab"
               class="rf-terminal-tab__select"
               data-testid="problems-tab"
+              title="Problems"
+              aria-label={problemCount() ? `Problems ${problemCount()}` : 'Problems'}
               aria-selected={view() === 'problems'}
               onClick={() => {
                 if (props.collapsed) props.onToggleCollapse();
                 setView('problems');
               }}
             >
+              <Icon name="triangle-exclamation-fill" size={15} />
               <span class="rf-terminal-tab__label">Problems</span>
               <Show when={problemCount() > 0}>
                 <span class="rf-console__badge" data-testid="problems-count">
@@ -140,11 +148,7 @@ export function BottomPanel(props: {
                           title={current().title}
                           data-session-id={id}
                           aria-selected={isActive()}
-                          onClick={() => {
-                            if (props.collapsed) props.onToggleCollapse();
-                            setView('terminal');
-                            props.onSelectSession(id);
-                          }}
+                          onClick={() => selectTerminal(id)}
                         >
                           <Icon name="terminal" size={16} />
                           <span class="rf-terminal-tab__label">{current().title}</span>
@@ -173,6 +177,20 @@ export function BottomPanel(props: {
               }}
             </For>
           </div>
+          <Show when={props.sessions.length > 1}>
+            <span class="rf-switcher" title={`All ${props.sessions.length} terminals`}>
+              <select
+                aria-label="Switch terminal"
+                value={props.activeSessionId}
+                onChange={(event) => selectTerminal(event.currentTarget.value)}
+              >
+                <Index each={props.sessions}>
+                  {(session) => <option value={session().id}>{session().title}</option>}
+                </Index>
+              </select>
+              <Icon name="chevron-down" size={15} />
+            </span>
+          </Show>
           <button
             type="button"
             class="rf-terminal-action"

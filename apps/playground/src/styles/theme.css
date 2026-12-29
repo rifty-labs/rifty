@@ -1,5 +1,6 @@
 /* Rifty workbench, ADR-0747. */
 @import "./workspace.css";
+@import "./console-tabs.css";
 
 @font-face {
   font-family: "Inter";
@@ -41,6 +42,7 @@
 
 :root {
   color-scheme: dark;
+  font-optical-sizing: none;
 
   /* — surfaces — */
   --rf-bg-0: #151619;
@@ -1329,6 +1331,7 @@ body {
   min-height: 0;
 }
 .rf-editor__surface {
+  background: var(--rf-bg-0);
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -1336,6 +1339,8 @@ body {
 .rf-editor {
   position: absolute;
   inset: 0;
+  /* At scroll origin the last code line ends before the panel boundary. */
+  height: calc(round(down, 100% - var(--rf-code-pad), var(--rf-code-step)) + var(--rf-code-pad));
 }
 .rf-editor[data-active="false"] {
   display: none;

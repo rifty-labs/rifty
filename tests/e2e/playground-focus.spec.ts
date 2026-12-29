@@ -451,3 +451,168 @@ test('the desktop launcher keeps the following starter icon clear of the footer'
   await page.getByRole('button', { name: 'More starters', exact: true }).click();
   await expect(socket).toBeInViewport({ ratio: 0.99 });
 });
+
+test('two terminal sessions fit beside the page and the selected session stays closable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+    timeout: 60000,
+  });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Console tabs' });
+  const sessions = tabs.getByRole('tab');
+  const add = page.getByRole('button', { name: 'New terminal' });
+  await add.click();
+  await expect(sessions).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const session of await sessions.all()) {
+    await expect.soft(session).toBeInViewport({ ratio: 0.99, timeout: 800 });
+    const text = session.locator('.rf-terminal-tab__label');
+    expect.soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect
+      .soft(session.locator('..').getByRole('button', { name: /^Close / }))
+      .toBeInViewport({ ratio: 0.99, timeout: 800 });
+  }
+  const shell = sessions.last();
+  await expect(shell).toHaveAttribute('aria-selected', 'true');
+  await expect(shell).toHaveText(/1$/);
+  await sessions.first().click();
+  await expect(sessions.first()).toHaveAttribute('aria-selected', 'true');
+  await shell.click();
+  await add.click();
+  await expect(sessions).toHaveCount(3);
+  const current = tabs.locator('[data-active=true]');
+  await expect(current).toContainText(/2$/);
+  const close = current.getByRole('button', { name: /^Close / });
+  await expect.soft(close).toBeInViewport({ ratio: 0.99, timeout: 800 });
+  await close.click();
+  await expect(sessions).toHaveCount(2);
+  await expect(shell).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the terminal picker reaches hidden shells without scrolling the active one out of view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const sessions = page.getByRole('tablist', { name: 'Console tabs' }).getByRole('tab');
+  const add = page.getByRole('button', { name: 'New terminal' });
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await add.click();
+  await expect(picker).toBeHidden();
+  for (let i = 0; i < 3; i++) await add.click();
+  await expect(picker).toBeInViewport({ timeout: 1200 });
+  await expect(picker.getByRole('option')).toHaveCount(5);
+  const ids = await sessions.evaluateAll((items) => items.map((el) => el.dataset.sessionId!));
+  for (const width of [720, 390, 320, 800]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const i of [0, 2, 4]) {
+      await picker.selectOption(ids[i]!);
+      const tab = sessions.nth(i);
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await expect(tab.locator('..')).toBeInViewport({ ratio: 0.99 });
+      const name = tab.locator('.rf-terminal-tab__label');
+      expect
+        .soft(await name.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+        .toBe(0);
+    }
+    await expect(page.getByTestId('problems-tab')).toHaveAccessibleName('Problems');
+  }
+  await page.setViewportSize({ width: 1760, height: 880 });
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect(picker).toBeHidden();
+  for (const tab of await sessions.all()) await expect(tab).toBeInViewport({ ratio: 0.99 });
+});
+
+test('compact tabs retain file types and space on either side of the filename', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  for (const width of [1280, 1024, 800, 620]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+    for (const tab of await tabs.all()) {
+      const glyph = tab.locator('.rf-file-glyph');
+      const label = tab.locator('.rf-tab__label');
+      const close = tab.getByRole('button', { name: /^Close / });
+      await expect.soft(glyph).toBeVisible({ timeout: 250 });
+      const icon = (await glyph.boundingBox())!;
+      const name = (await label.boundingBox())!;
+      expect.soft(icon.x - (await tab.boundingBox())!.x, String(width)).toBeGreaterThanOrEqual(6);
+      expect
+        .soft((await close.boundingBox())!.x - (name.x + name.width), String(width))
+        .toBeGreaterThanOrEqual(4);
+    }
+  }
+});
+
+test('an editor at the top of its file ends on a complete line after a resize', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  const lines = editor.locator('.view-line');
+  await expect(lines.first()).toBeVisible({ timeout: 60000 });
+  await lines.first().click();
+  await page.keyboard.press('Control+a');
+  const start = lines.filter({ hasText: 'First source line' });
+  const end = lines.filter({ hasText: 'Last source line' });
+  await page.keyboard.insertText(
+    `// First source line\n${'// resize\n'.repeat(60)}// Last source line`,
+  );
+  await expect(end).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Control+Home');
+  await expect(start).toBeInViewport({ ratio: 0.99 });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1024, 1280, 800, 720]) {
+    await page.setViewportSize({ width, height: 768 });
+    if (width === 720) {
+      await page.getByRole('button', { name: 'Split editor and preview' }).click();
+      await page
+        .getByRole('separator', { name: 'Resize console and preview' })
+        .press('Shift+ArrowUp');
+    }
+    await expect
+      .configure({ soft: true })
+      .poll(
+        () =>
+          editor.evaluate((el) => {
+            const bottom = el.getBoundingClientRect().bottom;
+            return [...el.querySelectorAll('.view-line')].some((line) => {
+              const r = line.getBoundingClientRect();
+              return r.top < bottom && r.bottom > bottom;
+            });
+          }),
+        { timeout: 1200, message: String(width) },
+      )
+      .toBe(false);
+  }
+  await editor.locator('textarea.inputarea').first().focus();
+  await page.keyboard.press('Control+End');
+  await expect(end).toBeInViewport({ ratio: 0.99 });
+});
+
+test('manual Split shares the available height evenly between source and output on a small screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const source = page.getByTestId('editor');
+  const output = page.getByTestId('preview').locator('iframe');
+  await expect(output).toBeVisible({ timeout: 60000 });
+  await expect(source).toBeVisible();
+  const src = await source.boundingBox();
+  const result = await output.boundingBox();
+  expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
+  await expect(page.getByTestId('terminal')).toBeInViewport();
+});

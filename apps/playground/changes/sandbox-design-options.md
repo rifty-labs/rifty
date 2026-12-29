@@ -21,8 +21,10 @@
   view switcher. Chat and model setup focus their first input unless
   you moved focus while loading.
 - The terminal adapts to window height until resized manually and keeps its
-  scroll position when the window narrows. Export the active project's
-  archive from its menu or browser storage details once the project stops.
+  scroll position when the window narrows. Extra shells have numbered tabs.
+  A picker lists every session when there is no room for the whole row.
+- Export the active project's archive from its menu or browser storage
+  details once the project stops.
 - Git wraps long paths above the actions and shows when a commit needs
   staged changes or a message. The same requirements apply to the Commit
   button and Ctrl+Enter or Cmd+Enter.

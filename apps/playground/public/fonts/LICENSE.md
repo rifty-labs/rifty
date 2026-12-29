@@ -6,10 +6,11 @@ SIL Open Font License 1.1 — full text: <https://scripts.sil.org/OFL>.
 
 | File | Family | Copyright |
 | --- | --- | --- |
-| `inter.woff2`, `inter-cyr.woff2` | Inter (variable; latin + cyrillic subsets) | © 2020 The Inter Project Authors (<https://github.com/rsms/inter>) |
+| `inter.woff2`, `inter-cyr.woff2` | Inter (weight and optical size, Latin and Cyrillic) | © 2016 The Inter Project Authors (<https://github.com/rsms/inter>) |
 | `jetbrains-mono.woff2`, `jetbrains-mono-cyr.woff2` | JetBrains Mono (variable; latin + cyrillic subsets) | © 2020 The JetBrains Mono Project Authors (<https://github.com/JetBrains/JetBrainsMono>) |
 
 The OFL permits use, study, modification and redistribution (including
 embedding) provided the fonts are not sold by themselves and the original
 font names with their Reserved Font Names are not used to promote derivatives.
-We redistribute the unmodified Google Fonts `.woff2` subset builds.
+Inter 4.001 uses the unmodified standard normal subsets from
+`@fontsource-variable/inter@5.2.8`. See [OFL 1.1](OFL.txt).

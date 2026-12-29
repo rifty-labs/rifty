@@ -144,20 +144,19 @@ export function EditorHost(props: EditorHostProps) {
     getDirtyGutter: () => dirtyGutterDecorations,
   });
 
+  const lineHeight = () => (props.outputRow ? 18 : props.compact ? 20 : 23);
+  const inset = () => (props.outputRow ? 6 : props.compact ? 10 : 14);
+
   onMount(() => {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
-      lineHeight: props.outputRow ? 18 : props.compact ? 20 : 23,
+      lineHeight: lineHeight(),
       lineDecorationsWidth: props.compact ? 4 : 10,
       scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
-      padding: props.outputRow
-        ? { top: 6, bottom: 6 }
-        : props.compact
-          ? { top: 8, bottom: 8 }
-          : { top: 14, bottom: 14 },
+      padding: { top: inset(), bottom: inset() },
     });
     editor = monaco.editor.create(container, {
       model: null,
@@ -265,6 +264,7 @@ export function EditorHost(props: EditorHostProps) {
       <div
         ref={container}
         class="rf-editor"
+        style={{ '--rf-code-pad': `${inset()}px`, '--rf-code-step': `${lineHeight()}px` }}
         data-testid="editor"
         data-active={core.activeTabKind() !== 'diff'}
       />

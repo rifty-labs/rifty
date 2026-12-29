@@ -75,7 +75,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
       : outputRow
-        ? clampSize(Math.floor(height * 0.45), 162, 390)
+        ? clampSize(Math.floor(height / 2), 162, 390)
         : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {

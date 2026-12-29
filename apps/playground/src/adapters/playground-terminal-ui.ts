@@ -182,7 +182,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     const id = `project-terminal-${String(nextId++)}`;
     const state = {
       id,
-      title: title ?? `Terminal ${String(nextTitle++)}`,
+      title: title ?? `Shell ${String(nextTitle++)}`,
       terminal,
       detach: () => {},
       writer: null,
