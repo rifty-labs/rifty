@@ -25,6 +25,7 @@ import {
   drainProgramEntry,
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
 import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
@@ -311,7 +312,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         ? {}
         : { precomputedAnalysis: opts.precomputedAnalysis }),
     });
+    groupHooks.programLoader = runner.loader;
     try {
+      if (help === undefined && options.values.get('--test') === true) {
+        const { nodeTest } = groupHooks;
+        if (nodeTest === undefined) throw new NotImplementedError('node --test');
+        return nodeTest.main(requirePreloads);
+      }
       requirePreloads();
       if (module && opts.print) throw cannotPrintEsm();
     } catch (error) {
@@ -437,6 +444,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     origin = 'unhandledRejection';
     refuseInputType();
   };
+  groupHooks.programLoader = loader;
   if (watched !== undefined) {
     try {
       return startWatchMode(loader, watched);
@@ -460,11 +468,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     return entryFailed(error, 'uncaughtException');
   }
   if (imports && !(await preloaded(loader))) return;
-  let handled = false;
+  /** What the main's own error came to: handled, or what ends the program. */
+  let told: { readonly end?: unknown } | undefined;
   const onThrow = (error: unknown) => {
-    if (handled) return;
-    entryFailed(error, 'uncaughtException');
-    handled = true;
+    if (told !== undefined) return;
+    try {
+      entryFailed(error, origin);
+      told = {};
+    } catch (end) {
+      told = { end };
+    }
   };
   try {
     if (opts.kind === 'worker-eval') {
@@ -492,12 +505,12 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       from,
       publishMainModule,
       onEsm,
-      // Behind `--import` Node runs it in a promise.
-      imports ? undefined : onThrow,
+      onThrow,
     );
     if (launched) await exportedPromise(namespace);
   } catch (err) {
-    if (!handled) entryFailed(err, origin);
+    if (told === undefined) entryFailed(err, origin);
+    else if ('end' in told) throw told.end;
   }
 }
 

@@ -13,7 +13,7 @@
  */
 
 import { inheritGuestMaxCpus, inheritPageMemory } from '@riftydev/io/internal/primitives';
-import type { PersistFailureReport } from '@riftydev/vfs';
+import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import { loadSelectedVmEngine, setVmEngineOverride } from './builtins/vm/engine-name.ts';
@@ -38,6 +38,8 @@ import {
 } from './worker-fs-rpc.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
+/** The realm's own, before the owner makes it tell the page or a program replaces it. */
+const endRealm = globalThis.close?.bind(globalThis);
 
 // What the no-COI owner needs before ready, here and not from `./internal`: under code splitting
 // that barrel's re-exports put what runs a program in its importer's start graph (ADR-0620).
@@ -170,6 +172,9 @@ export function bootRuntimeWorker(
     return result;
   }
 
+  /** The store itself, before an owner lays its own over it. */
+  let storage: { release?(): boolean } | undefined;
+
   // Async boot (ADR-0072): VFS backend selection (OPFS vs memory) is async, so the
   // loader + REPL bindings (a program taken at start) are built behind `boot`. The message listener attaches
   // SYNCHRONOUSLY (below) so an early `eval`/`load-fixture` is received and handled
@@ -188,6 +193,7 @@ export function bootRuntimeWorker(
         PROGRAM_DIRS,
       );
       backend = initialized.backend;
+      storage = syncStore() as FsSync & { release?(): boolean };
       reason = initialized.reason;
       if (initialized.layoutIssue) {
         const message =
@@ -361,7 +367,11 @@ export function bootRuntimeWorker(
           flush: flushWorkerFs,
           changes: isSandboxToolchainRealm(),
         });
-        post({ type: 'fs-result', result });
+        const last = msg.request.op === 'flush' && msg.request.last === true;
+        const freed = last && storage?.release?.() === true;
+        post({ type: 'fs-result', result, ...(freed ? { ended: true } : {}) });
+        // The program gets no turn with a storage that is no longer its own.
+        if (freed) endRealm();
         break;
       }
     }

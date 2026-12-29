@@ -47,7 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
-import { Http2ServerRequest, createHttp2 } from './null-net-stubs.ts';
+import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -604,6 +604,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('dns') === dns) {
+        const childDns = childDnsModule(withChildProcess);
+        overrides.set('node:dns', childDns);
+        overrides.set('node:dns/promises', childDns.promises);
+      }
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
       if (loadBuiltin('util') === utilModule)
         overrides.set('node:util', childUtilModule(childProcess));

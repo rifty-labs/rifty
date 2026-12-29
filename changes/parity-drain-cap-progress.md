@@ -1,0 +1,1 @@
+- Parity runner: the 1 s drain cap reds a handle that stands, no longer a slow case that goes on (#1959); a case's whole run has a bound of its own, and a red program no longer runs on in the next case.

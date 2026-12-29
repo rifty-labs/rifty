@@ -11,7 +11,8 @@ import {
 } from '@riftydev/io';
 import { bindFrame, runInFrame } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
-import { exchangeName, knockAtPort } from './cross-realm/loopback.ts';
+import { exchangeName } from './cross-realm/loopback.ts';
+import { knockAtPort } from './cross-realm/port-knock.ts';
 import {
   LAST_FRAMES_MS,
   REALM,
