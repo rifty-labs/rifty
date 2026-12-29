@@ -1,1 +1,2 @@
 - `WebAssembly.compileStreaming()` and `WebAssembly.instantiateStreaming()` work on a `fetch` or a `Response`, with Node's refusals; every call was refused (`NotImplementedError`), so a wasm loader fell back or failed.
+- A same-realm child process waits for its own `WebAssembly.compile()` and `instantiate()`: it could exit first, and what it printed after was lost.

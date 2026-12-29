@@ -5,7 +5,10 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
-import { installWebAssemblyHold, isObject, wrapFunction } from './host-async-hold.ts';
+import { hold, isObject, wrapFunction } from './host-async-hold.ts';
+import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { currentTimerBoundary } from './timers.ts';
 
 const ERR_WEBASSEMBLY_RESPONSE = nodeError(
   TypeError,
@@ -31,11 +34,35 @@ export function setStreamingResponse(response: typeof Response): void {
 }
 
 const viewOf = (chunk: unknown): Uint8Array<ArrayBuffer> => {
-  if (isView(chunk))
-    return new Uint8Array(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
-  if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
-  throw new InvalidChunk();
+  if (!isView(chunk) && !(chunk instanceof ArrayBuffer)) throw new InvalidChunk();
+  // A detached one is empty too, and no view can be made of it.
+  if (chunk.byteLength === 0) return new Uint8Array();
+  return isView(chunk)
+    ? new Uint8Array(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength)
+    : new Uint8Array(chunk);
 };
+
+/** What V8 takes of the compile options, in its order: read inside the call. */
+function readOptions(given: unknown): object | undefined {
+  if (!isObject(given)) return undefined;
+  const { builtins } = given as { builtins?: ArrayLike<unknown> };
+  const names: unknown[] = [];
+  if (isObject(builtins))
+    for (let i = 0, { length } = builtins; i < length; i++)
+      if (i in builtins) names.push(builtins[i]);
+  const { importedStringConstants } = given as { importedStringConstants?: unknown };
+  return { builtins: names, importedStringConstants };
+}
+
+/** The program that calls: whether it has ended, for good. */
+function ended(): () => boolean {
+  const owner = sameRealmCallbacks();
+  const process = readActiveNodeProcess();
+  const command = currentTimerBoundary();
+  return () =>
+    owner ? owner.retired() : command?.retired === true || isNodeProcessExiting(process);
+}
+const never = new Promise<never>(() => {});
 
 async function bytesOf(source: unknown, absent: Error): Promise<Uint8Array<ArrayBuffer>> {
   // `await`, not `Promise.resolve`/`then`: no replacement of the program's reaches it.
@@ -54,8 +81,9 @@ async function bytesOf(source: unknown, absent: Error): Promise<Uint8Array<Array
   if (response.bodyUsed) throw new ERR_WEBASSEMBLY_RESPONSE('body has already been used');
   const chunks: Uint8Array[] = [];
   let size = 0;
-  if (response.body)
-    for await (const chunk of response.body as unknown as AsyncIterable<unknown>) {
+  const { body } = response;
+  if (body)
+    for await (const chunk of body as unknown as AsyncIterable<unknown>) {
       // V8 has its own copy: the program may reuse the chunk.
       const copy = viewOf(chunk).slice();
       size += chunks[chunks.push(copy) - 1]?.byteLength ?? 0;
@@ -73,15 +101,37 @@ async function bytesOf(source: unknown, absent: Error): Promise<Uint8Array<Array
 export function installWebAssemblyStreaming(namespace: StreamingNamespace | undefined): void {
   if (namespace === undefined) return;
   // The program's own `WebAssembly.compile` is not called (pdf.js watches it).
-  const host = { compile: namespace.compile, instantiate: namespace.instantiate };
-  installWebAssemblyHold({ WebAssembly: host });
+  const { compile: hostCompile, instantiate: hostInstantiate } = namespace;
 
-  const compile = async (api: string, args: unknown[], options: unknown, absent: Error) => {
-    const bytes = await bytesOf(args[0], absent);
+  /** A call of its own to the program: held for it, and never told to one that has ended, as by Node's loop. */
+  const calling = () => {
+    const owner = sameRealmCallbacks();
+    const gone = ended();
+    return async <T>(run: () => Promise<T>): Promise<T> => {
+      if (gone()) return never;
+      let told: () => T;
+      try {
+        const value = await hold(run(), true, owner);
+        told = () => value;
+      } catch (error) {
+        told = () => {
+          throw error;
+        };
+      }
+      return gone() ? never : told();
+    };
+  };
+  const compile = async (
+    api: string,
+    source: unknown,
+    options: object | undefined,
+    absent: Error,
+    call: ReturnType<typeof calling>,
+  ) => {
+    const bytes = await bytesOf(source, absent);
     try {
-      return await (host.compile as (...given: unknown[]) => Promise<WebAssembly.Module>)(
-        bytes,
-        options,
+      return await call(() =>
+        (hostCompile as (...given: unknown[]) => Promise<WebAssembly.Module>)(bytes, options),
       );
     } catch (error) {
       if (error instanceof WebAssembly.CompileError)
@@ -92,14 +142,16 @@ export function installWebAssemblyStreaming(namespace: StreamingNamespace | unde
     }
   };
   const calls = {
-    compileStreaming: (args: unknown[], absent: Error) =>
-      compile('compileStreaming', args, args[1], absent),
-    instantiateStreaming: async (args: unknown[], absent: Error) => {
-      const [, imports, options] = args;
+    compileStreaming: async ([source, options]: unknown[], absent: Error) =>
+      compile('compileStreaming', source, readOptions(options), absent, calling()),
+    instantiateStreaming: async ([source, imports, options]: unknown[], absent: Error) => {
       if (imports !== undefined && !isObject(imports))
         throw new TypeError('WebAssembly.instantiateStreaming(): Argument 1 must be an object');
-      const module = await compile('instantiateStreaming', args, options, absent);
-      return { module, instance: await host.instantiate(module, imports as WebAssembly.Imports) };
+      const call = calling();
+      const read = readOptions(options);
+      const module = await compile('instantiateStreaming', source, read, absent, call);
+      const instance = await call(() => hostInstantiate(module, imports as WebAssembly.Imports));
+      return { module, instance };
     },
   };
   for (const name of ['compileStreaming', 'instantiateStreaming'] as const) {

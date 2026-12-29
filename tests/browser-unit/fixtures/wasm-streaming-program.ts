@@ -70,6 +70,32 @@ const say = (name, promise) => promise.then(
     c.error(new Error('mine later'));
   } })));
 
+  // The options are read inside the call, in V8's order.
+  const log = [];
+  const named = (list) => new Proxy(list, { get(o, key) { log.push('get ' + String(key)); return o[key]; }, has(o, key) { log.push('has ' + String(key)); return key in o; } });
+  const options = () => ({ get builtins() { log.push('builtins'); return named(['js-string']); }, get importedStringConstants() { log.push('constants'); return 's'; } });
+  for (const call of [(o) => compileStreaming(of(EMPTY), o), (o) => instantiateStreaming(of(EMPTY), {}, o)]) {
+    const done = call(options());
+    console.log('options', log.splice(0).join());
+    await say('options', done);
+    console.log('options', log.length);
+    for (const odd of [null, 1, 'x', { builtins: null }, { builtins: 'js-string' }, { builtins: ['nope'] }, { importedStringConstants: 5 }])
+      await say('options', call(odd));
+  }
+  // Imports and exports the global s.x.
+  const STRING = Buffer.from('0061736d0100000002080101730178036f0007050101780300', 'hex');
+  const changed = { importedStringConstants: 's' };
+  const early = instantiateStreaming(of(STRING), { s: { x: 'guest' } }, changed);
+  changed.importedStringConstants = 'different';
+  console.log('constant', (await early).instance.exports.x.value);
+  const unread = of(EMPTY);
+  for (const source of [unread, new Promise(() => {})])
+    await say('throwing options', compileStreaming(source, { get builtins() { throw new Error('options'); } }));
+  console.log(unread.bodyUsed);
+  const gone = new Uint8Array(4);
+  structuredClone(gone, { transfer: [gone.buffer] });
+  await say('detached chunk', compileStreaming(streamOf({ start(c) { c.enqueue(gone); c.enqueue(gone.buffer); c.enqueue(EMPTY); c.close(); } })));
+
   const response = of(EMPTY);
   const pending = compileStreaming(response);
   console.log(pending instanceof Promise, pending.constructor === Promise, response.bodyUsed);
