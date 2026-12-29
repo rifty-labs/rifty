@@ -1,0 +1,1 @@
+- **Changed:** `process.memoryUsage()` and `process.memoryUsage.rss()` give `NaN` where nothing measures the tab (no cross-origin isolation, or not Chromium) instead of throwing: Vitest 3 runs there to its end.
