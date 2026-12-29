@@ -51,6 +51,7 @@ function ensureTheme(): void {
       'editorLineNumber.foreground': '#828795',
       'editorLineNumber.activeForeground': '#c9ccd5',
       'editor.selectionBackground': '#c7f05a26',
+      'editor.wordHighlightTextBackground': '#adc4ff1a',
       'editor.lineHighlightBackground': '#ffffff0d',
       'editorCursor.foreground': '#c7f05a',
       'editorIndentGuide.background1': '#ffffff12',

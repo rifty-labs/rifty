@@ -262,6 +262,7 @@ test('Files reveals the active editor on demand and respects manual folder colla
   const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
   await expect(main).toHaveAttribute('data-active', 'true');
   await expect(main).toBeFocused();
+  const accent = await main.evaluate((row) => getComputedStyle(row).boxShadow);
   await expect(reveal).toBeHidden();
   await src.click();
   await page.getByRole('tab', { name: /^project\.json/ }).click();
@@ -269,6 +270,7 @@ test('Files reveals the active editor on demand and respects manual folder colla
   const json = page.getByRole('button', { name: 'Reveal src/project.json in Files' });
   await expect(json).toBeVisible();
   await expect(src).toHaveAccessibleDescription('src/project.json');
+  expect.soft(await src.evaluate((row) => getComputedStyle(row).boxShadow)).toEqual(accent);
   await src.hover();
   await expect(src.getByRole('button', { name: 'New file in src' })).toBeVisible();
   await src.click();
@@ -664,6 +666,27 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await expect(message).toHaveValue('');
   await expect(commit).toBeDisabled();
   await expect(commit).toHaveAccessibleDescription('Working tree clean');
+});
+
+test('word matches follow editor focus without losing the caret position', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.getByRole('treeitem', { name: /README\.md/ }).click();
+  await expect(page.getByRole('tab', { name: /README\.md/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const editor = page.getByTestId('editor');
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Textual word: editor\nEditor choices: editor\n');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('End');
+  const matches = editor.locator('.wordHighlightText:visible');
+  await expect(matches).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Files', exact: true }).focus();
+  await expect(matches).toHaveCount(0, { timeout: 1000 });
+  await editor.locator('textarea.inputarea').first().focus();
+  await expect(matches).toHaveCount(2);
 });
 
 test('the focus accent follows the keyboard between editor, terminal and files', async ({

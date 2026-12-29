@@ -1073,13 +1073,14 @@ body {
   background: rgba(255, 255, 255, 0.05);
   color: var(--rf-text);
 }
-.rf-row[data-active="true"] {
+.rf-row[data-active="true"],
+.rf-row[aria-describedby="rf-active-path"] {
   background: #343c26;
   box-shadow: inset 3px 0 var(--rf-accent);
   color: var(--rf-text);
   font-weight: 550;
 }
-.rf-row[data-selected="true"]:not([data-active="true"]) {
+.rf-row[data-selected="true"]:not([data-active="true"], [aria-describedby="rf-active-path"]) {
   background: rgba(255, 255, 255, 0.04);
   color: var(--rf-text);
 }
@@ -1139,13 +1140,12 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
   text-align: left;
-  color: inherit;
+  color: var(--rf-text-dim);
   background: none;
   border: 0;
   padding: 0;
-  font: 460 13px / 18px var(--rf-font-sans);
+  font: 460 13.5px / 18px var(--rf-font-sans);
   cursor: pointer;
 }
 #rf-active-path {
@@ -1156,15 +1156,13 @@ body {
   text-overflow: ellipsis;
 }
 #rf-active-path > :last-child {
-  background: var(--rf-accent-row);
-  color: var(--rf-accent-text-2);
+  color: var(--rf-text);
   font-weight: 560;
-  border-radius: var(--rf-r-xs);
   margin-left: 3px;
-  padding: 4px;
 }
 .rf-reveal-file:hover #rf-active-path > :last-child {
-  box-shadow: inset 0 0 0 1px var(--rf-accent-border);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .rf-row__name {
   flex: 1;
@@ -1274,6 +1272,9 @@ body {
 /* The caret can sit above the first glyph from initial focus onward. */
 .rf-editor .monaco-editor .cursors-layer .cursor {
   pointer-events: none;
+}
+.rf-editor:not(:focus-within) .wordHighlightText {
+  visibility: hidden;
 }
 .rf-diff-editor {
   position: absolute;
