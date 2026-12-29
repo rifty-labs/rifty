@@ -18,6 +18,11 @@ for (const entry of childProgramEntries) {
       // Playwright's own FORCE_COLOR would colour it.
       const env = { PATH: process.env.PATH };
       const oracle = await promisify(execFile)(process.execPath, [entry], { cwd, env });
+      // They run in Workers: what runs a child in its parent's thread is not asked for (ADR-0640).
+      const asked: string[] = [];
+      page.context().on('request', (request) => {
+        if (request.url().includes('/child_process-exec.ts')) asked.push(request.url());
+      });
       await gotoHarness(page);
       await bootOwner(page, {
         workspaceId: 'child-programs',
@@ -29,6 +34,7 @@ for (const entry of childProgramEntries) {
           await writeOwnerFile(page, `/scratch/${path}`, body);
         const run = await execLine(page, `node ${entry} | cat`);
         expect([run.exit, run.out.replaceAll('\r\n', '\n')]).toEqual([0, oracle.stdout]);
+        expect(asked).toEqual([]);
       } finally {
         await closeOwner(page);
       }
