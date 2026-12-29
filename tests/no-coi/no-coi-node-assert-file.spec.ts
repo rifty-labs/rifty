@@ -41,10 +41,14 @@ pipeline(Readable.from(['a', 'b']), upper).then(async () => {
   for await (const line of require('node:readline').createInterface({ input: Readable.from(['x\\ny\\n']) })) console.log(line);
 });
 `,
+  // The test runner asks for the file: `node:test` loads `node:assert` in Node too, its reporters' colours are in it here.
   'all.cjs': `
-const ids = require('node:module').builtinModules.filter((id) => !/^(node:)?assert/.test(id));
+const ids = require('node:module').builtinModules.filter((id) => !/^(node:)?assert|^node:test/.test(id));
 const loaded = ids.filter((id) => { try { return require(id); } catch { return false; } });
 console.log(loaded.length > 40);
+`,
+  'runner.cjs': `
+console.log(typeof require('node:test').it, typeof require('node:test/reporters').tap);
 `,
   'assert.cjs': `
 try { require('node:assert').equal(1, 2); } catch (error) { console.log(error.message); }
@@ -101,9 +105,9 @@ test('a program that loads no node:assert runs without node-assert.js', async ({
     expect(requests, name).toEqual([]);
   }
   served = true;
-  expect(await run('assert.cjs')).toMatchObject({
-    exitCode: 0,
-    stdout: await nodeStdout('assert.cjs'),
-  });
-  expect(requests.length).toBe(1);
+  for (const name of ['assert.cjs', 'runner.cjs']) {
+    requests.length = 0;
+    expect(await run(name)).toMatchObject({ exitCode: 0, stdout: await nodeStdout(name) });
+    expect(requests, name).toHaveLength(1);
+  }
 });

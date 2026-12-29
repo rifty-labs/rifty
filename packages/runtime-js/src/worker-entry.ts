@@ -4,6 +4,7 @@ import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 import { nodeFetch } from './builtins/fetch/install.ts';
 import { baseBuiltins } from './builtins/groups/base.ts';
 import { childProcessBuiltins } from './builtins/groups/child-process.ts';
+import { nodeTestBuiltins } from './builtins/groups/node-test.ts';
 import { readlineBuiltins } from './builtins/groups/readline.ts';
 import { vmBuiltins } from './builtins/groups/vm.ts';
 import { wasiBuiltins } from './builtins/groups/wasi.ts';
@@ -21,6 +22,7 @@ registerBuiltins([
   vmBuiltins,
   wasiBuiltins,
   zlibBuiltins,
+  nodeTestBuiltins,
 ]);
 
 export const {

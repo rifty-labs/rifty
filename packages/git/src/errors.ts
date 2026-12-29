@@ -524,5 +524,5 @@ function isShallowPushError(err: unknown): boolean {
   // Its message holds the address, which may say it too.
   if (err instanceof AuthenticationFailedError) return false;
   const { message } = err as { message?: unknown };
-  return typeof message === 'string' && /shallow/i.test(message);
+  return typeof message === 'string' && /shallow(?! line)/i.test(message);
 }

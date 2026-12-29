@@ -2,14 +2,14 @@
  * The cookies of a page's `WebSocket` (ADR-0732). Its `open` goes to the server and to the host's page at
  * once; the host passes it on with `Cookie`, and only that one the server takes.
  */
-import { openHostBroadcastChannel } from '@riftydev/io';
 import type { WebSocketBridgeFrame } from '../http/upgrade-socket.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
+import { openFrames } from './port-knock.ts';
 import type { PreviewCookies } from './preview-cookies.ts';
 
 /** For the pages of `port`, until the returned call. */
 export function passSockets(port: number, cookies: PreviewCookies): () => void {
-  const channel = openHostBroadcastChannel(portChannelNameForPort(port));
+  const channel = openFrames(portChannelNameForPort(port));
   const { handshakes } = cookies;
   channel.addEventListener('message', ({ data: frame }: MessageEvent<WebSocketBridgeFrame>) => {
     const { type, cid, url, headers, data } = frame;
