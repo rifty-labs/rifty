@@ -7,7 +7,7 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError, SIGNALS, shellCommandExitCode } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
-import { lacksInterpreter } from '../executable-file.ts';
+import { executable, lacksInterpreter } from '../executable-file.ts';
 import { textFd } from '../fds.ts';
 import { runFile } from '../sh-file.ts';
 import type { CommandContext } from '../types.ts';
@@ -32,9 +32,9 @@ async function hooks(g: Git, root: string, ctx: CommandContext) {
     const spelled = `${base.replace(/\/+$/, '')}/${name}`;
     const path = spelled.startsWith('/') ? spelled : joinPath(root, spelled);
     try {
-      const { isFile, mode = 0 } = fs.statSync(path);
-      if (!isFile) return;
-      if (mode & 0o111 || advise === 'probe') return { path, spelled };
+      const stat = fs.statSync(path);
+      if (!stat.isFile) return;
+      if (executable(stat) || advise === 'probe') return { path, spelled };
       if (advise)
         ctx.stderr.write(
           `hint: The '${spelled}' hook was ignored because it's not set as executable.\nhint: You can disable this warning with \`git config set advice.ignoredHook false\`.\n`,

@@ -6,7 +6,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { SyncRpcHandler } from '@riftydev/kernel';
-import type { NoCoiCapability, NoCoiChildComposition } from '@riftydev/runtime-js/internal';
+import type { NoCoiCapability } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { check, install } from './no-coi-program-core.ts';
@@ -34,19 +34,15 @@ export interface NoCoiProgramModule {
 
 /**
  * Each part is stated, `undefined` its absence where it has no absence of its own, so a part left out
- * is a compile error; a JS host's is checked against `capabilities` before ready.
+ * is a compile error; a JS host's is checked against `capabilities` before ready. The child module is
+ * no field: the dispatch hands the owner the Worker entry's child stage, which child realms
+ * start; fetched beside the program and cached, checked unless it fails to load (its child reports that).
  */
 export interface NoCoiOwnerComposition {
   /** Stated once: the owner's parts are checked against it before ready, the program's and the child's when they land. */
   readonly capabilities: readonly NoCoiCapability[];
   /** One `import()` of a module listing the builtin groups, the shell installer and net. */
   readonly program: () => Promise<NoCoiProgramModule>;
-  /**
-   * Fetched beside the program and cached: the first child does not wait for the network. The module
-   * whose composition the owner checks: the Worker entry must start its child realm with the same one,
-   * which the owner cannot see. One that fails to load is not checked: the child that needs it reports it.
-   */
-  readonly childEntry: () => Promise<{ readonly composition: NoCoiChildComposition }>;
   /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
   readonly install:
     | {
