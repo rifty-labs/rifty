@@ -228,6 +228,19 @@ async function mergedTree(
   what: Verb,
 ): Promise<string> {
   const merged = await threeWay({ fs, dir }, refs, labels, refs.wary);
+  if (!Array.isArray(merged.renameConflicts)) {
+    const { deleted, added } = merged.renameConflicts;
+    throw new NotImplementedError(
+      `git.${feature}.rename-limit`,
+      `the ${what} was not started: ${deleted} deleted and ${added} added files exceed 100000 rename comparisons; merge in smaller parts`,
+    );
+  }
+  if (merged.renameConflicts.length) {
+    throw new NotImplementedError(
+      `git.${feature}.rename-conflict`,
+      `the ${what} was not started: a rename may conflict. Paths: ${merged.renameConflicts.join(', ')}`,
+    );
+  }
   const paths = [...merged.conflicts.map(({ path }) => path), ...merged.unsupported];
   const files = [...new Set(paths)].sort();
   if (files.length > 0) {

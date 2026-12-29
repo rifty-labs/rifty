@@ -626,7 +626,7 @@ const matrices = [
       [
         'Renamed files in `merge`, `cherry-pick`, `pull`',
         '⚠️',
-        'git follows a renamed file, rifty does not (backlog `shell/git-merge-renames`). To rifty it is one file gone and one new. A file renamed on one side and changed on the other is refused before anything is written, where git merges the change into the new name; so is a file that one side made a directory of the same name, or the other way round, and the other side deleted. With exit code 0, where git stops: a file renamed to two names, or renamed on one side and deleted on the other. A new file in a directory the other side renamed stays where it was, where git stops or moves it. With two best common ancestors all of these are refused, and also a file deleted on both sides beside any new one, unless the same files are gone and new on both.',
+        'A possible rename/delete, rename/rename or new file in a moved directory stops the merge before it writes (`git.<verb>.rename-conflict`, 128). A pull has already fetched. Exact moves are checked first. More than 100,000 remaining candidate pairs refuse by name (`git.<verb>.rename-limit`). Diff similarity can refuse a clean merge on ambiguous matches. Edits to renamed files still refuse instead of following the move. With two best common ancestors the check is stricter, even a shared deletion beside an unrelated addition can refuse (backlog `shell/git-merge-renames`).',
       ],
       [
         'Two writers at once',

@@ -1,0 +1,1 @@
+- `merge`, `pull` and `cherry-pick` stop before committing a possible rename conflict. The refusal names the affected paths. After exact matches, more than 100,000 candidate pairs stop the merge with advice to split it.

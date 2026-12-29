@@ -1,22 +1,27 @@
 ---
 area: shell
 status: draft
-title: A merge does not see renamed files
+title: A merge cannot follow renamed files
 created: 2026-12-24
-why: "git follows a renamed file, rifty sees one gone and one new: `merge`, `cherry-pick` and `pull` end with 0 where git stops, or refuse where git merges"
+why: "Git merges an edit into a renamed file. Rifty refuses the merge, cherry-pick or pull."
 sources: [host git 2.53.0 beside rifty and beside isomorphic-git's merge, review of #1464, docs/public/compat/git.md]
 code: [packages/git/src/three-way.ts, packages/git/src/merge.ts]
 ---
 
 ## Context
 
-As before #1464. In a base with `f`, `d/e` and more:
+Single merge base, Git 2.53.0 and 2.56.1. The first three rows used to commit without a warning.
+Now `git.<verb>.rename-conflict` stops them before the merge writes. The check uses diff similarity
+without resolving competing matches. It can also refuse a clean merge. For example, start with identical
+`a` and `b`. Leave only `m` on one branch and `b` and `m` on the other, all identical. Git merges them.
+
+In a base with `f`, `d/e` and more:
 
 | Ours | Theirs | git 2.53.0 | rifty |
 |---|---|---|---|
-| `f` becomes `s` | `f` becomes `m` | 1, rename/rename | 0, both names |
-| `f` becomes `s` | `f` deleted | 1, rename/delete | 0, `s` |
-| `d` becomes `dd` | new `d/n` | 1, file location | 0, `d/n` |
+| `f` becomes `s` | `f` becomes `m` | 1, rename/rename | 128, refused |
+| `f` becomes `s` | `f` deleted | 1, rename/delete | 128, refused |
+| `d` becomes `dd` | new `d/n` | 1, file location | 128, refused |
 | `f` becomes `s` | `f` changed | 0, the change is in `s` | 128, refused |
 | `f` becomes `s` | the same, `s` executable | 0, `s` executable | 128, refused; before #1464 0 with our mode |
 
@@ -39,6 +44,3 @@ and also a file deleted on both sides beside any new one, unless the same files 
 
 With any number of them it refuses a file that one side made a directory of the same name, or the other way round, and
 the other side deleted: git merges unless it sees a rename.
-
-isomorphic-git's merge could take several ancestors, or an older one, where git has one, and refused by that accident;
-now such a merge is made, without its renames seen.

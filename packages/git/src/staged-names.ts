@@ -41,7 +41,7 @@ export async function diffPairs(
 
 // gitdiffcore(7), measured with repeated lines, CRLF, and edits on each side of byte 64.
 // Count each common span at most as often as it occurs on the less frequent side.
-function spans(bytes: Uint8Array) {
+export function spans(bytes: Uint8Array) {
   const text = !isBinary(bytes);
   const counts = new Map<string, number>();
   let span = '';
@@ -60,7 +60,7 @@ function spans(bytes: Uint8Array) {
 const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);
 
 /** Of two files, in percent. */
-function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {
+export function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {
   if (farInSize(a.size, b.size)) return 0;
   let bytes = 0;
   for (const [span, count] of a.counts) bytes += Math.min(count, b.counts.get(span) ?? 0);

@@ -1,0 +1,173 @@
+import { dirname } from 'node:path';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { afterEach, expect, it, onTestFinished } from 'vitest';
+import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
+import { type Repo, pair } from './_git-pair.ts';
+
+afterEach(() => resetSyncMirror());
+
+type Change = (repo: Repo) => Promise<void>;
+
+async function diverge(ours: Change, theirs: Change) {
+  const repo = await pair();
+  const { both, write } = repo;
+  write('a', 'first line\nsecond line\nthird line\n');
+  await both('commit', '-am', 'longer');
+  await both('checkout', '-b', 'side');
+  await theirs(repo);
+  write('side-only', 'from side\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  await ours(repo);
+  await both('add', '-A');
+  await both('commit', '-m', 'ours');
+  repo.takeOver();
+  write('b', 'local work\n');
+  write('untracked', 'keep\n');
+  return repo;
+}
+
+const remove: Change = ({ both }) => both('rm', 'a');
+const move: Change = ({ both }) => both('mv', 'a', 'moved');
+const edited: Change = async (repo) => {
+  await move(repo);
+  repo.write('moved', 'first line\nsecond line\nedited\n');
+};
+const cases: [string, Change, Change, string][] = [
+  ['rename/delete', remove, move, 'a'],
+  ['rename/delete', move, remove, 'a'],
+  ['rename/delete', edited, remove, 'a'],
+  ['rename/rename', move, ({ both }) => both('mv', 'a', 'other'), 'a'],
+  [
+    'file location',
+    ({ both }) => both('mv', 'd/e', 'elsewhere'),
+    async ({ write }) => write('d/new', 'new\n'),
+    'd/new',
+  ],
+];
+
+for (const verb of ['merge', 'cherry-pick']) {
+  it.each(cases)(
+    `${verb} refuses %s before writing (case %#)`,
+    async (kind, ours, theirs, path) => {
+      const { state, rifty, oracle } = await diverge(ours, theirs);
+      const real = oracle(verb, 'side');
+      expect(real.status).toBe(1);
+      expect(real.stdout).toContain(`CONFLICT (${kind})`);
+      const before = state();
+      const mine = await rifty(verb, 'side');
+      expect(mine.status).toBe(128);
+      expect(mine.stderr).toContain(`Not implemented: git.${verb}.rename-conflict`);
+      expect(mine.stderr).toContain(`Paths: ${path})`);
+      expect(state()).toEqual(before);
+    },
+  );
+}
+
+it.skipIf(!gitHttpBackendAvailable()).each([true, false])(
+  'pull fetches but refuses rename/delete (local rename %s)',
+  async (local) => {
+    const { cwd, disk, state, rifty, oracle } = await diverge(
+      local ? move : remove,
+      local ? remove : move,
+    );
+    const { server, port } = await startGitServer(dirname(cwd));
+    onTestFinished(() => void server.close());
+    const real = oracle('pull', '--no-rebase', '.', 'side');
+    expect(real.status).toBe(1);
+    expect(real.stdout).toContain('CONFLICT (rename/delete)');
+    const { files, index, HEAD, main } = state();
+    const mine = await rifty('pull', '--no-rebase', `http://localhost:${port}/r/.git`, 'side');
+    expect(mine.status).toBe(128);
+    expect(mine.stderr).toContain('Not implemented: git.pull.rename-conflict');
+    expect(state()).toMatchObject({ files, index, HEAD, main });
+    expect(new TextDecoder().decode(disk.readFileBytesSync('/r/.git/FETCH_HEAD'))).toContain(
+      new TextDecoder().decode(disk.readFileBytesSync('/r/.git/refs/heads/side')).trim(),
+    );
+  },
+);
+
+it.each([
+  ['the same rename on both sides', move, move],
+  ['an independent deletion and addition', remove, async ({ write }) => write('new', 'new file\n')],
+  [
+    'a moved directory beside a deletion',
+    remove,
+    async ({ write, remove }) => {
+      remove('d/e');
+      write('moved/e', 'd/e base\n');
+    },
+  ],
+  [
+    'a deletion on both sides beside an unrelated addition',
+    remove,
+    async (repo: Repo) => {
+      await remove(repo);
+      repo.write('new', 'different content entirely\n');
+    },
+  ],
+] as [string, Change, Change][])('still merges %s', async (_, ours, theirs) => {
+  const { oracle, rifty, reread } = await diverge(ours, theirs);
+  expect(oracle('merge', 'side').status).toBe(0);
+  expect(await rifty('merge', 'side')).toMatchObject({ status: 0 });
+  expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
+});
+
+it.each([true, false])(
+  'the same new name can come from different files (identical %s)',
+  async (identical) => {
+    const { both, write, oracle, rifty, state } = await pair();
+    write('a', identical ? 'same\nx\n' : 'same\ny\n');
+    write('b', 'same\nx\n');
+    await both('commit', '-am', 'twins');
+    await both('checkout', '-b', 'side');
+    await both('mv', identical ? 'b' : 'a', 'moved');
+    write('moved', 'same\nx\n');
+    await both('add', 'moved');
+    await both('commit', '-m', 'side');
+    await both('checkout', 'main');
+    await both('mv', 'b', 'moved');
+    await both('rm', 'a');
+    await both('commit', '-m', 'ours');
+    const real = oracle('merge', 'side');
+    expect(real.status).toBe(1);
+    expect(real.stdout).toContain('CONFLICT (rename/delete)');
+    const before = state();
+    expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
+    expect(state()).toEqual(before);
+  },
+);
+
+it.each([false, true])('large shared deletion (exact move %s)', async (exact) => {
+  const { oracle, rifty, write, takeOver, state } = await pair();
+  const run = (...args: string[]) => expect(oracle(...args).status).toBe(0);
+  for (let i = 0; i < 320; i++) write(`src/${i}`, `original ${i}\n`);
+  run('add', '.');
+  run('commit', '-m', 'files');
+  run('checkout', '-b', 'side');
+  run('rm', '-r', 'src');
+  for (let i = 0; i < 320; i++) {
+    write(`dst/${i}`, exact && i === 319 ? 'original 319\n' : `independent ${i}\n`);
+  }
+  run('add', '.');
+  run('commit', '-m', 'side');
+  run('checkout', 'main');
+  run('rm', '-r', 'src');
+  run('commit', '-m', 'ours');
+  takeOver();
+  expect(oracle('merge', 'side').status).toBe(exact ? 1 : 0);
+  const before = state();
+  const mine = await rifty('merge', 'side');
+  expect(mine.status).toBe(128);
+  if (exact) {
+    expect(mine.stderr).toContain('git.merge.rename-conflict');
+    expect(mine.stderr).toContain('src/319');
+  } else {
+    expect(mine.stderr).toContain('git.merge.rename-limit');
+    expect(mine.stderr).toContain('320 deleted');
+    expect(mine.stderr).toContain('320 added');
+    expect(mine.stderr).toContain('merge in smaller parts');
+  }
+  expect(state()).toEqual(before);
+});
