@@ -28,8 +28,10 @@ const enc = new TextEncoder();
 const PROJECT = '/w/a/tree';
 const OTHER = '/w/b/tree';
 const PUBLIC = '/home/project';
+/** One reply's bytes (`fs-rpc-protocol.ts`). */
+const FS_RPC_CHUNK = 256 * 1024;
 const ROOT = NPM_IMAGE_MIRROR_ROOT;
-const METADATA = [
+const CALLS = [
   'existsSync',
   'statSync',
   'statSyncOrNull',
@@ -37,8 +39,9 @@ const METADATA = [
   'readdirSync',
   'readlinkSync',
   'realpathSync',
+  'readFileBytesSync',
 ] as const;
-const RPC_METADATA = new Set([
+const RPC_READS = new Set([
   'fs.exists',
   'fs.stat',
   'fs.statOrNull',
@@ -46,6 +49,8 @@ const RPC_METADATA = new Set([
   'fs.readdir',
   'fs.readlink',
   'fs.realpath',
+  'fs.readFileHead',
+  'fs.readChunk',
 ]);
 
 let imageUrl: string;
@@ -77,16 +82,17 @@ function owner() {
     } as never,
     () => terminalFs,
   );
-  const metadataRpcs = new Map<FsSync, number>();
-  // As the transport: payloads and replies cross as JSON.
+  const reads = new Map<FsSync, number>();
+  // As the transport: payloads and replies cross as JSON, bytes as bytes.
   const handle = (from: FsSync, method: string, payload: unknown, binary: boolean): unknown => {
     const entry = registry.get(method);
     if (entry === undefined) throw new Error(`missing handler: ${method}`);
-    if (RPC_METADATA.has(method)) metadataRpcs.set(from, (metadataRpcs.get(from) ?? 0) + 1);
+    if (RPC_READS.has(method)) reads.set(from, (reads.get(from) ?? 0) + 1);
     try {
       const reply = entry.handler(
         binary && entry.decode ? entry.decode(payload as Uint8Array) : payload,
       );
+      if (reply instanceof Uint8Array) return new Uint8Array(reply);
       return reply === undefined ? undefined : JSON.parse(JSON.stringify(reply));
     } catch (error) {
       const { name, message, code, path } = error as Error & { code?: string; path?: string };
@@ -132,14 +138,17 @@ function owner() {
     store,
     open,
     guest,
-    /** Metadata calls `guest` sent to the owner so far. */
-    metadataRpcs: (guest: FsSync) => metadataRpcs.get(guest) ?? 0,
+    /** Metadata calls and file reads `guest` sent to the owner so far. */
+    reads: (guest: FsSync) => reads.get(guest) ?? 0,
   };
 }
 
 function outcome(call: () => unknown): unknown {
   try {
-    return { value: JSON.parse(JSON.stringify(call() ?? null)) };
+    const value = call() ?? null;
+    // One string per file: the image is 13 MB.
+    if (value instanceof Uint8Array) return { bytes: Buffer.from(value).toString('latin1') };
+    return { value: JSON.parse(JSON.stringify(value)) };
   } catch (error) {
     const { name, message, code, path } = error as Error & { code?: string; path?: string };
     return { name, message, code, path };
@@ -184,7 +193,7 @@ const OUTSIDE = [
 
 function expectSameAnswers(rpc: FsSync, mirrored: FsSync, paths: readonly string[]) {
   for (const path of paths) {
-    for (const call of METADATA) {
+    for (const call of CALLS) {
       expect(
         outcome(() => mirrored[call](path)),
         `${call} ${path}`,
@@ -193,7 +202,7 @@ function expectSameAnswers(rpc: FsSync, mirrored: FsSync, paths: readonly string
   }
 }
 
-describe('npm image metadata through the owner-published mirror (ADR-0628)', () => {
+describe('npm image metadata and file bytes through the owner-published mirror (ADR-0628)', () => {
   it('answers every path of the image as the owner, misses beside each, asking the owner nothing there', async () => {
     const o = owner();
     const project = o.open(PROJECT);
@@ -205,17 +214,47 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     // A guest's first call checks its `/usr/local` mount root (outside the image root) once.
     mirrored.existsSync(ROOT);
     for (const path of all) {
-      for (const call of METADATA) {
+      for (const call of CALLS) {
         const expected = outcome(() => rpc[call](path));
-        const before = o.metadataRpcs(mirrored);
+        const before = o.reads(mirrored);
         expect(
           outcome(() => mirrored[call](path)),
           `${call} ${path}`,
         ).toStrictEqual(expected);
-        expect(o.metadataRpcs(mirrored) - before, `asked: ${call} ${path}`).toBe(0);
+        expect(o.reads(mirrored) - before, `asked: ${call} ${path}`).toBe(0);
       }
     }
     expectSameAnswers(rpc, mirrored, OUTSIDE);
+  }, 120_000);
+
+  it('every file of the image read once, whole: a request per 256 KiB piece at the owner, 0 with the mirror', async () => {
+    const o = owner();
+    const project = o.open(PROJECT);
+    await project.npm.prepare(new AbortController().signal);
+    const rpc = o.guest(PROJECT, false);
+    const mirrored = o.guest(PROJECT, true);
+    const files = probes(o, PROJECT).filter(
+      (path) => rpc.statSyncOrNull(path)?.isFile === true && !rpc.lstatSync(path).isSymbolicLink,
+    );
+    expect(files.length).toBeGreaterThan(1000);
+    // The head carries the first piece; an empty file is one request too.
+    const pieces = files.reduce(
+      (sum, path) => sum + Math.max(1, Math.ceil((rpc.statSync(path).size ?? 0) / FS_RPC_CHUNK)),
+      0,
+    );
+    for (const guest of [rpc, mirrored]) guest.existsSync(ROOT);
+    const readAll = (guest: FsSync) => {
+      const before = o.reads(guest);
+      const bytes = files.map((path) => guest.readFileBytesSync(path));
+      return { requests: o.reads(guest) - before, bytes };
+    };
+    const asked = readAll(rpc);
+    const local = readAll(mirrored);
+    expect({ asked: asked.requests, local: local.requests }).toEqual({ asked: pieces, local: 0 });
+    for (const [i, path] of files.entries())
+      expect(Buffer.compare(asked.bytes[i] as Uint8Array, local.bytes[i] as Uint8Array), path).toBe(
+        0,
+      );
   }, 120_000);
 
   it('nothing a guest does changes the image: writes under the root are EROFS, answers unchanged', async () => {
@@ -255,7 +294,7 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     const first = o.open(PROJECT);
     const early = o.guest(PROJECT, true);
     const rpc = o.guest(PROJECT, false);
-    const asked = () => o.metadataRpcs(early);
+    const asked = () => o.reads(early);
     let before = asked();
     expect(early.existsSync(`${ROOT}/package.json`)).toBe(false);
     expect(asked()).toBeGreaterThan(before);
@@ -284,9 +323,9 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     const o = owner();
     const guest = o.guest(PROJECT, true);
     const ownerAnswers = (label: string) => {
-      const before = o.metadataRpcs(guest);
+      const before = o.reads(guest);
       guest.existsSync(`${ROOT}/package.json`);
-      expect(o.metadataRpcs(guest), label).toBeGreaterThan(before);
+      expect(o.reads(guest), label).toBeGreaterThan(before);
     };
     // The network boundary, passed through: `onFetch` runs once the request is on its way.
     const realFetch = globalThis.fetch;
@@ -317,9 +356,9 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
       ownerAnswers('aborted in flight');
       onFetch = () => {};
       await project.npm.prepare(new AbortController().signal);
-      const before = o.metadataRpcs(guest);
+      const before = o.reads(guest);
       expect(guest.statSync(`${ROOT}/package.json`).isFile).toBe(true);
-      expect(o.metadataRpcs(guest), 'the next prepare covers').toBe(before);
+      expect(o.reads(guest), 'the next prepare covers').toBe(before);
       project.close();
       // A corrupt image: the fetch rejects after its bytes arrive.
       const broken = o.open(PROJECT, true, 'data:application/octet-stream;base64,AAAA');
@@ -343,13 +382,13 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     await project.npm.prepare(new AbortController().signal);
     const guest = o.guest(PROJECT, true);
     guest.existsSync(ROOT);
-    const before = o.metadataRpcs(guest);
+    const before = o.reads(guest);
     expectSameAnswers(o.guest(PROJECT, false), guest, [
       ROOT,
       `${ROOT}/package.json`,
       `${ROOT}/missing`,
     ]);
-    expect(o.metadataRpcs(guest) - before).toBe(3 * METADATA.length);
+    expect(o.reads(guest) - before).toBe(3 * CALLS.length);
   });
 
   it("a guest realm adopts its spec's buffers once: a later spec cannot replace them", () => {

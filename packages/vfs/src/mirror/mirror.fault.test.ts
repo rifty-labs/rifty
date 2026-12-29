@@ -93,6 +93,9 @@ describe('mirror readers in Worker threads', () => {
   }, 120_000);
 });
 
+/** Copied in many machine reads, odd: a tail after the last whole word. */
+const FILE_BYTES = 100_001;
+
 describe('a reader while the owner rebinds the buffer to another store', () => {
   it('sees one store whole, or asks the owner; never a mix of the two', async () => {
     const names = 200;
@@ -100,19 +103,24 @@ describe('a reader while the owner rebinds the buffer to another store', () => {
       const store = new MemoryFsSync();
       store.mkdirSync('/r/d', { recursive: true });
       for (let i = 0; i < names; i++) store.writeFileSync(`/r/d/${prefix}${i}`, new Uint8Array(1));
+      // The same path and length in both, every byte the store's own letter.
+      store.writeFileSync('/r/c', new Uint8Array(FILE_BYTES).fill(prefix.charCodeAt(0)));
       return store;
     });
     // The buffer before either store, as at owner start; Workers get it before any bind.
     const buffer = mirrorBuffer();
     const publishers = stores.map((store) => new ShmMirrorPublisher(store, { buffer }));
-    const flags = new SharedArrayBuffer(4);
+    const flags = new SharedArrayBuffer(8);
     const url = new URL('./fixtures/rebind-reader.ts', import.meta.url);
-    const workers = [0, 1, 2].map(() => new Worker(url, { workerData: { buffer, flags, names } }));
+    const workers = [0, 1, 2].map(
+      () => new Worker(url, { workerData: { buffer, flags, names, size: FILE_BYTES } }),
+    );
     try {
       await Promise.all(workers.map(started));
       const reports = workers.map(report) as unknown as Promise<{
         a: number;
         b: number;
+        files: { a: number; b: number };
         declined: number;
         errors: string[];
       }>[];
@@ -133,14 +141,61 @@ describe('a reader while the owner rebinds the buffer to another store', () => {
         expect(result.errors).toEqual([]);
         expect(result.a).toBeGreaterThan(0);
         expect(result.b).toBeGreaterThan(0);
+        expect(result.files.a).toBeGreaterThan(0);
+        expect(result.files.b).toBeGreaterThan(0);
       }
       // One count across every writer the buffer had.
       expect(vers.every((ver, i) => i === 0 || ver > (vers[i - 1] as number))).toBe(true);
+      // Every turn of the writer and nothing else: a cover and a resync are two each, an uncover one.
+      // The readers' `+0` after each copy lost none and added none.
+      expect(Atomics.load(new Int32Array(buffer, 0, 8), VER)).toBe(400 * 5);
     } finally {
       Atomics.store(new Int32Array(flags), 0, 1);
       await Promise.all(workers.map((worker) => worker.terminate()));
     }
   }, 120_000);
+});
+
+describe('many readers of one snapshot', () => {
+  it.each([2, 8])(
+    '%i Workers copying at once: every read local, the count unmoved',
+    async (n) => {
+      const names = 200;
+      const store = new MemoryFsSync();
+      store.mkdirSync('/r/d', { recursive: true });
+      for (let i = 0; i < names; i++) store.writeFileSync(`/r/d/a${i}`, new Uint8Array(1));
+      store.writeFileSync('/r/c', new Uint8Array(FILE_BYTES).fill(97));
+      const buffer = mirrorBuffer();
+      new ShmMirrorPublisher(store, { buffer }).cover('/r');
+      const flags = new SharedArrayBuffer(8);
+      const shared = new Int32Array(flags);
+      const url = new URL('./fixtures/rebind-reader.ts', import.meta.url);
+      const workers = Array.from(
+        { length: n },
+        () => new Worker(url, { workerData: { buffer, flags, names, size: FILE_BYTES } }),
+      );
+      try {
+        await Promise.all(workers.map(started));
+        const reports = workers.map(report) as unknown as Promise<{
+          files: { a: number };
+          declined: number;
+          errors: string[];
+        }>[];
+        // [1]: files read by all of them.
+        while (Atomics.load(shared, 1) < 200 * n) await new Promise((r) => setTimeout(r, 1));
+        Atomics.store(shared, 0, 1);
+        for (const result of await Promise.all(reports)) {
+          expect(result).toMatchObject({ errors: [], declined: 0 });
+          expect(result.files.a).toBeGreaterThan(0);
+        }
+        expect(Atomics.load(new Int32Array(buffer, 0, 8), VER)).toBe(2);
+      } finally {
+        Atomics.store(shared, 0, 1);
+        await Promise.all(workers.map((worker) => worker.terminate()));
+      }
+    },
+    60_000,
+  );
 });
 
 describe('a reader over bytes no writer produced', () => {
@@ -154,9 +209,11 @@ describe('a reader over bytes no writer produced', () => {
       'readdirSync',
       'readlinkSync',
       'realpathSync',
+      'readFileBytesSync',
+      'readFileRangeSync',
     ] as const) {
       try {
-        client[call](path);
+        client[call](path, 1, 100);
       } catch (error) {
         if (!(error instanceof VfsError)) return `${call} ${path}: ${String(error)}`;
       }

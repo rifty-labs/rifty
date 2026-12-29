@@ -1,7 +1,8 @@
 /**
- * Shared metadata index of the VFS mirror (ADR-0628): one owner writes, every Worker reads in place.
- * Every access to the buffer, on both sides, is an `Atomics` op on an `Int32Array` (seq-cst: the
- * version check is sound on weakly ordered CPUs too). Offsets and sizes are in Int32 words.
+ * Shared index of the VFS mirror (ADR-0628): one owner writes, every Worker reads in place.
+ * Every access to the buffer but a file's bytes, on both sides, is an `Atomics` op on an `Int32Array`
+ * (seq-cst: the version check is sound on weakly ordered CPUs too); bytes are copied plain, the
+ * reader's copy closed by a read-modify-write of `VER` (`client.ts` `#bytes`). Offsets and sizes are in Int32 words.
  *
  * Header: `VER` counts the writer's turns on and off; `STATE` 1 = answer locally (the index is
  * built only while it is 0, never changed while it is 1); `ROOT` = the mirrored root's entry, its
@@ -10,7 +11,7 @@
  *
  * Entry: kind, parent, first child / next sibling (a directory's children, unordered),
  * name and link target (UTF-16 code units, two per word: no encoder on either side), `lstat` as a JSON template (numbers cut out, the RPC's own encoding)
- * plus its numbers as float64 word pairs.
+ * plus its numbers as float64 word pairs, a file's bytes (from a word on, their length in bytes).
  */
 
 export const VER = 0;
@@ -37,7 +38,10 @@ export const E_TMPL_LEN = 9;
 export const E_NUMS = 10;
 /** Numbers one `lstat` carries at most (size, mode, nlink, three times, ino, birthtime: 8). */
 export const MAX_NUMS = 10;
-export const ENTRY_WORDS = E_NUMS + 2 * MAX_NUMS;
+/** A regular file's bytes. */
+export const E_DATA = E_NUMS + 2 * MAX_NUMS;
+export const E_DATA_LEN = E_DATA + 1;
+export const ENTRY_WORDS = E_DATA_LEN + 1;
 
 export const KIND_FILE = 1;
 export const KIND_DIR = 2;
