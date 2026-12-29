@@ -16,8 +16,8 @@ export function seeded(seed: number) {
   };
 }
 
-/** What `run` does with Maps and Sets: calls of their methods and steps of their iterators. */
-export function collectionWork(run: () => void): number {
+/** What is done with Maps and Sets until `stop`: calls of their methods and steps of their iterators. */
+function counting(): { stop(): number } {
   let steps = 0;
   const restore: (() => void)[] = [];
   const count = (owner: object, keys: readonly PropertyKey[]) => {
@@ -38,10 +38,31 @@ export function collectionWork(run: () => void): number {
   count(Set.prototype, ['has', 'add', 'delete', 'forEach']);
   count(Object.getPrototypeOf(new Map().keys()), ['next']);
   count(Object.getPrototypeOf(new Set().keys()), ['next']);
+  return {
+    stop() {
+      for (const undo of restore) undo();
+      return steps;
+    },
+  };
+}
+
+export function collectionWork(run: () => void): number {
+  const counter = counting();
   try {
     run();
   } finally {
-    for (const undo of restore) undo();
+    counter.stop();
   }
-  return steps;
+  return counter.stop();
+}
+
+/** {@link collectionWork} of a call that ends later. */
+export async function collectionWorkUntil(run: () => Promise<unknown>): Promise<number> {
+  const counter = counting();
+  try {
+    await run();
+  } finally {
+    counter.stop();
+  }
+  return counter.stop();
 }

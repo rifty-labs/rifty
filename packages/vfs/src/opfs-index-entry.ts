@@ -67,6 +67,13 @@ export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: strin
     parent.subdirs = (parent.subdirs ?? 0) - 1;
 }
 
+/** A file a rename moves; `bytes`: what the per-file layout writes at the new path. */
+export interface FileMove {
+  readonly oldPath: string;
+  readonly newPath: string;
+  readonly bytes?: Uint8Array;
+}
+
 /** Parents first, then as the names collate. */
 export const byDepth = (a: string, b: string) =>
   segments(a).length - segments(b).length || a.localeCompare(b);
@@ -85,9 +92,13 @@ export function subtreePaths(
     const paths = [root];
     for (const path of paths)
       for (const name of index.get(path)?.children ?? []) paths.push(`${path}/${name}`);
-    paths.sort(byDepth);
-    if (paths.every((path, i) => i === 0 || byDepth(paths[i - 1] as string, path) !== 0))
-      return paths;
+    let alike = false; // a sort compares each two that end up side by side
+    paths.sort((a, b) => {
+      const order = byDepth(a, b);
+      if (order === 0) alike = true;
+      return order;
+    });
+    if (!alike) return paths;
   }
   return [...index.keys()]
     .filter((path) => path === root || path.startsWith(`${root}/`))

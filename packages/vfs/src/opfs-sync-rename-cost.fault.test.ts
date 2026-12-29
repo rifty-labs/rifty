@@ -14,12 +14,14 @@
  * Cost is counted, never timed ({@link collectionWork}).
  */
 import { expect, it, vi } from 'vitest';
-import { collectionWork, seeded } from './replica-cost.fixture.ts';
+import { collectionWork, collectionWorkUntil, seeded } from './replica-cost.fixture.ts';
 
-/** The realm's clock, there before any module takes it. */
+/** The realm's clock, there before any module takes it. The `deep`-th reading from now takes 1 000
+ * frames of the stack. */
 const clock = vi.hoisted(() => {
-  const at = { now: 1_000_000 };
-  Date.now = () => at.now;
+  const at = { now: 1_000_000, deep: 0 };
+  const read = (frames: number): number => (frames === 0 ? at.now : read(frames - 1));
+  Date.now = () => read(at.deep > 0 && --at.deep === 0 ? 1000 : 0);
   return at;
 });
 
@@ -491,6 +493,19 @@ it.each<[string, number, (fs: FsSync) => void]>([
   ['a file of a large directory', 1, (fs) => fs.renameSync('/flat/7', '/flat/new')],
   ['a file onto another', 1, (fs) => fs.renameSync('/flat/7', '/n/4/7')],
   ['a directory of 100 files', 101, (fs) => fs.renameSync('/n/3', '/n/new')],
+  // What lists the tree stays trusted after each kind of change that went through.
+  [
+    'a file after a creation, a rename and a removal',
+    12, // six calls, a path each
+    (fs) => {
+      fs.mkdirSync('/n/4/made');
+      fs.writeFileSync('/n/4/written', new Uint8Array(1));
+      fs.symlinkSync('/n', '/n/4/link');
+      fs.renameSync('/flat/8', '/flat/9');
+      fs.rmSync('/n/5/1');
+      fs.renameSync('/n/3/7', '/n/4/new');
+    },
+  ],
   ['nothing: a missing path', 0, (fs) => expect(() => fs.renameSync('/n/x', '/n/y')).toThrow()],
   ['a file removed', 1, (fs) => fs.rmSync('/n/3/7')],
   ['a directory of 100 files removed', 101, (fs) => fs.rmSync('/n/3', { recursive: true })],
@@ -501,6 +516,27 @@ it.each<[string, number, (fs: FsSync) => void]>([
   expect(collectionWork(() => op(large))).toBe(work);
   // Map and Set steps: some for the call, some for each path.
   expect(work).toBeLessThan(40 + 25 * moved);
+});
+
+it('a commit that lands hands its directories on: the next removes one without reading them all', async () => {
+  const owner = new Owner(await codeAt(import.meta.dirname), new Disk());
+  await owner.open();
+  const { fs } = owner;
+  for (let d = 0; d < 100; d++) {
+    fs.mkdirSync(`/n/${d}`, { recursive: true });
+    for (let f = 0; f < 100; f++) fs.writeFileSync(`/n/${d}/${f}`, new Uint8Array(1));
+  }
+  expect((await fs.flush()).total).toBe(0);
+  const saving = (path: string) =>
+    collectionWorkUntil(async () => {
+      fs.rmSync(path, { recursive: true });
+      expect((await fs.flush()).total).toBe(0);
+    });
+  // Each copies the entries once, whatever it removes; reading 10 000 paths anew is over 30 000 steps.
+  const file = await saving('/n/3/7');
+  expect((await saving('/n/4')) - file).toBeLessThan(5000);
+  expect((await saving('/n/5')) - file).toBeLessThan(5000);
+  fs.closeAll();
 });
 
 it('paths that collate alike move in the order the tree has them', async () => {
@@ -518,11 +554,12 @@ it('paths that collate alike move in the order the tree has them', async () => {
   expect([...inner(fs).index.keys()].slice(-2)).toEqual(['/q/e\u0301/x', '/q/\u00e9/x']);
 });
 
+/** `run` with `frames` of the stack taken: a program may call from as deep. */
+const below = (frames: number, run: () => void): void =>
+  frames === 0 ? run() : below(frames - 1, run);
+
 it('[fault: torn-state] after a removal too deep to finish a rename moves what is left', async () => {
   const deep = Array.from({ length: 1000 }, (_, depth) => `/p${'/b'.repeat(depth + 1)}`);
-  /** `run` with `frames` of the stack taken: a program may call from as deep. */
-  const below = (frames: number, run: () => void): void =>
-    frames === 0 ? run() : below(frames - 1, run);
   let fs: FsSync | undefined;
   // The first depth it fails at: inside the removal, which takes far more than a step of this loop.
   for (let frames = 0; fs === undefined; frames += 200) {
@@ -541,6 +578,59 @@ it('[fault: torn-state] after a removal too deep to finish a rename moves what i
   expect(fs.existsSync('/q/b/b')).toBe(true);
   expect([...inner(fs).index.keys()].filter((path) => path.startsWith('/p'))).toEqual([]);
 });
+
+it.each<[string, number, readonly string[], (fs: FsSync) => void]>([
+  // Its first reading is the new entry's own.
+  ['mkdirSync', 2, [], (fs) => fs.mkdirSync('/d/x')],
+  ['renameSync', 1, ['/d/x'], (fs) => fs.renameSync('/d/x', '/y')],
+  ['renameSync onto another', 1, ['/d/x', '/y'], (fs) => fs.renameSync('/y', '/d/x')],
+  ['rmSync', 1, ['/d/x'], (fs) => fs.rmSync('/d/x')],
+])(
+  '[fault: torn-state] %s cut short: the next rename moves what the walk finds, and all is saved',
+  async (_, reading, made, op) => {
+    for (const saved of [false, true]) {
+      const owner = new Owner(await codeAt(import.meta.dirname), new Disk());
+      await owner.open();
+      const { fs, disk } = owner;
+      fs.mkdirSync('/d');
+      fs.writeFileSync('/d/f', new Uint8Array([1]));
+      for (const path of made) fs.mkdirSync(path);
+      if (saved) expect((await fs.flush()).total).toBe(0);
+      // As deep as the clock can just not be read: out of stack where the call reads it, `/d/x` indexed
+      // and not listed by `/d`.
+      let frames = 0;
+      const read = () => {
+        clock.deep = 1;
+        Date.now();
+      };
+      while (thrown(() => below(frames, read)) === null) frames += 100;
+      clock.deep = reading;
+      expect(thrown(() => below(frames, () => op(fs)))).toContain('call stack');
+      expect(clock.deep).toBe(0);
+      expect(inner(fs).index.has('/d/x')).toBe(true);
+      expect(fs.readdirSync('/d').map(({ name }) => name)).toEqual(['f']);
+
+      rename(fs, '/d', '/q');
+      expect((await fs.flush()).total).toBe(0);
+      // Garbage enough for the whole tree to be written anew, `/q/x` with it.
+      let whole = 0;
+      for (let i = 0; i < 4; i++) {
+        fs.writeFileSync('/later', new Uint8Array(3 * 1024 * 1024).fill(i));
+        expect((await fs.flush()).total).toBe(0);
+        const head = text(disk.files.get('HEAD') as Uint8Array);
+        if ((JSON.parse(head) as { segments: string[] }).segments.length === 1) whole++;
+      }
+      expect(whole).toBeGreaterThan(0);
+      const live = [...inner(fs).index.keys()].sort();
+      expect(live).toContain('/q/x');
+      fs.closeAll();
+      await owner.rest();
+      await owner.open();
+      expect([...inner(owner.fs).index.keys()].sort()).toEqual(live);
+      owner.fs.closeAll();
+    }
+  },
+);
 
 it('the per-file layout moves a file whose directory it does not index', async () => {
   const { OpfsFsSync } = await codeAt(import.meta.dirname);

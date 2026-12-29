@@ -323,7 +323,7 @@ export type CommittedReplicaEntry = Pick<ReplicaImage, 'path' | 'atime' | 'mtime
  */
 export class ReplicaEntries {
   readonly #byPath: Map<string, CommittedReplicaEntry>;
-  /** By directory, those with any; `null`: read from `#byPath` when a directory is next removed. */
+  /** By directory; `null`: read from `#byPath` when a directory is next removed. */
   #children: Map<string, Set<string>> | null;
 
   constructor(
@@ -334,8 +334,9 @@ export class ReplicaEntries {
     this.#children = children;
   }
 
-  /** A copy to apply a commit to. It takes `#children` along: when it does not land, it is dropped
-   * with them, and these entries read their own again. */
+  /** A copy to apply a commit to. It takes `#children` over, as only one of the two can be right about
+   * them: if the commit does not land, the copy is dropped, and the next removal of a directory here
+   * reads them from `#byPath` again. */
   next(): ReplicaEntries {
     const next = new ReplicaEntries(new Map(this.#byPath), this.#children);
     this.#children = null;
@@ -373,12 +374,7 @@ export class ReplicaEntries {
       }
     }
     if (path === '/') removed.shift();
-    else if (this.#children) {
-      const parent = dirnameNormalized(path);
-      const siblings = this.#children.get(parent);
-      siblings?.delete(path);
-      if (siblings?.size === 0) this.#children.delete(parent);
-    }
+    else this.#children?.get(dirnameNormalized(path))?.delete(path);
     for (const gone of removed) this.#byPath.delete(gone);
     return removed;
   }

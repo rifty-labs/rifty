@@ -1,1 +1,1 @@
-- OPFS replica: deleting a file or a directory, and renaming one, costs what is deleted or moved, not the size of the project. What is stored is the same, byte for byte.
+- OPFS replica: a deleted file or directory no longer walks every stored entry, nor a rename the whole tree: each costs what it deletes or moves. A save still copies the list of entries once. What is stored is the same, byte for byte.
