@@ -15,25 +15,26 @@ import type { Lockfile } from './linker.ts';
 import { isInTarball, lockfilePathBareName, pinnedEntryForParent } from './lockfile-lookup.ts';
 import { jsonLayout, serializeWithLayout } from './package-json.ts';
 
+/** A lock of version 2 is one of version 3 with a section for older npms, `dependencies`: it is read
+ * without, and `writeLockfileIfChanged` makes it anew. */
 export async function readExistingLockfile(vfs: Vfs, cwd: string): Promise<Lockfile | null> {
   const path = joinPath(cwd, 'package-lock.json');
   if (!(await vfs.exists(path))) return null;
   const text = await vfs.readFileText(path);
-  let parsed: { lockfileVersion?: unknown; packages?: unknown };
+  let parsed: { lockfileVersion?: unknown; packages?: unknown; dependencies?: unknown };
   try {
     parsed = JSON.parse(text);
   } catch {
     // npm install resolves afresh for JSON syntax failure (ADR-0023); I/O remains outside this catch.
     return null;
   }
-  // v1 (npm 5/6) and v2 (npm 7) have a different shape than v3. Returning
-  // null would trigger a fresh resolve that overwrites the user's lockfile
-  // with v3 — data loss disguised as caching. Throw so the gap is visible.
-  if (parsed.lockfileVersion === 1 || parsed.lockfileVersion === 2) {
-    throw new NotImplementedError(`npm-client.lockfile.v${parsed.lockfileVersion}`);
-  }
-  if (parsed.lockfileVersion !== 3 || !parsed.packages) return null;
-  const lock = parsed as Lockfile;
+  // v1 (npm 5/6) has no `packages`. Returning null would trigger a fresh resolve that overwrites the
+  // user's lockfile: data loss disguised as caching. Throw so the gap is visible.
+  if (parsed.lockfileVersion === 1) throw new NotImplementedError('npm-client.lockfile.v1');
+  if ((parsed.lockfileVersion !== 3 && parsed.lockfileVersion !== 2) || !parsed.packages)
+    return null;
+  const { dependencies: _, ...rest } = parsed;
+  const lock = { ...rest, lockfileVersion: 3 } as Lockfile;
   if (Object.values(lock.packages).some(isEarlierRiftys))
     throw new NotImplementedError(
       'npm-client.lockfile.earlier-rifty',
@@ -129,12 +130,29 @@ export function bundleCompletenessGap(
 }
 
 /** npm lays the lock out as package.json, and one on a single line with its defaults. */
-async function lockfileText(vfs: Vfs, cwd: string, lockfile: Lockfile): Promise<string> {
-  const manifest = joinPath(cwd, 'package.json');
-  const { indent, newline } = jsonLayout(
-    (await vfs.exists(manifest)) ? await vfs.readFileText(manifest) : '',
-  );
-  return serializeWithLayout(lockfile, { indent: indent || '  ', newline: newline || '\n' });
+async function lockfileText(
+  vfs: Vfs,
+  cwd: string,
+  lockfile: Lockfile,
+  current: Uint8Array | null,
+): Promise<string> {
+  const path = joinPath(cwd, 'package.json');
+  const manifest = (await vfs.exists(path)) ? await vfs.readFileText(path) : '';
+  const { indent, newline } = jsonLayout(manifest);
+  // npm keeps version 2 and makes any other a 3.
+  const written = isVersion2(current)
+    ? await (await import('./legacy-lockfile.ts')).asVersion2(vfs, cwd, lockfile, manifest)
+    : lockfile;
+  return serializeWithLayout(written, { indent: indent || '  ', newline: newline || '\n' });
+}
+
+function isVersion2(bytes: Uint8Array | null): boolean {
+  if (bytes === null) return false;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes))?.lockfileVersion === 2;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -148,12 +166,10 @@ export async function writeLockfileIfChanged(
   lockfile: Lockfile,
 ): Promise<boolean> {
   const path = joinPath(cwd, 'package-lock.json');
-  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile));
-  if (await vfs.exists(path)) {
-    const current = await vfs.readFile(path);
-    if (current.length === next.length && current.every((byte, at) => byte === next[at]))
-      return false;
-  }
+  const current = (await vfs.exists(path)) ? await vfs.readFile(path) : null;
+  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile, current));
+  if (current?.length === next.length && current.every((byte, at) => byte === next[at]))
+    return false;
   await vfs.writeFile(path, next);
   return true;
 }
