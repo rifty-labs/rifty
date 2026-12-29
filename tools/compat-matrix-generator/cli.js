@@ -523,7 +523,7 @@ const matrices = [
       [
         '`apply <patch-file>` / `apply -`',
         '⚠️',
-        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. CR in patch lines is file content, including in a patch saved with CRLF throughout. No warnings about added whitespace. Use the patch starting at `diff --git` from `git show`, whose leading commit text is refused (`git.apply.format`). Below a subdirectory files of `diff --git` outside of it are left out, whatever they change; one with a name git refuses stops the whole patch. A patch of `diff -u` names files from the subdirectory; refused where git guesses (`git.apply.path`): a name that begins with that subdirectory, names with and without a directory in one patch. A hunk applies where its numbers say; where git would take its lines from another place it is refused (`git.apply.offset`, backlog `shell/git-apply-moved-hunks`). A file with the time 0 of `diff -N` is no file. Taken here, refused by git: an empty line between hunks, no newline after the last line. `apply.whitespace` of `fix`, `strip`, `error` and `error-all` is refused (`git.apply.whitespace`); `apply.ignoreWhitespace` is not read: such a patch does not apply. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary patches, renames/copies, a change of mode even beside an edit (`git.apply.mode`), quoted/unsafe paths, new links and submodules, a file or a patch that is not UTF-8 (`git.apply.encoding`), and no-final-newline hunks are directed ceilings',
+        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. CR in patch lines is file content, including in a patch saved with CRLF throughout. No warnings about added whitespace. Use the patch starting at `diff --git` from `git show`, whose leading commit text is refused (`git.apply.format`). Below a subdirectory files of `diff --git` outside of it are left out, whatever they change; one with a name git refuses stops the whole patch. A patch of `diff -u` names files from the subdirectory; refused where git guesses (`git.apply.path`): a name that begins with that subdirectory, names with and without a directory in one patch. Shifted hunks, `-v`, `--recount`, `--unidiff-zero`, `--whitespace=nowarn`, incomplete final lines, quoted UTF-8 paths, executable mode changes and binary literals work. A file with the time 0 of `diff -N` is no file. Taken here, refused by git: an empty line between hunks, no newline after the last line. `apply.whitespace` of `fix`, `strip`, `error` and `error-all` is refused (`git.apply.whitespace`); `apply.ignoreWhitespace` is not read: such a patch does not apply. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary deltas, renames/copies, unsafe paths, links and submodules are directed ceilings',
       ],
       [
         '`rm` / `mv`',
@@ -563,8 +563,13 @@ const matrices = [
       ],
       [
         '`lint-staged` 16 and 17',
-        '❌',
-        '`-c submodule.recurse` is refused by name until the backup can restore both index and files after `reset --hard`.',
+        '⚠️',
+        'Husky 9 pre-commit or `npx lint-staged`. Partial edits and a failed task restore from a patch or stash. Without COI use an installed hook (Husky setup uses synchronous children). No backup before the first commit, as in Git. A three-way retry is unsupported.',
+      ],
+      [
+        '`-c submodule.recurse=false`, `diff --staged --raw` and worktree `diff --binary`',
+        '⚠️',
+        'Staged raw output refuses submodules, file/directory swaps and attributes that could change bytes before edits are hidden. Text with `-diff` still uses a text patch. Both `--ita-…-in-index` forms work on v2 indexes, actual intent-to-add needs v3. `add` and `restore` accept `--pathspec-from-file=- --pathspec-file-nul`.',
       ],
       [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
