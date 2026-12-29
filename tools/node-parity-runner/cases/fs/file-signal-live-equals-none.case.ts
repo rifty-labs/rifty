@@ -3,9 +3,7 @@
  * `fs.promises`, × target (a file, a missing file, a directory, a non-int32 number, a caller's fd)
  * × flag × encoding, each run without a signal and with
  * `new AbortController().signal`. Printed: the outcome without, `same` or the outcome with, the file
- * after. Not here: a
- * promise write of zero bytes to a read-only flag (Node `ok`, rifty `EBADF`, both with and without a
- * signal: backlog runtime-js/fs-write-data-argument-types).
+ * after.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -51,9 +49,6 @@ const c: ParityCase = {
         for (const target of targets)
           for (const flag of [undefined, 'r', 'a', 'w', 'r+', 'wx'])
             for (const encoding of [undefined, 'utf8', 'hex', 'buffer']) {
-              // Zero bytes (\`'x'\` as hex) to a read-only flag: declared, backlog
-              // runtime-js/fs-write-data-argument-types (with or without a signal).
-              if (form.startsWith('promises.') && !read && flag === 'r' && encoding === 'hex') continue;
               const o = {};
               if (flag !== undefined) o.flag = flag;
               if (encoding !== undefined) o.encoding = encoding;

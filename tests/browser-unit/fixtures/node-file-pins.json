@@ -50,6 +50,7 @@
     "fs-rm-recursive-open-file": "node",
     "fs-rm-recursive-watch": "node",
     "fs-open-file-calls": "node",
+    "fs-write-data-kinds": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
@@ -1129,6 +1130,7 @@
     "fs-rm-recursive-watch": "node",
     "fs-open-file-calls": "node",
     "fs-open-file-other-process": "node",
+    "fs-write-data-kinds": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",

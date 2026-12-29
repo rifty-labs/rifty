@@ -121,33 +121,17 @@
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
     },
-    "appendFile s string ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
     "appendFile s string nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile s Buffer ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
     },
     "appendFile s Buffer nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "appendFile s Uint8Array ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
     "appendFile s Uint8Array nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile s URL ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
     },
     "appendFile s URL nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
@@ -156,78 +140,6 @@
     "appendFile s URL other scheme bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
-    },
-    "appendFile c string ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile c string nul bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile c Buffer ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile c Buffer nul bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile c Uint8Array ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile c Uint8Array nul bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile c URL ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile c URL nul bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile c URL other scheme bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
-    },
-    "appendFile p string ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile p string nul bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile p Buffer ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile p Buffer nul bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile p Uint8Array ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile p Uint8Array nul bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile p URL ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "appendFile p URL nul bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ERR_INVALID_ARG_VALUE||-path"
-    },
-    "appendFile p URL other scheme bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ERR_INVALID_URL_SCHEME||-path"
     },
     "readdir s string ordinary bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
@@ -1127,42 +1039,6 @@
     }
   },
   "changedByThisPr": {
-    "appendFile s string empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ENOENT|open|+path"
-    },
-    "appendFile s Buffer empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ENOENT|open|+path"
-    },
-    "appendFile s Uint8Array empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ENOENT|open|+path"
-    },
-    "appendFile c string empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
-    "appendFile c Buffer empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
-    "appendFile c Uint8Array empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
-    "appendFile p string empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
-    "appendFile p Buffer empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
-    "appendFile p Uint8Array empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ENOENT|open|+path"
-    },
     "readdir s string empty bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ENOENT|scandir|+path"
