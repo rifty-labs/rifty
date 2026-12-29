@@ -98,6 +98,18 @@ export function StatusBar(props: {
           <span>Terminal</span>
         </button>
       </Show>
+      <span
+        class="rf-status__item rf-status__coi"
+        title={props.coi ? 'Cross-origin isolated' : 'Not cross-origin isolated'}
+      >
+        <Icon name={props.coi ? 'shield-check' : 'info'} size={15} />
+        <span>
+          <Show when={props.coi}>
+            <span class="rf-status__origin">Cross-origin </span>
+          </Show>
+          <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
+        </span>
+      </span>
       <span class="rf-status__spacer" />
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
@@ -137,9 +149,10 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        Export
-        <Show when={props.exportDisabled}>
-          <small>(stop first)</small>
+        <Show when={props.exportDisabled} fallback="Export">
+          <span>
+            <span class="rf-status__stop">Stop to </span>export
+          </span>
         </Show>
       </button>
       <span
@@ -158,18 +171,12 @@ export function StatusBar(props: {
           }
         >
           <span>
-            <span class="rf-status__scope">Browser storage · </span>
+            <span class="rf-status__scope">
+              <span>Browser </span>storage ·{' '}
+            </span>
             {durability()}
           </span>
         </Show>
-      </span>
-      <span
-        class="rf-status__item rf-status__coi"
-        data-coi={props.coi}
-        title={props.coi ? 'Cross-origin isolated' : 'Not cross-origin isolated'}
-      >
-        <Icon name={props.coi ? 'circle-check' : 'info'} size={14} />
-        <span>{props.coi ? 'Isolated' : 'Not isolated'}</span>
       </span>
     </footer>
   );

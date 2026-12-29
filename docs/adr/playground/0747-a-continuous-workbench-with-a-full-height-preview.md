@@ -20,10 +20,13 @@ with chat open. The terminal shortened the page even when only code needed more 
   rail. Below two usable columns, switch panes. An open chat reserves 500 px for
   the editor before splitting with the page. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
-  or a tree folded temporarily for Split. CLI projects give their output more
+  or a tree folded temporarily for Split. Agent file edits reveal the page beside
+  code when folding the tree suffices and the user hasn't chosen a view.
+  CLI projects give their output more
   space until the user resizes the terminal.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
+  Escape dismisses either search. Before opening a project it clears the query.
 
 ## Consequences
 

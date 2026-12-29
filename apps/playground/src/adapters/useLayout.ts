@@ -101,7 +101,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   function selectView(next: SidebarView) {
     const hide = !sidebarCollapsed() && view() === next;
     batch(() => {
-      if (geometry().temporaryRail) setFocus(undefined);
+      if (geometry().temporaryRail) setFocus('work');
       setView(next);
       if (compact()) setDrawer(!hide);
       else {
@@ -127,6 +127,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     setFocus((f) => (f === surface ? undefined : surface));
   }
   function showView(view: Exclude<Surface, 'terminal'>) {
+    if (view === 'work' && hasChat()) return setFocus('work');
     const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
     setFocus(view === natural ? undefined : view);
   }
@@ -141,6 +142,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     showView,
     revealEditor,
     revealTerminal,
+    revealAgentChanges() {
+      // Borrow the tree's space only while the user hasn't picked a view.
+      if (!focus() && hasPreview() && geometry().splitWithRail) setFocus('split');
+    },
     restore: () => setFocus(undefined),
     sidebarCollapsed,
     consoleCollapsed,

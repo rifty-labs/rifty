@@ -422,7 +422,7 @@ function PreviewLinks(props: { onCopy(): void; onOpen(): void }) {
           }}
         >
           <Icon name="external-link" size={16} />
-          <span>Open in new tab</span>
+          <span>Preview in new tab</span>
         </button>
       </div>
     </div>

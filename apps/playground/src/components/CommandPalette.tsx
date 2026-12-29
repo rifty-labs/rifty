@@ -18,7 +18,9 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import type { Preset } from '../presets.ts';
 import { FileGlyph } from './FileGlyph.tsx';
+import { StarterContent } from './StartersTab.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { trackListScroll } from './list-scroll.ts';
@@ -31,7 +33,8 @@ export interface PaletteItem {
   /** Dim mono hint on the right (e.g. a path or shortcut). */
   readonly hint?: string;
   readonly keyword?: string;
-  readonly setup?: 'instant' | 'from-scratch';
+  readonly starter?: Preset;
+  readonly sectionNote?: string;
   readonly icon?: IconName;
   readonly glyph?: { text: string; color: string };
   readonly currentProject?: boolean;
@@ -174,125 +177,142 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   return (
     <div
       class="rf-palette"
-      data-testid="command-palette"
       onClick={(e) => {
         if (e.target === e.currentTarget) props.onClose();
       }}
       onKeyDown={onKeyDown}
     >
       <dialog ref={panelEl} open class="rf-palette__panel" aria-label="Command palette">
-        <div class="rf-palette__inputrow">
-          <Icon name="search" size={20} />
-          <input
-            ref={inputEl}
-            class="rf-palette__input"
-            type="text"
-            placeholder={COMMAND_SEARCH}
-            aria-label={COMMAND_SEARCH}
-            value={query()}
-            onInput={(e) => search(e.currentTarget.value)}
-          />
-          <span class="rf-palette__count" aria-live="polite">
-            {matches().items.length} {matches().items.length === 1 ? 'result' : 'results'}
-          </span>
-          <Show when={query()}>
-            <button
-              type="button"
-              class="rf-launcher__clear"
-              aria-label="Clear search"
-              onClick={() => {
-                search('');
-                inputEl?.focus();
-              }}
-            >
-              Clear
-            </button>
-          </Show>
-        </div>
-        <div
-          ref={(el) => {
-            listEl = el;
-            trackListScroll(el);
-          }}
-          class="rf-palette__list"
-        >
-          <div>
-            <For each={matches().sections}>
-              {(section, index) => (
-                <>
-                  <div class="rf-palette__section">{section}</div>
-                  <For each={matches().groups.get(section)}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        class="rf-palette__item"
-                        data-file={item.icon === 'file'}
-                        data-description={!!item.glyph}
-                        title={item.hint}
-                        data-active={isActive(item)}
-                        disabled={item.disabled?.()}
-                        onPointerMove={() => highlight(item)}
-                        onFocus={() => highlight(item)}
-                        onClick={() => activatePaletteItem(item, props.onClose)}
-                      >
-                        <span class="rf-palette__item-ico" aria-hidden="true">
-                          {item.glyph ? (
-                            <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
-                              {item.glyph.text}
-                            </span>
-                          ) : item.icon === 'file' ? (
-                            <FileGlyph name={item.label} />
-                          ) : (
-                            <Icon name={item.icon ?? 'terminal'} size={16} />
-                          )}
-                        </span>
-                        <span class="rf-palette__item-label">{item.label}</span>
-                        <Show when={item.currentProject}>
-                          <span class="rf-badge rf-badge--active">ACTIVE</span>
-                        </Show>
-                        <Show when={item.setup}>
-                          <span class="rf-palette__setup" data-instant={item.setup === 'instant'}>
-                            <Show when={item.setup === 'from-scratch'}>
-                              <Icon name="box" size={12} />
-                            </Show>
-                            {item.setup === 'instant' ? 'instant boot' : 'npm install'}
-                          </span>
-                        </Show>
-                        {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
-                      </button>
-                    )}
-                  </For>
-                  {/* Make paging reachable by Tab before the long file and starter lists. */}
-                  <Show when={index() === 0}>
-                    <button
-                      type="button"
-                      class="rf-palette__more"
-                      onClick={moreResults}
-                      title="Next page of results (Page Down)"
-                    >
-                      More results <Icon name="chevron-down" size={15} />
-                    </button>
-                  </Show>
-                </>
-              )}
-            </For>
-            <Show when={matches().items.length === 0}>
-              <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
+        <search data-testid="command-palette">
+          <div class="rf-palette__inputrow">
+            <Icon name="search" size={20} />
+            <input
+              ref={inputEl}
+              class="rf-palette__input"
+              type="text"
+              placeholder={COMMAND_SEARCH}
+              aria-label={COMMAND_SEARCH}
+              value={query()}
+              onInput={(e) => search(e.currentTarget.value)}
+            />
+            <span class="rf-palette__count" aria-live="polite">
+              {matches().items.length} {matches().items.length === 1 ? 'result' : 'results'}
+            </span>
+            <Show when={query()}>
+              <button
+                type="button"
+                class="rf-launcher__clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  search('');
+                  inputEl?.focus();
+                }}
+              >
+                Clear
+              </button>
             </Show>
           </div>
-        </div>
-        <footer class="rf-palette__footer">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> Navigate
-          </span>
-          <span>
-            <kbd>Enter</kbd> Select
-          </span>
-          <span>
-            <kbd>Esc</kbd> Close
-          </span>
-        </footer>
+          <div
+            ref={(el) => {
+              listEl = el;
+              trackListScroll(el);
+            }}
+            class="rf-palette__list"
+          >
+            <div>
+              <For each={matches().sections}>
+                {(section, index) => (
+                  <>
+                    <div class="rf-palette__section">
+                      {section}
+                      <Show when={matches().groups.get(section)?.[0]?.sectionNote}>
+                        {(note) => <span class="rf-starters__headnote">{note()}</span>}
+                      </Show>
+                    </div>
+                    <For each={matches().groups.get(section)}>
+                      {(item) => (
+                        <button
+                          type="button"
+                          class={
+                            item.starter ? 'rf-palette__item rf-starters__card' : 'rf-palette__item'
+                          }
+                          data-file={item.icon === 'file'}
+                          data-description={!!item.glyph}
+                          title={item.hint}
+                          data-active={isActive(item)}
+                          disabled={item.disabled?.()}
+                          onPointerMove={() => highlight(item)}
+                          onFocus={() => highlight(item)}
+                          onClick={() => activatePaletteItem(item, props.onClose)}
+                        >
+                          {item.starter ? (
+                            <StarterContent preset={item.starter} />
+                          ) : (
+                            <>
+                              <span class="rf-palette__item-ico" aria-hidden="true">
+                                {item.glyph ? (
+                                  <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
+                                    {item.glyph.text}
+                                  </span>
+                                ) : item.icon === 'file' ? (
+                                  <FileGlyph name={item.label} />
+                                ) : (
+                                  <Icon name={item.icon ?? 'terminal'} size={16} />
+                                )}
+                              </span>
+                              <span class="rf-palette__item-label">
+                                <span>{item.label}</span>
+                                <Show when={item.currentProject}>
+                                  <span class="rf-badge rf-badge--active">ACTIVE</span>
+                                </Show>
+                              </span>
+                              {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </For>
+                    {/* Make paging reachable by Tab before the long file and starter lists. */}
+                    <Show when={index() === 0}>
+                      <button
+                        type="button"
+                        class="rf-palette__more"
+                        onClick={moreResults}
+                        title="Next page of results (Page Down)"
+                      >
+                        More results <Icon name="chevron-down" size={15} />
+                      </button>
+                    </Show>
+                  </>
+                )}
+              </For>
+              <Show when={matches().items.length === 0}>
+                <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
+              </Show>
+            </div>
+          </div>
+          <footer class="rf-palette__footer">
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> Navigate
+            </span>
+            <span>
+              <kbd>Enter</kbd> Select
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close
+            </span>
+          </footer>
+        </search>
+        <button
+          type="button"
+          class="rf-palette__close rf-iconbtn"
+          aria-label="Close"
+          title="Close"
+          onClick={props.onClose}
+        >
+          <Icon name="x" size={18} />
+        </button>
       </dialog>
     </div>
   );

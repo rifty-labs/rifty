@@ -192,6 +192,8 @@ export function App(props: AppProps) {
   }>();
   const [workbenchReady, setWorkbenchReady] = createSignal(false);
   const [bound, setBound] = createSignal<BoundProject>();
+  // An in-place save briefly unbinds the editor, but the chooser stays in its current mode.
+  const firstRun = createMemo<boolean>((was) => (projectBusy() ? was : !bound()), true);
   const [chatOpen, setChatOpen] = createSignal(false);
   const [agentPreview, setAgentPreview] = createSignal<PreviewPanelTarget>();
   const [sessions, setSessions] = createSignal<readonly TerminalSessionSnapshot[]>([]);
@@ -1255,9 +1257,9 @@ export function App(props: AppProps) {
     if (path !== null) void openEditorFile(path);
   }
 
-  function previewUrl(): string | undefined {
+  function activePreview(): PlaygroundPreview | undefined {
     const ports = previewPorts();
-    return ports.length === 1 ? ports[0]?.url : agentPreview()?.url;
+    return ports.length === 1 ? ports[0] : ports.find((entry) => entry.url === agentPreview()?.url);
   }
 
   function hasPreview(): boolean {
@@ -1361,7 +1363,7 @@ export function App(props: AppProps) {
     ))
       items.push(item);
     items.push(
-      ...starterItems(glyphFor, projectAdmissionBlocked, onPickStarter),
+      ...starterItems(projectAdmissionBlocked, onPickStarter),
       ...archiveItems(archiveBlocked, exportArchive, chooseArchive),
     );
     return items;
@@ -1391,11 +1393,12 @@ export function App(props: AppProps) {
 
   const modeLabel = (): string => {
     const template = resolveProjectSpec(bound()?.context.plan.templateId ?? 'vite');
+    const target = activePreview();
     return projectBusy()
       ? `${template.displayName} · switching`
-      : previewPorts()[0] === undefined
+      : !target
         ? `${template.displayName} · ${runState()}`
-        : `${template.displayName} · port ${String(previewPorts()[0]?.port)}`;
+        : `${template.displayName} · ${target.label}`;
   };
 
   const dialogTargetName = (): string => {
@@ -1472,7 +1475,7 @@ export function App(props: AppProps) {
           setPendingSwitch(null);
           store.setDialog(null);
         } else if (store.menuFor()) store.setMenuFor(null);
-        else if (store.launcherOpen() && store.q()) store.setQ('');
+        else if (store.launcherOpen() && firstRun() && store.q()) store.setQ('');
         else if (store.launcherOpen()) closeLauncher();
       }
     };
@@ -1542,7 +1545,7 @@ export function App(props: AppProps) {
         hasProject={!!bound()}
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
-        port={previewPorts()[0]?.port}
+        port={activePreview()?.port}
         state={livePillState()}
         detail={modeLabel()}
         chatOpen={chatOpen()}
@@ -1645,7 +1648,7 @@ export function App(props: AppProps) {
                   gitStatus={gitStatus}
                   previewUrl={() =>
                     layout.mode() === 'editor' || layout.mode() === 'work'
-                      ? previewUrl()
+                      ? activePreview()?.url
                       : undefined
                   }
                   actions={
@@ -1653,7 +1656,7 @@ export function App(props: AppProps) {
                       <PaneToggle pane="editor" layout={layout} />
                     </Show>
                   }
-                  onOpenPreviewTab={() => openPreviewTab(previewUrl())}
+                  onOpenPreviewTab={() => openPreviewTab(activePreview()?.url)}
                   onError={flashError}
                 />
               )}
@@ -1717,6 +1720,7 @@ export function App(props: AppProps) {
                   context={project.context}
                   terminalUi={project.terminal}
                   preview={() => (bound() === project ? agentPreview() : undefined)}
+                  onFilesChanged={layout.revealAgentChanges}
                   showTerminal={(signal) => {
                     layout.revealTerminal();
                     setTerminalReveal({});
@@ -1780,7 +1784,7 @@ export function App(props: AppProps) {
 
       <Launcher
         open={store.launcherOpen()}
-        firstRun={!bound()}
+        firstRun={firstRun()}
         tab={store.launcherTab()}
         presets={PRESETS}
         projects={store.projects()}

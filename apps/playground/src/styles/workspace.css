@@ -217,15 +217,9 @@ body.rf-resizing iframe {
     padding-inline: 4px;
   }
 }
-.rf-tab-action span span + span {
-  display: none;
-}
-@container (max-width: 726px) {
-  .rf-tab-action span span:first-child {
+@container (min-width: 521px) and (max-width: 726px) {
+  .rf-tab-action svg {
     display: none;
-  }
-  .rf-tab-action span span + span {
-    display: inline;
   }
 }
 @container (max-width: 520px) {
@@ -380,6 +374,9 @@ body.rf-resizing iframe {
   font: 500 12px / 18px var(--rf-font-sans);
   white-space: nowrap;
   padding: 0 5px;
+  color: var(--rf-text-dim);
+  background: var(--rf-hover);
+  border-radius: 5px;
 }
 .rf-file-glyph {
   display: inline-flex;
@@ -418,6 +415,15 @@ body.rf-resizing iframe {
   gap: 2px;
   min-width: 0;
   margin-right: auto;
+}
+.rf-preview__chrome > .rf-iconbtn {
+  position: relative;
+}
+.rf-preview__chrome > .rf-iconbtn::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px -3px;
+  border-left: 1px solid var(--rf-line-strong);
 }
 .rf-preview__address .rf-switcher {
   display: flex;
@@ -482,7 +488,7 @@ body.rf-resizing iframe {
   .rf-preview__link-actions .rf-iconbtn {
     display: flex;
     gap: 9px;
-    width: 164px;
+    width: 176px;
     padding: 0 9px;
     font: 500 13px / 1 var(--rf-font-sans);
     color: var(--rf-text-dim);

@@ -96,7 +96,7 @@ export function Launcher(props: {
     const current = rows.indexOf(e.target as HTMLElement);
     if (e.target !== search && current === -1) return;
     if (e.key === 'Enter') {
-      if (e.target === search && (query() || props.tab === 'starters')) rows[0]?.click();
+      if (e.target === search) rows[0]?.click();
       return;
     }
     e.preventDefault();
@@ -251,44 +251,44 @@ export function Launcher(props: {
               </Show>
             </div>
           </div>
-          <Show when={query() || props.tab === 'starters'}>
-            <footer class="rf-launcher__footer">
+          <footer class="rf-launcher__footer">
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> Navigate
+            </span>
+            <Show when={query() || props.tab === 'starters' || matchesProject()}>
               <span>
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> Navigate
+                <kbd>Enter</kbd> Select
               </span>
+            </Show>
+            <Show when={props.q || !props.firstRun}>
               <span>
-                <kbd>Enter</kbd> Open
+                <kbd>Esc</kbd> {props.firstRun ? 'Clear' : 'Close'}
               </span>
-              <Show when={props.q || !props.firstRun}>
+            </Show>
+            <Show when={!query() && props.tab === 'starters'}>
+              <span class="rf-launcher__total">
+                {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
+              </span>
+              <button
+                class="rf-launcher__more"
+                type="button"
+                onClick={() => {
+                  if (list)
+                    list.scrollTop = list.hasAttribute('data-more')
+                      ? list.scrollTop + list.clientHeight
+                      : 0;
+                }}
+              >
                 <span>
-                  <kbd>Esc</kbd> {props.q ? 'Clear' : 'Close'}
+                  More starters <Icon name="chevron-down" size={15} />
                 </span>
-              </Show>
-              <Show when={!query()}>
-                <span class="rf-launcher__total">
-                  {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
+                <span>
+                  Back to top <Icon name="chevron-up" size={15} />
                 </span>
-                <button
-                  class="rf-launcher__more"
-                  type="button"
-                  onClick={() => {
-                    if (list)
-                      list.scrollTop = list.hasAttribute('data-more')
-                        ? list.scrollTop + list.clientHeight
-                        : 0;
-                  }}
-                >
-                  <span>
-                    More starters <Icon name="chevron-down" size={15} />
-                  </span>
-                  <span>
-                    Back to top <Icon name="chevron-up" size={15} />
-                  </span>
-                </button>
-              </Show>
-            </footer>
-          </Show>
+              </button>
+            </Show>
+          </footer>
         </div>
       </div>
     </Show>

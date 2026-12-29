@@ -1,4 +1,5 @@
 import type { PaletteItem } from '../components/CommandPalette.tsx';
+import { starterGroups } from '../components/StartersTab.tsx';
 import { projectFileName } from '../glue/download.ts';
 import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
@@ -41,21 +42,20 @@ export function projectFileItems(
   }));
 }
 
-export function starterItems(
-  glyphFor: (id: string) => { text: string; color: string },
-  disabled: () => boolean,
-  pick: (id: string) => void,
-): PaletteItem[] {
-  return PRESETS.filter((preset) => !preset.hidden).map((preset) => ({
-    id: `preset:${preset.id}`,
-    section: 'Starters',
-    label: preset.label,
-    hint: preset.blurb,
-    glyph: glyphFor(preset.id),
-    setup: preset.setup,
-    disabled,
-    run: () => pick(preset.id),
-  }));
+export function starterItems(disabled: () => boolean, pick: (id: string) => void): PaletteItem[] {
+  return starterGroups(PRESETS.filter((p) => !p.hidden)).flatMap((group) =>
+    group.items.map((preset) => ({
+      id: `preset:${preset.id}`,
+      section: group.label,
+      sectionNote: group.note,
+      label: preset.label,
+      hint: preset.blurb,
+      keyword: preset.id,
+      starter: preset,
+      disabled,
+      run: () => pick(preset.id),
+    })),
+  );
 }
 
 export function projectChooserItem(open: () => void): PaletteItem {
@@ -73,7 +73,7 @@ export function projectItems(
   projects: readonly Project[],
   scratch: Scratch | null,
   activeId: ActiveId,
-  glyphFor: (id: string) => { label: string; text: string; color: string },
+  glyphFor: (id: string) => { label: string; text: string; color: string; port: number },
   disabled: () => boolean,
   select: (id: ActiveId) => void,
 ): PaletteItem[] {
@@ -84,7 +84,8 @@ export function projectItems(
       section: 'Projects',
       label: project.name,
       currentProject: activeId === project.id,
-      hint: `Saved project · ${glyph.label}`,
+      hint: glyph.port ? `${glyph.label} · :${glyph.port}` : glyph.label,
+      keyword: 'saved project',
       glyph,
       disabled,
       run: () => select(project.id),

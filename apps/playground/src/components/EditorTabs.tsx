@@ -143,11 +143,8 @@ export function EditorTabs(props: {
             title="Open preview in new tab"
             onClick={() => props.onOpenPreviewTab?.()}
           >
-            <span>
-              <span>Preview</span>
-              <span>Page</span> in new tab
-            </span>
             <Icon name="external-link" size={14} />
+            <span>Preview in new tab</span>
           </button>
         </div>
       )}

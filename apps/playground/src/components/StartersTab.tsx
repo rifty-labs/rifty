@@ -27,6 +27,43 @@ export function matchesStarter(p: Preset, query: string, cat: 'all' | StarterGro
   );
 }
 
+export function starterGroups(presets: readonly Preset[]) {
+  return GROUPS.map((group) => ({
+    ...group,
+    items: presets.filter((p) => groupForPreset(p) === group.id),
+  })).filter((group) => group.items.length);
+}
+
+export function StarterContent(props: { preset: Preset }) {
+  const p = props.preset;
+  return (
+    <>
+      <span
+        class="rf-starters__tile"
+        style={{ color: p.glyph?.color ?? FALLBACK_GLYPH_COLOR }}
+        aria-hidden="true"
+      >
+        {p.glyph?.text ?? p.label.slice(0, 1).toUpperCase()}
+      </span>
+      <span class="rf-starters__label">{p.label}</span>
+      <span class="rf-starters__blurb">{p.blurb}</span>
+      <Show
+        when={p.setup === 'instant'}
+        fallback={
+          <span class="rf-starters__setup">
+            <Icon name="box" size={11} /> npm install
+          </span>
+        }
+      >
+        <span class="rf-starters__setup" data-instant>
+          instant boot
+        </span>
+      </Show>
+      <Icon name="chevron-right" size={16} class="rf-starters__arrow" />
+    </>
+  );
+}
+
 export function StartersTab(props: {
   presets: readonly Preset[];
   q: string;
@@ -38,16 +75,8 @@ export function StartersTab(props: {
   onCat(cat: 'all' | StarterGroup): void;
 }) {
   const lq = (): string => props.q.trim().toLowerCase();
-  const groups = (): ReadonlyArray<{ label: string; note: string; items: Preset[] }> =>
-    GROUPS.map((g) => ({
-      label: g.label,
-      note: g.note,
-      items: props.presets.filter(
-        (p) => groupForPreset(p) === g.id && matchesStarter(p, lq(), props.cat),
-      ),
-    })).filter((g) => g.items.length > 0);
-  const glyphText = (p: Preset): string => p.glyph?.text ?? p.label.slice(0, 1).toUpperCase();
-  const glyphColor = (p: Preset): string => p.glyph?.color ?? FALLBACK_GLYPH_COLOR;
+  const groups = () =>
+    starterGroups(props.presets.filter((p) => matchesStarter(p, lq(), props.cat)));
 
   return (
     <div class="rf-starters" data-action="view-templates">
@@ -98,28 +127,7 @@ export function StartersTab(props: {
                     disabled={props.ownerBlocked}
                     onClick={() => props.onPick(p.id)}
                   >
-                    <span
-                      class="rf-starters__tile"
-                      style={{ color: glyphColor(p) }}
-                      aria-hidden="true"
-                    >
-                      {glyphText(p)}
-                    </span>
-                    <span class="rf-starters__label">{p.label}</span>
-                    <span class="rf-starters__blurb">{p.blurb}</span>
-                    <Show
-                      when={p.setup === 'instant'}
-                      fallback={
-                        <span class="rf-starters__setup">
-                          <Icon name="box" size={11} /> npm install
-                        </span>
-                      }
-                    >
-                      <span class="rf-starters__setup" data-instant>
-                        instant boot
-                      </span>
-                    </Show>
-                    <Icon name="chevron-right" size={16} class="rf-starters__arrow" />
+                    <StarterContent preset={p} />
                   </button>
                 )}
               </For>

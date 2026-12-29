@@ -264,10 +264,22 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   const tile = await bounds(launcher.locator('.rf-scratch__tile'));
   const reset = await bounds(toolbar);
   const panel = await bounds(launcher);
+  const modeChanges = await launcher.evaluateHandle((el) => {
+    const modes: string[] = [];
+    const observer = new MutationObserver(() => modes.push(el.parentElement?.dataset.first ?? ''));
+    observer.observe(el.parentElement!, { attributeFilter: ['data-first'] });
+    return { modes, observer };
+  });
   await launcher.getByRole('button', { name: 'Save as project' }).click();
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   const saved = launcher.locator('.rf-pcard__tile');
   await expect(saved).toBeVisible({ timeout: 60_000 });
+  expect(
+    await modeChanges.evaluate(({ observer, modes }) => {
+      observer.disconnect();
+      return modes;
+    }),
+  ).toEqual([]);
   expect(await bounds(start)).toEqual(before);
   expect(await bounds(saved)).toEqual(tile);
   expect(await bounds(toolbar)).toEqual(reset);
@@ -745,4 +757,49 @@ test('narrow editor and page keep the view controls in the same position', async
   await preview.click();
   await expect(preview).toHaveAttribute('aria-pressed', 'true');
   expect(await bounds(preview)).toEqual(initial);
+});
+
+test('the compact port and isolation label remain legible alongside the same preview action', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  for (const width of [800, 720, 620]) {
+    await page.setViewportSize({ width, height: 768 });
+    const port = page.locator('.rf-livepill__port');
+    expect
+      .soft(await port.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
+      .toBeGreaterThanOrEqual(12);
+    const open = page.getByRole('button', { name: 'Open preview in new tab' });
+    expect.soft(await open.innerText()).toMatch(/preview in new tab/i);
+    expect.soft(await page.locator('.rf-statusbar').innerText()).toContain('Isolated');
+  }
+});
+
+test('catalog and command search show the same starter details and a close button', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const catalog = page.getByRole('dialog', { name: 'Project launcher' });
+  await catalog.getByRole('button', { name: /^Projects/ }).click();
+  expect.soft(await catalog.innerText()).toContain('Navigate');
+  await catalog.getByRole('searchbox').fill('Express');
+  const starter = catalog.getByRole('button', { name: /Express \+ SQLite/ });
+  const expected = await starter.innerText();
+  const runtime = await catalog.getByText(/Node \d+ runtime/).innerText();
+  await catalog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
+  await dialog.getByRole('textbox').fill('Express');
+  expect.soft(await dialog.innerText()).toContain(runtime);
+  expect(await dialog.getByRole('button', { name: /Express \+ SQLite/ }).innerText()).toBe(
+    expected,
+  );
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 3000 });
+  await expect(dialog).toBeHidden();
 });

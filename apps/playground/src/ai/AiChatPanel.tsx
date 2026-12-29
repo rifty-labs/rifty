@@ -98,7 +98,9 @@ function transcriptNotice(
   }
 }
 
-export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: () => void }) {
+export function AiChatPanel(
+  props: PlaygroundAgentOptions & { readonly onClose: () => void; onFilesChanged(): void },
+) {
   const [settings, setSettings] = createSignal(loadSettings());
   const [draft, setDraft] = createSignal<ChatSettings>({ ...settings() });
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -155,6 +157,13 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
       });
       const detach = agent.subscribe((event) => {
         if (!alive) return;
+        if (
+          event.type === 'agent' &&
+          event.event.type === 'tool_execution_end' &&
+          !event.event.isError &&
+          ['write_file', 'edit_file', 'apply_patch'].includes(event.event.toolName)
+        )
+          props.onFilesChanged();
         setTranscript(reconcile(reduceAgentTranscript(unwrap(transcript), event), { key: 'id' }));
         if (
           event.type === 'agent' &&
