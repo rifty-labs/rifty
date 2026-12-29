@@ -111,19 +111,19 @@ const stored = (page: Page) =>
     return found;
   });
 
-test('a tab killed while its child waits: the next tab removes what it left, another tab reads on', async ({
+test('a tab closed while its child waits: the next tab removes what it left, another tab reads on', async ({
   context,
 }) => {
   test.setTimeout(180_000);
-  const [killed, other, next] = [
+  const [closed, other, next] = [
     await context.newPage(),
     await context.newPage(),
     await context.newPage(),
   ];
-  const dead = await open(killed);
+  const dead = await open(closed);
   await dead.start();
   await dead.reading();
-  const left = Object.keys(await stored(killed));
+  const left = Object.keys(await stored(closed));
   expect(left).toHaveLength(1);
   const living = await open(other);
   await living.start();
@@ -137,10 +137,15 @@ test('a tab killed while its child waits: the next tab removes what it left, ano
     await file.write('\u0001\0\0\0 text of a project');
     await file.close();
   });
-  const cdp = await context.newCDPSession(killed);
-  const crashed = killed.waitForEvent('crash');
-  cdp.send('Page.crash').catch(() => {});
-  await crashed;
+  // No code of a closed tab runs, nor of its Workers: what a crash leaves (its event is not sure to come).
+  await closed.close();
+  const [realm] = (left[0] as string).split('.');
+  await expect
+    .poll(() =>
+      other.evaluate(async () => (await navigator.locks.query()).held?.map(({ name }) => name)),
+    )
+    .not.toContain(`rifty-child-replies:${realm}`);
+  expect(Object.keys(await stored(other))).toContain(left[0]);
   const fresh = await open(next);
   await fresh.start();
   await fresh.reading();
