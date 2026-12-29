@@ -378,3 +378,13 @@ export const ABORT_SIGNAL_DECLARED_CS = {
   rescuedEventState: { phase: 2, currentIsSignal: true },
   ownSignalMethods: { ownAdd: true, ownRemove: true, wrapperSaw: false },
 };
+
+/** Heap growth the patch may leave after each load (`abort-signal-patch-gc-worker.ts`), KiB: ≥ 2x headroom. */
+export const GC_BOUNDS_KIB = {
+  /** 20k unique event types on a kept signal: measured ~67, unfixed ~1220. */
+  pathBUnique20k: 400,
+  /** 10k resisting `{signal}` once, fired on a kept signal: unpruned > 1500. */
+  manyOwnersKeptSignal: 600,
+  /** 5k batches, `{signal}` collected before the remove: unfixed > 1000. */
+  pathARemove5k: 600,
+};
