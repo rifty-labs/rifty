@@ -553,18 +553,23 @@ it('replaces only the CommonJS main through the standard hook factory', async ()
   expect(seen).toEqual(['/app/install.js /app']);
 });
 
+const RESOLVES = 'resolve: (name, context, next) => next(name, context)';
+const APPENDS =
+  'load(url, context, next) { const { format, source } = next(url, context); return { format, source: source + " + 1" }; }';
 it.each([
-  ['a preload', []],
-  ['an `--import`ed module', ['./hooks.js']],
-])('has the main override under the load hooks of %s', async (_, imports) => {
+  ['a preload', [], RESOLVES, 'replaced'],
+  ['an `--import`ed module', ['./hooks.js'], RESOLVES, 'replaced'],
+  ['a preload, which change the text', [], APPENDS, 'replaced1'],
+  ['an `--import`ed module, which change the text', ['./hooks.js'], APPENDS, 'replaced1'],
+])('has the main override under the hooks of %s', async (_, imports, hook, exports) => {
   const vfs = new MemoryFsSync();
   writePkg(
     vfs,
     '/app',
     { name: 'app', version: '1.0.0' },
     {
-      'install.js': 'module.exports = "original";',
-      'hooks.js': `require('node:module').registerHooks({ resolve: (name, context, next) => next(name, context) });`,
+      'install.js': 'module.exports = "original"',
+      'hooks.js': `require('node:module').registerHooks({ ${hook} });`,
     },
   );
   const loader = createModuleLoader(vfs, {
@@ -573,7 +578,7 @@ it.each([
       catalogue: [],
       ensureTwin: () => null,
       mainSource: (_fs, id) =>
-        id.endsWith('/install.js') ? 'module.exports = "replaced";' : undefined,
+        id.endsWith('/install.js') ? 'module.exports = "replaced"' : undefined,
     }),
   });
   loader.require('/app/hooks.js', '/app');
@@ -586,7 +591,7 @@ it.each([
   } finally {
     installNodeStartupOptions(new Map());
   }
-  expect(main?.exports).toBe('replaced');
+  expect(main?.exports).toBe(exports);
 });
 
 it('keeps the provider receiver and leaves a main that compiles another file alone', async () => {

@@ -65,6 +65,15 @@ const RUNS: readonly (readonly [args: readonly string[], options?: string])[] = 
   [[LOG, 'main.cjs'], ''],
   [['--import', 'data:text/javascript,throw new RangeError("of the preload")', 'main.cjs'], ''],
   [['--import=data:text/plain,1', 'main.cjs'], ''],
+  [
+    [
+      '--experimental-import-meta-resolve',
+      '--input-type=module',
+      '-e',
+      "for (const url of ['https://a.invalid/x', 'xyz:x']) try { console.log(import.meta.resolve(url), import.meta.resolve(url, 5)); } catch (error) { console.log(error.code); }",
+    ],
+    '',
+  ],
 ];
 
 export default {

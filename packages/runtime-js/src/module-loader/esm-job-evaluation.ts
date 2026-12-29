@@ -328,8 +328,7 @@ function factoryArguments(
   const metaResolve = (given: string, ...parent: unknown[]): string => {
     const specifier = `${given}`;
     if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
-    const url = hasURLScheme(specifier, 'node') ? specifier : urlOfNoFile(specifier);
-    if (url !== undefined) return url;
+    if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
     try {
@@ -337,7 +336,7 @@ function factoryArguments(
       return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
     } catch (error) {
       // What is not there has one (`not-found-errors.ts`), and Node answers it.
-      const { url } = error as { url?: string };
+      const { url = urlOfNoFile(specifier) } = error as { url?: string };
       if (url) return url;
       throw error;
     }

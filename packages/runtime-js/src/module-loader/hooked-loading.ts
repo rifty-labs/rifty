@@ -72,8 +72,6 @@ interface CjsLoadState {
   source?: string | undefined;
   /** Node keeps the source with the module: `load` hooks gave it, or it was read ahead. */
   kept?: boolean;
-  /** The source is what `import` read, before the file was known to run as the process's main. */
-  imported?: boolean;
 }
 
 export interface HookedLoadingSeams {
@@ -555,7 +553,9 @@ export function createHookedLoading(
     const place = placeOf(url, parsed);
     const earlier = seams.readImported(place);
     if (earlier !== undefined) return earlier;
-    const resolved = loadImport(url, place, format, importAttributes ?? attributes);
+    // Without a parent: the process's main.
+    const isMain = parentURL === undefined;
+    const resolved = loadImport(url, place, format, importAttributes ?? attributes, isMain);
     loaded.set(url, resolved);
     if (resolved.kind === 'cjs') seams.staticNames(resolved);
     // Node's JSON translator: a file's value is in `require.cache` before anything runs.
@@ -578,6 +578,7 @@ export function createHookedLoading(
     place: ResolvedModule,
     named: string | null | undefined,
     importAttributes: ImportAttributes,
+    isMain: boolean,
   ): ResolvedModule {
     /** What rifty itself read, for a chain that leaves it as it is. */
     let own: { readonly module: ResolvedModule; format: string; text: string } | undefined;
@@ -606,7 +607,9 @@ export function createHookedLoading(
         const { kind } = typeScript.read(read, 'import');
         format = `${KIND_FORMAT[kind]}${read.typescript ? '-typescript' : ''}`;
       }
-      const source = read.twinCandidate ? Buffer.from(read.source) : Buffer.from(readBytes(path));
+      const main = isMain ? resolver.mainSource?.(path, read.packageRoot) : undefined;
+      const text = main ?? (read.twinCandidate ? read.source : undefined);
+      const source = text === undefined ? Buffer.from(readBytes(path)) : Buffer.from(text);
       own = { module: read, format, text: new TextDecoder().decode(source) };
       return result(format, source);
     };
@@ -684,7 +687,7 @@ export function createHookedLoading(
         state.format = json ? 'json' : requireFormatByName(filename, type);
       }
       const { source, format } = readState(state, filename);
-      const text = (state.imported && seams.mainSource(filename)) || (source as string);
+      const text = source as string;
       return { source: format === 'json' ? withoutBom(text) : text, format: format ?? undefined };
     },
     importedExtensions(resolved) {
@@ -698,7 +701,7 @@ export function createHookedLoading(
           const script = source.replace(/^\uFEFF?#!.*/, '');
           compileCjsSource(module, script, filename, deps);
         } else {
-          states.set(module, { source, format: 'commonjs', imported: true });
+          states.set(module, { source, format: 'commonjs' });
           const key = registeredExtension(filename, deps);
           (deps.extensions[key] as CjsExtensionHook).call(deps.extensions, module, filename);
         }
@@ -706,7 +709,7 @@ export function createHookedLoading(
       return Object.assign(Object.create(null), { '.js': run });
     },
     importedOptions({ id, source }) {
-      readAhead.set(id, { source, imported: true });
+      readAhead.set(id, { source });
       return { __proto__: null, shouldSkipModuleHooks: true };
     },
     reexport(specifier, from) {
