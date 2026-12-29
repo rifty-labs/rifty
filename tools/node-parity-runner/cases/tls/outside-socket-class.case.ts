@@ -26,5 +26,7 @@ say('net.connect', plain);
 plain.destroy();
 say('nothing', {});
 console.log(connected instanceof net.Socket);
+Object.defineProperty(tls.TLSSocket, Symbol.hasInstance, { value: () => 'mine' });
+console.log(connected instanceof tls.TLSSocket, plain instanceof tls.TLSSocket);
 `,
 } satisfies ParityCase;

@@ -88,6 +88,7 @@ function early(args: unknown[], make: () => object): object | undefined {
 /** The page's own TLS to a host outside is a stream of rifty's `net` with `secureConnecting`: a `TLSSocket` too. */
 function meetOutside(TLSSocket: { prototype: object }): void {
   Object.defineProperty(TLSSocket, Symbol.hasInstance, {
+    configurable: true, // a program may put its own there
     value(this: { prototype: object }, value: unknown) {
       return (
         // Not a program's class made of it.
