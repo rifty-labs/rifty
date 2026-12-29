@@ -28,7 +28,7 @@ async function run(file: string, source: string) {
     [`/project/node_modules/${NAME}/package.json`]: JSON.stringify({
       ...{ name: NAME, version: '1.6.0', main: 'rolldown-binding.wasi.cjs' },
     }),
-    [BINDING]: "console.log('started');",
+    [BINDING]: "console.log('started');\nmodule.exports.parse = () => {};\n",
   });
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
@@ -54,6 +54,7 @@ describe('rolldown’s WASI binding without isolation', () => {
   it.each([
     ['require', 'a.cjs', `require('${NAME}');\nconsole.log('went on')`],
     ['import', 'a.mjs', `import '${NAME}';\nconsole.log('went on')`],
+    ['a named import', 'a.mjs', `import { parse } from '${NAME}';\nconsole.log(parse)`],
   ])('%s ends the program by name with exit code 1', async (_, file, source) => {
     const { stderr, ...rest } = await run(file, source);
     expect(rest).toEqual({ status: 'exited', exitCode: 1, stdout: '' });
@@ -68,6 +69,13 @@ describe('rolldown’s WASI binding without isolation', () => {
   ])('a caught %s ends it all the same', async (_, file, source) => {
     const { stderr, ...rest } = await run(file, source);
     expect(rest).toEqual({ status: 'exited', exitCode: 1, stdout: '' });
+    expect(stderr).toContain(REFUSED);
+  });
+
+  it('nor does it start where the program replaced process.exit', async () => {
+    const source = `process.exit = () => {};\nrequire('${NAME}');`;
+    const { stdout, stderr } = await run('a.cjs', source);
+    expect(stdout).toBe('');
     expect(stderr).toContain(REFUSED);
   });
 

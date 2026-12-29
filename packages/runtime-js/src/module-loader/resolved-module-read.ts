@@ -220,7 +220,7 @@ export function readResolvedModule(
   const typescript = isTypeScriptFile(filePath);
   const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
   const source = scope
-    ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope) : undefined) ??
+    ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope, text) : undefined) ??
       tscTwinSource(scope, filePath, twinHook) ??
       twinEntrySource(scope, filePath, text, twinHook))
     : text;

@@ -61,7 +61,7 @@ export interface TwinSubstitutionHook {
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns?(scope: PackageScope): boolean;
   /** What runs in place of a file that cannot run here; its path resolves as ever. */
-  sourceFor?(realPath: string, owner: PackageScope): string | undefined;
+  sourceFor?(realPath: string, owner: PackageScope, text: string): string | undefined;
   clearCaches?(): void;
   mainSource?(id: string, dir: string | null): string | undefined;
 }

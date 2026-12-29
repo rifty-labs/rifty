@@ -21,6 +21,7 @@ export const matchesWithoutThreads = (path: string, name: string | undefined) =>
 export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor']> = (
   path,
   owner,
+  text,
 ) => {
   const { name = '', version = '' } = owner.pkg;
   if (!needsThreads(name, path.slice(owner.dir.length + 1))) return undefined;
@@ -28,7 +29,11 @@ export const threadsSource: NonNullable<ReturnType<TwinSubstitution>['sourceFor'
     'worker_threads.Worker.shared-memory',
     threadsRefused(`${name}@${version}`),
   );
-  return `require('node:fs').writeSync(2, ${JSON.stringify(`${refusal}\n`)});\nprocess.exit(1);\n`;
+  // The file's own text stays behind, never reached: `import { parse }` finds its names there.
+  return `require('node:fs').writeSync(2, ${JSON.stringify(`${refusal}\n`)});
+process.exit(1);
+throw new Error(${JSON.stringify(refusal.message)});
+${text}`;
 };
 
 /**
