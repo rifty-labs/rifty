@@ -491,6 +491,39 @@ async function closeLauncher(page: Page): Promise<void> {
   await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0, { timeout: 5_000 });
 }
 
+test('project actions own the arrow keys and restore their opener', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner requires COI');
+  test.setTimeout(180_000);
+  await bootScratch(page);
+  await saveScratchAs(page, 'Menu navigation');
+  await openProjects(page);
+  const launcher = page.getByTestId('launcher');
+  const trigger = launcher.getByRole('button', { name: 'Project actions' });
+  await trigger.press('Enter');
+  const rename = launcher.getByRole('button', { name: 'Rename…' });
+  await expect(rename).toBeFocused({ timeout: 1500 });
+  await expect(launcher.locator('footer')).toContainText('Rename');
+  await page.keyboard.press('ArrowDown');
+  await expect(launcher.getByRole('button', { name: 'Reset to starter…' })).toBeFocused();
+  await expect(launcher.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await page.keyboard.press('ArrowDown');
+  await expect(launcher.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(rename).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(rename).toBeHidden();
+  await trigger.click();
+  await expect(rename).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Rename project' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
 test.describe('ADR-0165 §9 — launcher remembers its tab', () => {
   test('opens on Starters when there are no projects, then remembers the chosen tab', async ({
     page,

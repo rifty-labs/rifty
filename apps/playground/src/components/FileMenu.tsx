@@ -2,6 +2,7 @@ import { type JSX, createEffect, onCleanup, onMount } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { clampMenuPosition } from './file-explorer-core.ts';
 import { Icon } from './icons.tsx';
+import { moveMenuFocus } from './menu-keys.ts';
 
 export function FileMenu(props: {
   anchor: { x: number; y: number; name: string; kind: 'dir' | 'file'; trigger?: HTMLButtonElement };
@@ -47,18 +48,6 @@ export function FileMenu(props: {
     });
   }
 
-  const menuKey: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (e) => {
-    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-    const enabled = Array.from(
-      e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'),
-    );
-    const current = enabled.findIndex((el) => el === e.target);
-    const delta = e.key === 'ArrowDown' ? 1 : -1;
-    e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? -1 : (current + delta) % enabled.length;
-    enabled.at(next)?.focus();
-  };
-
   return (
     <Portal>
       <div
@@ -66,7 +55,7 @@ export function FileMenu(props: {
         class="rf-rowmenu rf-explorer__context"
         role="menu"
         aria-label={`Actions for ${props.anchor.name}`}
-        onKeyDown={menuKey}
+        onKeyDown={moveMenuFocus}
         onFocusOut={(e) => {
           if (!e.currentTarget.isConnected) return;
           const trigger = props.anchor.trigger;

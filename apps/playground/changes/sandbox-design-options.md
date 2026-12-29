@@ -4,7 +4,8 @@
   the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters
-  together. Use the arrow keys and Enter to open a result.
+  together. Use the arrow keys and Enter to open a result or choose a
+  project action. Escape returns to the project menu button.
 - Search commands, files and projects with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,

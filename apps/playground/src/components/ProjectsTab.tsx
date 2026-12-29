@@ -1,8 +1,9 @@
 /** Project rows and the active scratch share the launcher search (ADR-0747). */
-import { For, Show } from 'solid-js';
+import { For, Show, onCleanup } from 'solid-js';
 import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { Icon } from './icons.tsx';
+import { moveMenuFocus } from './menu-keys.ts';
 
 export type RowAction = 'switch' | 'rename' | 'reset' | 'delete' | 'export';
 type Glyph = { text: string; color: string; label: string; port: number };
@@ -35,7 +36,7 @@ export function ProjectsTab(props: {
   archiveBlocked?: boolean;
   onSwitch(id: ActiveId): void;
   onSave(): void;
-  onMenu(id: string): void;
+  onMenu(id: string | null): void;
   onMenuAction(id: string, action: RowAction): void;
   onNewFromStarter(): void;
   onResetSandbox(): void;
@@ -107,6 +108,7 @@ export function ProjectsTab(props: {
       <div class="rf-projects__grid">
         <For each={props.projects}>
           {(p) => {
+            let trigger!: HTMLButtonElement;
             const g = props.glyphFor(p.starter);
             const active = (): boolean => props.activeId === p.id;
             return (
@@ -144,13 +146,14 @@ export function ProjectsTab(props: {
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
                   </Show>
                   <button
+                    ref={trigger}
                     type="button"
                     class="rf-pcard__menu"
                     aria-label="Project actions"
                     aria-expanded={props.menuFor === p.id}
                     onClick={(e) => {
                       e.stopPropagation();
-                      props.onMenu(p.id);
+                      props.onMenu(props.menuFor === p.id ? null : p.id);
                     }}
                   >
                     <Icon name="ellipsis" size={19} />
@@ -185,10 +188,31 @@ export function ProjectsTab(props: {
                   </span>
                 </div>
                 <Show when={props.menuFor === p.id}>
-                  {/* biome-ignore lint/a11y/useKeyWithClickEvents: container only stops bubbling into the card's switch handler; its real actions are the <button> rows below (each keyboard-accessible). */}
                   <div
                     class="rf-rowmenu rf-projects__rowmenu"
-                    ref={(el) => queueMicrotask(() => el.scrollIntoView({ block: 'nearest' }))}
+                    role="group"
+                    aria-label={`Actions for ${p.name}`}
+                    ref={(el) => {
+                      queueMicrotask(() => {
+                        if (!el.isConnected) return;
+                        el.scrollIntoView({ block: 'nearest' });
+                        el.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+                      });
+                      onCleanup(() => {
+                        if (el.contains(document.activeElement))
+                          trigger.focus({ preventScroll: true });
+                      });
+                    }}
+                    onKeyDown={moveMenuFocus}
+                    onFocusOut={(event) => {
+                      const next = event.relatedTarget;
+                      if (
+                        next instanceof Node &&
+                        next !== trigger &&
+                        !event.currentTarget.contains(next)
+                      )
+                        props.onMenu(null);
+                    }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Show when={!active() || !props.inEditor}>

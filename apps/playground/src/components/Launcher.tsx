@@ -289,16 +289,16 @@ export function Launcher(props: {
           <footer class="rf-launcher__footer">
             <span>
               <kbd>↑</kbd>
-              <kbd>↓</kbd> Navigate
+              <kbd>↓</kbd> {props.menuFor ? 'Actions' : 'Navigate'}
             </span>
             <Show when={enterLabel()}>
               <span>
                 <kbd>Enter</kbd> {enterLabel()}
               </span>
             </Show>
-            <Show when={props.q || !props.firstRun}>
+            <Show when={props.menuFor || props.q || !props.firstRun}>
               <span>
-                <kbd>Esc</kbd> {props.firstRun ? 'Clear' : 'Close'}
+                <kbd>Esc</kbd> {props.menuFor ? 'Close menu' : props.firstRun ? 'Clear' : 'Close'}
               </span>
             </Show>
             <Show when={!query() && props.tab === 'starters'}>

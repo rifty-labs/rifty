@@ -3004,6 +3004,13 @@ button.rf-status__item:disabled {
 }
 .rf-pcard[role="button"]:focus {
   background: #343c26;
+}
+.rf-pcard[role="button"]:focus::before {
+  content: "";
+  position: absolute;
+  inset: -12px 0;
+  pointer-events: none;
+  border-radius: inherit;
   box-shadow: inset 3px 0 var(--rf-accent);
 }
 .rf-pcard:has(.rf-pcard__return) {
@@ -3351,6 +3358,17 @@ button.rf-status__item:disabled {
 }
 .rf-projects__rowmenu .rf-rowmenu__item {
   font-size: 13px;
+}
+.rf-projects__rowmenu .rf-rowmenu__item:focus {
+  background: var(--rf-accent-sel);
+  box-shadow: inset 3px 0 var(--rf-accent);
+  color: var(--rf-text);
+  outline: none;
+}
+.rf-projects__rowmenu .rf-rowmenu__item--danger:focus {
+  background: var(--rf-err-bg);
+  box-shadow: inset 3px 0 var(--rf-err);
+  color: var(--rf-err);
 }
 .rf-rowmenu__item:disabled {
   color: var(--rf-disabled);
