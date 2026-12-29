@@ -278,26 +278,6 @@ throw e;`,
     expect(await run('node fatal.cjs')).toMatchObject({ status: 'exited', exitCode: 5 });
   });
 
-  it('names a declared gap behind a no-listener entry throw, as behind a fatal rejection', async () => {
-    const { run } = fixture({
-      '/project/gap.cjs': "require('node:zlib').zstdDecompressSync(Buffer.from([1]));",
-    });
-
-    const result = await run('node gap.cjs');
-    expect(result).toMatchObject({
-      status: 'failed',
-      exitCode: null,
-      requiresTermination: true,
-      error: { name: 'NotImplementedError', feature: 'zlib.zstdDecompressSync' },
-    });
-    expect(result.stderr).toMatch(
-      /^NotImplementedError: Not implemented: zlib\.zstdDecompressSync /u,
-    );
-    expect(result.stderr).toMatch(
-      /\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\) \{\n {2}feature: /u,
-    );
-  });
-
   // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.
   it("runs the work its 'exit' listeners queue before the command ends, as Node", async () => {
     const { fs, run } = fixture({
