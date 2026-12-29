@@ -15,25 +15,28 @@ import type { Lockfile } from './linker.ts';
 import { isInTarball, lockfilePathBareName, pinnedEntryForParent } from './lockfile-lookup.ts';
 import { jsonLayout, serializeWithLayout } from './package-json.ts';
 
+/** A lock of version 2 is one of version 3 with a section for older npms, `dependencies`: it is read
+ * without, and npm makes it anew with the tree. */
 export async function readExistingLockfile(vfs: Vfs, cwd: string): Promise<Lockfile | null> {
   const path = joinPath(cwd, 'package-lock.json');
   if (!(await vfs.exists(path))) return null;
   const text = await vfs.readFileText(path);
-  let parsed: { lockfileVersion?: unknown; packages?: unknown };
+  let parsed: { lockfileVersion?: unknown; packages?: unknown; dependencies?: unknown };
   try {
     parsed = JSON.parse(text);
   } catch {
     // npm install resolves afresh for JSON syntax failure (ADR-0023); I/O remains outside this catch.
     return null;
   }
-  // v1 (npm 5/6) and v2 (npm 7) have a different shape than v3. Returning
-  // null would trigger a fresh resolve that overwrites the user's lockfile
-  // with v3 — data loss disguised as caching. Throw so the gap is visible.
-  if (parsed.lockfileVersion === 1 || parsed.lockfileVersion === 2) {
-    throw new NotImplementedError(`npm-client.lockfile.v${parsed.lockfileVersion}`);
-  }
-  if (parsed.lockfileVersion !== 3 || !parsed.packages) return null;
-  const lock = parsed as Lockfile;
+  // v1 (npm 5/6) has no `packages`. Returning null would trigger a fresh resolve that overwrites the
+  // user's lockfile: data loss disguised as caching. Throw so the gap is visible.
+  if (parsed.lockfileVersion === 1) throw new NotImplementedError('npm-client.lockfile.v1');
+  if (parsed.lockfileVersion === 2 && !parsed.packages)
+    throw new NotImplementedError('npm-client.lockfile.v2', 'package-lock.json has no `packages`');
+  if ((parsed.lockfileVersion !== 3 && parsed.lockfileVersion !== 2) || !parsed.packages)
+    return null;
+  const { dependencies: _, ...rest } = parsed;
+  const lock = rest as Lockfile;
   if (Object.values(lock.packages).some(isEarlierRiftys))
     throw new NotImplementedError(
       'npm-client.lockfile.earlier-rifty',

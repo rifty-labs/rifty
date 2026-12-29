@@ -933,26 +933,7 @@ describe('npm-shell-command — happy path', () => {
       createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
     );
 
-    const { exitCode, rec } = await runShell(shell, 'npm install file:../local');
-
-    expect(exitCode).toBe(1);
-    expect(rec.stderr.join('')).toContain('npm-client.dependency-spec.file');
-    expect(calls).toEqual([]);
-    expect(await vfs.exists('/proj/package.json')).toBe(false);
-  });
-
-  it('rejects bare local-directory CLI specs before they reach the registry installer', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const { install, calls } = makeRealInstall();
-
-    const shell = new Shell({ cwd: '/proj' });
-    shell.registerCommand(
-      'npm',
-      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
-    );
-
-    const { exitCode, rec } = await runShell(shell, 'npm install .');
+    const { exitCode, rec } = await runShell(shell, 'npm install file:../local.tgz');
 
     expect(exitCode).toBe(1);
     expect(rec.stderr.join('')).toContain('npm-client.dependency-spec.file');

@@ -47,11 +47,30 @@ function npmFileMode(tarMode: number): number {
 }
 
 async function gunzip(bytes: Uint8Array, maxBytes?: number, host?: FetchHost): Promise<Uint8Array> {
-  const response = createHostResponse(decompressHost(bytes, 'gzip'));
-  if (maxBytes !== undefined)
-    return drainBodyBounded(response, { maxBytes, label: 'expanded package', host });
-  return new Uint8Array(await response.arrayBuffer());
+  const inflate = async (gzip: Uint8Array) => {
+    const response = createHostResponse(decompressHost(gzip, 'gzip'));
+    if (maxBytes !== undefined)
+      return drainBodyBounded(response, { maxBytes, label: 'expanded package', host });
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  try {
+    return await inflate(bytes);
+  } catch (error) {
+    // Zeros up to a block's end (`nopt` 1.0.10): zlib leaves them, the engine's stream calls them
+    // junk. The last bytes of the footer are zeros too.
+    if (!(error instanceof TypeError)) throw error;
+    let end = bytes.length;
+    while (end > 0 && bytes[end - 1] === 0) end--;
+    for (const last = Math.min(end + GZIP_FOOTER, bytes.length - 1); end <= last; end++) {
+      const found = await inflate(bytes.subarray(0, end)).catch(() => null);
+      if (found) return found;
+    }
+    throw error;
+  }
 }
+
+/** Its checksum and its length. */
+const GZIP_FOOTER = 8;
 
 /**
  * Decode one 512-byte tar header: full member name (ustar `prefix` applied,
