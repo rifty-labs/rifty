@@ -44,8 +44,10 @@ import { installRealmFunction } from '../../../packages/runtime-js/src/module-lo
 import { installConsole } from '../../../packages/runtime-js/src/repl/console.ts';
 import {
   CaseDeadline,
+  IN_REALM_CASE_MS,
   PhysicalWorkerClock,
   type PhysicalWorkerProgress,
+  captureCaseWork,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
 import { installCaseFetch, installCaseNetworkTransport } from './case-network-transport.ts';
@@ -369,9 +371,11 @@ function childLocalVfsAudit(value: unknown): NodeCliEvalVfsAudit {
 
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
 const DEFAULT_CASE_TIMEOUT_MS = 30_000;
+const DEFAULT_DRAIN_CAP_MS = 1_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);
+const HOST_NOW = performance.now.bind(performance); // An in-realm case may fake the realm's.
 const PHYSICAL_NODE_ENTRY_URL = 'parity://node-entry';
 const PHYSICAL_NODE_ENTRY_HOST_RUNTIME = {
   RIFTY_PARITY_HOST_BOOTSTRAP: 'host-only',
@@ -1609,9 +1613,21 @@ export async function runInRiftyInCurrentRealm(
     // As the real Worker: bootstrap timers hold the keepalive refcount until they fire; the drain
     // runs from launch, the entry's evaluation holds no handle (ADR-0594). A physical child's
     // run is the case's work: the cap reads parent-only time.
-    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : (testCase.drainCapMs ?? 1_000);
+    const capMs = isPhysicalWorkerCase(testCase)
+      ? 10_000
+      : (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS);
     const now = physicalWorkerMode?.parentClock;
-    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now }), stdinFeed]);
+    // Awaits that follow each other without end never meet the cap. A Worker's deadline is its parent's.
+    const caseMs = options.caseTimeoutMs ?? Number.POSITIVE_INFINITY;
+    let loopStart: number | undefined; // Its first turn: what the program computes before it ends by itself.
+    let expired = false;
+    const released = (): boolean => {
+      loopStart ??= HOST_NOW();
+      expired = HOST_NOW() - loopStart > caseMs;
+      return expired;
+    };
+    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now, released }), stdinFeed]);
+    if (expired) throw new Error(`rifty parity case timed out after ${caseMs}ms`);
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a
@@ -1775,5 +1791,11 @@ export async function runInRifty(
       options.guestMounts,
     );
   }
-  return runInRiftyInCurrentRealm(testCase, options);
+  const inRealmMs = (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS) + IN_REALM_CASE_MS;
+  const endWork = captureCaseWork();
+  try {
+    return await runInRiftyInCurrentRealm(testCase, { caseTimeoutMs: inRealmMs, ...options });
+  } finally {
+    endWork();
+  }
 }

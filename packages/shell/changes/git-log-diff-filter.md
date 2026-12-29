@@ -1,0 +1,1 @@
+- `npx changeset version` includes the commit hash in CHANGELOG.md, even after a rename or a shallow clone. Git supports `log --diff-filter`, single-path `--follow`, `rev-parse --is-shallow-repository` and `fetch --deepen`.

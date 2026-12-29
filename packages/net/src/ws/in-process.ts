@@ -18,6 +18,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { clearTimeout, queueMicrotask, setTimeout } from '@riftydev/io/internal';
 import { REALM, holdRealm } from '../cross-realm/realm-life.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';

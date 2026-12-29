@@ -36,6 +36,7 @@ export {
   type PreviewOpenerQuestion,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
+export { loopbackHost } from './loopback-host.ts';
 export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export {

@@ -101,6 +101,38 @@ socket.send('x', Number(require('node:fs').readFileSync('port', 'utf8')), (...ar
     },
   );
 
+  it('the `Date` header of a later program is of its own second', async () => {
+    await import('@riftydev/net/register-builtins');
+    const { run } = fixture({
+      '/project/date.cjs': `const { ServerResponse } = require('node:http');
+const { setTimeout } = require('node:timers');
+const date = () => {
+  const response = new ServerResponse({ method: 'GET', httpVersionMajor: 1, httpVersionMinor: 1 });
+  response.writeHead(200);
+  return /Date: (.*)\\r/.exec(response._header)[1];
+};
+const first = process.argv[2];
+if (first === undefined) console.log(date());
+else (function next() {
+  if (new Date().toUTCString() === first) setTimeout(next, 10);
+  else console.log(date() === first ? 'stands' : 'moves');
+})();`,
+    });
+    // The worker's own globals: a program's end clears what it armed.
+    const native = globalThis.setTimeout;
+    globalThis.setTimeout = realmTimeout as unknown as typeof native;
+    try {
+      const { stdout } = await run('node date.cjs');
+      expect(await run(`node date.cjs '${stdout.trim()}'`)).toMatchObject({
+        exitCode: 0,
+        stdout: 'moves\n',
+        stderr: '',
+      });
+    } finally {
+      globalThis.setTimeout = native;
+    }
+  });
+
   it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
     const { run } = fixture({
       '/project/busy.cjs':

@@ -21,9 +21,11 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
   let open: readonly number[] = [];
   let told = '';
   const tear = (port: number): void => {
-    mounts.get(port)?.tear();
+    const preview = mounts.get(port);
+    // First: one that cannot say goodbye is gone all the same.
     mounts.delete(port);
     routed.delete(port);
+    preview?.tear();
   };
   /** The set as it is now, once each URL in it works; what it was meanwhile is not told. */
   const tell = (): void => {

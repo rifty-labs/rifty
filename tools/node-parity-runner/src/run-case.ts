@@ -35,6 +35,9 @@ function sharedIntrinsics() {
   };
 }
 
+// A case may replace `navigator`.
+const { locks } = navigator;
+
 const fatal = ['uncaughtException', 'unhandledRejection'] as const;
 
 /** Takes off what a case put on the runner's own process: left there, it hides the errors after it. */
@@ -48,6 +51,15 @@ function fatalListeners(): () => void {
   };
 }
 
+/**
+ * Node 24.16 keeps an aborted request in the queue until its lock goes, and each thread with a request
+ * there wakes the others: two spin, a third stops this one for seconds. The case that hangs is a later one.
+ */
+async function waitingLock(): Promise<string | undefined> {
+  const [waiting] = (await locks.query()).pending ?? [];
+  return waiting && `a request that waits for the lock ${waiting.name}`;
+}
+
 export async function runCase(file: string, testCase: ParityCase): Promise<CaseRun> {
   // Node's Buffer and process setters change the value behind an unchanged descriptor.
   const identities = globals.map((key) => globalThis[key]);
@@ -55,7 +67,8 @@ export async function runCase(file: string, testCase: ParityCase): Promise<CaseR
   const dropListeners = fatalListeners();
   const result = await compare(file, testCase);
   dropListeners();
-  const changed = globals.find((key, index) => globalThis[key] !== identities[index]);
+  const changed =
+    globals.find((key, index) => globalThis[key] !== identities[index]) ?? (await waitingLock());
   if (changed || !isDeepStrictEqual(before, sharedIntrinsics())) {
     const detail = result.error ?? result.diff;
     throw new Error(

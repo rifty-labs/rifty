@@ -269,7 +269,7 @@ const cryptoModule = {
   ...cryptoCiphers,
   Hash: DeprecatedHash,
   Hmac: DeprecatedHmac,
-  ...lateMembers('crypto', 'X509Certificate'),
+  ...lateMembers((all) => all.crypto, 'X509Certificate'),
 };
 
 const roGetter = (fn: () => unknown): PropertyDescriptor => ({

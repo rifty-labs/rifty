@@ -1,0 +1,1 @@
+- The 30 s cap on a kernel Worker spawned without `serve: true` counts from the last moment nothing held its loop: a program whose awaits follow each other is no longer killed as hung.

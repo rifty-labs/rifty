@@ -20,15 +20,22 @@ no listener of the page runs. The reference script, a Worker that sends 400 mess
 | Playwright, two runs | 382, 384 | 400, 400 |
 | the same Chromium, no debugger, two runs | 400, 400 | 400, 400 |
 
-In rifty (`preview-fetched` under a CPU quota of 45 %): sockets whose upgrade the server had taken were
-CONNECTING 8 s later, no `accept` heard.
+The page that bridges a port hears by a Worker of its own and loses none (ADR-0740): the requests of a preview and
+the `open` of its sockets come through a pause. Left is the page of the program: its `WebSocket` hears the server over a
+`BroadcastChannel` of its own (`browser-client-script.ts`). An `accept` or `open-ack` lost there leaves it CONNECTING, a
+`msg` is gone and nobody is told. Its script has 25 characters left of its 13 500, and its page may have a policy
+that forbids Workers.
 
-The host's page loses them too: a request of the preview gets `502 read ECONNRESET`. Eight frames of it load a page
-of a `node:http` program over and over, without COI, while a debugger pauses the host's page 150 times for 15 ms:
-46 answers of 338. By reading: the server's `accept` is lost, the page asks again (`requestSiblingRealm`), and the
-server, which has answered, knows no such request (`unseen`).
+A page that may start no Worker loses the frames of its bridges as before: a `GET` or `HEAD` without the head of its answer is
+asked again, once, anything else gets `502 socket hang up` (ADR-0676). Without the `end` it waits for ever, without a `chunk`
+the body is short; of a server that called `close()` meanwhile nobody answers, and an answer without a body is waited for.
+Without a table of ports, where the port changes hands as the `accept` is lost, the next owner tells the page `again` (ADR-0731), and
+both run the request.
 
-Asked for again after the pause (`tests/browser-unit/preview-paused.spec.ts`): the locks refused in it, and the `open`
-of a page's socket that the host missed.
+Told `again` by the next owner of a port (ADR-0731) a client waits 100 ms for the `accept` of the last one, by the clock alone: where
+that comes behind the `again` and a pause holds it for longer, the request runs twice. Seen only with a server made by hand.
+
+`vfs-snapshot-port.ts` of the Workbench has channels in the page too; what a pause takes from them is not measured.
+
 No match in `docs/backlog`, `docs/process/traps.md` or the declined concepts (searched: debugger, pause,
 breakpoint, lost messages). `ws-bridge-flow-control.md` is of the same frames, not of their loss.

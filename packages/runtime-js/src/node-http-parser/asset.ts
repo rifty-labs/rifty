@@ -5,6 +5,7 @@
 import type { HttpParserFile } from '@riftydev/io';
 import { createParserBinding } from './binding.ts';
 import { createCarry } from './carry.ts';
+import { createConnect } from './connect.ts';
 import createNodeHttpClient from './generated/node-http-client.js';
 import type { HttpParserDeps } from './load.ts';
 import { keep, take } from './pool.ts';
@@ -30,5 +31,11 @@ export default function createHttpParser(
     (id) => bindings[id] ?? deps.require(id),
     { nextTick },
   );
-  return { common: load('_http_common'), carry: createCarry(load, deps), keep, take };
+  return {
+    common: load('_http_common'),
+    carry: createCarry(load, deps),
+    ...createConnect(deps),
+    keep,
+    take,
+  };
 }

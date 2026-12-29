@@ -16,7 +16,7 @@ No message is lost or given twice to a listener that was there when it came. Por
 | Program | Node | rifty |
 |---|---|---|
 | `a.once('message', A)`, `A` adds `on('message', C)`; then `a.once('message', B)` | `A1 B1 C1`, `C2` … | `A1 B1`, `C2` … |
-| `BroadcastChannel` or `WebSocket`, two listeners, the first throws, an `'uncaughtException'` listener | both, then the error | the error between them: each listener is a turn of its own, where a port's share one (`give`) |
+| `BroadcastChannel`, or `WebSocket` to an outside server, two listeners, the first throws, an `'uncaughtException'` listener | both, then the error | the error between them: each listener is a turn of its own, where a port's share one (`give`) |
 | in a thread, two `parentPort.on('message')` listeners, the first throws, nobody takes the error | both, the ticks, then the end | the end at once: `parentPort` is an `EventEmitter` (`worker_threads-port.ts`) |
 | in a thread, `parentPort.on('message', async () => { throw … })` | `'uncaughtException'` | `'unhandledRejection'`, for the same reason |
 | an `'exit'` listener of a `Worker` or a child queues a tick and a job, then throws | the error, the tick, the job | the tick, the job, the error |

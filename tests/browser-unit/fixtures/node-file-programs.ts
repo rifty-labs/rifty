@@ -89,6 +89,15 @@ import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modul
 import endThenCloseCase from '../../../tools/node-parity-runner/cases/net/end-then-close.case.ts';
 import endThenResetCase from '../../../tools/node-parity-runner/cases/net/end-then-reset.case.ts';
 import rawCloseOrderCase from '../../../tools/node-parity-runner/cases/net/raw-close-order.case.ts';
+import {
+  REFUSED,
+  REFUSED_FILES,
+} from '../../../tools/node-parity-runner/cases/test/refused-programs.ts';
+import {
+  RUN_FILES,
+  RUN_FILES_IN_PROCESSES,
+  commandPrograms,
+} from '../../../tools/node-parity-runner/cases/test/run-files-programs.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -518,6 +527,7 @@ console.log(JSON.stringify({
  * their own file stores (buffer ownership: the store behind the guest differs per host).
  */
 export const builtinPrograms: readonly NodeFileProgram[] = [
+  ...commandPrograms,
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
@@ -943,6 +953,18 @@ same('replaced');
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...fatalReportCoiPrograms,
+  // `node --test`, a process per file: the program's children start their own.
+  {
+    name: 'node-test-files',
+    files: { ...RUN_FILES, 'main.cjs': RUN_FILES_IN_PROCESSES },
+    argv: ['main.cjs'],
+  },
+  {
+    // Pinned: coverage, snapshots, reruns, module mocks and watch are refused by name.
+    name: 'node-test-refused',
+    files: { ...REFUSED_FILES, 'main.cjs': REFUSED },
+    argv: ['main.cjs'],
+  },
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
   {
@@ -1595,14 +1617,18 @@ export function nodeFileRoot(parent: string, name: string, oracleRoot: string): 
 /**
  * A program's own text can carry rifty's runtime frames at the dev server's URLs: a served
  * runtime location reads `<runtime>/packages/<file>` (port, checkout path and
- * line:column dropped), so a pin holds on every machine.
+ * line:column dropped), so a pin holds on every machine; of a generated file the line:column alone.
  */
 const RUNTIME_LOCATION =
   /https?:\/\/[^\s()]*?\/packages\/([^\s():?]+)(?:\?[^\s():]*)?(?::\d+){0,2}/gu;
 
 export function nodeFileNormalized(outcome: NodeFileOutcome, root: string): NodeFileOutcome {
   const paths = (text: string) =>
-    text.split(root).join('<root>').replace(RUNTIME_LOCATION, '<runtime>/packages/$1');
+    text
+      .split(root)
+      .join('<root>')
+      .replace(RUNTIME_LOCATION, '<runtime>/packages/$1')
+      .replace(/(node:internal\/test_runner):\d+:\d+/gu, '$1');
   return {
     stdout: paths(outcome.stdout),
     stderr: paths(outcome.stderr),

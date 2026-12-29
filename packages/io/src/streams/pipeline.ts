@@ -17,6 +17,7 @@
 import { invalidArgType } from '../buffer-codec.ts';
 import { NotImplementedError } from '../errors.ts';
 import type { EventEmitter } from '../event-emitter.ts';
+import { queueMicrotask } from '../util/realm-timers.ts';
 import type { Readable } from './readable.ts';
 import type { Writable } from './writable.ts';
 

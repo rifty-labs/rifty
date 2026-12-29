@@ -56,10 +56,20 @@ export function bridgeCrossRealmPreview(
     import('./preview-request-headers.ts'),
     import('./preview-cookies.ts'),
     import('./preview-socket-cookies.ts'),
-  ]);
+    import('./page-ear.ts'),
+  ]).then(async ([exchange, coding, html, headers, cookies, sockets, ear]) => {
+    // Last: nobody lets go of it where another file did not come.
+    const release = await ear.holdEar();
+    return [exchange, coding, html, headers, cookies, sockets, ear, release] as const;
+  });
   loaded.then(
-    ([, , , , { cookiesOf }, { passSockets }]) => {
-      if (!torn) stopSockets = passSockets(port, cookiesOf(project));
+    ([, , , , { cookiesOf }, { passSockets }, , release]) => {
+      if (torn) return release();
+      const stop = passSockets(port, cookiesOf(project));
+      stopSockets = () => {
+        stop();
+        release();
+      };
     },
     () => {},
   );
@@ -73,16 +83,20 @@ export function bridgeCrossRealmPreview(
     const reads = method === 'GET' || method === 'HEAD';
     const bytes = reads ? null : body;
     let response: Response | undefined;
+    let release = (): void => {};
     try {
       const [
-        { requestSiblingRealm },
+        { LostAnswer, requestSiblingRealm },
         { withoutCoding },
         { withPageScript },
         { browserHeaders },
         { cookiesOf },
+        ,
+        { needEar },
       ] = await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
+      release = needEar();
       const sent = new Map(headers);
       let onHead: ((headers: readonly (readonly [string, string])[]) => void) | undefined;
       if (browser) {
@@ -104,21 +118,27 @@ export function bridgeCrossRealmPreview(
       }
       // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
       sent.delete('accept-encoding');
-      response = await requestSiblingRealm(
-        port,
-        {
-          url,
-          method,
-          headers: [...sent],
-          body: bytes && new Response(bytes as BodyInit).body,
-          signal,
-        },
-        PROBE_MS,
-        new Error(`nothing listens on port ${port}`),
-        opts.table,
-        undefined,
-        onHead,
-      );
+      const ask = () =>
+        requestSiblingRealm(
+          port,
+          {
+            url,
+            method,
+            headers: [...sent],
+            body: bytes && new Response(bytes as BodyInit).body,
+            signal,
+          },
+          PROBE_MS,
+          new Error(`nothing listens on port ${port}`),
+          opts.table,
+          undefined,
+          onHead,
+        );
+      response = await ask().catch((error) => {
+        // A page's once, as its browser does where a connection it had ends without an answer; never a form.
+        if (!(error instanceof LostAnswer) || !reads || !toWorker) throw error;
+        return ask();
+      });
       const type = mediaType(response.headers);
       // The page's own `httpGet` decodes for itself, as in Node.
       if (toWorker) response = withoutCoding(response);
@@ -129,6 +149,8 @@ export function bridgeCrossRealmPreview(
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});
       return plainPreviewResponse(err instanceof Error ? err.message : String(err), 502, 'bridge');
+    } finally {
+      release();
     }
   };
 

@@ -52,6 +52,10 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
     if (!row.reached)
       return (action === 'none' || trigger === 'end') && trace === 'finish@010 close@110';
     if ((immediate || timer) && trace === 'finish@010 close@110 act@110') return true;
+    // Node has two orders for a timer against the peer's FIN: this one, and rarely `act` behind
+    // `close` (2 of 240). Both runs can give the rare one.
+    if (timer && trigger !== 'end' && op !== 'end')
+      return trace === `finish@010 act@010${op === 'error' ? ' error:local@110' : ''} close@110`;
     return op === 'end' && trace === 'finish@010 act@010 close@110';
   }
   // net/http-objects-stream-lifecycle: local EOF and close can precede an

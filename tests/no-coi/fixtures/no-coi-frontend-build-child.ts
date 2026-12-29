@@ -1,5 +1,5 @@
 /**
- * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts` from sources, less what
+ * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts`'s list, less what
  * the cut took out. The set's owner caches it as its composition's child entry and checks it, so every
  * group it lists is in the owner's requests; each item 5 cut deletes its line, or puts its absence
  * group there, here too. zlib's group, or `zlibAbsent`, and the shell where the set has it, come from
@@ -13,17 +13,19 @@ import {
   vmAbsent,
   wasiAbsent,
   webStreamsAbsent,
-} from '../../../packages/io/src/index.ts';
-import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
-import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
-import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
+} from '@riftydev/io';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+
+// Apart from the groups: sorted in, it would evaluate before them.
 import {
   type NoCoiChildComposition,
   installChildCommandExecutor,
   installNoCoiChildWorker,
   noCoiNpmImageUrl,
-} from '../../../packages/runtime-js/src/internal/index.ts';
-import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
+} from '@riftydev/runtime-js/internal';
+import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
 
 export function composition(
   zlib: BuiltinGroup,
@@ -58,7 +60,8 @@ export function composition(
     portsHoldLoop: undefined,
     watchPorts: undefined,
     prepareTwins: Object.assign(
-      async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
+      async () =>
+        (await import('@riftydev/workbench/internal/no-coi/native-twins-absent')).twinsAbsent,
       { absent: true } as const,
     ),
   };

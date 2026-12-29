@@ -33,6 +33,7 @@ import {
   deferTickThenPool,
   unpooledCopy,
 } from '@riftydev/io';
+import { setTimeout } from '@riftydev/io/internal';
 import type { OpenFile } from '@riftydev/vfs';
 import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
 import { AbortError } from '../internal/abort-error.ts';

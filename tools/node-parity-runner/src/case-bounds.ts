@@ -1,3 +1,10 @@
+import {
+  captureTimerBoundary,
+  clearQueuedTurns,
+  clearTimersSince,
+} from '@riftydev/runtime-js/builtins/timers';
+import { captureSubmittedIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
+
 /**
  * How the runner bounds a physical-worker case (`worker-env`, `child-worker`,
  * `node-cli-eval`). A child's run is the case's work, not its parent's drain: the
@@ -104,4 +111,26 @@ export class CaseDeadline {
   clear(): void {
     this.clearTimer(this.#timer);
   }
+}
+
+/**
+ * An in-realm case: its drain cap and this. Vitest's own 30 s would leave the program running: a test
+ * whose case raises the cap to 10 s or more needs a longer timeout of its own.
+ */
+export const IN_REALM_CASE_MS = 20_000;
+
+/**
+ * Opened before a case of the shared realm (a Worker ends with its case). The returned step ends its
+ * program, its requests, timers and immediates: left there, they went on in the next case's store.
+ * What the host itself delivers still comes: a promise (`crypto.subtle`), an `AbortSignal.timeout`, a
+ * message of a live port.
+ */
+export function captureCaseWork(): () => void {
+  const timers = captureTimerBoundary();
+  const dropIo = captureSubmittedIo();
+  return () => {
+    dropIo();
+    clearTimersSince(timers);
+    clearQueuedTurns();
+  };
 }

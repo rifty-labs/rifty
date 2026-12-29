@@ -1,7 +1,7 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
+ * One realm, one core. Nine modules, and the readers of `node-crypto.wasm` (ADR-0630),
  * `http-parser.wasm` (ADR-0705), `node-glob.js`, `node-members.js`, `node-assert.js` and `node-comparisons.js`
  * (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `parcel-watcher.js` (ADR-0730), `node-source-map.js`
  * (ADR-0670), `fs-cp.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
@@ -18,6 +18,7 @@ const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
+const NODE_TEST = `${ROOT}packages/runtime-js/src/builtins/groups/node-test.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
@@ -105,6 +106,11 @@ const LOADS = {
       export const loadHttpParser = () => {
         throw new NotImplementedError('http.HTTPParser', 'this host has no http-parser.wasm');
       };\n`,
+    loader: 'ts',
+  }),
+  // Nor `node-test.js`: `node:test` is absent here (ADR-0700).
+  [NODE_TEST]: () => ({
+    contents: 'export const nodeTestBuiltins = { builtins: {} };\n',
     loader: 'ts',
   }),
   // Nor `amaro.wasm`: TypeScript is refused by name (ADR-0680).

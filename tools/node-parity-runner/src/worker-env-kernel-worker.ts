@@ -8,6 +8,7 @@ import {
   awaitDrain,
   installChildCommandExecutor,
   installConsole,
+  installHostAsyncKeepalive,
 } from '@riftydev/runtime-js';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { postNodeProcessListeningControl } from '@riftydev/runtime-js/builtins/process';
@@ -162,6 +163,8 @@ setSyncMirror(vfs);
 
 resetKeepalive();
 installTimerGlobals();
+// As `kernel-worker-entry.ts`: the holds of host requests, and the project's own servers for `WebSocket`.
+installHostAsyncKeepalive();
 // The host process stands in for the browser realm traps: the same product
 // handlers dispatch to the child's Node listeners first (ADR-0445).
 installNodeHostRejectionEvents(hostProcess, (reason, promise) => {

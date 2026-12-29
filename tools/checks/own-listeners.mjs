@@ -18,7 +18,9 @@ export const ALLOWED = [
   ['packages/kernel/src/hosted-worker.ts', 1, 'relays frames; runs no program code'],
   ['packages/kernel/src/kernel-hooks.ts', 1, 'the global scope, before a program is there'],
   ['packages/kernel/src/worker-entry.ts', 1, 'the global scope: the init message'],
+  ['packages/net/src/cross-realm/page-ear.ts', 3, 'the page'],
   ['packages/net/src/cross-realm/preview-address-script.ts', 2, 'text of a page script'],
+  ['packages/net/src/cross-realm/preview-socket-cookies.ts', 1, 'the host’s page'],
   ['packages/net/src/pipe.ts', 1, 'marked where it is opened, `pipe-tools.ts`'],
   ['packages/net/src/ws/browser-client-script.ts', 2, 'text of a page script'],
   [
@@ -36,7 +38,7 @@ export const ALLOWED = [
   [
     'packages/runtime-js/src/runtime-worker-boot.ts',
     1,
-    'the global scope: the embedder’s requests',
+    'the global scope: what the embedder sends, stdin too',
   ],
   ['packages/vfs/src/turns.ts', 1, 'below io; runs no program code'],
 ];

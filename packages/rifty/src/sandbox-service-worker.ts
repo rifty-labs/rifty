@@ -229,9 +229,12 @@ export function mountToolchainPreview(
     routed: read,
     tear() {
       stop();
-      tearSw();
-      unregister();
-      bridge.dispose();
+      try {
+        tearSw();
+      } finally {
+        unregister();
+        bridge.dispose();
+      }
     },
   };
 }

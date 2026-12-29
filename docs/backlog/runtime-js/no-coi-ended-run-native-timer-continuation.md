@@ -23,7 +23,8 @@ nothing, as in Node's REPL; before, every timer of the line then stopped and `sl
 `node a.cjs; node b.cjs; echo $?`, `a.cjs` = `crypto.subtle.digest(…).then(() => process.nextTick(() => { throw … }))`,
 its digest done during `b`: Node `b`, 0; no-COI the report of the error and 1 (seen with `AbortSignal.timeout`, by the code the same).
 
-Open: any native async callback outliving its run. Related class:
+Open: the CommonJS case above (any native async callback — `AbortSignal.timeout`,
+`Atomics.waitAsync`, `crypto.subtle` — outliving its run). Related class:
 `no-coi-toolchain-run-builtin-state-leak` (module state shared between runs); a realm per run
 (`distribution/no-coi-node-process-realm`) would end both.
 

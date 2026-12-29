@@ -23,7 +23,7 @@ import { expect, test } from './fixtures/test.ts';
  * and `node:readline/promises` by every way, each use throws by name, `FileHandle.readLines` too.
  * Without web streams, with zlib and without: both realms link `node:stream/web` and its globals as
  * one stand-in each, and every way to a web stream throws by name (ADR-0621 amendment 2026-12-26).
- * The global WebSocket: the base's, both realms of the set as stock's.
+ * The global WebSocket: the base's, both realms of the set as stock's; to a loopback address it names net.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -1044,7 +1044,7 @@ const shellLines = [
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =
-  /^packages\/shell\/src\/(?!(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
+  /^packages\/shell\/src\/(?!(?:exec-commands(?:-part)?|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
 
 test('the frontend-build set without the shell: owner and child exec a file as stock, refuse sh and its commands by name', async ({
   page,
@@ -1516,9 +1516,8 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
 /**
  * The global `WebSocket` (the keepalive's Proxy over the browser's class), `CloseEvent`, `MessageEvent`
  * are the base's: the no-COI owner and child boot install them whatever the groups (map item 7, probe
- * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket that fails. A
- * non-local host: a loopback URL goes through net once `net/global-websocket-loopback` lands, and a
- * set without net then refuses it; port 1 is refused before DNS. The child ends at an unsettled
+ * 2026-12-26). Stock is the reference, not Node: what the global is, and a socket to a non-local host
+ * that fails; port 1 is refused before DNS. A loopback URL is net's: a set without net refuses it by name. The child ends at an unsettled
  * top-level await (13) unless the socket holds it, a race of a few ms the drain has won; the owner's
  * pending `import()` holds its shared realm (ADR-0594 §7), so its hold is not seen here. A hold
  * kept after close hangs either realm to the timeout.
@@ -1547,8 +1546,14 @@ lines.push(await new Promise((resolve) => {
     resolve(\`throws \${error.name} \${error.message}\`);
   }
 }));
+try {
+  new WebSocket('ws://127.0.0.1:1/').onerror = (event) => event.preventDefault();
+  lines.push('loopback made');
+} catch (error) {
+  lines.push(\`loopback \${error.name} \${error.message}\`);
+}
 writeFileSync(\`/absent/ws-\${realm}.txt\`, lines.join('\\n'));
-if (lines.at(-1).endsWith('no close in 10 s')) process.exit(1);
+if (lines.at(-2).endsWith('no close in 10 s')) process.exit(1);
 `;
 const wsOwner = `
 import('./ws.mjs').then(() => {
@@ -1558,7 +1563,7 @@ import('./ws.mjs').then(() => {
 });
 `;
 
-test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and lets the program end", async ({
+test("the frontend-build set's global WebSocket is stock's: the same classes, a failed socket errors, closes 1006 and lets the program end; a loopback one names net", async ({
   page,
   browserName,
 }) => {
@@ -1623,6 +1628,10 @@ test("the frontend-build set's global WebSocket is stock's: the same classes, a 
   expect(coi).toBe(false);
   expect(stock.exitCode, JSON.stringify(realms)).toBe(0);
   expect(stock.child).toEqual(stock.owner);
-  expect(stock.owner.at(-1)).toBe('error close 1006 false');
-  expect(set).toEqual(stock);
+  expect(stock.owner.slice(-2)).toEqual(['error close 1006 false', 'loopback made']);
+  const refused =
+    "loopback NotImplementedError Not implemented: WebSocket.loopback (node:net is not in this sandbox: add the 'net' capability)";
+  for (const realm of ['owner', 'child'] as const)
+    expect(set[realm]).toEqual([...stock[realm].slice(0, -1), refused]);
+  expect(set.exitCode).toBe(0);
 });

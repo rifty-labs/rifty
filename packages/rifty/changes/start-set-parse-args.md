@@ -1,0 +1,1 @@
+- The first `util.parseArgs` or `perf_hooks` histogram of a program reads `node-members.js` (18 KB gzipped; README, "Files read on first use"); the start bundle is 5 KB gzipped smaller.

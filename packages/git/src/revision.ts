@@ -11,7 +11,7 @@ import { shallowCommits } from './shallow.ts';
 import { readStoredCommit } from './stored-commit.ts';
 import type { GitRef, LogEntry } from './types.ts';
 
-export const toLogEntry = ({ oid, commit, unfetched, left }: HistoryEntry): LogEntry => ({
+export const toLogEntry = ({ oid, commit, unfetched, left, changes }: HistoryEntry): LogEntry => ({
   oid,
   message: commit.message,
   author: commit.author,
@@ -21,6 +21,7 @@ export const toLogEntry = ({ oid, commit, unfetched, left }: HistoryEntry): LogE
   ...(commit.more.length > 0 && { more: commit.more }),
   ...(unfetched && { unfetched }),
   ...(left && { left }),
+  ...(changes && { changes }),
 });
 
 /** `cache`: isomorphic-git's, of the packs it has read. */

@@ -128,9 +128,9 @@ export function installNodeRuntime(
     const engine = loadSelectedVmEngine()?.then(() => undefined);
     if (!isNodeEntry || !process.connected) return engine;
     // Node's child finds in the pipe what the parent did before it started. A port gives it on a turn
-    // of its own, which may come behind the first timer.
-    return new Promise<void>((resolve) => setTimeout(() => setTimeout(resolve, 0), 0)).then(
-      () => engine,
-    );
+    // of its own, which may come behind the first timer: the global's, no program ran yet.
+    return new Promise<void>((resolve) =>
+      globalThis.setTimeout(() => globalThis.setTimeout(resolve, 0), 0),
+    ).then(() => engine);
   }
 }
