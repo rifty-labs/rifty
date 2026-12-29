@@ -158,9 +158,11 @@ it.each([
     });
   });
   // The store's digests take host turns, not the supplied clock's.
-  const pass = async (ms: number) => {
-    await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  const until = async (seen: () => boolean) => {
+    while (!seen()) {
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(0);
+    }
   };
   vi.spyOn(FileSystemFileHandle.prototype, 'createSyncAccessHandle').mockResolvedValue({
     close: freed,
@@ -181,24 +183,37 @@ it.each([
       undefined,
       (within) => stopOwner(syncStore(), within),
     );
-    await pass(1_000);
+    let up = false;
+    void booted.backend.then(() => {
+      up = true;
+    });
+    await until(() => up);
     expect(await booted.backend).toBe('opfs');
     const dies = vi.fn();
     ownGuest({ stopServing: () => {}, untilQuiet: () => new Promise(() => {}), stopGuest: dies });
+    const settled = syncStore() as FsSync & { flush(): Promise<unknown> };
+    let rest = false;
+    void settled.flush().then(() => {
+      rest = true;
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    await until(() => rest);
     held = true;
     syncMirror().writeFileSync('/tmp/a.txt', new Uint8Array([1]));
-    await pass(200);
-    expect(writing).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200); // the store's spacing (ADR-0643)
+    await until(() => writing.mock.calls.length > 0);
     const ask = (request: object) => void hear({ data: { type: 'fs', request } });
     ask({ id: 1, op: 'stop', within: RESTART_LIVENESS_TIMEOUT_MS });
     ask({ id: 2, op: 'flush', last: true });
-    await pass(RESTART_LIVENESS_TIMEOUT_MS);
+    await until(() => answers.length === 1);
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS);
     expect(dies).toHaveBeenCalledTimes(1);
     expect(answers).toEqual([{ ok: true, ended: undefined, error: undefined }]);
     held = false;
     if (lands) land();
     // Else the store reports it failed 30 s after its start (ADR-0358), still under way.
-    await pass(lands ? 0 : 30_000);
+    await vi.advanceTimersByTimeAsync(lands ? 0 : 30_000);
+    await until(() => answers.length === 2);
     expect(answers.slice(1)).toEqual([
       {
         ok: false,
