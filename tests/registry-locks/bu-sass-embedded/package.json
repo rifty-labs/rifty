@@ -1,0 +1,7 @@
+{
+  "name": "bu-sass-embedded",
+  "private": true,
+  "dependencies": {
+    "sass-embedded": "1.108.2"
+  }
+}

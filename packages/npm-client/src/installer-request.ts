@@ -205,13 +205,15 @@ export const isDirectorySpec = (range: string): boolean =>
   /^(?:file:|~?\/|\.{1,2}(?:\/|$))/.test(range.trim()) &&
   !/\.(?:tgz|tar\.gz|tar)$/i.test(range.trim());
 
-/** The request of an install Eddy can answer: it sees no directory and is told no nested rule. */
+/** The request of an install Eddy can answer: it sees no directory, a member's either, and is told no
+ * nested rule. */
 export const isForEddy = ({
   manifest,
   dependencies,
   optionalDependencies,
   opts,
 }: NormalizedInstallRequest): boolean =>
+  !manifest.workspaces &&
   !hasNested(manifest) &&
   !Object.values({ ...dependencies, ...optionalDependencies, ...opts.overrides }).some(
     isDirectorySpec,

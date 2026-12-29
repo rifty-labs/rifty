@@ -1,0 +1,1 @@
+- `node:test` snapshots work, as in Node: `t.assert.snapshot`, `t.assert.fileSnapshot`, `snapshot.setDefaultSnapshotSerializers`, `snapshot.setResolveSnapshotPath`, `node --test-update-snapshots`; the files written are Node's to the byte.

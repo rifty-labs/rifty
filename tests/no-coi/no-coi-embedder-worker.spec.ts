@@ -17,6 +17,15 @@ test("the embedder's own Worker file keeps what it took before the first program
       body: await readFile('packages/runtime-js/src/zlib-engine/generated/zlib.wasm'),
     });
   });
+  // What `node -e` reads from there (ADR-0640).
+  await page.context().route('**/embedder-assets/node-options.js', async (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: await readFile(
+        'packages/runtime-js/src/internal/node-options/generated/node-options.js',
+      ),
+    }),
+  );
   await page.context().route('**/embedder-worker.js', (route) =>
     route.fulfill({
       contentType: 'text/javascript',

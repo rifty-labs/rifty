@@ -129,6 +129,10 @@ function bufferWrite(
 
   // Node: a falsy encoding is utf8; any other goes through `getEncodingOps`.
   const canonical = encoding ? resolveEncoding(encoding) : 'utf8';
+  if (typeof s !== 'string')
+    throw Object.assign(new TypeError('argument must be a string'), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
   return writeEncoded(this, s, canonical, offset, Math.min(length, this.length - offset));
 }
 

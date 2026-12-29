@@ -1,4 +1,5 @@
 import { isSharedRealm } from '../internal/pending-imports.ts';
+import { coverage } from './coverage-edits.ts';
 import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import type { EsmTransformStore } from './esm-transform-store.ts';
@@ -20,17 +21,21 @@ export interface EsmTransformCache {
 export function createEsmTransformCache(store: EsmTransformStore | undefined): EsmTransformCache {
   const cache = new Map<
     string,
-    { readonly source: string; readonly prepared: PreparedEsmTransform }
+    {
+      readonly source: string;
+      readonly prepared: PreparedEsmTransform;
+      readonly covered: unknown;
+    }
   >();
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = cache.get(id);
-    if (hit?.source === source) return hit.prepared;
+    if (hit?.source === source && hit.covered === coverage.edits) return hit.prepared;
     const markTopLevelAwaits = !isSharedRealm();
     const stored = store?.get(id, source, markTopLevelAwaits);
     let prepared: PreparedEsmTransform | undefined;
     if (stored !== undefined) {
       try {
-        const transformed = renderEsmTransform(source, stored.plan);
+        const transformed = renderEsmTransform(source, stored.plan, id);
         prepared = { transformed, functionHelper: stored.functionHelper };
       } catch {
         // A stored plan that does not render over this source is a miss.
@@ -60,7 +65,7 @@ export function createEsmTransformCache(store: EsmTransformStore | undefined): E
       prepared = { transformed, functionHelper };
       if (plan !== undefined) store?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
     }
-    cache.set(id, { source, prepared });
+    cache.set(id, { source, prepared, covered: coverage.edits });
     return prepared;
   };
   return {

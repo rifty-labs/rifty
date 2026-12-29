@@ -1,0 +1,1 @@
+- Internal: `HttpParserFile` has `serve`, `check` and `end`, `HttpParserHost` has `Socket`.

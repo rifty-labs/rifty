@@ -55,11 +55,11 @@ export function normalizeSpawnCall<O extends CallOptions>(
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw invalidArgType('"options" argument', 'of type object', options);
   }
-  const given = options as O;
+  // As Node, a copy first: an accessor of the program's is asked once.
+  const given = { ...options } as O;
   const cwd = childCwd(given.cwd, sync);
   validateChildAccount(given);
-  // The same object unless `cwd` changes: `spawnUnder` keys its found program by it.
-  const opts = (cwd === given.cwd ? given : { ...given, cwd }) as Normalized<O>;
+  const opts = Object.assign(given, cwd === given.cwd ? {} : { cwd }) as Normalized<O>;
   const shell = given.shell;
   if (
     shell !== undefined &&
@@ -86,7 +86,7 @@ export function normalizeSpawnCall<O extends CallOptions>(
   return {
     file: typeof shell === 'string' ? shell : '/bin/sh',
     args: ['-c', [file, ...args].join(' ')],
-    options: { ...opts, shell: false },
+    options: opts,
   };
 }
 
@@ -108,5 +108,5 @@ export function forkArguments<O extends object>(
   if (typeof options !== 'object' || Array.isArray(options)) {
     throw invalidArgType('"options" argument', 'of type object', options);
   }
-  return { args: [file, ...args], options: options as O };
+  return { args: [file, ...args], options: { ...options } as O };
 }

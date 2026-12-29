@@ -91,7 +91,7 @@ export function scopePaths(scope: Scope): ScopePaths {
 export function scopeDependencies(scope: Scope): Record<string, string> {
   return scope === 'root'
     ? { lightningcss: '^1.32.0' }
-    : { [SOURCE]: '1.32.1', 'nested-host': '1.0.0' };
+    : { [SOURCE]: '1.31.1', 'nested-host': '1.0.0' };
 }
 
 export async function registryEntry(
@@ -142,7 +142,7 @@ export async function scopeEntries(scope: Scope): Promise<RegistryEntry[]> {
   const entries = [await officialSourceEntry(), await registryEntry(BUNDLED, BUNDLED_VERSION)];
   if (scope === 'nested') {
     entries.push(
-      await registryEntry(SOURCE, '1.32.1'),
+      await registryEntry(SOURCE, '1.31.1'),
       await registryEntry('nested-host', '1.0.0', {
         dependencies: { lightningcss: '^1.32.0' },
       }),
