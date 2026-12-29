@@ -17,6 +17,7 @@ const report = await checkSandboxSupport({
   persistence: 'preferred', // required | preferred | ephemeral
   nonCoiVmEngine: 'host', // host | quickjs
   wasm: false, // true when non-COI workloads also need WASM
+  capabilities: ['child-process', 'worker-threads', 'zlib'], // the no-COI composition; omitted: stock's
   timeoutMs: 5000,
 });
 
@@ -105,8 +106,11 @@ answer lists its parts without `'preview'` makes `startBin` reject on the page b
 and `capabilityReport` states `toolchain.dev-hmr` `throwing` (ADR-0622 2026-12-26). No Firefox support claim. They use separate
 Workers, their own module loaders/globals, and the owner's live VFS; ephemeral
 memory storage works too. `skipServiceWorker: true` preserves files, eval and
-ordinary commands, but child creation throws
-`NotImplementedError('child_process.spawn.service-worker')`. The SDK capability
+ordinary commands. A Node child that needs the missing Service Worker returns without a pid.
+Listen for `error` (`NotImplementedError('child_process.spawn.service-worker')`), then `close`
+(−38, null). There is no `spawn` or `exit` event. Without an error listener the SDK reports the
+unsupported feature and replaces the Worker: files from before the command stay, what the program
+itself wrote can be lost. The SDK capability
 report names that prerequisite, and says `toolchain.dev-hmr: degraded` on a page the rifty Service Worker does
 not control: a dev server runs there, its preview does not load. The report is as of the read. If the registration
 succeeded and its Service Worker takes the page only later, children come with the next `restart()` or
@@ -117,6 +121,20 @@ Set `wasm: true` when non-COI programs need `node:sqlite`, WASI binaries or
 `vmEngine: 'quickjs'`. For QuickJS, also match the selected engine with
 `nonCoiVmEngine: 'quickjs'`; that option already makes WASM required even without
 the `wasm` flag. JS eval remains required for the host CJS/REPL path under either VM.
+
+`capabilities` states the no-COI composition as its owner does (ADR-0622; omitted: stock's, all 14).
+Without `vm` QuickJS never runs: `nonCoiVmEngine: 'quickjs'` makes nothing required. A workload that
+needs WASM for another reason (esbuild-wasm on the frontend-build set) still sets `wasm: true`, and
+WASM stays required for that. Without `opfs` the `opfs` row is `not-applicable` ("OPFS is not used:
+the composition has no 'opfs' capability"), and `persistence: 'required'` throws before any probe
+what `createSandbox` throws for that storage: `StorageCapabilityError` (`ERR_STORAGE_CAPABILITY`). The rows are
+shared: the COI mode reads the same `opfs` row.
+
+On an opened sandbox, `capabilityReport` follows the same list, sent by the owner in its ready
+message: each absent capability's row is `throwing` and names it (`error.capability`); the `git`
+row names `shell`, as its call does: git is a command of the shell in this build (without
+`child-process`, `sh` and `git` name that: `spawn` refuses first). The rows:
+[`@riftydev/sdk` README](../../packages/rifty/README.md#capability-report-on-a-no-coi-composition).
 
 SW API presence, private classic/module registration + activation, and actual
 deployment control are separate observations. `deployment-control` remains

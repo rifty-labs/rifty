@@ -1,12 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The hook points are callable defaults (compat modules.md "node:module"): an explicit call
-// honours a patched peer as Node does, but a file's own `require` never reads `_load` or
-// `_resolveFilename`. A patched `prototype._compile` is what the default `.js` handler calls
-// (records inherit it), as Node. `nodeDeclared` pins Node's reading of the declared difference and
-// maps exactly it to rifty's.
-const NODE_READING = ['dep', 'dep', 'virtual'];
-
+// The hook points as npm's tools call them: an explicit call and a file's own `require` honour a
+// patched peer; a patched `prototype._compile` is what the default `.js` handler calls. Every member
+// and its order: `module-patched-order`, `module-patched-loading`.
 const c: ParityCase = {
   setup: {
     files: {
@@ -53,14 +49,6 @@ const c: ParityCase = {
     out.restored = fresh.require('pkg');
     console.log(JSON.stringify(out));
   `,
-  nodeDeclared: (stdout) => {
-    const out = JSON.parse(stdout);
-    if (JSON.stringify(out.fileRequire) !== JSON.stringify(NODE_READING)) {
-      throw new Error(`Node's reading changed: ${stdout}`);
-    }
-    out.fileRequire = ['MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'MODULE_NOT_FOUND'];
-    return `${JSON.stringify(out)}\n`;
-  },
 };
 
 export default c;

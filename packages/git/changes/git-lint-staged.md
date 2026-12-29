@@ -1,1 +1,0 @@
-- Read command settings without changing repository configuration. Pair staged renames, including edited files, before selecting names.

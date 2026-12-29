@@ -257,6 +257,18 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect((await run(gh, job.id)).incidents).toHaveLength(1);
   });
 
+  // ADR-0588 correction 2026-12-28b: the ready mark's run holds the browser lanes and `CI gate`
+  it("takes a browser job of a ready PR's full run, a draft's run of the same head before it", async () => {
+    const gh = github();
+    await gh.sentry({ at: h(5), job: 1, run: 800, branch: 't3/other' });
+    gh.addRun(900, { red: [] });
+    const [red] = gh.addRun(901, { red: [{ name: 'browser-unit-chromium (3)', ids: [ID] }] });
+    const job = red as Job;
+    await gh.sentry({ at: h(1), job: job.id, run: 901, branch: BRANCH });
+    expect((await run(gh, job.id)).incidents).toHaveLength(1);
+    expect(gh.writes()).toEqual(['POST /issues/1/comments', `POST /actions/jobs/${job.id}/rerun`]);
+  });
+
   it('no issue: refused, nothing written', async () => {
     const gh = github();
     const [red] = gh.addRun(900);

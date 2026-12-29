@@ -1,1 +1,0 @@
-- `fs.fstat(1)` and `(2)` give a socket's `Stats`, as Node's under `child_process`; were `EBADF`.

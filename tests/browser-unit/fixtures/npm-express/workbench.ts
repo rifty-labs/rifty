@@ -27,7 +27,7 @@ export async function inWorkbench<T>(
   }: Awaited<ReturnType<typeof setup>> &
     Pick<
       BootOwnerOptions,
-      'registryUrl' | 'workerAssets' | 'npmImageUrl' | 'npmImageMode' | 'persistence' | 'namespace'
+      'registryUrl' | 'npmImageUrl' | 'npmImageMode' | 'persistence' | 'namespace'
     >,
   run: (node: (args: string, expectedExit?: number) => Promise<Output>) => Promise<T>,
 ) {

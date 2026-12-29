@@ -27,6 +27,36 @@ const c: ParityCase = {
         setTimeout(() => { dir.closeSync(); out(log.join(' ')); }, 20);
       });
     });
+    row('a sync read and close inside the first read callback, then in a tick', (out) => {
+      const dir = fs.opendirSync('d');
+      const log = [];
+      const tried = (name, run) => { try { run(); log.push(name + ' ok'); } catch (e) { log.push(name + ' ' + e.code); } };
+      dir.read(() => {
+        tried('readSync', () => dir.readSync());
+        tried('closeSync', () => dir.closeSync());
+        nextTick(() => { tried('tick readSync', () => dir.readSync()); tried('tick closeSync', () => dir.closeSync()); out(log.join(', ')); });
+      });
+    });
+    row('close(cb) inside the first read callback', (out) => {
+      const dir = fs.opendirSync('d');
+      const log = [];
+      dir.read(() => {
+        log.push('read1');
+        dir.close((e) => { log.push('close ' + (e && e.code)); out(log.join(', ')); });
+        nextTick(() => log.push('tick'));
+      });
+    });
+    row('closeSync after an awaited read, and inside for await', (out) => {
+      (async () => {
+        const log = [];
+        const dir = fs.opendirSync('d');
+        log.push('entry ' + (await dir.read() !== null));
+        dir.closeSync();
+        const each = fs.opendirSync('d');
+        try { for await (const entry of each) { log.push('entry'); each.closeSync(); } } catch (e) { log.push(e.code); }
+        out(log.join(', '));
+      })();
+    });
     row('40 callback reads with an immediate spinning: reads an immediate came before', (out) => {
       const dir = fs.opendirSync('d');
       let spins = 0;

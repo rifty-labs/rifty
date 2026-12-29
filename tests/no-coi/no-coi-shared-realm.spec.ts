@@ -788,17 +788,17 @@ for (const first of ['late-entry.mjs', 'late-import.mjs']) {
   });
 }
 
-// Review r3 (Sol): an exit() while the evaluation is suspended still waits for it, as on main
-// (Node: 7, nothing after the await); it never resumes in the next run.
-test('exit() during a suspended evaluation: its continuation runs before the run ends, as on main', async ({
-  page,
-}) => {
+// Node: 7, nothing after the await, in this run or the next.
+test('exit() during a suspended evaluation ends the run', async ({ page }) => {
   test.setTimeout(120_000);
-  const rifty = await runRifty(page, [file('exit-late.mjs'), file('slow-next.mjs')]);
-  const label = JSON.stringify(rifty, null, 2);
-  expect(rifty[0]!.exitCode, label).toBe(7);
-  expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
-  expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+  const steps = [file('exit-late.mjs'), file('slow-next.mjs')];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = JSON.stringify({ native, rifty }, null, 2);
+  for (const [index, run] of rifty.entries()) {
+    expectSameStatus(run, native[index]!, steps[index]!, label);
+    expect(rows(run.stdout), label).toEqual(rows(native[index]!.stdout));
+  }
 });
 
 // main's defect, kept (owner backlog runtime-js/no-coi-suspended-evaluation-holds): the run ends
@@ -817,9 +817,7 @@ test("an import() rejected while its graph's module is suspended: that module re
   expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late', 'L|late.out true']);
 });
 
-test('runBin: exit() during a suspended evaluation, then the next run, as on main', async ({
-  page,
-}) => {
+test('runBin: exit() during a suspended evaluation, then the next run', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   const runs = await page.evaluate(
@@ -864,8 +862,8 @@ test('runBin: exit() during a suspended evaluation, then the next run, as on mai
     runs.map((run) => run.exitCode),
     label,
   ).toEqual([7, 0]);
-  expect(rows(runs[0]!.stdout), label).toEqual(['L|late']);
-  expect(rows(runs[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+  expect(rows(runs[0]!.stdout), label).toEqual([]);
+  expect(rows(runs[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out false']);
 });
 
 test("in one shell line the next node starts after the first one's await ran, as on main", async ({

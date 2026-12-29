@@ -1,0 +1,1 @@
+- `git push` runs the repository’s `pre-push` hook, including Husky, with the destination and proposed updates. A failing check prevents the push.

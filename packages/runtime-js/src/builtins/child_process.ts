@@ -331,7 +331,7 @@ export function processCommandIo(): ChildCommandIo {
     stderr: { write: (chunk) => void stderr!.write(chunk) },
     spawn: (file, argv, found, stdio) =>
       start(pid, file, argv, found, stdio, host.childTerminal(stdio)),
-    programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+    programs: MACHINE_PROGRAMS,
     ...host.stdio,
   };
 }
@@ -395,6 +395,8 @@ function wrapNoCoiChild(
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess {
+  // No process started. Report the named refusal with ENOSYS as the close status.
+  if (remote instanceof NotImplementedError) return failedSpawn(remote, -38, stdio);
   const child = new ChildProcess(childStart, remote.handle, ipc, {
     ...remote,
     expose: stdio.expose,

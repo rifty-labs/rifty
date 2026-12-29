@@ -1,1 +1,0 @@
-- no-COI: a resident program's event loop is watched for its whole life; its end saves what it wrote and closes its Worker (ADR-0691).

@@ -50,7 +50,7 @@ function openSandbox(
       try {
         await sandbox.fs.writeFile(
           '/app/parent.cjs',
-          "try { require('node:child_process').fork('./child.cjs').on('exit', (code) => console.log('child', code)); } catch (error) { console.log(error.name, error.feature); }",
+          "require('node:child_process').fork('./child.cjs').on('exit', (code) => console.log('child', code)).on('error', error => console.log(error.name, error.feature));",
         );
         await sandbox.fs.writeFile('/app/child.cjs', "console.log('hello from the child');");
         await sandbox.fs.writeFile(

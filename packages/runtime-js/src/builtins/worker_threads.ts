@@ -101,6 +101,15 @@ const kEnd = Symbol('kEnd');
 const DEP0132 =
   'Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.';
 
+/** Node `lib/internal/worker.js`: what a thread tells of its modules goes on to the process's parent. */
+function relayModuleReport(msg: unknown): void {
+  const { send } = publicNodeProcess() as { send?: (message: object) => void };
+  for (const kind of ['watch:require', 'watch:import']) {
+    const files: unknown = (msg as Record<string, unknown> | null)?.[kind];
+    if (Array.isArray(files)) send?.({ [kind]: files });
+  }
+}
+
 export class Worker extends EventEmitter {
   static isMainThread = true;
   threadId: number;
@@ -158,12 +167,7 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      this.kernelThread?.takeWorkerData(
-        this.workerData,
-        opts.transferList,
-        environment(),
-        entry.kind === 'eval' ? entry.source : undefined,
-      );
+      this.kernelThread?.takeWorkerData(this.workerData, opts.transferList, environment());
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -228,7 +232,7 @@ export class Worker extends EventEmitter {
         },
         {
           online: () => deferTask(() => this.emitToOwner('online', []), this.ownerProcess),
-          message: (msg) => this.emitWorkerMessage(msg),
+          message: (msg, adopt) => this.emitWorkerMessage(msg, adopt),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
@@ -365,8 +369,12 @@ export class Worker extends EventEmitter {
     referenceWorker(this, 'unref');
   }
 
-  private emitWorkerMessage(msg: unknown): void {
-    admitTask(() => this.emitToOwner('message', [msg]), this.ownerProcess);
+  private emitWorkerMessage(msg: unknown, adopt?: () => void): void {
+    if (nodeStartupOptions().reportsModules === 'process') relayModuleReport(msg);
+    admitTask(() => {
+      adopt?.();
+      this.emitToOwner('message', [msg]);
+    }, this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {
@@ -422,6 +430,7 @@ export class Worker extends EventEmitter {
     this.exited = true;
     this.references.dispose();
     this.kernelThread?.stdio.end();
+    this.kernelThread?.endPorts();
     this.emitToOwner('exit', [code], called);
   }
 

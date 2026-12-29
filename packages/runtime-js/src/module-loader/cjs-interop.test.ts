@@ -332,7 +332,7 @@ export const use = () => Filed;
     /(m)/u.exec('m');
     try {
       const ns = await loader.import('node:path', ENTRY_ID);
-      expect([RegExp.$1, 'matchesGlob' in ns]).toEqual(['m', true]);
+      expect([RegExp.$1, 'sep' in ns, '_makeLong' in ns]).toEqual(['m', true, true]);
     } finally {
       Object.assign(String.prototype, { split: saved.split, replace: saved.replace });
       Object.hasOwn = saved.hasOwn;

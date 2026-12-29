@@ -26,6 +26,10 @@ const proto = Object.getPrototypeOf(process);
 const copy = Object.create(proto);
 proto.constructor.call(copy);
 console.log(copy instanceof require('events'));
+// No hook sees it.
+const Module = require('module');
+Module.registerHooks({ resolve(name, context, next) { console.log('resolve', name); return next(name, context); } });
+console.log(getBuiltinModule('os') === require('os'));
 `;
 
 export default {

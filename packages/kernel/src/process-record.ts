@@ -40,7 +40,8 @@ export interface ProcessRecord {
   readonly remoteOwnerRoute?: SyncRpcCallerContext;
   /** Its host starts it: a signal before that ends it here, no Worker started. */
   hosted?: boolean;
-  remoteListening: boolean;
+  /** While it listens: tells the owner of its ports that they are closed. */
+  unlisten?: (() => void) | undefined;
   readonly command: string;
   /** Not a guest's: no guest may signal it. */
   readonly hostOwned: boolean;

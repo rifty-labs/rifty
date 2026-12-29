@@ -6,6 +6,8 @@ import delivery from '../../../tools/node-parity-runner/cases/child_process/ipc-
 import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
 import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
+import execFile from '../../../tools/node-parity-runner/cases/child_process/same-realm-exec-file.case.ts';
+import resolveFailure from '../../../tools/node-parity-runner/cases/dns/resolve-failure.case.ts';
 import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
 import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
 import builtinModule from '../../../tools/node-parity-runner/cases/process/get-builtin-module.case.ts';
@@ -23,6 +25,33 @@ process.on('exit', () => console.log('held by the child:', Date.now() - started 
 `,
 };
 
+/** A file whose `#!` names `process.execPath`: an install script writes one for its own Node. */
+const execPathLine: ParityCase = {
+  code: `
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const source = fs.readFileSync(__filename, 'utf8');
+if (process.argv[2] === undefined) {
+  fs.writeFileSync('line-of-node.cjs', '#!' + process.execPath + '\\n' + source, { mode: 0o755 });
+  const run = (start) => new Promise((resolve) => {
+    let out = '';
+    const child = start().on('error', (e) => { out += e.code; });
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('close', (code) => { console.log(code, out); resolve(); });
+  });
+  (async () => {
+    await run(() => cp.spawn('./line-of-node.cjs', ['spawn']));
+    await run(() => cp.execFile('./line-of-node.cjs', ['execFile']));
+    await run(() => cp.exec('./line-of-node.cjs exec'));
+    await run(() => cp.spawn(process.execPath, ['line-of-node.cjs', 'path']));
+  })();
+} else {
+  const names = [process.argv0, process.title, process.execPath, process.argv[0]];
+  console.log(...names.map((name) => require('node:path').basename(name)), process.argv[2]);
+}
+`,
+};
+
 const CASES: Record<string, ParityCase> = {
   'send-forms.cjs': sendForms,
   'channel-ref.cjs': channelRef,
@@ -32,10 +61,13 @@ const CASES: Record<string, ParityCase> = {
   'ipc-delivery-cjs-modes.cjs': deliveryCjsModes,
   'ipc-ends.cjs': ends,
   'fork-overloads.cjs': forkOverloads,
+  'exec-file.cjs': execFile,
   'unref-lets-go.cjs': unrefLetsGo,
+  'exec-path-line.cjs': execPathLine,
   'builtin-module.cjs': builtinModule,
   'auto-select-family.cjs': autoSelectFamily,
   'tls-classes.cjs': tlsClasses,
+  'dns-resolve-failure.cjs': resolveFailure,
 };
 
 /** Programs a browser host runs as `node <entry>`. */

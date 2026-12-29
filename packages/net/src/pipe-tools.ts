@@ -1,6 +1,7 @@
 /** What `pipe.ts`, which imports nothing, is given of this realm. */
 import {
   Buffer,
+  deferPending,
   deferTask,
   hasPortTable,
   openHostBroadcastChannel,
@@ -50,6 +51,7 @@ export const PIPE_TOOLS: PipeTools = {
   inFrame: runInFrame as PipeTools['inFrame'],
   bindFrame,
   turn: deferTask,
+  pending: deferPending,
   completion: handleCompletion,
   systemError,
   order,

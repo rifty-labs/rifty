@@ -1,1 +1,0 @@
-- msw 2, nock 13 and nock 14 answer a program's requests as on Node, in vitest too. Their first use reads `http-parser.wasm` (25 KB gzipped) from beside the Worker's files (ADR-0705).

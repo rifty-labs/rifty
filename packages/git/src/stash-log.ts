@@ -7,9 +7,12 @@ import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
+import { StashRefusal } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import type { StashEntry } from './types.ts';
+import { readRefs, refDeleter } from './refs.ts';
+import { stashWrites } from './stash-sync.ts';
+import type { GitIdentity, StashEntry } from './types.ts';
 
 interface Repo {
   readonly fs: GitFs;
@@ -42,7 +45,7 @@ const chained = (text: string): string => {
 };
 
 const write = (repo: Repo, text: string): Promise<void> =>
-  new FileSystem(repo.fs).write(pathOf(repo), text);
+  new FileSystem(stashWrites(repo.fs)).write(pathOf(repo), text);
 
 const mended = (text: string): string =>
   chained(
@@ -80,27 +83,71 @@ export async function listStashes(repo: Repo): Promise<StashEntry[]> {
 }
 
 /** The commit `oid` as the newest stash. */
-export async function logStash(repo: Repo, oid: string, message: string): Promise<void> {
+export async function logStash(
+  repo: Repo,
+  oid: string,
+  message: string,
+  by?: GitIdentity,
+): Promise<void> {
   const { committer } = (await git.readCommit({ ...repo, oid })).commit;
-  const { name, email, timestamp, timezoneOffset } = committer;
+  const { name, email, timestamp, timezoneOffset } = by ?? committer;
   const minutes = Math.abs(timezoneOffset);
   const zone = String(Math.floor(minutes / 60) * 100 + (minutes % 60)).padStart(4, '0');
   const text = await read(repo);
   const last = text.trimEnd().split('\n').at(-1)?.split(' ')[1] ?? NONE;
-  if (last === oid) return;
+
   const at = `${timestamp} ${timezoneOffset > 0 ? '-' : '+'}${zone}`;
   const line = lineOf(`${last} ${oid}`, name, email, at, message);
-  await write(repo, `${text}${line}\n`);
+  await publish(repo, text, last === oid ? text : `${text}${line}\n`);
 }
 
-/** Drops the stash `index`, 0 the newest; isomorphic-git leaves the chain broken and a packed ref. */
-export async function dropStash(repo: Repo, index: number): Promise<void> {
-  const lines = (await read(repo)).split('\n').filter(Boolean);
-  lines.splice(-1 - index, 1);
-  const newest = lines.at(-1)?.split(' ')[1];
-  if (!newest) return clearStashes(repo);
-  await write(repo, chained(`${lines.join('\n')}\n`));
-  await git.writeRef({ ...repo, ref: 'refs/stash', value: newest, force: true });
+/** Drops the stash `oid` at `index`, 0 the newest; isomorphic-git leaves the chain broken and a packed
+ * ref. Another writer can have moved the list since `oid` was read there. */
+export async function dropStash(repo: Repo, index: number, oid: string): Promise<void> {
+  const text = await read(repo);
+  const lines = text.split('\n').filter(Boolean);
+  const [line] = lines.splice(-1 - index, 1);
+  if (line?.split(' ')[1] !== oid)
+    throw new StashRefusal(`error: ${oid} is kept: the list of stashes has changed`);
+  await publish(repo, text, lines.length ? chained(`${lines.join('\n')}\n`) : '');
+}
+
+const ref = 'refs/stash';
+
+/** Both readers enumerate the log. The ref may lead it across a crash; the next writer
+ * derives both files from the log, including when the only entry went away. */
+async function publish(repo: Repo, before: string, after: string) {
+  const io = repo.fs.promises;
+  const tip = (log: string) => log.trimEnd().split('\n').at(-1)?.split(' ')[1];
+  const point = async (oid?: string) => {
+    if (oid)
+      await git.writeRef({ ...repo, fs: stashWrites(repo.fs), ref, value: oid, force: true });
+    else {
+      const remove = await refDeleter(repo, await readRefs(repo));
+      await remove(ref);
+      await io.sync?.(joinPath(repo.gitdir, 'packed-refs'));
+    }
+    await io.sync?.(joinPath(repo.gitdir, ref));
+  };
+  const log = async (text: string) => {
+    if (text) await write(repo, text);
+    else await io.unlink(pathOf(repo)).catch(absentOnProbe);
+    await io.sync?.(pathOf(repo));
+  };
+  try {
+    if (after) await point(tip(after));
+    await log(after);
+    if (!after) await point();
+  } catch (error) {
+    // Restore a removed entry even when it was the sync, not the write, that failed.
+    // The disk can refuse the repair too: put back what goes, report the first failure.
+    const repairs = [
+      async () => (await read(repo)) !== before && log(before),
+      () => point(tip(before)),
+    ];
+    for (const repair of repairs) await repair().catch(() => {});
+    throw error;
+  }
 }
 
 export async function clearStashes(repo: Repo): Promise<void> {

@@ -1,0 +1,2 @@
+- The no-COI owner sends its `capabilities` in its ready message (toolchain protocol v10).
+- `checkSandboxSupport({ capabilities })` takes the no-COI composition: without `vm`, `nonCoiVmEngine: 'quickjs'` asks for no WASM; without `opfs`, the `opfs` check is `not-applicable` and `persistence: 'required'` throws `createSandbox`'s `StorageCapabilityError` naming it. Omitted: as before.

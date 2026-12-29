@@ -1,5 +1,17 @@
 # Changelog
 
+- `FsSync.assertLinkable?(existing, newPath)`: a store of several mounts throws its own refusal of `link(2)` there (`EXDEV`); `hardLink` asks it once the walks hold and the new name is free, then answers `EPERM` as before.
+- `countWrites`, `setWriteCount`, `writeCount` in `@riftydev/vfs/internal`: how often a store was written, whoever wrote (ADR-0701).
+- OPFS replica: setting the time of a directory right after a change inside it no longer makes everything below it unsaved; both are saved together.
+- `fsync` of a directory is `EIO` when the save of an entry in it failed; it answered success.
+- On a Workbench install retry the OPFS replica can save refused paths again, including removals, without changing live files or timestamps.
+- `initializeBackend(opfs, options, onAdmission, dirs)` (internal): directories a replica opens with where it restored nothing at their paths. Opening writes nothing.
+- Breaking for custom backends. `Vfs` now requires asynchronous `symlink(target, path)` and `readlink(path)`. Memory and the OPFS replica store links. Per-file OPFS rejects creation with `NotImplementedError('opfs.files.symlink')`.
+- OPFS replica: `syncFile` (fsync) on a store with nothing unsaved answers in the call and forces no commit; the writes before it go in the next spaced batch, an install hold notwithstanding (ADR-0682). After a failed save it waits for the drain before it, as the `files` layout, `EIO` for the file or a directory above it.
+- OPFS replica: the paths a failed batch lost, when a sync request covered one of its ops, go again with each next batch until one lands, so the writes after the sync never land without them (ADR-0682 §4); after `k` refused commits in a row the next spaced batch waits min(100 ms · 2^`k`, 3.2 s).
+- `OpenFile.syncFile(now)`: a caller that cannot wait (a realm's own `fsyncSync`) takes the replica store's answer in the call — `EIO` for a failed path, else the spaced batch — while a failure stands.
+- An exclusive create (`wx`, `COPYFILE_EXCL`), a rename and a hard link ask the store once for a path's directory instead of once for every directory above the name, when no link is on the way (in a guest: an exchange with the owner each). Answers unchanged.
+- No-COI Worker: rifty's own OPFS reads and hashes no longer count as the running program's pending work.
 - **Breaking:** `FsSync` gains `openFileSync(path): OpenFile`, the open file itself: it stays that file through a rename, a rewrite, an unlink and another file at its path; without a name it lives in memory until the last `closeSync`, never persisted.
 - `writeFileSync` over an existing file changes it in place in the memory stores: open files see the write; bytes read before it stay as they were.
 - Saving a large tree to OPFS no longer holds the thread for its whole encoding, and copies the bytes of a full save once.

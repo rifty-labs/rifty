@@ -1,1 +1,0 @@
-- no-COI `startBin` waits for its port in every process of the program, and names all the ports it has when it refuses (ADR-0693).

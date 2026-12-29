@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- The guest bundle holds `parcel-watcher.js`, rifty's binding of `@parcel/watcher`, read by the first `require` of the package.
+- `net.BlockList`, `net.SocketAddress` and `process.config` in the guest bundle.
+- The guest bundle holds `node-comparisons.js`, Node's deep comparison.
+- The report of an ES module's uncaught error has the file, the source line and `^` above it. An error `node -e` code made has them where the line is certain; a kept error thrown later showed the line of another `throw`.
+- The guest bundle holds `fs-cp.js`, the code of `fs.cp`.
+- `node:assert` is Node 24.16.0's own: Node's messages and diffs instead of the values as JSON, and its memory: a failed comparison prints the whole value before it cuts the text.
+- A fresh isolate compiles no lexer wasm at load: the CommonJS lexer is JS (ADR-0687).
+- Brotli in `node:zlib` works as in Node 24.16: `brotliCompress`, `brotliDecompress`, their `Sync` forms, `createBrotliCompress`, `createBrotliDecompress`, parameters, dictionaries, flushes and errors, with Node's bytes. It threw `NotImplementedError`. The bridge has a new function, `asset(name)`, which hands the guest `brotli.wasm` at its first Brotli call: `createHostBridge` serves it from the package's `dist`. The root exports the list of names it serves, `GUEST_ASSETS`. A bridge of your own without `asset` gives `NotImplementedError` there.
+- `guest.js` no longer carries the TypeScript compiler: 3.9 MB (was 9.3).
+- The guest bundle keeps its own `node:stream/web`, which is the realm's globals, and does not include the web streams group's browser install. The bundle grows by 243 B (29 B gzip), all from shared code:
+  - the group object, and its entry in runtime-js's stock list, wrapping the same module (it cannot be 0 while the guest's stream selection keeps that module, and that selection is not this change);
+  - io's `untransferable` reading a constructor's `prototype` by descriptor, since the absence's `prototype` throws.
+- Carries Node 24.16.0's source map reader for `process.setSourceMapsEnabled` and `node:module`'s source map functions.
+- `dist/THIRD_PARTY_NOTICES.md` lists the V8 and Blink notices of the source map reader the guest bundle carries.
+- `dist/THIRD_PARTY_NOTICES.md` lists the notices of Node's `glob` (minimatch and its dependencies), which the guest bundle already carried without them.
+- `require('domain')` works in the guest bundle: Node v24.16.0's own `lib/domain.js`.
+- `fs.fstat(1)` and `(2)` give a socket's `Stats`, as Node's under `child_process`; were `EBADF`.
+- The guest bundle holds `module-hooks.js`, the loading code of `module.registerHooks()`.
+- `Object.prototype.toString.call(globalThis)` is `[object global]`, as in Node; `__rifty` and rifty's symbols are one non-enumerable symbol (ADR-0675).
+- `util.inspect` and `console.log` are Node v24.16.0's own: the classes of the isolate (`URL`, `URLSearchParams`, `TextDecoder`, `Blob`, `EventTarget`, `AbortSignal`, …) print through their Node hooks.
 - A failed `import` is Node's `ERR_MODULE_NOT_FOUND` or `ERR_UNSUPPORTED_DIR_IMPORT`, with its text and `url`. Running a `.ts` file throws `NotImplementedError('module-loader.typescript')` by name.
 - A descriptor, and a stream over it, keeps the file it opened when the file is unlinked, renamed or replaced, as in Node. Before: `ENOENT` from the next call.
 - A `node:wasi` guest's `poll_oneoff` on stdin sees the process's stdin, as its `fd_read` does.
