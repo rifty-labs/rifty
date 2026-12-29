@@ -65,6 +65,8 @@ const GRAPHS: Published = {
   one: { '1.0.0': of({ leaf: '2.0.0' }), '1.1.0': of({ leaf: '1.0.0' }), '3.0.0': {} },
   two: { '1.0.0': of({ leaf: '2.0.0' }), '3.0.0': {} },
   leaf: { '1.0.0': {}, '2.0.0': {} },
+  scoped: { '1.0.0': of({ '@s/leaf': '1.0.0' }) },
+  '@s/leaf': { '1.0.0': {}, '2.0.0': {} },
   // `wrapper` 2 brings a package that needs another version of what the root already holds.
   wrapper: { '1.0.0': of({ shared: '1.0.0' }), '2.0.0': of({ extra: '1.0.0', shared: '1.0.0' }) },
   extra: { '1.0.0': of({ shared: '2.0.0' }) },
@@ -714,6 +716,10 @@ describe("npm's own `overrides`", () => {
       ],
     ],
     ["the project's own version", [[{ host: '1.0.0', zdep: '1.0.0' }, { zdep: '$zdep' }]]],
+    [
+      'the same of a scoped package',
+      [[{ scoped: '1.0.0', '@s/leaf': '2.0.0' }, { '@s/leaf': '$@s/leaf' }]],
+    ],
     [
       'the same, below one package',
       [[{ host: '1.0.0', zdep: '1.0.0' }, { host: { zdep: '$zdep' } }]],

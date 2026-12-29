@@ -29,6 +29,8 @@ dialect (documented divergence), or become a named loud gap? Cases:
    below `sass-embedded`, `sass-embedded-all-unknown`'s too. The host's `npm ci`
    refuses that lock ("Missing: sass@1.99.0"). `esbuild-wasm`, `@rollup/wasm-node`,
    `bcryptjs` and `lightningcss-wasm` have no such second edge.
+5. `npm uninstall zdep` where a rule says `$zdep`: npm keeps the tree it had, and its own `npm ci` then
+   refuses that lock; rifty gives at once the tree npm's next `npm install` makes (PR #2013 review).
 
 ## Context
 

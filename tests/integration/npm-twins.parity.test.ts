@@ -167,7 +167,27 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
     wanted: version,
   }));
-  return [...overridden, ...locked, ...fresh];
+  // Rules of several levels: the project's for the package holds, whatever another says of its twin.
+  const older = VERSIONS[twin]![1];
+  const levels = [
+    { [name]: other, [asker(name)]: { [twin]: older } },
+    { [`${name}@>=0.1`]: other, 'asks-more': { [twin]: older } },
+    { [asker(name)]: { [name]: other }, [twin]: older },
+    { [asker(name)]: { [name]: other }, [twin]: `$${twin}` },
+    { [asker(name)]: { [name]: { '.': other, [`${twin}@>=0`]: older } } },
+    { [name]: { [twin]: older } },
+  ].map((overrides, index) => ({
+    title: `overrides ${JSON.stringify(overrides)}`,
+    steps: [
+      {
+        // npm refuses to override what the project itself asks for, but by `$`.
+        dependencies: { ...askFor(name), ...(index === 3 && { [twin]: VERSIONS[twin]![0] }) },
+        overrides,
+      },
+    ],
+    wanted: index < 5 ? other : own,
+  }));
+  return [...overridden, ...levels, ...locked, ...fresh];
 }
 
 it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {

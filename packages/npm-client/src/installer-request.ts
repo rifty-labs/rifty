@@ -225,6 +225,7 @@ function isGithubShorthand(spec: string): boolean {
 }
 
 function unsupportedOverrideTargetSpec(target: string): string | null {
+  if (target.startsWith('$')) return null; // of the project's own dependency, looked at itself
   const raw = target.trim();
   const withoutAlias = /^npm:/i.test(raw) ? raw.slice(4) : raw;
   const direct = unsupportedDependencySpec(withoutAlias);

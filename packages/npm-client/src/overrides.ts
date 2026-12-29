@@ -80,13 +80,29 @@ const addBelow = (rules: Nested, parent: string, child: string, spec: string): v
   rules[parent] = { ...(typeof above === 'string' ? { '.': above } : above), [child]: spec };
 };
 
+const names = (rules: Nested, name: string): boolean =>
+  Object.entries(rules).some(
+    ([key, below]) => nameOf(key) === name || (isNested(below) && names(below, name)),
+  );
+
 /** An override of a twin's name is for the project's own packages: `*` leaves rifty's edge as it is. */
 function exemptTwins(rules: Nested): void {
-  for (const below of Object.values(rules)) if (isNested(below)) exemptTwins(below);
   for (const [name, twin] of TWINS) {
-    if (!Object.keys(rules).some((key) => nameOf(key) === twin)) continue;
-    const own = Object.keys(rules).filter((key) => nameOf(key) === name);
-    for (const rule of new Set([...own, name])) addBelow(rules, rule, twin, '*');
+    if (!names(rules, twin)) continue;
+    // Where no rule of the project's fits; one further down would stand before the project's own.
+    rules[name] ??= {};
+    exemptTwin(rules, name, twin);
+  }
+}
+
+/** In every rule for `name`: npm looks there first for what `name` asks for. */
+function exemptTwin(rules: Nested, name: string, twin: string): void {
+  for (const [key, value] of Object.entries(rules)) {
+    if (isNested(value)) exemptTwin(value, name, twin);
+    if (nameOf(key) !== name) continue;
+    const below = isNested(value) ? Object.entries(value) : [['.', value] as const];
+    const others = below.filter(([child]) => nameOf(child) !== twin);
+    rules[key] = { ...Object.fromEntries(others), [twin]: '*' };
   }
 }
 
