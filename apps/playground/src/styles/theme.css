@@ -58,7 +58,7 @@
   --rf-divider: #313239;
   --rf-control-line: #666a76;
   --rf-placeholder: #adb1bd;
-  --rf-disabled: #a1a5b1;
+  --rf-disabled: #adb1bd;
 
   /* — text — */
   --rf-text: #edeef2;
@@ -911,7 +911,6 @@ body {
 }
 .rf-scm__rows {
   container-type: inline-size;
-  margin-inline: -4px;
 }
 .rf-scm__row {
   display: flex;
@@ -921,7 +920,6 @@ body {
   width: 100%;
   min-width: 0;
   padding: 3px 0 5px;
-  border: 1px solid transparent;
   border-radius: var(--rf-r-xs);
   background: transparent;
   color: var(--rf-text-dim);
@@ -972,7 +970,7 @@ body {
   background: var(--rf-hover-2);
 }
 .rf-scm__action--discard {
-  color: var(--rf-text-dim);
+  color: #ffabb0;
   background: transparent;
   border-color: transparent;
   padding-inline: 4px;
@@ -993,25 +991,23 @@ body {
 }
 @container (max-width: 250px) {
   .rf-scm__row {
-    column-gap: 3px;
-    letter-spacing: -.02em;
+    column-gap: 10px;
   }
   .rf-scm__open {
-    gap: 4px;
-    padding-inline: 3px 0;
-    letter-spacing: inherit;
+    gap: 5px;
+    padding-inline: 0;
   }
   .rf-scm__badge {
     width: 10px;
   }
   .rf-scm__actions {
-    gap: 8px;
+    gap: 10px;
   }
   .rf-scm__action {
     padding-inline: 5px;
   }
   .rf-scm__action--discard {
-    padding-inline: 1px;
+    padding-inline: 3px 0;
   }
   .rf-scm__action svg {
     display: none;
@@ -2235,10 +2231,6 @@ button.rf-status__item:disabled {
 }
 .rf-status__terminal[aria-pressed="true"] {
   color: var(--rf-text);
-  background: var(--rf-hover);
-}
-.rf-status__terminal[aria-pressed="true"] svg {
-  color: var(--rf-accent);
 }
 .rf-pcard__store[data-tone="warn"] svg,
 .rf-status__badge[data-tone="warn"] svg {

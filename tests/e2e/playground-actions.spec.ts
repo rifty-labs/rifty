@@ -578,6 +578,11 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   const path = page.locator('.rf-scm__path', { hasText: 'src/main.js' });
   expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   expect((await stage.boundingBox())!.y).toBeLessThan((await path.boundingBox())!.y + 10);
+  const label = (await path.boundingBox())!;
+  expect.soft((await stage.boundingBox())!.x - label.x - label.width).toBeGreaterThanOrEqual(10);
+  const hint = (await message.boundingBox())!;
+  const action = (await discard.boundingBox())!;
+  expect.soft(action.x + action.width).toBeLessThanOrEqual(hint.x + hint.width);
   expect((await discard.boundingBox())!.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(
     54,
   );
@@ -621,10 +626,22 @@ test('the focus accent follows the keyboard between editor, terminal and files',
         ),
       ),
     );
+  const fill = (tab: (typeof tabs)[number]) =>
+    tab.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const idleFiles = await fill(files);
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
+  const focused = await fill(tabs[0]!);
+  expect.soft(focused).not.toBe(idleFiles);
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
+  expect.soft(await fill(tabs[1]!)).toBe(focused);
+  expect.soft(await fill(tabs[0]!)).not.toBe(focused);
   await files.focus();
   await expect.poll(accented).toEqual([false, false, true]);
+  expect.soft(await fill(files)).toBe(focused);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+  expect(await accented()).toEqual([false, false, false]);
+  expect(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
 });

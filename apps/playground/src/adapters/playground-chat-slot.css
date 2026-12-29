@@ -24,6 +24,15 @@
   color: var(--rf-text-faint);
   font-size: 12px;
 }
+.rf-ai__head strong {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+  height: 30px;
+  margin-left: -8px;
+  border-radius: var(--rf-r-xs);
+  font: 580 13.5px / 18px var(--rf-font-sans);
+}
 .rf-ai__notice,
 .rf-ai__error {
   margin: 0 12px 10px;
