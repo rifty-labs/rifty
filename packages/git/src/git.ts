@@ -57,7 +57,13 @@ import {
   tracksFileMode,
   tracksLinks,
 } from './repo-config.ts';
-import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
+import {
+  type Written,
+  assertMerged,
+  indexStages,
+  resetIndex,
+  unmergedPaths,
+} from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
 import { isShallow } from './shallow.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
@@ -187,6 +193,7 @@ export interface Git {
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
+  indexStages(): Promise<Map<string, number>>;
   mergeBases(oneOid: string, twoOid: string): Promise<string[]>;
   /** What `git diff one...two` starts from. */
   mergeBase(one: string, two: string): Promise<string>;
@@ -582,6 +589,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     lsFiles: (input) => lsFiles(carrier.fs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
+    indexStages: () => indexStages(carrier.fs, dir),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
     mergeBases: (one, two) => mergeBases(repo, one, two),
     async mergeBase(one, two) {

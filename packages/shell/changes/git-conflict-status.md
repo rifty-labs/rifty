@@ -1,0 +1,1 @@
+- Short and porcelain v1 status report all seven conflict codes. `git diff --name-only` and `--name-status` list conflicts with `--diff-filter=U`, with or without `--cached`.

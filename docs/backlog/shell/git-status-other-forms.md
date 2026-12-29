@@ -10,6 +10,11 @@ code: [packages/shell/src/commands/_git-status.ts]
 
 ## Context
 
+- Codex CLI rust-v0.180.0 (git-utils/src/info.rs, status.rs) uses `-c safe.bareRepository=explicit`
+  before `status --porcelain=v2 --branch --no-ahead-behind --ignore-submodules=dirty`.
+  First refusal `git.c.safe.barerepository`, then `git.status.porcelain=v2` without the overrides.
+  Revisit for a guest program that actually needs them. Codex itself is native.
+
 - `git mv a b`, `git status -s`: git `R  a -> b`, rifty `D  a` and `A  b` (git's own `--no-renames` answer).
 - Refused by name: `--porcelain=v2`, `--ignored`, `-v`, `--show-stash`, `--column`,
   `--find-renames`/`-M`, `--no-ahead-behind`, pathspec magic other than `glob`, `exclude` and `top`; also the harmless
@@ -20,7 +25,7 @@ code: [packages/shell/src/commands/_git-status.ts]
   With no file in it (`git init sub`) it is not shown at all, git `?? sub/`. The `readdir` of
   `statusMatrix` sees each `.git`: stop there and report the directory, unless the index has files
   under it.
-- A conflict git left in the index (rifty makes none): git `UU a` and `Unmerged paths:`, rifty `MM a`.
+- Long status lists ordinary changes instead of `Unmerged paths:` for an index conflict.
 - A file replaced by a link: git ` T a`, `typechange:`, rifty ` M a`, `modified:`. Where the file held just the link's
   target (`printf target > f`, `ln -s target f`), rifty shows nothing, and `git add -A` leaves it; `git diff` lists it.
 - `status --long -z`: git refuses with 128, rifty prints the long text.

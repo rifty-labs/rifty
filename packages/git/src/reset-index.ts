@@ -26,6 +26,22 @@ interface Selection {
   readonly written?: Written | undefined;
 }
 
+/** A merged path has mask 0. Otherwise bits 0–2 are base, ours and theirs. */
+export async function indexStages(fs: GitFs, dir: string): Promise<Map<string, number>> {
+  const gitdir = await gitdirOf(fs, dir);
+  const paths = new Map<string, number>();
+  await GitIndexManager.acquire(
+    { fs: new FileSystem(fs), gitdir, cache: {}, allowUnmerged: true },
+    async (index) => {
+      for (const { path, flags } of index.entriesFlat) {
+        const bit = flags.stage ? 1 << (flags.stage - 1) : 0;
+        paths.set(path, (paths.get(path) ?? 0) | bit);
+      }
+    },
+  );
+  return paths;
+}
+
 /** What a conflict left in several stages. */
 export async function unmergedPaths(fs: GitFs, dir: string): Promise<string[]> {
   const gitdir = await gitdirOf(fs, dir);

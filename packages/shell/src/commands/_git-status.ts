@@ -91,14 +91,16 @@ interface StatusRows {
   readonly untracked: string[];
 }
 
+const CONFLICT = ['', 'DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'];
+
 async function statusRows(
   g: Git,
   specs: StatusPlan['specs'],
   everyFile: boolean,
+  short: boolean,
 ): Promise<StatusRows> {
-  // `listFiles` has the submodules too.
-  const files = new Set(await g.listFiles());
-  const inIndex = directoriesOf(files);
+  const files = await g.indexStages();
+  const inIndex = directoriesOf(files.keys());
   const row = (path: string): string | undefined => {
     for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
       const dir = path.slice(0, at);
@@ -113,8 +115,12 @@ async function statusRows(
   };
   const tracked: StatusRows['tracked'] = [];
   const untracked = new Set<string>();
+  if (short) {
+    for (const [path, mask] of files)
+      if (mask && specs.matches(path)) tracked.push({ xy: CONFLICT[mask]!, path });
+  }
   for (const { filepath, status } of requireSupportedStatusEntries(await g.status())) {
-    if (!specs.matches(filepath)) continue;
+    if (!specs.matches(filepath) || (short && files.get(filepath))) continue;
     for (const xy of porcelainStatusLines(status)) {
       if (xy !== '??') tracked.push({ xy, path: filepath });
       else {
@@ -261,7 +267,7 @@ export async function doStatus(
       (await g.getConfig('status.showUntrackedFiles', 'true')) ?? 'normal',
     );
     const untracked = plan.untracked ?? configured;
-    const rows = await statusRows(g, specs, untracked === 'all');
+    const rows = await statusRows(g, specs, untracked === 'all', format !== 'long');
     if (untracked === 'no') rows.untracked.length = 0;
     const high = await quotesHigh(g);
     const from = format === 'porcelain' ? '.' : mapPathspec('.').replace(/\/$/, '');

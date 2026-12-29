@@ -1,0 +1,1 @@
+- Read the stages of each index entry, including conflicts with a missing side.

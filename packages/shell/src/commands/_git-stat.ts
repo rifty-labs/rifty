@@ -343,8 +343,19 @@ export async function diffNamesText(
   ctx: CommandContext,
 ) {
   const page = await pageOf(g, ctx);
-  if (input.kind === 'staged' || input.kind === 'unstaged')
+  if (input.kind === 'staged' || input.kind === 'unstaged') {
+    if (filter === 'U') {
+      if (input.kind === 'staged' && input.ref) await g.resolveRevision(input.ref);
+      const paths = await unmergedIn(g, input.pathspecs ?? []);
+      return namesText(
+        paths.map((filepath) => ({ filepath, status: 'U' })),
+        names,
+        page,
+        z,
+      );
+    }
     await assertMergedPaths(g, input.pathspecs ?? []);
+  }
   const { copies, limit } = await renameOptions(g);
   const { files, skipped } =
     input.kind === 'staged'
@@ -417,11 +428,15 @@ export function namesText(files: ChangedName[], names: 'only' | 'status', page: 
     .join('');
 }
 
-export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
+async function unmergedIn(g: Git, pathspecs: DiffPaths) {
   const asked = (path: string): boolean =>
     typeof pathspecs === 'function'
       ? pathspecs(path)
       : pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
-  const unmerged = (await g.unmergedPaths()).find(asked);
+  return (await g.unmergedPaths()).filter(asked);
+}
+
+export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
+  const [unmerged] = await unmergedIn(g, pathspecs);
   if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
 }
