@@ -12,6 +12,8 @@ export function followActiveTab(strip: HTMLElement, selection: () => string, cou
   function reveal() {
     // Measure without the picker, or it can keep the last tab on a second row by itself.
     strip.removeAttribute('data-rows');
+    strip.removeAttribute('data-packed');
+    strip.toggleAttribute('data-packed', strip.scrollHeight > strip.clientHeight);
     strip.toggleAttribute('data-rows', strip.scrollHeight > strip.clientHeight);
     strip
       .querySelector('[data-active="true"]')

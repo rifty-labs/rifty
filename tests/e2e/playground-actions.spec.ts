@@ -221,12 +221,14 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     await expect.soft(third).toBeInViewport({ ratio: 0.99, timeout: 1500 });
     const label = third.locator('.rf-tab__label');
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect.soft(label).toHaveCSS('font-size', '13px', { timeout: 600 });
   }
   await page.setViewportSize({ width: 720, height: 768 });
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect(picker).toBeInViewport();
   await expect(picker).toHaveAttribute('title', 'All 4 tabs');
   expect(await picker.locator('[aria-hidden="true"]').first().innerText()).toContain('4 tabs');
+  expect.soft(await picker.locator('[aria-hidden="true"]').first().innerText()).toBe('All 4 tabs');
   await expect(picker.locator('svg')).toBeVisible();
   for (const name of [/^main\.js/, /^project-summary\.js/, /^project\.json/]) {
     const tab = tabs.getByRole('tab', { name });
@@ -234,6 +236,7 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     await tab.click();
     const label = tab.locator('.rf-tab__label');
     expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect.soft(label).toHaveCSS('font-size', '13px', { timeout: 600 });
   }
   await picker.getByRole('combobox').selectOption({ label: 'workspace.css' });
   await expect(tabs.getByRole('tab', { name: /workspace\.css/ })).toBeInViewport({ ratio: 0.99 });

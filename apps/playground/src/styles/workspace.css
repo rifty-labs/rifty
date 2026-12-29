@@ -217,48 +217,30 @@ body.rf-resizing iframe {
 }
 
 .rf-tabsbar {
-  padding-left: 0;
+  padding-inline: 0 5px;
   gap: 2px;
   container-type: inline-size;
-}
-.rf-tabsbar:not(:has(.rf-tabs__actions)) {
-  padding-right: 2px;
 }
 .rf-tabsbar .rf-switcher {
   display: flex;
   justify-content: center;
-  gap: 5px;
   width: auto;
-  padding-inline: 6px;
+  height: 27px;
+  gap: 2px;
+  margin-left: 2px;
+  padding-inline: 5px;
   white-space: nowrap;
-  margin-left: 3px;
   color: var(--rf-text-dim);
+  background: var(--rf-hover);
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  border-radius: var(--rf-r-xs);
   font: 500 12px / 1 var(--rf-font-sans);
 }
-@container (max-width: 585px) {
-  .rf-tabsbar .rf-switcher__arrow {
-    width: 12px;
-  }
-  .rf-tabsbar .rf-switcher {
-    padding-inline: 3px;
-    margin: 0;
-    gap: 3px;
-  }
+.rf-tabsbar .rf-switcher__arrow {
+  width: 13px;
 }
 @container (max-width: 465px) {
   .rf-tab-action > span {
-    display: none;
-  }
-}
-@container (max-width: 445px) {
-  .rf-tabsbar .rf-switcher {
-    padding-inline: 1px;
-    gap: 2px;
-  }
-  .rf-tabsbar .rf-switcher__arrow {
-    width: 11px;
-  }
-  .rf-switcher__prefix {
     display: none;
   }
 }
@@ -692,57 +674,44 @@ body.rf-resizing iframe {
   width: 30px;
   height: 30px;
 }
-@container (max-width: 590px) {
-  .rf-tab {
-    padding-inline: 9px 1px;
-    min-width: min(90px, 100%);
+/* Prefer complete names to secondary glyphs when the row would wrap. */
+.rf-tabs[data-packed] .rf-tab {
+  min-width: min(64px, 100%);
+}
+.rf-tabs[data-packed] .rf-tab:not([data-active="true"]) {
+  padding-inline: 10px;
+}
+.rf-tabs[data-packed] .rf-tab:not([data-active="true"]) .rf-tab__close {
+  position: absolute;
+  right: 2px;
+  background: var(--rf-panel);
+  pointer-events: none;
+}
+.rf-tabs[data-packed] .rf-tab:is(:hover, :focus-within) .rf-tab__close {
+  pointer-events: auto;
+}
+.rf-tabs[data-packed] .rf-tab:not([data-active="true"]):is(:hover, :focus-within) .rf-tab__label {
+  mask-image: linear-gradient(to left, transparent 12px, black 18px);
+}
+@container (max-width: 515px) {
+  .rf-tabs[data-packed] .rf-tab:not([data-active="true"]) .rf-file-glyph {
+    display: none;
+  }
+}
+@container (max-width: 399px) {
+  .rf-tabs[data-packed] .rf-tab .rf-file-glyph {
+    display: none;
+  }
+  .rf-tabs[data-packed] .rf-tab {
+    min-width: min(58px, 100%);
     gap: 5px;
+    padding-inline: 7px 2px;
   }
-  .rf-tab__close {
+  .rf-tabs[data-packed] .rf-tab:not([data-active="true"]) {
+    padding-inline: 6px;
+  }
+  .rf-tabs[data-packed] .rf-tab__close {
     width: 18px;
-    margin-left: -2px;
-  }
-}
-@container (max-width: 545px) {
-  .rf-tab {
-    min-width: min(70px, 100%);
-    padding-inline: 7px 1px;
-    font-size: 12.5px;
-    letter-spacing: -.01em;
-  }
-  .rf-tab[data-active="true"] {
-    font-weight: 540;
-  }
-  .rf-tab__close {
-    margin-left: -3px;
-  }
-  .rf-tab:not([data-active="true"]) {
-    padding-inline: 7px;
-  }
-  .rf-tab:not([data-active="true"]) .rf-tab__close {
-    position: absolute;
-    right: 2px;
-    width: 20px;
-    margin: 0;
-    background: var(--rf-panel);
-    pointer-events: none;
-  }
-  .rf-tab:not([data-active="true"]):is(:hover, :focus-within) .rf-tab__close {
-    pointer-events: auto;
-  }
-  .rf-tab:not([data-active="true"]):is(:hover, :focus-within) .rf-tab__label {
-    mask-image: linear-gradient(to left, transparent 14px, black 20px);
-  }
-  .rf-tab .rf-file-glyph {
-    width: 15px;
-  }
-}
-@container (max-width: 445px) {
-  .rf-tab:not(:first-child) {
-    padding-left: 5px;
-  }
-  .rf-tab:not([data-active="true"]) {
-    padding-right: 5px;
   }
 }
 @media (max-width: 560px) {
