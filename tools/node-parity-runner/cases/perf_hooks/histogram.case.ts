@@ -9,6 +9,7 @@ const c: ParityCase = {
     for (const name of ['createHistogram', 'monitorEventLoopDelay']) {
       const d = Object.getOwnPropertyDescriptor(perf, name);
       console.log(name, perf[name].name, perf[name].length, d.enumerable, d.writable, d.configurable);
+      console.log(Reflect.ownKeys(perf[name]), perf[name].prototype.constructor === perf[name], perf[name]);
     }
     const attempt = (label, run) => {
       try {

@@ -95,6 +95,8 @@
     "check:node-members-drift": "node tools/publishing/generate-node-members.mjs --check",
     "check:node-sockets-drift": "node tools/publishing/generate-node-sockets.mjs --check",
     "node-glob:generate": "node tools/publishing/generate-node-glob.mjs --write",
+    "node-test:generate": "node tools/publishing/generate-node-test.mjs --write",
+    "check:node-test-drift": "node tools/publishing/generate-node-test.mjs --check",
     "check:node-glob-drift": "node tools/publishing/generate-node-glob.mjs --check",
     "check:node-encoding-drift": "node tools/publishing/generate-node-encoding.mjs --check",
     "node-blob:generate": "node tools/publishing/generate-node-blob.mjs --write",

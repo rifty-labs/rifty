@@ -14,6 +14,7 @@ export default {
     const { startsWith } = String.prototype;
     const { URL } = globalThis;
     const fail = (name) => () => { throw Error(name); };
+    const taken = [];
     function first(what, run, read) {
       let result;
       try {
@@ -21,6 +22,8 @@ export default {
       } catch (error) {
         result = error;
       } finally {
+        for (let i = 0; i < taken.length; i++) taken[i][0][taken[i][1]] = taken[i][2];
+        taken.length = 0;
         Object.defineProperty = defineProperty;
         Object.defineProperty(Array.prototype, Symbol.iterator, iterator);
         TextDecoder.prototype.decode = decode;
@@ -52,6 +55,41 @@ export default {
       replaceObject();
       fs.cpSync('from', 'to', { recursive: true });
     }, () => fs.readFileSync('to/a.txt', 'utf8'));
+    const { parseArgs } = require('node:util');
+    const { createHistogram } = require('node:perf_hooks');
+    // These two take none of the built-ins replaced here, read or called (a histogram calls Math, ADR-0640).
+    const replaceMore = () => {
+      replaceAll();
+      const owners = { Object, Reflect, String: String.prototype, Array: Array.prototype };
+      const names = {
+        Object: ['assign', 'create', 'entries', 'freeze', 'fromEntries', 'keys', 'getPrototypeOf', 'setPrototypeOf', 'defineProperties', 'getOwnPropertyDescriptors'],
+        Reflect: ['apply', 'construct', 'get'],
+        String: ['split', 'replace', 'replaceAll'],
+        Array: ['map', 'splice', 'includes', 'join', 'filter'],
+      };
+      for (const owner in names) {
+        for (let i = 0; i < names[owner].length; i++) {
+          const name = names[owner][i];
+          taken[taken.length] = [owners[owner], name, owners[owner][name]];
+          owners[owner][name] = fail(name);
+        }
+      }
+      for (let i = 0, all = ['Symbol', 'Map', 'Proxy']; i < all.length; i++) {
+        taken[taken.length] = [globalThis, all[i], globalThis[all[i]]];
+        globalThis[all[i]] = fail(all[i]);
+      }
+    };
+    let parsed;
+    first('parseArgs', () => {
+      replaceMore();
+      parsed = parseArgs({ args: ['-p1', '--port=2'], options: { port: { type: 'string', short: 'p' } } });
+    }, () => JSON.stringify(parsed));
+    let histogram;
+    first('createHistogram', () => {
+      replaceMore();
+      histogram = createHistogram();
+      histogram.record(5);
+    }, () => histogram.max);
     // Last: a program's replacements stay, as its comparisons run under them in Node too.
     const util = require('node:util');
     const assert = require('node:assert');
