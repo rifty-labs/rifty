@@ -147,7 +147,12 @@ export interface StdinProgramResult {
   readonly out: string;
 }
 
-/** Both streams, as a terminal shows them. The report ends at the error line: frames differ. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a terminal's colours
+const TEST_TIMES =
+  /(?: (?:\x1b\[90m)?\(\d+(?:\.\d+)?ms\)(?:\x1b\[39m)?|(?<=duration_ms )\d+(?:\.\d+)?)/g;
+
+/** Both streams, as a terminal shows them. The report ends at the error line: frames differ. Without the
+ * times of `node --test`. */
 export function stdinProgramResult(
   line: string,
   code: number | null,
@@ -156,6 +161,7 @@ export function stdinProgramResult(
   const lines = out
     .replaceAll('\r\n', '\n')
     .replace(/\/\S+\/(\w+\.js:\d+\n)/, '$1')
+    .replace(TEST_TIMES, '')
     .split('\n');
   const error = lines.findIndex((text) => /^\w*Error: /.test(text));
   // An error's brace: behind its last frame in Node, behind the message where rifty drops its own frames.

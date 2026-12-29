@@ -1,4 +1,4 @@
-import { NotImplementedError, isSchemeOnlyBuiltin } from '@riftydev/io';
+import { NotImplementedError, isNodeBuiltinSpecifier } from '@riftydev/io';
 import { addBuiltinNames } from './builtin-names.ts';
 import { visibleModule } from './cjs-cache.ts';
 import { lexCjsStaticExports } from './cjs-static-exports.ts';
@@ -366,8 +366,7 @@ export function createCjsInteropAuthority(options: {
     syncBuiltinExports() {
       for (const id of builtinIds) {
         // Node: only builtins requirable without `node:` (never an embedder's own module).
-        const name = id.slice(5);
-        if (isSchemeOnlyBuiltin(name) || name.includes(':')) continue;
+        if (!isNodeBuiltinSpecifier(id.slice(5))) continue;
         const namespace = registry.get(id)?.cjsNamespace;
         if (namespace !== undefined) syncBuiltinNamespace(namespace);
       }

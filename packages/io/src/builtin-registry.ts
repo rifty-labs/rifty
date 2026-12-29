@@ -60,7 +60,7 @@ const SCHEME_ONLY = {
   test: true,
   'test/reporters': true,
 } as unknown as Record<string, true>;
-export const isSchemeOnlyBuiltin = (name: string): boolean => name in SCHEME_ONLY;
+const isSchemeOnlyBuiltin = (name: string): boolean => name in SCHEME_ONLY;
 
 /**
  * Plug a higher-layer package's Node-shape exports into the loader so user code
