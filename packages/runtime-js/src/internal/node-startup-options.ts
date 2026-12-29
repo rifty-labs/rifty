@@ -40,11 +40,13 @@ export interface NodeStartupOptions {
   readonly disabledWarnings: readonly string[];
   /** `--dns-result-order`: `dns.getDefaultResultOrder()` at the start. */
   readonly dnsResultOrder: string;
+  /** `--unhandled-rejections`: what a rejection nobody took does. */
+  readonly unhandledRejections: string;
   /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
 }
 
-const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v4');
+const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v5');
 
 function compile(
   values: NodeCommandLine['values'],
@@ -68,6 +70,7 @@ function compile(
     transformTypes: values.get('--experimental-transform-types') === true,
     disabledWarnings: list('--disable-warning'),
     dnsResultOrder: (values.get('--dns-result-order') as string | undefined) ?? 'verbatim',
+    unhandledRejections: (values.get('--unhandled-rejections') as string | undefined) ?? 'throw',
     toldUndelivered: new Set<string>(),
   });
 }
