@@ -151,9 +151,15 @@ describe('mode', () => {
     expect(registryMode({ CI: 'true', RIFTY_REGISTRY: 'lock' })).toBe('lock');
   });
 
-  it('the committed allowlist is the five measured packuments (3 substitutes, 1 optional dep, 1 refused by name), nothing wider', () => {
+  it('the committed allowlist is the eleven measured packuments (3 substitutes, 1 optional dep, 1 refused by name, 3 unlisted builds and what they need), nothing wider', () => {
     expect([...readAllowlist()].sort()).toEqual([
+      '@emnapi/core',
+      '@emnapi/runtime',
+      '@emnapi/wasi-threads',
       '@napi-rs/lzma-linux-x64-gnu',
+      '@node-rs/argon2-wasm32-wasi',
+      '@oxc-parser/binding-wasm32-wasi',
+      '@oxc-parser/binding-wasm32-wasip1',
       '@rollup/wasm-node',
       'esbuild',
       'esbuild-wasm',

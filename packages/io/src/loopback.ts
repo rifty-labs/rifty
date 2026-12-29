@@ -17,11 +17,11 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. A URL has written its host
+ * `http:` or `https:` to this project's ports. A URL has written its host
  * out already: the service worker asks this alone, and carries no `isIPv6`.
  */
 export function isLoopbackUrl(url: URL): boolean {
-  return url.protocol === 'http:' && loopbackHost.test(url.hostname);
+  return /^https?:$/.test(url.protocol) && loopbackHost.test(url.hostname);
 }
 
 export interface HttpExchangeRequest {
@@ -88,3 +88,6 @@ export let loopbackWebSocket: LoopbackWebSocket | undefined;
 export function registerLoopbackWebSocket(make: LoopbackWebSocket): void {
   loopbackWebSocket ??= make;
 }
+
+/** A socket's own `connect`, past what a program put in its place on `net.Socket.prototype`. */
+export const kConnect = Symbol('connect');

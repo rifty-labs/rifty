@@ -8,7 +8,7 @@ import { readonlyMount } from './readonly-mount.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
 const decodedSize = 13_103_108;
-const digest = 'sha256:8447f02d180c73ed7c4cfcc24c213b2b29800c9facb6dd9daaad64bd54f72f44';
+const digest = 'sha256:eafa76e3812447d6933af80d800417eee8b9722d045a005636fd251d85297a5f';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';

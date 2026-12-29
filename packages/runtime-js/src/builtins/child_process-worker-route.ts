@@ -5,7 +5,7 @@
 import { type ProcessHandle, getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
-import { ChildProcess, childStart } from './child_process-child.ts';
+import { type ChildProcess, childStart } from './child_process-child.ts';
 import type { StartOptions } from './child_process-exec-file-args.ts';
 import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
 import {
@@ -23,16 +23,18 @@ export function nodeWorkerRouteAvailable(): boolean {
   );
 }
 
+/** `child` gets its running process; 0, as Node's `spawn` answers. */
 export function wrapWorkerChild(
+  child: ChildProcess,
   handle: ProcessHandle,
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   terminal: ChildTerminal | undefined,
-): ChildProcess {
+): number {
   if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
   // First on the handle: Node's child resets the tty before its parent sees it exit.
   if (terminal) bindChildTerminal(handle, terminal);
-  const child = new ChildProcess(childStart, handle, ipc, {
+  child[childStart](handle, ipc, {
     stdin: handle.stdin(),
     stdout: handle.stdout(),
     stderr: handle.stderr(),
@@ -40,15 +42,16 @@ export function wrapWorkerChild(
     slots: stdio.slots,
   });
   forwardWorkerStdio(handle, stdio);
-  return child;
+  return 0;
 }
 
 /** `sh <file> …args` (ADR-0618): a Worker runs the file; its top-level `exec` becomes that process's program. */
 export function spawnShFile(
+  child: ChildProcess,
   argv: readonly string[],
   opts: StartOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
-): ChildProcess {
+): number {
   // On the terminal as a node child is: its `exec`'d program is this process (ADR-0619).
   const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild(['sh', ...argv].join(' '), argv, {
@@ -58,5 +61,5 @@ export function spawnShFile(
     sh: true,
     ...(terminal ? { terminal: { ...terminal.bootstrap, startAtExec: true } } : {}),
   });
-  return wrapWorkerChild(handle, null, stdio, terminal);
+  return wrapWorkerChild(child, handle, null, stdio, terminal);
 }

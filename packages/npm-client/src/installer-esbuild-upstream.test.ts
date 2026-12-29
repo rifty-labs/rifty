@@ -41,7 +41,7 @@ for (const from of ['coi', 'no-coi'] as const) {
         ? 'rifty.shadow-substitution.esbuild.wasm-node.v1'
         : 'rifty.shadow-substitution.esbuild.v2',
     );
-    if (to === 'coi') await assertNodeFacade(f.vfs, '0.28.0');
+    await assertNodeFacade(f.vfs, '0.28.0', to);
   }, 30_000);
 }
 
@@ -146,7 +146,11 @@ async function tree(
 }
 
 /** Execute exactly the installed facade/bin bytes on Node, including named imports. */
-async function assertNodeFacade(vfs: MemoryVfs, version: string): Promise<void> {
+async function assertNodeFacade(
+  vfs: MemoryVfs,
+  version: string,
+  runtimeTier: 'coi' | 'no-coi',
+): Promise<void> {
   const temporary = mkdtempSync(join(tmpdir(), 'rifty-range-facade-'));
   try {
     for (const path of Object.keys(await tree(vfs, `${root}/node_modules`))) {
@@ -158,15 +162,24 @@ async function assertNodeFacade(vfs: MemoryVfs, version: string): Promise<void> 
     }
     const code =
       "import esbuild, {version, transform} from 'esbuild';const r=await transform('let n: number = 1',{loader:'ts'});console.log(JSON.stringify({version,same:esbuild.version===version,code:r.code}));esbuild.stop();";
+    // The realm a no-COI program runs in.
+    const realm = "globalThis[Symbol.for('rifty.runtime-js.sandbox-toolchain.v1')]=true";
+    const mark = runtimeTier === 'coi' ? [] : ['--import', `data:text/javascript,${realm}`];
     const run = (packageName: string) =>
       execFileSync(
         process.execPath,
-        ['--input-type=module', '-e', code.replace("from 'esbuild'", `from '${packageName}'`)],
+        [
+          ...mark,
+          '--input-type=module',
+          '-e',
+          code.replace("from 'esbuild'", `from '${packageName}'`),
+        ],
         { cwd: temporary, encoding: 'utf8', timeout: 30000 },
       );
     const result = JSON.parse(run('esbuild'));
     expect(result).toEqual(JSON.parse(run('esbuild-wasm')));
     expect(result.version).toBe(version);
+    if (runtimeTier === 'no-coi') return; // Its command is a named gap: `esbuild.cli`.
     expect(
       execFileSync(process.execPath, ['node_modules/.bin/esbuild', '--version'], {
         cwd: temporary,
@@ -180,8 +193,10 @@ async function assertNodeFacade(vfs: MemoryVfs, version: string): Promise<void> 
 }
 
 describe('upstream esbuild install policy', () => {
-  for (const version of versions)
-    it(`COI resolves ${version}, preserves upstream tree/types, replays offline`, async () => {
+  for (const [runtimeTier, version] of (['coi', 'no-coi'] as const).flatMap((tier) =>
+    versions.map((version) => [tier, version] as const),
+  ))
+    it(`${runtimeTier} resolves ${version}, preserves upstream tree/types, replays offline`, async () => {
       const f = await fixture(version);
       await manifest(f.vfs, `^${version.split('.').slice(0, 2).join('.')}.0`);
       const reports: string[] = [];
@@ -189,11 +204,13 @@ describe('upstream esbuild install policy', () => {
         vfs: f.vfs,
         cwd: root,
         registry: f.registry,
-        runtimeTier: 'coi' as const,
+        runtimeTier,
         onSubstitution: (line: string) => reports.push(line),
       };
       const result = await install(options);
-      expect(shadowSubstitutionPlanForInstallResult(result).bindings).toEqual([]);
+      expect(shadowSubstitutionPlanForInstallResult(result).bindings).toHaveLength(
+        runtimeTier === 'coi' ? 0 : 1,
+      );
       const installed = JSON.parse(
         await f.vfs.readFileText(`${root}/node_modules/esbuild/package.json`),
       );
@@ -222,7 +239,7 @@ describe('upstream esbuild install policy', () => {
         ]),
       );
       expect(await tree(f.vfs, `${root}/node_modules/esbuild-wasm`)).toEqual(expectedTree);
-      await assertNodeFacade(f.vfs, version);
+      await assertNodeFacade(f.vfs, version, runtimeTier);
 
       const lock = await f.vfs.readFileText(`${root}/package-lock.json`);
       const before = f.requests.length;
@@ -236,46 +253,18 @@ describe('upstream esbuild install policy', () => {
       );
     }, 60_000);
 
-  it('no-COI retains the 0.28.0 runtime and names its rejected tier', async () => {
+  it('a COI lock pinning 0.28.2 installs 0.28.2 without COI, from the same archive', async () => {
     const f = await fixture('0.28.2');
     await manifest(f.vfs, '^0.28.0');
-    const options = {
-      vfs: f.vfs,
-      cwd: root,
-      registry: f.registry,
-      runtimeTier: 'no-coi' as const,
-    };
-    const result = await install(options);
-    expect(shadowSubstitutionPlanForInstallResult(result).bindings).toHaveLength(1);
-    const installed = JSON.parse(
-      await f.vfs.readFileText(`${root}/node_modules/esbuild/package.json`),
-    );
-    expect(installed.version).toBe('0.28.0');
-    await manifest(f.vfs, '^0.25.0');
-    await expect(install(options)).rejects.toMatchObject({
-      name: 'NotImplementedError',
-      message: expect.stringContaining('no-COI'),
-    });
-  }, 60_000);
-
-  it('a COI lock pinning 0.28.2 cannot silently run as 0.28.0 without COI', async () => {
-    const f = await fixture('0.28.2');
-    await manifest(f.vfs, '^0.28.0');
-    const options = { vfs: f.vfs, cwd: root, registry: f.registry, runtimeTier: 'coi' as const };
-    await install(options);
-    const lock = await f.vfs.readFileText(`${root}/package-lock.json`);
-    const beforeTree = await tree(f.vfs, `${root}/node_modules`);
-    const noCoiOptions = { ...options, runtimeTier: 'no-coi' as const };
-    const failure = await install(noCoiOptions).then(
-      () => null,
-      (error: Error) => ({ name: error.name, message: error.message }),
-    );
-    expect(failure).toMatchObject({
-      name: 'NotImplementedError',
-      message: expect.stringContaining('no-COI'),
-    });
-    expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(lock);
-    expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
+    const options = { vfs: f.vfs, cwd: root, registry: f.registry };
+    await install({ ...options, runtimeTier: 'coi' });
+    const bytes = await tree(f.vfs, `${root}/node_modules/esbuild-wasm`);
+    const requests = f.requests.length;
+    const { lockfile } = await install({ ...options, runtimeTier: 'no-coi' });
+    expect(lockfile.packages['node_modules/esbuild']?.version).toBe('0.28.2');
+    expect(await tree(f.vfs, `${root}/node_modules/esbuild-wasm`)).toEqual(bytes);
+    expect(f.requests).toHaveLength(requests);
+    await assertNodeFacade(f.vfs, '0.28.2', 'no-coi');
   }, 60_000);
 
   // A host that runs scripts is what makes an install write npm's record of the tree.
@@ -302,14 +291,14 @@ describe('upstream esbuild install policy', () => {
       await install({ ...options, runtimeTier: 'no-coi' });
       for (const name of ['esbuild', 'esbuild-wasm']) {
         const at = `${root}/node_modules/${name}/package.json`;
-        expect(JSON.parse(await f.vfs.readFileText(at)).version, name).toBe('0.28.0');
+        expect(JSON.parse(await f.vfs.readFileText(at)).version, name).toBe('0.28.2');
       }
     },
     60_000,
   );
   // The trace is derived: an install checks the bytes by the lock's integrity and writes it anew.
-  it.each(['recipe', 'version', 'file', 'legacy-version', 'legacy-optional'] as const)(
-    'corrupt dynamic %s identity: the trace is written again, a changed dependency is refused',
+  it.each(['recipe', 'version', 'file', 'legacy-version'] as const)(
+    'corrupt dynamic %s identity: the trace is written again',
     async (field) => {
       const legacy = field.startsWith('legacy-');
       const f = await fixture(legacy ? '0.28.0' : '0.25.12');
@@ -326,22 +315,12 @@ describe('upstream esbuild install policy', () => {
       const intact = await f.vfs.readFileText(`${root}/package-lock.json`);
       const lock = JSON.parse(intact);
       const fact = lock.rifty.shadowSubstitutions.applied[0];
-      if (field === 'legacy-optional')
-        lock.packages['node_modules/esbuild-wasm'].optionalDependencies = { phantom: '1.0.0' };
-      else if (field === 'recipe') fact.recipeDigest = '0'.repeat(64);
+      if (field === 'recipe') fact.recipeDigest = '0'.repeat(64);
       else if (field === 'version' || field === 'legacy-version') fact.trigger.version = '0.28.2';
       else fact.materialization.files[0].sha256 = '0'.repeat(64);
-      const tampered = JSON.stringify(lock);
-      await f.vfs.writeFile(`${root}/package-lock.json`, tampered);
-      const failure = await install({ ...options, registry: undefined }).then(
-        () => null,
-        (error: { feature?: string }) => error.feature,
-      );
-      const isRefused = field === 'legacy-optional';
-      expect(failure).toBe(isRefused ? 'esbuild.acquisition' : null);
-      expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(
-        isRefused ? tampered : intact,
-      );
+      await f.vfs.writeFile(`${root}/package-lock.json`, JSON.stringify(lock));
+      await install({ ...options, registry: undefined });
+      expect(await f.vfs.readFileText(`${root}/package-lock.json`)).toBe(intact);
       expect(await tree(f.vfs, `${root}/node_modules`)).toEqual(beforeTree);
     },
   );

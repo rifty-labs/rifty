@@ -1,0 +1,1 @@
+- `http-parser.wasm` holds the server's half of Node's HTTP over bytes too: 99 KB, 31 KB gzipped (was 78 and 25), read by the first such connection.

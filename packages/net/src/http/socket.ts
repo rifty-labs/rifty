@@ -12,13 +12,13 @@ import {
   bindReadsBytes,
   deferTask,
   hasPortTable,
+  kConnect,
   nodeNetwork,
   portBind,
   unpooledConcat,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
-import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
@@ -58,10 +58,12 @@ import {
   askLookup,
   connectError,
   connectOptions,
+  familyOf,
   loopbackEnds,
   lost,
   peerOf,
   refusal,
+  refuseOptions,
 } from './socket-peer.ts';
 import { type Part, bytesOf, onServerClose, wireTools } from './wire-line.ts';
 import type { Wire, WireRequest } from './wire.ts';
@@ -70,12 +72,6 @@ type Options = Record<string, unknown>;
 type Done = (error?: Error | null) => void;
 
 type PipeClass = typeof Pipe;
-
-const familyOf = (ends: ConnectionEnds | undefined): string | undefined =>
-  ends && (ends.address.includes(':') ? 'IPv6' : 'IPv4');
-
-/** Of `net.Socket`'s options: an OS socket to take over, a buffer to read into. */
-const NO_HANDLE = ['fd', 'handle', 'onread'];
 
 export class Socket extends ClientSocket {
   #peer: Peer | Program | undefined;
@@ -124,14 +120,7 @@ export class Socket extends ClientSocket {
   #tls: Options | undefined;
 
   constructor(options: SocketOptions = {}) {
-    for (const key of NO_HANDLE)
-      if ((options as Options | null)?.[key] != null)
-        throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
-    const { blockList } = (options as Options | null) ?? {};
-    if (blockList) {
-      checkBlockList(blockList);
-      throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
-    }
+    refuseOptions((options as Options | null) ?? {});
     const { allowHalfOpen = false, highWaterMark, readable, writable, signal } = options ?? {};
     super(undefined, { allowHalfOpen, highWaterMark, readable, writable });
     if (signal) this.#listen(signal);
@@ -175,6 +164,11 @@ export class Socket extends ClientSocket {
 
   override push(chunk: Uint8Array | null): boolean {
     this.#received += chunk?.length ?? 0;
+    return this.tap ? this.tap(chunk) : super.push(chunk);
+  }
+  /** Has what comes ahead of the stream, as Node's C++ that reads the handle; `pass` gives it on. */
+  declare tap?: (chunk: Uint8Array | null) => boolean;
+  pass(chunk: Uint8Array | null): boolean {
     return super.push(chunk);
   }
 
@@ -247,7 +241,14 @@ export class Socket extends ClientSocket {
     return hasPortTable() ? bindReadsBytes(this.#holder || portBind(this.#peer.port)) : undefined;
   }
 
+  [kConnect](options: Options): this {
+    return this.#dial(peerOf(options, false));
+  }
+
   connect(...given: unknown[]): this {
+    // Node's own TLS socket, by the program's `connect` in place of this one.
+    if (!(#peer in this))
+      return (this as { [kConnect](...args: unknown[]): never })[kConnect](...given);
     const args = Array.isArray(given[0]) ? given[0] : given;
     const options = connectOptions(args, false);
     const listener = args.at(-1);
@@ -431,6 +432,8 @@ export class Socket extends ClientSocket {
         } else if (early || !this.#pipe) this.#connected();
       }
     });
+    // TLS over it gives it a handle later, which tells it nothing.
+    const told = Boolean(this._handle);
     let submitted = false;
     const submit = (): void => {
       submitted = !this.destroyed;
@@ -438,7 +441,7 @@ export class Socket extends ClientSocket {
       this.#holder = portBind(port);
     };
     const go = bindFrame(() => {
-      if (!literal && !peer.ask && !this._handle) submit();
+      if (!literal && !peer.ask && !told) submit();
       if (!submitted) return;
       const asks = !this.#server && !hasPortTable();
       if (!asks && this.#readsBytes === false) return void connected();
@@ -455,7 +458,7 @@ export class Socket extends ClientSocket {
       );
     });
     // A handle is told to connect at that moment itself.
-    if (this._handle) submit();
+    if (told) submit();
     else if (literal) responseTick(submit);
     if (!peer.ask) {
       loopTask(go);

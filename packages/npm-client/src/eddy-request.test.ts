@@ -26,6 +26,7 @@ describe('eddyRequestFromPackageJson — mirrors normalizeInstallArgs', () => {
       JSON.stringify({ dependencies: { a: '^1' }, overrides: { esbuild: 'npm:x@1' } }),
     );
     expect(withOverrides?.overrides).toEqual({ esbuild: 'npm:x@1' });
+    expect(eddyRequestFromPackageJson('{"workspaces":["packages/*"]}')).toBeNull();
     const without = eddyRequestFromPackageJson(JSON.stringify({ dependencies: { a: '^1' } }));
     expect(without && 'overrides' in without).toBe(false);
   });

@@ -1,8 +1,8 @@
 import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from '@riftydev/io';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
-import { openForStreams } from './fs-filehandle.ts';
-import fsModule, { FileHandle, kRef, kUnref, promises } from './fs.ts';
+import { isFileHandle, kRef, kUnref, openForStreams } from './fs-filehandle.ts';
+import fsModule, { promises } from './fs.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -43,7 +43,8 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   const fs: Namespace =
     previous?.fs ??
     (invoke ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule)) : fsModule);
-  const filePromises = { FileHandle, kRef, kUnref };
+  // Node's streams ask `fd instanceof FileHandle` only.
+  const filePromises = { FileHandle: { [Symbol.hasInstance]: isFileHandle }, kRef, kUnref };
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
   const root = invoke ? undefined : bindRootStreams(process, files);
   if (previous) return previous;

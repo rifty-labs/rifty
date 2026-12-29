@@ -52,7 +52,7 @@ export type AskLookup = (
   found: (address: string) => void,
   failed: (error: Error) => void,
 ) => void;
-/** Node's HTTP parser and the socket half of its client. */
+/** Node's HTTP parser, the socket half of its client and its server's connection. */
 export interface HttpParserFile {
   /** `require('_http_common')` */
   readonly common: Record<string, unknown>;
@@ -80,4 +80,15 @@ export interface HttpParserFile {
   /** An agent's pool of such sockets, `freeSockets[name]`: one its request left, one for the next. */
   keep(agent: object, socket: object, name: string, options: object, onError: () => void): void;
   take(agent: object, name: string): object | undefined;
+  /** An `http.Server`'s connection that is bytes. `listened`: the server has had a port or a path. */
+  serve(
+    server: object,
+    socket: object,
+    messages: { IncomingMessage: object; ServerResponse: object; uniqueHeaders: object | null },
+    listened: boolean,
+  ): void;
+  /** Such connections past the server's time limits are answered 408. */
+  check(server: object): void;
+  /** They end: `all`, or those between two requests. */
+  end(server: object, all: boolean): void;
 }

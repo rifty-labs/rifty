@@ -61,8 +61,9 @@ start 10.4 ms with today's code, 9.6 ms with TLS in it: no difference. The netwo
 3. **Bytes are the project's**: the channel of ADR-0707. Outside the project nothing changes: the browser's TLS, its refusals.
 4. **The preview is a client**: in the server's process the bridge opens a TLS connection for a page's request, over HTTP/1.1.
    So `encrypted`, `getProtocol()`, SNI and ALPN are true, and there is no second way in. It accepts any certificate: the
-   user opens their own project, and would press "proceed" in a browser. `Origin` and `Referer` of such a page are
-   `https://localhost:<port>` (corrects ADR-0702 when it ships). Nobody adds `x-forwarded-proto`: Node has none.
+   user opens their own project, and would press "proceed" in a browser. Nobody adds `x-forwarded-proto`: Node has none.
+   Shipped without two parts of this: `Origin` and `Referer` of such a page still name `http:` (its address in the preview
+   is `http:`), and its WebSocket reaches the server past TLS (`encrypted` is `undefined` there).
 5. **HTTP/2** is not made here. `http2.createSecureServer({ allowHTTP1: true })` offers `http/1.1` alone; without
    `allowHTTP1`, and to a client that offers `h2` alone, it refuses by name.
 6. **No root certificates.** Servers of the project need none; `tls.rootCertificates` refuses by name.

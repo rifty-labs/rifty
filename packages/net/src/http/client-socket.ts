@@ -262,7 +262,7 @@ export class ClientSocket extends HttpSocketStream {
     this.#error = err;
     cb(err);
     if (this.retired) return;
-    const closed = () => responseTick(() => this.retired || this.emit('close', !!err));
+    const closed = () => responseTick(() => this.retired || this.tellClose(!!err));
     const over = () => {
       // As one whose callback throws: it closes all the same.
       let cancelled = true;
@@ -274,6 +274,11 @@ export class ClientSocket extends HttpSocketStream {
       }
     };
     runInFrame(this.#frame, handleCompletion, undefined, [over]);
+  }
+
+  /** The handle has closed. A parser that is amid a chunk of its bytes waits with it. */
+  tellClose(failed: boolean): void {
+    this.emit('close', failed);
   }
 
   /** Tells a write under way that the handle is closed; `false`: there is none. */

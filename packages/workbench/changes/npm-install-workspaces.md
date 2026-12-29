@@ -1,0 +1,1 @@
+- `npm install`, `npm ci`, `npm install <package>`, `npm uninstall` at the root of a project with `workspaces`, so does an install nobody typed (Run, `toolchain.install`), which still refuses a package or a member with an install script (`npm-client.lifecycle.prepare`): type `npm install` there. In a member's directory they still stop at `npm.workspaces`.
