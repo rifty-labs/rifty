@@ -96,6 +96,8 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
+  /** V8's flags are the process's: its creator has `gc`, whatever `execArgv` says. */
+  readonly exposeGc?: boolean;
 }
 
 export type NodeEntryLaunch =
@@ -486,6 +488,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'ports',
         'runtimeBindings',
         'execArgv',
+        'exposeGc',
       ],
       'node-entry bootstrap worker-thread launch',
     );
@@ -508,6 +511,9 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const execArgv = Object.hasOwn(record, 'execArgv')
       ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
       : undefined;
+    const exposeGc =
+      Object.hasOwn(record, 'exposeGc') &&
+      booleanOwnField(record, 'exposeGc', 'node-entry bootstrap launch');
     return Object.freeze({
       kind: 'worker-thread',
       outputs: requiredOwnField(record, 'outputs', 'node-entry bootstrap launch') as Outputs,
@@ -523,6 +529,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         ? {}
         : { runtimeBindings: snapshotNodeEntryRuntimeBindings(runtimeBindings) }),
       ...(execArgv === undefined ? {} : { execArgv }),
+      ...(exposeGc ? { exposeGc } : {}),
     });
   }
   throw new TypeError('node-entry bootstrap launch.kind must be program, eval, or worker-thread');

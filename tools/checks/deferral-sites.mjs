@@ -358,6 +358,16 @@ export const SITES = [
     ),
   },
   {
+    file: 'packages/runtime-js/src/internal/v8-flags.ts',
+    site: "gc({ execution: 'async' })",
+    node: 'V8’s platform task',
+    gates: 1,
+    cells: {
+      gcAsync:
+        "{ require('v8').setFlagsFromString('--expose-gc'); settled(require('vm').runInNewContext('gc')({ execution: 'async' })); }",
+    },
+  },
+  {
     file: 'packages/isolate-guest/src/guest/platform-tasks.ts',
     site: 'Atomics.waitAsync, FinalizationRegistry (isolate guest)',
     node: 'V8’s platform task',

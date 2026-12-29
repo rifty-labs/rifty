@@ -30,6 +30,10 @@ enumerable part. Node v24.16.0: `<ref *1> Object [global] {` and 15 names. rifty
 enumerable (Node's are not); COI also `__RIFTY_QUICKJS_WASM_URL`, no-COI `__riftyImport` and
 `Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`.
 
+
+`delete globalThis.performance` uncovers the browser's own, which stands on the global's prototype; in Node none is
+left. Of hono's 6 890 tests one falls by it (`src/middleware/timing`, 2026-12-29, Vitest 5.1.2).
+
 ## Next
 
 Owner runtime-js. Trigger: a package that fails under `createModuleLoader` in a page, or in such a sandbox's

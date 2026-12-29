@@ -126,7 +126,11 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered([], '--experimental-vm-modules')).toEqual([
     '--experimental-vm-modules: vm.SourceTextModule is not implemented',
   ]);
-  expect(undelivered(['--expose_gc'])).toEqual(['--expose-gc: gc is not defined']);
+  // `gc` is V8's own collection, asked for by what the engine does out of memory (`v8-flags.ts`).
+  expect(undelivered(['--expose_gc'])).toEqual([]);
+  const exposed = parseNodeCommandLine(['--no-expose-gc', '--expose_gc', 'main.js']);
+  // `--help` marks what `values` holds, and Node marks no option of V8's.
+  expect([exposed.exposeGc, exposed.values.has('--expose-gc')]).toEqual([true, false]);
   // Taking one back leaves another that misses the same.
   expect(undelivered(['--trace-exit', '--trace-gc-verbose', '--no-trace-exit'])).toEqual([
     '--trace-gc-verbose: nothing is traced yet',
@@ -154,6 +158,6 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered(['--enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
   // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(54);
+  expect(missing).toHaveLength(53);
   for (const option of missing) expect(option.support).toBe('gap');
 });

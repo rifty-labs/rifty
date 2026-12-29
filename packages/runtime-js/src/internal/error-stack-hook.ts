@@ -53,6 +53,11 @@ export interface ErrorPlace extends ScriptPlace {
   /** A module's file, an ES module's URL. */
   readonly name: string;
 }
+/** Set by the code of a `vm` context: whose it is, and the program's own hook under it. */
+interface ContextHook {
+  readonly context: WeakRef<object>;
+  readonly under: unknown;
+}
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
 interface StackHookOwner {
@@ -65,6 +70,7 @@ interface StackHookOwner {
   /** The in-process host's own default, Node's, reads modules as rifty's does. */
   readonly projectHostHook: () => void;
   readonly capture: () => () => boolean;
+  readonly noteContextHook: (context: object, hook: unknown) => void;
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
@@ -372,6 +378,12 @@ export function nameEvalScript(name: string, source: string, shifts: readonly nu
   return url;
 }
 
+/** The code of the `vm` context is about to give `hook` to `Error.prepareStackTrace`. */
+export function noteContextHook(context: object, hook: unknown): unknown {
+  owner.noteContextHook(context, hook);
+  return hook;
+}
+
 /** Node's function of that name: the default text is `format`'s, over the projected trace (source maps). */
 export function setInternalPrepareStackTrace(format: StackFormat | undefined): void {
   owner.formatWith(format);
@@ -379,7 +391,6 @@ export function setInternalPrepareStackTrace(format: StackFormat | undefined): v
 
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
-  const apply = Reflect.apply;
   const { hasOwn, isFrozen } = Object;
   const defineProperty = Reflect.defineProperty;
   const deleteProperty = Reflect.deleteProperty;
@@ -389,6 +400,10 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
+  const { WeakRef } = globalThis;
+  const { apply } = Reflect;
+  const WeakMapPrototypeDelete = WeakMap.prototype.delete;
+  const WeakRefPrototypeDeref = WeakRef.prototype.deref;
   const { isArray } = Array;
   const StringPrototypeEndsWith = String.prototype.endsWith;
   const StringPrototypeSlice = String.prototype.slice;
@@ -483,11 +498,54 @@ function createOwner(): StackHookOwner {
   // --- ADR-0450: the accessor an offset script installs ---
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
   let assigned: unknown;
+  /**
+   * Ahead of it while it lives: a `vm` context's. In Node that one is on the context's own `Error` and goes with it; one
+   * `Error` serves all here, so it holds the hook weakly and the context holds it.
+   */
+  let ofContext: WeakRef<object> | undefined;
+  const contextHooks = new WeakMap<object, ContextHook>();
+  const heldByContext = new WeakMap<object, object>();
+  /** What a context's code is about to assign. */
+  let noted: { context: WeakRef<object>; hook: WeakRef<object> } | undefined;
+  const live = (ref: WeakRef<object> | undefined): object | undefined =>
+    ref && (apply(WeakRefPrototypeDeref, ref, []) as object | undefined);
+  const current = (): unknown => live(ofContext) ?? assigned;
+
+  function assign(value: unknown): void {
+    const by =
+      value !== undefined && live(noted?.hook) === value ? live(noted?.context) : undefined;
+    noted = undefined;
+    const hook = unwrap(value);
+    ofContext = undefined;
+    if (typeof hook !== 'function') {
+      assigned = hook;
+      return;
+    }
+    // Read from the slot before: somebody puts back what was there.
+    const back = hook !== value;
+    let entry = back
+      ? (apply(WeakMapPrototypeGet, contextHooks, [hook]) as ContextHook | undefined)
+      : undefined;
+    if (back && entry) assigned = entry.under;
+    else if (!back && by) {
+      entry = { context: new WeakRef(by), under: assigned };
+      apply(WeakMapPrototypeSet, contextHooks, [hook, entry]);
+    } else {
+      apply(WeakMapPrototypeDelete, contextHooks, [hook]);
+      assigned = hook;
+      return;
+    }
+    const context = live(entry.context);
+    if (context) apply(WeakMapPrototypeSet, heldByContext, [context, hook]);
+    ofContext = new WeakRef(hook);
+  }
   const wrapperOf = new WeakMap<object, StackHook>();
   const hookOf = new WeakMap<object, unknown>();
 
-  const getPrepareStackTrace = (): unknown =>
-    typeof assigned === 'function' ? wrapperFor(assigned as StackHook) : ErrorPrepareStackTrace;
+  const getPrepareStackTrace = (): unknown => {
+    const hook = current();
+    return typeof hook === 'function' ? wrapperFor(hook as StackHook) : ErrorPrepareStackTrace;
+  };
   function setPrepareStackTrace(this: unknown, value: unknown): void {
     // As strict code in Node, for an heir too; a setter cannot see that its caller is sloppy (Node: ignored).
     if (isFrozen(ErrorCtor))
@@ -495,10 +553,11 @@ function createOwner(): StackHookOwner {
         "Cannot assign to read only property 'prepareStackTrace' of function 'function Error() { [native code] }'",
       );
     if (this === ErrorCtor) {
-      assigned = unwrap(value);
+      assign(value);
       return;
     }
     // `class Own extends Error`: `Own.prepareStackTrace = …` is a property of its own.
+    noted = undefined;
     const own = defineProperty(this as object, 'prepareStackTrace', {
       __proto__: null,
       value,
@@ -610,7 +669,7 @@ function createOwner(): StackHookOwner {
     sitesOf: (error) =>
       projectTrace(sitesOf(error), shifted, modules) as readonly NodeJS.CallSite[] | undefined,
     thrownPlaceOf: (error) =>
-      (isAccessorInstalled() ? assigned : unwrap(ErrorCtor.prepareStackTrace)) === undefined
+      (isAccessorInstalled() ? current() : unwrap(ErrorCtor.prepareStackTrace)) === undefined
         ? placeOf(error, defaultPrepareStackTrace)
         : undefined,
     hooked: sitesOf(new Error()) !== undefined,
@@ -633,7 +692,7 @@ function createOwner(): StackHookOwner {
     },
     projects: (slot, value) =>
       isProjection(slot)
-        ? unwrap(value) === assigned
+        ? unwrap(value) === current()
         : slot !== undefined && slot.value !== value && unwrap(slot.value) === value,
     projectHostHook() {
       if (typeof hostHook !== 'function') return;
@@ -646,19 +705,27 @@ function createOwner(): StackHookOwner {
     capture() {
       const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
       const held = isProjection(slot) ? assigned : unwrap(slot?.value);
+      const heldOfContext = isProjection(slot) ? ofContext : undefined;
       return () => {
-        if (assigned === held) return true;
+        if (assigned === held && ofContext === heldOfContext) return true;
         // Read-only in Node: the value stays.
         if (isAccessorInstalled() && isFrozen(ErrorCtor)) return false;
         assigned = held;
+        ofContext = heldOfContext;
         return true;
       };
     },
-    read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
+    noteContextHook(context, hook) {
+      noted =
+        typeof hook === 'function'
+          ? { context: new WeakRef(context), hook: new WeakRef(hook) }
+          : undefined;
+    },
+    read: () => (isAccessorInstalled() ? current() : ErrorCtor.prepareStackTrace),
     projecting: isAccessorInstalled,
     installProjection() {
       if (isAccessorInstalled()) return true;
-      const current = unwrap(ErrorCtor.prepareStackTrace);
+      const before = ErrorCtor.prepareStackTrace;
       const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
         __proto__: null,
         configurable: true,
@@ -667,7 +734,7 @@ function createOwner(): StackHookOwner {
         set: setPrepareStackTrace,
       } as PropertyDescriptor);
       if (!installed) return false;
-      assigned = current;
+      assign(before);
       return true;
     },
   };

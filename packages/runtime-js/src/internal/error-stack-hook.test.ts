@@ -4,15 +4,19 @@ import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import url from '../builtins/url.ts';
 import {
+  captureStackHook,
   endlessScriptURL,
   formatStackTrace,
   installRealmStackHook,
   installStackProjection,
+  isStackProjectionOf,
+  noteContextHook,
   readPrepareStackTrace,
   scriptText,
   setEndlessText,
   setModuleFrames,
   setScriptFrames,
+  thrownPlace,
 } from './error-stack-hook.ts';
 
 // ADR-0581. A realm that has the slot (Node's, the in-process host; here
@@ -111,6 +115,70 @@ describe('a second module copy in the same realm', () => {
       if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
     }
   });
+});
+
+// What it is for against Node: parity `vm/context-stack-hook-let-go`.
+describe("a `vm` context's hook", () => {
+  const slot = () => Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  const own = () => 'program';
+  const its = () => 'context';
+  const context = {};
+  const withHooks = (test: () => void) => () => {
+    const before = slot();
+    try {
+      installStackProjection();
+      Reflect.set(Error, 'prepareStackTrace', undefined);
+      test();
+    } finally {
+      if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
+    }
+  };
+  const setByContext = () => {
+    noteContextHook(context, its);
+    Error.prepareStackTrace = its;
+  };
+
+  it(
+    'is the one the slot stands for',
+    withHooks(() => {
+      expect(thrownPlace(new Error('x'))).toBeDefined();
+      setByContext();
+      expect(thrownPlace(new Error('x'))).toBeUndefined();
+      expect(readPrepareStackTrace()).toBe(its);
+      expect(isStackProjectionOf(slot(), its)).toBe(true);
+    }),
+  );
+
+  it(
+    'is given back with what was captured',
+    withHooks(() => {
+      Error.prepareStackTrace = own;
+      setByContext();
+      for (const change of [own, () => 'another']) {
+        const giveBack = captureStackHook();
+        Error.prepareStackTrace = change;
+        expect(readPrepareStackTrace()).toBe(change);
+        expect(giveBack()).toBe(true);
+        expect(readPrepareStackTrace()).toBe(its);
+      }
+    }),
+  );
+
+  it(
+    'is not given back where the program had put its own property',
+    withHooks(() => {
+      setByContext();
+      Object.defineProperty(Error, 'prepareStackTrace', {
+        value: own,
+        writable: true,
+        configurable: true,
+      });
+      const giveBack = captureStackHook();
+      installStackProjection();
+      giveBack();
+      expect(readPrepareStackTrace()).toBe(own);
+    }),
+  );
 });
 
 // Fault (review round 1, N1): a guest holding the registry key gets only what `Error` and

@@ -11,21 +11,29 @@ import { expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 // `node:assert`'s own failures: jest quotes the program's line, no frame of rifty's.
 const asserts = join(process.cwd(), 'tests/fixtures/assert-report/equal.test.js');
+const leaks = join(process.cwd(), 'tests/fixtures/expose-gc');
 const projects = [
   {
     title: 'jest 29.7: node, jsdom and happy-dom environments',
     fixtures: 'tests/no-coi/fixtures/jest',
     lock: 'nocoi-jest',
-    total: 'Tests:       12 failed, 11 passed, 23 total',
+    total: 'Tests:       12 failed, 13 passed, 25 total',
   },
   {
     title: 'jest 30 and ts-jest: node and jsdom environments',
     fixtures: 'tests/browser-unit/fixtures/jest-30',
     lock: 'bu-jest-30',
-    total: 'Tests:       15 failed, 9 passed, 24 total',
+    total: 'Tests:       15 failed, 11 passed, 26 total',
   },
 ];
-const commands = ['npx jest', 'npx jest --runInBand'];
+const commands = [
+  'npx jest',
+  'npx jest --runInBand',
+  // One file holds on to its world: jest tells by `gc()`.
+  'npx jest --detectLeaks lets-go holds-on',
+  // Both run in one realm: the second has no `gc` of the first's.
+  'node --expose-gc line.cjs && node line.cjs',
+];
 
 interface Run {
   readonly exitCode: number;
@@ -34,12 +42,11 @@ interface Run {
 }
 
 function shell(command: string, cwd: string): Promise<Run> {
-  const [file = '', ...args] = command.split(' ');
   // Nothing of the runner's, which colours code frames and configures npm: the guest has none of it.
   const { PATH, TMPDIR } = process.env;
   const env = { PATH, TMPDIR, HOME: cwd, npm_config_update_notifier: 'false' };
   return new Promise((resolve) => {
-    execFile(file, args, { cwd, env, timeout: 180_000 }, (error, stdout, stderr) =>
+    execFile('sh', ['-c', command], { cwd, env, timeout: 180_000 }, (error, stdout, stderr) =>
       resolve({ exitCode: error ? Number(error.code) : 0, stdout, stderr }),
     );
   });
@@ -70,6 +77,8 @@ for (const { title, fixtures, lock: name, total } of projects)
       files[file] = await readFile(join(fixtures, file), 'utf8');
 
     files['equal.test.js'] = await readFile(asserts, 'utf8');
+    for (const file of await readdir(leaks))
+      files[file] = await readFile(join(leaks, file), 'utf8');
 
     const native: Run[] = [];
     const cwd = await mkdtemp(join(tmpdir(), 'rifty-jest-'));

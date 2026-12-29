@@ -11,6 +11,9 @@ export const IMPORT = `${PREFIX}j0`;
 /** Ends an inserted wrapper; {@link originalText} finds it. */
 export const END = `/*${PREFIX}*/`;
 
+/** Ends what `Error.prepareStackTrace` is given, a sequence perhaps. */
+export const HOOK_END = `)/*${PREFIX}p*/)`;
+
 const COMMENT = '//.*(?!.)|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/';
 /** Spaces and comments, `extra` too. One way to match a text: it never backtracks into code. */
 export const trivia = (extra = ''): string => `(?:[\\s${extra}]|${COMMENT})*`;
@@ -21,6 +24,7 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(BODY.replace(/[$*/{]/g, '\\$&'), 'u'), '\n'],
   [new RegExp(HASHBANG.replace('$', '\\$'), 'u'), '#!'],
   [new RegExp(`;${COMMENT_END}`, 'gu'), ''],
+  [new RegExp(`${VM}\\.p\\(\\(|${HOOK_END.replace(/[$*/)]/g, '\\$&')}`, 'gu'), ''],
   [new RegExp(`\\(${NAME}=${VM}[gnc]_\\1\\(\\)\\)`, 'gu'), '$1'],
   [
     // Between the `=` and the function an assignment names: spaces, comments, parentheses.

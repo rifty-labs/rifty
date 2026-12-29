@@ -32,9 +32,11 @@ import {
   declaredFunction,
   eachChild,
   hoistedNames,
+  isErrorHook,
+  isProperty,
   lexicalNames,
 } from './context-names.ts';
-import { END, PREFIX, trivia } from './context-text.ts';
+import { END, HOOK_END, PREFIX, trivia } from './context-text.ts';
 import { type EditedSource, SourceEdits } from './source-edits.ts';
 
 /** How a helper uses its name: read (also after `new`, as a shorthand value), `typeof`, call, assign. */
@@ -335,7 +337,10 @@ class Rewriter {
     const { left, right } = node;
     if (left.type !== 'Identifier') {
       this.#pattern(left, place);
+      const hook = left.type === 'MemberExpression' && isErrorHook(left);
+      if (hook) this.#edits.insert(right.start, `${PREFIX}.p((`);
       this.#walk(right, place);
+      if (hook) this.#edits.insert(right.end, HOOK_END);
       return;
     }
     const equals = this.#source.indexOf('=', left.end);
@@ -445,9 +450,7 @@ class Rewriter {
     const constructed =
       read &&
       object.type !== 'Super' &&
-      (node.computed
-        ? property.type === 'Literal' && property.value === 'constructor'
-        : property.type === 'Identifier' && property.name === 'constructor') &&
+      isProperty(node, 'constructor') &&
       // Wrapped, the start of `a?.b.constructor` would no longer skip its end.
       !hasOptionalLink(object);
     // In parentheses in a `new`, and where it would join a keyword (`return[].constructor`).

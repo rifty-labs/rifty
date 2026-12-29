@@ -7,7 +7,7 @@
  */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
@@ -17,7 +17,22 @@ import { projectFiles, runsInNode, runsInWorkbench } from './native-project.ts';
 
 /** `node:assert`'s own failures: jest quotes the program's line, no frame of rifty's. */
 const ASSERTS = join(process.cwd(), 'tests/fixtures/assert-report/equal.test.js');
-const LINES = ['npx jest', 'npx jest --runInBand --coverage', 'npm test -- -t typed'];
+/** One test file that lets everything go and one that stays reachable: `--detectLeaks` tells them apart by `gc()`. */
+const LEAKS = join(process.cwd(), 'tests/fixtures/expose-gc');
+const LINES = [
+  'npx jest',
+  'npx jest --runInBand --coverage',
+  'npm test -- -t typed',
+  'npx jest --detectLeaks lets-go holds-on',
+  'node --expose-gc line.cjs',
+  'node line.cjs',
+];
+
+async function leakFiles(): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const file of await readdir(LEAKS)) files[file] = await readFile(join(LEAKS, file), 'utf8');
+  return files;
+}
 
 test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
   test.setTimeout(300_000);
@@ -28,9 +43,14 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
     'syntax-call.test.cjs': "test('is not run', () => {\n  expect(1).toBe(1\n});\n",
     'syntax-const.test.cjs': 'const answer\nexpect(answer).toBe(1);\n',
     'equal.test.js': await readFile(ASSERTS, 'utf8'),
+    ...(await leakFiles()),
   };
   const expected = await runsInNode(files, LINES, baseURL);
-  expect(expected[0]?.err.at(-1)).toContain('Tests:       15 failed, 9 passed, 24 total');
+  expect(expected[0]?.err.at(-1)).toContain('Tests:       15 failed, 11 passed, 26 total');
+  expect(expected[3]?.err.join('\n')).toMatch(
+    /FAIL .*holds-on.*suite is leaking memory.*PASS .*lets-go/s,
+  );
+  expect(expected[4]?.out).toBe('function undefined undefined true\n');
   expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
 });
 

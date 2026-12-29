@@ -11,6 +11,7 @@ const HOST = {
   acorn: ['parse'],
   '../../internal/error-stack-hook.ts': [
     'addMessageRewrite',
+    'noteContextHook',
     'restoreMessage',
     'setScriptText',
     'setSourceColumn',
@@ -27,6 +28,7 @@ const HOST = {
   '../host-async-hold.ts': ['maskContextText', 'maskSource', 'unmaskSource', 'wrapFunction'],
   '../process-bootstrap-identity.ts': ['readActiveNodeProcess'],
   '../util-types.ts': ['isModuleNamespaceObject'],
+  '../../internal/v8-flags.ts': ['defineGc'],
   './callsite-projection.ts': ['sourceColumn'],
   './realm-snapshot.ts': ['realmGlobals', 'realmMembers'],
   './script-offsets.ts': ['hostScriptSourceURL'],

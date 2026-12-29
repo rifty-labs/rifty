@@ -48,7 +48,7 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `url` | 1 | fileURLToPathBuffer |
 | `util` | 15 | _errnoException _exceptionWithHostPort _extend convertProcessSignalToExitCode getSystemErrorMap getSystemErrorName getSystemErrorMessage isArray toUSVString transferableAbortSignal transferableAbortController MIMEType MIMEParams diff setTraceSigInt |
 | `util/types` | 2 | isExternal isFloat16Array |
-| `v8` | 15 | cachedDataVersionTag getHeapSnapshot getHeapCodeStatistics getCppHeapStatistics setFlagsFromString takeCoverage stopCoverage writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile |
+| `v8` | 13 | cachedDataVersionTag getHeapCodeStatistics getCppHeapStatistics takeCoverage stopCoverage writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile |
 | `vm` | 2 | createScript measureMemory |
 | `worker_threads` | 10 | isInternalThread moveMessagePortToContext resourceLimits postMessageToThread threadName SHARE_ENV workerData setEnvironmentData getEnvironmentData locks |
 

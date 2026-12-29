@@ -7,7 +7,7 @@
  */
 
 import { asyncContext } from '@riftydev/io/internal';
-import { restoreMessage } from '../../internal/error-stack-hook.ts';
+import { noteContextHook, restoreMessage } from '../../internal/error-stack-hook.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
@@ -340,6 +340,8 @@ export class ScopeContext {
         const kept = typeof callee === 'function' || (optional && absent);
         return kept ? callee : notCallable(name);
       },
+      /** What the code gives `Error.prepareStackTrace`. */
+      p: (hook: unknown) => noteContextHook(context, hook),
       /** A caught error. */
       m: restoreMessage,
       v(): void {

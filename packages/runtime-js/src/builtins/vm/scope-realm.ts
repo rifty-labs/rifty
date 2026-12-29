@@ -6,6 +6,7 @@
 
 import { noteBuiltInPrototype } from '@riftydev/io/internal';
 import { installedProxyIdentity } from '../../internal/proxy-identity.ts';
+import { defineGc } from '../../internal/v8-flags.ts';
 import { maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import type { ContextCodeGeneration } from './types.ts';
@@ -125,6 +126,7 @@ export function defineBuiltins(
         : { ...descriptor, enumerable: false },
     );
   }
+  defineGc(inner);
   return { eval: contextEval, functions };
 }
 

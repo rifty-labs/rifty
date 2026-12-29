@@ -1,0 +1,1 @@
+- `node --expose-gc` and `v8.setFlagsFromString('--expose-gc')` give a `gc()` that collects: `jest --detectLeaks` and tests for leaks with `jest-leak-detector` work.

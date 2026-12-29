@@ -21,6 +21,8 @@ export interface NodeCommandLine {
   readonly gap: string | null;
   /** The options that asked for what the program runs without, and what that is. */
   readonly undelivered: ReadonlyMap<string, string>;
+  /** Not among `values`: V8's own. */
+  readonly exposeGc: boolean;
 }
 
 interface V8Argument {
@@ -42,6 +44,7 @@ interface Accumulator {
   error: string | null;
   gap: string | null;
   readonly undelivered: Map<string, string>;
+  exposeGc: boolean;
 }
 
 const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
@@ -145,6 +148,7 @@ function read(
       into.gap ??= token;
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });
+      if (name === '--expose-gc') into.exposeGc = !negated;
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
       continue;
     }
@@ -273,7 +277,14 @@ function readEnvironment(text: string, worker: boolean, into: Accumulator): void
 }
 
 function accumulator(): Accumulator {
-  return { values: new Map(), v8: [], error: null, gap: null, undelivered: new Map() };
+  return {
+    values: new Map(),
+    v8: [],
+    error: null,
+    gap: null,
+    undelivered: new Map(),
+    exposeGc: false,
+  };
 }
 
 /** `node <args>` under `NODE_OPTIONS=<nodeOptions>`: the environment's options first. */
@@ -292,6 +303,7 @@ export function parseNodeCommandLine(
     error: error === null ? checkV8(into.v8) : `node: ${error}\n`,
     gap: into.gap,
     undelivered: into.undelivered,
+    exposeGc: into.exposeGc,
   };
 }
 
