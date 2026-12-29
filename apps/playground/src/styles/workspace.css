@@ -119,7 +119,7 @@
 
 /* Keep source full width when there is only room for the two outputs side by side. */
 .rf-editorarea[data-output-row="true"] {
-  --rf-tabbar-h: 38px;
+  --rf-tabbar-h: var(--rf-consolehead-h);
   grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
   & .rf-preview__chrome {
     height: var(--rf-consolehead-h);
@@ -387,13 +387,17 @@ body.rf-resizing iframe {
 .rf-terminal-tab__close:hover,
 .rf-terminal-action:hover,
 .rf-console__toggle:hover,
-.rf-tab-action:hover {
+.rf-tab-action:enabled:hover {
   color: var(--rf-text);
   background: var(--rf-hover-2);
 }
 .rf-tabs__actions {
   display: flex;
   padding-left: 3px;
+}
+.rf-tab-action:disabled {
+  color: var(--rf-disabled);
+  cursor: progress;
 }
 .rf-tab-action {
   width: auto;

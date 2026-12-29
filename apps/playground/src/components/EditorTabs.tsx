@@ -8,13 +8,14 @@ import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
-function PreviewTabAction(props: { open(): void }) {
+function PreviewTabAction(props: { ready: boolean; open(): void }) {
   return (
     <button
       type="button"
       class="rf-tab-action"
       aria-label="Open preview in new tab"
-      title="Open preview in new tab"
+      disabled={!props.ready}
+      title={props.ready ? 'Open preview in new tab' : 'Waiting for a preview address'}
       onClick={() => props.open()}
     >
       <Icon name="external-link" size={14} />
@@ -32,7 +33,6 @@ export function EditorTabs(props: {
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
 }) {
-  const canOpenPreview = () => Boolean(props.previewUrl && props.onOpenPreviewTab);
   const persistenceAtRisk = (tab: EditorTab): boolean =>
     tab.kind === 'file' && props.persistenceAtRisk === true;
   const repeated = createMemo(() => {
@@ -144,11 +144,11 @@ export function EditorTabs(props: {
           <Icon name="chevron-down" class="rf-switcher__arrow" size={13} />
         </span>
       </Show>
-      {canOpenPreview() && (
+      <Show when={props.onOpenPreviewTab}>
         <div class="rf-tabs__actions">
-          <PreviewTabAction open={() => props.onOpenPreviewTab?.()} />
+          <PreviewTabAction ready={!!props.previewUrl} open={() => props.onOpenPreviewTab?.()} />
         </div>
-      )}
+      </Show>
     </div>
   );
 }

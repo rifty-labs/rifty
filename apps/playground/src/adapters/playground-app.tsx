@@ -1372,9 +1372,9 @@ export function App(props: AppProps) {
     setPaletteOpen(true);
   }
 
-  const detachedPreview = () =>
-    layout.mode() === 'editor' || layout.mode() === 'work' ? activePreview()?.url : undefined;
-  const openDetached = () => openPreviewTab(detachedPreview());
+  const offerDetached = () =>
+    hasPreview() && (layout.mode() === 'editor' || layout.mode() === 'work');
+  const openDetached = () => openPreviewTab(activePreview()?.url);
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
@@ -1659,8 +1659,8 @@ export function App(props: AppProps) {
                     readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
                   }
                   gitStatus={gitStatus}
-                  previewUrl={detachedPreview}
-                  onOpenPreviewTab={openDetached}
+                  previewUrl={() => activePreview()?.url}
+                  onOpenPreviewTab={offerDetached() ? openDetached : undefined}
                   onError={flashError}
                 />
               )}
@@ -1677,6 +1677,7 @@ export function App(props: AppProps) {
           }
           terminal={
             <BottomPanel
+              outputRow={layout.geometry().outputRow}
               actions={<TerminalToggle layout={layout} />}
               maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}

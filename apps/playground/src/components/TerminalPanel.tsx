@@ -48,6 +48,7 @@ export function TerminalPanel(props: {
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
   onLine(line: string, dims: TerminalDims): TerminalInputResult | Promise<TerminalInputResult>;
   active?: boolean;
+  outputRow?: boolean;
   completer?: TerminalCompleter;
   onCompletionError?(error: unknown): void;
   commandItems?: () => readonly string[];
@@ -348,6 +349,7 @@ export function TerminalPanel(props: {
       theme: preferredTerminalTheme(),
       fontFamily: MONO_FONT_STACK,
       ...TERMINAL_APPEARANCE,
+      fontSize: (width) => (props.outputRow && width < 450 ? 12 : TERMINAL_APPEARANCE.fontSize),
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
       onSignal: props.onSignal ? (signal) => props.onSignal?.(signal) : undefined,

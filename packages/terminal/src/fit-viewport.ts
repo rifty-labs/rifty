@@ -1,6 +1,9 @@
 import { FitAddon } from '@xterm/addon-fit';
 import type { IDisposable, Terminal } from '@xterm/xterm';
 
+/** CSS pixels, optionally derived from the mount's available width. */
+export type CellMetric = number | ((width: number) => number);
+
 /**
  * With scrollback, xterm keeps the cursor on its screen row when narrowing.
  * After a clear, this can push the start of a wrapped line above a nearly
@@ -8,7 +11,7 @@ import type { IDisposable, Terminal } from '@xterm/xterm';
  */
 export function fitViewport(
   term: Terminal,
-  tracking?: number | ((width: number) => number),
+  metrics: { fontSize?: CellMetric; letterSpacing?: CellMetric },
 ): IDisposable & { fit(): void } {
   const addon = new FitAddon();
   term.loadAddon(addon);
@@ -46,12 +49,15 @@ export function fitViewport(
   return {
     fit() {
       if (term.buffer.active.type === 'normal') release();
+      const width = term.element?.parentElement?.clientWidth ?? 0;
+      if (typeof metrics.fontSize === 'function') {
+        const size = metrics.fontSize(width);
+        if (term.options.fontSize !== size) term.options.fontSize = size;
+      }
       // xterm measures tracking in physical pixels, unlike fontSize.
+      const tracking = metrics.letterSpacing;
       if (tracking !== undefined) {
-        const spacing =
-          typeof tracking === 'function'
-            ? tracking(term.element?.parentElement?.clientWidth ?? 0)
-            : tracking;
+        const spacing = typeof tracking === 'function' ? tracking(width) : tracking;
         const dpr = term.element?.ownerDocument.defaultView?.devicePixelRatio ?? 1;
         const pixels = Math.sign(spacing) * Math.round(Math.abs(spacing) * dpr);
         if (pixels !== term.options.letterSpacing) term.options.letterSpacing = pixels;

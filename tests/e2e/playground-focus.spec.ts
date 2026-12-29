@@ -1,5 +1,10 @@
 import { type Locator, expect, test } from '@playwright/test';
-import { bootProjectFiles, openPresetForLane } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  openPresetForLane,
+  openShellTerminal,
+  runTerminalLineSettled,
+} from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -615,4 +620,71 @@ test('manual Split shares the available height evenly between source and output 
   const result = await output.boundingBox();
   expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
   await expect(page.getByTestId('terminal')).toBeInViewport();
+});
+
+test('starting the server reserves the preview action without moving file tabs on publication', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 740 });
+  await bootProjectFiles(page);
+  const link = page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' });
+  await expect(link).toBeEnabled({ timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('button', { name: 'Stop project' }).click();
+  await expect(link).toBeHidden();
+  const readings = await page.evaluateHandle(() => {
+    const samples: { width: number; disabled: boolean }[] = [];
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.rf-livepill[data-state=starting]')) return;
+      const tabs = document.querySelector('.rf-tabs')!;
+      const action = document.querySelector<HTMLButtonElement>('.rf-tabsbar .rf-tab-action');
+      samples.push({ width: tabs.clientWidth, disabled: action?.disabled === true });
+    });
+    observer.observe(document.querySelector('.rf-app')!, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['data-state', 'disabled'],
+      childList: true,
+    });
+    return { samples, observer };
+  });
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await expect(link).toBeEnabled({ timeout: 60000 });
+  const started = await readings.evaluate(({ samples, observer }) => {
+    observer.disconnect();
+    return samples;
+  });
+  const width = await page.locator('.rf-tabs').evaluate((el) => el.clientWidth);
+  expect(started.length).toBeGreaterThan(0);
+  expect(started.every((s) => s.width === width && s.disabled)).toBe(true);
+});
+
+test('a build keeps each output size together beside the page and reflows on expand', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+    timeout: 60000,
+  });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const handle = page.getByRole('separator', { name: 'Resize console and preview' });
+  await handle.press('Shift+ArrowUp');
+  await handle.press('Shift+ArrowUp');
+  await openShellTerminal(page);
+  await page.evaluate(() => document.fonts.ready);
+  await runTerminalLineSettled(page, 'vite build', 60000);
+  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+  const complete = async () =>
+    (await rows.allTextContents()).filter((row) => /^dist\/.*gzip:\s*\d+\.\d+ kB\s*$/.test(row))
+      .length;
+  await expect.configure({ soft: true }).poll(complete, { timeout: 2000 }).toBe(3);
+  await expect
+    .soft(rows.filter({ hasText: 'building client environment' }))
+    .toContainText('production...', { timeout: 1200 });
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect.poll(complete).toBe(3);
+  await expect(rows.first()).toHaveCSS('font-size', '13px');
+  await runTerminalLineSettled(page, 'echo still-working');
+  await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });

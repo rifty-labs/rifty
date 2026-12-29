@@ -22,6 +22,7 @@ import { Icon } from './icons.tsx';
 
 export function BottomPanel(props: {
   collapsed: boolean;
+  outputRow?: boolean;
   actions?: JSX.Element;
   maximized?: boolean;
   sessions: readonly TerminalSessionSnapshot[];
@@ -236,6 +237,7 @@ export function BottomPanel(props: {
                 data-active={id === props.activeSessionId}
               >
                 <TerminalSlot
+                  outputRow={props.outputRow}
                   testId={id === props.activeSessionId ? 'terminal' : undefined}
                   active={view() === 'terminal' && id === props.activeSessionId}
                   attach={(write) => props.attach(id, write)}

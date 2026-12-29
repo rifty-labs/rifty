@@ -113,3 +113,61 @@ for (const action of ['follow', 'widen', 'read history'] as const) {
     }
   });
 }
+
+test('responsive cell metrics keep pointer selection on the rendered word after a resize', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await gotoHarness(page);
+  await page.addStyleTag({ path: 'apps/playground/node_modules/@xterm/xterm/css/xterm.css' });
+  const terminal = await page.evaluateHandle(
+    async (root) => {
+      const { RiftyTerminal } = await import(`/@fs${root}/packages/terminal/src/index.ts`);
+      const el = document.createElement('div');
+      el.id = 'cells';
+      el.style.cssText = 'width:720px;height:150px';
+      document.body.append(el);
+      const term = new RiftyTerminal({
+        onInput: () => {},
+        copyOnSelect: true,
+        webgl: false,
+        fontSize: (width: number) => (width < 450 ? 12 : 13),
+        letterSpacing: (width: number) => (width < 450 ? -1 : 0),
+      });
+      term.mount(el);
+      term.write('src/assets/app.bundle.js          18.43 kB    built\n');
+      await term.snapshotBufferSettled();
+      return term;
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  try {
+    const host = page.locator('#cells');
+    const row = host.locator('.xterm-rows > div').filter({ hasText: 'built' });
+    for (const width of [390, 720]) {
+      await host.evaluate((el, w) => {
+        el.style.width = `${w}px`;
+      }, width);
+      await expect(row).toHaveCSS('font-size', width < 450 ? '12px' : '13px');
+      const point = await row.evaluate((el) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = text.nextNode(); node; node = text.nextNode()) {
+          const start = node.nodeValue?.indexOf('built') ?? -1;
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + 5);
+          const rect = range.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        }
+        throw new Error('output word missing');
+      });
+      await page.evaluate(() => navigator.clipboard.writeText(''));
+      await page.mouse.dblclick(point.x, point.y);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('built');
+    }
+  } finally {
+    await terminal.evaluate((t) => t.dispose());
+  }
+});

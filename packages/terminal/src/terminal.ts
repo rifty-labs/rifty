@@ -22,7 +22,7 @@ import {
 import { classifyClipboardKey } from './clipboard-keys.ts';
 import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
-import { fitViewport } from './fit-viewport.ts';
+import { type CellMetric, fitViewport } from './fit-viewport.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
 import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
@@ -383,9 +383,9 @@ export interface RiftyTerminalOptions {
   /** xterm theme override. Defaults to rifty's dark console palette. */
   theme?: ITheme;
   fontFamily?: string;
-  fontSize?: number;
+  fontSize?: CellMetric;
   /** Extra CSS pixels per cell, optionally based on the mount width. */
-  letterSpacing?: number | ((width: number) => number);
+  letterSpacing?: CellMetric;
   /** xterm line-height multiplier override (e.g. 19/12). Defaults to xterm's 1. */
   lineHeight?: number;
   cursorStyle?: ITerminalOptions['cursorStyle'];
@@ -477,7 +477,7 @@ export class RiftyTerminal {
       allowProposedApi: true,
       cursorBlink: true,
       fontFamily: opts.fontFamily ?? 'ui-monospace, "SF Mono", Menlo, monospace',
-      fontSize: opts.fontSize ?? 13,
+      fontSize: typeof opts.fontSize === 'number' ? opts.fontSize : 13,
       letterSpacing: typeof opts.letterSpacing === 'number' ? opts.letterSpacing : 0,
       lineHeight: opts.lineHeight ?? 1,
       theme: opts.theme ?? { background: '#0f1115', foreground: '#e6e6e6' },
@@ -541,7 +541,7 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    this.fit = fitViewport(this.term, this.opts.letterSpacing);
+    this.fit = fitViewport(this.term, this.opts);
     this.disposables.push(this.fit);
     this.loadWebglAddon();
     this.fit.fit();

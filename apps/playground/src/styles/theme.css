@@ -620,6 +620,8 @@ body {
 }
 @media (min-width: 600px) and (max-width: 940px) {
   .rf-header[data-tools="true"] {
+    height: 76px;
+    padding-block: 2px 4px;
     grid-template-columns: auto 174px minmax(0, 1fr);
   }
   .rf-header .rf-cmdbar {
