@@ -313,12 +313,13 @@ export function ProjectsTab(props: {
             type="button"
             class="rf-btn rf-btn--danger-outline"
             data-action="reset-browser-sandbox"
+            aria-describedby="rf-reset-effect"
             title="Delete browser sandbox state and reload"
             onClick={() => props.onResetSandbox()}
           >
             <Icon name="trash-bin" size={14} /> Reset sandbox
           </button>
-          <span>Deletes all projects and packages in this browser.</span>
+          <span id="rf-reset-effect">Deletes all projects and packages in this browser.</span>
         </div>
       </Show>
     </div>

@@ -50,7 +50,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const { width, height } = size();
     const rail = compact() || collapsed();
     const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
-    const minEditor = chat ? 500 : headerTools() ? 479 : 432;
+    const minEditor = !chat && headerTools() ? 479 : 500;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
     const maxSidebar = clampSize(
@@ -75,7 +75,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
       : outputRow
-        ? clampSize(Math.floor(height / 2) - 10, 162, 390)
+        ? clampSize(Math.floor(height / 2) - 12, 162, 390)
         : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {

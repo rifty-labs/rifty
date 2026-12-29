@@ -619,10 +619,23 @@ body {
   }
 }
 @media (min-width: 600px) and (max-width: 940px) {
+  :root {
+    --rf-header-h: 80px;
+    --rf-status-h: 28px;
+  }
   .rf-header[data-tools="true"] {
-    height: 76px;
-    padding-block: 2px 4px;
+    padding-block: 3px;
     grid-template-columns: auto 174px minmax(0, 1fr);
+  }
+  .rf-header .rf-project-save {
+    height: 28px;
+  }
+  .rf-header :is(.rf-cmdbar, .rf-share, .rf-chat-toggle),
+  .rf-header .rf-rail .rf-iconbtn {
+    height: 30px;
+  }
+  .rf-header .rf-views button {
+    height: 24px;
   }
   .rf-header .rf-cmdbar {
     width: 100%;
@@ -2243,6 +2256,7 @@ button.rf-status__item:disabled {
   left: 0;
 }
 .rf-status__language {
+  color: var(--rf-text-dim);
   padding-right: 5px;
   gap: 13px;
 }
@@ -2272,9 +2286,6 @@ button.rf-status__item:disabled {
 }
 .rf-status__export:enabled svg {
   color: var(--rf-accent);
-}
-.rf-status__reason {
-  color: var(--rf-text-faint);
 }
 .rf-browser-details {
   position: fixed;
@@ -2362,9 +2373,6 @@ button.rf-status__item:disabled {
   }
 }
 @media (max-width: 760px) {
-  .rf-status__reason span {
-    display: none;
-  }
   .rf-status__scope span {
     display: none;
   }
@@ -3004,27 +3012,32 @@ button.rf-status__item:disabled {
   gap: 8px;
   color: var(--rf-text-faint);
   font-size: 12.5px;
-  margin: 20px 10px 0;
-  padding: 22px 0;
+  margin: 14px 10px 0;
+  padding: 18px 0;
   border-top: 1px solid var(--rf-divider);
+}
+@media (min-width: 780px) {
+  .rf-projects__toolbar {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+  }
 }
 .rf-projects__toolbar button {
   background: transparent;
-  border-color: var(--rf-err-border);
+  border-color: var(--rf-line-strong);
   color: #ffabb0;
   padding: 6px 10px;
 }
 .rf-projects__toolbar button:hover {
   background: var(--rf-err-bg);
   color: var(--rf-err);
+  border-color: var(--rf-err-border);
 }
 .rf-projects__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
-}
-.rf-projects__grid:has(.rf-pcard--new) {
-  padding-bottom: 14px;
 }
 .rf-scratch + .rf-projects__grid {
   margin-top: 3px;

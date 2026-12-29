@@ -140,16 +140,10 @@ export function StatusBar(props: {
         class="rf-status__item rf-status__export"
         onClick={() => props.onExport?.()}
         disabled={props.exportDisabled}
-        aria-label={props.exportDisabled && props.onStop ? 'Export. Stop to export' : undefined}
         title={exportTitle()}
       >
-        <Icon name="file-arrow-down" size={14} />
-        <span>Export</span>
-        <Show when={props.exportDisabled && props.onStop}>
-          <span class="rf-status__reason">
-            (stop <span>project </span>first)
-          </span>
-        </Show>
+        <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
+        <span>{props.exportDisabled && props.onStop ? 'Stop to export' : 'Export'}</span>
       </button>
       <button
         type="button"

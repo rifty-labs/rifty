@@ -688,3 +688,91 @@ test('a build keeps each output size together beside the page and reflows on exp
   await runTerminalLineSettled(page, 'echo still-working');
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });
+
+test('a compact toolbar separates the save action from the next row', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// edited\n');
+  const save = page.getByRole('button', { name: 'Save scratch project' });
+  await expect(save).toBeVisible();
+  for (const width of [620, 720, 800]) {
+    await page.setViewportSize({ width, height: 760 });
+    const view = (await page.getByRole('group', { name: 'Workspace view' }).boundingBox())!;
+    const action = (await save.boundingBox())!;
+    expect.soft(view.y - action.y - action.height, String(width)).toBeGreaterThanOrEqual(6);
+  }
+});
+
+test('the compact preview link and laptop layout leave space for the editor tabs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' });
+  const link = page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' });
+  await expect(link).toBeEnabled({ timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  const last = tabs.getByRole('tab').last();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  const tab = (await last.boundingBox())!;
+  const button = (await link.boundingBox())!;
+  expect.soft(button.x - tab.x - tab.width).toBeGreaterThanOrEqual(8);
+  for (const width of [620, 941, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect.soft(tabs).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .configure({ soft: true })
+      .poll(() => tabs.evaluate((el) => el.clientWidth), { timeout: 1000, message: String(width) })
+      .toBeGreaterThanOrEqual(500);
+    await expect.soft(last).toBeInViewport({ ratio: 0.99, timeout: 1000 });
+  }
+});
+
+test('the footer states the export prerequisite once and keeps the storage warning separate', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const footer = page.locator('.rf-statusbar');
+  const exportStatus = footer.getByRole('button', { name: /Stop to export/ });
+  await expect(exportStatus).toBeDisabled({ timeout: 60000 });
+  expect.soft(await exportStatus.innerText()).toBe('Stop to export');
+  await expect(footer.locator('[data-storage-badge]')).toContainText(
+    /persistent|may be cleared|unknown/i,
+  );
+  await page.getByRole('button', { name: 'Stop project' }).click();
+  await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+});
+
+test('the global reset stays with its warning and outside the active project menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  await launcher
+    .getByRole('button', { name: 'Project actions', exact: true })
+    .click({ timeout: 60000 });
+  const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  const effect = launcher.getByText('Deletes all projects and packages in this browser.');
+  const menu = launcher.locator('.rf-projects__rowmenu');
+  await expect
+    .soft(reset)
+    .toHaveAccessibleDescription('Deletes all projects and packages in this browser.', {
+      timeout: 1000,
+    });
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(menu).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+    const text = (await effect.boundingBox())!;
+    const button = (await reset.boundingBox())!;
+    expect.soft(Math.abs(text.y + text.height / 2 - button.y - button.height / 2)).toBeLessThan(1);
+    expect.soft(text.x).toBeGreaterThan(button.x + button.width);
+    expect.soft(text.x + text.width).toBeLessThan((await menu.boundingBox())!.x);
+  }
+});
