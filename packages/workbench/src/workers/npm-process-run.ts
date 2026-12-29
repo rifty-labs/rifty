@@ -1,6 +1,7 @@
 /** rifty's own npm inside the npm process of a guest: its scripts start as npm starts them. */
 import { loadBuiltin } from '@riftydev/io';
 import type { ProcessExit } from '@riftydev/shell';
+import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { type NpmInstallCall, installInOwner } from './npm-install-route.ts';
@@ -51,6 +52,10 @@ export async function runNpmHere(
   proc: NodeJS.Process,
   owner: NpmInstallCall,
 ): Promise<number> {
+  // As a Node process at its start: a script may run in another directory.
+  const { NODE_V8_COVERAGE: coverage } = proc.env;
+  if (coverage)
+    proc.env.NODE_V8_COVERAGE = isAbsolute(coverage) ? coverage : joinPath(proc.cwd(), coverage);
   const given = { cwd: proc.cwd(), env: { ...(proc.env as Record<string, string>) } };
   const npm = createNpmScriptShellCommand(
     {
