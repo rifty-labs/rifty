@@ -28,9 +28,7 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | a `fetch` line for `refs/pull/*`, `refs/notes/*`, for `refs/tags/*` without `--tags` | brings them | 0, brings none |
 | a line without `+` onto a tag that is here (`refs/heads/main:refs/tags/v1`) | 1, `would clobber existing tag` | 0, the tag moves: a commit only it named is lost |
 | branches into `refs/tags/*`, the server has a tag of that name | 128, `Cannot fetch both …` | 0, the branch goes there; `-p` prunes |
-| `git fetch -p` with `+refs/heads/v*:refs/tags/v*` | deletes tags no branch feeds; one the server has is there afterwards, but not with `--tags` or `tagOpt = --no-tags` | deletes none |
-| `git fetch -p` with `+refs/heads/*:refs/tags/*`, the server has the tag | the same | deletes it |
-| `git fetch -p`, a line without a source (`:refs/heads/main`) | deletes `main` and fails to bring it | brings it |
+| `git fetch -p` with such a line, the server has the tag | the tag is there afterwards, but not with `--tags` or `tagOpt = --no-tags` | deletes it |
 | `HEAD` on a branch that is a symbolic ref, or `ref:` and two blanks in `.git/HEAD`; a branch whose file is a link to the current one's (none is made by rifty's git) | 128; the branch alone moves | 0, the current branch moves |
 | `git fetch --depth 1`, the branch here is just behind that commit | 1, `[rejected]` | 0, moves forward |
 | `fetch = +refs/tags/x:refs/heads/y`, an annotated tag | 1, `y` stays | 0, `y` names the tag |

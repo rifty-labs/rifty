@@ -116,9 +116,6 @@ export async function mapFetched(
   }
   const isStale = (ref: string) => {
     const from = pairs.flatMap(({ branch, kept }) => mapRef(kept, branch, ref) ?? []);
-    // Of tags only those of a line for all under a name, as isomorphic-git: git brings many again.
-    const isAsked = pairs.some(({ kept }) => kept.endsWith('/*') && mapRef(kept, kept, ref));
-    if (isTag(ref) && !isAsked) return false;
     return from.length > 0 && !from.some((source) => listed.has(source) || leftOut(source));
   };
   const stale = [...refs].flatMap(([ref, { target }]) =>
@@ -153,8 +150,6 @@ export async function judgeMoves(
   // Of the column of sources. git leaves out a pair too long for 80 columns.
   let width = 10;
   for (const [ref, { source, oid, old, force }] of moves) {
-    // `--prune-tags` may have deleted the tag by then.
-    if (oid !== undefined && oid === old && isTag(ref)) written.push([ref, oid]);
     if (oid === undefined || oid === old) continue;
     const [from, to] = [short(source), short(ref)];
     if (source !== 'HEAD' && from.length + to.length + 25 < 80)
