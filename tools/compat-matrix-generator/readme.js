@@ -22,7 +22,7 @@ from test RESULTS is tracked in \`docs/backlog/toolchain-build/compat-matrix-tes
 - [package-tooling.md](./package-tooling.md) — real package CLIs in the browser shell (Prettier, ESLint, typed \`typescript-eslint\`)
 - [esbuild-js-api.md](./esbuild-js-api.md) — the requested version of upstream esbuild-wasm with and without COI; what is left out without COI (ADR-0539, ADR-0543)
 - [lightningcss.md](./lightningcss.md) — COI range twin over upstream lightningcss-wasm (parity vs native Node 24; \`projectRoot\` hash ceiling), no-COI exact 1.32.0; node-entry/version/acquisition refusals, missing CLI/types (ADR-0543/0361/0371)
-- [sass-embedded.md](./sass-embedded.md) — exact sass-embedded 1.100.0 facade over the exact pure-JS Sass twin; direct construction, initialized-compiler reflection, CLI/watch/types gaps, and the sync-importer divergence stay visible (ADR-0344)
+- [sass-embedded.md](./sass-embedded.md) — sass-embedded of the version asked for as a facade over the pure-JS sass of that version; direct construction, initialized-compiler reflection, CLI/watch/types gaps, and the sync-importer divergence stay visible (ADR-0344)
 - [git.md](./git.md) — git over the VFS (isomorphic-git, ADR-0167); offline-faithful porcelain + smart-HTTP network ceiling
 - [vite-command.md](./vite-command.md) — playground \`vite\` command through the installed \`.bin\` CLI (ADR-0174)
 - [vitest.md](./vitest.md) — \`vitest run\` for exactly vitest 4.1.11 on Vite 8.4.1 in the browser shell (COI), both pools; unclaimed modes and versions stay loud or ⚠️

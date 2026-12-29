@@ -86,7 +86,7 @@ export const LIGHTNINGCSS_ALIAS_CJS = `module.exports = require('lightningcss-wa
 export const SASS_EMBEDDED_FACADE_PACKAGE = JSON.stringify(
   {
     name: 'sass-embedded',
-    version: '1.100.0',
+    version: '$version',
     main: 'dist/lib/index.js',
     exports: {
       import: { default: './dist/lib/index.mjs' },
@@ -366,15 +366,15 @@ for (const [key, value] of Object.entries(sass)) {
   if (!DEAD_EXPORTS.has(key)) facade[key] = value;
 }
 
-facade.info = 'sass-embedded\\t1.100.0';
+facade.info = 'sass-embedded\\t$version';
 facade.compile = (...args) => syncCall(() => sass.compile(...adaptCompileArgs(args)), 'Sync');
 facade.compileAsync = (...args) => asyncCall(() => sass.compileAsync(...adaptCompileArgs(args)), 'Async');
 facade.compileString = (...args) => syncCall(() => sass.compileString(...adaptCompileArgs(args)), 'Sync');
 facade.compileStringAsync = (...args) => asyncCall(() => sass.compileStringAsync(...adaptCompileArgs(args)), 'Async');
-facade.renderSync = (options) => syncCall(() => sass.renderSync(legacyOptions(options)), 'Sync');
-facade.render = (options, callback) => sass.render(legacyOptions(options), (error, result) => callback(error == null ? null : adaptFailure(error, 'Async'), result));
+if (sass.renderSync) facade.renderSync = (options) => syncCall(() => sass.renderSync(legacyOptions(options)), 'Sync');
+if (sass.render) facade.render = (options, callback) => sass.render(legacyOptions(options), (error, result) => callback(error == null ? null : adaptFailure(error, 'Async'), result));
 
-Object.defineProperties(facade, {
+if (sass.initCompiler) Object.defineProperties(facade, {
   Compiler: {enumerable: true, configurable: true, get() { return Compiler; }},
   AsyncCompiler: {enumerable: true, configurable: true, get() { return AsyncCompiler; }},
   initCompiler: {enumerable: true, configurable: true, get() { return initCompiler; }},
@@ -420,6 +420,7 @@ export const {
   SassList,
   SassMap,
   SassMixin,
+  SassModule,
   SassNumber,
   SassString,
   TRUE,
@@ -590,31 +591,18 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
     {
       schema: 2,
       id: 'rifty.shadow-substitution.sass-embedded.v2',
-      trigger: { name: 'sass-embedded', version: '1.100.0' },
-      admission: {
-        kind: 'exact-only',
-        unsupportedFeature: 'sass-embedded.version',
-      },
+      trigger: { name: 'sass-embedded', version: '$version' },
+      admission: { kind: 'requested-range', unsupportedFeature: 'sass-embedded.version' },
       acquisition: {
         kind: 'registry',
         name: 'sass',
-        version: '1.100.0',
-        dependencyProjection: {
-          dependencies: {
-            chokidar: '^5.0.0',
-            immutable: '^5.1.5',
-            'source-map-js': '>=0.6.2 <2.0.0',
-          },
-          optionalDependencies: {},
-          omittedOptionalDependencies: { '@parcel/watcher': '^2.4.1' },
-          peerDependencies: {},
-          bundledDependencies: [],
-          unsupportedFeature: 'sass-embedded.acquisition',
-        },
+        version: '$version',
+        dependencyProjection: null,
+        leftOut: ['@parcel/watcher'],
       },
       materialization: {
         name: 'sass-embedded',
-        version: '1.100.0',
+        version: '$version',
         bin: { sass: 'dist/bin/sass.js' },
         files: [
           file('dist/bin/sass.js', SASS_EMBEDDED_FACADE_BIN),

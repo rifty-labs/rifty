@@ -98,3 +98,13 @@ and working upstream behavior while still missing unenumerated inputs.
 - Unknown nested behavior is neither silently advertised as parity nor rejected
   because a fixture omitted it. Findings follow the repository's RED-first
   fidelity process.
+
+## Corrections (active)
+
+- 2026-12-29 — the facade is of the version asked for, over `sass` of that version, as esbuild's (ADR-0543): "materialize
+  `sass-embedded@1.100.0`", "every request other than literal `1.100.0` throws `sass-embedded.version`" and "the facade
+  remains version-exact" no longer hold. Why: an exact pin of a project (Angular 22.3.2: 1.108.2) could not install, and
+  the same facade over the other versions behaves as the native package does. Measured on Node v24.16.0 with the shared
+  probe: 1.108.2 and 1.109.0 equal; what differs in 1.77.8 to 1.100.0, 2.0.1 and 2.3.0 is in
+  `docs/public/compat/sass-embedded.md`. The suite holds 1.100.0 and 1.108.2. What a `sass` depends on comes from its own
+  manifest; `@parcel/watcher` is left out by name. Before 1.70 there are no compiler exports, as in the native one.

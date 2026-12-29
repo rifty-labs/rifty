@@ -956,7 +956,7 @@ describe('shadow recipe v2 data authority', () => {
     }
   });
 
-  it('owner-decodes the official Sass manifest into retained and omitted acquisition policy', () => {
+  it('leaves out what is optional to the official Sass, and takes the rest from its manifest', () => {
     const sass = builtinShadowSubstitutionCatalog.recipes.find(
       (recipe) => recipe.trigger.name === 'sass-embedded',
     );
@@ -967,18 +967,12 @@ describe('shadow recipe v2 data authority', () => {
     expect(sass.acquisition).toEqual({
       kind: 'registry',
       name: sassRegistryGolden.name,
-      version: sassRegistryGolden.version,
-      dependencyProjection: {
-        dependencies: sassRegistryGolden.dependencies,
-        optionalDependencies: {},
-        omittedOptionalDependencies: sassRegistryGolden.optionalDependencies,
-        peerDependencies: sassRegistryGolden.peerDependencies,
-        bundledDependencies: sassRegistryGolden.bundleDependencies,
-        unsupportedFeature: 'sass-embedded.acquisition',
-      },
+      version: '$version',
+      dependencyProjection: null,
+      leftOut: Object.keys(sassRegistryGolden.optionalDependencies),
     });
     expect(Object.isFrozen(sass)).toBe(true);
-    expect(Object.isFrozen(sass.acquisition.dependencyProjection)).toBe(true);
+    expect(Object.isFrozen(sass.acquisition.leftOut)).toBe(true);
   });
 
   it('exports one owner-decoded builtin object and no generic decoder through a package barrel', () => {
@@ -1046,7 +1040,7 @@ describe('shadow recipe v2 data authority', () => {
       {
         id: 'rifty.shadow-substitution.sass-embedded.v2',
         schema: 2,
-        admission: { kind: 'exact-only', unsupportedFeature: 'sass-embedded.version' },
+        admission: { kind: 'requested-range', unsupportedFeature: 'sass-embedded.version' },
       },
     ]);
   });

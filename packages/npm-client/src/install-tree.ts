@@ -219,7 +219,8 @@ const NOTHING: ReadonlySet<string> = new Set();
 const omittedBy = ({ acquisition }: BuiltinShadowSubstitutionRecipe): ReadonlySet<string> =>
   new Set(
     acquisition.kind === 'registry'
-      ? Object.keys(acquisition.dependencyProjection?.omittedOptionalDependencies ?? {})
+      ? (acquisition.leftOut ??
+          Object.keys(acquisition.dependencyProjection?.omittedOptionalDependencies ?? {}))
       : [],
   );
 
