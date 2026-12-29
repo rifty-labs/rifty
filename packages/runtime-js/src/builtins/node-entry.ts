@@ -17,7 +17,7 @@
  * VFS sync mirror and the Node `process` shim are already installed.
  */
 
-import { NotImplementedError, primordials } from '@riftydev/io';
+import { NotImplementedError, loadBuiltin, primordials } from '@riftydev/io';
 import { resetCpuTime, startCpuTime } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
@@ -28,6 +28,8 @@ import {
 import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
 import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import { nodeOptionsFile } from '../internal/node-options/index.ts';
+import type { ScriptTools } from '../internal/node-options/run-script.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { noteRejection } from '../internal/throw-place.ts';
@@ -287,6 +289,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   // loads none (Node), its module loads them in `runNodeEvalModule`.
   const imports = opts.kind !== 'worker-eval' && options.imports.length > 0;
   let origin: UncaughtOrigin = imports ? 'unhandledRejection' : 'uncaughtException';
+  const run = options.values.get('--run');
+  if (typeof run === 'string')
+    return nodeOptionsFile().runScript(
+      {
+        process: globalThis.process as unknown as ScriptTools['process'],
+        fs: loadBuiltin('fs') as unknown as ScriptTools['fs'],
+        spawn: (loadBuiltin('child_process') as unknown as ScriptTools).spawn,
+      },
+      run,
+    );
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime

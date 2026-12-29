@@ -1,0 +1,1 @@
+- `node --run <script>` runs a script of the nearest `package.json` as Node 24.16 does (`npm start` of uptime-kuma is one); it was `Not implemented: node.option.--run`. Its code is in `node-options.js`.

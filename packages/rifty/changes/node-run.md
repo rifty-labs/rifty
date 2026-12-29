@@ -1,0 +1,1 @@
+- `node --run <script>` works, with and without cross-origin isolation.

@@ -121,7 +121,14 @@ describe('classifyNodeInvocation', () => {
   it("Node's order, whatever the line's: a refusal, --run, --version, --completion-bash, --v8-options, --help", () => {
     const line = (...args: string[]) => classifyNodeInvocation(args);
     expect(line('--version', '--bogus')).toEqual(badOption('--bogus'));
-    expect(() => line('--version', '--run', 'x')).toThrow('node.option.--run');
+    expect(line('--version', '--run', 'x', '--inspect-port=1', 'y', '--', '-a', '--')).toEqual({
+      kind: 'eval',
+      source: '',
+      print: false,
+      execArgv: ['--version', '--run', 'x', '--inspect-port=1'],
+      scriptArgs: ['--', '-a', '--'],
+    });
+    expect(line('--run', 'x', 'y')).toMatchObject({ scriptArgs: [] });
     expect(line('--v8-options', '--completion-bash', '-v')).toEqual({ kind: 'version' });
     expect(() => line('--v8-options', '--completion-bash')).toThrow('--completion-bash');
     expect(line('-h', '--v8-options', '--import', './a.mjs')).toEqual({ kind: 'v8Options' });

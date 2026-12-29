@@ -145,7 +145,7 @@ const NAMES: Record<NodeOptionType, string> = {
     localstorage-file. trace-event-file-pattern^. trace-event-categories^ report-dir^.
     test-global-setup* openssl-config^ report-filename^. tls-cipher-list^ trace-require-module
     test-shard* use-largepages^. watch-kill-signal* redirect-warnings icu-data-dir^ heap-prof-name.
-    title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
+    title^* tls-keylog cpu-prof-name. run!^* experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
   list: `test-skip-pattern* test-coverage-exclude. experimental-loader allow-fs-read allow-fs-write
     conditions* test-coverage-include. import* test-reporter-destination* watch-path*
