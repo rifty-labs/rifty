@@ -112,7 +112,7 @@ export function collectCoverage(
     };
     if (root.count > 0) ran.add(covered);
     let compiled: CoveredFunction | undefined = covered;
-    while (compiled && !ran.has(compiled)) compiled = compiled.with;
+    while (compiled && !ran.has(compiled)) compiled = compiled.eagerIn;
     const isBlockCoverage = compiled !== undefined;
     const blocks = isBlockCoverage
       ? rangesOf(

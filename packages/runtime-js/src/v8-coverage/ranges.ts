@@ -31,7 +31,7 @@ export interface CoveredFunction {
   readonly at: number;
   readonly slots: Slot[];
   /** V8 compiles it at once, with this one: it has block coverage before its first call. */
-  with?: CoveredFunction;
+  eagerIn?: CoveredFunction;
 }
 
 export interface CoveragePlan {
@@ -329,7 +329,8 @@ export function planCoverage(
         // Never counted.
         if (claim(node.end) && !last) slot(node.end, -1);
         if (node.type === 'BreakStatement' && dead === 0) {
-          const target = targets.findLast(({ label }) => label === node.label?.name);
+          let target: (typeof targets)[number] | undefined;
+          for (const one of targets) if (one.label === node.label?.name) target = one;
           if (target) target.left = true;
         }
         if (node.type === 'ContinueStatement' && dead === 0) {
@@ -658,7 +659,7 @@ export function planCoverage(
       if (all.length === 0) return;
       const first = all[0] as Node;
       const { at } = enter(called, first.start, tail(all[all.length - 1] as Node));
-      own.with = outer;
+      own.eagerIn = outer;
       open(first, at);
       for (const field of all)
         if (field.type === 'StaticBlock') list(field.body, true);
@@ -704,7 +705,7 @@ export function planCoverage(
       open = 0;
     }
     const { at } = enter(name, start, node.end);
-    if (eager.has(node.start)) own.with = outer;
+    if (eager.has(node.start)) own.eagerIn = outer;
     for (const parameter of node.params) naming(() => visit(parameter));
     const { body: block } = node;
     if (block.type === 'BlockStatement') {
