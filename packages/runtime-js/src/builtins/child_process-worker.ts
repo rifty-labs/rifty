@@ -279,8 +279,9 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
     return undefined;
   // The process's own size, as the tty's winsize: no stream is read on a spawn.
   const screen = process?.[TTY_SCREEN];
-  // Any TTY fd: Node's child resets the tty through it at exit.
-  const mode = stdinIsTTY || stdoutIsTTY || stderrIsTTY ? process?.[TTY_MODE] : undefined;
+  // Any TTY fd: Node's child resets the tty through it at exit, and hears its resizes.
+  const onTerminal = stdinIsTTY || stdoutIsTTY || stderrIsTTY;
+  const mode = onTerminal ? process?.[TTY_MODE] : undefined;
   const refused = refusesRawMode(mode);
   const rawModeRefused = refused && stdinIsTTY;
   const post = refused ? undefined : mode;
@@ -295,7 +296,7 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
       ...(rawModeRefused ? { rawModeRefused } : {}),
     },
     ...(post ? { post } : {}),
-    ...((stdoutIsTTY || stderrIsTTY) && screen ? { onResize: screen.onResize } : {}),
+    ...(onTerminal && screen ? { onResize: screen.onResize } : {}),
   };
 }
 

@@ -28,6 +28,14 @@ terminal in both, rifty refuses by name:
 - `tty.WriteStream(1)` in a `worker_threads` thread → `tty.WriteStream`; `tty.isatty(1)` is false there
   (Node: true).
 
+Small differences of a program's own `tty.WriteStream` (Node v24.16.0 → rifty):
+
+- `w.end('x', cb); process.nextTick(() => w.destroy())`: `cb` gets `ERR_STREAM_DESTROYED`, no `finish`
+  → `finish`, `cb` without an error (the bytes are out in both).
+- `spawn(…, { stdio: [new WriteStream(0), …] })`: the child's fd 0 is the terminal → the writer fails with
+  `tty.WriteStream.read`, the child reads a pipe.
+- A subclass's `_write` under `cork()`: skipped for the socket's `_writev` → called per chunk.
+
 Linux PTY, Node v24.16.0. At `ready`, type x, then y after the first report.
 
 ```sh

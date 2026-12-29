@@ -10,8 +10,8 @@ const c: ParityCase = {
     readline.clearLine = function (stream, dir, done) {
       return this.cursorTo(stream, 0) && clearLine(stream, dir, done);
     };
-    console.log(process.stdout.clearLine(0));
-    console.log(require('node:tty').WriteStream(1).clearLine(1));
+    console.log(String(process.stdout.clearLine(0)));
+    console.log(String(require('node:tty').WriteStream(1).clearLine(1)));
   `,
 };
 export default c;

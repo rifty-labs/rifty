@@ -15,7 +15,7 @@ export const TTY_STEP = '__RIFTY_TTY_STEP__';
  * leaves the mode alone and exits once its parent went raw; `resize` its size after the
  * next resize; `sigint` waits for a cooked Ctrl+C; `ref` raw, `unref()`/`ref()`, one key, then
  * ends on `unref()` alone (parity `process/tty-stdin-ref`); `prompt` one question over
- * `tty.WriteStream(0)`.
+ * `tty.WriteStream(0)`; `winch` that writer's size, refreshed on SIGWINCH.
  *
  * `!!x.isTTY`: a non-TTY stdio stream has no `isTTY` in Node 24.16.0 (undefined; rifty: own
  * false, `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `x.isTTY` when it
@@ -47,6 +47,15 @@ if (mode === 'late') {
     console.log('C key ' + k.toString('hex'));
     s.unref();
     setTimeout(() => console.log('C done'), 10);
+  });
+  process.stdout.write('${TTY_STEP}\\n');
+} else if (mode === 'winch') {
+  const w = new tty.WriteStream(0);
+  const hold = setInterval(() => {}, 1000);
+  process.once('SIGWINCH', () => {
+    w._refreshSize();
+    console.log('C winch ' + w.getWindowSize() + ' ' + new tty.WriteStream(0).columns);
+    clearInterval(hold);
   });
   process.stdout.write('${TTY_STEP}\\n');
 } else if (mode === 'prompt') {
@@ -238,6 +247,8 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   { argv: 'pipe-in shape', steps: [] },
   // Only fd 0 is the terminal: a writer opens on it, the question goes where the program sends it.
   { argv: 'pipe-out prompt', steps: keys('yes\r') },
+  // It hears the terminal's resize as well.
+  { argv: 'pipe-out winch', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
   // A tty.WriteStream as a child's stdio is its terminal fd.
   { argv: 'writers shape', steps: [] },
   // Under a raw parent, a child's setRawMode(false) is a no-op: its key arrives raw.

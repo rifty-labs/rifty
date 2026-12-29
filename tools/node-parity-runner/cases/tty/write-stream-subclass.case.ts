@@ -1,6 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// A subclass's hooks run, and its own socket members are read.
+// A subclass's hooks run, and its own socket members are read. Text alone is logged: a CI's env
+// makes Node colour values.
 const c: ParityCase = {
   kind: 'tty-keys',
   ttyKeys: [],
@@ -14,7 +15,7 @@ const c: ParityCase = {
     }
     const w = new Marked(1);
     w.write('x', () => calls.push('written'));
-    w.on('close', (failed) => console.log(w.bytesWritten, failed, calls.join()));
+    w.on('close', (failed) => console.log([w.bytesWritten, failed, calls].join(' ')));
     w.destroy();
   `,
 };

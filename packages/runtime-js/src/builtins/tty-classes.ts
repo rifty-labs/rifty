@@ -37,16 +37,14 @@ export interface TtyScreen {
   readonly rows: number;
   /** Hears each change of size; returns its removal. */
   onResize(listener: ResizeListener): () => void;
-  set(cols: number, rows: number): void;
+  /** Whether the size changed. */
+  set(cols: number, rows: number): boolean;
 }
 
-/** This process's terminal size: written by its bootstrap and its resize, nothing else. */
-export function setTtyScreen(proc: object, cols: number, rows: number): void {
+/** This process's terminal size: written by its bootstrap and its resize. Whether a known one changed. */
+export function setTtyScreen(proc: object, cols: number, rows: number): boolean {
   const held = (proc as { [TTY_SCREEN]?: TtyScreen })[TTY_SCREEN];
-  if (held) {
-    held.set(cols, rows);
-    return;
-  }
+  if (held) return held.set(cols, rows);
   const listeners = new Set<ResizeListener>();
   const screen = {
     cols,
@@ -56,13 +54,15 @@ export function setTtyScreen(proc: object, cols: number, rows: number): void {
       return () => void listeners.delete(listener);
     },
     set(next: number, nextRows: number) {
-      if (next === screen.cols && nextRows === screen.rows) return;
+      if (next === screen.cols && nextRows === screen.rows) return false;
       screen.cols = next;
       screen.rows = nextRows;
       for (const listener of [...listeners]) listener(next, nextRows);
+      return true;
     },
   };
   Object.defineProperty(proc, TTY_SCREEN, { value: screen, configurable: true });
+  return false;
 }
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
 /** A TTY stdin's event-loop hold: `ref()` passes true, `unref()` false. */
@@ -244,7 +244,7 @@ function openWriter(
   const proc = ttyProcess();
   const { stdin, stdout, stderr } = proc[PROCESS_FDS];
   const source = fd === 0 ? stdin : fd === 1 ? stdout : fd === 2 ? stderr : undefined;
-  if (!source || source.closed) initFailed();
+  if (fd > 2 || source?.closed) initFailed();
   if (!proc[TTY_FDS]?.[fd]) {
     const on = (fd === 1 ? stdout : stderr)?.on;
     if (fd === 0 ? stdin?.isFile() : typeof on === 'object' || typeof on === 'string') initFailed();
