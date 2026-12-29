@@ -14,7 +14,6 @@ interface Delivery {
   readonly host?: FetchHost;
   readonly fs: FsSync;
   readonly cachePrefix: string;
-  readonly flush: (dir: string) => Promise<boolean>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -153,7 +152,7 @@ export interface TwinDelivery {
 }
 
 export function createTwinDelivery(options: Delivery): TwinDelivery {
-  const { fs, flush, cachePrefix } = options;
+  const { fs, cachePrefix } = options;
   const { AbortController } = options.host ?? globalThis;
   const session = new AbortController();
   // A lock can request many different versions. Same fetch concurrency as the installer's.
@@ -169,10 +168,9 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(options, dir, rule, version)) || !(await flush(dir))) {
+    if (!(await verified(options, dir, rule, version))) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
-      if (!(await flush(dir))) throw Error('twin cache persistence failed');
       const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
@@ -186,11 +184,6 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         fs.writeFileSync(`${root}/${path}`, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-      if (!(await flush(dir))) {
-        resetVersion(fs, dir);
-        await flush(dir);
-        throw Error('twin cache persistence failed');
-      }
     }
     session.signal.throwIfAborted();
     return root;

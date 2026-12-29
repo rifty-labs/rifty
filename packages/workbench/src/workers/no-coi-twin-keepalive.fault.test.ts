@@ -55,7 +55,6 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
     fs,
     fs,
     TWIN_CACHE_PREFIX,
-    async () => undefined,
     () => JSON.stringify({ origin, base }),
     host,
   );

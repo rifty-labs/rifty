@@ -658,6 +658,7 @@ superseded.
 | 0580 §5 «the public inspect is main's», `emitterName`, and its inspect rows; 0577, 0590 inspect rows | 0663 / notes 2026-12-24 | Node's own `util.inspect` everywhere |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
+| 0614 «gate the mount on this version's subtree in the full persistence ledger», «only delivery gates on private cache failures» | note 2026-12-29 (§Corrections) | a verified package is released from the owner's store; the cache follows on the disk |
 | 0611 §Decision «the guard must start at the page revision and cover every subsequent revision» | 0741 / note 2026-12-29 (§Corrections) | a revision that changes nothing the page has is passed over |
 | 0611 §Decision «naming one visible regular file can carry that file» | 0741 / note 2026-12-29 (§Corrections) | one new link or empty directory too |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |

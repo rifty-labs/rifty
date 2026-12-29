@@ -156,7 +156,6 @@ async function ownerTwins() {
     syncMirror(),
     installContext.fs,
     TWIN_CACHE_PREFIX,
-    () => installContext.fs.flush(),
     () => httpRegistry,
     twinHost,
   );

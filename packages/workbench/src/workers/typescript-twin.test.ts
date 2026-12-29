@@ -68,13 +68,7 @@ describe('typescript twin', () => {
       '/app/main.js': 'x',
     });
     fs.symlinkSync('../typescript/bin/tsc', `${bin}/linked`);
-    const prepare = createTwinPreparation(
-      fs,
-      fs,
-      '/twins/',
-      async () => undefined,
-      () => undefined,
-    );
+    const prepare = createTwinPreparation(fs, fs, '/twins/', () => undefined);
     const names = async (entry: string) =>
       (await prepare('/app', entry)).results.map(({ name, version }) => `${name}@${version}`);
     for (const entry of [`${bin}/tsc`, `${bin}/linked`, `${DIR}/bin/tsc`])

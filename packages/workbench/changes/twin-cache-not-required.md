@@ -1,0 +1,1 @@
+- An install or a program no longer fails with `twin cache persistence failed` when the disk is slow or full: the wasm twin of `esbuild`, Rollup and others is used once it is downloaded and verified, and its cache is written behind it (ADR-0614).

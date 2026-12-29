@@ -220,7 +220,8 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
       },
       async flush(options) {
         const report = await inner.flush?.(options);
-        // Only delivery judges private cache persistence. The guest gate queries the full ledger.
+        // The private cache is downloaded again when it is lost: no program's receipt tells of it
+        // (ADR-0614). The guest gate queries the full ledger.
         if (
           report?.total &&
           !reportHasFailure(report, (path) => !path.startsWith(TWIN_CACHE_PREFIX))

@@ -1,0 +1,1 @@
+- Twin delivery releases a verified package without waiting for its cache to be saved; `createTwinDelivery` takes no `flush` (ADR-0614).

@@ -3,7 +3,6 @@ import type { Fetcher } from '@riftydev/npm-client';
 import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
-import { reportHasFailure } from '../glue/install-stamp.ts';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
 import { TWIN_PREFIX, contains, guestPrivateRoot } from './guest-layout.ts';
@@ -100,10 +99,6 @@ export function installProjectTwins(
       createTwinDelivery({
         fs: authority,
         cachePrefix: twinPrefix(projectRoot),
-        flush: async (dir) => {
-          const report = await authority.flush();
-          return !report || !reportHasFailure(report, (path) => contains(dir, path));
-        },
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),
       }),

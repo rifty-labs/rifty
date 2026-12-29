@@ -9,10 +9,10 @@ import {
   browserTwinLauncher,
   isBrowserTwinPackage,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
-import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import { installStampPath, reportHasFailure } from '../glue/install-stamp.ts';
+import { installStampPath } from '../glue/install-stamp.ts';
 import type { captureTwinHost } from './no-coi-install-context.ts';
 import { type PreparedTwins, invocationTwins } from './no-coi-twin-rules.ts';
 
@@ -117,7 +117,6 @@ export function createTwinPreparation(
   fs: FsSync,
   store: FsSync,
   cachePrefix: string,
-  flush: () => Promise<PersistFailureReport | undefined>,
   registry: () => string | undefined,
   host?: ReturnType<typeof captureTwinHost>,
 ) {
@@ -175,13 +174,6 @@ export function createTwinPreparation(
         fs: store,
         host,
         cachePrefix,
-        flush: async (dir) => {
-          const report = await flush();
-          return (
-            !report ||
-            !reportHasFailure(report, (path) => path === dir || path.startsWith(`${dir}/`))
-          );
-        },
         registry: twinRegistry(origin, base, host?.fetch),
         registryKey: JSON.stringify([origin, base]),
       });
