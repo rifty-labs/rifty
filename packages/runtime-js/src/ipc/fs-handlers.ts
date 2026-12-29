@@ -11,7 +11,7 @@
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { guardVfsMutations } from '@riftydev/vfs/internal';
-import { linkStore, retainOwner } from '@riftydev/vfs/internal';
+import { linkStore, retainOwner, storeSpace } from '@riftydev/vfs/internal';
 import { installFsFdHandlers } from './fs-fd-handlers.ts';
 import {
   FS_METHODS,
@@ -82,6 +82,7 @@ export function installRuntimeJsFsHandlers(
   const getVfs = (): FsSync => linkStore(realmVfs());
   installFsFdHandlers(dispatcher, getVfs, mutationGuard);
   dispatcher.register(FS_METHODS.writes, () => writes());
+  dispatcher.register(FS_METHODS.space, () => storeSpace());
   dispatcher.register(FS_METHODS.exists, (p) => getVfs().existsSync(str(obj(p), 'path')), {
     decodeBinaryRequest: decodeFsPathRequest,
   });

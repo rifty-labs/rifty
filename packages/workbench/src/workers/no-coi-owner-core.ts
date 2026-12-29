@@ -54,6 +54,7 @@ import {
   applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
+import type { NoCoiChildModule } from './no-coi-worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -94,13 +95,10 @@ let program: Promise<NoCoiOwnerProgram>;
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
 let programFailure: unknown;
 
-function fetchProgram(): void {
+function fetchProgram(loadChild: () => Promise<NoCoiChildModule>): void {
   // Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's
   // module too, or the first child waits for the network; if it fails, that child reports it.
-  const fetched = Promise.all([
-    composition.program(),
-    composition.childEntry().catch(() => null),
-  ]).then(
+  const fetched = Promise.all([composition.program(), loadChild().catch(() => null)]).then(
     ([module, child]) => {
       // Both realms' parts against the list, before anything installs: a mismatch fails every program.
       const found = module.check(composition.capabilities, module.list, child);
@@ -216,10 +214,8 @@ function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
 }
 
-/** `past`: also past the page's stop. */
-function post(message: ToolchainResult, past = false): void {
-  (past ? toPage : send)({ type: 'toolchain-result', result: message });
-}
+const answering = (to: typeof send) => (result: ToolchainResult) =>
+  to({ type: 'toolchain-result', result });
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
 async function flushMirror(): Promise<void> {
@@ -686,6 +682,8 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   }
   if (event.data?.type !== 'toolchain') return;
   const request = event.data.request as ToolchainRequest;
+  // Past the page's stop its own file calls alone are answered, as `fs-result`: no end the death made.
+  const post = answering(request.op === 'project-fs' ? toPage : send);
   const beside = request.op === 'project-fs' && besideCommand();
   if (busy !== null && !beside) {
     const error = new Error('another sandbox toolchain operation is already active');
@@ -694,12 +692,9 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     return;
   }
   if (!beside) busy = request.op;
-  // The page's own file call, as `fs-result`: no end the program's death made.
-  const files = request.op === 'project-fs';
   void dispatch(request)
     .then(
-      (value) =>
-        post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }, files),
+      (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
       (error: unknown) => {
         if (
           request.op === 'start-bin' &&
@@ -709,17 +704,14 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
         ) {
           closeToolchainWorker({ error: serializeRuntimeError(error) });
         } else
-          post(
-            {
-              id: request.id,
-              ok: false,
-              error: serializeRuntimeError(error),
-              ...(request.op === 'run-bin' && mustTerminate
-                ? { requiresTermination: true as const }
-                : {}),
-            },
-            files,
-          );
+          post({
+            id: request.id,
+            ok: false,
+            error: serializeRuntimeError(error),
+            ...(request.op === 'run-bin' && mustTerminate
+              ? { requiresTermination: true as const }
+              : {}),
+          });
       },
     )
     .finally(() => {
@@ -727,70 +719,79 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
-/** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
-export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
-  // One that disagrees with itself never opens: `createSandbox` rejects with its error.
-  const refused = compositionError(entryComposition);
-  if (refused) {
-    installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
-    return;
-  }
-  composition = entryComposition;
-  fetchProgram();
-  runtimeWorker = bootRuntimeWorker(
-    { load: async () => (await ownerProgram()).runtime },
-    composition.opfs,
-    () => (besideCommand() ? linkView(projectContext.host()) : undefined),
-    (within) => stopOwner(installContext.applicationFs, within),
-  );
-  installNoCoiChildFsOwner(
-    self,
-    (config) => {
-      httpRegistry = config;
-      void program.then(
-        // Without net nothing in this realm routes to it.
-        (ready) => ready.net?.installHttpRegistry(config),
-        // The program that needs it reports the failure.
-        () => {},
-      );
-    },
-    () => activeCommand?.allowedCommands,
-  );
-  twinHost = captureTwinHost(runtimeWorker.host);
-  getKernelHandlers().register('twin.prepare', async (request, caller) =>
-    (twins ?? (await ownerTwins())).child(request, caller),
-  );
-  getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
-    const url = noCoiNpmImageUrl();
-    if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
-    // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pending = new Promise<'pending'>((resolve) => {
-      timer = hostSetTimeout(() => resolve('pending'), 20_000);
+/**
+ * An owner module's `start`: the composition is the only list of capabilities, groups and parts this
+ * core runs with (ADR-0622); the dispatch hands `child`, the Worker entry's child stage. Until then
+ * nothing runs. The owner module calls it, and the body is in here, not in a function beside: the other
+ * forms built moved a chunk's imports in a host's Vite build (ADR-0622 2026-12-29).
+ */
+export function noCoiOwner(
+  entryComposition: NoCoiOwnerComposition,
+): (child: () => Promise<NoCoiChildModule>) => void {
+  return (child) => {
+    // One that disagrees with itself never opens: `createSandbox` rejects with its error.
+    const refused = compositionError(entryComposition);
+    if (refused) {
+      installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
+      return;
+    }
+    composition = entryComposition;
+    fetchProgram(child);
+    runtimeWorker = bootRuntimeWorker(
+      { load: async () => (await ownerProgram()).runtime },
+      composition.opfs,
+      () => (besideCommand() ? linkView(projectContext.host()) : undefined),
+      (within) => stopOwner(installContext.applicationFs, within),
+    );
+    installNoCoiChildFsOwner(
+      self,
+      (config) => {
+        httpRegistry = config;
+        void program.then(
+          // Without net nothing in this realm routes to it.
+          (ready) => ready.net?.installHttpRegistry(config),
+          // The program that needs it reports the failure.
+          () => {},
+        );
+      },
+      () => activeCommand?.allowedCommands,
+    );
+    twinHost = captureTwinHost(runtimeWorker.host);
+    getKernelHandlers().register('twin.prepare', async (request, caller) =>
+      (twins ?? (await ownerTwins())).child(request, caller),
+    );
+    getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
+      const url = noCoiNpmImageUrl();
+      if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
+      // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const pending = new Promise<'pending'>((resolve) => {
+        timer = hostSetTimeout(() => resolve('pending'), 20_000);
+      });
+      const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
+      return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
     });
-    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
-    return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
-  });
-  getKernelHandlers().register(NPM_INSTALL, (call) => {
-    if (!activeCommand?.installs) throw new Error('npm: no command is running');
-    const detached = noCoiCallerEnded((call as { caller: string }).caller);
-    return activeCommand.installs.programs.handle(call, { detached });
-  });
-  closeToolchainWorker = installToolchainCloseSignal(send);
-  setRuntimeWorkerFsComposition(() => {
-    installContext = createNoCoiInstallContext();
-    projectContext = createNoCoiProjectFs(installContext.fs);
-    setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-  });
-  self.addEventListener('message', onToolchainMessage);
-  void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
-    runtimeBackend = vfsBackend;
-    send({
-      type: 'toolchain-ready',
-      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
-      vfsBackend,
-      ...(reason === undefined ? {} : { vfsReason: reason }),
-      capabilities: composition.capabilities,
+    getKernelHandlers().register(NPM_INSTALL, (call) => {
+      if (!activeCommand?.installs) throw new Error('npm: no command is running');
+      const detached = noCoiCallerEnded((call as { caller: string }).caller);
+      return activeCommand.installs.programs.handle(call, { detached });
     });
-  });
+    closeToolchainWorker = installToolchainCloseSignal(send);
+    setRuntimeWorkerFsComposition(() => {
+      installContext = createNoCoiInstallContext();
+      projectContext = createNoCoiProjectFs(installContext.fs);
+      setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
+    });
+    self.addEventListener('message', onToolchainMessage);
+    void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
+      runtimeBackend = vfsBackend;
+      send({
+        type: 'toolchain-ready',
+        protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+        vfsBackend,
+        ...(reason === undefined ? {} : { vfsReason: reason }),
+        capabilities: composition.capabilities,
+      });
+    });
+  };
 }

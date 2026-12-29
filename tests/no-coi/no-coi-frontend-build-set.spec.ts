@@ -27,8 +27,8 @@ import { expect, test } from './fixtures/test.ts';
  * Owner realm's requests: each realm has its own Resource Timing buffer; the owner Worker's is
  * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
  * page's are in the page's buffer, a child's in the child's. The owner's also holds the child
- * Worker's script and the child module the owner caches for its children (its composition's
- * `childEntry`: the set's `no-coi-frontend-build-child.ts` and its zlib group) with all it imports: a
+ * Worker's script and the child module the owner caches for its children (the child stage's: the
+ * set's `no-coi-frontend-build-child.ts` and its zlib group) with all it imports: a
  * capability that module imports stays in its owner row.
  *
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one

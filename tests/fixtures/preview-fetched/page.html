@@ -157,14 +157,17 @@ const whose = async () => {
   };
   const all = ['/whose', '/to-other'].flatMap((path) => Object.keys(go).map((name) => [`${name} ${path}`, name, path]));
   const without = ['/guarded', '/drawn', '/to-other/guarded', '/to-other/drawn'].flatMap((path) => ['frame', 'window'].map((name) => [`${name} ${path}`, name, path]));
+  let came = {};
+  const look = async () => { came = await (await fetch('/came')).json(); };
   for (const [way, name, path] of [...all, ...without]) {
     await go[name](new URL(`${path}?way=${encodeURIComponent(way)}`, location.href).href);
     await wait(100);
+    // One at a time: two SVG pages that open a window at once under Playwright, and one of them gets `null`, of Node's server too.
+    if (without.some(([one]) => one === way)) for (let i = 0; i < 50 && !(way in came); i++) { await look(); await wait(50); }
   }
-  let came = {};
   for (let i = 0; i < 50 && Object.keys(came).length < 3 * all.length + without.length; i++) {
     await wait(100);
-    came = await (await fetch('/came')).json();
+    await look();
   }
   return came;
 };
