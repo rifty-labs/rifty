@@ -66,7 +66,7 @@ export async function fetchHttp(
     destination = base.href;
     init.redirect = 'manual';
   }
-  if (destination !== url) {
+  if (mapped || proxied) {
     // The program's is of the address it asked, not of the one its request goes to.
     init.headers = init.headers.filter(([name]) => name.toLowerCase() !== 'host');
     init.credentials = 'omit';

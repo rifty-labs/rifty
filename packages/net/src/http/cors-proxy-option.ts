@@ -3,7 +3,10 @@ import type { CorsProxy } from '@riftydev/io/internal/primitives';
 /** The host's option checked, its address resolved on the page. */
 export function corsProxyOption(value: unknown, page: string | undefined): CorsProxy {
   const { url, origins } = (value ?? {}) as { url?: unknown; origins?: unknown };
-  const base = typeof url === 'string' && url.trim() ? URL.parse(url, page) : null;
+  let base: URL | undefined;
+  try {
+    if (typeof url === 'string' && url.trim()) base = new URL(url, page); // `URL.parse`: Chromium 126.
+  } catch {}
   if (!base || !/^https?:$/.test(base.protocol) || base.username || base.password)
     throw new TypeError('corsProxy.url must be an HTTP(S) address without credentials');
   if (/[?#]/.test(base.href)) throw new TypeError('corsProxy.url must end with a path');
