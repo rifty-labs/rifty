@@ -1,0 +1,3 @@
+- `npm run`, `npm test`, `npm start` in a project with `workspaces`: the root's scripts at the root, a member's in its directory, and `-w`, `--workspaces`, `--if-present` with `npmImageMode: 'fallback'` (the Playground's). All of them stopped at `npm.workspaces`; an install still does.
+- `npm install` works in a package that lies under a monorepo's root without being its member (`examples/app`).
+- `npm run x > log` where `x` runs npm itself: the inner npm stopped at `process.stdout.file`.

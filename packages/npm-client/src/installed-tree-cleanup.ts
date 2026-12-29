@@ -195,7 +195,7 @@ export async function assertNoLinkBelow(
       const text = made.get(path);
       if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
     }
-    const modules = path.slice(0, path.indexOf('node_modules/') + 'node_modules'.length);
+    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
     throw new NotImplementedError(
       'npm-client.linked-directory',
       `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,

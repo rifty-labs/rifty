@@ -275,25 +275,31 @@ describe('public producer admits only actual declared companion acquisitions', R
     });
   });
 
-  it('[fault: sibling-drift] admits the platform packages of the esbuild rifty picks again, not on disk', async () => {
-    const { options, lock } = await prepare('repick');
+  it('keeps the esbuild the caller pins, 0.28.2, and adds its twin alone', async () => {
+    const { options, lock, http } = await prepare('repick');
+    const bytes = await readFile(
+      new URL(
+        '../../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz',
+        import.meta.url,
+      ),
+    );
+    const tarball = `${registryUrl}/esbuild-wasm/-/esbuild-wasm-0.28.2.tgz`;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === tarball) return new Response(new Uint8Array(bytes));
+      const response = await http.fetch(input, init);
+      if (!url.endsWith('/esbuild-wasm')) return response;
+      const twin = await response.json();
+      const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+      const dist = { tarball, integrity };
+      twin.versions['0.28.2'] = { ...twin.versions['0.28.0'], version: '0.28.2', dist };
+      return Response.json(twin);
+    });
     const output = await extract((await produceDependencySnapshot(options)).archive);
-    const platforms = Object.keys(lock.packages).filter((path) =>
-      path.startsWith('node_modules/@esbuild/'),
-    );
-    expect(platforms).toHaveLength(26);
     const additions = Object.keys(output.lock.packages).filter((path) => !lock.packages[path]);
-    expect(additions.sort()).toEqual(
-      [
-        'node_modules/esbuild-wasm',
-        ...platforms.map((path) => `node_modules/esbuild/${path}`),
-      ].sort(),
-    );
-    for (const path of additions.filter((path) => path.includes('/@esbuild/'))) {
-      expect(output.lock.packages[path]).toMatchObject({ version: '0.28.0', optional: true });
-      expect(await onDisk(output.root, path)).toBe(false);
-    }
-    expect(output.lock.packages['node_modules/esbuild']?.version).toBe('0.28.0');
+    expect(additions).toEqual(['node_modules/esbuild-wasm']);
+    for (const name of ['esbuild', 'esbuild-wasm'])
+      expect(output.lock.packages[`node_modules/${name}`]?.version).toBe('0.28.2');
   });
 
   it('[fault: provenance-lie] an optional package not on disk that a caller package also asks for needs a caller pin', async () => {

@@ -24,7 +24,7 @@ separate refine in the guest-package-patches handoff (§Фон); this records th
 user-visible failure it now causes.
 
 2026-10-20: ADR-0543 removes the COI refusal. The original failure above is
-history; no-COI retains its legacy policy. Retiring the starter pin and proving
+history; without COI too since 2026-12-29. Retiring the starter pin and proving
 `^7` lanes remains this item's owner/trigger; the upstream-twin goal does not
 claim that retirement.
 

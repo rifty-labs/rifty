@@ -131,7 +131,7 @@ interface CompilerReflectionTranscript {
 
 export interface SassContractTranscript {
   readonly schema: 2;
-  readonly oracle: 'sass@1.100.0' | 'sass-embedded@1.100.0';
+  readonly oracle: 'sass@1.100.0' | `sass-embedded@${string}`;
   readonly version: string;
   readonly rows: Readonly<{
     module: Readonly<{

@@ -34,8 +34,8 @@ import { expect, test } from './fixtures/test.ts';
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
  * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
  * the expected failure.
- * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
- * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
+ * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its substitutes of the
+ * same versions, esbuild-wasm and `@rollup/wasm-node`.
  * The same set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`: `zlibAbsent` in owner and child; user,
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.

@@ -172,11 +172,14 @@ export class Pipe {
     this.#tools.turn(() => this.#run(() => this.#hear(frame, met)));
   }
 
+  /** The end is told, though who has the bytes ahead of the stream (`Socket.tap`) may keep it back. */
+  #ended = false;
+
   get #readEnded(): boolean {
     const { _readableState } = this.#line.socket as unknown as {
       _readableState: { ended: boolean };
     };
-    return _readableState.ended;
+    return this.#ended || _readableState.ended;
   }
 
   #run(run: () => void): void {
@@ -320,16 +323,23 @@ export class Pipe {
         return at > read || room < 0;
       });
       const first = met ? unread?.at : undefined;
-      const late = tcp && first !== undefined && first > frame.at;
-      if (frame.reset || first !== undefined)
+      const after = first !== undefined && first > frame.at;
+      const late = tcp && after;
+      if (frame.reset || (first !== undefined && (tcp || !after)))
         this.#error = tcp && (this.#peerEnded || (late && !frame.reset)) ? 'EPIPE' : 'ECONNRESET';
       this.#peerGone = this.#peerEnded = true;
       // The first write past the close brings a reset, the next one fails by it: its bytes are lost.
       // Past a reset the first one does.
       const reset = frame.reset || (tcp && first !== undefined && !late);
       const last = this.#sent.at(-1)?.at ?? 0;
-      if (reset ? last > frame.at : late && first !== last) {
-        const error = this.#fail('write', reset ? (this.#error as Code) : 'EPIPE');
+      // A Unix socket's fails itself: the kernel knows of the close.
+      const past = tcp
+        ? reset
+          ? last > frame.at
+          : late && first !== last
+        : met && last > frame.at;
+      if (past) {
+        const error = this.#fail('write', tcp && reset ? (this.#error as Code) : 'EPIPE');
         if (this.#blocked) this.#blocked(error);
         else socket.destroy(error);
       }
@@ -346,7 +356,10 @@ export class Pipe {
       if (this.#peerEnded)
         return () => {
           if (this.#error === 'ECONNRESET') socket.destroy(this.#fail('read', this.#error));
-          else this.#tools.peerEOF(socket);
+          else {
+            this.#ended = true;
+            this.#tools.peerEOF(socket);
+          }
         };
     }
     if (this.#peerGone && this.#blocked)

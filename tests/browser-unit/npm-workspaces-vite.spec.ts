@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  writeOwnerFile,
+} from './fixtures.ts';
+import { LINES, monorepo } from './fixtures/npm-workspaces-vite.ts';
+
+// no-COI twin: tests/no-coi/npm-workspaces-vite.spec.ts.
+test('a monorepo installs from its lock, builds, and its app opens', async ({ page }) => {
+  test.setTimeout(180_000);
+  await gotoHarness(page);
+  await page.context().route('**/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'bu-npm-workspaces-vite',
+    template: 'hidden-empty',
+    publicProjectRoot: '/scratch',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    persistence: 'ephemeral',
+    npmImageUrl: '/npm.bin',
+    npmImageMode: 'fallback',
+  });
+  try {
+    for (const [path, text] of Object.entries(monorepo('bu-vite-7.3.6-dev')))
+      await writeOwnerFile(page, `/scratch/${path}`, text);
+    for (const line of LINES) {
+      const { exit, out } = await execLine(page, line);
+      expect(exit, `${line}\n${out}`).toBe(0);
+    }
+    const server = await page.evaluateHandle(async (fixtureUrl) => {
+      const f = await import(/* @vite-ignore */ fixtureUrl);
+      const terminal = f.currentProject().terminals.open();
+      let log = '';
+      terminal.attach((chunk: string) => {
+        log += chunk;
+      });
+      const ready = new Promise<string>((resolve) =>
+        f.currentSessionTools().previews.subscribe((entries: { port: number; url: string }[]) => {
+          const live = entries.find((entry) => entry.port === 5174);
+          if (live) resolve(live.url);
+        }),
+      );
+      const run = terminal.run('npm run dev -w apps/web');
+      const ended = run.exited.then(() => {
+        throw Error(log);
+      });
+      const frame = document.createElement('iframe');
+      frame.src = await Promise.race([ready, ended]);
+      document.body.append(frame);
+      return run;
+    }, sealedWorkbenchFixtureUrl);
+    try {
+      await expect(page.frameLocator('iframe').locator('#app')).toHaveText('built 42', {
+        timeout: 30_000,
+      });
+    } finally {
+      await server.evaluate(async (run) => {
+        await run.stop();
+        await run.close();
+      });
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});

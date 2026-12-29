@@ -87,4 +87,16 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
   So does a stack overflow inside a call, which Node survives (compat ⚠️).
 - A `KeyObject` through `structuredClone`/`postMessage` arrives as `{}` (Node: a `KeyObject`).
 - Host files of `node-crypto.wasm` are the embedder's to serve, as `quickjs.wasm` is (README).
+- 2026-12-29: the file holds OpenSSL's TLS and Node's `src/crypto/crypto_{tls,context,x509,common,bio,clienthello}.cc`,
+  `stream_base.cc`, `js_stream.cc` too (ADR-0739): 951 KB gzipped, was 724. `X509Certificate` is the first to use them. Node's
+  own `test-tls-*.js`, 212 files, run over them with Node's JavaScript; `tls-suite.test.ts` names the 11 that fail:
+
+  | `test-tls-…` | why |
+  |---|---|
+  | `root-certificates`, `get-ca-certificates-bundled`, `get-ca-certificates-default` | the file has no certificates of public authorities |
+  | `env-extra-ca`, `env-extra-ca-with-options`, `env-bad-extra-ca` | nor `NODE_EXTRA_CA_CERTS`, which adds to them: no file system under OpenSSL |
+  | `enable-trace` | OpenSSL built without its trace |
+  | `error-stack` | an OpenSSL engine is a shared library: the call fails here too, `dso not found` for `could not load the shared library` |
+  | `onread-static-buffer` | `useUserBuffer` keeps a pointer past the call, and a call has a copy of the buffer here |
+  | `fast-writing`, `client-getephemeralkeyinfo` | the harness: a write that ends in its call; a class Node's snapshot holds |
 - The rest: the isolate guest; names without their C++ compiled in (compat ❌).

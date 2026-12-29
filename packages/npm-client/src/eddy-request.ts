@@ -33,6 +33,8 @@ export function eddyRequestFromPackageJson(text: string): EddyRequestBody | null
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const raw = parsed as Record<string, unknown>;
+  // As `isForEddy`: it sees no members.
+  if (raw.workspaces) return null;
   const dev = stringRecordOrNull(raw.devDependencies);
   const deps = stringRecordOrNull(raw.dependencies);
   const optional = stringRecordOrNull(raw.optionalDependencies);

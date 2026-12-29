@@ -1,6 +1,5 @@
 /**
  * `internalBinding('http_parser')`: Node v24.16.0's src/node_http_parser.cc over its own llhttp.
- * No connections list: only a `net.Server` of Node's makes one.
  */
 import type { HttpParserDeps } from './load.ts';
 
@@ -44,6 +43,7 @@ const Event = {
 } as const;
 type Event = (typeof Event)[keyof typeof Event];
 /** llhttp.h `llhttp_errno`. */
+const HPE_PAUSED = 21;
 const HPE_PAUSED_UPGRADE = 22;
 const HPE_USER = 24;
 
@@ -54,11 +54,22 @@ const kOnHeaders = 1;
 const kOnHeadersComplete = 2;
 const kOnBody = 3;
 const kOnMessageComplete = 4;
+const kOnExecute = 5;
 const MAX_HEADER_PAIRS = 32;
 const MAX_CHUNK_EXTENSIONS = 16384;
 
+/** Goes on with a chunk that is read in part. */
+export type Rest = () => Rest | undefined;
+
+/** A `net.Socket`'s handle as the parser reads it (`serve.ts`). */
+export interface ConsumedHandle {
+  /** Unset: the socket's stream has the bytes. What it returns comes again, in the next turn. */
+  deliver?: ((chunk: Uint8Array) => Rest | undefined) | undefined;
+}
 /** Called by llhttp; the program cannot name it. */
 const deliver = Symbol('deliver');
+const began = Symbol('began');
+const headed = Symbol('headed');
 type Callback = (...args: unknown[]) => unknown;
 
 /** A callback's error; `later`: what is left of it once a later one returned, as V8 then drops it. */
@@ -77,12 +88,15 @@ const LAST_HTTP_METHOD = 33;
 const QUERY = 46;
 
 export function createParserBinding(module: WebAssembly.Module, deps: HttpParserDeps) {
-  const { Buffer, Instance, NotImplementedError, asyncContext, runInFrame, maxHeaderSize } = deps;
+  const { Buffer, Instance, NotImplementedError, asyncContext, runInFrame, maxHeaderSize, now } =
+    deps;
   const {
     ArrayBuffer,
     ArrayBufferPrototypeSlice,
+    ArrayPrototypeSort,
     Error,
     FinalizationRegistry,
+    SafeSet,
     StringPrototypeSlice,
     Uint8Array,
   } = deps.primordials as unknown as Pick<
@@ -90,6 +104,8 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     'ArrayBuffer' | 'Error' | 'FinalizationRegistry' | 'Uint8Array'
   > & {
     ArrayBufferPrototypeSlice(buffer: ArrayBuffer, start: number, end: number): ArrayBuffer;
+    ArrayPrototypeSort<T>(list: T[], compare: (a: T, b: T) => number): T[];
+    readonly SafeSet: typeof Set;
     StringPrototypeSlice(text: string, start: number, end: number): string;
   };
   /** Whose `execute` is the innermost running: llhttp calls back inside it only. */
@@ -130,6 +146,55 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
   };
   const NO_ASYNC_ID = 'rifty gives a parser no async id';
 
+  /** Of one server: its connections, the idle ones first, then by when their message began. */
+  class ConnectionsList {
+    readonly #all = new SafeSet<HTTPParser>();
+    readonly #active = new SafeSet<HTTPParser>();
+
+    static track(list: ConnectionsList | undefined, parser: HTTPParser, active: boolean): void {
+      if (!list) return;
+      list.#all.add(parser);
+      if (active) list.#active.add(parser);
+      else list.#active.delete(parser);
+    }
+
+    static drop(list: ConnectionsList | undefined, parser: HTTPParser): void {
+      if (!list) return;
+      list.#all.delete(parser);
+      list.#active.delete(parser);
+    }
+
+    static #sorted(set: Set<HTTPParser>): HTTPParser[] {
+      return ArrayPrototypeSort([...set], (a, b) => a[began] - b[began]);
+    }
+
+    all(): HTTPParser[] {
+      return ConnectionsList.#sorted(this.#all);
+    }
+
+    idle(): HTTPParser[] {
+      return this.all().filter((parser) => parser[began] === 0);
+    }
+
+    active(): HTTPParser[] {
+      return ConnectionsList.#sorted(this.#active);
+    }
+
+    /** Told once each. */
+    expired(headersMs: number, requestMs: number): HTTPParser[] {
+      const swap = requestMs > 0 && headersMs > requestMs;
+      const [headers, request] = swap ? [requestMs, headersMs] : [headersMs, requestMs];
+      const at = now();
+      return this.active().filter((parser) => {
+        const age = at - parser[began];
+        const over =
+          (headers > 0 && !parser[headed] && age > headers) || (request > 0 && age > request);
+        if (over) this.#active.delete(parser);
+        return over;
+      });
+    }
+  }
+
   class HTTPParser {
     static REQUEST = REQUEST;
     static RESPONSE = RESPONSE;
@@ -138,7 +203,7 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     static kOnHeadersComplete = kOnHeadersComplete;
     static kOnBody = kOnBody;
     static kOnMessageComplete = kOnMessageComplete;
-    static kOnExecute = 5;
+    static kOnExecute = kOnExecute;
     static kOnTimeout = 6;
     static kLenientNone = 0;
     static kLenientHeaders = 1 << 0;
@@ -154,6 +219,17 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     static kLenientAll = (1 << 10) - 1;
 
     [callback: number]: unknown;
+    /** When its message began; 0 between two. */
+    [began] = 0;
+    /** That message's headers are in. */
+    [headed] = false;
+    #list: ConnectionsList | undefined;
+    #handle: ConsumedHandle | undefined;
+    /** Ends an `execute` of its own reading where Node's program runs its ticks. */
+    #steps = false;
+    #stepped = false;
+    /** What `kOnExecute` is told of. */
+    #current: Uint8Array | undefined;
     /** `llhttp_t`; 0 once closed. */
     #parser = wasm.parser_new();
     #type = 0;
@@ -163,6 +239,8 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     #url = '';
     #statusMessage = '';
     #flushed = false;
+    /** Its message is whole, and nobody was told yet. */
+    #completes = false;
     #freed = false;
     #headerBytes = 0;
     #extensionBytes = 0;
@@ -184,13 +262,13 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
       resource: object,
       maxSize = 0,
       lenient = 0,
-      connections?: object | null,
+      connections?: ConnectionsList | null,
     ): void {
       if (!this.#parser) return;
       check(type === REQUEST || type === RESPONSE, 'initialize');
       check(resource !== null && typeof resource === 'object', 'initialize');
       check(typeof maxSize === 'number' && typeof lenient === 'number', 'initialize');
-      if (connections != null) absent('initialize', 'a connections list is of a server of Node');
+      check(connections == null || connections instanceof ConnectionsList, 'initialize');
       wasm.parser_init(this.#parser, type, lenient);
       this.#type = type;
       this.#frame = asyncContext.c;
@@ -198,8 +276,13 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
       this.#fields = [];
       this.#values = [];
       this.#url = this.#statusMessage = '';
-      this.#flushed = this.#freed = false;
+      this.#flushed = this.#freed = this.#completes = false;
       this.#headerBytes = 0;
+      this[headed] = false;
+      this.#list = connections ?? undefined;
+      if (!connections) return;
+      this[began] = now();
+      ConnectionsList.track(connections, this, true);
     }
 
     execute(data: ArrayBufferView): number | Error | undefined {
@@ -240,6 +323,7 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
 
     remove(): void {
       this.#freed = true;
+      ConnectionsList.drop(this.#list, this);
     }
 
     pause(): void {
@@ -250,13 +334,52 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
       if (this.#parser) wasm.llhttp_resume(this.#parser);
     }
 
-    consume(): never {
-      return absent('consume', 'it reads the handle of an OS socket');
+    /** `Parser::Consume`: it reads the socket itself, past the stream's `'data'`. */
+    consume(handle: ConsumedHandle): void {
+      this.#handle = handle;
+      handle.deliver = (chunk) => this.#read(chunk);
     }
 
-    unconsume(): void {}
+    unconsume(): void {
+      if (this.#handle) this.#handle.deliver = undefined;
+      this.#handle = undefined;
+    }
+
+    /**
+     * `Parser::OnStreamRead`. `on_body` is a `MakeCallback` there: the program's ticks and jobs run before
+     * the parser goes on. Nothing runs jobs in the middle of a turn here, so the rest waits for the next.
+     */
+    #read(chunk: Uint8Array, from = 0): Rest | undefined {
+      if (this.#completes) {
+        this.#completes = false;
+        const told = this[kOnMessageComplete] as Callback | null;
+        if (told) runInFrame(this.#frame, told, this, []);
+      }
+      this.#steps = true;
+      this.#stepped = false;
+      let read: number | Error | undefined;
+      try {
+        read = this.execute(from ? chunk.subarray(from) : chunk);
+      } finally {
+        this.#steps = false;
+      }
+      if (this.#stepped) return () => this.#read(chunk, from + (read as number));
+      // `undefined`: an exception, told already.
+      if (read === undefined) return;
+      // Of the whole chunk, as Node's, which stops nowhere in it.
+      if (typeof read === 'number') read += from;
+      else (read as Error & { bytesParsed: number }).bytesParsed += from;
+      this.#current = chunk;
+      try {
+        const told = this[kOnExecute] as Callback | null;
+        if (told) runInFrame(this.#frame, told, this, [read]);
+      } finally {
+        this.#current = undefined;
+      }
+    }
 
     getCurrentBuffer(): Uint8Array {
+      if (this.#current) return this.#current;
       const [at, length] = this.#data;
       return copy(at, length);
     }
@@ -294,11 +417,15 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
       }
       let read = length;
       if (error !== 0) {
-        read = wasm.llhttp_get_error_pos(parser) - at;
+        // `finish` reads nothing: a position is one an earlier stop left.
+        read = at ? wasm.llhttp_get_error_pos(parser) - at : 0;
         // Not a real pause: a way to stop early.
         if (error === HPE_PAUSED_UPGRADE) {
           error = 0;
           wasm.llhttp_resume_after_upgrade(parser);
+        } else if (error === HPE_PAUSED && this.#stepped) {
+          error = 0;
+          wasm.llhttp_resume(parser);
         }
       }
       const thrown = this.#thrown as Thrown | undefined;
@@ -313,6 +440,11 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
         cString(wasm.llhttp_get_error_reason(parser)),
       ];
       return Object.assign(new Error('Parse Error'), { bytesParsed: read, code, reason });
+    }
+
+    #step(): number {
+      this.#stepped = this.#steps;
+      return this.#steps ? HPE_PAUSED : 0;
     }
 
     #refuse(code: string, reason: string): number {
@@ -354,6 +486,7 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     }
 
     #headersComplete(): number {
+      this[headed] = true;
       this.#headerBytes = 0;
       if (typeof this[kOnHeadersComplete] !== 'function') return 0;
       const parser = this.#parser;
@@ -391,6 +524,8 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
       const part = text(at, length);
       const fields = this.#fields;
       const values = this.#values;
+      // Once headers were spilled, `Flush` runs ticks ahead of each message's head, here as its method is read.
+      let ticks = event === Event.url && this.#flushed && this.#url === '';
       if (event === Event.url) this.#url += part;
       else if (event === Event.status) this.#statusMessage += part;
       else if (event === Event.headerField) {
@@ -402,6 +537,7 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
             this.#flush();
             this.#fields = [''];
             this.#values = [];
+            ticks = true;
           }
         }
         this.#fields[this.#fields.length - 1] += part;
@@ -409,7 +545,7 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
         if (values.length !== fields.length) values.push('');
         values[values.length - 1] += part;
       }
-      return 0;
+      return ticks ? this.#step() : 0;
     }
 
     /** The settings' callbacks. */
@@ -424,6 +560,9 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
           this.#values = [];
           this.#url = this.#statusMessage = '';
           this.#extensionBytes = 0;
+          this[headed] = false;
+          this[began] = now();
+          ConnectionsList.track(this.#list, this, true);
           this.#call(kOnMessageBegin, [], 0);
           return 0;
         case Event.headersComplete:
@@ -433,10 +572,16 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
           // Node aborts the process on the copy.
           if (gone) return this.#refuse('HPE_USER', 'execute() inside a callback left a body open');
           this.#refused = ['HPE_JS_EXCEPTION', 'JS Exception'];
-          return this.#call(kOnBody, [copy(at, length)], HPE_USER);
+          return this.#call(kOnBody, [copy(at, length)], HPE_USER) || this.#step();
         case Event.messageComplete:
-          // Trailers.
-          if (this.#fields.length > 0) this.#flush();
+          this[began] = 0;
+          ConnectionsList.track(this.#list, this, false);
+          // Trailers: `Flush` runs ticks and jobs, then the message is complete.
+          if (this.#fields.length > 0) {
+            this.#flush();
+            this.#completes = this.#steps;
+            if (this.#steps) return this.#step();
+          }
           return this.#call(kOnMessageComplete, [], -1);
         case Event.chunkExtension:
           this.#extensionBytes += length;
@@ -460,5 +605,5 @@ export function createParserBinding(module: WebAssembly.Module, deps: HttpParser
     cString(wasm.method_name(method)),
   );
   const methods = allMethods.filter((_, method) => method <= LAST_HTTP_METHOD || method === QUERY);
-  return { HTTPParser, methods, allMethods };
+  return { HTTPParser, ConnectionsList, methods, allMethods };
 }

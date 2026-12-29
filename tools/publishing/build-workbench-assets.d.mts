@@ -47,6 +47,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'parcel-watcher.js'
       | 'fs-cp.js'
       | 'watch-mode.js'
+      | 'node-options.js'
       | 'node-source-map.js',
       string
     >

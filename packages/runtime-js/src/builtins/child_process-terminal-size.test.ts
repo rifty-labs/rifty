@@ -55,9 +55,7 @@ function boot(cols: number, rows: number, stdinIsTTY = false) {
 }
 
 const child = (): ChildTerminal | undefined =>
-  childTerminalOf(
-    resolveWorkerStdio(['pipe', 'inherit', 'inherit'], activeProcessStdio(), false, false),
-  );
+  childTerminalOf(resolveWorkerStdio(['pipe', 'inherit', 'inherit'], activeProcessStdio(), false));
 const guestStdout = { write: () => true, on() {}, columns: 7, rows: 2 };
 
 it.each([
@@ -87,7 +85,7 @@ it.each([
 it('a child whose fd 0 alone is the terminal follows its resize', async () => {
   const { ipc } = boot(101, 37, true);
   const only = childTerminalOf(
-    resolveWorkerStdio(['inherit', 'pipe', 'pipe'], activeProcessStdio(), false, false),
+    resolveWorkerStdio(['inherit', 'pipe', 'pipe'], activeProcessStdio(), false),
   );
   expect(only?.bootstrap).toMatchObject({ stdinIsTTY: true, stdoutIsTTY: false });
   const heard = new Promise<number[]>((resolve) =>

@@ -15,7 +15,7 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 
-test('foreground-child inherits the terminal and c8 reports missing coverage', async ({ page }) => {
+test('foreground-child inherits the terminal and c8 reports what ran', async ({ page }) => {
   await gotoHarness(page);
   await serveImage(page);
   await bootOwner(page, {

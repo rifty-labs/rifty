@@ -21,8 +21,8 @@ const EXPECTED_MATRIX: Record<string, { expected: string; probe: string }> = {
   'browser-preview-websocket': { expected: 'supported', probe: 'auto' },
   'net-real-tcp-socket-semantics': { expected: 'ceiling', probe: 'auto' },
   'udp-dgram-surface': { expected: 'ceiling', probe: 'auto' },
-  'tls-https-surface': { expected: 'not-yet', probe: 'auto' },
-  'tls-raw-socket-surface': { expected: 'ceiling', probe: 'auto' },
+  'tls-https-surface': { expected: 'supported', probe: 'auto' },
+  'tls-raw-socket-surface': { expected: 'supported', probe: 'auto' },
   'http2-surface': { expected: 'not-yet', probe: 'auto' },
   'stream-web-bridge-surface': { expected: 'not-yet', probe: 'matrix' },
   'cross-realm-preview-unbounded-body': { expected: 'limited', probe: 'matrix' },
@@ -39,8 +39,8 @@ const EXPECTED_SELF_TESTS: Record<string, string> = {
   'net-http-framed-server': 'pass',
   'net-real-tcp-socket-semantics': 'expected-error',
   'udp-dgram-surface': 'expected-error',
-  'tls-https-surface': 'expected-error',
-  'tls-raw-socket-surface': 'expected-error',
+  'tls-https-surface': 'pass',
+  'tls-raw-socket-surface': 'pass',
   'http2-surface': 'expected-error',
 };
 

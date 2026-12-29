@@ -14,7 +14,7 @@ import { type ExactFsTree, snapshotExactFsTree } from './test-fixtures/durable-o
 const registryUrl = 'https://frozen-install-registry.test';
 const assetUrl = 'https://host.test/lightning.tar.gz';
 const fixtureRoot = new URL('../../../../tools/shadow-registry/src/fixtures/', import.meta.url);
-const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz`;
 
 /** Byte-exact tree as digests: a failing diff stays printable for a multi-MB wasm payload. */
 function digestTree(tree: ExactFsTree) {
@@ -37,10 +37,10 @@ afterEach(() => {
 /** Live registry serving the real LightningCSS shadow source; records every request. */
 async function registry() {
   const metadata = JSON.parse(
-    await readFile(new URL('lightningcss-wasm-1.32.0-registry.json', fixtureRoot), 'utf8'),
+    await readFile(new URL('lightningcss-wasm-1.33.0-registry.json', fixtureRoot), 'utf8'),
   ) as { readonly name: string; readonly version: string; readonly dist: object };
   const tarball = new Uint8Array(
-    await readFile(new URL('lightningcss-wasm-1.32.0.tgz', fixtureRoot)),
+    await readFile(new URL('lightningcss-wasm-1.33.0.tgz', fixtureRoot)),
   );
   const msRoot = new URL('../../../../tests/integration/fixtures/registry/', import.meta.url);
   const ms = JSON.parse(await readFile(new URL('ms-2.0.0.json', msRoot), 'utf8')) as {

@@ -1,6 +1,6 @@
 /**
  * The exit the refusal of an npm lock pin outside the twins COI runs (`lightningcss-wasm` internals
- * shim range `^1.32.0`) names, run as a user types it: `npm install lightningcss` in the Workbench
+ * shim range `^1.23.0`) names, run as a user types it: `npm install lightningcss` in the Workbench
  * shell re-resolves the requested range past the pin and saves `^1.33.0` (the workbench save rule:
  * `^<installed>` when inside the declared range).
  */
@@ -16,16 +16,16 @@ import { createNpmShellCommand } from './npm-shell-command.ts';
 
 const ROOT = '/project';
 const UPSTREAM = 'https://upstream-fixture.test';
-// npm 11.17.0 lock: lightningcss 1.31.1 under ^1.30.0.
+// npm 11.17.0 lock: lightningcss 1.22.1 under ^1.22.0.
 const LOCK = readFileSync(
   new URL(
-    '../../../npm-client/src/internal/shadow/fixtures/npm-11-trigger-pin/lightningcss-1.31.1-under-caret/package-lock.json',
+    '../../../npm-client/src/internal/shadow/fixtures/npm-11-trigger-pin/lightningcss-1.22.1-under-caret/package-lock.json',
     import.meta.url,
   ),
   'utf8',
 );
 
-/** Real 1.32.0/1.33.0 tarballs; 1.31.1 in the packument only (its tarball is never served). */
+/** Real 1.32.0/1.33.0 tarballs; 1.22.1 in the packument only (its tarball is never served). */
 async function upstream() {
   const entries = await Promise.all(
     ['1.32.0', '1.33.0'].map(async (version) => {
@@ -50,10 +50,10 @@ async function upstream() {
     name: 'lightningcss-wasm',
     'dist-tags': { latest: '1.33.0' },
     versions: {
-      '1.31.1': {
+      '1.22.1': {
         ...latest,
-        version: '1.31.1',
-        dist: { ...latest.dist, tarball: `${UPSTREAM}/1.31.1-never-served.tgz` },
+        version: '1.22.1',
+        dist: { ...latest.dist, tarball: `${UPSTREAM}/1.22.1-never-served.tgz` },
       },
       ...Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
     },
@@ -75,11 +75,11 @@ async function upstream() {
   return { registry, requests };
 }
 
-it('COI: `npm install` refuses the 1.31.1 lock pin by name; the named exit `npm install lightningcss` installs 1.33.0', async () => {
+it('COI: `npm install` refuses the 1.22.1 lock pin by name; the named exit `npm install lightningcss` installs 1.33.0', async () => {
   const pair = createMemoryFs();
   await pair.vfs.mkdir(ROOT, { recursive: true });
   const manifest =
-    '{"name":"locked-trigger","version":"1.0.0","private":true,"dependencies":{"lightningcss":"^1.30.0"}}\n';
+    '{"name":"locked-trigger","version":"1.0.0","private":true,"dependencies":{"lightningcss":"^1.22.0"}}\n';
   await pair.vfs.writeFile(`${ROOT}/package.json`, manifest);
   await pair.vfs.writeFile(`${ROOT}/package-lock.json`, LOCK);
   const { registry, requests } = await upstream();
@@ -94,7 +94,7 @@ it('COI: `npm install` refuses the 1.31.1 lock pin by name; the named exit `npm 
     const refused = await shell.run('npm install');
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stderr).toContain(
-      'Not implemented: shadow-registry.lightningcss@1.31.1 (internals shim is proven for lightningcss-wasm@^1.32.0 only — see docs/public/compat/incompatible-packages.md)',
+      'Not implemented: shadow-registry.lightningcss@1.22.1 (internals shim is proven for lightningcss-wasm@^1.23.0 only — see docs/public/compat/incompatible-packages.md)',
     );
     expect(await pair.vfs.exists(`${ROOT}/node_modules`)).toBe(false);
     expect(await pair.vfs.readFileText(`${ROOT}/package-lock.json`)).toBe(LOCK);
@@ -117,7 +117,7 @@ it('COI: `npm install` refuses the 1.31.1 lock pin by name; the named exit `npm 
         }
       ).dependencies,
     ).toEqual({ lightningcss: '^1.33.0' });
-    expect(requests).not.toContain('/1.31.1-never-served.tgz');
+    expect(requests).not.toContain('/1.22.1-never-served.tgz');
   } finally {
     await packages.quiesce();
   }
