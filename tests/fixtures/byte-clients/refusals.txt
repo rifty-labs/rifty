@@ -22,4 +22,4 @@ localAddress NotImplementedError Not implemented: net.connect.localAddress (the 
 family NotImplementedError Not implemented: net.connect.family (the transport owns the connection and cannot apply it)
 request family NotImplementedError Not implemented: http.request.family (the transport owns the connection and cannot apply it)
 its agent's NotImplementedError Not implemented: http.Agent.family (the transport owns the connection and cannot apply it)
-own tls NotImplementedError Not implemented: node:https.loopback (no in-browser TLS server)
+own tls NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)

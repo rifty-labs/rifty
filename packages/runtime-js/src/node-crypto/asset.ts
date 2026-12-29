@@ -6,6 +6,8 @@ import createNodeCryptoLib from './generated/node-crypto-lib.js';
 import { createCryptoBinding } from './host.ts';
 import type { NodeCryptoDeps } from './load.ts';
 import type { NodeCrypto } from './loaded.ts';
+import { getSystemErrorName } from './tls-streams.ts';
+import { createTls, owner_symbol, tlsBindings, tlsInternalBindings, tlsOptions } from './tls.ts';
 
 type Mod = Record<string, unknown>;
 
@@ -13,21 +15,24 @@ export default function createNodeCrypto(
   module: WebAssembly.Module,
   deps: NodeCryptoDeps,
 ): NodeCrypto {
-  // What a TLS connection reads: none is made here yet (ADR-0739, step 2).
-  const tls = { symbols: {}, streamBaseState: new Int32Array(4) };
-  const binding = createCryptoBinding(module, { ...deps, ...tls });
+  const symbols = { onpskexchange: Symbol('onpskexchange'), owner_symbol };
+  const streamBaseState = new Int32Array(5);
+  const binding = createCryptoBinding(module, { ...deps, symbols, streamBaseState });
   const { gap, types } = deps;
   const internalBindings: Record<string, Mod> = {
     crypto: binding.crypto as Mod,
     constants: { crypto: deps.constants },
   };
+  const tlsInternal = tlsInternalBindings(deps, binding, symbols, streamBaseState);
+  const options = tlsOptions(deps);
   const bindings: Record<string, () => Mod> = {
+    ...tlsBindings(deps),
     buffer: () => ({ Buffer: deps.Buffer, kMaxLength: deps.kMaxLength }),
-    stream: () => ({ Transform: deps.Transform, Writable: deps.Writable }),
+    stream: () => ({ Duplex: deps.Duplex, Transform: deps.Transform, Writable: deps.Writable }),
     string_decoder: () => ({ StringDecoder: deps.StringDecoder }),
-    util: () => ({ format: deps.format, inspect: deps.inspect }),
+    util: () => ({ format: deps.format, getSystemErrorName, inspect: deps.inspect }),
     'rifty/io-errors': () => ({ kIsNodeError: deps.kIsNodeError }),
-    'internal/options': () => ({ getOptionValue: () => undefined }),
+    'internal/options': () => options,
     'internal/process/warning': () => ({ emitWarningSync: deps.emitWarning }),
     'internal/util/types': () => types as unknown as Mod,
     'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => false } }),
@@ -39,9 +44,20 @@ export default function createNodeCrypto(
   };
   const load = createNodeCryptoLib(
     deps.primordials,
-    (id) => internalBindings[id] ?? gap(`internalBinding.${id}`),
+    (id) => internalBindings[id] ?? tlsInternal[id]?.() ?? gap(`internalBinding.${id}`),
     (id) => (bindings[id] ?? (() => gap(`crypto.require.${id}`)))(),
-    { features: { openssl_is_boringssl: false }, emitWarning: deps.emitWarning },
+    {
+      features: { openssl_is_boringssl: false },
+      versions: { openssl: true },
+      emitWarning: deps.emitWarning,
+      nextTick: deps.nextTick,
+      get argv() {
+        return deps.argv();
+      },
+      get env() {
+        return deps.env();
+      },
+    },
   );
   const keys = load('internal/crypto/keys');
   const util = load('internal/crypto/util');
@@ -80,6 +96,13 @@ export default function createNodeCrypto(
     sign: signOneShot,
     verify: verifyOneShot,
     isKeyObject: keys.isKeyObject,
+    tls: () =>
+      createTls(
+        load,
+        deps,
+        tlsInternal.meet?.() as () => void,
+        tlsInternal.store?.() as Parameters<typeof createTls>[3],
+      ),
     secretKeyBytes: (key: unknown) =>
       (prepareSecretKey(key, undefined) as { export(): Uint8Array }).export(),
   } as unknown as NodeCrypto;

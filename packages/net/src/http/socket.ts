@@ -12,6 +12,7 @@ import {
   bindReadsBytes,
   deferTask,
   hasPortTable,
+  kConnect,
   nodeNetwork,
   portBind,
   unpooledConcat,
@@ -241,7 +242,14 @@ export class Socket extends ClientSocket {
     return hasPortTable() ? bindReadsBytes(this.#holder || portBind(this.#peer.port)) : undefined;
   }
 
+  [kConnect](options: Options): this {
+    return this.#dial(peerOf(options, false));
+  }
+
   connect(...given: unknown[]): this {
+    // Node's own TLS socket, by the program's `connect` in place of this one.
+    if (!(#peer in this))
+      return (this as { [kConnect](...args: unknown[]): never })[kConnect](...given);
     const args = Array.isArray(given[0]) ? given[0] : given;
     const options = connectOptions(args, false);
     const listener = args.at(-1);
@@ -425,6 +433,8 @@ export class Socket extends ClientSocket {
         } else if (early || !this.#pipe) this.#connected();
       }
     });
+    // TLS over it gives it a handle later, which tells it nothing.
+    const told = Boolean(this._handle);
     let submitted = false;
     const submit = (): void => {
       submitted = !this.destroyed;
@@ -432,7 +442,7 @@ export class Socket extends ClientSocket {
       this.#holder = portBind(port);
     };
     const go = bindFrame(() => {
-      if (!literal && !peer.ask && !this._handle) submit();
+      if (!literal && !peer.ask && !told) submit();
       if (!submitted) return;
       const asks = !this.#server && !hasPortTable();
       if (!asks && this.#readsBytes === false) return void connected();
@@ -449,7 +459,7 @@ export class Socket extends ClientSocket {
       );
     });
     // A handle is told to connect at that moment itself.
-    if (this._handle) submit();
+    if (told) submit();
     else if (literal) responseTick(submit);
     if (!peer.ask) {
       loopTask(go);

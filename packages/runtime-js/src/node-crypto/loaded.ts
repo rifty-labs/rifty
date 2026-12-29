@@ -48,6 +48,8 @@ export interface NodeCrypto {
   readonly scryptSync: Fn;
   readonly sign: Fn;
   readonly verify: Fn;
+  /** `node:tls`, made anew by each call. */
+  readonly tls: () => Record<string, unknown>;
   readonly isKeyObject: (value: unknown) => boolean;
   /** Node's `createHmac` key check: a secret `KeyObject`'s bytes, any other type its error. */
   readonly secretKeyBytes: (key: unknown) => Uint8Array;

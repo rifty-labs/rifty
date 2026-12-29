@@ -4,15 +4,19 @@
  * part every bundle carries; the file's `rifty:lib` section holds the rest.
  */
 import {
+  Duplex,
   NotImplementedError,
   Transform,
   Writable,
   admitPool,
+  kConnect,
   kMaxLength,
+  loadBuiltin,
   primordials,
+  rootStreamTick,
 } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
-import { StringDecoder } from '@riftydev/io/internal';
+import { StringDecoder, debuglog } from '@riftydev/io/internal';
 import { Buffer } from '../builtins/buffer.ts';
 import { constants } from '../builtins/crypto-constants.ts';
 import { publicNodeProcess } from '../builtins/process-public.ts';
@@ -40,7 +44,19 @@ export interface NodeCryptoDeps {
   /** A turn of its own, which holds the process: the end of a job, `Environment::SetImmediate`. */
   readonly schedule: (run: () => void) => void;
   readonly emitWarning: (...args: unknown[]) => void;
+  /** `process.env` */
+  readonly env: () => Readonly<Record<string, string | undefined>>;
+  /** `process.argv` */
+  readonly argv: () => readonly string[];
+  readonly process: () => object;
+  readonly kConnect: typeof kConnect;
+  readonly nextTick: typeof rootStreamTick;
+  readonly queueMicrotask: typeof queueMicrotask;
+  readonly debuglog: typeof debuglog;
+  /** The program's built-ins, for `tls`. */
+  readonly builtin: (id: string) => Record<string, unknown>;
   readonly StringDecoder: typeof StringDecoder;
+  readonly Duplex: typeof Duplex;
   readonly Transform: typeof Transform;
   readonly Writable: typeof Writable;
   readonly gap: (feature: string) => never;
@@ -75,7 +91,16 @@ const deps: NodeCryptoDeps = {
   },
   emitWarning: (...args) =>
     (publicNodeProcess() as { emitWarning(...args: unknown[]): void }).emitWarning(...args),
+  env: () => (publicNodeProcess() as { env: Record<string, string | undefined> }).env,
+  argv: () => (publicNodeProcess() as { argv: string[] }).argv,
+  process: () => publicNodeProcess() as object,
+  kConnect,
+  nextTick: rootStreamTick,
+  queueMicrotask: globalThis.queueMicrotask.bind(globalThis),
+  debuglog,
+  builtin: (id) => loadBuiltin(id) as Record<string, unknown>,
   StringDecoder,
+  Duplex,
   Transform,
   Writable,
   gap: (feature) => {

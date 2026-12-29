@@ -2,11 +2,11 @@
  * `node:https` — client `request`/`get` over the page's TLS-validated `fetch`
  * (ADR-0181): the `node:http` client with `https.globalAgent` as default agent.
  * The agent decides the connection as in Node; a TLS one to an external host rides
- * the fetch, everything the transport cannot deliver (TLS options, a loopback TLS
- * target) is the request's `NotImplementedError` where Node connects (ADR-0600).
- * `https.Server` is a class to check against; making one throws: no in-browser TLS server (ADR-0010 ceiling).
+ * the fetch, and what that cannot deliver (TLS options) is the request's `NotImplementedError`
+ * (ADR-0600). One to a program of the project, and `https.Server`, is Node's own TLS (ADR-0739).
  */
-import { NotImplementedError } from '@riftydev/io';
+import { type HttpExchange, isLoopbackHost, loadBuiltin } from '@riftydev/io';
+import { invalidArgType } from './http/client-headers.ts';
 import {
   type ClientRequest,
   type ClientResponse,
@@ -14,10 +14,28 @@ import {
   httpGlobalAgent,
   requestWithAgent,
 } from './http/client.ts';
-import { HttpServer, type HttpServerConstructor } from './http/server.ts';
+import { exchangeHttp } from './http/exchange.ts';
+import {
+  HttpServer,
+  type HttpServerConstructor,
+  type RequestListener,
+  checkConnections,
+  connectionListener,
+  kConnections,
+  storeHttpOptions,
+} from './http/server.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
-import { Server as NetServer, inheritServer } from './net.ts';
+import { askTls, isPageRequest } from './https-page.ts';
+import {
+  Server as NetServer,
+  type ServerOptions,
+  inheritServer,
+  portChanged,
+  serveRequest,
+} from './net.ts';
+import { responseOf } from './port-exchange.ts';
 
+type Options = Record<string, unknown>;
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;
 
@@ -29,10 +47,6 @@ const globalAgent = /* @__PURE__ */ new Agent({
   scheduling: 'lifo',
   timeout: 5000,
 });
-
-function tlsCeiling(feature: string, hint: string): never {
-  throw new NotImplementedError(`node:https.${feature}`, hint);
-}
 
 export function request(
   urlOrOpts: HttpsUrlInput | HttpsRequestOptions,
@@ -59,28 +73,80 @@ export function get(
   return req;
 }
 
-function refuseTlsServer(): never {
-  return tlsCeiling(
-    'createServer',
-    'TLS termination is not available in the browser — there is no in-browser HTTPS server (use http and rely on page TLS, or https.request/get for client calls)',
-  );
-}
+/** `request`, whatever stands in its place in `https`. */
+const ask = request;
 
-/** Node's `https.Server`: what programs check `instanceof` against (Apollo Server) and extend at load. */
+/** Global `fetch` to an `https:` host: a program of the project, or the outside. */
+export const exchangeHttps: HttpExchange = async (request) => {
+  const { hostname, port } = new URL(request.url);
+  if (!isLoopbackHost(hostname)) return exchangeHttp(request);
+  const to = { host: hostname.replace(/^\[|\]$/g, ''), port: Number(port || 443) };
+  const own = (options: object) => ask(options as HttpsRequestOptions);
+  return responseOf(await askTls(to, request, globalAgent, own));
+};
+
+/** `https.js` `Server`: Node's `tls.Server`, its connections read as an `http.Server`'s bytes (ADR-0739). */
 function defineServer(): HttpServerConstructor {
-  function Server(): never {
-    return refuseTlsServer();
+  /** Read with the first server: `tls.Server` is in `node-crypto.wasm`. */
+  let tlsServer: { prototype: object } | undefined;
+  function Server(
+    this: HttpServer,
+    options?: ServerOptions | RequestListener | null,
+    requestListener?: RequestListener,
+  ): HttpServer | undefined {
+    if (!(this instanceof Server))
+      return new (Server as unknown as HttpServerConstructor)(options, requestListener);
+    const listener = typeof options === 'function' ? options : requestListener;
+    const opts = (typeof options === 'function' ? {} : (options ?? {})) as ServerOptions & Options;
+    if (typeof opts !== 'object' || Array.isArray(opts))
+      throw invalidArgType('options', 'of type object', opts);
+    const { ALPNProtocols, ALPNCallback } = opts;
+    if (!tlsServer) {
+      tlsServer = (loadBuiltin('tls') as { Server: { prototype: object } }).Server;
+      Object.setPrototypeOf(Server.prototype, tlsServer.prototype);
+      Object.setPrototypeOf(Server, tlsServer);
+    }
+    storeHttpOptions(this, opts);
+    const alpn = ALPNProtocols || ALPNCallback ? undefined : ['http/1.1'];
+    Reflect.apply(tlsServer as never, this, [
+      { noDelay: true, ALPNProtocols: alpn, ...opts },
+      connectionListener,
+    ]);
+    this.httpAllowHalfOpen = false;
+    if (listener) this.on('request', listener as never);
+    this.on('tlsClientError', ((error: Error, socket: { destroy(error: Error): void }) => {
+      if (!this.emit('clientError', error, socket as never)) socket.destroy(error);
+    }) as never);
+    this.timeout = 0;
+    this.maxHeadersCount = null;
+    this[kConnections] = new Set();
+    this.on('listening', checkConnections as never);
+    return undefined;
   }
-  const { setTimeout, closeAllConnections, closeIdleConnections } = HttpServer.prototype;
   inheritServer(Server, NetServer);
-  Object.assign(Server.prototype, { setTimeout, closeAllConnections, closeIdleConnections });
+  const { setTimeout, closeAllConnections, closeIdleConnections, close } = HttpServer.prototype;
+  Object.assign(Server.prototype, { setTimeout, closeAllConnections, closeIdleConnections, close });
+  const proto = Server.prototype as HttpServer;
+  // A page's WebSocket comes as an upgrade, past TLS.
+  proto[portChanged] = HttpServer.prototype[portChanged];
+  let agent: Agent | undefined;
+  proto[serveRequest] = function servePage(request) {
+    if (!isPageRequest(request)) return NetServer.prototype[serveRequest].call(this, request);
+    agent ??= new Agent({ keepAlive: true });
+    // The certificate is taken as it is: the user opens their own project.
+    const to = { host: 'localhost', port: this._handle?.port ?? 0, rejectUnauthorized: false };
+    return askTls(to, request, agent, (options) => ask(options as HttpsRequestOptions));
+  };
   return Server as unknown as HttpServerConstructor;
 }
 
 const Server = /* @__PURE__ */ defineServer();
 
-export function createServer(..._args: unknown[]): never {
-  return refuseTlsServer();
+export function createServer(
+  options?: ServerOptions | RequestListener | null,
+  requestListener?: RequestListener,
+): HttpServer {
+  return new Server(options, requestListener);
 }
 
 const https = {

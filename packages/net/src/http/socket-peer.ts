@@ -99,6 +99,10 @@ export function connectOptions(args: unknown[], tls: boolean): Options {
   return { ...base, ...(options as Options) };
 }
 
+/** `tls.connect` to a program of the project, or over a stream of this one's: not the page's TLS. */
+export const ownTls = ({ socket, path, host }: Options): boolean =>
+  Boolean(socket || path) || isLoopbackHost(String(host || 'localhost'));
+
 /** Whom the options name; what a browser cannot do for them refuses here, before anything opens. */
 export function peerOf(options: Options, tls: boolean, unread?: string): Peer | Program {
   const { path } = options;
@@ -152,8 +156,6 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   );
   if (refusal) throw refusal;
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
-  if (tls && kind === 'loopback')
-    throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
   const asked = askedAddress(host, options.family);
   const ask = asks ? askLookup(host, options) : undefined;

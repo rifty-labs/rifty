@@ -97,5 +97,5 @@ thrown('localAddress', () => net.connect({ host, port: 80, localAddress: '10.0.0
 thrown('family', () => net.connect({ host, port: 80, family: 4 }));
 await failed('request family', get({ host, family: 6 }));
 await failed("its agent's", get({ host, agent: new Agent({ family: 4 }) }));
-thrown('own tls', () => tls.connect({ port }));
+await failed('own tls', tls.connect({ port }));
 server.close();

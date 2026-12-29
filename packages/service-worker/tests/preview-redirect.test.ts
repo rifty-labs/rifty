@@ -22,6 +22,7 @@ describe('where a redirect of the project leads in the preview', () => {
     ['http://127.0.0.1:5173/x', 'http://x/x'],
     ['http://[::1]:3000/x', 'http://x/preview/3000/x'],
     ['http://localhost/x', 'http://x/preview/80/x'],
+    ['https://localhost:3000/x?y', 'http://x/preview/3000/x?y'],
     ['//localhost:3000/x', 'http://x/preview/3000/x'],
     ['/x', 'http://x/x'],
     ['c', 'http://x/a/c'],
@@ -37,7 +38,6 @@ describe('where a redirect of the project leads in the preview', () => {
 
   it.each([
     'http://localhost:3999/x',
-    'https://localhost:5173/x',
     'ws://localhost:5173/x',
     'http://localhost.other.test:5173/x',
     'http://other.test/x',
@@ -83,10 +83,10 @@ describe('what a page asks for with its own navigation to a localhost address', 
       307,
       'http://localhost:3000/a?b=1&c#d',
     ]);
+    expect(asked(to('https://localhost:3000/'))).toEqual([307, 'https://localhost:3000/']);
   });
 
   it.each([
-    to('https://localhost:3000/'),
     to('http://other.test/'),
     to('http://localhost.other.test/'),
     to('javascript:alert(1)'),

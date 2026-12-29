@@ -226,7 +226,7 @@ export class ClientRequest extends EventEmitter {
     tls: boolean,
     supplied?: ClientSocket,
   ) {
-    let refusal = given ?? this.#refusal;
+    const refusal = given ?? this.#refusal;
     if (this.#minted !== null) {
       throw new NotImplementedError(
         'http.Agent.createConnection',
@@ -242,12 +242,6 @@ export class ClientRequest extends EventEmitter {
     socket.signal.addEventListener('abort', gone, { once: true });
     this.#minted = socket;
     this.#tls = tls;
-    if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
-      refusal = new NotImplementedError(
-        'node:https.loopback',
-        'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
-      );
-    }
     // A refused exchange returned unused before assignment cannot be kept alive.
     if (refusal) socket.once('free', () => socket.destroy());
     else if (timeout) socket.setTimeout(timeout);

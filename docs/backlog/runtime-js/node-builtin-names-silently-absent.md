@@ -44,7 +44,6 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `perf_hooks` | 2 | eventLoopUtilization timerify |
 | `process` | 29 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
 | `stream/consumers` | 1 | bytes |
-| `tls` | 14 | CLIENT_RENEG_LIMIT CLIENT_RENEG_WINDOW DEFAULT_CIPHERS DEFAULT_ECDH_CURVE DEFAULT_MIN_VERSION DEFAULT_MAX_VERSION getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols checkServerIdentity createSecureContext SecureContext |
 | `url` | 1 | fileURLToPathBuffer |
 | `util` | 15 | _errnoException _exceptionWithHostPort _extend convertProcessSignalToExitCode getSystemErrorMap getSystemErrorName getSystemErrorMessage isArray toUSVString transferableAbortSignal transferableAbortController MIMEType MIMEParams diff setTraceSigInt |
 | `util/types` | 2 | isExternal isFloat16Array |

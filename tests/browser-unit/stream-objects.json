@@ -98,7 +98,7 @@
   "stream/web TransformStream": "other TransformStream",
   "stream/web WritableStream": "other WritableStream",
   "tls TLSSocket": "core",
-  "tls.connect()": "ceiling NotImplementedError node:https.loopback",
+  "tls.connect()": "core",
   "tty ReadStream": "ceiling NotImplementedError tty.ReadStream",
   "tty WriteStream": "ceiling NotImplementedError tty.WriteStream",
   "zlib BrotliCompress": "core",

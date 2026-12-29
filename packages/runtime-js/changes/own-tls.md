@@ -1,0 +1,2 @@
+- `node:tls` between programs of a project is Node's own, over OpenSSL in `node-crypto.wasm`: `tls.createServer`, `tls.connect` to a port, a path or over a stream, STARTTLS, certificates, SNI, ALPN, sessions. They threw `NotImplementedError`. The file is read by the first call; `got` still loads without it (ADR-0739).
+- `http2.createSecureServer({ allowHTTP1: true })` serves HTTP/1.1 over TLS: Vite's `server.https`. It threw `NotImplementedError`; without `allowHTTP1` it still does.

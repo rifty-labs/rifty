@@ -38,13 +38,13 @@ export async function redirectIntoPreview(
   } catch {
     return response;
   }
-  const port = Number(target.port || 80);
+  const port = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
   if (!isLoopbackUrl(target) || !(await listens(port))) return response;
-  const relative = !/^(http:)?[\\/]{2}/i.test(location);
+  const relative = !/^(https?:)?[\\/]{2}/i.test(location);
   const address = addressOf(port, target.pathname, relative);
   // From `href`: `search` and `hash` do not tell an empty one from none.
   if (address !== null)
-    response.headers.set('location', address + target.href.slice(target.href.indexOf('/', 7)));
+    response.headers.set('location', address + target.href.slice(target.href.indexOf('/', 8)));
   return response;
 }
 

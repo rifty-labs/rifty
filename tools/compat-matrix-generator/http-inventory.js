@@ -22,7 +22,7 @@ export const httpMatrix = {
     [
       'Any protocol on a port between the project’s programs: `net.createServer().listen(port)`, `net.connect(port)`',
       '⚠️',
-      "Raw bytes both ways, in one process or between two, COI and no-COI (ADR-0707): a server that greets first, half-close, backpressure, `ECONNREFUSED`, `ECONNRESET`, `EPIPE`, `resetAndDestroy()`, kills, `ref`/`unref`, addresses and ports of both ends (parity `net/port-*`). `pg`, `redis`, `ioredis`, `mysql2` with servers written in JavaScript, `nodemailer` with `smtp-server` without TLS (`ignoreTLS: true`, or `disabledCommands: ['STARTTLS']`; else a refusal that names both) equal Node (`raw-tcp.spec.ts`, `no-coi-raw-tcp.spec.ts`). Differs (backlog `net/path-socket-differences`): a sender runs about 2.7 MB ahead of its reader (Node about 4.2), and what it sends to another process before that one’s thread lets it in is held twice, in both, each at most 2.5 MB a connection; a server that listens without a host shows its client as `127.0.0.1`, not `::ffff:127.0.0.1`; no-COI: `listen` does not see the ports clients connect from, `connect` waits for a busy server, a server killed in a long computation keeps its port for 2 s. Throw `NotImplementedError`: `pauseOnConnect`, `onread`, a second `connect()` on one socket, TLS between two programs (`net/tls-between-own-programs`). An `http.Server` reads requests only (rows below), `http.request` and `fetch` to a bare `net.Server` get one framed reply (`net/net-framed-reply-framing`). Outside the browser there is no TCP",
+      "Raw bytes both ways, in one process or between two, COI and no-COI (ADR-0707): a server that greets first, half-close, backpressure, `ECONNREFUSED`, `ECONNRESET`, `EPIPE`, `resetAndDestroy()`, kills, `ref`/`unref`, addresses and ports of both ends (parity `net/port-*`). `pg`, `redis`, `ioredis`, `mysql2` with servers written in JavaScript, `nodemailer` with `smtp-server` without TLS (`ignoreTLS: true`, or `disabledCommands: ['STARTTLS']`; else a refusal that names both) equal Node (`raw-tcp.spec.ts`, `no-coi-raw-tcp.spec.ts`). Differs (backlog `net/path-socket-differences`): a sender runs about 2.7 MB ahead of its reader (Node about 4.2), and what it sends to another process before that one’s thread lets it in is held twice, in both, each at most 2.5 MB a connection; a server that listens without a host shows its client as `127.0.0.1`, not `::ffff:127.0.0.1`; no-COI: `listen` does not see the ports clients connect from, `connect` waits for a busy server, a server killed in a long computation keeps its port for 2 s. Throw `NotImplementedError`: `pauseOnConnect`, `onread`, a second `connect()` on one socket. TLS over it: `node:tls` in [modules.md](modules.md). An `http.Server` reads requests only (rows below), `http.request` and `fetch` to a bare `net.Server` get one framed reply (`net/net-framed-reply-framing`). Outside the browser there is no TCP",
     ],
     [
       '`createServer` options and server timeouts',
@@ -222,9 +222,9 @@ export const httpMatrix = {
       "Client `request`/`get` over a normal `https:` URL route through the browser-validated `fetch` (reuses the `node:http` external-`https` path); POST body, `drain`, 3-arg merge, 204/304 null-body; `globalAgent` is an `https.Agent` (Node 24's: keep-alive, 5000 ms), assignable and mutable in place: a request takes the current one and runs it (ADR-0600); an `https.Agent` carries the request (ADR-0600); `http.request` of an `https:` URL is Node's `ERR_INVALID_PROTOCOL`",
     ],
     [
-      '`https` TLS server / socket surface',
-      '❌',
-      "`https.Server` can be checked with `instanceof` and extended; constructing one, `createServer` included, throws `NotImplementedError`; TLS/socket options `tls.connect` reads in Node (`cert`/`key`/`ca`/`rejectUnauthorized:false`/`minVersion`/…, on the request or its `https.Agent`; row `http.Agent` / `https.Agent`) and a TLS connection to a loopback host (`node:https.loopback`; also an `https.Agent` on an `http:` request, Node speaks TLS there) are the request's `'error'` `NotImplementedError`, where Node connects — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181, ADR-0600)",
+      '`https` servers of the project and TLS to them',
+      '⚠️',
+      "Node's own TLS over OpenSSL (ADR-0739; row `node:tls` in modules.md): `https.createServer`, `https.Server`, `http2.createSecureServer({ allowHTTP1: true })` over HTTP/1.1, and `https` clients, agents, global `fetch` and `tls.connect` to them from the same process or another, with `ca`, client certificates, `rejectUnauthorized`, keep-alive, upgrades; COI and no-COI (parity `https/*`; Vite 7 with `server.https`: `browser-unit/own-https`, `no-coi/no-coi-own-https`). The preview of such a server is asked over TLS by a client that takes any certificate; the page's address stays `http:`, so `Origin` names `http:`, and a page's WebSocket comes to the server past TLS. A program’s global `WebSocket` to `wss://localhost:<port>` does not reach the project (npm `ws` does). A program’s `fetch('http://…')` to such a port that sets `Sec-Fetch-Dest` itself passes for a page’s and is answered (Node: an error). A server without a key answers no TLS client, as in Node. ❌ HTTP/2: `http2.createSecureServer` without `allowHTTP1`, `http2.createServer`, `http2.connect` refuse by name; session reuse by an `https.Agent` (each connection makes a whole handshake; Node resumes); TLS to an `http.Server` (Node: `EPROTO`) refuses with `net.Socket.write`; an `https.Agent` with a `proxyEnv` that takes the request, `http.Agent.proxyEnv`. To a host outside: rows below",
     ],
     [
       '`http.Agent` / `https.Agent`',
@@ -367,7 +367,11 @@ export const httpMatrix = {
       "`lookup` answers `localhost`, any IP literal and an empty name, with Node's option checks; `lookupService` answers this machine's two addresses, `localhost` and the port as a number. Another name or address there, and every `reverse`, is a `NotImplementedError` in the callback or the promise: the browser resolves names itself and tells no address (parity `dns/addresses`). `resolve`, `resolve4` and `resolve6` answer `localhost` (parity `net/dns-resolve-local`). They and every `resolve*` check their arguments as Node (parity `dns/resolve-arguments`) and give that error there for any other name, as they would a DNS failure: a program that asks a name to learn whether it is online (browser-sync) hears that it is not. The error has no `code`. `Resolver`, `setServers` and `getServers` are missing",
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
-    ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
+    [
+      'HTTP/2',
+      '⚠️',
+      'There is no HTTP/2: `http2.createServer`, `http2.connect` and `http2.createSecureServer` refuse by name. `http2.createSecureServer({ allowHTTP1: true })` gives an HTTPS server that offers `http/1.1` alone, so every client gets HTTP/1.1 and a client of `h2` alone gets no connection. `stream` and `session` never come on it; the first listener for either makes a process warning. Its `request` works (Vite’s `server.https`)',
+    ],
   ],
   tests: [
     '`tests/conformance/builtins/http.test.ts`',
@@ -405,6 +409,6 @@ export const httpMatrix = {
     'Networking is browser-local: servers bind a rifty port registry and preview dispatch, not native sockets.',
     'Raw TCP connect APIs throw directed `NotImplementedError`s; external WebSocket egress is supported through the browser WebSocket primitive, not TCP.',
     'The preview needs a browser that can hand a `ReadableStream` to a service worker (Chromium does): elsewhere a body is collected first, and `text/event-stream` is a 502 that names it.',
-    '`node:https` client `request`/`get` egress runs over the browser-validated `fetch`; TLS server/socket controls (`createServer`/cert material/`rejectUnauthorized:false`) and loopback `https:` remain out of reach and throw.',
+    '`node:https` client `request`/`get` to a host outside runs over the browser-validated `fetch`; TLS inside the project is Node’s own (ADR-0739).',
   ],
 };

@@ -54,4 +54,4 @@ channel for the requests that are nearly all there are).
 - Outside the browser there is still no TCP: ADR-0689 stands there as it was, its refusals too.
 - `http.request` and `fetch` to a bare `net.Server` still get one framed reply (`net/net-framed-reply-framing`).
 - Without the table: a client of a busy server waits for it, clients of two processes may have one port number, and a busy process that was killed keeps its port for 2 s.
-- TLS between two programs stays refused (`net/tls-between-own-programs`).
+- TLS between two programs goes over these bytes (ADR-0739).

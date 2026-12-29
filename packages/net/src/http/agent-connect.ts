@@ -71,8 +71,6 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
   const checked: Options = lookup ? Object.create(opts, { lookup: { value: undefined } }) : opts;
   const invalid = connectRefusal(checked, target, tls, req.agent?.options);
   if (invalid) throw invalid;
-  if (tls && isLoopbackHost(target.host))
-    throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const { host, port, protocol } = target;
   // Fetch owns resolution. Callback results cannot select its peer.
   if (

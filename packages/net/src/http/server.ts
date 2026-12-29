@@ -90,7 +90,7 @@ const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: s
   ];
 
 const kMessages = Symbol('messages');
-const kConnections = Symbol('connections');
+export const kConnections = Symbol('connections');
 const kChecker = Symbol('connectionsChecker');
 const kStopUpgrades = Symbol('stopUpgrades');
 const kRegistration = Symbol('registration');
@@ -137,7 +137,7 @@ export interface HttpServerConstructor {
 }
 
 /** `_http_server.js` `storeHTTPOptions` */
-function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
+export function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
   for (const [name, check] of OPTIONS) if (options[name] !== undefined) check(options[name], name);
   const { shouldUpgradeCallback, uniqueHeaders } = options;
   if (shouldUpgradeCallback !== undefined && typeof shouldUpgradeCallback !== 'function')
@@ -178,7 +178,7 @@ function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
 }
 
 /** `_http_server.js` `setupConnectionsTracking`: a request that stalls is answered 408. */
-function checkConnections(this: HttpServer): void {
+export function checkConnections(this: HttpServer): void {
   clearInterval(this[kChecker]);
   const checker = setInterval(() => {
     this[kBytes]?.check(this);

@@ -135,7 +135,7 @@ export function createServe(
       // `setupConnectionsTracking`: without a port nothing is tracked.
       if (listened) server[kConnections] ??= new ConnectionsList();
       // rifty's `net.Socket`, whatever stands in its place in `net` now.
-      if ('pass' in socket) {
+      if (typeof (socket as Partial<Socket>).pass === 'function') {
         const own = socket as unknown as Socket;
         // One without a connection has no handle; one that a server had before keeps its own.
         if (!own.tap && (own.connecting || !own.pending)) readByHandle(own, deferPending);

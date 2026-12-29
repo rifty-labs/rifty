@@ -51,6 +51,16 @@ const PINS = {
   'lib/internal/crypto/util.js': 'b7df8cea93cfdc3ab2e168163ce2f76b7807731a5c4a5aca0c2eef80754637ec',
   'lib/internal/crypto/x509.js': '30e3aea00231361cab525fe879b08fc3149b43c286fc2cdeaf2aa8fa17868e05',
   'lib/internal/tls/common.js': 'b377f317786dbc6bf34feeac9f711e9a2a11aa34e3622a9b0eaf50a42276ec9c',
+  'lib/internal/tls/secure-context.js':
+    '4da48bec5ab49d164b88464dc2131de695e87971fe41366c8de7e724ed2220bb',
+  'lib/internal/tls/wrap.js': '71b7c742e7200331ebd58a6c034e2da45e76ac566cc757217b7b5d3bb690cc73',
+  'lib/internal/js_stream_socket.js':
+    '8b212982af95f9a373b284830d9283ff919227bc7c1f5a82283656173b94afe5',
+  'lib/internal/stream_base_commons.js':
+    '898b8c327eb3ac6140e1be1bf6584c353625488f0ccb6f579f465974c120456d',
+  'lib/internal/timers.js': '3b5e3c4fa7230bb688d9400c8726c52cdde346ff46f480a5847660c0f79d29d3',
+  'lib/net.js': 'd7376eebd47838b42efbab6d77fc4eb8de2b24bab7764769a0fcfe2ab874b386',
+  'lib/tls.js': 'e55394df74b790fe54c378cd05e2c45c161984948b8a0da05c1a0c1d2277839c',
   'lib/internal/streams/lazy_transform.js':
     'a2b7749bc9c31e31677907a96235a9e0b37f43bc429753e448a02ca681935b68',
 };
@@ -64,13 +74,25 @@ const WHOLE = new Set([
   'internal/crypto/sig',
   'internal/crypto/util',
   'internal/crypto/x509',
+  'internal/js_stream_socket',
+  'internal/stream_base_commons',
   'internal/streams/lazy_transform',
+  'internal/tls/secure-context',
+  'internal/tls/wrap',
+  'tls',
 ]);
-const OWN = /^(?:crypto$|internal\/crypto\/|internal\/streams\/|internal\/tls\/)/;
+const OWN =
+  /^(?:crypto$|net$|tls$|internal\/(?:crypto|streams|tls)\/|internal\/(?:js_stream_socket|stream_base_commons|timers)$)/;
 /** Upstream inputs outside the generated set (`asset.ts` binds them). Anything else is drift. */
 const EXPECTED = {
   bindings: {
     buffer: ['Buffer', 'kMaxLength'],
+    diagnostics_channel: ['channel'],
+    dns: ['ADDRCONFIG', 'lookup'],
+    events: ['captureRejectionSymbol'],
+    fs: ['appendFile'],
+    'internal/async_hooks': ['defaultTriggerAsyncIdScope', 'newAsyncId', 'symbols'],
+    'internal/buffer': ['FastBuffer'],
     // `toCryptoKey`: never past `internal/crypto/webidl`.
     'internal/crypto/aes': ['aesImportKey'],
     'internal/crypto/cfrg': ['cfrgImportKey'],
@@ -81,23 +103,55 @@ const EXPECTED = {
     'internal/crypto/ml_kem': ['mlKemImportKey'],
     'internal/crypto/rsa': ['rsaImportKey'],
     'internal/crypto/webidl': ['converters'],
-    'internal/options': ['getOptionValue'],
+    'internal/events/abort_listener': ['addAbortListener'],
+    'internal/net': [
+      'isIP',
+      'isIPv4',
+      'isIPv6',
+      'kReinitializeHandle',
+      'kSetKeepAlive',
+      'kSetKeepAliveInitialDelay',
+      'kSetNoDelay',
+      'makeSyncWrite',
+      'normalizedArgsSymbol',
+    ],
+    'internal/options': ['getAllowUnauthorized', 'getOptionValue'],
+    'internal/perf/observe': ['hasObserver', 'startPerf', 'stopPerf'],
+    'internal/process/task_queues': ['queueMicrotask'],
     'internal/process/warning': ['emitWarningSync'],
+    'internal/util/debuglog': ['debuglog'],
     'internal/util/types': [
       'isAnyArrayBuffer',
       'isArrayBufferView',
       'isAsyncFunction',
       'isDataView',
       'isRegExp',
+      'isUint8Array',
     ],
     'internal/v8/startup_snapshot': ['namespace'],
     'internal/worker/js_transferable': ['kClone', 'kDeserialize', 'markTransferMode'],
     'rifty/io-errors': ['kIsNodeError'],
-    stream: ['Transform', 'Writable'],
+    'rifty/net': ['Server'],
+    'rifty/timers': ['kTimeout', 'setUnrefTimeout'],
+    stream: ['Duplex', 'Transform', 'Writable'],
     string_decoder: ['StringDecoder'],
-    util: ['format', 'inspect'],
+    timers: ['clearTimeout', 'setImmediate', 'setTimeout'],
+    util: ['format', 'getSystemErrorName', 'inspect'],
   },
-  internalBindings: ['constants', 'crypto', 'messaging', 'uv'],
+  internalBindings: [
+    'cares_wrap',
+    'constants',
+    'crypto',
+    'js_stream',
+    'messaging',
+    'pipe_wrap',
+    'stream_wrap',
+    'symbols',
+    'tcp_wrap',
+    'tls_wrap',
+    'types',
+    'uv',
+  ],
   hostGlobals: ['Infinity', 'undefined'],
 };
 
@@ -113,8 +167,21 @@ async function buildLib() {
       'internal/crypto/keys',
       'internal/crypto/sig',
       'internal/crypto/x509',
+      'tls',
     ],
-    read: (id) => (OWN.test(id) ? own : common).vendored(`lib/${id}.js`),
+    read: async (id) => {
+      const text = await (OWN.test(id) ? own : common).vendored(`lib/${id}.js`);
+      if (id !== 'internal/js_stream_socket') return text;
+      // A write ends in a tick here, not in an immediate: Node's comes before the next bytes of any socket,
+      // rifty's after some. The peer's end came first and took the stream away before this side had ended it.
+      const ticked = text.replace(
+        /setImmediate(?=\(\(\) => \{\s+self\.finishWrite\()/,
+        'process.nextTick',
+      );
+      if (ticked === text)
+        throw new Error('node-crypto: js_stream_socket.js ends a write otherwise');
+      return ticked;
+    },
     isWhole: (id) => WHOLE.has(id),
     prelude: {
       ...PRELUDE,
@@ -124,12 +191,22 @@ async function buildLib() {
       'internal/crypto/keygen': '',
       'internal/crypto/pbkdf2': '',
       'internal/crypto/scrypt': '',
-      'internal/tls/common': '',
+      'internal/timers': "const { kTimeout, setUnrefTimeout } = require('rifty/timers');\n",
+      // `x509.toLegacyObject()` reads this one, also where there is no `net` for `tls` to stand on.
+      'internal/tls/common':
+        "const tls = {\n  get DEFAULT_MIN_VERSION() { return require('tls').DEFAULT_MIN_VERSION; },\n  get DEFAULT_MAX_VERSION() { return require('tls').DEFAULT_MAX_VERSION; },\n};\n",
+      // The socket over a handle. The program's own `net` has the rest.
+      net:
+        "const { Server } = require('rifty/net');\n" +
+        // An export under another name.
+        'const _normalizeArgs = (args) => normalizeArgs(args);\n',
       // Declared inside upstream's `module.exports`, out of the slicer's sight (as webstreams').
       'internal/util':
         "const customInspectSymbol = primordials.SymbolFor('nodejs.util.inspect.custom');\n" +
         // Rifty's own symbol is on the wrapper a program holds (`crypto-ciphers.ts`).
         "const customPromisifyArgs = primordials.Symbol('customPromisifyArgs');\n" +
+        // Of `new net.Socket({ fd })`: no descriptor here is a socket's.
+        "const isWindows = false;\nconst guessHandleType = () => 'UNKNOWN';\n" +
         // Filled by a loop, which the slicer refuses: node-host.h's `enum encoding`.
         'const encodingsMap = { __proto__: null, ascii: 0, utf8: 1, base64: 2, utf16le: 3, latin1: 4, hex: 5, buffer: 6, base64url: 7 };\n',
     },
@@ -156,8 +233,8 @@ async function buildLib() {
       'internal/crypto/scrypt': ['scrypt', 'scryptSync'],
       // `errors` reads it lazily (`lazyInternalUtilInspect().format`).
       'internal/util/inspect': ['format', 'inspect'],
-      // `x509.toLegacyObject()`
-      'internal/tls/common': ['translatePeerCertificate'],
+      // `protoGetter`: the addresses and counts of a socket.
+      net: ['normalizeArgs', 'protoGetter'],
     },
     expected: EXPECTED,
     // `node-crypto.wasm` is read on first use: bound to the realm's copy it would shrink, and the

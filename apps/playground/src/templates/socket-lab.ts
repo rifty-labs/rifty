@@ -1,5 +1,6 @@
 import { MONO_FONT_STACK } from '../glue/fonts.ts';
 import type { NodeServerProjectSpec } from './project-spec.ts';
+import { SOCKET_LAB_TLS_PROBES } from './socket-lab-tls.ts';
 
 export const SOCKET_LAB_SERVER_SOURCE = `// Socket Lab, running in your browser.
 import { createServer, request } from 'node:http';
@@ -101,18 +102,18 @@ const CAPABILITIES = [
   {
     id: 'tls-https-surface',
     band: 'TLS',
-    expected: 'not-yet',
+    expected: 'supported',
     probe: 'auto',
-    label: 'node:https TLS surface',
-    evidence: 'https imports, but createServer/request/get/Agent are loud NotImplementedError surfaces.',
+    label: 'https server and client of the project',
+    evidence: "https.createServer answers this project's https clients over Node's own TLS.",
   },
   {
     id: 'tls-raw-socket-surface',
     band: 'TLS',
-    expected: 'ceiling',
+    expected: 'supported',
     probe: 'auto',
-    label: 'node:tls raw sockets',
-    evidence: 'Browser TLS is owned by fetch/WebSocket; Node TLSSocket/connect cannot be exposed faithfully.',
+    label: 'node:tls between programs of the project',
+    evidence: "tls.connect to a port of the project is Node's own TLS; to a host outside it is the page's.",
   },
   {
     id: 'http2-surface',
@@ -240,7 +241,7 @@ async function runAllSelfTests() {
     ['net-real-tcp-socket-semantics', probeRawTcpCeiling],
     ['udp-dgram-surface', probeDgramCeiling],
     ['tls-https-surface', probeHttpsSurface],
-    ['tls-raw-socket-surface', probeTlsCeiling],
+    ['tls-raw-socket-surface', probeTlsSocket],
     ['http2-surface', probeHttp2Surface],
   ];
   const out = [];
@@ -352,28 +353,7 @@ async function probeDgramCeiling(id) {
   return result(id, isNotImplemented(err, 'dgram.Socket.bind') ? 'expected-error' : 'fail', errorSummary(err));
 }
 
-async function probeHttpsSurface(id) {
-  try {
-    const https = await import('node:https');
-    const created = https.createServer();
-    if (created && created.close) created.close();
-    return result(id, 'fail', 'https.createServer returned; update the matrix if this is now implemented');
-  } catch (err) {
-    return result(id, isNotImplemented(err, 'https') ? 'expected-error' : 'fail', errorSummary(err));
-  }
-}
-
-async function probeTlsCeiling(id) {
-  try {
-    const tls = await import('node:tls');
-    const socket = tls.connect(443, 'localhost');
-    if (socket && socket.destroy) socket.destroy();
-    return result(id, 'fail', 'tls.connect returned a socket; expected browser ceiling');
-  } catch (err) {
-    return result(id, isNotImplemented(err, 'node:https.loopback') ? 'expected-error' : 'fail', errorSummary(err));
-  }
-}
-
+${SOCKET_LAB_TLS_PROBES}
 async function probeHttp2Surface(id) {
   try {
     const http2 = await import('node:http2');
@@ -944,7 +924,7 @@ Socket Lab is a runnable socket capability matrix for the sandbox.
 - External WebSocket egress has no hardcoded endpoint; enter a \`ws://\` or
   \`wss://\` URL in the preview to run that optional probe.
 
-The raw TCP/UDP/TLS rows are intentionally not green implementations. They are
+The raw TCP and UDP rows are intentionally not green implementations. They are
 there to prove the sandbox is honest about what browsers cannot expose.
 `;
 
