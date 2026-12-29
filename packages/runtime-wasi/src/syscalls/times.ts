@@ -1,3 +1,4 @@
+import { dateNow } from '@riftydev/io/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
   E_INVAL,
@@ -28,7 +29,7 @@ export function setTimes(
   const mirror = syncMirror();
   try {
     const old = follow ? mirror.statSync(path) : mirror.lstatSync(path);
-    const now = Date.now();
+    const now = dateNow();
     const pick = (ns: bigint, given: number, atNow: number, kept: number | undefined) =>
       given ? Number(ns) / 1e6 : atNow ? now : (kept ?? now);
     const atime = pick(atim, flags & FSTFLAGS_ATIM, flags & FSTFLAGS_ATIM_NOW, old.atime);

@@ -24,6 +24,8 @@
  * substrate the impossible tools would hit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { environmentOf } from './child_process-spawn-options.ts';
+import { snapshotChildEnvironment } from './child_process-worker.ts';
 import { ChildProcess_ as ChildProcess, execFile, fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
@@ -290,4 +292,22 @@ describe('no-COI toolchain without a Service Worker', () => {
       expect.objectContaining({ feature: 'child_process.spawn.stdio' }),
     );
   });
+});
+
+it('a child in its parent’s realm is not measured: refused before it starts, not run without a word', () => {
+  writeFileSync('/covered.cjs', '');
+  const env = { NODE_V8_COVERAGE: 'cov' };
+  expect(() => spawn('node', ['/covered.cjs'], { env })).toThrow(
+    'Not implemented: NODE_V8_COVERAGE',
+  );
+});
+
+it('a child given `NODE_V8_COVERAGE: undefined` has none, however often its environment is passed on', () => {
+  const inherited = { NODE_V8_COVERAGE: '/cov' };
+  const once = snapshotChildEnvironment({ NODE_V8_COVERAGE: undefined, A: 1 }, inherited);
+  expect([once, snapshotChildEnvironment(once, inherited)]).toEqual([{ A: '1' }, { A: '1' }]);
+  expect(snapshotChildEnvironment({ A: 1 }, inherited)).toEqual({ A: '1', ...inherited });
+  // What a program that replaced `ChildProcess.prototype.spawn` took out of the pairs stays out.
+  const left = environmentOf(['A=1']);
+  expect(snapshotChildEnvironment(left, inherited)).toEqual({ A: '1' });
 });

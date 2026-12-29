@@ -8,6 +8,7 @@ import {
   type HttpParserFile,
   type HttpParserHost,
   NotImplementedError,
+  isLoopbackHost,
   primordials,
   rootStreamTick,
 } from '@riftydev/io';
@@ -27,6 +28,7 @@ interface Shared {
   readonly Instance: typeof Instance;
   readonly NotImplementedError: typeof NotImplementedError;
   readonly asyncContext: typeof asyncContext;
+  readonly isLoopbackHost: typeof isLoopbackHost;
   readonly nextTick: typeof rootStreamTick;
   readonly primordials: typeof primordials;
   readonly runInFrame: typeof runInFrame;
@@ -37,6 +39,7 @@ const shared: Shared = {
   Instance,
   NotImplementedError,
   asyncContext,
+  isLoopbackHost,
   nextTick: rootStreamTick,
   primordials,
   runInFrame,

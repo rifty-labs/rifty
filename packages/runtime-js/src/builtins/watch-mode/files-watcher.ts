@@ -32,8 +32,9 @@ export class FilesWatcher {
 
   #onChange(trigger: string): void {
     if (this.filter && !this.#filteredFiles.has(trigger)) return;
-    clearTimeout(this.#debounceTimer);
-    this.#debounceTimer = setTimeout(this.onChanged, 200);
+    // The global's: the program, and its fake clock, is in a Worker of its own.
+    globalThis.clearTimeout(this.#debounceTimer);
+    this.#debounceTimer = globalThis.setTimeout(this.onChanged, 200);
     this.#debounceTimer.unref();
   }
 

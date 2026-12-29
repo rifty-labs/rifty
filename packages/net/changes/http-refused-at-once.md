@@ -1,0 +1,2 @@
+- Without cross-origin isolation a port of the project nobody listens on refuses at once, as in Node: `http`, `net` and `fetch` got `ECONNREFUSED` after 500 ms, so mongoose with `serverSelectionTimeoutMS: 500` told of a timeout.
+- Without cross-origin isolation a WebSocket of a program to a server of another process that has just begun to listen is no longer told `ECONNREFUSED`: the refusal names what is missing (`upgrade`).

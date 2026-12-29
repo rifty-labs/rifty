@@ -5,6 +5,7 @@
  */
 import { deferTask } from '@riftydev/io';
 import { hasPortTable, portBind } from '@riftydev/io/internal/primitives';
+import { setTimeout } from '@riftydev/io/internal/timers';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
@@ -74,8 +75,13 @@ export function leaveRealm(): void {
   leave();
 }
 
-/** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
+/**
+ * Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. Its own
+ * realm it does not outlive, and Node 24.16 keeps an aborted wait in the queue for good, where it
+ * spins with another thread's.
+ */
 export function onRealmDeath(realm: string, over: AbortSignal, died: () => void): void {
+  if (realm === REALM) return;
   request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
     setTimeout(() => {
       if (!over.aborted) died();
@@ -140,12 +146,15 @@ export function holdPort(port: number): () => void {
 
 /**
  * Who answers for `port`; 0: nobody. The table knows from the `listen` on, and which one. Without it
- * the lock says that there is one.
+ * the lock says that there is one: a client told of the port in the turn of its `listen` may overtake the
+ * request for it once, on another pipe, so a free one is asked for again. A server's request goes out
+ * in that turn only behind its realm's first grant (`realmHeld`, ADR-0180).
  */
 export async function portHolder(port: number, table: boolean): Promise<number> {
   if (table) return portBind(port);
   await Promise.all(leaving);
-  return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
+  const name = PORT_LOCK_PREFIX + port;
+  return (await channelHeld(name)) || (await channelHeld(name)) ? 1 : 0;
 }
 
 /**

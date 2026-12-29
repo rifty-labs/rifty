@@ -7,6 +7,7 @@
  * of this shell (`sleep`, `sh -c`) has no listeners: it ends, once no program under it is left.
  */
 
+import { now } from '@riftydev/io/internal';
 import {
   NotImplementedError,
   SIGNALS,
@@ -256,7 +257,7 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       pass(next);
     };
     const wait = (time: number): void => {
-      const at = performance.now() + time * 1000;
+      const at = now() + time * 1000;
       if (at >= due) return;
       cancel();
       due = at;

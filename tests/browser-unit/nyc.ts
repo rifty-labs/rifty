@@ -6,6 +6,7 @@ export const ASYNC_LINES = [
   TOTALS,
   `${NYC} npm test`,
   TOTALS,
+  'node npm.cjs',
   'npx nyc --check-coverage --functions 100 node async.cjs',
 ];
 export const SYNC_LINES = [`${NYC} node sync.cjs`, TOTALS];

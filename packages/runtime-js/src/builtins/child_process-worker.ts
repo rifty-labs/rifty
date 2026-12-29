@@ -1,7 +1,6 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
-import { refuseNodeCoverage } from '../internal/node-command-line.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -187,6 +186,13 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
   };
 }
 
+/** A start by a command's name passes its own on: what was `undefined` there is not asked again. */
+const snapshots = new WeakSet<object>();
+export function finalEnvironment(env: Record<string, string>): Record<string, string> {
+  snapshots.add(env);
+  return env;
+}
+
 /**
  * Node's env pairs, taken once per spawn before guest code runs again: `options.env ||
  * process.env`, each value as `${value}`, an `undefined` one left out.
@@ -194,8 +200,8 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
 export function snapshotChildEnvironment(
   supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
-  node = false,
 ): Record<string, string> {
+  if (supplied && snapshots.has(supplied)) return supplied as Record<string, string>;
   const pairs: [string, string][] = [];
   const env: Readonly<Record<string, unknown>> = supplied || inherited;
   // `for…in`: an inherited enumerable key is an entry too (Node's own loop).
@@ -203,11 +209,11 @@ export function snapshotChildEnvironment(
     const value = env[key];
     if (value !== undefined) pairs.push([key, `${value as string}`]);
   }
+  // Node hands it down, to measure what a program starts with an environment of its own.
+  if (supplied && inherited.NODE_V8_COVERAGE && !Object.hasOwn(supplied, 'NODE_V8_COVERAGE'))
+    pairs.push(['NODE_V8_COVERAGE', inherited.NODE_V8_COVERAGE]);
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
-  const snapshot = Object.fromEntries(pairs);
-  // Fail before spawn: a coverage runner could report success even after a child's failure.
-  if (node) refuseNodeCoverage(snapshot);
-  return snapshot;
+  return finalEnvironment(Object.fromEntries(pairs));
 }
 
 function chunkBytes(chunk: unknown): Uint8Array {

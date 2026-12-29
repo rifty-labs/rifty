@@ -91,6 +91,8 @@ const SPEC = {
       './internal/web-streams': './src/streams/web-streams.ts',
       // The realm's web classes: of a page only its lazy preview half reads them, `internal` its start too.
       './internal/web-classes': './src/util/realm-web-classes.ts',
+      // Rifty's own timers, for the same half: a page's start reads `internal` and needs none.
+      './internal/timers': './src/util/realm-timers.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
@@ -163,6 +165,7 @@ const SPEC = {
       './node-domain.js',
       './node-members.js',
       './node-sockets.js',
+      './node-websocket.js',
       './node-glob.js',
       './node-test.js',
       './vm-engine.js',
@@ -237,6 +240,10 @@ const SPEC = {
       './node-sockets.js': {
         dev: './src/builtins/node-sockets/generated/node-sockets.js',
         published: './dist/node-sockets.js',
+      },
+      './node-websocket.js': {
+        dev: './src/builtins/fetch/generated/node-websocket.js',
+        published: './dist/node-websocket.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',

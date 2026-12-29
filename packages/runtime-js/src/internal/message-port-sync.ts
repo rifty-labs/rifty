@@ -8,7 +8,13 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { asyncContext, runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  queueMicrotask,
+  runTurn,
+  turnEvents,
+  turnMustWait,
+} from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
 import { clearImmediate, setImmediate } from '../builtins/timers.ts';

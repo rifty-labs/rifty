@@ -2,7 +2,7 @@
  * The options Node 24.16.0 hands to `ChildProcess.prototype.spawn` and to `process.binding('spawn_sync').spawn`,
  * read back after a program that replaced either of them (nyc) has changed them.
  */
-import { snapshotChildEnvironment } from './child_process-worker.ts';
+import { finalEnvironment, snapshotChildEnvironment } from './child_process-worker.ts';
 
 export interface ProcessSpawnOptions {
   readonly file: string;
@@ -50,5 +50,5 @@ export function environmentOf(pairs: unknown): Record<string, string> | undefine
     const key = pair.slice(0, at);
     if (at > 0 && !env.has(key)) env.set(key, pair.slice(at + 1));
   }
-  return Object.fromEntries(env);
+  return finalEnvironment(Object.fromEntries(env));
 }
