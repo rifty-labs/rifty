@@ -7,6 +7,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { getHeapSpaceStatistics, setFlagsFromString } from './loud-members.ts';
+import { lateMembers } from './node-members/index.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
 import { createSerdes } from './v8-serdes/index.ts';
 
@@ -70,15 +71,19 @@ function refusedModule(
 }
 
 /** Node's module, with Node's `url()` answer when no inspector listens: rifty has none to open. */
-const refusedInspector = (id: string) =>
+const refusedInspector = (id: string, members: Parameters<typeof lateMembers>[0]) =>
   Object.assign(
     refusedModule(
       id,
-      ['open', 'close', 'url', 'waitForDebugger', 'Session'],
+      ['open', 'close', 'url', 'waitForDebugger'],
       ['console', 'Network', 'NetworkResources', 'DOMStorage'],
     ),
     { url },
+    lateMembers(members, 'Session'),
   );
 function url(): undefined {}
-export const inspector = refusedInspector('inspector');
-export const inspectorPromises = refusedInspector('inspector/promises');
+export const inspector = refusedInspector('inspector', (all) => all.inspector);
+export const inspectorPromises = refusedInspector(
+  'inspector/promises',
+  (all) => all.inspectorPromises,
+);

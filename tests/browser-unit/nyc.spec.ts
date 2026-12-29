@@ -11,7 +11,7 @@ test('nyc measures a program with its children as in Node', async ({ page, baseU
   const files = await projectFiles('nyc');
   const lines = [...ASYNC_LINES, ...SYNC_LINES];
   const expected = await runsInNode(files, lines, baseURL);
-  expect(expected.map(({ exit }) => exit)).toEqual([0, 0, 0, 0, 1, 0, 0]);
+  expect(expected.map(({ exit }) => exit)).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
   expect(expected[0]?.out).toMatch(/ kid\.cjs +\| +100 /);
   expect(await runsInWorkbench(page, 'nyc', files, lines)).toEqual(expected);
 });

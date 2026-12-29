@@ -1,0 +1,2 @@
+- A program's own `net.Socket.prototype.connect` is asked for every connection of `node:http`, `node:https`, `fetch`, `net` and `tls`, and the socket has Node's `_handle` to answer from: msw 3 and nock 15 run. One that only calls the original changes nothing (ADR-0709).
+- A WebSocket handshake over a `net.connect` of the program's own (`ws` with `createConnection` or an agent, npm `undici`'s `WebSocket`) opens. It was a `NotImplementedError` `http.ClientRequest.upgrade` or `net.Socket.write.upgrade`.

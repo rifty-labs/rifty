@@ -17,7 +17,10 @@ const echo = () =>
   nock(api)
     .post('/echo', 'sent')
     .matchHeader('x-mine', 'yes')
-    .reply(201, (uri, body) => `${uri} ${body}`);
+    // nock 15 gives it a `Request`.
+    .reply(201, async (asked, ...rest) =>
+      typeof asked === 'string' ? `${asked} ${rest[0]}` : `${asked.url} ${await asked.text()}`,
+    );
 const late = () => nock(api).get('/late').delay(150).reply(200, 'late');
 const breaks = (error) => nock(api).get('/error').replyWithError(error);
 const post = { method: 'POST', headers: { 'x-mine': 'yes', 'content-type': 'text/plain' } };

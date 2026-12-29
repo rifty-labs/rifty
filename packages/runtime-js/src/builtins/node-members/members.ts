@@ -16,6 +16,7 @@ import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { spawnSyncBinding } from '../../internal/spawn-methods.ts';
 import { inspect } from '../../repl/inspect.ts';
+import { sessionClass } from '../../v8-coverage/session.ts';
 import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
@@ -240,6 +241,12 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
+  get inspector() {
+    return { Session: sessionClass(false) };
+  },
+  get inspectorPromises() {
+    return { Session: sessionClass(true) };
+  },
   /** `util.parseArgs` of one process, over its `argv` and the source its `-e` runs (`''`: a file). */
   parseArgs: (process: { readonly argv: unknown }, evalSource: () => string) =>
     nodeParseArgs(

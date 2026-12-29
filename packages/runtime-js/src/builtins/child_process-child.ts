@@ -12,7 +12,13 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, enterTurn, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  enterTurn,
+  queueMicrotask,
+  runInFrame,
+} from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import { assertGuestAlive, atGuestDeath, isGuestDead } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';

@@ -8,7 +8,7 @@
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
 import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
-import { runInFrame } from '@riftydev/io/internal';
+import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -59,6 +59,7 @@ import { coerceExitCode } from './process-exit-code.ts';
 import { processFeatures } from './process-features.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { getBuiltinModule } from './process-get-builtin-module.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
@@ -160,16 +161,6 @@ function chdir(dir: string): void {
 }
 
 const monotonicNow = performance.now.bind(performance);
-
-function hrtime(time?: [number, number]): [number, number] {
-  const ms = monotonicNow();
-  const secs = Math.floor(ms / 1000);
-  const ns = Math.floor((ms - secs * 1000) * 1e6);
-  if (!time) return [secs, ns];
-  const [s0, n0] = time;
-  return [secs - s0, ns - n0];
-}
-hrtime.bigint = (): bigint => BigInt(Math.floor(monotonicNow() * 1e6));
 
 function uptime(): number {
   return monotonicNow() / 1000;
@@ -289,7 +280,7 @@ export class NodeProcess extends EventEmitter {
   nextTick = nextTickOf(this);
   cwd = cwd;
   chdir = chdir;
-  hrtime = hrtime;
+  hrtime = ownHrtime();
   uptime = uptime;
   umask = wrappedUmask;
   memoryUsage = memoryUsage;

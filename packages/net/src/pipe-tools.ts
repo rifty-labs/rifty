@@ -9,7 +9,13 @@ import {
   registerSocketEnd,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  bindFrame,
+  clearInterval,
+  runInFrame,
+  setInterval,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { exchangeName } from './cross-realm/loopback.ts';
 import { knockAtPort } from './cross-realm/port-knock.ts';

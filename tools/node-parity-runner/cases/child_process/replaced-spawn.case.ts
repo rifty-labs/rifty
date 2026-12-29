@@ -27,6 +27,10 @@ binding.spawn = function (o) { o.stdio[1].type = 'ignore'; o.encoding = 'utf8'; 
 t('changed stdio', () => { const r = cp.spawnSync(N, ['-e', 'console.log(1); console.error(2)']); return JSON.stringify([r.stdout, r.stderr]); });
 binding.spawn = function (o) { o.stdio[1].fd = require('fs').openSync('out.txt', 'w'); return ownSync.call(this, o); };
 t('changed fd', () => { cp.spawnSync(N, ['-e', 'console.log(1)'], { stdio: ['ignore', 'inherit', 'ignore'] }); return JSON.stringify(require('fs').readFileSync('out.txt', 'utf8')); });
+for (const change of [{ type: 'pipe', readable: false, writable: true }, { type: 'ignore' }, { fd: 2 }]) {
+  binding.spawn = function (o) { Object.assign(o.stdio[1], change); return ownSync.call(this, o); };
+  t('inherit changed', () => { const { output } = cp.spawnSync(N, ['-e', 'console.log("child")'], { stdio: ['ignore', 'inherit', 'inherit'] }); return JSON.stringify([change, output.map((x) => x && String(x))]); });
+}
 binding.spawn = kept;
 t('options read once', () => { const n = {}; const once = (all) => Object.defineProperties({}, Object.fromEntries(Object.entries(all).map(([key, value]) => [key, { enumerable: true, get() { n[key] = (n[key] ?? 0) + 1; return value; } }])));
   cp.spawnSync(N, ['-e', '0'], once({ cwd: '.', env: {}, stdio: 'ignore', timeout: 9000 })); cp.spawn('nope', once({ argv0: 'x', shell: false, detached: false })).on('error', () => {}); return JSON.stringify(n); });
@@ -53,6 +57,6 @@ const run = (n, c) => new Promise((ok) => { let out = ''; c.stdout?.on('data', (
           "console.log(process.env.ADDED, process.argv.slice(2).join());\nprocess.send?.('up');\n",
       },
     },
-    expectedPhysicalWorkers: 9,
+    expectedPhysicalWorkers: 12,
   },
 );

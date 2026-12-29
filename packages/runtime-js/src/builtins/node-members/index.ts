@@ -9,7 +9,8 @@ import {
   nodeInternals,
   primordials,
 } from '@riftydev/io';
-import { loopTime } from '@riftydev/io/internal';
+import { asyncContext, loopTime } from '@riftydev/io/internal';
+import { Parser } from 'acorn';
 import { errorSites } from '../../internal/error-stack-hook.ts';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
@@ -17,6 +18,8 @@ import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node
 import { withCode } from '../../internal/primordial-error.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { spawnSyncBinding } from '../../internal/spawn-methods.ts';
+import { installMark, markOf } from '../../module-loader/async-context-rewrite.ts';
+import { coverage } from '../../module-loader/coverage-edits.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { cpuUsage } from '../cpu-usage.ts';
 import { nodeMembersOver } from './from-file.ts';
@@ -28,6 +31,11 @@ export const host: Record<string, unknown> = {
   NotImplementedError,
   deferTick,
   loadBuiltin,
+  asyncContext,
+  Parser,
+  installMark,
+  markOf,
+  coverage,
   // Net's, bound as it is registered: a program may have opened the file before.
   checkSecureContext: (options: Record<string, unknown>) => checkSecureContext(options),
   netHandles: () => netHandles(),
