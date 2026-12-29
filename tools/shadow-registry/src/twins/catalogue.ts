@@ -9,6 +9,9 @@ import type { TwinCatalogueEntry } from './schema.ts';
  * - typescript: ^7.1.2 (Microsoft publishes the wasip1 build with each release since 7.1.1-rc,
  *   from the same commit; 7.0 has none; verified 7.1.2). `lib/tsc.js` is the launcher that execs
  *   the platform binary; the entry it becomes runs `lib/tsc.wasm` (runtime-js `typescript-twin.ts`)
+ * - pnpm: >=12.9.1 <13 (native from 12 on; pnpm publishes the wasm build with each release since
+ *   12.9.1, for WebContainers; verified 12.18.0 / 12.29.0 / 12.30.1 / 12.31.0). The twin is of the
+ *   version the project pins (`pnpm.ts`)
  */
 export const TWIN_CATALOGUE: readonly TwinCatalogueEntry[] = Object.freeze([
   Object.freeze({
@@ -55,6 +58,17 @@ export const TWIN_CATALOGUE: readonly TwinCatalogueEntry[] = Object.freeze([
     twin: Object.freeze({
       packageName: '@typescript/typescript-wasip1-wasm',
       version: 'same-as-trigger' as const,
+    }),
+  }),
+  Object.freeze({
+    packageName: 'pnpm',
+    admittedRange: '>=12.9.1 <13',
+    redirects: Object.freeze({
+      'bin/pnpm.mjs': 'dist/pnpm.mjs',
+    }),
+    twin: Object.freeze({
+      packageName: '@pnpm/wasm',
+      version: 'pinned-by-project' as const,
     }),
   }),
 ]);

@@ -4,6 +4,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { type ExportsField, readWhole } from './package-config.ts';
+import { pnpmTwinSource } from './pnpm-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 import { tscTwinSource } from './typescript-twin.ts';
@@ -223,9 +224,18 @@ export function readResolvedModule(
   if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
   const typescript = isTypeScriptFile(filePath);
   const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
-  const source = scope
-    ? (tscTwinSource(scope, filePath, twinHook) ?? twinEntrySource(scope, filePath, text, twinHook))
-    : text;
+  // The loader asks for a CommonJS main's itself, as it compiles it.
+  const main =
+    route === 'main' && kind === 'esm' && !redirected
+      ? twinHook?.mainSource?.(filePath, scope?.dir ?? null)
+      : undefined;
+  const source =
+    main ??
+    (scope
+      ? (tscTwinSource(scope, filePath, twinHook) ??
+        pnpmTwinSource(scope, filePath, text, twinHook) ??
+        twinEntrySource(scope, filePath, text, twinHook))
+      : text);
   return {
     id: filePath,
     twinCandidate,

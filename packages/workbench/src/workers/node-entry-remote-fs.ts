@@ -68,9 +68,7 @@ export function nodeEntryTwins(
   if (version) {
     for (const rule of catalogue()) {
       const name = rule.twin.packageName;
-      if (
-        Object.values(rule.redirects).some((path) => entry === `${twinRoot(name, version)}/${path}`)
-      ) {
+      if (entry?.startsWith(`${twinRoot(name, version)}/`)) {
         ensureTwin(name, version);
         break;
       }

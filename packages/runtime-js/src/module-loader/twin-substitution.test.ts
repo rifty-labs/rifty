@@ -553,6 +553,75 @@ it('replaces only the CommonJS main through the standard hook factory', async ()
   expect(seen).toEqual(['/app/install.js /app']);
 });
 
+it('replaces an ES module main, and no module it imports', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0', type: 'module' },
+    {
+      'install.js': 'globalThis.ran = "original";',
+      'main.js': 'import "./install.js";',
+    },
+  );
+  const run = async (entry: string) => {
+    const loader = createModuleLoader(vfs, {
+      cwd: '/app',
+      twinSubstitution: twins({
+        catalogue: [],
+        ensureTwin: () => null,
+        mainSource: (_fs, id) =>
+          id.endsWith('/install.js')
+            ? 'globalThis.ran = "replaced " + import.meta.url;'
+            : undefined,
+      }),
+    });
+    await importNodeMain(loader, entry, entry, () => {});
+    return (globalThis as { ran?: string }).ran;
+  };
+  expect(await run('/app/install.js')).toBe('replaced file:///app/install.js');
+  expect(await run('/app/main.js')).toBe('original');
+});
+
+it('takes the twin of the version its project pins', () => {
+  const vfs = new MemoryFsSync();
+  const asked: string[] = [];
+  writePkg(
+    vfs,
+    '/project/node_modules/pkg-native',
+    { name: 'pkg-native', version: '1.4.0' },
+    { 'lib/main.js': '' },
+  );
+  const twin = '/twins/pkg-twin';
+  writePkg(
+    vfs,
+    twin,
+    { name: 'pkg-twin', version: '1.2.3' },
+    { 'lib/main.js': 'module.exports = "1.2.3"' },
+  );
+  const loader = createModuleLoader(vfs, {
+    cwd: '/project',
+    twinSubstitution: twins({
+      catalogue: [
+        {
+          packageName: 'pkg-native',
+          admittedRange: '^1.0.0',
+          redirects: { 'lib/main.js': 'lib/main.js' },
+          twin: { packageName: 'pkg-twin', version: 'pinned-by-project' },
+        },
+      ],
+      versionOf: (name, version) =>
+        name === 'pkg-native' && version === '1.4.0' ? '1.2.3' : version,
+      ensureTwin: (name, version) => {
+        asked.push(`${name}@${version}`);
+        return twin;
+      },
+    }),
+  });
+  expect(loader.require('pkg-native/lib/main.js', '/project')).toBe('1.2.3');
+  expect(asked).toEqual(['pkg-twin@1.2.3']);
+});
+
 const RESOLVES = 'resolve: (name, context, next) => next(name, context)';
 const APPENDS =
   'load(url, context, next) { const { format, source } = next(url, context); return { format, source: source + " + 1" }; }';
