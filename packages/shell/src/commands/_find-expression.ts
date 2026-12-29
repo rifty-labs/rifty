@@ -4,6 +4,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { dateNow } from '@riftydev/io/internal';
 import type { FsStat } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { type Expression, FindUsageError, type Token, expressionOf } from './_find-tree.ts';
@@ -108,7 +109,7 @@ export function parseFind(
   const paths: string[] = [];
   while (i < args.length && !inExpression(args[i]!, true)) paths.push(args[i++]!);
 
-  const now = Date.now();
+  const now = dateNow();
   const plan = { minDepth: 0, maxDepth: Number.POSITIVE_INFINITY, depthFirst: false };
   let depthAsked = false;
   let acts = false;

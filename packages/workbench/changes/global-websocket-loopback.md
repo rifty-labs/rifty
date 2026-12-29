@@ -1,0 +1,2 @@
+- A program's global `WebSocket` to `localhost` reaches the project's own server.
+- New asset `node-websocket.js` beside the worker chunks: serve it with them, as `node-sockets.js`. The first `new WebSocket` to a loopback address reads it; without it only that call fails, by name.

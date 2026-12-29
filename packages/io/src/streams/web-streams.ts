@@ -5,9 +5,9 @@
 import { captureHostStreams, captureNodeReadable } from '../host-fetch.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { bindWebStreams, isDisturbed, preserveName } from './host.ts';
-import { createWebStreams } from './node/web.ts';
+import { type WebStreamTransfer, createWebStreams } from './node/web.ts';
 
-export function browserWebStreams(transfer: object) {
+export function browserWebStreams(transfer: WebStreamTransfer) {
   // The host's classes first, as rifty's own I/O reads them (once: `installFetchGlobals` took them
   // already in a program realm).
   captureHostStreams();

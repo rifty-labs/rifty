@@ -25,7 +25,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     'path/posix': '_makeLong posix win32',
     perf_hooks: 'eventLoopUtilization timerify',
     process:
-      '_debugEnd _debugProcess _fatalException _getActiveHandles _getActiveRequests _kill _linkedBinding _preload_modules _rawDebug _startProfilerIdleNotifier _stopProfilerIdleNotifier _tickCallback abort allowedNodeEnvironmentFlags availableMemory binding chdir constrainedMemory debugPort dlopen domain execArgv execve features finalization getActiveResourcesInfo getBuiltinModule getegid geteuid getgid getgroups getuid hrtime initgroups loadEnvFile moduleLoadList openStdin ref report resourceUsage setSourceMapsEnabled setegid seteuid setgid setgroups setuid sourceMapsEnabled threadCpuUsage umask unref uptime',
+      '_debugEnd _debugProcess _fatalException _getActiveHandles _getActiveRequests _kill _linkedBinding _preload_modules _rawDebug _startProfilerIdleNotifier _stopProfilerIdleNotifier _tickCallback abort allowedNodeEnvironmentFlags availableMemory binding chdir constrainedMemory debugPort dlopen domain execArgv execve features finalization getActiveResourcesInfo getBuiltinModule getegid geteuid getgid getgroups getuid initgroups loadEnvFile moduleLoadList openStdin ref report resourceUsage setSourceMapsEnabled setegid seteuid setgid setgroups setuid sourceMapsEnabled threadCpuUsage umask unref uptime',
     punycode: 'decode encode toASCII toUnicode ucs2 version',
     repl: 'REPLServer REPL_MODE_SLOPPY REPL_MODE_STRICT Recoverable isValidSyntax start writer',
     sqlite: 'Session StatementSync backup constants',

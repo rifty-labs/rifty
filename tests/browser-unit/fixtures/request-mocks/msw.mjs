@@ -27,7 +27,8 @@ const server = setupServer(
   on.get(`${own}/through`, () => passthrough()),
   on.get(`${own}/mocked`, () => HttpResponse.text('mocked')),
 );
-server.listen({ onUnhandledRequest: 'bypass' });
+// Of a frame only msw 3 asks.
+server.listen({ onUnhandledRequest: 'bypass', onUnhandledFrame: 'bypass' });
 const post = { method: 'POST', headers: { 'x-mine': 'yes' } };
 await run({
   'http.request': () => byHttp(`${api}/user`),

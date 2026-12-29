@@ -104,7 +104,9 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { abortSignalTimeoutPrograms } from './abort-signal-timeout-programs.ts';
 import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
+import { domExceptionPrograms } from './dom-exception-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -118,6 +120,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { signalListenerPrograms, upgradeListenerPrograms } from './own-listener-programs.ts';
 import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import { portLogPrograms } from './port-log-programs.ts';
 import {
@@ -543,6 +546,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['--dns-result-order=ipv4first', 'main.js'],
   },
   ...connectionCloseThenEndPrograms,
+  ...upgradeListenerPrograms,
   {
     name: 'http-connection-close-beside-timers',
     files: { 'main.js': connectionCloseBesideTimersCase.code },
@@ -870,8 +874,7 @@ setTimeout(() => ee.emit('x', 'late'), 10);
     argv: ['main.js'],
   },
   {
-    // Node's `EventTarget` rethrows a listener's error on a later tick; a host one reports it
-    // during dispatch: pinned, same owner.
+    // Node's `EventTarget` rethrows a listener's error on a later tick.
     name: 'events-add-abort-listener-throw',
     files: {
       'main.js': `const { addAbortListener } = require('node:events');
@@ -1001,6 +1004,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...portBetweenThreadsPrograms,
   ...portLogPrograms,
   ...receiveMessagePrograms,
+  ...signalListenerPrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
@@ -1033,6 +1037,8 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
   ...uncaughtContextPrograms,
   ...rejectionContextPrograms,
   ...sourceMapPrograms,
+  ...abortSignalTimeoutPrograms,
+  ...domExceptionPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
     files: { 'main.js': code },

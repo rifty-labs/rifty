@@ -7,10 +7,12 @@
 import {
   hasPortTable,
   openHostBroadcastChannel,
+  ownTarget,
   ownsPort,
   portBind,
   registerSocketEnd,
 } from '@riftydev/io';
+import { clearInterval, setInterval, setTimeout } from '@riftydev/io/internal/timers';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import type { Inflow, PipeFrame } from '../pipe.ts';
 import {
@@ -191,7 +193,7 @@ class RealmExchange {
     if (socket && hasPortTable())
       this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
     this.#channel = openFrames(exchangeName(requestId));
-    this.#channel.addEventListener('message', this.#onMessage);
+    ownTarget(this.#channel).addEventListener('message', this.#onMessage);
   }
 
   /** Aborts when the connection is over, however it ended. */
@@ -421,10 +423,10 @@ export function openBacklog(
   const probe = randomId();
   const channel = openHostBroadcastChannel(portName(port));
   const frames: Backlog['frames'] = [];
-  channel.onmessage = ({ data }) => void frames.push(data);
+  ownTarget(channel).onmessage = ({ data }) => void frames.push(data);
   backlogs.set(port, { channel, frames });
   const answers = openHostBroadcastChannel(exchangeName(probe));
-  answers.onmessage = answered;
+  ownTarget(answers).onmessage = answered;
   return {
     ask: () => channel.postMessage({ probe, realm: REALM, sent: 0 } satisfies ProbeFrame),
     settled: () => answers.close(),
@@ -498,7 +500,7 @@ export function serveSiblingRealms(port: number, handler: PortHandler): () => vo
       throw error;
     });
   };
-  channel.onmessage = ({ data }: MessageEvent<PortFrame>) => {
+  ownTarget(channel).onmessage = ({ data }: MessageEvent<PortFrame>) => {
     if ('to' in data) {
       inflows.get(data.to)?.(data.frame);
       return;
@@ -601,9 +603,8 @@ async function answer(
 }
 
 /**
- * The client. Where no realm held the port as it asked: `refused`; without a table of ports
- * (ADR-0671) one that has just begun to listen may still accept within `probeMs`. A realm that holds
- * it is waited for without a clock, as a connection in the kernel's backlog is; one that lets go or
+ * The client. Where no realm holds the port: `refused`. A realm that holds it is waited for without a
+ * clock, as a connection in the kernel's backlog is, and asked for every `probeMs`; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
  * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
  * process once its server has the request.
@@ -624,10 +625,8 @@ export async function askSiblingRealm(
   try {
     [holder] = await Promise.all([portHolder(port, table), holdRealm()]);
     signal.throwIfAborted();
-    if (table) {
-      if (holder === 0) throw refused;
-      if (portBind(port) !== holder) throw connectionReset();
-    }
+    if (holder === 0) throw refused;
+    if (table && portBind(port) !== holder) throw connectionReset();
   } catch (err) {
     clearInterval(socket);
     throw err;
@@ -680,10 +679,7 @@ export async function askSiblingRealm(
     // Node 24.16 grants none when the thread that holds it is terminated.
     ask = async () => {
       if (owner !== undefined && !(await realmAlive(owner))) gone(hangUp(), () => true);
-      else if (owner === undefined && holder === 0) {
-        await exchange.settled();
-        if (owner === undefined) exchange.reset(refused);
-      } else if (exchange.onAnswered) await knock.ask(owner !== undefined);
+      else if (exchange.onAnswered) await knock.ask();
     };
     exchange.onAccept = (realm) => {
       if (owner !== undefined) return;

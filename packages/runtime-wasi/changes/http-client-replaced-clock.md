@@ -1,0 +1,1 @@
+- WASI's clocks are the machine's, and `poll_oneoff` ends, while the program has a fake `Date` or `performance.now` in place, as in Node: a sleep never ended.
