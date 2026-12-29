@@ -35,6 +35,11 @@ Small differences of a program's own `tty.WriteStream` (Node v24.16.0 → rifty)
 - `spawn(…, { stdio: [new WriteStream(0), …] })`: the child's fd 0 is the terminal → the writer fails with
   `tty.WriteStream.read`, the child reads a pipe.
 - A subclass's `_write` under `cork()`: skipped for the socket's `_writev` → called per chunk.
+- `w.server = 1`, also `_handle`, `_parent`, `_server`, `connecting`, … : accepted → `TypeError` in strict code.
+- `prefinish`: after `end()` returns → before.
+- `Reflect.construct(WriteStream, [1], Object)`: a `WriteStream` → a `Duplex`.
+- A same-realm child (no Worker route, so no Workbench terminal): `WriteStream(1)` and `isatty(1)` in a
+  microtask after `.then` or `await` → the parent's, not the child's.
 
 Linux PTY, Node v24.16.0. At `ready`, type x, then y after the first report.
 
