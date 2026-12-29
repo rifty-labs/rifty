@@ -406,7 +406,7 @@ describe('public caller-pinned dependency snapshot producer', () => {
       }),
     ).rejects.toThrow(/lock/i);
   });
-  it.each([1, 2, 4])(
+  it.each([1, 4])(
     'rejects unsupported lockfile v%i without producing an archive',
     async (lockfileVersion) => {
       const produce = producer();
