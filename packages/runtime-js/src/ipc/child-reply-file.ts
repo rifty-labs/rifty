@@ -9,6 +9,13 @@
  */
 import { browserGlobals } from '@riftydev/io/internal/primitives';
 
+/** Before a guest's: these are rifty's, and a child asks through nothing else a program can replace. */
+const HostChannel = globalThis.MessageChannel;
+const now = performance.now.bind(performance);
+const { wait } = Atomics;
+const { imul, min } = Math;
+const { Uint8Array, Uint32Array } = globalThis;
+
 const DIRECTORY = '.rifty-child-replies';
 /** `<realm>.<child>`; another name in there is not ours. */
 const NAME = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.\d+$/;
@@ -25,12 +32,6 @@ const MODE = 'readwrite-unsafe';
 
 /** In place of an answer, none of which is empty: the owner holds it. */
 const HELD = new Uint8Array(0);
-
-/** Before a guest's: these are rifty's. */
-const HostChannel = globalThis.MessageChannel;
-const now = performance.now.bind(performance);
-const { wait } = Atomics;
-const { imul, min } = Math;
 
 type Handle = FileSystemSyncAccessHandle & { readonly mode?: string };
 const openHandle = (file: FileSystemFileHandle): Promise<Handle> =>
@@ -51,7 +52,7 @@ function hashOf(number: number, bytes: Uint8Array): number {
 
 /** Aligned, so both ends hash words. */
 const aligned = (bytes: Uint8Array): Uint8Array =>
-  bytes.byteOffset % 4 === 0 ? bytes : bytes.slice();
+  bytes.byteOffset % 4 === 0 ? bytes : new Uint8Array(bytes);
 
 function writeAll(handle: Handle, bytes: Uint8Array, at: number): void {
   const wrote = handle.write(bytes as Uint8Array<ArrayBuffer>, { at });
@@ -67,8 +68,14 @@ function writeAnswer(handle: Handle, number: number, answer: Uint8Array): void {
   writeAll(handle, new Uint8Array(head.buffer), 0);
 }
 
-const describe = (error: unknown): string =>
-  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+/** A program's own `navigator` may throw anything. */
+function describe(error: unknown): string {
+  try {
+    return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  } catch {
+    return 'an error without a text';
+  }
+}
 
 // The owner.
 
@@ -303,11 +310,14 @@ function askThrough(
   const head = new Uint32Array(3);
   const headBytes = new Uint8Array(head.buffer);
   const read = handle.read.bind(handle);
+  const write = handle.write.bind(handle);
+  const truncate = handle.truncate.bind(handle);
+  const getSize = handle.getSize.bind(handle);
   const send = port.postMessage.bind(port);
   const take = (): Uint8Array | undefined => {
     if (read(headBytes, { at: 0 }) !== HEAD || head[0] !== number) return undefined;
     const length = head[1] as number;
-    if (length > handle.getSize() - HEAD) return undefined;
+    if (length > getSize() - HEAD) return undefined;
     const answer = new Uint8Array(length);
     if (read(answer, { at: HEAD }) !== length || hashOf(number, answer) !== head[2])
       return undefined;
@@ -316,13 +326,14 @@ function askThrough(
   if (take()?.length !== GREETING.length)
     throw new Error('the file does not show what the owner wrote');
   const zeros = new Uint8Array(KEPT_BYTES);
+  const { buffer } = zeros;
   /** Of an answer it gave up on, or one without room, any length may be there. */
   let late = false;
   /** Nothing of a project stays on the disk. */
   const empty = (length: number): void => {
     const all = late || HEAD + length > KEPT_BYTES;
-    if (all) handle.truncate(KEPT_BYTES);
-    handle.write(all ? zeros : zeros.subarray(0, HEAD + length), { at: 0 });
+    if (all) truncate(KEPT_BYTES);
+    write(all ? zeros : new Uint8Array(buffer, 0, HEAD + length), { at: 0 });
     late = false;
   };
   empty(GREETING.length);

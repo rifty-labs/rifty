@@ -153,15 +153,18 @@ describe('a no-COI child at the owner', () => {
     endNoCoiChild('replaced');
   });
 
-  it('gets its init where a program’s own `navigator.storage` throws', () => {
+  it.each([
+    [new Error('mine'), 'Error: mine'],
+    [Object.create(null), 'an error without a text'],
+  ])('gets its init where a program’s own `navigator.storage` throws (%#)', (thrown, refused) => {
     const storage = () => {
-      throw new Error('mine');
+      throw thrown;
     };
     vi.stubGlobal('navigator', Object.defineProperty({}, 'storage', { get: storage }));
     hostNoCoiChild(request('throwing').request);
     const [worker] = RecordingWorker.made;
     worker?.ready();
-    expect(worker?.posted[0]?.data.replies).toEqual({ refused: 'Error: mine' });
+    expect(worker?.posted[0]?.data.replies).toEqual({ refused });
     endNoCoiChild('throwing');
     expect(worker?.terminated).toBe(true);
   });

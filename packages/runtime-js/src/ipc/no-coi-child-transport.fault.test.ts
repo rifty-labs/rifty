@@ -138,13 +138,15 @@ describe('an answer the disk had no room for (ADR-0737)', () => {
       },
     );
     expect(createNoCoiChildSyncApi(MARKING, () => 258).call('stat', {})).toBe('big');
-    expect(asked).toEqual([Uint8Array.of(0, 0, 1, 2)]);
+    expect(asked).toEqual([Uint8Array.of(2, 1, 0, 0)]);
     // The page was blocked: the child gave up on 257, whose request comes when 258 is held.
     hold(258, encodeReply({ ok: true, value: 'big' }));
+    expect(heldTicket(0xfffffffe)).toEqual(Uint8Array.of(254, 255, 255, 255));
     const take = async (number: number) =>
       decodeReply(await answerNoCoiChild(heldTicket(number), caller));
     const gone = { message: 'this answer is no longer held; mutation outcome unknown' };
     expect(await take(257)).toMatchObject({ ok: false, error: gone });
+    vi.stubGlobal('DataView', undefined);
     expect(await take(258)).toEqual({ ok: true, value: 'big' });
     expect(await take(258)).toMatchObject({ ok: false, error: gone });
     child.close();

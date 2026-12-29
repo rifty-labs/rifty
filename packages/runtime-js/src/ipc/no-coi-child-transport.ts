@@ -191,7 +191,7 @@ export function noCoiSandboxId(): string {
 const TICKET_BYTES = 4;
 export function heldTicket(number: number): Uint8Array {
   const bytes = new Uint8Array(TICKET_BYTES);
-  new DataView(bytes.buffer).setUint32(0, number);
+  for (let i = 0; i < TICKET_BYTES; i += 1) bytes[i] = number >>> (8 * i);
   return bytes;
 }
 
@@ -203,7 +203,9 @@ export async function answerNoCoiChild(bytes: unknown, caller: string): Promise<
     const { context, held } = asking;
     if (bytes.length === TICKET_BYTES) {
       // One that comes late, its child gone on, must not take the next one's.
-      if (held?.number !== new DataView(bytes.slice().buffer).getUint32(0))
+      let number = 0;
+      for (let i = 0; i < TICKET_BYTES; i += 1) number += (bytes[i] as number) * 2 ** (8 * i);
+      if (held?.number !== number)
         throw new Error('this answer is no longer held; mutation outcome unknown');
       asking.held = undefined;
       return held.answer;

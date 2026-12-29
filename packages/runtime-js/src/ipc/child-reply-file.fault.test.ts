@@ -21,6 +21,7 @@ class PrivateFile {
     });
 }
 const KEPT = 64 * 1024;
+const { Uint32Array: Words } = globalThis;
 let quota = Number.POSITIVE_INFINITY;
 class SyncAccessHandle {
   constructor(private readonly file: PrivateFile) {}
@@ -131,13 +132,15 @@ it('a child takes only a whole answer to the question it asked, and leaves nothi
   const torn = whole.slice();
   torn[20] = 0;
   file.looks.push(new Uint8Array(0), whole.slice(0, 12), torn, whole.slice(0, 20), whole);
-  // A program tries its polyfill.
+  // A program tries its polyfills.
   const { imul } = Math;
   Reflect.deleteProperty(Math, 'imul');
+  vi.stubGlobal('Uint32Array', undefined);
   try {
     expect(ask(bytes('three'))).toEqual(bytes('the third answer'));
   } finally {
     Math.imul = imul;
+    vi.stubGlobal('Uint32Array', Words);
   }
   expect([file.looks, file.bytes.filter(Boolean)]).toEqual([[], new Uint8Array(0)]);
   file.looks.push(await framed(made, 4, new Uint8Array(2 * KEPT).fill(7)));
