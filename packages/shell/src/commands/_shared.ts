@@ -121,7 +121,11 @@ export function childName(parent: string, name: string): string {
   return parent.endsWith('/') ? parent + name : `${parent}/${name}`;
 }
 
-function canonicalOrNull(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
+export function canonicalOrNull(
+  fs: LinkResolvingFsSync,
+  path: string,
+  follow: boolean,
+): string | null {
   try {
     return fs.canonical(path, follow);
   } catch (error) {
