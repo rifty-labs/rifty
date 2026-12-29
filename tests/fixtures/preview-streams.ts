@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { type AddressInfo, createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Frame, type Page, expect } from '@playwright/test';
+import { serveByNode } from './node-server.ts';
 
 const dirOf = (name: string) => new URL(`./${name}/`, import.meta.url);
 const filesOf = (name: string): Readonly<Record<string, string>> =>
@@ -362,23 +362,15 @@ async function inNode(
   query: string,
   see = resultOf,
 ): Promise<unknown> {
-  const probe = createServer().listen(0);
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await once(probe.close(), 'close');
-  const server = spawn(process.execPath, ['main.mjs', String(port)], {
-    cwd: fileURLToPath(dirOf(name)),
-    detached: true,
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const { ports, stop } = await serveByNode(fileURLToPath(new URL('main.mjs', dirOf(name))));
+  const [port] = ports;
   const context = await browser.newContext();
   try {
-    await once(server.stdout, 'data');
     const page = await context.newPage();
     await page.goto(`http://localhost:${port}/?${query}`);
     return await see(page);
   } finally {
     await context.close();
-    process.kill(-(server.pid as number), 'SIGKILL');
+    stop();
   }
 }
