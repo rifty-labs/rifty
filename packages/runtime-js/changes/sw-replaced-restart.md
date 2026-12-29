@@ -1,0 +1,1 @@
+- A no-COI toolchain Worker's startup deadline no longer runs while the page waits for its service worker.

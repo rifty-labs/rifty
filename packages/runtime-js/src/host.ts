@@ -1,5 +1,5 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
-import { type GuestStop, requestStop } from './host-fs.ts';
+import { type OwnerEnding, requestStop } from './host-fs.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
@@ -138,11 +138,7 @@ export interface ToolchainRuntimeController extends RuntimeController {
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
   /** What lets the Worker go. Its `flush` may be the last thing it does: then `ended` has the answer. */
-  readonly ending: Pick<RuntimeFs, 'flush'> &
-    GuestStop & {
-      /** Once the Worker ended itself: whether all it held is on disk. */
-      readonly ended: Promise<boolean>;
-    };
+  readonly ending: OwnerEnding;
 }
 
 interface PendingEval {
@@ -222,6 +218,7 @@ function createRuntimeController(
     : null;
   let toolchainHandshakeTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
+  let readyAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
   const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
@@ -236,6 +233,7 @@ function createRuntimeController(
   function settleToolchainReady(): void {
     if (!toolchainMode || toolchainReadySettled || !ready || toolchainBackend === null) return;
     toolchainReadySettled = true;
+    readyAt = performance.now();
     if (toolchainHandshakeTimer !== undefined) clearTimeout(toolchainHandshakeTimer);
     emit({ type: 'progress', operation: 'boot', phase: 'toolchain-ready' });
     resolveToolchainReady?.(toolchainBackend);
@@ -682,8 +680,9 @@ function createRuntimeController(
       ]);
     },
     installProgram() {
-      // The deadline counts from the Worker's start, as the handshake's does.
-      const withinMs = Math.max(0, startupTimeoutMs - (performance.now() - startedAt));
+      // What the handshake left of the deadline. What the page waited for since, its service worker, is
+      // none of the Worker's time: that wait may be longer than the whole deadline.
+      const withinMs = Math.max(0, startupTimeoutMs - (readyAt - startedAt));
       if (worker !== null && !closed) send({ type: 'toolchain-program', withinMs });
     },
     async reset() {
