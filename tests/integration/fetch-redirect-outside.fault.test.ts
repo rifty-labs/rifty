@@ -7,7 +7,7 @@ import { installNodeFetch } from '../../packages/runtime-js/src/builtins/fetch/i
 import { writeFileSync } from '../../packages/runtime-js/src/builtins/fs.ts';
 import { riftyProcess } from '../../packages/runtime-js/src/builtins/process.ts';
 
-// A browser's end of it; a program over it in Chromium: tests/fixtures/byte-clients/no-cors.mjs.
+// A browser's end of it; a direct request in Chromium: tests/fixtures/byte-clients/no-cors.mjs.
 const original = globalThis.fetch;
 vi.stubGlobal('location', { protocol: 'https:', origin: 'https://app.test' });
 globalThis.fetch = async () => {

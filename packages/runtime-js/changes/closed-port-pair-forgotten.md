@@ -1,0 +1,1 @@
+- A `MessagePort` pair whose end was closed is forgotten sooner by the thread that made it: it no longer waits until the other end's thread closed its end too. A thread that hands a port to a busy `Worker` with each call kept all of them until then.

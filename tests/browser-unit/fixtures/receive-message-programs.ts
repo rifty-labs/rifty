@@ -114,6 +114,13 @@ port.postMessage('from eval'); port.postMessage('unread');
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: port2, cell }, transferList: [port2] });
   Atomics.wait(cell, 0, 0);
   console.log('eval', receiveMessageOnPort(port1));
+  const pair = new MessageChannel();
+  const made = new Worker(\`import { workerData, parentPort } from 'node:worker_threads'; import fs from 'node:fs'; import { sum } from './sum.mjs';
+const { port, cell } = workerData; await null;
+port.postMessage(['from a module', typeof fs.readFileSync, sum(20, 22)]); Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: pair.port2, cell }, transferList: [pair.port2] });
+  Atomics.wait(cell, 0, 1);
+  console.log('eval', receiveMessageOnPort(pair.port1));
+  await made.terminate();
   const code = await worker.terminate();
   console.log('terminated', code, receiveMessageOnPort(port1), receiveMessageOnPort(port1));
 })();
@@ -947,7 +954,11 @@ run('fresh').then(() => run('waiting'));
 export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-receive-message-on-port',
-    files: { 'main.js': MAIN, 'w.cjs': THREAD },
+    files: {
+      'main.js': MAIN,
+      'w.cjs': THREAD,
+      'sum.mjs': 'export const sum = (a, b) => a + b;\n',
+    },
     argv: ['main.js'],
   },
   {
