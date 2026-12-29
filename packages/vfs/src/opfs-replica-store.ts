@@ -225,7 +225,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       }
       if (!issue && loaded.segments.length === 0) {
         for await (const [name] of root as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-          if (name === DIRECTORY) continue;
+          // The other: rifty's own too, the files a no-COI child gets its answers by (ADR-0737).
+          if (name === DIRECTORY || name === '.rifty-child-replies') continue;
           issue = {
             kind: 'legacy',
             summary:

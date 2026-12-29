@@ -216,6 +216,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 | 0732 | The preview keeps its project's cookies in the host page |
 | 0736 | A program's request to a server of the project crosses as plain data |
+| 0737 | A no-COI child gets its owner's answers by a private file |
 | 0739 | TLS between a project's programs, and to its pages, is Node's own over OpenSSL |
 | 0740 | A page hears its previews' servers through a small Worker |
 

@@ -1,8 +1,8 @@
 import {
   type BranchUpstream,
   configBoolean,
+  directoriesOf,
   type makeGit,
-  pathspecMatch,
   porcelainStatusLines,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
@@ -10,7 +10,7 @@ import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
-import { assertOnlyNamed, isPattern } from './_git-pathspec.ts';
+import { readPaths, relative } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -41,8 +41,7 @@ interface StatusPlan {
   readonly branch: boolean;
   readonly nul: boolean;
   readonly untracked?: string;
-  readonly specs: string[];
-  readonly operands: readonly string[];
+  readonly specs: ReturnType<typeof readPaths>;
 }
 
 /** What rifty does anyway: it names no renames and looks into no submodule (compat: git.md). */
@@ -77,27 +76,13 @@ function parseStatus(args: readonly string[], mapPathspec: PathspecMapper): Stat
       format = 'porcelain';
     } else if (!AS_ASKED.includes(name)) throw lacking(STATUS, name);
   }
-  const specs = operands.map((operand) => {
-    if (isPattern(operand)) throw lacking(STATUS, 'pathspec');
-    return mapPathspec(operand);
-  });
   return {
     format: format ?? (nul ? 'porcelain' : 'long'),
     branch,
     nul,
     ...(untracked === undefined ? {} : { untracked }),
-    specs: specs.length > 0 ? specs : ['.'],
-    operands,
+    specs: readPaths('status', operands, mapPathspec),
   };
-}
-
-/** `path` as seen from the directory `from`, both from the root of the repository. */
-function relative(from: string, path: string): string {
-  if (from === '.') return path;
-  const [here, there] = [from.split('/'), path.split('/')];
-  let same = 0;
-  while (same < here.length && here[same] === there[same]) same++;
-  return '../'.repeat(here.length - same) + there.slice(same).join('/') || './';
 }
 
 interface StatusRows {
@@ -106,22 +91,21 @@ interface StatusRows {
   readonly untracked: string[];
 }
 
-async function statusRows(g: Git, specs: string[], everyFile: boolean): Promise<StatusRows> {
-  const inIndex = new Set<string>();
+async function statusRows(
+  g: Git,
+  specs: StatusPlan['specs'],
+  everyFile: boolean,
+): Promise<StatusRows> {
   // `listFiles` has the submodules too.
-  const files = new Set(everyFile ? [] : await g.listFiles());
-  for (const file of files) {
-    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1))
-      inIndex.add(file.slice(0, at));
-  }
+  const files = new Set(await g.listFiles());
+  const inIndex = directoriesOf(files);
   const row = (path: string): string | undefined => {
-    if (everyFile) return path;
     for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
       const dir = path.slice(0, at);
-      const asked = specs.some((spec) => pathspecMatch(`${dir}/`, spec));
-      const inside = specs.some((spec) => spec.startsWith(`${dir}/`) && spec !== `${dir}/`);
+      if (inIndex.has(dir)) continue;
+      if (specs.excludes(`${dir}/`)) return undefined;
       // A path asked for inside it: git goes in.
-      if (inIndex.has(dir) || !asked || inside) continue;
+      if (everyFile || !specs.matches(`${dir}/`) || specs.enters(`${dir}/`)) continue;
       // git says nothing of a directory whose name the index has as a file.
       return files.has(dir) ? undefined : `${dir}/`;
     }
@@ -130,7 +114,7 @@ async function statusRows(g: Git, specs: string[], everyFile: boolean): Promise<
   const tracked: StatusRows['tracked'] = [];
   const untracked = new Set<string>();
   for (const { filepath, status } of requireSupportedStatusEntries(await g.status())) {
-    if (!specs.some((spec) => pathspecMatch(filepath, spec))) continue;
+    if (!specs.matches(filepath)) continue;
     for (const xy of porcelainStatusLines(status)) {
       if (xy !== '??') tracked.push({ xy, path: filepath });
       else {
@@ -272,7 +256,6 @@ export async function doStatus(
   try {
     const plan = parseStatus(args.slice(1), mapPathspec);
     const { format, nul, specs } = plan;
-    await assertOnlyNamed(g, 'status', plan.operands, mapPathspec, { disk: true });
     // git reads the config, and stops at a wrong word, also where `-u` is given.
     const configured = untrackedMode(
       (await g.getConfig('status.showUntrackedFiles', 'true')) ?? 'normal',

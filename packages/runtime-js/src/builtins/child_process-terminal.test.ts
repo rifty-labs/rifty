@@ -333,6 +333,16 @@ describe('a host program on the terminal (sh)', () => {
     expect(child?.post).toBe(parent.terminal.post);
   });
 
+  it('tells a stage whose fd 0 alone is the terminal of its resizes', () => {
+    const parent = parentTerminal();
+    const host = hostTerminalStdio(parent.terminal, () => 5);
+    const { terminalInput } = host.stdio;
+    const sizes: [number, number][] = [];
+    host.childTerminal({ terminalInput })?.onResize?.((cols, rows) => sizes.push([cols, rows]));
+    parent.resize(100, 30);
+    expect(sizes).toEqual([[100, 30]]);
+  });
+
   it('gives a stage with no fd on the terminal none', () => {
     const host = hostTerminalStdio(parentTerminal().terminal, () => 5);
     expect(host.childTerminal({})).toBeUndefined();

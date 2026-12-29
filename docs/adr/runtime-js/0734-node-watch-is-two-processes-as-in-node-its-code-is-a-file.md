@@ -17,8 +17,8 @@ fresh process an edit, `WATCH_REPORT_DEPENDENCIES` in its environment and so in 
 1. The watcher is a port of Node v24.16.0's `lib/internal/main/watch_mode.js` and `files_watcher.js` over the
    public `child_process`, `fs` and `process`. No restart inside one process: port, timers, memory and signals
    would need a second, invented end of a program.
-2. `fork` stands where Node calls `spawn` with an `'ipc'` slot, which rifty refuses
-   (`backlog/runtime-js/spawn-ipc-stdio-slot`). The child is the same. `--watch-path` has no channel, as in Node.
+2. `fork` stands where Node calls `spawn` with an `'ipc'` slot, which rifty refused
+   until PR #1954. The child is the same. `--watch-path` has no channel, as in Node.
 3. The reports wrap the loader's seams (`resolve`, `loadSync`, `published`) once, when the process starts with
    the variable. Without it a load pays one check of a field in CommonJS `require`, none in ES modules.
 4. Both halves are a first-use file (ADR-0640), 3.7 KB gzipped: the start set has the reader alone.

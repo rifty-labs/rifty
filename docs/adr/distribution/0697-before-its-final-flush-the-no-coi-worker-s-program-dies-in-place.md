@@ -167,3 +167,6 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   A run's, an install's, an eval's result still does not: the death can make it.
 - §2's "its timers stop" is of a program: in a realm that ran only evals they go on (the realm has no
   program that exits), and what they do outward is refused all the same: the mirror, the net, the store.
+- 2026-12-29 (with ADR-0737) — a child asks by two ways now, the Service Worker or its reply file. The stop is
+  where they meet (`answerNoCoiChild`): past it a question by either is not run and gets no answer; what fails it
+  30 s in, where the owner still lives, is the relay's clock or the child's own.

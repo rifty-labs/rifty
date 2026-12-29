@@ -15,7 +15,7 @@ Found in the cross-review of PR #1754; the owner realm's part as open at the sto
 (2026-12-27, PR 1 of quiesce-before-flush): a child process realm serves its own ports to siblings
 (`no-coi-child-entry.ts` net builtins), holding each port's Web Lock (ADR-0731), and nothing ends it at the stop. Its fs requests past the stop get
 no answer (it waits in the first, lands nothing, sees no error; a page busy past the 30 s total bound:
-the Service Worker's relay fails it 30 s in, `child filesystem transport failed (504); mutation outcome
+the Service Worker's relay, or by the reply file its own clock, fails it 30 s in, `child filesystem transport failed (504); mutation outcome
 unknown`), so only a child that does not write keeps serving; a forked one too, its IPC ended at its parent's death. Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): a child process is not ended at the stop …"
 (`during: { fetched: 'child', bound: 'EADDRINUSE' }`). Nor is it only serving: measured in the round-2
 review of PR 1827 (stopResident, ~6 s wait), a child's `fetch` every 100 ms reached another sandbox 56
