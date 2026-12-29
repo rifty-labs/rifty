@@ -21,6 +21,13 @@ import {
   createSabRing,
 } from './sab-ring.ts';
 
+/** Under the ring before it loads: it keeps the clock it finds. */
+const clock = vi.hoisted(() => {
+  const clock = { now: performance.now.bind(performance) };
+  performance.now = () => clock.now();
+  return clock;
+});
+
 type WaitResult = 'ok' | 'not-equal' | 'timed-out';
 type Wait = (typedArray: Int32Array, index: number, value: number, timeout?: number) => WaitResult;
 type WaitAsyncResult =
@@ -205,7 +212,7 @@ describe('SabRing — early reply wakes', () => {
     let monotonicNow = 1_000;
 
     caller.writeRequest(new Uint8Array([1]));
-    const clockSpy = vi.spyOn(performance, 'now').mockImplementation(() => monotonicNow);
+    const clockSpy = vi.spyOn(clock, 'now').mockImplementation(() => monotonicNow);
     const waitSpy = vi
       .spyOn(atomicsWait, 'wait')
       .mockImplementation((_words, _index, _value, timeout) => {
@@ -245,7 +252,7 @@ describe('SabRing — early reply wakes', () => {
     let monotonicNow = 1_000;
 
     caller.writeRequest(new Uint8Array([1]));
-    const clockSpy = vi.spyOn(performance, 'now').mockImplementation(() => monotonicNow);
+    const clockSpy = vi.spyOn(clock, 'now').mockImplementation(() => monotonicNow);
     const waitSpy = vi
       .spyOn(atomicsWait, 'waitAsync')
       .mockImplementation((_words, _index, _value, timeout) => {

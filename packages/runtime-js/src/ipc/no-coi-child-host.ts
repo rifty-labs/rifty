@@ -5,7 +5,7 @@
  * direct ports and names the child by a token it made: the owner hears it by the parent's host port,
  * and ends it by a sync call, so nothing the child asks after that is served.
  */
-import { browserGlobals } from '@riftydev/io/internal/primitives';
+import { browserGlobals, ownTarget } from '@riftydev/io/internal/primitives';
 import { readKernelSyncApi } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import { type ReplyFileOffer, offerReplyFile } from './child-reply-file.ts';
@@ -145,8 +145,8 @@ export function hostNoCoiChild(
     if ('then' in replies.offer) void replies.offer.then(start);
     else start(replies.offer);
   };
-  worker.addEventListener('message', ready);
-  host.port1.onmessage = (event: MessageEvent) => {
+  ownTarget(worker).addEventListener('message', ready);
+  ownTarget(host.port1).onmessage = (event: MessageEvent) => {
     const [lane, ...transfer] = event.ports;
     const frame = event.data as {
       token?: unknown;

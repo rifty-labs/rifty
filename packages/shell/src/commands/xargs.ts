@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
+import { dateNow, setTimeout } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
 import { quoteName } from '../executable-file.ts';
 import { runForegroundSh } from '../foreground-sh.ts';
@@ -237,7 +238,7 @@ class Run {
   /** No more input. */
   private last = false;
   private thrown?: { readonly error: unknown };
-  private turn = Date.now();
+  private turn = dateNow();
 
   constructor(
     private readonly options: Options,
@@ -341,9 +342,9 @@ class Run {
     this.waiting = true;
     while (procs > 0 && this.running.size >= procs) await Promise.race(this.running);
     this.waiting = false;
-    if (Date.now() - this.turn > TURN) {
-      await new Promise((resume) => setTimeout(resume));
-      this.turn = Date.now();
+    if (dateNow() - this.turn > TURN) {
+      await new Promise<void>((resume) => setTimeout(resume));
+      this.turn = dateNow();
     }
     if (this.stop > 0 || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);

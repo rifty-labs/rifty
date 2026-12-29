@@ -11,7 +11,7 @@
  */
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, clearInterval, runInFrame, setInterval } from '@riftydev/io/internal';
 import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { name } from '../internal/event-loop-keepalive.ts';
 import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
@@ -184,7 +184,8 @@ class WatchPoll {
 
   /** A same-realm child: its own timers hold it alive, its callbacks run as its own. */
   private readonly owner = sameRealmCallbacks();
-  private readonly timers: ProcessTimers = this.owner?.timers ?? (globalThis as never);
+  private readonly timers: ProcessTimers =
+    this.owner?.timers ?? ({ setInterval, clearInterval } as never);
   readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
   private readonly queue = pollCallbackQueue();

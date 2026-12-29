@@ -339,6 +339,9 @@ export function assertGuestAlive(): void {
   });
 }
 
+// A program may put a clock of its own over it later.
+const hostNow = /* @__PURE__ */ performance.now.bind(performance);
+
 /**
  * ADR-0548: this realm `terminate()`d a Worker it made, now (`performance.now()`). A creator that
  * ends right after drops that Worker's termination notice and keeps its own thread; one that ends
@@ -346,7 +349,7 @@ export function assertGuestAlive(): void {
  */
 export function noteWorkerEnd(): void {
   Object.defineProperty(realmRecord, KERNEL_LAST_WORKER_END_KEY, {
-    value: performance.now(),
+    value: hostNow(),
     configurable: true,
   });
 }

@@ -34,6 +34,14 @@ import {
 } from '../src/worker-stdio-drain.ts';
 import { attestedExit } from './attested-exit.ts';
 
+/** The engine's queue, which rifty reads once on load: its tasks go to `capture` while a test has one. */
+const hostQueue = vi.hoisted(() => {
+  const { queueMicrotask } = globalThis;
+  const seam: { capture?: ((task: () => void) => void) | undefined } = {};
+  globalThis.queueMicrotask = (task) => (seam.capture ?? queueMicrotask)(task);
+  return seam;
+});
+
 function publishJsonKernelSyncApi(api: {
   readonly call: (method: string, payload: unknown) => unknown;
 }): void {
@@ -178,6 +186,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     clearKernelWorkerUrl();
     clearKernelDispatcher();
     vi.restoreAllMocks();
+    hostQueue.capture = undefined;
   });
 
   it('takes one coherent PID/PPID snapshot and physically terminates a killed subtree once', () => {
@@ -262,7 +271,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.on('exit', (code, signal) => events.push(`exit:${String(code)}/${String(signal)}`));
     owner.on('close', (code, signal) => events.push(`close:${String(code)}/${String(signal)}`));
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
 
     expect(sealWorkerOutput(initOf(worker).spec.outputState)).toBe(true);
     expect(() =>
@@ -280,7 +289,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
 
   it('settles a failed same-realm handler after its stderr listener throws', async () => {
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
     const manager = new ProcessManager();
     const child = manager.spawn('helper', async () => {
       throw new Error('injected handler failure');
@@ -1359,7 +1368,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.on('exit', (_code, signal) => events.push(`exit:${String(signal)}`));
     owner.on('close', (_code, signal) => events.push(`close:${String(signal)}`));
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
     expect(owner.kill()).toBe(true);
     const failure = drainCapturedMicrotasks(microtasks);
 

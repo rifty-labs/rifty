@@ -14,6 +14,18 @@ export const wsHandshake = {
     ...registryLockFile('package-lock.json', 'bu-ws-handshake'),
     'server.mjs': read('./ws-handshake/server.mjs'),
     'main.mjs': read('./ws-handshake/main.mjs'),
+    'errors.cjs': read('./ws-handshake/errors.cjs'),
+  },
+  /**
+   * `node errors.cjs heard`, `… fatal`: what `'message'` listeners throw is answered before the ticks
+   * they queued. Node 24.16.0's stdout and exit code, 6 of 6 each.
+   */
+  errors: {
+    heard: [
+      'caught server\ntick server\njob server\ncaught client\ntick client\njob client\nexit 0\n',
+      0,
+    ],
+    fatal: ['exit 1\n', 1],
   },
   /** Declared: no compression, so a server sees no offer of it (`net/ws-permessage-deflate`). */
   expected: read('./ws-handshake/node.txt')

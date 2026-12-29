@@ -1,0 +1,1 @@
+- `registerLoopbackWebSocket`, `loopbackWebSocket` and the third argument of `registerHttpExchange` (`OwnRequest`): how a program's `WebSocket` reaches net. `netAbsent` and `fetchAbsent` refuse one to a loopback address by name.

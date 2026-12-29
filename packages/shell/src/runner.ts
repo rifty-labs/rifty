@@ -1,7 +1,8 @@
 /**
- * The one executor of a parsed program (ADR-0618): lists, pipelines, subshells, expansion and
- * redirects. The host (shell.ts) supplies commands and selects bash or dash.
+ * The one executor of a parsed program (ADR-0618): lists, pipelines, subshells, expansion, redirects;
+ * as dash for a sh file and a `sh -c` line, as bash for the rest. Its commands: the host, shell.ts.
  */
+import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
@@ -44,7 +45,7 @@ export class Runner {
     private readonly root: Fds,
     private readonly source: Source,
     /** When a loop or a call last let the host's events in. */
-    private readonly clock = { turned: performance.now() },
+    private readonly clock = { turned: now() },
   ) {
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
@@ -441,9 +442,9 @@ export class Runner {
   /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
   private async breathe(): Promise<void> {
     this.host.checkpoint?.();
-    if (performance.now() - this.clock.turned <= 50) return;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    this.clock.turned = performance.now();
+    if (now() - this.clock.turned <= 50) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    this.clock.turned = now();
     this.host.checkpoint?.();
   }
 

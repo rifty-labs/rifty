@@ -1,4 +1,9 @@
-import { NotImplementedError, browserGlobals, cpuWaits } from '@riftydev/io/internal/primitives';
+import {
+  NotImplementedError,
+  browserGlobals,
+  cpuWaits,
+  ownTarget,
+} from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 // Not the root or `./internal`: ProcessManager and Worker stdio would join the owner's start graph.
 import {
@@ -262,7 +267,7 @@ export function installNoCoiChildFsOwner(
       else admitCaller(call.token, liveCaller(call.within));
       return null;
     });
-    port.onmessage = async (request: MessageEvent) => {
+    ownTarget(port).onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;
       reply.postMessage(await answerNoCoiChild(request.data?.bytes, request.data?.caller));
