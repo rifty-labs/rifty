@@ -175,10 +175,16 @@ export function createNpm(host: NpmHost): Npm {
 function showChanged(tree: ArboristNode, changed: readonly string[]): void {
   const edges = tree.edgesOut as Map<string, object>;
   const { assertRootOverrides } = tree;
-  const shown = changed.flatMap((path) => tree.inventory.get(path) ?? []);
-  for (const to of shown) edges.set(`\0${to.location}`, { name: '', to, valid: true });
+  const shown = changed.flatMap((path) => {
+    const to = tree.inventory.get(path);
+    if (!to) return [];
+    // npm detaches the edges of a project whose request it changes.
+    const detach = () => void edges.delete(`\0${path}`);
+    edges.set(`\0${path}`, { name: '', to, valid: true, detach });
+    return [detach];
+  });
   tree.assertRootOverrides = () => {
-    for (const { location } of shown) edges.delete(`\0${location}`);
+    for (const detach of shown) detach();
     tree.assertRootOverrides = assertRootOverrides;
     tree.assertRootOverrides();
   };
