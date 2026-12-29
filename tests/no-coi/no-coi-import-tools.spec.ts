@@ -1,17 +1,13 @@
-/** tsx, esbuild-register, mocha and dotenv, installed from npm, run by no-COI project commands; what Sentry lacks. */
+/** tsx, esbuild-register, mocha and dotenv, installed from npm, and Sentry's instrument file, run by no-COI project commands. */
 import { readFileSync } from 'node:fs';
 import { dense, importToolsFiles, importToolsRuns } from '../fixtures/import-tools.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // Not run here (compat/process.md, `node --import`). drizzle-kit does not install: esbuild 0.18.
-const absent = /drizzle|out\/|instrument|threads/u;
+const absent = /drizzle|out\/|threads/u;
 const runs = [...importToolsRuns].filter(([line]) => !absent.test(line));
-const refusals = [
-  ['node --import tsx threads.mjs', 'worker_threads.Worker'],
-  // Sentry's `init` reads it.
-  ['node --import ./instrument.mjs server.mjs', 'process.memoryUsage'],
-] as const;
+const refusals = [['node --import tsx threads.mjs', 'worker_threads.Worker']] as const;
 
 test('no-COI: programs started with node --import run as in Node', async ({ page }) => {
   test.setTimeout(300_000);
