@@ -23,6 +23,8 @@ export interface ArboristNode {
   readonly isLink: boolean;
   /** What a link leads to; any other node is its own. */
   readonly target: ArboristNode;
+  /** The links that lead to it. */
+  readonly linksIn: ReadonlySet<ArboristNode>;
   /** In a package's tarball; the root's own list does not count. */
   readonly inDepBundle: boolean;
   /** An optional package this platform cannot have, or one that failed: in the lock, not on disk. */

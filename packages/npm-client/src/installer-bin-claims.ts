@@ -18,7 +18,7 @@ import {
   packageBinShim,
   packageBinTarget,
 } from './linker.ts';
-import { lockfilePathBareName } from './lockfile-lookup.ts';
+import { isOwnPlace, lockfilePathBareName } from './lockfile-lookup.ts';
 
 /** Compute and contain the complete tarball target set before link mutates. */
 export function packageLinkTargets(
@@ -100,6 +100,7 @@ export async function settlePackageBins(
   const isShared = groups.some((group) => group.length > 1);
   const known = prior && isShared ? await namesAskedFor(vfs, root, prior, record) : null;
   const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
+    if (claim.isLink) return true; // takes no command from another
     // A stand-in nobody had asked for: npm would not have had it.
     if (known && !known.has(claim.owner)) return false;
     const path = `${claim.nodeModulesDir}/${claim.owner}`;
@@ -194,8 +195,7 @@ function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClai
   return Object.entries(packages).flatMap(([installPath, { link, resolved = '', ...entry }]) => {
     const bin = link ? packages[resolved]?.bin : entry.bin;
     // What a link leads to is not under node_modules; a path that escapes it is not npm's.
-    const isInstalled =
-      installPath.startsWith('node_modules/') && normalizePath(installPath) === installPath;
+    const isInstalled = isOwnPlace(installPath) && normalizePath(installPath) === installPath;
     if (!isInstalled || bin === undefined) return [];
     const name = lockfilePathBareName(installPath);
     return normalizePackageBinSource({

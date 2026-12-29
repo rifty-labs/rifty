@@ -169,7 +169,10 @@ export function createNpm(host: NpmHost): Npm {
  * that a package below its target has got a twin. The link has one until npm starts to place.
  */
 function showLinked(tree: ArboristNode): void {
-  const links = [...tree.inventory.values()].filter(({ isLink }) => isLink);
+  // What a directory beside the project needs is nobody's here: npm leaves it alone.
+  const links = [...tree.inventory.values()].filter(
+    ({ isLink, target }) => isLink && !target.location.startsWith('../'),
+  );
   if (links.length === 0) return;
   const { assertRootOverrides } = tree;
   for (const link of links)

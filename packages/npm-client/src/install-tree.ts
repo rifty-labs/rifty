@@ -15,7 +15,12 @@ import { isOutOfReach, isProven, substitutionRecipe } from './internal/shadow/ad
 import { assertRegistryShadowProjection } from './internal/shadow/registry-projection.ts';
 import { companionError } from './internal/shadow/substitution.ts';
 import type { Lockfile, LockfileEntry } from './linker.ts';
-import { isInTarball, lockfilePathBareName, pinnedEntryForParent } from './lockfile-lookup.ts';
+import {
+  isInTarball,
+  isOwnPlace,
+  lockfilePathBareName,
+  pinnedEntryForParent,
+} from './lockfile-lookup.ts';
 import type { VersionManifest } from './registry.ts';
 import { companionRequestsFor } from './shadow-shims.ts';
 
@@ -62,8 +67,8 @@ export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
 
 const ownPlaces = (root: ArboristNode): readonly ArboristNode[] =>
   [...root.inventory.values()].filter(
-    ({ location, inert, inDepBundle }) =>
-      /(^|\/)node_modules\//.test(location) && !inert && !inDepBundle,
+    ({ location, inert, inDepBundle, isLink, linksIn, resolved }) =>
+      isOwnPlace(location) && !inert && !inDepBundle && (isLink || resolved || linksIn.size === 0),
   );
 
 /**

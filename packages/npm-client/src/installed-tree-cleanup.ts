@@ -3,9 +3,8 @@ import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { PlacedPackage } from './install-packages.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
-import { isInTarball } from './lockfile-lookup.ts';
+import { isInTarball, isOwnPlace } from './lockfile-lookup.ts';
 
-const PACKAGE_PATH = /(?:^|\/)node_modules\/(?!\.)/;
 export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
 export interface PackageIdentity {
@@ -71,7 +70,7 @@ export async function removeReplacedPackages(
   // Sorted: a package comes before what is nested in it.
   for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
     // An entry outside `node_modules` is a directory of the user's own.
-    if (!PACKAGE_PATH.test(path) || !isPlain(path)) continue;
+    if (!isOwnPlace(path) || normalizePath(path) !== path) continue;
     await checkpoint();
     const found = await locate(path);
     if (found === undefined) continue;
@@ -98,11 +97,34 @@ export async function removeReplacedPackages(
   }
 }
 
-/** `../` alone leads out of the project, to what a link leads to. */
-const isPlain = (path: string): boolean => {
-  const inside = path.replace(/^(?:\.\.\/)+/, '');
-  return normalizePath(inside) === inside;
-};
+/**
+ * A lock without the packages below a directory no link leads to any more: they are the directory's
+ * own. The lock may be older than the disk.
+ */
+export async function withoutUnlinked(
+  vfs: Vfs,
+  cwd: string,
+  lock: Lockfile | null,
+): Promise<Lockfile | null> {
+  if (!lock?.packages) return lock;
+  const linked: string[] = [];
+  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
+    if (!link || !resolved) continue;
+    const at = joinPath(cwd, path);
+    const text = await vfs.readlink(at).catch(() => null);
+    if (text !== null && joinPath(at, '..', text) === joinPath(cwd, resolved))
+      linked.push(resolved);
+  }
+  const packages = Object.fromEntries(
+    Object.entries(lock.packages).filter(
+      ([path]) =>
+        path.startsWith('node_modules/') ||
+        !path.includes('node_modules/') ||
+        linked.some((dir) => path.startsWith(`${dir}/`)),
+    ),
+  );
+  return { ...lock, packages };
+}
 
 /** What is on disk below `cwd`, each directory read once. */
 export function treeReader(vfs: Vfs, cwd: string) {
@@ -118,19 +140,26 @@ export function treeReader(vfs: Vfs, cwd: string) {
     }
     return entries;
   };
-  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
+  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
+   * nothing is there. A link above is a directory as the user keeps it. */
   const locate = async (path: string) => {
-    let at = /^(?:\.\.\/)*/.exec(path)![0].slice(0, -1);
+    let at = '';
     let entry: VfsDirent | undefined;
-    for (const name of path.slice(at === '' ? 0 : at.length + 1).split('/')) {
-      if (entry && !entry.isDirectory) return undefined;
+    for (const name of path.split('/')) {
+      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
+        return undefined;
       entry = (await list(at)).get(name);
       if (entry === undefined) return undefined;
-      at = at ? `${at}/${name}` : name;
-      if (entry.isSymbolicLink) break;
+      at = joinPath(at, name);
+      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
     }
     return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
   };
+  const isDirectory = (path: string) =>
+    vfs.stat(joinPath(cwd, path)).then(
+      (stat) => stat.isDirectory,
+      () => false,
+    );
   return { listed, list, locate };
 }
 

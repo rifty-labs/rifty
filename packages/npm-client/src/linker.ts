@@ -44,6 +44,8 @@ export interface PreparedInstallPackage<TPackage extends ResolvedPackage = Resol
 export interface PackageBinSource {
   readonly package: Readonly<Pick<ResolvedPackage, 'name' | 'bin'>>;
   readonly nodeModulesDir: string;
+  /** Of a directory of the user's: linked after all others, over nobody else's. */
+  readonly isLink?: true;
 }
 
 export interface PackageBinClaim {
@@ -51,6 +53,7 @@ export interface PackageBinClaim {
   readonly command: string;
   readonly owner: string;
   readonly target: string;
+  readonly isLink?: true;
 }
 
 export function normalizePackageBinSource(source: PackageBinSource): readonly PackageBinClaim[] {
@@ -62,6 +65,7 @@ export function normalizePackageBinSource(source: PackageBinSource): readonly Pa
       command,
       owner: pkg.name,
       target,
+      ...(source.isLink && { isLink: true }),
     });
   }
   return claims;
@@ -92,7 +96,9 @@ export function groupPackageBinClaims(
     else groups.set(key, [claim]);
   }
   for (const group of groups.values()) {
-    group.sort((a, b) => a.owner.localeCompare(b.owner, 'en'));
+    group.sort(
+      (a, b) => Number(!!a.isLink) - Number(!!b.isLink) || a.owner.localeCompare(b.owner, 'en'),
+    );
   }
   return [...groups.values()];
 }
@@ -279,6 +285,14 @@ export async function linkInstallPackageBins(
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
     const binPath = joinPath(binDir, claim.command);
+    if (claim.isLink) {
+      const from = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+      const isFile = await vfs.readlink(binPath).then(
+        () => false,
+        (error: { code?: unknown }) => error.code === 'EINVAL',
+      );
+      if (isFile || !(await vfs.exists(from))) continue;
+    }
     // Real npm leaves a link here: a write would go through it, into a package's own file.
     await vfs.rm(binPath, { force: true });
     await checkpoint();

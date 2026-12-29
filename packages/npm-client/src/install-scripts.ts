@@ -9,6 +9,7 @@ import type { PlacedLink } from './install-packages.ts';
 import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
+import { isOwnPlace } from './lockfile-lookup.ts';
 
 const EVENTS = ['preinstall', 'install', 'postinstall'] as const;
 /** Of a directory a link leads to; npm runs them at every install, the commands linked after `prepare`. */
@@ -71,6 +72,8 @@ export interface ScriptedPackage extends InstallScriptPackage {
   /** Whose tarball it came in: its own path when not bundled. */
   readonly owner: string;
   readonly manifest: Readonly<Record<string, unknown>>;
+  /** `installPath` is a directory of the user's, `owner` the link to it. */
+  readonly isLink?: true;
 }
 
 type Tarball = ResolvedPackage & {
@@ -106,20 +109,19 @@ export function scriptedPackages(
       if (dir !== undefined) add(dir, true);
     }
   }
-  const depth = (path: string) => path.split('/node_modules/').length;
-  return found.sort(
-    ({ installPath: a }, { installPath: b }) => depth(a) - depth(b) || a.localeCompare(b, 'en'),
-  );
+  return found.sort(byDepth(({ installPath }) => installPath));
 }
 
-/** The directories links lead to that have scripts, each once. */
+/** The directories links lead to that have scripts, once a link. What a cycle in the tree is closed
+ * with runs its own as a package. */
 export async function linkedScripts(
   vfs: Vfs,
   cwd: string,
   links: readonly PlacedLink[],
 ): Promise<readonly ScriptedPackage[]> {
-  const found = new Map<string, ScriptedPackage>();
+  const found: ScriptedPackage[] = [];
   for (const { name, version, relativePath, target } of links) {
+    if (isOwnPlace(target)) continue;
     // Not the lock's, which has no scripts.
     const manifest = JSON.parse(await vfs.readFileText(joinPath(cwd, target, 'package.json')));
     const own = (manifest.scripts ?? {}) as Partial<Record<string, string>>;
@@ -127,13 +129,21 @@ export async function linkedScripts(
       LINK_EVENTS.flatMap((event) => (own[event] ? [[event, own[event]]] : [])),
     );
     if (Object.keys(scripts).length === 0) continue;
-    found.set(target, {
-      ...{ name, version, bundled: false, scripts, manifest },
+    found.push({
+      ...{ name, version, bundled: false, scripts, manifest, isLink: true },
       ...{ installPath: target, owner: relativePath },
     });
   }
-  return [...found.values()].sort((a, b) => a.installPath.localeCompare(b.installPath, 'en'));
+  return found.sort(byDepth(({ owner }) => owner));
 }
+
+const byDepth =
+  <T>(pathOf: (of: T) => string) =>
+  (one: T, other: T): number => {
+    const [a, b] = [pathOf(one), pathOf(other)];
+    const depth = (path: string) => path.split('/node_modules/').length;
+    return depth(a) - depth(b) || a.localeCompare(b, 'en');
+  };
 
 /** npm looks into the `node_modules` of a tarball only where its package bundles something. */
 function bundles(manifest: Readonly<Record<string, unknown>>): boolean {
@@ -188,13 +198,13 @@ export async function runInstallScripts(
   },
 ): Promise<void> {
   const { cwd, lockfile, host, removed, checkpoint } = tree;
-  for (const { installPath, owner, bundled, manifest, scripts } of packages) {
+  for (const { installPath, owner, bundled, manifest, scripts, isLink } of packages) {
     const command = scripts[event];
     if (command === undefined || removed.has(installPath) || removed.has(owner)) continue;
     checkpoint();
-    const marks: LockfileEntry = lockfile.packages[owner]!;
-    // npm: a bundled package has neither, and `null` reaches the environment as text.
-    const none = bundled ? 'null' : undefined;
+    const marks: LockfileEntry = lockfile.packages[isLink ? installPath : owner]!;
+    // npm: these have neither, and `null` reaches the environment as text.
+    const none = bundled || isLink ? 'null' : undefined;
     const { resolved = none, integrity = none } = lockfile.packages[installPath] ?? {};
     const path = joinPath(cwd, installPath);
     const exit = await host.run({

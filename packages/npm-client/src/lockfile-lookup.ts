@@ -38,3 +38,7 @@ export function isInTarball({ packages }: Pick<Lockfile, 'packages'>, path: stri
   }
   return false;
 }
+
+/** Not a directory of the user's, nor beside the project, nor in the store of another installer. */
+export const isOwnPlace = (location: string): boolean =>
+  /(^|\/)node_modules\//.test(location) && !/^\.\.\/|(^|\/)node_modules\/\./.test(location);

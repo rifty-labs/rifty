@@ -179,7 +179,7 @@ export async function npmBesideRifty(
         if (!entry.isSymbolicLink()) continue;
         const target = await readlink(path);
         if (at.includes('/.bin/')) commands[at] = LAUNCHED.exec(target)?.[1] ?? '?';
-        else after[at] = `-> ${target}`;
+        after[at] = `-> ${target}`;
       }
       for (const log of await readdir(`${cwd}-logs`)) {
         const text = await readFile(join(`${cwd}-logs`, log), 'utf8');

@@ -98,7 +98,9 @@ const textOf = (content: string | object) =>
 /** Path → `-> target` or the text, of all but npm's own record. */
 type Disk = Record<string, string>;
 interface Host {
+  /** `-> target`: a link. */
   write(path: string, text: string): Promise<void>;
+  remove(path: string): Promise<void>;
   /** The error's first line, or null. */
   npm(command: 'install' | 'ci'): Promise<string | null>;
   disk(): Promise<Disk>;
@@ -116,8 +118,10 @@ async function onNode(): Promise<Host> {
   return {
     async write(path, text) {
       await mkdir(dirname(join(root, path)), { recursive: true });
-      await writeFile(join(root, path), text);
+      if (text.startsWith('-> ')) await symlink(text.slice(3), join(root, path));
+      else await writeFile(join(root, path), text);
     },
+    remove: (path) => rm(join(root, path), { recursive: true }),
     npm: (command) =>
       new Promise((resolve) => {
         const args = [command, '--no-audit', '--no-fund', '--ignore-scripts'];
@@ -148,8 +152,10 @@ function onRifty(): Host {
   return {
     async write(path, text) {
       await vfs.mkdir(dirname(`/w/${path}`), { recursive: true });
-      await vfs.writeFile(`/w/${path}`, text);
+      if (text.startsWith('-> ')) await vfs.symlink(text.slice(3), `/w/${path}`);
+      else await vfs.writeFile(`/w/${path}`, text);
     },
+    remove: (path) => vfs.rm(`/w/${path}`, { recursive: true }),
     npm: (command) =>
       install({
         ...{ vfs, cwd: '/w/app', runtimeTier: 'coi', ignoreScripts: true },
@@ -190,17 +196,17 @@ const A = {
   'app/libs/a/cli.js': '#!/usr/bin/env node\nconsole.log(1);\n',
 };
 
-/** After each step `install`, then `ci`; both leave what npm leaves. */
-async function expectSameAsNpm(steps: readonly Files[]): Promise<void> {
+/** After each step `install` twice, then `ci`; all leave what npm leaves. A null takes the path away. */
+type Step = Readonly<Record<string, string | object | null>>;
+async function expectSameAsNpm(steps: readonly Step[]): Promise<void> {
   const [theirs, ours] = [await onNode(), onRifty()];
   for (const files of steps) {
-    for (const command of ['install', 'ci'] as const) {
-      for (const host of [theirs, ours]) {
-        if (command === 'install')
-          for (const [path, content] of Object.entries(files))
-            await host.write(path, textOf(content));
-        expect(await host.npm(command)).toBeNull();
-      }
+    for (const host of [theirs, ours])
+      for (const [path, content] of Object.entries(files))
+        await (content === null ? host.remove(path) : host.write(path, textOf(content)));
+    for (const command of ['install', 'install', 'ci'] as const) {
+      expect(await theirs.npm(command)).toBeNull();
+      expect(await ours.npm(command), command).toBeNull();
       expect(await ours.disk(), command).toEqual(await theirs.disk());
     }
   }
@@ -208,7 +214,7 @@ async function expectSameAsNpm(steps: readonly Files[]): Promise<void> {
 
 const ROW = { timeout: 60_000 };
 describe('a directory as a dependency', () => {
-  it.each<[string, readonly Files[]]>([
+  it.each<[string, readonly Step[]]>([
     ['with a dependency and a command', [{ ...A, ...app({ dependencies: { a: 'file:libs/a' } }) }]],
     ['`./libs/a`', [{ ...A, ...app({ dependencies: { a: './libs/a' } }) }]],
     [
@@ -263,6 +269,58 @@ describe('a directory as a dependency', () => {
           'lib/index.js': '',
           ...app({ dependencies: { lib: 'file:../lib', leaf: '2.0.0' } }),
         },
+      ],
+    ],
+    [
+      'beside the project, with packages of its own',
+      [
+        {
+          'lib/package.json': { name: 'lib', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+          'lib/node_modules/leaf/package.json': { name: 'leaf', version: '1.0.0' },
+          'lib/node_modules/leaf/own.txt': 'own',
+          ...app({ dependencies: { lib: 'file:../lib' } }),
+        },
+        app({ dependencies: { lib: 'file:../lib', leaf: '2.0.0' } }),
+        app({ dependencies: { leaf: '2.0.0' } }),
+      ],
+    ],
+    [
+      'the user has a link on the way to',
+      [
+        {
+          'real/a/package.json': A['app/libs/a/package.json'],
+          'real/a/cli.js': A['app/libs/a/cli.js'],
+          'app/libs': '-> ../real',
+          ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }),
+        },
+      ],
+    ],
+    [
+      'of another installer, a store in `node_modules`',
+      [
+        {
+          'app/node_modules/.pnpm/a@3.0.0/node_modules/a/package.json': {
+            name: 'a',
+            version: '3.0.0',
+          },
+          'app/node_modules/.pnpm/a@3.0.0/node_modules/a/index.js': 'edited',
+          'app/node_modules/a': '-> .pnpm/a@3.0.0/node_modules/a',
+          ...app({ dependencies: { a: '3.0.0' } }),
+        },
+      ],
+    ],
+    [
+      'no longer asked for, its packages its own',
+      [
+        { ...A, ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }) },
+        { 'app/node_modules': null, ...app({ dependencies: { leaf: '2.0.0' } }) },
+      ],
+    ],
+    [
+      'no longer asked for, its link still there',
+      [
+        { ...A, ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }) },
+        app({ dependencies: { leaf: '2.0.0' } }),
       ],
     ],
     [
@@ -339,6 +397,78 @@ describe('the npm command', () => {
       ),
       ['npm install'],
     ],
+    [
+      'two names of one directory',
+      files({ dependencies: { a: 'file:libs/a', b: 'file:libs/a' } }, { scripts }),
+      ['npm install', 'npm ci'],
+    ],
+    [
+      'an optional one whose script fails',
+      files({ optionalDependencies: { a: 'file:libs/a' } }, { scripts: { prepare: 'exit 3' } }),
+      ['npm install', 'npm ci'],
+    ],
+    [
+      'what its scripts are told',
+      files(
+        { devDependencies: { a: 'file:libs/a' } },
+        {
+          scripts: {
+            prepare:
+              'echo "$npm_package_dev|$npm_package_optional|$npm_package_resolved|$npm_package_integrity" > ran',
+          },
+        },
+      ),
+      ['npm install'],
+    ],
+    [
+      'a command a package has too',
+      files(
+        { dependencies: { a: 'file:libs/a', leaf: '2.0.0' } },
+        {
+          bin: { a: 'cli.js', leaf: 'cli.js' },
+          dependencies: {},
+          scripts: { preinstall: 'ls ../../node_modules/.bin > seen' },
+        },
+      ),
+      // npm's next `npm install` gives it to the directory, `npm ci` back.
+      ['npm install', 'npm ci'],
+    ],
+    [
+      'a command with a Windows line end, and a script that fails',
+      {
+        ...files(linked, { scripts: { prepare: 'exit 3' } }),
+        'libs/a/cli.js': '#!/usr/bin/env node\r\nconsole.log(1);\n',
+      },
+      ['npm install'],
+    ],
+    [
+      'a command whose file is not there, over a file of the user',
+      { ...files(linked, { bin: { a: 'none.js' } }), 'node_modules/.bin/a': 'mine' },
+      ['npm install'],
+    ],
+    [
+      'the command of a package below it, gone with it',
+      files(
+        { dependencies: { a: 'file:libs/a', leaf: '1.0.0' } },
+        { dependencies: { leaf: '2.0.0' } },
+      ),
+      ['npm install', 'npm uninstall a'],
+    ],
+    [
+      'a cycle closed with a link, scripts on',
+      files({ dependencies: { ca: '1.0.0' } }),
+      ['npm install', 'npm ci'],
+    ],
+    [
+      "the user's files in its `node_modules`",
+      {
+        ...files({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }),
+        'libs/a/node_modules/.cache/x': 'x',
+        'libs/a/node_modules/file.txt': 'x',
+        'libs/a/node_modules/mine/note.txt': 'x',
+      },
+      ['npm install', 'npm ci'],
+    ],
   ])('%s', ROW, async (_, project, lines) => {
     const theirs = await both.npmProject();
     await theirs.write(project);
@@ -352,4 +482,23 @@ describe('the npm command', () => {
         expect(await ours.run(line), line).toMatchObject({ code, own, installed, commands });
     }
   });
+
+  it(
+    'a script that fails at `ci` leaves the packages below the directory as they were',
+    ROW,
+    async () => {
+      const project = files(
+        { dependencies: { a: 'file:libs/a', leaf: '2.0.0' } },
+        { scripts: { prepare: 'test ! -e broken' } },
+      );
+      for (const host of [await both.npmProject(), await both.riftyProject('coi')]) {
+        await host.write(project);
+        expect((await host.run('npm install')).code).toBe(0);
+        await host.write({ 'libs/a/broken': '' });
+        const { code, own } = await host.run('npm ci');
+        expect(code).toBe(1);
+        expect(own['libs/a/node_modules/leaf/package.json']).toContain('1.0.0');
+      }
+    },
+  );
 });
