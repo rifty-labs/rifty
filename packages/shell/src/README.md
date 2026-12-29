@@ -11,7 +11,7 @@ The shell language and what a line of it runs (ADR-0618).
   `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
 - **Jobs**: `jobs.ts` (a shell's list), `job-builtins.ts` (`kill`, `wait`, `jobs`), `processes.ts` (what a
   host's process table gives them).
-- **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
+- **Finding a program**: `command-resolver.ts`, `exec-commands.ts` (its package entry: `exec-commands-part.ts`), `executable-file.ts`,
   `program-dirs.ts`, `child-commands.ts`.
 - **sh files** (the same parser and runner): `sh-open.ts` (opening and reading them; in every program's start, so no parser here), `sh-file.ts` (checking one, running a file by its `#!` line), `child-commands.ts` (their process).
 - **The session**: `shell.ts`, `terminal-line-discipline.ts` (`cooked-input.ts`: what keys do), `language-service.ts`.

@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { OpfsFsSync } from '../../../packages/vfs/src/index.ts';
+import { OpfsFsSync } from '@riftydev/vfs';
 declare const self: DedicatedWorkerGlobalScope;
 // Taken before the program's names are set (ADR-0703).
 const post = self.postMessage.bind(self);

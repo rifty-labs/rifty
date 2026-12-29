@@ -23,8 +23,8 @@ const { Error: ErrorCtor, ErrorCaptureStackTrace } = primordials as unknown as {
   Error: ErrorConstructor;
   ErrorCaptureStackTrace(target: object, above: unknown): void;
 };
-/** V8 tells no script's id: a number of its own for each name. */
-const scripts = new Map<string, string>();
+/** V8 tells no script's id: a number of its own for each name. Made by its first reader (`members.ts`). */
+let scripts: Map<string, string> | undefined;
 
 /** The error's frames below `above`, at least `count` where there are so many. */
 function framesBelow(above: unknown, count: number): readonly NodeJS.CallSite[] {
@@ -82,6 +82,8 @@ export const createGetCallSites = (
     if (typeof count !== 'number') throw new ERR_INVALID_ARG_TYPE('frameCount', 'number', count);
     if (!Number.isInteger(count)) throw new ERR_OUT_OF_RANGE('frameCount', 'an integer', count);
     if (count < 1 || count > 200) throw new ERR_OUT_OF_RANGE('frameCount', '>= 1 && <= 200', count);
+    scripts ??= new Map();
+    const ids = scripts;
     const sites = framesBelow(getCallSites, count)
       // The stand-in's own frame (`index.ts` `late`).
       .slice(1)
@@ -93,10 +95,10 @@ export const createGetCallSites = (
       .slice(0, count)
       .map((site) => {
         const scriptName = site.getFileName() ?? '';
-        let scriptId = scripts.get(scriptName);
+        let scriptId = ids.get(scriptName);
         if (scriptId === undefined) {
-          scriptId = `${scripts.size + 1}`;
-          scripts.set(scriptName, scriptId);
+          scriptId = `${ids.size + 1}`;
+          ids.set(scriptName, scriptId);
         }
         const column = site.getColumnNumber();
         return {

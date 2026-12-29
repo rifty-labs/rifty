@@ -1,5 +1,5 @@
-import * as sdk from '../../../packages/rifty/src/index.ts';
-import { type ToolchainSandbox, createSandbox } from '../../../packages/rifty/src/index.ts';
+import * as sdk from '@riftydev/sdk';
+import { type ToolchainSandbox, createSandbox } from '@riftydev/sdk';
 
 let sandbox: ToolchainSandbox;
 let output = '';

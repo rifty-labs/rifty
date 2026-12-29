@@ -1,0 +1,1 @@
+- Internal entries (no public promise): `./internal/sw-lifecycle`, `./internal/sw-sync-fs`, `./internal/sw-preview` (`installPreviewRouting`, preview routing as a function), the parts `./sw` composes; a tsup graph of their own (`dist/internal`). `./sw` calls `installPreviewRouting` (78 B more, the same one chunk); the root is as before.

@@ -34,6 +34,7 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { nodeTestBuiltins } from '@riftydev/runtime-js/internal/builtins/node-test';
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
@@ -61,6 +62,7 @@ registerBuiltins([
   vmBuiltins,
   wasiBuiltins,
   zlibBuiltins,
+  nodeTestBuiltins,
 ]);
 
 setKernelPreEntryHook((spec) => {

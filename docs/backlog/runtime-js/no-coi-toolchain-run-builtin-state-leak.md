@@ -32,6 +32,12 @@ because `ref` already exists. In Node each `node` invocation is a fresh
 process: run N+1 prints only `[pre2]` lines. COI terminal runs were not
 checked for the same leak.
 
+`node:test` (2026-12-27, `node a.js; node b.js` on no-COI): the program's end puts back what its global `mock`
+replaced (`node-test.ts` `end`). Left to `b.js`: a method the global `mock` replaced twice without a restore (Node's
+`restoreAll` goes in order, so the first mock returns; a `setTimeout` replaced before `mock.timers.enable()` too), what it replaced after a method of an
+object the program then froze (`restoreAll` stops there), and what a `t.mock` replaced in a test that never ended
+(`process.exit()` inside it), mocked timers too.
+
 Owner: no-COI toolchain run isolation (ADR-0375 one Worker / one runtime).
 Route: observed defect, RED first (baseline: the two-run repro above;
 RED: a no-COI two-run test where run 2 observes no run-1 mutation of a
