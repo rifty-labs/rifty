@@ -7,6 +7,7 @@ import { type Page, test } from '@playwright/test';
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import {
   FORM_CHANGES_AFTER_SUBMIT,
+  FORM_SUBMITS_AT_ONCE,
   pageAddressFiles,
   proveFormsAsCollected,
 } from './fixtures/page-address.ts';
@@ -40,7 +41,7 @@ function serve(page: Page, line: string, port: number): Promise<string> {
   );
 }
 
-test('a form changed between its submit and its navigation sends what the browser took', async ({
+test('a form changed or submitted again before its navigation sends what the browser took', async ({
   page,
 }) => {
   await gotoHarness(page);
@@ -63,7 +64,10 @@ test('a form changed between its submit and its navigation sends what the browse
   try {
     const url = await serve(page, 'node server.mjs 5173', 5173);
     await serve(page, 'node server.mjs 3000', 3000);
-    await proveFormsAsCollected(page, url, FORM_CHANGES_AFTER_SUBMIT);
+    await proveFormsAsCollected(page, url, [
+      ...FORM_CHANGES_AFTER_SUBMIT,
+      ...FORM_SUBMITS_AT_ONCE,
+    ]);
   } finally {
     await closeOwner(page);
   }

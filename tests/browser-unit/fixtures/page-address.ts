@@ -1246,6 +1246,22 @@ export const FORM_CHANGES_AFTER_SUBMIT: [string, string][] = [
   ],
 ];
 
+/** Several submits of a form before the navigation: the browser sends the last one no handler cancelled. */
+export const FORM_SUBMITS_AT_ONCE: [string, string][] = [
+  [
+    'the second cancelled',
+    "let n = 0; form.addEventListener('submit', (e) => { if (n++) e.preventDefault(); }); form.requestSubmit(); form.word.value = 'late'; form.requestSubmit(); new FormData(form)",
+  ],
+  [
+    'submit() in a handler of submit',
+    "form.addEventListener('submit', () => { form.submit(); form.word.value = 'changed'; }); form.requestSubmit()",
+  ],
+  [
+    'an event of the program first',
+    "form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); form.submit(); form.word.value = 'late'",
+  ],
+];
+
 /**
  * A form sent to `http://localhost:<port>` carries the data the browser took as it was submitted, as
  * the same form to its own path does: that one the browser sends to the Service Worker itself.
