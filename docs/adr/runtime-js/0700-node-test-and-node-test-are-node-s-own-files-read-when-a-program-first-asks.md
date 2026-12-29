@@ -4,7 +4,7 @@ Status: Accepted
 Date: 2026-12-27
 
 > TL;DR: `node:test`, `node:test/reporters` and `node --test` run Node v24.16.0's `lib/internal/test_runner/*`,
-> edited only by ADR-0636's rewrite, over rifty bindings: one file (193 KB, 47 KB gzipped) read when a program first
+> edited only by ADR-0636's rewrite and one `toSorted` (past ADR-0469's floor), over rifty bindings: one file (193 KB, 47 KB gzipped) read when a program first
 > asks. Coverage, snapshots, watch, module mocks and reruns are refused by name.
 
 ## Context

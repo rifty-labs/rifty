@@ -31,7 +31,7 @@ ${childrenString}${indent}</${tag}>
 `;for(let j=0;j<file.branches.length;j++){lcov+=`BRDA:${file.branches[j].line},${j},0,${file.branches[j].count}
 `}lcov+=`BRF:${file.totalBranchCount}
 `;lcov+=`BRH:${file.coveredBranchCount}
-`;const sortedLines=file.lines.toSorted((a,b)=>a.line-b.line);for(let j=0;j<sortedLines.length;j++){lcov+=`DA:${sortedLines[j].line},${sortedLines[j].count}
+`;const sortedLines=file.lines.slice().sort((a,b)=>a.line-b.line);for(let j=0;j<sortedLines.length;j++){lcov+=`DA:${sortedLines[j].line},${sortedLines[j].count}
 `}lcov+=`LH:${file.coveredLineCount}
 `;lcov+=`LF:${file.totalLineCount}
 `;lcov+="end_of_record\n"}}catch(error){return callback(error)}return callback(null,lcov)}}module2.exports=LcovReporter},"internal/test_runner/reporter/lcov"),"internal/test_runner/reporter/spec":__name(function(exports,require2,module2,process,internalBinding,primordials){"use strict";const{ArrayPrototypeJoin,ArrayPrototypePop,ArrayPrototypePush,ArrayPrototypeShift,ArrayPrototypeUnshift,Date,DatePrototypeToLocaleString}=primordials;const assert=require2("assert");const Transform=require2("internal/streams/transform");const colors=require2("internal/util/colors");const{kSubtestsFailed}=require2("internal/test_runner/test");const{getCoverageReport}=require2("internal/test_runner/utils");const{relative}=require2("path");const{formatTestReport,indent,reporterColorMap,reporterUnicodeSymbolMap}=require2("internal/test_runner/reporter/utils");class SpecReporter extends Transform{static{__name(this,"SpecReporter")}#stack=[];#reported=[];#failedTests=[];#cwd=process.cwd();constructor(){super({__proto__:null,writableObjectMode:true});colors.refresh()}#formatFailedTestResults(){if(this.#failedTests.length===0){return""}const results=[`

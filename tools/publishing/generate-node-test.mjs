@@ -6,6 +6,7 @@
 // printed after them.
 import { fileURLToPath } from 'node:url';
 import { build as esbuild, transform } from 'esbuild';
+import { bundleViolations } from '../checks/es-floor.mjs';
 import { PINS as EVENTS_PINS, VENDOR as EVENTS_VENDOR } from './generate-node-events.mjs';
 import { PRELUDE as INTERNALS_PRELUDE } from './generate-node-internals.mjs';
 import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
@@ -159,6 +160,14 @@ const EXPECTED = {
   hostGlobals: ['Infinity', 'arguments', 'undefined'],
 };
 
+const LCOV = 'internal/test_runner/reporter/lcov';
+/** The one read of a builtin past ES2022 (ADR-0469), as the sort of a copy it is. */
+function withoutToSorted(text) {
+  const parts = text.split('file.lines.toSorted(');
+  if (parts.length !== 2) throw new Error('node-test anchor drift: toSorted of lcov.js');
+  return parts.join('file.lines.slice().sort(');
+}
+
 async function build() {
   const own = vendorReader(VENDOR, PINS, 'ADR-0580');
   const common = vendorReader(EVENTS_VENDOR, EVENTS_PINS, 'ADR-0580');
@@ -171,7 +180,10 @@ async function build() {
       'internal/test_runner/runner',
       'internal/test_runner/reporter/v8-serializer',
     ],
-    read: (id) => (OWN(id) ? own : common).vendored(`lib/${id}.js`),
+    read: async (id) => {
+      const text = await (OWN(id) ? own : common).vendored(`lib/${id}.js`);
+      return id === LCOV ? withoutToSorted(text) : text;
+    },
     isWhole: OWN,
     prelude: { 'internal/errors': INTERNALS_PRELUDE['internal/errors'], 'internal/util': '' },
     ownInternals: ['internal/errors'],
@@ -197,6 +209,8 @@ async function build() {
     { minifyWhitespace: true, legalComments: 'none', target: 'es2022' },
   );
   if (/\b__require\b/.test(code)) throw new Error('node-test.ts imports a value');
+  const past = bundleViolations('node-test.js', code);
+  if (past.length > 0) throw new Error(`past ES2022:\n${past.join('\n')}`);
   return {
     ...set,
     code,

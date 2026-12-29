@@ -27,7 +27,8 @@ Also other than Node, `main` too (the same review): a `process.nextTick` queued 
 before the error is told (Node: after); under `--import`, a `Module.runMain` replaced by `-r` is called behind the
 `--import` modules (Node: ahead of them). Two `run({ isolation: 'none' })` started together: the second's file is its
 own main (Node: the first's is, for both). `node --import ./x.mjs --test --test-isolation=none a.cjs`, where `x.mjs`
-imported `a.cjs`: it is the main here, in Node there is none.
+imported `a.cjs`: it is the main here, in Node there is none. A `resolve` hook
+that itself starts a main ends the runner's first file being one (review of PR #1999).
 
 ## Next
 
