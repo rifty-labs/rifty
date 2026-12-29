@@ -395,16 +395,27 @@ async function lightningcssReplay(
   };
 }
 
-describe('COI: an npm lock replays its lightningcss pin through the range twin', () => {
+describe.each(['coi', 'no-coi'] as const)('%s: lightningcss through the range twin', (tier) => {
   it.each([
     ['lightningcss-1.32.0-under-caret', '1.32.0'],
     ['lightningcss-1.33.0-under-caret', '1.33.0'],
-  ])('%s installs %s', async (fixture, version) => {
-    expect(await lightningcssReplay(fixture, 'coi')).toEqual({
+  ])('%s: an npm lock replays its pin, %s', async (fixture, version) => {
+    expect(await lightningcssReplay(fixture, tier)).toEqual({
       lightningcss: version,
       'lightningcss-wasm': version,
     });
   });
+
+  it.each(['^1.32.0', '^1.33.0'])(
+    'without a lock %s installs the newest, 1.33.0',
+    async (range) => {
+      const vfs = await lightningcssProject(null, range);
+      const registry = await lightningcssUpstream();
+      const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier: tier });
+      expect(lockfile.packages['node_modules/lightningcss']?.version).toBe('1.33.0');
+      expect(lockfile.packages['node_modules/lightningcss-wasm']?.version).toBe('1.33.0');
+    },
+  );
 });
 
 // npm 11.17.0 pins 1.31.1 under ^1.30.0. The twins COI runs are the lightningcss-wasm internals
