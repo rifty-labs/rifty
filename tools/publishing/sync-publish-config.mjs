@@ -434,6 +434,7 @@ const SPEC = {
       './internal/no-coi/shell-absent': './src/workers/no-coi-shell-absent.ts',
       './internal/no-coi/native-twins-part': './src/workers/no-coi-twins-part.ts',
       './internal/no-coi/native-twins-absent-part': './src/workers/no-coi-twins-absent-part.ts',
+      './internal/no-coi/native-twins-absent-owner': './src/workers/no-coi-twins-absent-owner.ts',
     },
     // In stock's graph they moved its chunks' code and static-import order (ADR-0622 2026-12-28).
     partsGraph: 'internal/no-coi',

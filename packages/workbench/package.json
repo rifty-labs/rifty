@@ -59,7 +59,8 @@
     "./internal/no-coi/native-twins-absent": "./src/workers/no-coi-twins-absent.ts",
     "./internal/no-coi/shell-absent": "./src/workers/no-coi-shell-absent.ts",
     "./internal/no-coi/native-twins-part": "./src/workers/no-coi-twins-part.ts",
-    "./internal/no-coi/native-twins-absent-part": "./src/workers/no-coi-twins-absent-part.ts"
+    "./internal/no-coi/native-twins-absent-part": "./src/workers/no-coi-twins-absent-part.ts",
+    "./internal/no-coi/native-twins-absent-owner": "./src/workers/no-coi-twins-absent-owner.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -147,6 +148,10 @@
       "./internal/no-coi/native-twins-absent-part": {
         "types": "./dist/internal/no-coi/native-twins-absent-part.d.ts",
         "import": "./dist/internal/no-coi/native-twins-absent-part.js"
+      },
+      "./internal/no-coi/native-twins-absent-owner": {
+        "types": "./dist/internal/no-coi/native-twins-absent-owner.d.ts",
+        "import": "./dist/internal/no-coi/native-twins-absent-owner.js"
       }
     }
   },

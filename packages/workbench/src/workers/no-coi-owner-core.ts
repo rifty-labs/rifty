@@ -154,8 +154,7 @@ let twinHost: ReturnType<typeof captureTwinHost>;
 let twins: NoCoiTwins | undefined;
 async function ownerTwins() {
   if (twins) return twins;
-  // Every caller runs after the list landed: a launch, a command's, a child's `twin.prepare`.
-  const { createTwinPreparation } = await (await installed).twins.owner();
+  const { createTwinPreparation } = await composition.twins();
   twins ??= createTwinPreparation(
     syncMirror(),
     installContext.fs,

@@ -21,16 +21,16 @@ export interface NoCoiTwins {
   readonly child: SyncRpcHandler;
 }
 
-/** The owner's half of `native-twins` (`NoCoiTwinsPart.owner` loads it): preparation or its absence. */
+/** The owner's half of `native-twins` (its `twins` part loads it): preparation or its absence. */
 export interface NoCoiTwinsModule {
   readonly createTwinPreparation: (...args: Parameters<typeof createTwinPreparation>) => NoCoiTwins;
 }
 
 /** The Node list (`NoCoiChildComposition`), its owner halves typed. */
-export type NoCoiNodeComposition = NoCoiChildComposition<NoCoiNet, () => Promise<NoCoiTwinsModule>>;
+export type NoCoiNodeComposition = NoCoiChildComposition<NoCoiNet>;
 
 /** Stated by an owner part: `npm-install` by `install`, `shell` (and its `git`) by `projectCommand`, `opfs` by `opfs`. */
-type OwnerStated = 'npm-install' | 'shell' | 'git' | 'opfs';
+type OwnerStated = 'npm-install' | 'shell' | 'git' | 'native-twins' | 'opfs';
 export type NoCoiListedCapability = Exclude<NoCoiCapability, OwnerStated>;
 
 /**
@@ -52,6 +52,12 @@ export interface NoCoiOwnerComposition {
     | (() => Promise<typeof import('./no-coi-project-command.ts')>)
     | undefined;
   /**
+   * `native-twins`, the owner's half: twin preparation's `import()` (each Node launch, a child's
+   * `twin.prepare`), or its absence as the package ships it (`nativeTwinsAbsentOwner`, `absent` on it),
+   * which refuses by name where a package would need a twin. The child's half is the Node list's `twins`.
+   */
+  readonly twins: (() => Promise<NoCoiTwinsModule>) & { readonly absent?: true };
+  /**
    * `opfs`: storage, a value ready awaits, so a static import of its module. Without it storage
    * omitted or `preferred` runs in memory (`vfsReason`), `required` rejects with `StorageCapabilityError`.
    */
@@ -62,16 +68,18 @@ const OWNER_STATED: Readonly<Record<OwnerStated, string>> = {
   'npm-install': 'install',
   shell: 'projectCommand',
   git: 'projectCommand',
+  'native-twins': 'twins',
   opfs: 'opfs',
 };
 
 /** Every capability the composition has: the listed ones and those its owner parts state. */
 export function composedCapabilities(composition: NoCoiOwnerComposition): NoCoiCapability[] {
-  const { install, projectCommand, opfs } = composition;
+  const { install, projectCommand, twins, opfs } = composition;
   return [
     ...composition.capabilities,
     ...(install ? (['npm-install'] as const) : []),
     ...(projectCommand ? (['shell', 'git'] as const) : []),
+    ...(twins && !twins.absent ? (['native-twins'] as const) : []),
     ...(opfs ? (['opfs'] as const) : []),
   ];
 }

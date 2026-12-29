@@ -17,6 +17,7 @@ export default defineConfig({
     'shell-absent': 'src/workers/no-coi-shell-absent.ts',
     'native-twins-part': 'src/workers/no-coi-twins-part.ts',
     'native-twins-absent-part': 'src/workers/no-coi-twins-absent-part.ts',
+    'native-twins-absent-owner': 'src/workers/no-coi-twins-absent-owner.ts',
   },
   format: ['esm'],
   dts: true,

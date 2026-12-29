@@ -11,6 +11,7 @@ import {
 } from './no-coi-owner-composition.ts';
 import { check } from './no-coi-program-core.ts';
 import { noCoiShellAbsent } from './no-coi-shell-absent.ts';
+import { nativeTwinsAbsentOwner } from './no-coi-twins-absent-owner.ts';
 import { nativeTwinsAbsent } from './no-coi-twins-absent-part.ts';
 import { nativeTwins } from './no-coi-twins-part.ts';
 
@@ -104,9 +105,10 @@ describe('the Node list against the capabilities (ADR-0622)', () => {
 describe("the owner's own parts state their capabilities (ADR-0622)", () => {
   const part = () => Promise.reject(new Error('not loaded before ready'));
   const stock = {
-    capabilities: without('npm-install', 'shell', 'git', 'opfs'),
+    capabilities: without('npm-install', 'shell', 'git', 'native-twins', 'opfs'),
     install: { installer: part, claims: part },
     projectCommand: part,
+    twins: part,
     opfs: {},
   } as unknown as NoCoiOwnerComposition;
 
@@ -114,12 +116,16 @@ describe("the owner's own parts state their capabilities (ADR-0622)", () => {
     expect(compositionError(stock)).toBeUndefined();
     expect([...composedCapabilities(stock)].sort()).toEqual([...STOCK].sort());
     expect(composedCapabilities({ ...stock, projectCommand: undefined })).not.toContain('git');
+    expect(
+      composedCapabilities({ ...stock, twins: nativeTwinsAbsentOwner }),
+    ).not.toContain('native-twins');
   });
 
   it.each([
     ['npm-install', 'install'],
     ['shell', 'projectCommand'],
     ['git', 'projectCommand'],
+    ['native-twins', 'twins'],
     ['opfs', 'opfs'],
   ] as const)('%s in the list is refused: its part states it', (id, field) => {
     expect(

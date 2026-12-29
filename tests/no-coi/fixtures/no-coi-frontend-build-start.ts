@@ -21,6 +21,7 @@ import type {
   NoCoiListedCapability,
   NoCoiOwnerComposition,
 } from '@riftydev/workbench/internal/no-coi/owner';
+import { nativeTwinsAbsentOwner } from '@riftydev/workbench/internal/no-coi/native-twins-absent-owner';
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 
 /** The shell, where an entry composes it: the project command and the shell's Node part. */
@@ -65,6 +66,8 @@ export function startFrontendBuildSet(
           install: undefined,
           // No `projectCommand` unless the entry composes the shell (row 5): `project.run` refuses naming 'shell'.
           projectCommand: shell?.projectCommand,
+          // No twin preparation (row 7): its absence's owner half, refusing by name where a package needs a twin.
+          twins: nativeTwinsAbsentOwner,
           // No `opfs` (row 6): storage runs in memory.
           opfs: undefined,
         }),

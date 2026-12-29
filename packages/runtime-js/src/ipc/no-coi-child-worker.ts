@@ -100,14 +100,13 @@ export interface NoCoiNetPart<Program = unknown> extends Part<'net'> {
   readonly program: Program;
 }
 
-/** `native-twins`: each child launch's twin substitution, and the owner's preparation (`owner`). */
-export interface NoCoiTwinsPart<Owner = unknown> extends Part<'native-twins'> {
+/** `native-twins`, the child's half: each launch's twin substitution. The owner's half is its own part. */
+export interface NoCoiTwinsPart extends Part<'native-twins'> {
   readonly launch: (
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
   ) => Promise<TwinSubstitution>;
-  readonly owner: Owner;
 }
 
 /**
@@ -116,13 +115,13 @@ export interface NoCoiTwinsPart<Owner = unknown> extends Part<'native-twins'> {
  * its id, every other part is a shipped value carrying its own. `fetch`, Node's (`nodeFetch`) or its
  * absence (`fetchAbsent`); `net` `undefined`: its absence (`netAbsent` in `builtins` refuses by name).
  */
-export interface NoCoiChildComposition<Program = unknown, Owner = unknown> {
+export interface NoCoiChildComposition<Program = unknown> {
   /** The realm's builtin groups or their absences, in `module.builtinModules`' order (ADR-0616). */
   readonly builtins: readonly BuiltinGroup[];
   readonly shell: NoCoiShellPart;
   readonly fetch: NodeFetch;
   readonly net: NoCoiNetPart<Program> | undefined;
-  readonly twins: NoCoiTwinsPart<Owner>;
+  readonly twins: NoCoiTwinsPart;
 }
 
 /** The child starter: stock's child entry and every set's call it with their list. */

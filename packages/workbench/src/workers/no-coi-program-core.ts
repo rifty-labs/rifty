@@ -116,7 +116,7 @@ export function install(list: NoCoiNodeComposition) {
   // After what reads the browser's names, before the console's `require` (ADR-0703).
   installGuestRealm(true);
   const runtime = createRuntimeProgram();
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net?.program, twins: list.twins };
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net?.program };
 }
 
 interface ProcessExitSignal {

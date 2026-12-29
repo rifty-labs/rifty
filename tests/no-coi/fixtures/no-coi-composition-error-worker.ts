@@ -10,6 +10,7 @@ import type {
   NoCoiListedCapability,
   NoCoiOwnerComposition,
 } from '@riftydev/workbench/internal/no-coi/owner';
+import { nativeTwinsAbsentOwner } from '@riftydev/workbench/internal/no-coi/native-twins-absent-owner';
 import {
   type NoCoiChildModule,
   startNoCoiWorker,
@@ -27,7 +28,6 @@ const LISTED: readonly NoCoiListedCapability[] = [
   'zlib',
   'net',
   'fetch',
-  'native-twins',
 ];
 const without = (...left: NoCoiListedCapability[]) => LISTED.filter((id) => !left.includes(id));
 /** As a JS host writes it: an id its owner part states. */
@@ -72,7 +72,7 @@ const CASES: Record<string, Case> = {
   'child-not-returned': { child: (async () => void (await stockChild())) as never },
   'child-unlisted': { capabilities: without('zlib') },
   'child-without-net': { child: () => import('./no-coi-without-net-child.ts') },
-  'child-twins': { capabilities: without('native-twins') },
+  'child-twins': { twins: nativeTwinsAbsentOwner },
 };
 
 const variant = CASES[new URL(self.location.href).searchParams.get('case') ?? ''];
@@ -90,6 +90,7 @@ startNoCoiWorker({
           claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
         },
         projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
+        twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
         opfs: opfsStorage,
         ...owner,
       }),

@@ -73,6 +73,7 @@ describe('the child module is stated once', () => {
       childEntry: another,
       install: undefined,
       projectCommand: undefined,
+      twins: () => Promise.reject(new Error('never loaded')),
       opfs: undefined,
     });
     expect(composition).toBeTypeOf('function');

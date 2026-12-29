@@ -1,14 +1,12 @@
 /**
- * Twin preparation's absence in both Node realms (`./internal/no-coi/native-twins-absent-part`): each
- * half the `import()` of `no-coi-twins-absent.ts` where the part's module would be, refusing by name
- * where a package would need a twin.
+ * Twin preparation's absence, the child's half (`./internal/no-coi/native-twins-absent-part`): each
+ * launch's hook is the `import()` of `no-coi-twins-absent.ts`, refusing by name where a package would
+ * need a twin. The owner's half: `no-coi-twins-absent-owner.ts`.
  */
 import type { NoCoiTwinsPart } from '@riftydev/runtime-js/internal';
-import type { NoCoiTwinsModule } from './no-coi-owner-composition.ts';
 
-export const nativeTwinsAbsent: NoCoiTwinsPart<() => Promise<NoCoiTwinsModule>> = {
+export const nativeTwinsAbsent: NoCoiTwinsPart = {
   capability: 'native-twins',
   absent: true,
-  owner: () => import('./no-coi-twins-absent.ts'),
   launch: async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
 };

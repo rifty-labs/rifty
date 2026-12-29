@@ -18,7 +18,6 @@ const LISTED: readonly NoCoiListedCapability[] = [
   'zlib',
   'net',
   'fetch',
-  'native-twins',
 ];
 
 export async function stockOwnerWithout(left: NoCoiListedCapability): Promise<NoCoiOwnerModule> {
@@ -31,6 +30,7 @@ export async function stockOwnerWithout(left: NoCoiListedCapability): Promise<No
         claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
       },
       projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
+      twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
       opfs: opfsStorage,
     }),
   };

@@ -7,6 +7,7 @@
  * and threads out too.
  */
 import type { NoCoiListedCapability } from '@riftydev/workbench/internal/no-coi/owner';
+import { nativeTwinsAbsentOwner } from '@riftydev/workbench/internal/no-coi/native-twins-absent-owner';
 import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -43,6 +44,7 @@ startNoCoiWorker({
         projectCommand: command
           ? () => import('@riftydev/workbench/internal/no-coi/project-command')
           : undefined,
+        twins: nativeTwinsAbsentOwner,
         opfs: undefined,
       }),
     };
