@@ -1,0 +1,2 @@
+- `ng build` and `ng serve` run with cross-origin isolation: `receiveMessageOnPort` gives a message that holds ports or shared memory, as piscina hands them to Angular's compiler thread. Until the thread returns to its event loop a port keeps what is sent through it, and a member with shared memory throws by name.
+- A `MessagePort` sent to a thread through another port tells its `'close'` and can be read by `receiveMessageOnPort` there.

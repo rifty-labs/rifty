@@ -2,9 +2,10 @@
  * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the active process's
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
-import { primordials, setProcessEndingProbe } from '@riftydev/io';
+import { NotImplementedError, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
+import { latePosts } from '../internal/message-port-link.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
@@ -144,6 +145,11 @@ export class NodeProcessExit {
   /** Node `per_thread.js` `exit()`: a guest `reallyExit` that never ends it calls the end off. */
   exit(hasCode: boolean, code: unknown): undefined {
     assertGuestAlive();
+    if (latePosts.unsent > 0)
+      throw new NotImplementedError(
+        'worker_threads.receiveMessageOnPort.post',
+        'a port it read has a message to send, which goes once the thread returns to its event loop: process.exit would lose it',
+      );
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
     this.#exiting = true;

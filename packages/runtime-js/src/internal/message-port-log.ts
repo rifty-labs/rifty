@@ -148,8 +148,8 @@ export class PortLogReader {
     return this.#next() === 'none';
   }
 
-  /** The oldest unread message; it is consumed only if its bytes are here. */
-  take(): PortLogRead {
+  /** The oldest unread message; it is consumed only if its bytes are here, and `read` did not throw. */
+  take(read?: (bytes: Uint8Array) => void): PortLogRead {
     const length = this.#next();
     if (typeof length !== 'number') return length;
     if (length === OPAQUE) return 'opaque';
@@ -159,6 +159,7 @@ export class PortLogReader {
     const cut = Math.min(length, this.#buffer.maxByteLength - at);
     bytes.set(new Uint8Array(this.#buffer, at, cut));
     bytes.set(new Uint8Array(this.#buffer, HEADER_BYTES, length - cut), cut);
+    read?.(bytes);
     this.#consume(length);
     return bytes;
   }

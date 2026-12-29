@@ -43,6 +43,8 @@ interface Delegate {
   _getDataCloneError(message: string): unknown;
   _writeHostObject?: unknown;
   _getSharedArrayBufferId?: unknown;
+  /** A message's: the number under which its event brings `value`, which bytes cannot carry. */
+  _late?(value: object): number | undefined;
 }
 export const NOT_PLAIN: unique symbol = Symbol('not plain');
 
@@ -226,7 +228,12 @@ export class Serializer {
       this.#bigint(value);
     } else if (typeof value === 'symbol') this.#refuse(refusal(value) as string);
     else {
-      if (ArrayBuffer.isView(value) && !this.#viewsAsHostObjects && !this.#ids.has(value))
+      if (
+        ArrayBuffer.isView(value) &&
+        !this.#viewsAsHostObjects &&
+        !this.#ids.has(value) &&
+        !(this.#message && types.isSharedArrayBuffer(ofView(value, 'Buffer')))
+      )
         this.#receiver(ofView(value, 'Buffer'));
       this.#receiver(value as object);
     }
@@ -245,6 +252,7 @@ export class Serializer {
     if (this.#plainOnly && !isPlain(value)) throw NOT_PLAIN;
     if (Array.isArray(value)) this.#array(value);
     else if (P.ObjectPrototypeToString(value) === '[object Object]') this.#plain(value);
+    else if (this.#late(value)) return;
     else if (isRefused(value)) this.#refuse(refusal(value) as string);
     else if (ArrayBuffer.isView(value)) this.#arrayBufferView(value);
     else if (types.isAnyArrayBuffer(value)) this.#arrayBuffer(value as ArrayBuffer);
@@ -262,6 +270,14 @@ export class Serializer {
     } else if (types.isBoxedPrimitive(value)) this.#boxed(value);
     else if (types.isNativeError(value)) this.#error(value);
     else this.#plain(value);
+  }
+
+  #late(value: object): boolean {
+    const id = this.#message ? (this as unknown as Delegate)._late?.(value) : undefined;
+    if (id === undefined) return false;
+    this.#byte(TAG.hostObject);
+    this.#varint(id);
+    return true;
   }
 
   #plain(value: object): void {
