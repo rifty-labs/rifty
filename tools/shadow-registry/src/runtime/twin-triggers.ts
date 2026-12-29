@@ -1,7 +1,13 @@
 import type { FsSync } from '@riftydev/vfs';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
 import { esbuildEntry, esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
-import { hasNativePnpm, pinnedPnpm, pnpmInstallMain, pnpmSource } from '../twins/pnpm.ts';
+import {
+  assertPnpmMemory,
+  hasNativePnpm,
+  pinnedPnpm,
+  pnpmInstallMain,
+  pnpmSource,
+} from '../twins/pnpm.ts';
 import { hasNativeTsc, typescriptLauncher } from '../twins/typescript.ts';
 
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
@@ -49,7 +55,10 @@ export const browserTwinHooks = {
   },
   accepts(name: string, version: string, path: string, bytes: Uint8Array, fs: FsSync, dir: string) {
     if (name === 'typescript') return hasNativeTsc(version);
-    if (name === 'pnpm') return hasNativePnpm(version);
+    if (name === 'pnpm') {
+      if (!hasNativePnpm(version)) return false;
+      assertPnpmMemory(version);
+    }
     if (name !== 'esbuild') return true;
     return (
       globalThis.process.env.ESBUILD_BINARY_PATH === undefined &&
