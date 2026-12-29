@@ -93,6 +93,9 @@ const c: ParityCase = {
           }));
         for (const [entry, use] of Object.entries(promise)) await row(entry, kind, (p) => use(p, make()));
       }
+      for (const d of [null, 1])
+        for (const write of [fs.writeFileSync, fs.appendFileSync])
+          try { write('', d); console.log('no path', d, 'ok'); } catch (e) { console.log('no path', d, told(e)); }
       const stopped = AbortSignal.abort();
       for (const d of [5, 'x', ['x']])
         await row('promises.writeFile aborted', String(d), (p) => fs.promises.writeFile(p, d, { signal: stopped }));
