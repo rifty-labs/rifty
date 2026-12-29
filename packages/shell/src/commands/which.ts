@@ -37,6 +37,10 @@ export const which =
     let allFound = true;
     for (const name of names) {
       const resolution = resolveCommand(name, ctx);
+      if (resolution.kind === 'file' && resolution.denied) {
+        allFound = false;
+        continue;
+      }
       switch (resolution.kind) {
         case 'registered':
           ctx.stdout.write(`${name}\n`);
