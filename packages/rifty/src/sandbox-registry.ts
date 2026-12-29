@@ -1,5 +1,5 @@
-import { type CorsProxy, corsProxyOption, loopbackHost } from '@riftydev/io/internal/primitives';
-import { registryOrigin } from '@riftydev/net/page';
+import { type CorsProxy, loopbackHost } from '@riftydev/io/internal/primitives';
+import { corsProxyOption, registryOrigin } from '@riftydev/net/page';
 
 export interface SandboxToolchainOptions {
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */

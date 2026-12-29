@@ -3,45 +3,18 @@ import {
   answeredAddress,
   corsProxyAddress,
   corsProxyHint,
-  corsProxyOption,
   installCorsProxy,
 } from './cors-proxy.ts';
 
-const PAGE = 'https://play.example/app/';
-const option = (value: unknown) => corsProxyOption(value, PAGE);
-const origins = ['https://codeload.github.com', 'https://github.com/'];
+const origins = ['https://codeload.github.com', 'https://github.com'];
 const install = () =>
-  installCorsProxy(JSON.stringify({ corsProxy: option({ url: '/cors', origins }) }));
+  installCorsProxy(JSON.stringify({ corsProxy: { url: 'https://play.example/cors', origins } }));
 const address = (url: string, method = 'GET', headers: [string, string][] = []) =>
   corsProxyAddress(new URL(url), method, headers);
 const answered = (url: string) =>
   answeredAddress(Object.defineProperty(new Response('x'), 'url', { value: url }));
 
 afterEach(() => installCorsProxy(undefined));
-
-describe('the option', () => {
-  it('resolves its address on the page', () => {
-    expect(option({ url: '/cors/', origins })).toEqual({
-      url: 'https://play.example/cors',
-      origins: ['https://codeload.github.com', 'https://github.com'],
-    });
-  });
-  it.each([
-    [{ origins }, /corsProxy\.url/],
-    [{ url: 'ftp://a.example', origins }, /corsProxy\.url/],
-    [{ url: 'https://me:key@a.example', origins }, /corsProxy\.url/],
-    [{ url: 'https://a.example/?u=', origins }, /corsProxy\.url/],
-    [{ url: '/cors' }, /corsProxy\.origins/],
-    [{ url: '/cors', origins: [] }, /corsProxy\.origins/],
-    [{ url: '/cors', origins: ['http://github.com'] }, /corsProxy\.origins/],
-    [{ url: '/cors', origins: ['https://github.com/a'] }, /corsProxy\.origins/],
-    [{ url: '/cors', origins: ['https://*.github.com'] }, /corsProxy\.origins/],
-    [{ url: '/cors', origins: ['https://me@github.com'] }, /corsProxy\.origins/],
-    [null, /corsProxy\.url/],
-  ])('refuses %j', (value, message) => {
-    expect(() => option(value)).toThrow(message);
-  });
-});
 
 describe('a request', () => {
   it('goes direct without a proxy, or to a site not listed', () => {

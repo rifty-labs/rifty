@@ -9,5 +9,6 @@ export {
   type PreviewDispatchStruct,
 } from './cross-realm/preview-port.ts';
 export { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
+export { corsProxyOption } from './http/cors-proxy-option.ts';
 export { registryOrigin } from './http/registry-route.ts';
 export { registerPreview } from './port-registrations.ts';

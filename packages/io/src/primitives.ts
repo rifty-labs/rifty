@@ -86,7 +86,6 @@ export {
   answeredAddress,
   corsProxyAddress,
   corsProxyHint,
-  corsProxyOption,
   installCorsProxy,
   throughCorsProxy,
   type CorsProxy,

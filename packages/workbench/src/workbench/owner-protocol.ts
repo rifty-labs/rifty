@@ -1,9 +1,5 @@
-import {
-  type CorsProxy,
-  corsProxyOption,
-  normalizePreviewPrefix,
-  validateGuestMaxCpus,
-} from '@riftydev/io';
+import { type CorsProxy, normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
+import { corsProxyOption } from '@riftydev/net';
 import { type NpmImageMode, validateNpmImageMode } from '../glue/npm-image-mode.ts';
 import type { PtyPreview, PtyPreviewReq } from '../glue/pty-protocol.ts';
 import { assertPublicProjectRoot } from '../workers/guest-layout.ts';

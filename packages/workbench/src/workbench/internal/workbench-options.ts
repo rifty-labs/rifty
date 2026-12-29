@@ -1,5 +1,6 @@
 import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
-import { type CorsProxy, corsProxyOption, loopbackHost } from '@riftydev/io/internal/primitives';
+import { type CorsProxy, loopbackHost } from '@riftydev/io/internal/primitives';
+import { corsProxyOption } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
