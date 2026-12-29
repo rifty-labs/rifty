@@ -8,6 +8,7 @@
  */
 import {
   NotImplementedError,
+  browserGlobals,
   connectHttpTls,
   deferTick,
   dnsExports,
@@ -24,9 +25,11 @@ import { wrapFunction } from './host-async-hold.ts';
 import { http2Constants } from './http2-constants.ts';
 import { lateMembers } from './node-members/index.ts';
 import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
+import { hostname as machineName } from './os.ts';
 import { askPool } from './pool-request.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
 import { deprecate } from './util.ts';
+import { onceTold, warnOnce } from './warn-once.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
@@ -104,6 +107,21 @@ function lookupLocal(hostname: string, { family, all }: Asked): Found | Found[] 
   return all ? [found] : found;
 }
 
+/**
+ * A program that swallows the refusal takes it for a machine without a network (`create-astro`: "Unable to connect
+ * to the internet"): told apart once a name, before the program hears. No word of what this machine itself is called.
+ */
+function tellsNoAddress(hostname: string): boolean {
+  if (browserGlobals().location === undefined) return false;
+  if (hostname === machineName() || /(?:^|\.)localhost$/i.test(hostname)) return false;
+  warnOnce(
+    `dns.lookup ${hostname}`,
+    `dns.lookup: a browser tells no program the address of '${hostname}'; requests to it may work all the same`,
+    'RIFTY_DNS_LOOKUP',
+  );
+  return true;
+}
+
 /** Node asks nobody: an address, or no name, which it warns of. */
 function asksNobody(hostname: string): boolean {
   if (!hostname)
@@ -170,14 +188,16 @@ export const dns = {
     const named = cb === undefined && typeof options !== 'object' && typeof options !== 'number';
     validators().validateFunction(named ? options : callback, 'callback');
     const asked = lookupOptions(typeof options === 'function' ? undefined : options, true);
-    noteDnsLookup(hostname);
+    const forRequest = noteDnsLookup(hostname);
     const answer = (): void => {
       const tell = callback as DnsLookupCallback;
       let found: ReturnType<typeof lookupLocal>;
       try {
         found = lookupLocal(hostname, asked);
       } catch (err) {
-        tell(err as Error);
+        const refuse = forItsProcess(() => tell(err as Error));
+        if (!forRequest && tellsNoAddress(hostname)) deferTick(refuse);
+        else refuse();
         return;
       }
       if (Array.isArray(found)) tell(null, found);
@@ -204,7 +224,8 @@ export const dns = {
           try {
             resolve(lookupLocal(hostname, asked));
           } catch (err) {
-            reject(err);
+            if (tellsNoAddress(hostname)) void onceTold().then(() => reject(err));
+            else reject(err);
           }
         };
         // Node: an address resolves in the call, a name asks the pool.

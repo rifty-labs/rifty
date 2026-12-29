@@ -1,8 +1,6 @@
 /** What a browser carries outside of the headers `http.request` or a `net.Socket` wrote. */
 import { NotImplementedError } from '@riftydev/io';
-import { publicNodeProcess } from '../process-public.ts';
-import { PROCESS_FDS } from '../stdio-fd-source.ts';
-import { installFetchPlatformBindings } from './platform.ts';
+import { warnOnce } from '../warn-once.ts';
 
 /** The browser puts its own in place of the program's. */
 const REPLACED = new Set(['origin', 'referer', 'sec-fetch-site']);
@@ -28,23 +26,6 @@ const MEANING = new Map([
     ": no 'continue' event comes, a client may wait for it (the AWS SDK for 6 s; its client's `requestHandler: { expectContinueHeader: false }` ends that)",
   ],
 ]);
-
-/** By a process's fds, not its replaceable `stderr`: a no-COI project's commands share one process, each with its own. */
-const warnedHeaders = new WeakMap<object, Set<string>>();
-
-export function warnOnce(key: string, message: string, code = 'RIFTY_FETCH_HEADER'): void {
-  const process = publicNodeProcess() as { [PROCESS_FDS]?: object };
-  const program = process[PROCESS_FDS] ?? process;
-  const warned = warnedHeaders.get(program) ?? new Set();
-  warnedHeaders.set(program, warned);
-  if (warned.has(key)) return;
-  warned.add(key);
-  try {
-    installFetchPlatformBindings().emitWarning(message, { code });
-  } catch {
-    // Node says nothing here: a program whose `emitWarning` throws has its request all the same.
-  }
-}
 
 /**
  * A header the browser takes from the program is told of once per name, process and thread: a dev server's
