@@ -31,6 +31,10 @@ Rifty side not executed here (code reading only). Compat ⚠️
 `docs/public/compat/process.md` "Child stdio and fork IPC" names the gap
 (added with this draft).
 
+PR #1954 review (Node 24.16.0 against `461fc1e84`): Node skips a hole in fd 0–2, so later slots move down
+(`spawnSync` with `['ignore', , 'pipe', 'ignore']`: output `[null,"1\n",null]`, rifty `[null,"1\n","2\n"]`);
+`['pipe','pipe','pipe',{},'ipc','ipc']` is `ERR_INVALID_ARG_VALUE` in Node, `ERR_IPC_ONE_PIPE` in rifty.
+
 ## Next
 
 Owner runtime-js (child_process). Trigger: a program passing a stream in

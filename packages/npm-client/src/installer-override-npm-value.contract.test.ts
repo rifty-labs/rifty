@@ -8,7 +8,6 @@
  * `x`, `latest`, `beta` that a name misparse silently installs.
  */
 import { readFile } from 'node:fs/promises';
-import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
@@ -153,7 +152,7 @@ function row(id: string): InstallRow {
 /**
  * Claimed: npm version/range readings, the `latest` dist-tag, and the no-op
  * values. Out: hyphen ranges (rifty's semver matcher lacks them for every
- * spec), other dist-tags, alias placement, `$ref` (loud below) — ADR-0451.
+ * spec), other dist-tags, alias placement; `$ref` is below — ADR-0451.
  */
 const claimed = oracle.installs.filter(
   (candidate) =>
@@ -217,21 +216,11 @@ describe('install() — npm override value spellings (npm 11.17.0 lock oracle)',
     }
   });
 
-  it('`$ref` overrides (npm resolves them) are a named loud gap before any registry read → ADR-0451', async () => {
+  it('`$ref` is the version of the project itself, as npm locks it → ADR-0451', async () => {
     const reference = row('reference');
-    expect(reference.exit).toBe(0);
-    const registry = new OracleRegistry(oracle.registryFacts);
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    await vfs.writeFile('/proj/package.json', JSON.stringify(reference.manifest));
-    const error = await install({ vfs, cwd: '/proj', registry }).then(
-      () => null,
-      (caught: unknown) => caught,
+    const { result } = await riftyInstall(reference);
+    expect(versionSeenByDependent(result.lockfile.packages, reference)).toBe(
+      reference.entries?.['node_modules/ms']?.version,
     );
-    expect(error).toBeInstanceOf(NotImplementedError);
-    expect((error as NotImplementedError).feature).toBe(
-      'npm-client.dependency-spec.override-reference',
-    );
-    expect(registry.requested).toEqual([]);
   });
 });

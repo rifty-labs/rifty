@@ -67,6 +67,8 @@ A launch that fails, in-process against Node 24.16.0 (2026-12-28, PR #1871): aft
 of its own when the program destroys a pipe itself; `connected` is already false in a pending `send`'s callback
 (Node: true); after `stdin.end()` without data stdin closes at once (Node: last); of two failed launches in a row
 the second's `close` comes later than Node's. The last two are main's too.
+`send` does not check its message (PR #1954 review): `undefined`, a function and `{ a: 1n }` give `true` and then
+`EPIPE`; Node throws `ERR_MISSING_ARGS`, `ERR_INVALID_ARG_TYPE` and a `TypeError`.
 
 2026-12-28, Chromium COI Workbench, after the exit status change. Run
 `fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.
@@ -75,7 +77,9 @@ the child's `'exit'`. Worker `_signalEof()` calls `end()` before IPC delivers ex
 All three stdin observations see null/null, then exit sees 0/null (20/20).
 `spawn('node', ['ok.cjs'])` sees null/null only at `end()` (20/20).
 Node v24.16.0 calls no `end()` and shows 0/null at destruction, exit and stdin close
-for both (20/20 each). Recheck execaNode when [spawn accepts IPC on fd 3](spawn-ipc-stdio-slot.md).
+for both (20/20 each). With IPC enabled for spawn, execaNode 9.6.1 and 10.2.1 report
+exit 0 for an idle child and 7 after two messages, as Node does (Chromium Workbench
+and no-COI SDK, `execa.spec.ts`). Early stdin cleanup did not change those results.
 Separate case on both hosts (20/20): child closes fd 0, writes a ready byte and
 waits for IPC. Parent writes one byte on ready and signals the child in the write
 callback. EPIPE and stdin close see null/null before the child exits.
@@ -258,6 +262,10 @@ Node 24.16.0 printed `headers` and `131077`. Main `f254b874a` printed
 nothing. `88acf6b21` printed only `headers`. All exited 0. While the
 sink waits on the unref’ed timer, a full queue can stop host pulls
 even though the pipeline still needs the tail.
+
+A program from stdin or `-p` gets a message before it listens, then calls `process.disconnect()` in its
+`'message'` listener. Node 24.16.0 throws `TypeError: Cannot set properties of null (setting
+'Symbol(kPendingMessages)')`, exit 1; rifty exits 0 (20/20 each, PR #1954 review). A `fork` child that listens after 75 ms does the same.
 
 ## Next
 
