@@ -104,6 +104,7 @@ function wrapPorts(): void {
     const own = getOwnPropertyDescriptor(Port.prototype, key) as PropertyDescriptor;
     if (key === 'onmessage' || key === 'onmessageerror')
       defineProperty(Port.prototype, key, {
+        __proto__: null,
         ...own,
         get: runtimeProxy(own.get as Method, {
           apply(native, self, args) {
@@ -128,6 +129,7 @@ function wrapPorts(): void {
       });
     else if (typeof own.value === 'function' && key !== 'constructor')
       defineProperty(Port.prototype, key, {
+        __proto__: null,
         ...own,
         value: runtimeProxy(own.value as Method, {
           apply(native, self, args) {
@@ -173,7 +175,13 @@ class LateMemory extends LateMember {
     };
     const set = (value: unknown): void => settle(target, key, value);
     this.#places.push({ target, key, get });
-    defineProperty(target, key, { get, set, enumerable: true, configurable: true });
+    defineProperty(target, key, {
+      __proto__: null,
+      get,
+      set,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
   }
 
   refuse(): never {
@@ -193,7 +201,13 @@ class LateMemory extends LateMember {
 /** A plain member from now on. One the program froze keeps its getter, which answers. */
 function settle(target: object, key: PropertyKey, value: unknown): void {
   if (getOwnPropertyDescriptor(target, key)?.configurable)
-    defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+    defineProperty(target, key, {
+      __proto__: null,
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
 }
 
 /** The ports and the shared memory of one message, by their numbers. */

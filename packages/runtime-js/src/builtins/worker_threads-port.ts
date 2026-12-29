@@ -35,6 +35,7 @@ export function createWorkerPort(
   const { removeListener } = port;
   for (const key of ['off', 'removeListener'] as const)
     Object.defineProperty(port, key, {
+      __proto__: null,
       configurable: true,
       writable: true,
       value: (event: string, listener: Listener) => {

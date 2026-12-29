@@ -96,3 +96,21 @@ it('a stream in place of `_stdout` may write to process.stdout, and its own come
   }
   expect(lines).toEqual(['own one\n\n', 'two\n', 'three\n']);
 });
+
+it.each(['value', 'get'])(
+  'is put in place and taken back over a `%s` on Object.prototype',
+  (field) => {
+    const lines: string[] = [];
+    const shared = Object.prototype as unknown as Record<string, unknown>;
+    const sink = { stdout: (text: string) => lines.push(text), stderr: () => {} };
+    shared[field] = field === 'get' ? () => 1 : 1;
+    try {
+      const restore = installConsole(sink);
+      console.log('x');
+      restore();
+    } finally {
+      delete shared[field];
+    }
+    expect(lines).toEqual(['x\n']);
+  },
+);

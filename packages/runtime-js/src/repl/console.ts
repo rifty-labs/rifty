@@ -34,6 +34,10 @@ const METHODS = [
 
 const STREAMS = ['_stdout', '_stderr'] as const;
 
+/** A descriptor's own fields alone: a program may have put `value` or `get` on `Object.prototype`. */
+const define = (target: object, key: PropertyKey, own: PropertyDescriptor) =>
+  Object.defineProperty(target, key, { __proto__: null, ...own } as PropertyDescriptor);
+
 /**
  * Replace the global `console`'s methods with Node's global console writing through `sink`
  * (`globalConsole`), with Node's `console.Console`. Returns a `restore` function to put it back.
@@ -50,11 +54,7 @@ export function installConsole(sink: ConsoleSink): () => void {
       primordials.ReflectApply(target[key] as (...a: unknown[]) => unknown, target, args);
   }
   for (const key of STREAMS)
-    Object.defineProperty(
-      target,
-      key,
-      Object.getOwnPropertyDescriptor(node, key) as PropertyDescriptor,
-    );
+    define(target, key, Object.getOwnPropertyDescriptor(node, key) as PropertyDescriptor);
   target.Console = Console;
   markConsole(target);
   const output = setConsoleOutput(sink);
@@ -63,7 +63,7 @@ export function installConsole(sink: ConsoleSink): () => void {
     keys.forEach((key, i) => {
       const own = original[i];
       if (own === undefined) Reflect.deleteProperty(target, key);
-      else Object.defineProperty(target, key, own);
+      else define(target, key, own);
     });
   };
 }
