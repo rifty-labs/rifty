@@ -2,6 +2,8 @@
   "name": "esbuild-cli",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "build": "esbuild index.ts --bundle --format=esm --sourcemap --outfile=dist/out.js" },
+  "scripts": {
+    "build": "esbuild index.ts --bundle --format=esm --sourcemap --outfile=dist/out.js"
+  },
   "dependencies": { "esbuild": "0.28.2" }
 }
