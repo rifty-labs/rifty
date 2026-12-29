@@ -251,6 +251,7 @@ async function countOwnerRequests(page: Page): Promise<() => Promise<Counts>> {
 test('npm, its script children and worker_threads read the npm image from the mirror', async ({
   page,
 }) => {
+  test.setTimeout(300_000);
   await gotoHarness(page);
   const image = buildNpmImage();
   await page

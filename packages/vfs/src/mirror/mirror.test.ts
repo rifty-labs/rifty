@@ -496,6 +496,41 @@ describe('one reader racing the owner inside a single call', () => {
     expect(client.existsSync(`${ROOT}/d/a`)).toBe(true);
   });
 
+  it('a version that moves in every look: two looks, then the owner, for every call; no wait', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(9));
+    const { publisher, client } = mirrored(store, ROOT);
+    const wait = vi.spyOn(Atomics, 'wait');
+    const reads: ReadonlyArray<[string, () => unknown]> = [
+      ...PATH_CALLS.map(
+        (call) => [call, () => client[call](`${ROOT}/d/f`)] as [string, () => unknown],
+      ),
+      ['readFileRangeSync', () => client.readFileRangeSync(`${ROOT}/d/f`, 1, 3)],
+    ];
+    const load = Atomics.load;
+    for (const [call, read] of reads) {
+      let loads = 0;
+      const spy = vi.spyOn(Atomics, 'load').mockImplementation(((
+        array: Int32Array,
+        index: number,
+      ) => {
+        const value = load(array, index);
+        if (array.buffer !== publisher.buffer || index !== VER) return value;
+        // Outside the look's own catch: a reader that keeps looking ends here, not never.
+        if (++loads > 4) throw new Error(`${call}: a third look`);
+        // A look opens with one load of the version and closes with another: a turn in between.
+        if (loads % 2 === 1) publisher.resync();
+        return value;
+      }) as typeof Atomics.load);
+      expect(read(), call).toBeUndefined();
+      expect(loads, `${call}: two looks`).toBe(4);
+      spy.mockRestore();
+    }
+    expect(wait).not.toHaveBeenCalled();
+    expect(client.lstatSync(`${ROOT}/d/f`)?.size, 'a quiet version: local again').toBe(9);
+  });
+
   it('a template read torn by a resync is not kept for the next read', () => {
     const store = new MemoryFsSync();
     store.mkdirSync(ROOT, {});
