@@ -98,8 +98,8 @@ const cases: Record<string, string> = {
     const h = setInterval(() => {
       out(++n);
       if (n === 1) {
-        const until = Date.now() + 35;
-        while (Date.now() < until) {}
+        const until = performance.now() + 35;
+        while (performance.now() < until) {}
         setTimeout(() => clearInterval(h), 20);
       }
     }, 20);`,

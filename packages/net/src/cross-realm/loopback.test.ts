@@ -7,8 +7,10 @@ import { once } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import type { HttpExchangeRequest } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { request } from '../http/client.ts';
 import { exchangeWithPort } from '../http/exchange.ts';
-import { portName, serveSiblingRealms } from './loopback.ts';
+import { portHandler } from '../port-exchange.ts';
+import { portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
 import { holdPort } from './realm-life.ts';
 
 const teardowns: (() => unknown)[] = [];
@@ -35,6 +37,20 @@ function send(port: number, request: Partial<HttpExchangeRequest> = {}): Promise
 }
 
 describe('an exchange with a sibling realm', () => {
+  it("asks by a URL with the program's path: a tab of an older build reads nothing else", async () => {
+    let seen: unknown;
+    serve(6041, async ({ url }) => {
+      seen = url;
+      return new Response('ok');
+    });
+    const [response] = await once(
+      request({ port: 6041, method: 'POST', path: '/api/items?id=7' }).end('x'),
+      'response',
+    );
+    response.resume();
+    expect(seen).toBe('http://localhost:6041/api/items?id=7');
+  });
+
   it('carries the request and the answer as they are: every header, HTML, no body', async () => {
     let seen: unknown;
     serve(6001, async (request) => {
@@ -61,6 +77,25 @@ describe('an exchange with a sibling realm', () => {
     expect([response.status, response.statusText]).toEqual([201, 'Made']);
     expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
     expect(await response.text()).toBe('<html><head></head></html>');
+  });
+
+  it("tells the answer's headers as sent, not those of a 1xx ahead of it", async () => {
+    const plain = { statusText: '', body: null };
+    const answer = { ...plain, status: 200, headers: [['Set-Cookie', 'a=1'] as const] };
+    const serve = portHandler(async ({ interim }) => {
+      interim?.({ ...plain, status: 103, headers: [['Set-Cookie', 'early=1']] });
+      return answer;
+    });
+    teardowns.push(serveSiblingRealms(6042, serve));
+    const told: unknown[] = [];
+    const url = 'http://localhost:6042/';
+    const { signal } = new AbortController();
+    const interim = ({ status }: { status: number }) => told.push(status);
+    const request = { url, method: 'GET', target: '/', headers: [], body: null, signal, interim };
+    const none = new Error('refused');
+    const answered = (headers: unknown) => told.push(headers);
+    await requestSiblingRealm(6042, request, 500, none, undefined, undefined, answered);
+    expect(told).toEqual([103, answer.headers]);
   });
 
   it('answers a null body as null', async () => {

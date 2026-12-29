@@ -647,8 +647,22 @@ describe('merge queue (ADR-0588)', () => {
     const i3 = inv(await report(w), 'I3') as { value: string; caveats: string[] };
     expect(i3.value).toBe('p50 42 min, p90 42 min (n = 1)');
     expect(i3.caveats.join('\n')).toContain(
-      'Candidates resting on a browser probe, not counted: 1 (p50 42 min, p90 42 min)',
+      "Candidates resting on a browser run of the PR's head, not counted: 1 (p50 42 min, p90 42 min)",
     );
+  });
+
+  it("a draft's run is read by its `CI draft gate`: a timed-out job is its red, no cancel", async () => {
+    const w = world();
+    const js = ciJobs(10, { 'unit-and-conformance (run)': 'cancelled', 'CI gate': 'failure' })
+      .filter((j) => !j.name.startsWith('browser-unit'))
+      .map((j) => (j.name === 'CI gate' ? { ...j, name: 'CI draft gate' } : j));
+    w.add({ head_sha: 'p2', conclusion: 'cancelled' }, js);
+    w.add({ head_sha: 'p1' }, ciJobs(10)); // a ready PR's full run: heavy, in I2
+    const r = await report(w);
+    expect(r.incomplete).toEqual([]);
+    expect(inv(r, 'I2').value).toContain('(0 / 1 heavy runs)');
+    expect(inv(r, 'I2').value).toContain('(1 / 1, no threshold)');
+    expect(r.hours.cause.map(([k]: [string, number]) => k)).toContain('PR: red, non-PR');
   });
 
   it('a red packed job of a candidate is a red test job: the ejection is read, never lost', async () => {

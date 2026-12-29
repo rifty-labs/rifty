@@ -41,8 +41,9 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 - A run is named by its workflow's `name:` (`GET /actions/workflows`), not its `run-name:`
   (flake-sentry's names the CI run it reads).
 - I3 counts the candidate's full run only: `merge_group` with ≥ 1 browser lane (ADR-0588); green heavy
-  `pull_request` runs (full runs before the queue) and candidates whose browser lanes a probe stood
-  for (static, build, node, packed) are counted apart in caveats. `packed-consumer` is a test lane of
+  `pull_request` runs (a ready PR's: ADR-0588 correction 2026-12-28b) and candidates whose browser
+  lanes a run of the PR's head stood for (static, build, node, packed) are counted apart in caveats.
+  A draft's run ends in `CI draft gate`, read as its verdict (`src/model.mjs`). `packed-consumer` is a test lane of
   its own, no browser lane: it makes no run heavy.
 - I1's S: `--slots`, default the goal's recorded 20 (measured 2026-12-05/06, before the repo moved
   to the org); the org's cap, measured 2026-12-19: 180 jobs at once (saturation probe, map Route; by
@@ -88,9 +89,9 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 after every CI run that is not green: every red test job of the 7-day window, classified per failing
 test id by `classifyReds` above (a push to `main`'s red counts at its first sighting), opens or bumps one public issue per non-PR signature (label
 `flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). A test id is filed only
-once it is red on a `merge_group` or `push` run in the window too (any verdict), or its issue is
-open (`src/sentry.mjs` `FILED_ON`; one issue list per run, read first): PR runs alone prove each
-other when two PRs break one test; their reds are listed `not filed: red on PR runs only`, naming
+once it is red in the window too on a `merge_group` or `push` run, or as the one red test of a ready
+PR's concluded full run (any verdict), or its issue is open (`src/sentry.mjs` `FILED_ON`, `loneRed`; one issue list per
+run, read first): other PR runs prove each other when two PRs break one test; their reds are listed `not filed: red on PR runs only`, naming
 the other runs. Gating = `pull_request`,
 `merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);
 the report's `Merge queue` line counts candidates: passed, ejected PR-caused / non-PR / no

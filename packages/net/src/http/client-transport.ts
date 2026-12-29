@@ -1,11 +1,11 @@
 /** What `client.ts` hands a `ClientRequest`: the target and the transport of its exchange. */
 import {
-  NotImplementedError,
   normalizeEncoding,
   unknownEncodingError,
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { type PortAnswer, type PortHead, headerIn } from '../port-exchange.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
@@ -15,12 +15,19 @@ export interface OutgoingRequest {
   readonly socket: ClientSocket;
   readonly url: string;
   readonly method: string;
+  readonly target: string;
   readonly headers: readonly [string, string][];
+  /** What Node adds to the head to tell where the body ends. */
+  readonly framing: readonly [string, string][];
   readonly body: ReadableStream<Uint8Array> | null;
   readonly signal: AbortSignal;
+  /** The program has begun to write the body, or ended without one. */
+  readonly begun: () => boolean;
+  /** A `1xx` came. */
+  readonly interim: (head: PortHead) => void;
 }
 
-export type TransportResult = { readonly response: Response; readonly headers?: Headers };
+export type TransportResult = { readonly response: PortAnswer; readonly headers?: Headers };
 
 export type ClientTransport = (
   req: ClientRequest,
@@ -34,8 +41,6 @@ export interface ClientRequestInit {
   readonly host: string;
   /** `options.path || '/'`, as Node keeps it (`req.path`). */
   readonly path: string;
-  /** The path the URL carries: `path` in origin-form, else `/` and `path` is refused when sent. */
-  readonly urlPath: string;
   readonly protocol: string;
   readonly headers: unknown;
   /** The `Host` value Node derives; `undefined` with `setHost: false`. */
@@ -66,42 +71,30 @@ export function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
 
-/** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
-export function connectionUrl(url: string, tls: boolean): string {
+/** Where `target` is asked for: the scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
+export function connectionUrl(url: string, tls: boolean, target: string): string {
   const scheme = tls ? 'https:' : 'http:';
   if (!URL.canParse(url)) return url;
   const parsed = new URL(url);
-  if (parsed.protocol === scheme) return url;
-  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
-  parsed.protocol = scheme;
-  parsed.port = port;
-  return parsed.href;
-}
-
-/** Where the request goes: `url`, or on its server the target Node would write for a rewritten `req.path`. */
-export function requestUrl(url: string, tls: boolean, path: string, built: string): string {
-  const connected = connectionUrl(url, tls);
-  if (path === built) return connected;
-  if (!path.startsWith('/'))
-    throw new NotImplementedError(
-      'http.request.path',
-      "the request target is not a path (a proxy agent's absolute form); fetch sends only origin-form",
-    );
-  // The connected origin; an unparseable URL fails in the transport, as unrewritten.
-  return URL.canParse(connected) ? new URL(connected).origin + path : connected;
+  if (parsed.protocol !== scheme) {
+    const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    parsed.protocol = scheme;
+    parsed.port = port;
+  }
+  return target.startsWith('/') ? parsed.origin + target : parsed.href;
 }
 
 /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */
 export function keepsAlive(
   method: string,
   wire: readonly [string, string][],
-  response: Response,
+  { status, headers }: PortHead,
 ): boolean {
   const close = (value: string | null | undefined): boolean =>
     value !== null && value !== undefined && /(?:^|,)\s*close\s*(?:,|$)/i.test(value);
-  if (close(response.headers.get('connection'))) return false;
+  if (close(headerIn(headers, 'connection'))) return false;
   // Nothing says where the body it stands for would end.
-  const framed = ['content-length', 'transfer-encoding'].some((n) => response.headers.has(n));
-  if (method === 'HEAD' && ![204, 304].includes(response.status) && !framed) return false;
+  const framed = ['content-length', 'transfer-encoding'].some((n) => headerIn(headers, n) !== null);
+  if (method === 'HEAD' && ![204, 304].includes(status) && !framed) return false;
   return !wire.some(([name, value]) => name.toLowerCase() === 'connection' && close(value));
 }

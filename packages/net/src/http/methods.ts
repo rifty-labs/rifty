@@ -50,3 +50,28 @@ export const METHODS: string[] = [
 ];
 
 export const maxHeaderSize = 16384;
+
+/** The parser's own: a program may change `http.METHODS`. */
+export const KNOWN_METHODS: readonly string[] = [...METHODS];
+
+/** Not one of the heads Node's server hands to `'request'` for sure: `strict.ts` judges it. */
+export function isRareHead(
+  method: string,
+  target: string,
+  headers: Iterable<readonly [string, string]>,
+): boolean {
+  let framed = false;
+  let host = false;
+  for (const pair of headers) {
+    const line = pair.join(':');
+    host ||= /^host:/i.test(line);
+    if (!/^(content-length|transfer-encoding|expect):/i.test(line)) continue;
+    if (framed || !/^(content-length:\d{1,15}|transfer-encoding:chunked)$/i.test(line)) return true;
+    framed = true;
+  }
+  return (
+    !host ||
+    !/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method) ||
+    !/^\/[!-~]*$/.test(target)
+  );
+}

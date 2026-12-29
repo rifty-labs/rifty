@@ -8,6 +8,7 @@ import { kRequest } from './agent-connect.ts';
 import { invalidArgType, nodeError } from './client-headers.ts';
 import { closedByPeer, responseTick, systemCause } from './client-socket.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal, dnsFamily } from './connect-options.ts';
+import { loopbackAddress } from './exchange.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { isRegistryOrigin } from './registry-route.ts';
 
@@ -20,6 +21,8 @@ export interface Peer {
   readonly tls: boolean;
   readonly url: URL;
   readonly port: number;
+  /** Of a loopback one: the program's own `lookup` may name another. */
+  readonly address: string;
   /** Asks the program's own `lookup` where the host is. */
   readonly ask?:
     | ((socket: Asking, found: (address: string) => void, failed: (e: Error) => void) => void)
@@ -106,7 +109,9 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   if (tls && kind === 'loopback')
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
-  return { kind, tls, url, port, ask: asks ? askLookup(host, options) : undefined };
+  const address = loopbackAddress(url.hostname, options.family);
+  const ask = asks ? askLookup(host, options) : undefined;
+  return { kind, tls, url, port, address, ask };
 }
 
 const isAddress = (address: unknown): address is string =>

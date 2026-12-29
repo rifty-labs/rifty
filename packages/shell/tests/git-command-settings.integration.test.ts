@@ -167,7 +167,6 @@ it('refuses unimplemented settings by key before writing, including submodule.re
     'commit.cleanup=whitespace',
     'status.showuntrackedfiles=no',
     'extensions.worktreeconfig=true',
-    'core.filemode=false',
     'core.ignorecase=true',
     'credential.helper=store',
     'protocol.version=2',

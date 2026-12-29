@@ -19,13 +19,19 @@ export const GATING_LANES = /** @type {const} */ ([
     'browser',
   ],
   [/^CI gate$/, 'gate'],
+  [/^CI draft gate$/, 'gate'], // a PR's run off a push: static, build, node (2026-12-28)
   [/^CI probe gate$/, 'gate'], // a browser probe's verdict (`workflow_dispatch`: no gating run)
   // a gate its run's cancel reached before it started: GitHub lists it under the unevaluated
   // text of its `name:` expression (run 50524738331)
-  [/^github\.event_name == 'workflow_dispatch' && 'CI probe gate' \|\| 'CI gate'$/, 'gate'],
+  [
+    /^github\.event_name == 'workflow_dispatch' && 'CI probe gate' \|\| (?:github\.event_name == 'pull_request' && github\.event\.action != 'ready_for_review' && 'CI draft gate' \|\| )?'CI gate'$/,
+    'gate',
+  ],
 ]);
 
 export const GATE_JOB = 'CI gate';
+/** The verdict of a PR's run off a push: no required check (ci.yml `ci-gate` name). */
+export const DRAFT_GATE_JOB = 'CI draft gate';
 
 /**
  * @param {string} name
