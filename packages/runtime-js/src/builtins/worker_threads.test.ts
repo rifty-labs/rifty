@@ -39,6 +39,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { NodeProcess, setProcessCwd } from './process.ts';
+import { createWorkerPort } from './worker_threads-port.ts';
 import workerThreadsModule, {
   Worker,
   _resetFallbackWarnState,
@@ -1158,4 +1159,19 @@ it('a thread in the realm of a measured program is refused by name, not run unme
   } finally {
     coverage.process = undefined;
   }
+});
+
+it('a parentPort is made over a `get` on Object.prototype', () => {
+  const heard = () => {};
+  Reflect.set(Object.prototype, 'get', () => 1);
+  let left: number;
+  try {
+    const port = createWorkerPort(() => {});
+    port.on('message', heard);
+    port.off('message', heard);
+    left = port.listenerCount('message');
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'get');
+  }
+  expect(left).toBe(0);
 });

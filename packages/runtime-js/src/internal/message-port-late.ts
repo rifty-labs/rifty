@@ -126,7 +126,7 @@ function wrapPorts(): void {
             late.asked.push(() => void apply(native, late.real, args));
           },
         }),
-      });
+      } as PropertyDescriptor);
     else if (typeof own.value === 'function' && key !== 'constructor')
       defineProperty(Port.prototype, key, {
         __proto__: null,
@@ -140,7 +140,7 @@ function wrapPorts(): void {
             return result === late.real ? self : result;
           },
         }),
-      });
+      } as PropertyDescriptor);
   }
 }
 

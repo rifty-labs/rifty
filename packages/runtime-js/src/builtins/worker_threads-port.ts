@@ -42,7 +42,7 @@ export function createWorkerPort(
         if (event === 'message') takenOff?.add(listener);
         return Reflect.apply(removeListener, port, [event, listener]);
       },
-    });
+    } as PropertyDescriptor);
   port.onmessage = null;
   port.postMessage = (msg, transferList) => postMessage(msg, transferList);
   port.ref = () => port;
