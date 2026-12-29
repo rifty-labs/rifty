@@ -76,7 +76,12 @@ export interface ChildCommandIo extends ChildCommandStdio {
 export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandExit>;
 
 export type ChildCommandLookup =
-  | { readonly kind: 'program'; readonly run: ChildCommandProgram }
+  | {
+      readonly kind: 'program';
+      readonly run: ChildCommandProgram;
+      /** `sh -c` of one command: how it ends where the command is not there, known without a run. */
+      readonly miss?: () => { readonly code: number; readonly stderr: string } | undefined;
+    }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
   /** `sh <file> <args>` (ADR-0618): a sh process runs the checked file; without a Worker route, `run` in this realm. */
@@ -364,6 +369,20 @@ export function startHostProcess(
   wiring.handle = handle;
   return handle;
 }
+
+/** The pid of a command known to have ended: a process of this realm that ends at once. */
+export const endedCommand = (
+  command: string,
+  code: number,
+  cwd: string,
+  { pid, federated }: { readonly pid: number; readonly federated: boolean },
+): number =>
+  globalProcessManager.spawn(
+    command,
+    (io) => io.complete(code),
+    pid,
+    nodeChildSpawnOptions(cwd, federated),
+  ).pid;
 
 /** {@link startHostProcess} with pipes: its own fd 0 pipe, or the parent's `inherited` one. */
 export function startHostCommand(

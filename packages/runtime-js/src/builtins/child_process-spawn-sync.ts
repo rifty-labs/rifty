@@ -30,6 +30,7 @@ import {
   commandErrorCode,
   commandStartError,
   cwdStartFailure,
+  endedCommand,
   lookupChildCommand,
 } from './child_process-commands.ts';
 import { normalizeExecFileArguments } from './child_process-exec-file-args.ts';
@@ -248,6 +249,20 @@ function bindingSpawn(options: SyncSpawnOptions): SyncSpawnResult {
   if (api === null) {
     const found = lookupChildCommand(file, argv, { cwd, env });
     if (found.kind === 'error') return failed(found.code);
+    const miss = found.kind === 'program' ? found.miss?.() : undefined;
+    if (miss) {
+      const said = Buffer.from(miss.stderr);
+      plan.stderr?.write(said);
+      const piped = [null, Buffer.alloc(0), said];
+      return {
+        status: miss.code,
+        signal: null,
+        output: Array.from({ length: plan.slots }, (_, fd) =>
+          plan.expose[fd] ? (piped[fd] ?? null) : null,
+        ),
+        pid: endedCommand([file, ...argv].join(' '), miss.code, cwd, activeChildProcessContext()),
+      };
+    }
     throw new NotImplementedError(
       `child_process.${feature}`,
       'a program blocks on its child in a cross-origin isolated kernel Worker only; use the async form',

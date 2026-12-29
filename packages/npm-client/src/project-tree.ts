@@ -218,7 +218,7 @@ export function openProject({
         ...([tree, npm, omissions, opts.onWarning] as const),
       );
       warnThreaded(tree, policy, opts.onWarning);
-      warnNativeOnly(tree, policy, opts.onWarning);
+      warnNativeOnly(tree, policy, packages, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {

@@ -1,10 +1,27 @@
+import { spawnSync } from 'node:child_process';
 import { installProcessGlobals } from '@riftydev/runtime-js/builtins/process';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { installProjectShell } from './no-coi-project-shell.ts';
 import '@riftydev/runtime-js';
 
+const NODE = process.execPath;
 const GAP = "require('node:zlib').zstdDecompressSync(Buffer.from([1]));";
+
+// ssh2's own install script, and other calls whose program is not there; the last can only be refused.
+const MISSES = `const { execSync, spawnSync } = require('node:child_process');
+const show = ({ pid, error, ...result }) => console.log(pid > 0, error?.code, JSON.stringify(result));
+const shell = { shell: true, encoding: 'utf8' };
+show(spawnSync('node-gyp-x --target=v24.16.0 rebuild', shell));
+show(spawnSync('./none/node-gyp-x a', shell));
+show(spawnSync('node-gyp-x', { ...shell, stdio: ['ignore', 'pipe', 'ignore'] }));
+show(spawnSync('node-gyp-x', { ...shell, stdio: 'inherit' }));
+try { execSync('node-gyp-x --version', { stdio: 'pipe' }) } catch (error) { console.log(error.message, error.status) }`;
+
+const BLOCKS = `const { spawnSync } = require('node:child_process');
+for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v'])
+  try { console.log(line, spawnSync(line, { shell: true }).status) } catch (error) { console.log(line, error.feature) }`;
 
 /** `npm install` that runs these scripts, each with its `npm_package_optional`, as npm-client does. */
 async function installWith(scripts: readonly (readonly [line: string, optional: '' | '1'])[]) {
@@ -15,9 +32,12 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
     '/project/package.json': '{"dependencies":{"a":"1.0.0"}}',
     '/project/gap.cjs': GAP,
     '/project/ok.cjs': "console.log('ran')",
+    '/project/misses.cjs': MISSES,
+    '/project/blocks.cjs': BLOCKS,
   });
   setSyncMirror(fs);
   installProcessGlobals();
+  installProjectShell();
   const exits: unknown[] = [];
   try {
     const result = await runNoCoiProjectCommand(
@@ -34,7 +54,7 @@ async function installWith(scripts: readonly (readonly [line: string, optional: 
               cwd: '/project',
               env: { npm_package_optional },
             });
-            exits.push([code, `${stdout}${stderr}`.split(' (')[0]!.trim()]);
+            exits.push([code, stdout, stderr]);
           }
           return 0;
         },
@@ -52,10 +72,41 @@ it('a gap in the script of an optional package is that script’s failure: the i
     ['node ok.cjs', ''],
   ]);
   expect(exits).toEqual([
-    [1, 'NotImplementedError: Not implemented: zlib.zstdDecompressSync'],
-    [0, 'ran'],
+    [1, '', expect.stringContaining('Not implemented: zlib.zstdDecompressSync')],
+    [0, 'ran\n', ''],
   ]);
   expect(result).toMatchObject({ status: 'exited', exitCode: 0 });
+});
+
+it('a synchronous child whose program is not there ends as in Node, any other is refused by name', async () => {
+  const { exits } = await installWith([
+    ['node misses.cjs', ''],
+    ['node blocks.cjs', ''],
+  ]);
+  const inNode = spawnSync(NODE, ['-e', MISSES], {
+    encoding: 'utf8',
+  });
+  expect(inNode.stdout).toContain('/bin/sh: 1: node-gyp-x: not found');
+  expect(exits).toEqual([
+    [0, inNode.stdout, inNode.stderr],
+    [
+      0,
+      [
+        'echo a',
+        'cd none',
+        'if',
+        'none || true',
+        'none $A',
+        'A=1 none',
+        'none > f',
+        'node -v',
+        'yarn -v',
+      ]
+        .map((line) => `${line} child_process.spawnSync\n`)
+        .join(''),
+      '',
+    ],
+  ]);
 });
 
 // The realm is replaced after it: last in this file.

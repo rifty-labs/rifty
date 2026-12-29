@@ -36,7 +36,7 @@ class FakeRegistry extends RegistryClient {
   override async getTarball(url: string): Promise<Uint8Array> {
     const m = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(url);
     if (!m) throw new Error(`bad url ${url}`);
-    const e = this.db.get(m[1] ?? '')?.get(m[2] ?? '');
+    const e = this.db.get(decodeURIComponent(m[1] ?? ''))?.get(m[2] ?? '');
     if (!e) throw new Error(`no tarball ${url}`);
     return e.tarball;
   }
@@ -46,16 +46,17 @@ async function entry(
   name: string,
   version: string,
   extra: Partial<VersionManifest> = {},
+  files: Readonly<Record<string, string>> = {},
 ): Promise<Entry> {
   return {
     manifest: {
       name,
       version,
       dependencies: {},
-      dist: { tarball: `https://fake.test/${name}/${version}` },
+      dist: { tarball: `https://fake.test/${encodeURIComponent(name)}/${version}` },
       ...extra,
     },
-    tarball: await makePackageTarball(name, version),
+    tarball: await makePackageTarball(name, version, files),
   };
 }
 
@@ -385,7 +386,18 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         entry('next', '1.0.0', builds('@next/swc-linux-x64', '@next/swc-darwin-x64')),
         entry('@next/swc-linux-x64', '1.0.0', { cpu: ['x64'] }),
         entry('@next/swc-darwin-x64', '1.0.0', { cpu: ['x64'] }),
-        // rifty has its own for them.
+        // rifty has its own for them, or their files hold a WebAssembly build: `nx` 22.
+        entry('@parcel/watcher', '2.6.0', builds('@parcel/watcher-linux', '@parcel/watcher-mac')),
+        entry('@parcel/watcher-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@parcel/watcher-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('nx', '1.0.0', builds('@nx/nx-linux', '@nx/nx-mac'), {
+          'dist/native/nx.wasm32-wasi.wasm': '',
+        }),
+        entry('@nx/nx-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@nx/nx-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('yuku', '1.0.0', builds('@yuku-toolchain/linux', '@yuku-toolchain/yuku-mac')),
+        entry('@yuku-toolchain/linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@yuku-toolchain/yuku-mac', '1.0.0', { cpu: ['x64'] }),
         entry('typescript', '7.1.2', builds('@typescript/ts-linux', '@typescript/ts-darwin')),
         entry('@typescript/ts-linux', '1.0.0', { cpu: ['x64'] }),
         entry('@typescript/ts-darwin', '1.0.0', { cpu: ['x64'] }),
@@ -439,15 +451,15 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       expect(await warned({ polite: '1.0.0' }, { lint: '1.0.0' })).toEqual([]);
     });
 
-    it.each([['image'], ['site'], ['next'], ['watch']])(
+    it.each([['image'], ['site'], ['next'], ['watch'], ['nx'], ['yuku']])(
       'is not what %s is, and nothing is told',
       async (name) => {
         expect(await warned({ [name]: '1.0.0' })).toEqual([]);
       },
     );
 
-    it('is not typescript 7, whose tsc runs here', async () => {
-      expect(await warned({ typescript: '7.1.2' })).toEqual([]);
+    it('is not one that runs here all the same', async () => {
+      expect(await warned({ typescript: '7.1.2', '@parcel/watcher': '2.6.0' })).toEqual([]);
     });
   });
 });

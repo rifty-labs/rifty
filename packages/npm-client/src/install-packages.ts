@@ -205,8 +205,13 @@ export function warnThreaded(
   }
 }
 
-/** Next.js downloads a WebAssembly build when it finds no native one; tsc 7 runs its load-time twin. */
-const RUNS_WITHOUT: ReadonlySet<string> = new Set(['next', 'typescript']);
+/** They run here without: a build Next.js downloads, `yuku`'s own inside its JS, rifty's for the others. */
+const RUNS_WITHOUT: ReadonlySet<string> = new Set([
+  'next',
+  'yuku',
+  'typescript',
+  '@parcel/watcher',
+]);
 /** Their scripts download the native part or build it; nothing in the manifest says so. */
 const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);
 
@@ -214,13 +219,20 @@ const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite
 export function warnNativeOnly(
   { root, bindings }: InstallTree,
   policy: TreePolicy,
+  { packages }: Pick<InstallPackages, 'packages'>,
   onWarning?: (line: string) => void,
 ): void {
   const lines = new Set<string>();
+  // `nx` 22 carries its WebAssembly build itself.
+  const withOwn = new Set(
+    packages
+      .filter(({ files }) => Object.keys(files).some((path) => path.endsWith('.wasm')))
+      .map(({ installPath }) => installPath),
+  );
   for (const node of placedPackages(root)) {
     const { inert, optional, location, packageName: name, version } = node;
-    if (inert || optional || bindings.has(location) || RUNS_WITHOUT.has(name)) continue;
-    if (isSubstituted(node, policy) || isPatched(name, version)) continue;
+    if (inert || optional || bindings.has(location) || withOwn.has(location)) continue;
+    if (RUNS_WITHOUT.has(name) || isSubstituted(node, policy) || isPatched(name, version)) continue;
     if (!NATIVE_BY_SCRIPT.has(name) && !hasOnlyNativeBuilds(node)) continue;
     // A page without isolation has no `node:sqlite` (`net/sqlite-registration-path`).
     const instead = name === 'better-sqlite3' && policy.runtimeTier === 'coi';

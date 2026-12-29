@@ -123,3 +123,6 @@ export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
 export const SPECIAL = new Set(
   '. : break continue eval exec exit export local return set shift trap unset'.split(' '),
 );
+
+/** Package managers that get a directed npm nudge instead of `command not found`. */
+export const PACKAGE_MANAGERS: ReadonlySet<string> = new Set(['yarn', 'pnpm', 'bun']);
