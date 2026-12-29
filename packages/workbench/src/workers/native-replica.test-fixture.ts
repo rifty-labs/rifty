@@ -3,14 +3,15 @@ import { vi } from 'vitest';
 // Supply only the missing native OPFS handles. The shipped replica owns batching,
 // segment encoding, HEAD commits, recovery and the persistence ledger.
 export function nativeReplica(
-  fault: (step: string) => void | Promise<void>,
+  /** `size`: the bytes of a write. */
+  fault: (step: string, size: number) => void | Promise<void>,
   batches: string[][] = [],
 ) {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   class NativeFile {
     constructor(readonly name: string) {}
-    step(op: string) {
-      return fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`);
+    step(op: string, size = 0) {
+      return fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`, size);
     }
     async getFile() {
       return new File([files.get(this.name) ?? new Uint8Array()], this.name);
@@ -30,7 +31,7 @@ export function nativeReplica(
             const header = JSON.parse(new TextDecoder().decode(data.subarray(12, 12 + length)));
             batches.push(header.paths);
           }
-          await this.step('write');
+          await this.step('write', data.byteLength);
           next = data;
         },
         close: async () => {
