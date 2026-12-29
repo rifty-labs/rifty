@@ -1627,6 +1627,9 @@ async function gitMutationPlan(
   return { intents, verifyRepoRoot: true, expectedRepoRoot: root };
 }
 
+const continuesMerge = (args: string[]) =>
+  args.length === 2 && args[0] === 'merge' && args[1] === '--continue';
+
 async function runGit(
   args: string[],
   ctx: CommandContext,
@@ -1634,7 +1637,7 @@ async function runGit(
   programs?: EnvPrograms,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-  const sub = args[0];
+  const sub = continuesMerge(args) ? 'commit' : args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
@@ -1830,7 +1833,7 @@ export async function git(
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
     // Hooks run outside the owner's queue and the repository turn.
-    if (args[0] === 'commit' || args[0] === 'push')
+    if (args[0] === 'commit' || args[0] === 'push' || continuesMerge(args))
       return await runGit(args, ctx, undefined, programs);
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;

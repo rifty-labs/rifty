@@ -12,6 +12,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { pendingOperation } from './merge-state.ts';
 import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
 import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
@@ -43,6 +44,7 @@ export interface NextCommitInput {
 export interface NextCommit {
   readonly tree: string;
   readonly parents: string[];
+  readonly mergeHead?: string;
   /** The parent has the same tree, and the commit is no merge. */
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
@@ -161,10 +163,9 @@ export async function nextCommit(
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  // The commit would lose the other parents, or the author of the one picked.
-  for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD'])
-    if (await io.lstat(joinPath(gitdir, state)).catch(absentOnProbe))
-      throw new NotImplementedError(`git.commit.${state}`);
+  const pending = await pendingOperation(repo, 'commit');
+  if (pending?.kind === 'cherry-pick') throw new NotImplementedError('git.commit.CHERRY_PICK_HEAD');
+  if (pending && (amend || only)) throw new NotImplementedError('git.commit.partial-merge');
   const oid = await git.resolveRef({ ...repo, ref: 'HEAD' }).catch((error: unknown) => {
     if (isGitNotFound(error)) return undefined;
     throw error;
@@ -240,6 +241,19 @@ export async function nextCommit(
   const first = head && (await shallowCommits(repo)).has(head.oid);
   const kept = first ? [] : (head?.commit.parent ?? []);
   const parents = amend ? kept : head ? [head.oid] : [];
+  if (pending) {
+    if (!head) throw new NotImplementedError('git.commit.unborn-merge');
+    const other = await git.readCommit({ ...repo, oid: pending.oid }).catch((error: unknown) => {
+      if (!isGitNotFound(error)) throw error;
+      throw new CorruptMergeHead(pending.oid);
+    });
+    if (head.commit.parent.slice(1).includes(other.oid))
+      throw new NotImplementedError(
+        'git.commit.already-merged',
+        'MERGE_HEAD remains after a completed merge',
+      );
+    parents.push(other.oid);
+  }
   const [parent, ...others] = parents;
   const from =
     parent === undefined
@@ -251,6 +265,7 @@ export async function nextCommit(
   return {
     tree,
     parents,
+    ...(pending ? { mergeHead: pending.oid } : {}),
     empty: others.length === 0 && tree === from,
     ...(after ? { index: after } : {}),
     ...(forHook ? { hookIndex: held() ?? (before || initial) } : {}),
@@ -260,6 +275,12 @@ export async function nextCommit(
 /** The branch has moved: the caller must not take the failure for one of the commit. */
 export const madeBut = (oid: string, error: unknown): Error =>
   new Error(`the commit ${oid} is made, what follows it failed: ${error}`, { cause: error });
+
+export class CorruptMergeHead extends Error {
+  constructor(oid: string) {
+    super(`Corrupt MERGE_HEAD file (${oid})`);
+  }
+}
 
 export class IndexPublicationError extends Error {
   constructor(oid: string, file: string, cause: unknown) {
@@ -284,12 +305,16 @@ const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MER
 export async function makeCommit(
   fs: GitFs,
   dir: string,
-  { tree, parents, index, hookIndex }: NextCommit,
+  { tree, parents, index, hookIndex, mergeHead }: NextCommit,
   words: CommitWords,
 ): Promise<string> {
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
+  // A hook can end a merge without moving HEAD.
+  const pending = await pendingOperation(repo, 'commit');
+  if (pending?.kind === 'cherry-pick' || pending?.oid !== mergeHead)
+    throw new NotImplementedError('git.commit.operation-changed');
   // An index prepared by hooks may contain work not in the commit. Keep it recoverable on rename failure.
   const file = joinPath(gitdir, 'index');
   const beside = joinPath(gitdir, hookIndex ? `index.rifty-${crypto.randomUUID()}` : 'index.rifty');
@@ -309,6 +334,7 @@ export async function makeCommit(
     throw madeBut(oid, error);
   }
   try {
+    if (mergeHead) await io.unlink(joinPath(gitdir, 'MERGE_HEAD'));
     for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
   } catch (error) {
     throw madeBut(oid, error);
