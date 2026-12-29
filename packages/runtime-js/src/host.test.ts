@@ -1206,7 +1206,7 @@ describe('toolchain stopGuest() (ADR-0697)', () => {
 });
 
 describe('toolchain close()', () => {
-  it('callers see what dispose() leaves them; only the returned fs reaches the running Worker', async () => {
+  it('callers see what dispose() leaves them; only `ending` reaches the running Worker', async () => {
     installFakeWorker();
     const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
     const worker = admitToolchain(runtime);
@@ -1226,7 +1226,7 @@ describe('toolchain close()', () => {
       args: [],
     });
     const sent = worker.sent.length;
-    const fs = runtime.ending;
+    const { ending } = runtime;
     runtime.close();
     const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
     const notRunning = {
@@ -1253,18 +1253,16 @@ describe('toolchain close()', () => {
     worker.emit({ type: 'stdout', chunk: 'late\n' });
     expect(events).toEqual([]);
     expect(worker.sent.slice(sent)).toEqual([]);
-    const stat = fs.stat('/');
+    const flush = ending.flush();
     const request = worker.sent.at(-1);
-    if (request?.type !== 'fs') throw new Error('the returned fs sent nothing');
+    if (request?.type !== 'fs') throw new Error('`ending` sent nothing');
+    expect(request.request).toMatchObject({ op: 'flush', last: true });
+    const receipt = { applied: true, persistence: 'flushed' };
     worker.emit({
       type: 'fs-result',
-      result: {
-        id: request.request.id,
-        ok: true,
-        value: { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 },
-      },
+      result: { id: request.request.id, ok: true, value: receipt },
     } as never);
-    await expect(stat).resolves.toMatchObject({ isDirectory: true });
+    await expect(flush).resolves.toEqual(receipt);
     expect(worker.terminated).toBe(false);
     runtime.dispose();
     expect(worker.terminated).toBe(true);
