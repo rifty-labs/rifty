@@ -7,6 +7,7 @@ export {
   keyName,
   settingText,
 } from './config-text.ts';
+export { configOutput } from './repo-config.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
