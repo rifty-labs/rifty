@@ -15,7 +15,7 @@ console.log('up');
 
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 9,
+  expectedPhysicalWorkers: 10,
   cwd: '/project',
   setup: {
     files: {
@@ -23,6 +23,11 @@ export default {
       'project/start-ipc.mjs': kid,
       'project/pre.cjs':
         "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m, process.connected)); process.stdin.once('end', () => console.log('end', process.connected));",
+      // What a message's listener queues comes before the end sent with it (Chromium: `child-programs`).
+      'project/start-work.cjs': `
+process.on('message', m => setImmediate(() => console.log('work', m, process.connected)));
+process.on('disconnect', () => { console.log('disconnect'); process.exit(); });
+`,
       // The ticks of a message's listener come before the end the parent sent behind it.
       'project/pre-nested.cjs':
         "process.once('message', () => process.nextTick(() => process.once('message', m => console.log('second', m))));",
@@ -34,7 +39,7 @@ export default {
 const { spawn } = require('node:child_process');
 const source = require('node:fs').readFileSync('start-ipc.cjs', 'utf8');
 (async () => {
-  for (const args of [['start-ipc.cjs'], ['start-ipc.mjs'], ['-e', source], ['-'], ['-r', './pre.cjs', '-']]) {
+  for (const args of [['start-work.cjs'], ['start-ipc.cjs'], ['start-ipc.mjs'], ['-e', source], ['-'], ['-r', './pre.cjs', '-']]) {
     const child = spawn(process.execPath, args, { stdio: ['pipe','pipe','pipe','ipc'] });
     let out = '';
     child.stdout.on('data', d => { out += d; });

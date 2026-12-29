@@ -1,2 +1,3 @@
 - `child_process.spawn` now accepts an `'ipc'` slot at fd 3 or higher for Node children. This enables `execaNode`, two-way messaging and graceful cancellation. Duplicate slots throw `ERR_IPC_ONE_PIPE` in both `spawn` and `fork`.
 - `spawnSync`, `execFileSync` and `execSync` accept an `'ignore'`, `null` or `undefined` slot after fd 2 and return `null` for it in `output`.
+- A forked or spawned child in the browser reads `disconnect()` behind the `setImmediate` its `'message'` listener queued, as in Node: after `send(job); disconnect()` right at the start, a worker that exits on `'disconnect'` lost the job.

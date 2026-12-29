@@ -75,7 +75,9 @@ export class NodeIpcInbox {
   peerDisconnected(disconnect: () => void, now?: boolean): void {
     this.#peerClosed = true;
     // Node reads the end apart: the messages before it, and what their listeners queue, run first.
-    this.#read(() => (now ? queueIoCompletion(disconnect) : hostSetTimeout(disconnect, 0)));
+    this.#read(() =>
+      this.#tick(() => (now ? queueIoCompletion(disconnect) : hostSetTimeout(disconnect, 0))),
+    );
   }
 
   /** This end disconnected: what was not read or not listened for is lost. */
