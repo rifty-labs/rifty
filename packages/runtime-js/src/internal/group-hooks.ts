@@ -33,6 +33,8 @@ interface GroupHooks {
   nodeTest?: {
     readonly builtins: Record<string, () => unknown>;
     main(preloads: () => void): void;
+    /** Whether the program has its runner. */
+    asked(): boolean;
     /** The program ended, its realm runs on. */
     end(): void;
   };

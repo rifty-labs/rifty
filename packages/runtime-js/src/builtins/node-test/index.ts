@@ -68,5 +68,7 @@ export function nodeTest(): NodeTest {
   return runner;
 }
 
+export const nodeTestAsked = (): boolean => runners.has(nodeStartupOptions());
+
 /** The program ended in a realm that runs others: its global `mock` and mocked timers end with it. */
 export const endNodeTest = (): void => runners.get(nodeStartupOptions())?.end();

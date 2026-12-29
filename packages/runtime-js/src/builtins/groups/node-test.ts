@@ -1,6 +1,6 @@
 import type { BuiltinGroup } from '@riftydev/io';
 import { groupHooks } from '../../internal/group-hooks.ts';
-import { endNodeTest, nodeTest } from '../node-test/index.ts';
+import { endNodeTest, nodeTest, nodeTestAsked } from '../node-test/index.ts';
 
 const builtins = {
   test: () => nodeTest().test,
@@ -14,6 +14,7 @@ export const nodeTestBuiltins: BuiltinGroup = {
     groupHooks.nodeTest = {
       builtins,
       main: (preloads) => nodeTest().main(preloads),
+      asked: nodeTestAsked,
       end: endNodeTest,
     };
   },

@@ -33,7 +33,7 @@ import {
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
-import { hasEsmJob, jobOf, requireCycleError } from './esm-job-state.ts';
+import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
@@ -63,7 +63,7 @@ import {
   requiredMain,
   runnerStarts,
   startedByRunner,
-  tellRejected,
+  tellTestProgram,
   tellingThrow,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
@@ -632,7 +632,10 @@ function createModuleLoaderCore(
 
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's warnings and 13.
   const trackEsmEntry = (resolved: ResolvedModule) =>
-    trackEntryEvaluation(() => unsettledTopLevelAwaitWarnings(resolved, deps));
+    trackEntryEvaluation(() => {
+      const record = registry.get(moduleKey(resolved));
+      return unsettledTopLevelAwaitWarnings(record && currentJob(record, deps), deps);
+    });
   function importMain(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
@@ -662,8 +665,7 @@ function createModuleLoaderCore(
             done(boxNamespace({ default: importedRun(resolved)() })),
           )
         : deps.loadAsyncResolved(resolved);
-      // Not claimed yet: a preload has run the file.
-      const run = imported && cjsCache()[resolved.id];
+      const run = imported && cjsCache()[resolved.id]; // Not claimed yet: by a preload.
       if (run) deps.claimMain?.(resolved.id)?.onMain(run);
       pendingMain = undefined;
       if (resolved.kind === 'esm' && !forRunner) {
@@ -674,8 +676,7 @@ function createModuleLoaderCore(
           return box.namespace;
         }, settled);
       }
-      if (onThrow && (imported || resolved.kind === 'esm'))
-        void loaded.catch((error) => tellRejected(error, onThrow, jobOf(resolved, deps)));
+      if (onThrow && (imported || resolved.kind === 'esm')) tellTestProgram(loaded, onThrow);
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;

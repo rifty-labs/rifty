@@ -1,7 +1,7 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import type { FsSync } from '@riftydev/vfs';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import type { EsmJob } from './esm-job-types.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
@@ -121,21 +121,19 @@ export function tellingThrow<T>(
       throw error;
     }
   });
-  if (onThrow && !told) void loaded.catch(onThrow);
+  if (onThrow && !told) tellTestProgram(loaded, onThrow);
   return loaded;
 }
 
 /**
- * A rejected main's error, in the promise job after the throw that Node tells it in: an ES module's in the
- * fifth, wherever in the graph it threw. Parity `process/main-error-turn`.
+ * A program that has asked for `node:test` is told its main's rejection in the first job after it: the
+ * runner, still starting, ends with it, as Node's. Any other hears it from `runNodeEntry`, some jobs later
+ * (backlog `main-error-turn`).
  */
-export async function tellRejected(
-  error: unknown,
-  onThrow: (error: unknown) => void,
-  main: EsmJob | undefined,
-): Promise<void> {
-  if (main?.throwTurn) await main.throwTurn;
-  onThrow(error);
+export function tellTestProgram(loaded: Promise<unknown>, onThrow: (error: unknown) => void): void {
+  void loaded.catch((error) => {
+    if (groupHooks.nodeTest?.asked()) onThrow(error);
+  });
 }
 
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */
