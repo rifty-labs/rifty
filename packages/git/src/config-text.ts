@@ -182,8 +182,8 @@ export function settingText(name: string, value: string): string {
   return `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${body}"` : body}`;
 }
 
-/** `config` after `git config <key> <value>`; of several values the last is replaced. */
-export function configWith(config: string, key: string, value: string): string {
+/** Append at the end of the section with --add, otherwise replace the last setting. */
+export function configWith(config: string, key: string, value: string, add = false): string {
   const { section, subsection, name } = keyParts(key);
   const valid = /^[a-z\d-]+$/i.test(section) && /^[a-z][a-z\d-]*$/i.test(name);
   if (!valid || subsection?.includes('\n')) throw new Error(`invalid key: ${key}`);
@@ -191,7 +191,7 @@ export function configWith(config: string, key: string, value: string): string {
 
   const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, last } = itemsOf(text, key);
-  if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
+  if (setting && !add) return text.slice(0, setting.start) + line + text.slice(setting.end);
   if (last) {
     const after = text.slice(last.end);
     const end = /^[ \t]*\r?\n/.test(after) ? '' : '\n';

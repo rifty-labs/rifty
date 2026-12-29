@@ -47,6 +47,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   shortIds: 'reads',
   isShallow: 'reads',
   getConfig: 'reads',
+  listConfig: 'reads',
   currentBranch: 'reads',
   guessRemoteBranch: 'reads',
   listBranches: 'reads',

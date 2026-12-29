@@ -115,7 +115,7 @@ test('guest placement under app/node_modules sends only the changed app version 
     if (process.argv[2] === 'setup') fs.mkdirSync(dir, {recursive: true});
     else if (process.argv[2] === 'edit') {
       ${edits.join(';\n')}
-      // Force a private revision before the rename, even if its virtual parents already exist.
+      // A write outside the project is no gap in the page's updates (ADR-0741).
       fs.writeFileSync('/tmp/gap', 'private');
       fs.renameSync(file, dir + '/moved');
       fs.renameSync(dir + '/moved', file);
@@ -127,7 +127,7 @@ test('guest placement under app/node_modules sends only the changed app version 
   const delta = ['dir-versions', ['/app']];
   for (const [command, expected] of [
     ['node place.cjs', Array.from({ length: count }, () => delta)],
-    ['node place.cjs edit', [...edits.map(() => delta), 'snapshot', delta]],
+    ['node place.cjs edit', [...edits, 'moved', 'moved back'].map(() => delta)],
   ] as const) {
     await page.evaluate(() => window.__ownerFrames?.mark());
     const run = await execLine(page, command);
