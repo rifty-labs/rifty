@@ -70,7 +70,7 @@ flattened to an object, a server process's death unseen.
   it had ends without an answer; Node's client repeats nothing. Rejected: the ids of the requests that ran, for a
   time (a pause has no end), or until the client confirms (a frame more for each request).
   It does not cure a `chunk` or `end` lost behind the head, a server that closed as its answer without a body was
-  lost, and a port that changes hands without a table: a page's bridge loses none of them where it may have a Worker (ADR-0739).
+  lost, and a port that changes hands without a table: a page's bridge loses none of them where it may have a Worker (ADR-0740).
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.
 - npm `undici` goes over a socket of its own (ADR-0689). undici's connection pool is not carried. A streamed upload

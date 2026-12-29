@@ -1,5 +1,5 @@
 /**
- * A page's `BroadcastChannel`s, kept by a small Worker of its own (ADR-0739). Chromium loses the messages of
+ * A page's `BroadcastChannel`s, kept by a small Worker of its own (ADR-0740). Chromium loses the messages of
  * a channel that come to a page while a debugger pauses it; it loses none of a Worker's, nor what that one
  * posts to the page. One ear a page: from its first bridge until the last one and its exchanges are over.
  */
@@ -33,8 +33,20 @@ onmessage = ({ data: word }) => {
 };
 postMessage(0);`;
 
-/** Of a Worker that says neither that it runs nor that it cannot. Second by second: a pause takes one of them. */
 const SILENT_SECONDS = 5;
+/** Rejects where the Worker does not answer. Second by second: a pause of the page takes one of them. */
+const answered = (listen: (heard: () => void, failed: (error: Error) => void) => void) =>
+  new Promise<void>((resolve, reject) => {
+    let left = SILENT_SECONDS;
+    const clock = setInterval(() => {
+      if (--left === 0) failed(new Error(`silent for ${SILENT_SECONDS} s`));
+    }, 1000);
+    const failed = (error: Error): void => {
+      clearInterval(clock);
+      reject(error);
+    };
+    listen(resolve, failed);
+  });
 
 let ids = 0;
 let current: Ear | undefined;
@@ -48,30 +60,29 @@ class Ear {
   readonly ready: Promise<void>;
 
   constructor() {
-    this.ready = this.#start().catch((error) => {
-      this.#worker?.terminate();
-      this.#worker = undefined;
-      console.warn(
-        '[rifty/net] The preview has no Worker of its own: a page paused by a debugger loses messages of its servers.',
-        error,
-      );
-    });
+    this.ready = this.#start().catch(this.#lost);
   }
+
+  /** From here on the page hears for itself. */
+  readonly #lost = (error: unknown): void => {
+    this.#worker?.terminate();
+    this.#worker = undefined;
+    openFramesBy(openHostBroadcastChannel);
+    console.warn(
+      '[rifty/net] The preview has no Worker of its own: a page paused by a debugger loses messages of its servers.',
+      error,
+    );
+  };
 
   async #start(): Promise<void> {
     const url = URL.createObjectURL(new Blob([EAR], { type: 'text/javascript' }));
     try {
       const worker = new Worker(url, { name: 'rifty preview' });
       this.#worker = worker;
-      await new Promise<void>((resolve, reject) => {
-        worker.onmessage = () => resolve();
+      await answered((heard, failed) => {
+        worker.onmessage = heard;
         // Of a policy that forbids it Chromium tells no more here: that is in its console.
-        worker.onerror = ({ message }) => reject(new Error(message || 'refused by the browser'));
-        const wait = (left: number): void => {
-          if (left) setTimeout(wait, 1000, left - 1);
-          else reject(new Error(`silent for ${SILENT_SECONDS} s`));
-        };
-        wait(SILENT_SECONDS);
+        worker.onerror = ({ message }) => failed(new Error(message || 'refused by the browser'));
       });
       worker.onmessage = ({ data: [id, ...said] }: MessageEvent<[number, unknown?]>) => {
         const event = said.length
@@ -112,14 +123,19 @@ class Ear {
     this.#say({ id, name });
     return Object.assign(target, {
       postMessage: (frame: unknown) => this.#say({ id, frame }),
-      // Of a closed one never: nobody waits any more.
-      settled: () =>
-        new Promise<void>((resolve) => {
-          target.addEventListener('echo', () => resolve(), { once: true });
+      settled: async () => {
+        if (!this.#channels.has(id)) return;
+        const echo = answered((heard) => {
+          target.addEventListener('echo', heard, { once: true });
           this.#say({ id, echo: true });
-        }),
+        });
+        await echo.catch((error) => {
+          if (this.#worker) this.#lost(error);
+        });
+      },
       close: () => {
         if (!this.#channels.delete(id)) return;
+        target.dispatchEvent(new Event('echo'));
         this.#say({ id });
         done();
       },

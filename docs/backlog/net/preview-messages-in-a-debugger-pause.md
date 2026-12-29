@@ -20,7 +20,7 @@ no listener of the page runs. The reference script, a Worker that sends 400 mess
 | Playwright, two runs | 382, 384 | 400, 400 |
 | the same Chromium, no debugger, two runs | 400, 400 | 400, 400 |
 
-The page that bridges a port hears by a Worker of its own and loses none (ADR-0739): the requests of a preview and
+The page that bridges a port hears by a Worker of its own and loses none (ADR-0740): the requests of a preview and
 the `open` of its sockets come through a pause. Left is the page of the program: its `WebSocket` hears the server over a
 `BroadcastChannel` of its own (`browser-client-script.ts`). An `accept` or `open-ack` lost there leaves it CONNECTING, a
 `msg` is gone and nobody is told. Its script has 25 characters left of its 13 500, and its page may have a policy

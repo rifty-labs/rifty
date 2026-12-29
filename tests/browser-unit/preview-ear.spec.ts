@@ -1,4 +1,4 @@
-/** The Worker by which a page hears the servers of its previews (ADR-0739), on the modules themselves. */
+/** The Worker by which a page hears the servers of its previews (ADR-0740), on the modules themselves. */
 import { type Page, expect, test } from '@playwright/test';
 import { gotoHarness } from './fixtures.ts';
 

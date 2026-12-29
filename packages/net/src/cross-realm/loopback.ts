@@ -680,8 +680,10 @@ export async function askSiblingRealm(
     // Node 24.16 grants none when the thread that holds it is terminated.
     ask = async () => {
       if (owner !== undefined && !(await realmAlive(owner))) gone(hangUp(), () => true);
-      else if (owner === undefined && holder === 0) exchange.reset(refused);
-      else if (exchange.onAnswered) await knock.ask(owner !== undefined);
+      else if (owner === undefined && holder === 0) {
+        await exchange.settled();
+        if (owner === undefined) exchange.reset(refused);
+      } else if (exchange.onAnswered) await knock.ask(owner !== undefined);
     };
     exchange.onAccept = (realm) => {
       if (owner !== undefined) return;

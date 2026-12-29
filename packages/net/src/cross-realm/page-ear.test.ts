@@ -154,7 +154,7 @@ it('two channels of a page hear each other, and none hears itself', async () => 
 });
 
 it('a pause of the page while its Worker starts is not its silence', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  vi.useFakeTimers({ toFake: ['setInterval'] });
   onTestFinished(() => void vi.useRealTimers());
   let up = (): void => {};
   const { holdEar } = await page(
@@ -206,7 +206,7 @@ it.each([
   ['throws', Throws, 'no'],
   ['silent', Silent, 'silent for 5 s'],
 ])('a Worker that is %s: the page hears for itself, and says so once', async (_, worker, why) => {
-  if (worker === Silent) vi.useFakeTimers({ toFake: ['setTimeout'] });
+  if (worker === Silent) vi.useFakeTimers({ toFake: ['setInterval'] });
   onTestFinished(() => void vi.useRealTimers());
   const { holdEar, knock, serveSiblingRealms, requestSiblingRealm } = await page(worker);
   const direct = knock.openFrames;
@@ -310,51 +310,6 @@ it('a request asked just before its bridge is disposed still goes by the ear', a
   expect(closes.filter((name) => name === portName(19_473))).toHaveLength(2);
 });
 
-it('a dead server has said its last though the ear is slow to pass it on', async () => {
-  // It passes a chunk on 600 ms late: longer than the last frames are waited for.
-  first = `const pass = globalThis.postMessage;
-    globalThis.postMessage = (data, transfer) => {
-      if (data?.[1]?.type === 'chunk') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
-      pass(data, transfer);
-    };`;
-  const { holdEar, requestSiblingRealm, portName, exchangeName } = await page();
-  const { REALM_LOCK_PREFIX, holdPort } = await import('./realm-life.ts');
-  const release = await holdEar();
-  let die!: () => void;
-  const life = new Promise<void>((resolve) => {
-    die = resolve;
-  });
-  await new Promise<void>((resolve) => {
-    void navigator.locks.request(`${REALM_LOCK_PREFIX}server`, () => {
-      resolve();
-      return life;
-    });
-  });
-  onTestFinished(holdPort(19_474));
-  const server = peer(portName(19_474));
-  server.onmessage = ({ data: { requestId } }) => {
-    if (!requestId) return;
-    const exchange = peer(exchangeName(requestId));
-    const head = { status: 200, statusText: 'OK', headers: [], body: true };
-    exchange.postMessage({ type: 'head', realm: 'server', ...head });
-    exchange.postMessage({ type: 'chunk', data: new TextEncoder().encode('last words') });
-    exchange.postMessage({ type: 'end' });
-    die();
-  };
-  const signal = new AbortController().signal;
-  const request = {
-    url: 'http://localhost:19474/',
-    method: 'GET',
-    headers: [],
-    body: null,
-    signal,
-  };
-  const answer = await requestSiblingRealm(19_474, request, 30, new Error('refused'), false);
-  expect(await answer.text()).toBe('last words');
-  release();
-  await gone();
-});
-
 it('a word to an exchange the page has no channel of goes by the ear too', async () => {
   const { holdEar, postOnce, exchangeName } = await page();
   const release = await holdEar();
@@ -374,6 +329,143 @@ it('a word to an exchange the page has no channel of goes by the ear too', async
   postOnce('gone', { type: 'reset' });
   expect((await heard)[0].data).toEqual({ type: 'reset' });
   expect(opened).not.toHaveBeenCalled();
+  release();
+  await gone();
+});
+
+/** A server's realm by hand: lives until `die`, has the port, and answers as `says` until then. */
+const byHand = async (
+  port: number,
+  lib: Awaited<ReturnType<typeof page>>,
+  says: (exchange: BroadcastChannel, die: () => void) => void,
+) => {
+  const { REALM_LOCK_PREFIX, holdPort } = await import('./realm-life.ts');
+  let die!: () => void;
+  const life = new Promise<void>((resolve) => {
+    die = resolve;
+  });
+  await new Promise<void>((resolve) => {
+    void navigator.locks.request(`${REALM_LOCK_PREFIX}server`, () => {
+      resolve();
+      return life;
+    });
+  });
+  const letGo = holdPort(port);
+  onTestFinished(letGo);
+  onTestFinished(die);
+  peer(lib.portName(port)).onmessage = ({ data: { requestId } }) => {
+    if (requestId) says(peer(lib.exchangeName(requestId)), die);
+  };
+  return letGo;
+};
+const ask = (lib: Awaited<ReturnType<typeof page>>, port: number, method = 'GET') =>
+  lib
+    .requestSiblingRealm(
+      port,
+      {
+        url: `http://localhost:${port}/`,
+        method,
+        headers: [],
+        body: null,
+        signal: new AbortController().signal,
+      },
+      30,
+      new Error('refused'),
+      false,
+    )
+    .then(
+      (answer) => answer.text(),
+      (error) => String(error.code ?? error.message),
+    );
+
+it('the Worker ends in the middle of a request: that one fails with its server, the next is answered', async () => {
+  const lib = await page();
+  const release = await lib.holdEar();
+  await byHand(19_476, lib, (exchange, die) => {
+    exchange.postMessage({ type: 'accept', realm: 'server' });
+    setTimeout(async () => {
+      for (const thread of alive) await thread.terminate();
+      die();
+    }, 100);
+  });
+  expect(await ask(lib, 19_476, 'POST')).toBe('ECONNRESET');
+  expect(warned.mock.calls.map(([, error]) => (error as Error).message)).toEqual([
+    'silent for 5 s',
+  ]);
+  onTestFinished(lib.serveSiblingRealms(19_477, () => new Response('heard')));
+  expect(await ask(lib, 19_477)).toBe('heard');
+  release();
+}, 15_000);
+
+/** The thread passes `type` on 600 ms late: longer than the last frames are waited for. */
+const late = (type: string) => `const pass = globalThis.postMessage;
+  globalThis.postMessage = (data, transfer) => {
+    if (data?.[1]?.type === '${type}') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+    pass(data, transfer);
+  };`;
+const answers = (exchange: BroadcastChannel) => {
+  const head = { status: 200, statusText: 'OK', headers: [], body: true };
+  exchange.postMessage({ type: 'head', realm: 'server', ...head });
+  exchange.postMessage({ type: 'chunk', data: new TextEncoder().encode('done') });
+  exchange.postMessage({ type: 'end' });
+};
+
+it('a port let go behind an `accept` the page has not heard yet', async () => {
+  first = late('accept');
+  const lib = await page();
+  const release = await lib.holdEar();
+  let letGo = () => {};
+  letGo = await byHand(19_478, lib, (exchange) => {
+    exchange.postMessage({ type: 'accept', realm: 'server' });
+    letGo();
+    setTimeout(answers, 900, exchange);
+  });
+  expect(await ask(lib, 19_478, 'POST')).toBe('done');
+  release();
+  await gone();
+});
+
+it('a port taken as it is asked for, whose `accept` the page has not heard yet', async () => {
+  first = late('accept');
+  const lib = await page();
+  const release = await lib.holdEar();
+  // Nobody holds it: the frame goes out all the same.
+  (
+    await byHand(19_479, lib, (exchange) => {
+      exchange.postMessage({ type: 'accept', realm: 'server' });
+      setTimeout(answers, 900, exchange);
+    })
+  )();
+  expect(await ask(lib, 19_479, 'POST')).toBe('done');
+  release();
+  await gone();
+});
+
+it('a dead server has said its last though the ear is slow to pass it on', async () => {
+  first = late('chunk');
+  const lib = await page();
+  const release = await lib.holdEar();
+  await byHand(19_474, lib, (exchange, die) => {
+    answers(exchange);
+    die();
+  });
+  expect(await ask(lib, 19_474)).toBe('done');
+  release();
+  await gone();
+});
+
+it('a channel closed as it is heard out does not make its Worker a dead one', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { holdEar, knock } = await page();
+  const release = await holdEar();
+  const channel = knock.openFrames('ear-closed');
+  const settled = channel.settled?.();
+  channel.close();
+  const after = channel.settled?.();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await Promise.all([settled, after]);
+  expect([alive.size, warned.mock.calls]).toEqual([1, []]);
   release();
   await gone();
 });

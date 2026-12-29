@@ -1,4 +1,4 @@
-# ADR 0739: A page hears its previews' servers through a small Worker
+# ADR 0740: A page hears its previews' servers through a small Worker
 
 Status: Accepted
 Date: 2026-12
@@ -21,10 +21,13 @@ requests, the same page under Playwright lost some in each series.
    exchanges they began are over; a page that goes takes it along. Told to go it ends itself, behind the last frames: `terminate()` would drop them.
 2. It opens, posts and closes for the page, in the page's order. Only the channels of the bridges: exchanges, ports, sockets.
    In a Worker nothing changes.
-3. **The way is chosen before the first frame**, never in an exchange. Where the Worker is refused (a policy), fails, or
+3. **The way is chosen before the first frame**, never in an exchange (but for a last `reset` once the Worker is gone). Where the Worker is refused (a policy), fails, or
    says nothing for 5 s, the page hears for itself as before, by ADR-0676's rules, and `console.warn` tells why, once.
 4. A server's death is told by a lock, not by a channel: its last frames may still wait in the Worker. The page has them passed on
-   (`settled`) before it ends the exchange.
+   (`settled`) before it ends the exchange. It waits 5 s for that at most: a Worker that does not answer is given up, and
+   the page hears for itself from there on. No event tells of a Worker's end, and
+   nothing watches for it: a request whose server lives would wait on. In Chromium 148 no way was found to that: a Worker whose
+   code throws goes on, one out of memory takes its page along, CDP does not close it.
 5. Its text is in the file that comes with the first bridge: nothing in a page's start set.
 
 ## Measured
