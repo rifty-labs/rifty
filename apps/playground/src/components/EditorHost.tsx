@@ -150,7 +150,7 @@ export function EditorHost(props: EditorHostProps) {
     retireBuiltinTsIntelligence();
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
-      lineHeight: props.compact ? 21 : 23,
+      lineHeight: props.compact ? 20 : 23,
       lineDecorationsWidth: props.compact ? 4 : 10,
       scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: props.compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },

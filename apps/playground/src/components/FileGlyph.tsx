@@ -26,7 +26,7 @@ export function FileGlyph(props: { name: string }) {
 }
 
 /** The active tab can point inside a deliberately collapsed directory. */
-export function RevealFile(props: { path: string; depth: number; onReveal(): void }) {
+export function RevealFile(props: { path: string; onReveal(): void }) {
   const label = () => `Reveal ${props.path} in Files`;
   const parts = () => props.path.split('/');
   return (
@@ -46,7 +46,7 @@ export function RevealFile(props: { path: string; depth: number; onReveal(): voi
       <FileGlyph name={props.path} />
       <span id="rf-active-path">
         <bdi dir="ltr">
-          <span>{parts().slice(props.depth, -1).join('/')}/</span>
+          <span>{parts().slice(0, -1).join('/')}/</span>
           <span>{parts().at(-1)}</span>
         </bdi>
       </span>

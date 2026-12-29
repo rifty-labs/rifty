@@ -1,5 +1,5 @@
 import { type Locator, expect, test } from '@playwright/test';
-import { bootProjectFiles } from './helpers/playground.ts';
+import { bootProjectFiles, openPresetForLane } from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -319,4 +319,87 @@ test('the palette footer leaves the last visible result uncovered', async ({ pag
   expect.soft(covered).toBe(false);
   await next.click();
   await expect(palette.locator('.rf-palette__item[data-active=true]')).toBeInViewport();
+});
+
+test('moving through editor tabs leaves every click target in place', async ({ page }) => {
+  await bootProjectFiles(page);
+  await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  const widths = () =>
+    tabs.evaluateAll((rows) =>
+      rows.map((row) => {
+        const box = row.getBoundingClientRect();
+        return [box.left, box.right];
+      }),
+    );
+  for (const width of [1440, 1280, 1024, 800, 720, 620]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+    const before = await widths();
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect.soft(await widths(), String(width)).toEqual(before);
+    }
+  }
+});
+
+test('a collapsed path stays above the whole tree when another folder sorts first', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPresetForLane(page, 'cli-report');
+  const first = page.getByRole('treeitem', { name: /^data\b/ });
+  const active = page.getByRole('button', { name: 'Reveal src/cli.js in Files' });
+  await expect(active).toBeVisible();
+  const bottom = async () => {
+    const box = (await active.boundingBox())!;
+    return box.y + box.height;
+  };
+  expect.soft(await bottom()).toBeLessThanOrEqual((await first.boundingBox())!.y);
+  await first.locator('.rf-row__name').click();
+  expect.soft(await bottom()).toBeLessThanOrEqual((await first.boundingBox())!.y);
+  await active.click();
+  await expect(page.getByRole('treeitem', { name: /^cli\.js/ })).toBeFocused();
+});
+
+test('the starter list ends between rows on a compact laptop', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await page.goto('/');
+  const choices = page.getByTestId('gallery');
+  await expect(choices.locator('[data-preset=socket-lab]')).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const clipped = await choices.evaluate((el) => {
+    const edge = el.closest('.rf-launcher__content')!.getBoundingClientRect().bottom;
+    return Array.from(
+      el.querySelectorAll('.rf-starters__label,.rf-starters__blurb,.rf-starters__tile'),
+    )
+      .filter((item) => {
+        const r = item.getBoundingClientRect();
+        return r.top < edge && r.bottom > edge;
+      })
+      .map((item) => item.textContent);
+  });
+  expect(clipped).toEqual([]);
+});
+
+test('both output panes have room for content and a shared resize handle in narrow Split', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const area = (await page.locator('main.rf-editorarea').boundingBox())!;
+  const content = page.getByTestId('preview').locator('iframe');
+  await expect(content).toBeVisible({ timeout: 60_000 });
+  expect((await content.boundingBox())!.height).toBeGreaterThanOrEqual(area.height * 0.36);
+  const separator = page.getByRole('separator', { name: 'Resize console and preview' });
+  await expect(separator).toBeInViewport();
+  const grip = separator.locator('.rf-splitter__grip');
+  const idle = await grip.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await separator.press('ArrowUp');
+  await expect(grip).not.toHaveCSS('background-color', idle, { timeout: 1200 });
 });

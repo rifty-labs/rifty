@@ -810,8 +810,16 @@ body {
   display: flex;
   gap: 1px;
 }
-.rf-explorer__scroll {
+.rf-explorer__body {
+  position: relative;
   flex: 1;
+  min-height: 0;
+}
+.rf-explorer__body:has(.rf-reveal-file) {
+  padding-top: 37px;
+}
+.rf-explorer__scroll {
+  height: 100%;
   min-height: 0;
   overflow: auto;
   padding: 0 0 8px;
@@ -1168,19 +1176,10 @@ body {
 .rf-row[data-active="true"] .rf-row__ico {
   color: var(--rf-accent);
 }
-.rf-row[aria-describedby="rf-active-path"] {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto auto;
-  grid-template-rows: 37px 31px;
-  gap: 0;
-  height: auto;
-}
-.rf-row[aria-describedby="rf-active-path"] .rf-row__name {
-  margin-left: 8px;
-}
+/* Owned by the folded folder for keyboard and context actions, pinned above the tree. */
 .rf-reveal-file {
-  grid-area: 1 / 1 / 2 / -1;
-  align-self: start;
+  position: absolute;
+  inset: 0 7px auto;
   height: 31px;
   min-width: 0;
   display: flex;
@@ -1191,7 +1190,6 @@ body {
   background: var(--rf-current);
   border-radius: var(--rf-r-sm);
   border: 0;
-  margin-inline: -26px -7px;
   padding-inline: 8px;
   font: 460 13px / 18px var(--rf-font-sans);
   cursor: pointer;
@@ -2250,6 +2248,10 @@ button.rf-status__item:disabled {
   transform: translateY(1px) rotate(-45deg);
   margin-inline: 3px;
 }
+.rf-status__badge:has(+ :popover-open) {
+  background: var(--rf-hover-2);
+  color: var(--rf-text);
+}
 .rf-status__badge:has(+ :popover-open)::after {
   transform: translateY(-1px) rotate(135deg);
 }
@@ -3154,7 +3156,7 @@ button.rf-status__item:disabled {
     margin-top: 6px;
   }
   .rf-starters__card {
-    padding-block: 7px;
+    padding-block: 8px 7px;
   }
 }
 @media (max-width: 650px) {

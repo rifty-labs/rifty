@@ -815,170 +815,174 @@ export function FileExplorer(props: {
         </span>
       </div>
 
-      <div
-        ref={tree}
-        class="rf-explorer__scroll"
-        role="tree"
-        aria-label="Workspace files"
-        onDragOver={(e) => dragOverMutableTarget(e)}
-        onDrop={(e) => void dropOnTarget(e, root())}
-      >
-        <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
-        <For each={typing.rows()}>
-          {(row) => (
-            <>
-              <div
-                class="rf-row"
-                role="treeitem"
-                data-entry={row.path}
-                tabIndex={0}
-                data-kind={row.kind}
-                data-dim={row.kind === 'dir' && row.name === 'node_modules'}
-                data-active={row.kind === 'file' && props.activePath === row.path}
-                aria-label={folded() === row ? row.name : undefined}
-                aria-describedby={
-                  folded() === row && !renameEditFor(row.path) ? 'rf-active-path' : undefined
-                }
-                data-selected={selectedPaths().has(row.path)}
-                data-cut={isCutSource(clipboard(), row.path)}
-                data-git={gitDecoration(row)?.kind}
-                draggable={canMutateRow(row)}
-                title={gitDecoration(row)?.title ?? row.name}
-                aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
-                style={{ '--rf-row-depth': row.depth }}
-                onContextMenu={(e) => openContextMenu(e, row)}
-                onDragStart={(e) => startRowDrag(e, row)}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => dragOverMutableTarget(e, row)}
-                onDrop={(e) => {
-                  void dropOnTarget(e, dropTargetForRow(row, root()), row);
-                }}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey) {
-                    toggleSelection(row.path);
-                    return;
+      <div class="rf-explorer__body">
+        <div
+          ref={tree}
+          class="rf-explorer__scroll"
+          role="tree"
+          aria-label="Workspace files"
+          onDragOver={(e) => dragOverMutableTarget(e)}
+          onDrop={(e) => void dropOnTarget(e, root())}
+        >
+          <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
+          <For each={typing.rows()}>
+            {(row) => (
+              <>
+                <div
+                  class="rf-row"
+                  role="treeitem"
+                  data-entry={row.path}
+                  tabIndex={0}
+                  data-kind={row.kind}
+                  data-dim={row.kind === 'dir' && row.name === 'node_modules'}
+                  data-active={row.kind === 'file' && props.activePath === row.path}
+                  aria-label={folded() === row ? row.name : undefined}
+                  aria-describedby={
+                    folded() === row && !renameEditFor(row.path) ? 'rf-active-path' : undefined
                   }
-                  selectSingle(row.path);
-                  activateRow(row);
-                }}
-                onKeyDown={(e) => handleRowKey(e, row)}
-              >
-                <Show when={renameEditFor(row.path)}>
-                  <span class="rf-row__ico" aria-hidden="true">
-                    <Icon name="pencil-to-square" size={14} />
-                  </span>
-                  {editNameInput()}
-                </Show>
-                <Show when={!renameEditFor(row.path)}>
-                  {row.kind === 'dir' ? (
-                    <span class="rf-row__ico" data-cat="dir" aria-hidden="true">
-                      <Icon
-                        name={expanded().has(row.path) ? 'chevron-down' : 'chevron-right'}
-                        size={13}
-                      />
-                      <Icon name={expanded().has(row.path) ? 'folder-open' : 'folder'} size={16} />
+                  data-selected={selectedPaths().has(row.path)}
+                  data-cut={isCutSource(clipboard(), row.path)}
+                  data-git={gitDecoration(row)?.kind}
+                  draggable={canMutateRow(row)}
+                  title={gitDecoration(row)?.title ?? row.name}
+                  aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
+                  style={{ '--rf-row-depth': row.depth }}
+                  onContextMenu={(e) => openContextMenu(e, row)}
+                  onDragStart={(e) => startRowDrag(e, row)}
+                  onDragEnd={() => setDragging(null)}
+                  onDragOver={(e) => dragOverMutableTarget(e, row)}
+                  onDrop={(e) => {
+                    void dropOnTarget(e, dropTargetForRow(row, root()), row);
+                  }}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey) {
+                      toggleSelection(row.path);
+                      return;
+                    }
+                    selectSingle(row.path);
+                    activateRow(row);
+                  }}
+                  onKeyDown={(e) => handleRowKey(e, row)}
+                >
+                  <Show when={renameEditFor(row.path)}>
+                    <span class="rf-row__ico" aria-hidden="true">
+                      <Icon name="pencil-to-square" size={14} />
                     </span>
-                  ) : row.kind === 'loading' ? (
-                    <span class="rf-row__ico" data-cat="loading" aria-hidden="true">
-                      ◌
-                    </span>
-                  ) : row.kind === 'error' ? (
-                    <span class="rf-row__ico" data-cat="error" aria-hidden="true">
-                      ⚠
-                    </span>
-                  ) : (
-                    <FileGlyph name={row.name} />
-                  )}
-                  <span class="rf-row__name" data-target={row.target}>
-                    {row.name}
-                  </span>
-                  {folded() === row && props.activePath && (
-                    <RevealFile
-                      path={props.activePath.slice(root() === '/' ? 1 : root().length + 1)}
-                      depth={row.depth}
-                      onReveal={() => props.activePath && reveal(props.activePath)}
-                    />
-                  )}
-                  <Show when={gitDecoration(row)?.badge}>
-                    {(badge) => (
-                      <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>
-                        {badge()}
-                      </span>
-                    )}
+                    {editNameInput()}
                   </Show>
-                  <Show when={canMutateRow(row) || canDownloadRow(row)}>
-                    <span class="rf-row__actions">
-                      <Show when={canDownloadRow(row)}>
-                        {rowAction(`Download ${row.name}`, 'file-arrow-down', () =>
-                          downloadRow(row),
-                        )}
-                      </Show>
-                      <Show when={canMutateRow(row)}>
-                        <Show when={row.kind === 'dir'}>
-                          {rowAction(`New file in ${row.name}`, 'file-plus', () =>
-                            beginCreate('create-file', row.path, row.depth + 1),
-                          )}
-                          {rowAction(`New folder in ${row.name}`, 'folder-plus', () =>
-                            beginCreate('create-dir', row.path, row.depth + 1),
+                  <Show when={!renameEditFor(row.path)}>
+                    {row.kind === 'dir' ? (
+                      <span class="rf-row__ico" data-cat="dir" aria-hidden="true">
+                        <Icon
+                          name={expanded().has(row.path) ? 'chevron-down' : 'chevron-right'}
+                          size={13}
+                        />
+                        <Icon
+                          name={expanded().has(row.path) ? 'folder-open' : 'folder'}
+                          size={16}
+                        />
+                      </span>
+                    ) : row.kind === 'loading' ? (
+                      <span class="rf-row__ico" data-cat="loading" aria-hidden="true">
+                        ◌
+                      </span>
+                    ) : row.kind === 'error' ? (
+                      <span class="rf-row__ico" data-cat="error" aria-hidden="true">
+                        ⚠
+                      </span>
+                    ) : (
+                      <FileGlyph name={row.name} />
+                    )}
+                    <span class="rf-row__name" data-target={row.target}>
+                      {row.name}
+                    </span>
+                    {folded() === row && props.activePath && (
+                      <RevealFile
+                        path={props.activePath.slice(root() === '/' ? 1 : root().length + 1)}
+                        onReveal={() => props.activePath && reveal(props.activePath)}
+                      />
+                    )}
+                    <Show when={gitDecoration(row)?.badge}>
+                      {(badge) => (
+                        <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>
+                          {badge()}
+                        </span>
+                      )}
+                    </Show>
+                    <Show when={canMutateRow(row) || canDownloadRow(row)}>
+                      <span class="rf-row__actions">
+                        <Show when={canDownloadRow(row)}>
+                          {rowAction(`Download ${row.name}`, 'file-arrow-down', () =>
+                            downloadRow(row),
                           )}
                         </Show>
-                        {rowAction(`Rename ${row.name}`, 'pencil-to-square', () =>
-                          beginRename(row),
-                        )}
-                        {rowAction(`Delete ${row.name}`, 'trash-bin', () => void deleteRow(row))}
-                      </Show>
-                      <button
-                        type="button"
-                        class="rf-iconbtn rf-iconbtn--xs rf-row__more"
-                        aria-label={`More actions for ${row.name}`}
-                        title={`More actions for ${row.name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={contextMenu()?.path === row.path}
-                        on:click={(e) => {
-                          e.stopPropagation();
-                          if (contextMenu()?.trigger === e.currentTarget) setContextMenu(null);
-                          else openContextMenu(e, row, e.currentTarget);
-                        }}
-                        onKeyDown={stopButtonKeyPropagation}
-                      >
-                        <Icon name="ellipsis" size={15} />
-                      </button>
-                    </span>
+                        <Show when={canMutateRow(row)}>
+                          <Show when={row.kind === 'dir'}>
+                            {rowAction(`New file in ${row.name}`, 'file-plus', () =>
+                              beginCreate('create-file', row.path, row.depth + 1),
+                            )}
+                            {rowAction(`New folder in ${row.name}`, 'folder-plus', () =>
+                              beginCreate('create-dir', row.path, row.depth + 1),
+                            )}
+                          </Show>
+                          {rowAction(`Rename ${row.name}`, 'pencil-to-square', () =>
+                            beginRename(row),
+                          )}
+                          {rowAction(`Delete ${row.name}`, 'trash-bin', () => void deleteRow(row))}
+                        </Show>
+                        <button
+                          type="button"
+                          class="rf-iconbtn rf-iconbtn--xs rf-row__more"
+                          aria-label={`More actions for ${row.name}`}
+                          title={`More actions for ${row.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={contextMenu()?.path === row.path}
+                          on:click={(e) => {
+                            e.stopPropagation();
+                            if (contextMenu()?.trigger === e.currentTarget) setContextMenu(null);
+                            else openContextMenu(e, row, e.currentTarget);
+                          }}
+                          onKeyDown={stopButtonKeyPropagation}
+                        >
+                          <Icon name="ellipsis" size={15} />
+                        </button>
+                      </span>
+                    </Show>
                   </Show>
+                </div>
+                <Show when={createEditForParent(row.path)}>
+                  {(state) => createEditRow(state().depth)}
                 </Show>
-              </div>
-              <Show when={createEditForParent(row.path)}>
-                {(state) => createEditRow(state().depth)}
-              </Show>
-            </>
-          )}
-        </For>
+              </>
+            )}
+          </For>
 
-        <Show when={contextMenu()}>
-          {(menu) => (
-            <FileMenu anchor={menu()} onClose={() => setContextMenu(null)}>
-              <For each={contextMenuItems(menu())}>
-                {(item) => (
-                  <button
-                    type="button"
-                    class="rf-rowmenu__item"
-                    classList={{ 'rf-rowmenu__item--danger': item.id === 'delete' }}
-                    role="menuitem"
-                    disabled={menuItemDisabled(item.disabled)}
-                    onClick={() => runMenuItem(item.id, menu())}
-                  >
-                    <Icon name={item.icon} size={13} />
-                    {item.label}
-                  </button>
-                )}
-              </For>
-            </FileMenu>
-          )}
-        </Show>
+          <Show when={contextMenu()}>
+            {(menu) => (
+              <FileMenu anchor={menu()} onClose={() => setContextMenu(null)}>
+                <For each={contextMenuItems(menu())}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      class="rf-rowmenu__item"
+                      classList={{ 'rf-rowmenu__item--danger': item.id === 'delete' }}
+                      role="menuitem"
+                      disabled={menuItemDisabled(item.disabled)}
+                      onClick={() => runMenuItem(item.id, menu())}
+                    >
+                      <Icon name={item.icon} size={13} />
+                      {item.label}
+                    </button>
+                  )}
+                </For>
+              </FileMenu>
+            )}
+          </Show>
 
-        <Show when={rows().length === 0}>
-          <p class="rf-explorer__empty">No files yet</p>
-        </Show>
+          <Show when={rows().length === 0}>
+            <p class="rf-explorer__empty">No files yet</p>
+          </Show>
+        </div>
       </div>
     </div>
   );
