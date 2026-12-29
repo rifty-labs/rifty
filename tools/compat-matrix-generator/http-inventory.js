@@ -324,7 +324,7 @@ export const httpMatrix = {
     [
       "Sites without CORS: the host's `corsProxy: { url, origins }`",
       '⚠️',
-      "Off by default. `fetch`, `http`/`https`, git and the original npm reach a listed `https:` origin at `<url>/<host>/<path>`; other sites go direct. It takes reads: `GET`, `HEAD` and git's `POST …/git-upload-pack`. Another method, a push, or a request with `Authorization` goes straight to the site, as without the option; cookies and the referrer never go. A redirect is followed where the proxy gives its own form of the address, to listed origins alone (`corsProxy.redirect`); `response.url` is the site's. The proxy is the host's own, the Playground has none. ADR-0742, `tests/no-coi/cors-proxy.spec.ts` (COI and no-COI)",
+      "Off by default. `fetch`, `http`/`https`, git and the original npm reach a listed `https:` origin at `<url>/<host>/<path>`; other sites go direct. It takes reads: `GET`, `HEAD` and git's `POST …/git-upload-pack`. Another method, a push, or a request with a login (`Authorization`, or a header named like one: `Private-Token`, `X-Api-Key`) goes straight to the site, as without the option; cookies and the referrer never go. A redirect is followed where the proxy gives its own form of the address, to listed origins alone (`corsProxy.redirect`); `response.url` is the site's. The proxy is the host's own, the Playground has none. ADR-0742, `tests/no-coi/cors-proxy.spec.ts` (COI and no-COI)",
     ],
     [
       '`ServerResponse.write` and response flow',

@@ -21,7 +21,7 @@ Precedents: the registry's route (`registryUrl`/`registryOrigin`, ADR-0528), `RI
    exact `https:` origins: the form drops the scheme. All else goes direct, as before.
 2. **One place.** `@riftydev/io` `cors-proxy.ts` decides; `fetchHttp` (net: `http`, `https`, sockets, git, npm of the
    image) and guest `fetch` ask it. git has no code of its own but the refusal of an unreachable site.
-3. **Reads only:** `GET`, `HEAD`, `POST …/git-upload-pack`, without `Authorization`. Any other request to a listed site
+3. **Reads only:** `GET`, `HEAD`, `POST …/git-upload-pack`, without a login (`Authorization`, or a header named as one: `Private-Token`, `X-Api-Key`). Any other request to a listed site
    goes straight to it, as without the option: `api.github.com` is on the list for its redirect to an archive and
    allows a page's `POST` and token itself. Where the site allows none, the failure says what the proxy does not take.
 4. **No login reaches the proxy**, nor cookies or the referrer. It sees the address asked, a token in its query too.

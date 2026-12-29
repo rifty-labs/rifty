@@ -45,8 +45,17 @@ describe('a request', () => {
       ['https://github.com/a/b.git/info/refs?service=git-receive-pack', 'GET'],
     ] as const)
       expect(address(url, method), url).toBeUndefined();
-    for (const name of ['Authorization', 'proxy-authorization'])
+    for (const name of [
+      'Authorization',
+      'proxy-authorization',
+      'PRIVATE-TOKEN',
+      'X-Api-Key',
+      'x-amz-security-token',
+      'npm-otp',
+    ])
       expect(address('https://github.com/a', 'GET', [[name, 'x']])).toBeUndefined();
+    // giget sends it: without the proxy its archive would not come.
+    expect(address('https://github.com/a', 'GET', [['x-github-api-version', '1']])).toBeTruthy();
     expect(corsProxyHint(new URL('https://github.com/a'))).toMatch(
       /only reads, and takes no login/,
     );

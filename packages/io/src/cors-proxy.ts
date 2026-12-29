@@ -15,6 +15,9 @@ export interface CorsProxy {
 
 let proxy: CorsProxy | undefined;
 
+/** By name: `Authorization`, `Private-Token` (GitLab), `X-Api-Key`, `npm-otp`, … One too many only goes direct. */
+const LOGIN = /auth|token|secret|key|otp|passw|session|signature|cookie/i;
+
 /** `routes`: what a host tells its realms of the network, a JSON record (net's `installHttpRegistry` reads its registry). */
 export function installCorsProxy(routes: string | undefined): void {
   proxy = routes ? (JSON.parse(routes) as { corsProxy?: CorsProxy }).corsProxy : undefined;
@@ -40,7 +43,7 @@ export function corsProxyAddress(
       ? searchParams.get('service') !== 'git-receive-pack'
       : method === 'POST' && pathname.endsWith('/git-upload-pack');
   if (!reads) return undefined;
-  for (const [name] of headers) if (/^(?:proxy-)?authorization$/i.test(name)) return undefined;
+  for (const [name] of headers) if (LOGIN.test(name)) return undefined;
   return `${proxy.url}/${host}${href.slice(origin.length, href.length - hash.length)}`;
 }
 

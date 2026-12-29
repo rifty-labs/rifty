@@ -55,9 +55,9 @@ test.beforeAll(async () => {
     res.setHeader('access-control-allow-origin', '*');
     res.setHeader('access-control-allow-headers', '*, authorization');
     if (req.method === 'OPTIONS') return res.end();
-    const { cookie, referer, authorization } = req.headers;
+    const { cookie, referer, authorization, 'private-token': token } = req.headers;
     seen.push(`${req.method} ${host}${path}${url.search}`);
-    if (path !== '/direct' && (cookie || referer || authorization))
+    if (path !== '/direct' && (cookie || referer || authorization || token))
       seen.push('a header of the page or a login');
     if (path === '/moved') return res.writeHead(302, { location: '/cors/files.test/new' }).end();
     if (path === '/away') return res.writeHead(302, { location: '/cors/other.test/' }).end();
@@ -114,6 +114,7 @@ console.log(await ask(proxy + '/site.test/direct'));
 for (const send of [ask, get]) {
   console.log(await send(site + '/away'));
   console.log(await send(site + '/a', { headers: { authorization: 'Bearer t' } }));
+  console.log(await send(site + '/a', { headers: { 'private-token': 't' } }));
   console.log(await send(site + '/a', { method: 'DELETE' }));
   console.log(await send('https://unlisted.test/'));
 }
@@ -170,6 +171,7 @@ for (const coi of [true, false])
       const refused = [
         /corsProxy\.redirect.*https:\/\/other\.test/,
         // Straight to a site that nobody finds.
+        /https:\/\/site\.test.*`corsProxy` for this site only reads, and takes no login/,
         /https:\/\/site\.test.*`corsProxy` for this site only reads, and takes no login/,
         /https:\/\/site\.test.*`corsProxy` for this site only reads, and takes no login/,
         /https:\/\/unlisted\.test.*there is the host's `corsProxy` option/,
