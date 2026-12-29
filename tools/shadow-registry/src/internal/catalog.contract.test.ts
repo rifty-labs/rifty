@@ -119,7 +119,7 @@ describe('builtin shadow substitution catalog contract', () => {
     expect(esbuildPackage.bin).toEqual({ esbuild: './bin/esbuild' });
     expect(
       esbuild?.materialization.files.find((file) => file.path === 'bin/esbuild')?.content,
-    ).toContain("spawn(process.execPath, args, { stdio: 'inherit' })");
+    ).toContain('spawn(process.execPath, args, { stdio })');
     expect(lightningcss).toMatchObject({
       schema: 2,
       id: 'rifty.shadow-substitution.lightningcss.wasm.v1',

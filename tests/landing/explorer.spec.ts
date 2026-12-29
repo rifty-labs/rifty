@@ -95,7 +95,9 @@ test('plays a scenario step by step and replays from the active chip', async ({ 
   expect(await progressWidth(page)).toBe(0);
 });
 
-test('keeps raw WASI free of SAB claims and flags the esbuild CLI gap', async ({ page }) => {
+test('keeps raw WASI free of SAB claims and tells whose the esbuild command is', async ({
+  page,
+}) => {
   await openExplorerPaused(page);
 
   await chip(page, 'Raw WASI').click();

@@ -14,6 +14,9 @@ const LINES = [
   'npx esbuild index.ts --minify --target=es2017',
   'node_modules/.bin/esbuild --version',
   "echo 'let x: number = 2; console.log(x)' | npx esbuild --loader=ts",
+  // Input it does not read is for who reads next.
+  'while read -r f; do npx esbuild $f; done < list; while read -r f; do node_modules/.bin/esbuild $f; done < list',
+  '{ npx esbuild --version; cat; } < list',
   'npx esbuild bad.ts --bundle --outfile=dist/bad.js',
   'npx esbuild --nope',
   'node child.cjs',
@@ -29,6 +32,7 @@ console.log(answer, Color.Red, import.meta.url.length > 0);
 `,
   'sum.ts':
     'export const sum = (a: number, b: number): number => a + b;\nexport const unused = 1;\n',
+  list: 'sum.ts\nindex.ts\n',
   'data.json': '{ "a": 40, "b": 2 }',
   'bad.ts': "import './none';\nlet = = 1;\n",
   'child.cjs': `const { execFile } = require('node:child_process');
@@ -83,7 +87,7 @@ test('esbuild runs as a command and writes what it writes in Node', async ({ pag
   expect(observed.isolated).toBe(false);
   expect(observed.install, observed.install.stderr).toMatchObject({ exitCode: 0 });
   const native = await inNode;
-  expect(native.map(({ exit }) => exit)).toEqual([0, 0, 0, 0, 0, 1, 1, 0, 0]);
+  expect(native.map(({ exit }) => exit)).toEqual([0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0]);
   expect(
     observed.runs.map(({ exitCode, out, err }, i) =>
       report(LINES[i] ?? '', exitCode, out, err, '/cli'),

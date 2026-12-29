@@ -29,9 +29,9 @@
         "files": [
           {
             "path": "bin/esbuild",
-            "content": "#!/usr/bin/env node\n'use strict';\n// A process of its own: the command changes fs and globalThis, and programs here share a realm.\nconst { spawn } = require('node:child_process');\nconst args = [require.resolve('esbuild-wasm/bin/esbuild'), ...process.argv.slice(2)];\nspawn(process.execPath, args, { stdio: 'inherit' }).on('exit', (code, signal) => {\n  if (signal) process.kill(process.pid, signal);\n  else process.exitCode = code;\n});\n",
-            "sha256": "20ca2cbcbd9dc05901f6545db8a1a447a22d9a993ae67a1f4a9913516cd517e6",
-            "bytes": 434
+            "content": "#!/usr/bin/env node\n'use strict';\n// A process of its own: the command changes fs and globalThis, and programs here share a realm.\nconst { spawn } = require('node:child_process');\nconst given = process.argv.slice(2);\n// Input that esbuild does not read stays for who reads next: `while read f; do esbuild \"$f\"; done`.\nconst reads =\n  given.some((arg) => arg === '--watch' || arg === '--watch=true') ||\n  given.every((arg) => arg.startsWith('-') && arg !== '--version' && arg !== '--help');\nconst stdio = [reads ? 'inherit' : 'ignore', 'inherit', 'inherit'];\nconst args = [require.resolve('esbuild-wasm/bin/esbuild'), ...given];\nspawn(process.execPath, args, { stdio }).on('exit', (code, signal) => {\n  if (signal) process.kill(process.pid, signal);\n  else process.exitCode = code;\n});\n",
+            "sha256": "03896f74b9e554f9e44c12335a7bba9b504f629116e0fdd81a1c9a3895eca36e",
+            "bytes": 785
           },
           {
             "path": "lib/in-place.cjs",
@@ -56,7 +56,7 @@
       "binding": {
         "adapterId": "rifty.runtime-adapter.esbuild.v1"
       },
-      "digest": "7148edc25e7e693026e7eccceda196ddbd95b7f023110fecd4d2765d7fcbd6e6"
+      "digest": "ed51e5654ef07f5fa91971fe93da00c4b0bbb03126282c0076d3690d801d0d02"
     },
     {
       "schema": 2,
@@ -221,5 +221,5 @@
       "digest": "0d0457c71497cb34ed42618b979434bc7731b5df43f510a192223793146f3249"
     }
   ],
-  "digest": "6d60a583c8bf583dc6cb87aae319ead4567e87d3f02b6127c6d23362786d1e92"
+  "digest": "db6f6828ab0f5028c7eedba7559363524a215364d2c7e908c4c2dcfc54036ab8"
 }
