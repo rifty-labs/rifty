@@ -153,6 +153,15 @@ interface ModuleParser {
   parseExport(node: AcornNode, exports: unknown): AcornNode & { declaration?: unknown };
 }
 
+function isExpression(text: string): boolean {
+  try {
+    new AsyncFunction(`"use strict";[${text}\n]`);
+    return text.trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * V8's words for the fault of a module acorn refuses. No host compiles module source without
  * running it, so V8 reads it as a strict async body, `import` and `export` blanked up to the fault.
@@ -181,6 +190,8 @@ function moduleFault(source: string, place: Place): string | undefined {
       cuts.push(cut);
       const done = super.parseExport(node, exports);
       if (!done.declaration) cut.end = done.end;
+      // A whole one takes nothing of what follows it.
+      if (value) cuts.push({ start: done.end, end: done.end, text: ';' });
       return done;
     }
   }
@@ -204,8 +215,10 @@ function moduleFault(source: string, place: Place): string | undefined {
     from = end;
   }
   let accepted: boolean;
+  body += source.slice(from);
   try {
-    new AsyncFunction(`"use strict";${body}${source.slice(from)}`);
+    // A name to V8's body, whatever is done with it.
+    new AsyncFunction(`"use strict";${body.replace(/\bimport\s*\.\s*meta\b/gu, '(0)')}`);
     accepted = true;
   } catch (fault) {
     // The realm's constructor may have routed the text by rifty's parser once V8 has taken it.
@@ -216,8 +229,19 @@ function moduleFault(source: string, place: Place): string | undefined {
     if (words.startsWith('await is only valid')) return 'Unexpected reserved word';
     if (!accepted && !MODULE_SYNTAX.includes(words)) return words;
   }
-  // The blanked imports hide what they declare; else it is syntax only V8 knows.
-  if (accepted) return message.endsWith('has already been declared') ? message : undefined;
+  if (accepted) {
+    // The blanked imports hide what they declare.
+    if (message.endsWith('has already been declared')) return message;
+    // `export default a, b`: one expression, whole up to there; blanked, it takes more.
+    if (
+      message === 'Unexpected token' &&
+      last?.text === ';0,' &&
+      isExpression(source.slice(last.end, pos))
+    )
+      return unexpected(source, pos);
+    // Syntax only V8 knows.
+    return undefined;
+  }
   if (message === 'Unexpected token') return unexpected(source, pos);
   if (/^(?:Unterminated string|Unexpected character)/.test(message))
     return 'Invalid or unexpected token';

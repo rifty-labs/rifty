@@ -38,6 +38,9 @@ const modules: Readonly<Record<string, string>> = {
   'm-arrow': 'const all = [1].map((x) => await x);\n',
   'm-if': 'function f(a) {\n  if (await a) return 1;\n}\n',
   'm-top': 'await }\n',
+  'm-default': 'const a = 1, b = 2;\nexport default a, b;\n',
+  'm-default-call': 'export default function () {}();\n',
+  'm-meta': 'const url = import.meta.url;\nlet x = ;\n',
   'm-return': 'const a = 1;\nreturn a;\n',
 };
 export default {

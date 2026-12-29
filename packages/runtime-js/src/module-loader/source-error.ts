@@ -25,13 +25,19 @@ function ask<T>(question: (syntax: SourceSyntax) => T): T | null {
 
 /** Then still a `SyntaxError` that names the file and, where the parser told it, the line; its own words. */
 function plain(file: string, error: Error, inStack: boolean): Error {
-  const [, words = error.message, line] = /([^:]*?)(?: \((\d+):\d+\))?$/u.exec(error.message) ?? [];
+  const { message } = error;
+  // `Failed to parse … <file>: <words> (<line>:<column>)`
+  const head = isParsers(error) ? `${error.specifier}: ` : '';
+  const own = message.slice(Math.max(0, message.indexOf(head)) + head.length);
+  const [position, line] = (isParsers(error) && / \((\d+):\d+\)$/u.exec(own)) || [''];
+  const words = own.slice(0, own.length - position.length);
   // Too deep a text is no wrong one.
   if (words.includes('call stack')) return syntaxGap(file, error);
-  const thrown = new SyntaxError(words.trim());
+  const thrown = new SyntaxError(words);
   const place = `${file}${line === undefined ? '' : `:${line}`}\n`;
   if (inStack) {
-    thrown.stack = `${place}\n${thrown.stack}`;
+    // A program's own `prepareStackTrace` may have made it no text.
+    if (typeof thrown.stack === 'string') thrown.stack = `${place}\n${thrown.stack}`;
     markFatalDecorated(thrown);
   } else setFatalSource(thrown, place);
   return thrown;

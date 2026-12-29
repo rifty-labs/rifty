@@ -73,7 +73,13 @@ it('a syntax error reads it, and without it is still a SyntaxError that names th
   const { MemoryFsSync } = await import('@riftydev/vfs/internal');
   const { fatalSource } = await import('../../src/builtins/fatal-source.ts');
   const vfs = new MemoryFsSync();
-  vfs.loadFixture({ '/a.cjs': 'let x = ;', '/a.mjs': 'export {};\nlet x = ;' });
+  vfs.loadFixture({
+    '/colon.cjs': 'let x = :;',
+    // Quadratic work on it meets the hang guard.
+    '/regexp.cjs': `const re = /${'a'.repeat(1 << 20)}(/;`,
+    '/a.cjs': 'let x = ;',
+    '/a.mjs': 'export {};\nlet x = ;',
+  });
   const { require, import: load } = createModuleLoader(vfs);
   const caught = async (use: () => unknown) => {
     const error = (await Promise.resolve()
@@ -86,6 +92,10 @@ it('a syntax error reads it, and without it is still a SyntaxError that names th
   const esm = () => caught(() => load('/a.mjs', '/main.mjs'));
   expect(await cjs()).toBe("/a.cjs\n\nSyntaxError: Unexpected token ';'");
   expect(await esm()).toBe('file:///a.mjs:2\nSyntaxError: Unexpected token');
+  expect(await caught(() => require('/colon.cjs', '/main.cjs'))).toBe(
+    "/colon.cjs\n\nSyntaxError: Unexpected token ':'",
+  );
+  expect(await caught(() => require('/regexp.cjs', '/main.cjs'))).toContain('Unterminated group');
   put();
   expect(await cjs()).toBe("/a.cjs:1\nlet x = ;\n        ^\n\nSyntaxError: Unexpected token ';'");
   expect(await esm()).toBe(
@@ -100,6 +110,7 @@ it('a text V8 takes and rifty does not is a gap that names the file; a wide line
   const vfs = new MemoryFsSync();
   vfs.loadFixture({
     '/late.mjs': 'export function update() { f()++; }',
+    '/meta.mjs': 'const url = import.meta.url; export function f() { g()++; }',
     '/phase.mjs': "import source w from './e.wasm';",
     '/late.cjs': 'function update() { f()++; } // import',
     '/wide.cjs': `'1' + ${' '.repeat(256_000)}+ a = 2;`,
@@ -108,6 +119,7 @@ it('a text V8 takes and rifty does not is a gap that names the file; a wide line
   await expect(load('/late.mjs', '/main.mjs')).rejects.toThrow(
     'Not implemented: module-loader.syntax (file:///late.mjs: ',
   );
+  await expect(load('/meta.mjs', '/main.mjs')).rejects.toThrow('module-loader.syntax');
   await expect(load('/phase.mjs', '/main.mjs')).rejects.toThrow('module-loader.syntax');
   expect(() => require('/late.cjs', '/main.cjs')).toThrow(
     'Not implemented: module-loader.syntax (/late.cjs: ',
