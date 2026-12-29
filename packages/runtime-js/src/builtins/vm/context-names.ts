@@ -1,6 +1,12 @@
-/** Names the nodes of a script declare, for its rewrite (`context-source.ts`). */
+/** Names the nodes of a script declare or read, for its rewrite (`context-source.ts`). */
 
-import type { AnyNode, FunctionDeclaration, Function as FunctionNode, Pattern } from 'acorn';
+import type {
+  AnyNode,
+  FunctionDeclaration,
+  Function as FunctionNode,
+  MemberExpression,
+  Pattern,
+} from 'acorn';
 
 export function eachChild(node: AnyNode, visit: (child: AnyNode) => void): void {
   for (const value of Object.values(node) as unknown[]) {
@@ -141,3 +147,14 @@ export function callsEval(node: AnyNode): boolean {
   eachChild(node, visit);
   return found;
 }
+
+export const isProperty = ({ computed, property }: MemberExpression, name: string): boolean =>
+  computed
+    ? property.type === 'Literal' && property.value === name
+    : property.type === 'Identifier' && property.name === name;
+/** `Error.prepareStackTrace`, `globalThis.Error.prepareStackTrace`. */
+export const isErrorHook = (node: MemberExpression): boolean =>
+  isProperty(node, 'prepareStackTrace') &&
+  (node.object.type === 'MemberExpression'
+    ? isProperty(node.object, 'Error')
+    : node.object.type === 'Identifier' && node.object.name === 'Error');

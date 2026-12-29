@@ -11,6 +11,7 @@ const HOST = {
   acorn: ['parse'],
   '../../internal/error-stack-hook.ts': [
     'addMessageRewrite',
+    'noteContextHook',
     'restoreMessage',
     'setScriptText',
     'setSourceColumn',

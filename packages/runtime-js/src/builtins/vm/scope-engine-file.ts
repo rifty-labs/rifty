@@ -8,6 +8,7 @@ import { asyncContext, noteBuiltInPrototype } from '@riftydev/io/internal';
 import { parse } from 'acorn';
 import {
   addMessageRewrite,
+  noteContextHook,
   restoreMessage,
   setScriptText,
   setSourceColumn,
@@ -39,6 +40,7 @@ const host = {
   parse,
   HostFunction,
   addMessageRewrite,
+  noteContextHook,
   restoreMessage,
   setSourceColumn,
   setScriptText,
