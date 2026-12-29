@@ -26,6 +26,10 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git fetch -p`, a line with a short name of the server (`side:refs/heads/work`) | deletes `work`, though it has `side` | keeps it |
 | `remote.origin.fetch = +refs/pull/*/head:refs/remotes/origin/pr/*` | brings them | 128, `git.fetch.refspec` |
 | a `fetch` line for `refs/pull/*`, `refs/notes/*`, for `refs/tags/*` without `--tags` | brings them | 0, brings none |
+| a line without `+` onto a tag that is here (`refs/heads/main:refs/tags/v1`) | 1, `would clobber existing tag` | 0, the tag moves: a commit only it named is lost |
+| branches into `refs/tags/*`, the server has a tag of that name | 128, `Cannot fetch both …` | 0, the branch goes there; `-p` prunes |
+| `HEAD` on a branch that is a symbolic ref, or `ref:` and two blanks in `.git/HEAD`; a branch whose file is a link to the current one's (none is made by rifty's git) | 128; the branch alone moves | 0, the current branch moves |
+| `git fetch --depth 1`, the branch here is just behind that commit | 1, `[rejected]` | 0, moves forward |
 | `fetch = +refs/tags/x:refs/heads/y`, an annotated tag | 1, `y` stays | 0, `y` names the tag |
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
 | `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |
@@ -34,7 +38,7 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git fetch --deepen=<n>`, the branch asked for by a second request (the one followed is gone or another) | n commits more | 2n where both reach |
 | `git fetch --deepen=<n>`, ids in capitals or CRLF in `.git/shallow` | deepens | the boundary stays |
 | `git fetch --tags`, a tag `v1` where an empty directory `refs/tags/v1` is left | brings `v1` | 0, no `v1`; `-p --prune-tags` brings it |
-| `git fetch` without `-p`, `dir/x` here and `dir` there, or the reverse | 1, the other refs move | 128 and none moves; 0 and both stay where they are packed |
+| `git fetch` without `-p`, `dir/x` here and `dir` there, or the reverse | 1, the other refs move | 128 `ENOTDIR`, those before it have moved; 0 and both stay where they are packed |
 | `git pull` where the fetch fails | 1 | 128 |
 | `git ls-remote`, an annotated tag | a line `refs/tags/x^{}` too | without it |
 | a `.git` file whose path ends with a space, `fetch` breaks off (by the API; the shell takes no such file) | `origin/*` stays | it names what is not here |
