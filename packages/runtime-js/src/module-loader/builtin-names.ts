@@ -46,12 +46,11 @@ export const LACKED = new SafeMap<string, readonly string[]>(
 );
 
 /** Names rifty's objects have beside Node's: none links, as in Node. */
-const EXTRA = new SafeMap<string, readonly string[]>(
+export const EXTRA = new SafeMap<string, readonly string[]>(
   rows({
     constants: 'UV_UDP_REUSEADDR',
     diagnostics_channel: 'TracingChannel',
     net: 'HttpFramedSocket',
-    timers: 'queueMicrotask',
     'util/types': 'isWeakRef',
   }),
 );

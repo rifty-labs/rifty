@@ -91,8 +91,8 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
   program also runs in a same-realm child and in both browser hosts, whose objects differ
   (`tests/{browser-unit,no-coi}/builtin-names.spec.ts`): a name missing from the list, or listed and lacking nowhere, reds it.
 - 2026-12-28 — §Decision 2: a name only rifty's object has (`EXTRA` of `builtin-names.ts`: `isWeakRef` of `node:util/types`,
-  `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net`,
-  `queueMicrotask` of `node:timers`) is Node's `SyntaxError`; §3's program reds a new one on every host. `send`, `disconnect`,
+  `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net`)
+  is Node's `SyntaxError`; §3's program reds a new one on every host, and one listed for nothing. `send`, `disconnect`,
   `connected` and `channel` of `node:process` link under IPC alone. `defaultCipherList` of
   `node:constants` links always: Node's has it when `node:crypto`, `tls`, `http`, `https`, `http2`, or a `fetch` or `WebSocket`
   came before its first import, and following that order would only refuse what works. None of 1052 packages read
