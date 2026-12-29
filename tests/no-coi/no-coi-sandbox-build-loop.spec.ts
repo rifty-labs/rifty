@@ -2577,12 +2577,9 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
       dist: 'absent',
     });
     expect(failure.output).toContain(
-      'Error: WASI binding not found and NAPI_RS_FORCE_WASI is set to error',
-    );
-    expect(failure.output).toContain(
       'NotImplementedError: Not implemented: worker_threads.Worker.shared-memory',
     );
-    expect(failure.output).toContain('cross-origin isolation');
+    expect(failure.output).toContain('the page is not cross-origin isolated');
     expect(failure.provenance.manifest).toMatchObject({
       name: 'vite',
       version: '8.0.16',

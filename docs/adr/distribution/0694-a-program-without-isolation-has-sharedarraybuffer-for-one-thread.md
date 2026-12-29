@@ -37,5 +37,5 @@ worker. The browser refuses to clone such a buffer to another thread.
 
 ## Corrections
 
-- 2026-12-29 — "`rolldown` ... does not end by itself": its WASI binding is refused where it loads now
+- 2026-12-29 — "`rolldown` ... does not end by itself": its WASI binding is refused where it runs now
   (`worker_threads.Worker.shared-memory`, ADR-0543), and the program ends with exit code 1.

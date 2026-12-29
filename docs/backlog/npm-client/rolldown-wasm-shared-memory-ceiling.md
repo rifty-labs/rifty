@@ -15,7 +15,7 @@ code: [docs/backlog/npm-client/reference/registry-package-adaptations-evidence.m
 Verified against `@rolldown/binding-wasm32-wasi@1.4.0` installed by `vite@8.4.2` (`npm install --ignore-scripts --os=rifty --cpu=wasm32` and `pnpm install --ignore-scripts` with `supportedArchitectures: { os: [rifty], cpu: [wasm32] }`):
 
 - **W1 (no-COI):** the binding's memory is `shared: true`, and a page without isolation cannot pass it to a thread. Since
-  2026-12-29 it is refused where it loads (`worker_threads.Worker.shared-memory`, ADR-0543): Vite 8.4.6, its dev server
+  2026-12-29 it is refused where it runs (`worker_threads.Worker.shared-memory`, ADR-0543): Vite 8.4.6, its dev server
   and Vitest 5.1.2 exit 1 by name, and `npm install` warns. Before, the program hung. `@rolldown/browser@1.5.0` also
   requires `shared: true`; no other rolldown wasm package exists on npm (checked 2026-12-11).
 - **W2 (COI):** `@rolldown/binding-wasm32-wasi@1.4.0/rolldown-binding.wasi.cjs:13646-13649` allocates `new WebAssembly.Memory({ initial: 16384, maximum: 65536, shared: true })` — 1,024 MiB (1 GiB) initial shared linear memory per process (up to 4 GiB max).

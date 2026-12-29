@@ -125,6 +125,7 @@ existing no-COI byte oracle and the Vite starter pin remain independent.
   re-exports. Against native on Node 24.16.0 `transform`, CSS modules and `bundleAsync` are equal at 1.23.0, 1.25.1,
   1.27.0, 1.28.2, 1.29.3, 1.30.2, 1.31.1, 1.32.0 and 1.33.0; the gate keeps `lightningcss-verified.json`.
   - The refusal it replaces was the only end by name a new Vite 8 had without COI. So `@rolldown/binding-wasm32-wasi`
-    is refused where it loads there, `worker_threads.Worker.shared-memory`: started, its wasm waits for ever for a
-    thread. rolldown reports `Cannot find native binding` with that cause and the program ends with exit code 1.
+    is refused where it runs there, `worker_threads.Worker.shared-memory`: started, its wasm waits for ever for a
+    thread. In place of its file runs one that writes the refusal and exits with 1; its path resolves. Thrown, the
+    refusal was lost: rolldown 1.0.3 (Vite 8.0.16) drops what its binding throws.
     `npm install` passes and warns: what needs no rolldown runs.

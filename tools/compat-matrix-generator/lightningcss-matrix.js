@@ -44,7 +44,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Locks traced by an older catalog',
         '⚠️',
-        'A rifty-traced package-lock.json written before this catalog (any lightningcss recipe change invalidates it, ADR-0543: no migration) fails once with EBROKENLOCK. The message says nothing was installed and names the exit that works: delete package-lock.json and install again; installed versions may change.',
+        '`npm install` writes the record of an earlier rifty anew and keeps the versions. A dependency snapshot an earlier rifty made is refused by name: make it again.',
       ],
       [
         'Acquisition dependency projection drift',
