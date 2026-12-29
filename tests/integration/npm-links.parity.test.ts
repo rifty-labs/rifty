@@ -35,6 +35,8 @@ const REGISTRY: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   leaf: { '1.0.0': {}, '2.0.0': { bin: { leaf: 'index.js' } } },
   tool: { '1.0.0': { dependencies: { leaf: '1.0.0' } } },
   a: { '3.0.0': { bin: { a: 'index.js' } } },
+  bcrypt: { '5.1.1': {}, '6.0.0': {} },
+  bcryptjs: { '2.4.3': {}, '3.0.3': {} },
   bad: { '1.0.0': { scripts: { postinstall: 'exit 7' } } },
   // npm closes the cycle through two versions of each with a link.
   ca: { '1.0.0': { dependencies: { cb: '1.0.0' } }, '2.0.0': { dependencies: { cb: '2.0.0' } } },
@@ -390,6 +392,38 @@ describe('a directory as a dependency', () => {
       ],
     ],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
+
+  it("a package rifty patches keeps the user's edit below the directory too", ROW, async () => {
+    const host = onRifty();
+    const own = 'app/libs/a/node_modules/bcrypt';
+    const project = {
+      'app/libs/a/package.json': { name: 'a', version: '1.0.0', dependencies: { bcrypt: '6.0.0' } },
+      ...app({ dependencies: { a: 'file:libs/a', bcrypt: '5.1.1' } }),
+    };
+    for (const [path, content] of Object.entries(project)) await host.write(path, textOf(content));
+    expect(await host.npm('install')).toBeNull();
+    const edited = '{"name":"bcrypt","version":"6.0.0","mine":true}';
+    await host.write(`${own}/package.json`, edited);
+    await host.remove(`${own}/index.js`);
+    expect(await host.npm('install')).toBeNull();
+    const disk = await host.disk();
+    expect(disk[`${own}/package.json`]).toBe(edited);
+    expect(disk[`${own}/index.js`]).toBeDefined();
+  });
+
+  it('past a link below the directory nothing is written: refused by the path', ROW, async () => {
+    const host = onRifty();
+    const project = {
+      ...A,
+      'app/libs/a/node_modules/.pnpm/leaf/index.js': 'theirs',
+      'app/libs/a/node_modules/leaf': '-> .pnpm/leaf',
+      ...app({ dependencies: { a: 'file:libs/a', leaf: '2.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(project)) await host.write(path, textOf(content));
+    const before = await host.disk();
+    expect(await host.npm('install')).toContain('libs/a/node_modules/leaf is a link');
+    expect(await host.disk()).toEqual(before);
+  });
 
   it('a cycle through two versions is closed with a link', ROW, () =>
     expectSameAsNpm([app({ dependencies: { ca: '1.0.0' } })]),

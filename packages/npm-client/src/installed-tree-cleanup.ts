@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { PlacedPackage } from './install-packages.ts';
@@ -89,6 +90,8 @@ export async function removeReplacedPackages(
     }
     const goes = incoming.has(path);
     if (found.link) {
+      // Below a directory of the user's only a link npm made is not theirs.
+      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
       if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await take(path);
@@ -171,6 +174,34 @@ export function treeReader(vfs: Vfs, cwd: string) {
       () => false,
     );
   return { listed, list, locate };
+}
+
+/**
+ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
+ * nothing goes past it or in its place. Asked before anything is written.
+ */
+export async function assertNoLinkBelow(
+  vfs: Vfs,
+  cwd: string,
+  paths: readonly string[],
+  /** Paths of links npm made or makes, with the text where it is known. */
+  made: ReadonlyMap<string, string | undefined>,
+): Promise<void> {
+  const { locate } = treeReader(vfs, cwd);
+  for (const path of paths) {
+    if (path.startsWith('node_modules/')) continue;
+    const found = await locate(path);
+    if (!found?.link) continue;
+    if (found.at === path && made.has(path)) {
+      const text = made.get(path);
+      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
+    }
+    const modules = path.slice(0, path.indexOf('node_modules/') + 'node_modules'.length);
+    throw new NotImplementedError(
+      'npm-client.linked-directory',
+      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
+    );
+  }
 }
 
 /**

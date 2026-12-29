@@ -28,7 +28,7 @@ export function isProof(vfs: Vfs, cwd: string, record: string | null, kept: bool
 }
 
 export async function dropTreeRecord(vfs: Vfs, cwd: string, remover: TreeRemover): Promise<void> {
-  if ((await remover.linkedModules()).includes('node_modules')) return; // goes itself
+  if (await remover.isModulesLink()) return; // goes itself
   if (await vfs.exists(recordPath(cwd)))
     await remover.removeFile('node_modules/.package-lock.json');
 }

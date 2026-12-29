@@ -27,7 +27,12 @@ import {
   scriptedPackages,
 } from './install-scripts.ts';
 import { placedPackages } from './install-tree.ts';
-import { lacking, removeReplacedPackages, withoutUnlinked } from './installed-tree-cleanup.ts';
+import {
+  assertNoLinkBelow,
+  lacking,
+  removeReplacedPackages,
+  withoutUnlinked,
+} from './installed-tree-cleanup.ts';
 import {
   dropTreeRecord,
   finishedPackages,
@@ -486,6 +491,19 @@ export async function install(
       : (await linkedScripts(opts.vfs, opts.cwd, links)).filter((pkg) => !scripts?.denies?.(pkg));
   if (!scripts && linkedToRun[0])
     throw installScriptRefusal(linkedToRun[0].name, Object.keys(linkedToRun[0].scripts)[0]);
+  const paths = [
+    ...preparedPackages.map(({ relativePath }) => relativePath),
+    ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
+    ...links.map(({ relativePath }) => relativePath),
+  ];
+  const locked = Object.entries({ ...recorded?.packages, ...before?.packages });
+  await assertNoLinkBelow(
+    ...([opts.vfs, opts.cwd, paths] as const),
+    new Map([
+      ...links.map(({ relativePath, text }) => [relativePath, text] as const),
+      ...locked.flatMap(([path, { link }]) => (link ? [[path, undefined] as const] : [])),
+    ]),
+  );
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
   const remover = await treeRemover(
@@ -545,13 +563,8 @@ export async function install(
       return finished.has(relativePath) ? [] : [{ ...prepared, package: { ...pkg, files, modes } }];
     // An unchanged package gets the files of this rifty's shim alone.
     const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
-    return [{ ...prepared, package: { ...pkg, files: { ...pkg.files, ...shim }, ...own } }];
+    return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, ...own } }];
   });
-  const paths = [
-    ...preparedPackages.map(({ relativePath }) => relativePath),
-    ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
-    ...links.map(({ relativePath }) => relativePath),
-  ];
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
@@ -564,8 +577,8 @@ export async function install(
     await dropTreeRecord(opts.vfs, opts.cwd, remover);
     if (toRun.length + linkedToRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, remover, [...toLink, ...links]);
-    for (const path of await remover.linkedModules())
-      await (changes?.vacate(path) ?? remover.removeFile(path));
+    if (await remover.isModulesLink())
+      await (changes?.vacate('node_modules') ?? remover.removeFile('node_modules'));
     // A replaced tree has nothing but what links lead to: what goes there is placed anew.
     if (!replacesTree || paths.some((path) => !path.startsWith('node_modules/')))
       await removeReplacedPackages(

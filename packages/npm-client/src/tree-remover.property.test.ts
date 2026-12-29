@@ -3,12 +3,14 @@
  * byte: all outside the project's `node_modules`, and what links lead to. Below a directory of the
  * user's a package of the registry's can come, go or change its version, but the one that stays keeps
  * every edit, but for `ci`; beside the project, and behind a link of the user's, none goes. No refusal
- * to remove is ever met.
+ * to remove is ever met; one of a link below a directory changes nothing at all. After an install every
+ * package of the lock is there.
  */
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { type InstallOptions, install } from './installer.ts';
+import type { LockfileEntry } from './linker.ts';
 import type { PackageRegistry, Packument } from './registry.ts';
 import { computeIntegrity } from './tarball-integrity.ts';
 
@@ -87,7 +89,14 @@ async function run(seed: number): Promise<void> {
     await write(`${dir}/src.js`, `// ${dir}\n`);
     if (next() < 0.3) await write(`${dir}/node_modules/mine/note.txt`, dir);
     if (next() < 0.2) await write(`${dir}/node_modules/.cache/x`, dir);
-    if (next() < 0.4) {
+    if (next() < 0.08) {
+      await vfs.rm(`/w/${dir}/node_modules`, { recursive: true, force: true });
+      await write(`elsewhere/${dir}/kept.txt`, dir);
+      await vfs.symlink(`/w/elsewhere/${dir}`, `/w/${dir}/node_modules`);
+    } else if (next() < 0.1) {
+      await write(`${dir}/node_modules/.pnpm/leaf/index.js`, dir);
+      await vfs.symlink('.pnpm/leaf', `/w/${dir}/node_modules/leaf`);
+    } else if (next() < 0.4) {
       const version = pick(['1.0.0', '2.0.0']);
       await write(
         `${dir}/node_modules/leaf/package.json`,
@@ -151,6 +160,19 @@ async function run(seed: number): Promise<void> {
     return found;
   };
 
+  const everything = async () => {
+    const found: Record<string, string> = {};
+    const walk = async (dir: string): Promise<void> => {
+      for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(dir)) {
+        const at = `${dir}/${name}`;
+        if (isSymbolicLink) found[at] = `-> ${await vfs.readlink(at)}`;
+        else if (isDirectory) await walk(at);
+        else found[at] = await vfs.readFileText(at);
+      }
+    };
+    await walk('/w');
+    return found;
+  };
   /** Edited copies of a package: the version and the text of each. */
   const copies = async () => {
     const found: Record<string, readonly [version: string, text: string]> = {};
@@ -190,6 +212,7 @@ async function run(seed: number): Promise<void> {
     const own = await copies();
     if (command === 'edit') await project();
     if (next() < 0.15) await vfs.rm('/w/app/package-lock.json', { force: true });
+    const all = await everything();
     const outcome = await install({
       ...common,
       ...(command === 'ci' && { frozenLockfile: true }),
@@ -198,6 +221,18 @@ async function run(seed: number): Promise<void> {
     history.push(outcome.split('\n')[0]!);
     const story = `seed ${seed}: ${history.join(' | ')}`;
     expect([outcome, ...warned].join(), story).not.toContain('is left as it is');
+    if (outcome.includes('npm-client.linked-directory'))
+      expect(await everything(), story).toEqual(all);
+    if (outcome === 'installed' && command !== 'uninstall' && command !== 'edit') {
+      const { packages } = JSON.parse(await vfs.readFileText('/w/app/package-lock.json'));
+      for (const [path, entry] of Object.entries<LockfileEntry>(packages)) {
+        // Not what the package of another installer's store needs.
+        if (!entry.resolved || entry.link || !/^(?!.*node_modules\/\.).*node_modules\//.test(path))
+          continue;
+        const { version } = JSON.parse(await vfs.readFileText(`/w/app/${path}/package.json`));
+        expect(version, `${path}, ${story}`).toBe(entry.version);
+      }
+    }
     const now = await copies();
     for (const [dir, [version, text]] of Object.entries(own)) {
       if (!text.includes('edited')) continue;

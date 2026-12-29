@@ -106,7 +106,7 @@ export async function treeUndo(
       for (const [path, aside] of back) if (aside === null) await remove(path);
       for (const [path, aside] of back) {
         if (aside === null) continue;
-        await (remover.isModules(path) ? remover.removeModules(path) : remove(path));
+        await (path === 'node_modules' ? remover.removeModules() : remove(path));
         await remover.move(aside, path);
       }
       for (const [dir, before] of emptied)
