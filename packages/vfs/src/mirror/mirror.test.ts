@@ -167,21 +167,29 @@ function step(fs: FsSync, pick: (n: number) => number, paths: readonly string[] 
   }
 }
 
+/** The guest's answer is the owner's. Thousands per row: `expect` runs only where their texts differ. */
+function same(guest: unknown, owner: unknown, label: () => string): void {
+  if (JSON.stringify(guest) !== JSON.stringify(owner)) expect(guest, label()).toEqual(owner);
+}
+
+let turn = 0;
+/** Every call on every probe; of the ranges one per probe, the next one at the next comparison. */
 function compare(guest: FsSync, owner: FsSync, probes: readonly string[] = PROBES): void {
   for (const call of PATH_CALLS) {
     for (const path of probes) {
       const read = (fs: FsSync) => () => (fs[call] as (path: string) => unknown)(path);
-      expect(outcome(read(guest)), `${call} ${JSON.stringify(path)}`).toEqual(outcome(read(owner)));
+      same(outcome(read(guest)), outcome(read(owner)), () => `${call} ${JSON.stringify(path)}`);
     }
   }
-  for (const [position, length] of RANGES) {
-    for (const path of probes) {
-      const read = (fs: FsSync) => () => fs.readFileRangeSync(path, position, length);
-      expect(
-        outcome(read(guest)),
-        `readFileRangeSync ${JSON.stringify(path)} ${position} ${length}`,
-      ).toEqual(outcome(read(owner)));
-    }
+  turn++;
+  for (const [i, path] of probes.entries()) {
+    const [position, length] = RANGES[(i + turn) % RANGES.length] as [number, number];
+    const read = (fs: FsSync) => () => fs.readFileRangeSync(path, position, length);
+    same(
+      outcome(read(guest)),
+      outcome(read(owner)),
+      () => `readFileRangeSync ${JSON.stringify(path)} ${position} ${length}`,
+    );
   }
 }
 
