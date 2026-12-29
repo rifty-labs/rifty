@@ -90,7 +90,7 @@ function browserHeaders(
   if (lost.length > 0)
     warnOnce(
       `fetch headers ${origin}`,
-      `fetch: the '${lost.join(', ')}' ${lost.length > 1 ? 'headers are' : 'header is'} not sent to ${origin}: a browser sends no 'cookie' of the program's (a login kept in it does not reach the server) and its own 'origin', 'referer' and 'sec-fetch-site'`,
+      `fetch: the '${lost.sort().join(', ')}' ${lost.length > 1 ? 'headers are' : 'header is'} not sent to ${origin}: a browser sends no 'cookie' of the program's (a login kept in it does not reach the server) and its own 'origin', 'referer' and 'sec-fetch-site'`,
     );
   return sent;
 }
