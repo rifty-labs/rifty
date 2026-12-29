@@ -434,6 +434,7 @@ export function makeStdinReader(
         })
       : null;
   const fd: StdinFdSource = {
+    isFile,
     get closed() {
       return closed;
     },

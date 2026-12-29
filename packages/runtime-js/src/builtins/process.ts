@@ -669,8 +669,7 @@ export class NodeProcess extends EventEmitter {
       throw new RangeError(`TTY resize must use positive integer cells; received ${cols}x${rows}`);
     }
     this.#latestTtyControlSize = { cols, rows };
-    setTtyScreen(this, cols, rows);
-    let changed = false;
+    let changed = setTtyScreen(this, cols, rows);
     for (const stream of this.#stdoutIsFile ? [this.stderr] : [this.stdout, this.stderr]) {
       if (!stream.isTTY || (stream.columns === cols && stream.rows === rows)) continue;
       stream.columns = cols;
