@@ -1,6 +1,7 @@
 import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
 import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
+import { DOMException } from '../internal/dom-exception.ts';
 import type { Repeat } from './node-members/histogram-handle.ts';
 import { lateMembers } from './node-members/index.ts';
 import createNodePerf from './perf/generated/node-perf.js';
@@ -15,7 +16,6 @@ const arrayIncludes = primordials.ArrayPrototypeIncludes as (
 ) => boolean;
 let isolateEvents: object | undefined;
 let clone = globalThis.structuredClone;
-const Exception = globalThis.DOMException;
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
 const hostEvents = {
   Event: globalThis.Event,
@@ -141,7 +141,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },
       customInspectSymbol: customInspect,
-      lazyDOMException: (message: string, name: string) => new Exception(message, name),
+      lazyDOMException: (message: string, name: string) => new DOMException(message, name),
       observes(recorded: readonly unknown[], type: unknown): boolean {
         if (arrayIncludes(recorded, type)) return true;
         try {

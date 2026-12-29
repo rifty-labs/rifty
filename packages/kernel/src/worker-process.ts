@@ -5,7 +5,7 @@
  */
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
-import { retireEventEmitterListeners } from '@riftydev/io';
+import { ownTarget, retireEventEmitterListeners } from '@riftydev/io';
 import {
   bindFrame,
   clearTimeout,
@@ -198,7 +198,7 @@ export function startWorkerProcess(
     _startIpc(): void {
       if (this.#ipcStarted) return;
       this.#ipcStarted = true;
-      ports.ipc.onmessage = (ev: MessageEvent) => {
+      ownTarget(ports.ipc).onmessage = (ev: MessageEvent) => {
         let frame: IpcFrame;
         try {
           frame = decodeIpcFrame(ev.data);

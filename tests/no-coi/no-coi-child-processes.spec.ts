@@ -25,6 +25,8 @@ const upstreamFiles = [
   'esbuild.wasm',
 ];
 
+/** They start no child. */
+const CHILDLESS = new Set(['auto-select-family.cjs', 'tls-classes.cjs', 'dns-resolve-failure.cjs']);
 const cases: {
   entry: string;
   persistence: 'preferred' | 'ephemeral';
@@ -34,6 +36,7 @@ const cases: {
   narrow?: boolean;
   guarded?: boolean;
   published?: boolean;
+  serviceWorker?: boolean;
 }[] = [
   ...[
     'parent.cjs',
@@ -77,6 +80,18 @@ const cases: {
     persistence: 'ephemeral' as const,
     narrow: true,
   })),
+  // Without `readwrite-unsafe` handles: the answers come through the Service Worker (ADR-0737 §6).
+  ...[
+    'parent.cjs',
+    'esbuild.cjs',
+    'errors.cjs',
+    'fs-signal.cjs',
+    'kill.cjs',
+    'nested.cjs',
+    'ended-parent.cjs',
+    'killed-writer.cjs',
+    'open-file.cjs',
+  ].map((entry) => ({ entry, persistence: 'ephemeral' as const, serviceWorker: true })),
 ];
 for (const {
   entry,
@@ -86,9 +101,11 @@ for (const {
   wrapper = false,
   narrow = false,
   guarded = false,
+  serviceWorker = false,
 } of cases) {
-  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
+  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''}${serviceWorker ? ', answers by the Service Worker' : ''})`, async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(120_000);
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
@@ -122,7 +139,17 @@ for (const {
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
       const observed = await page.evaluate(
-        async ({ root, files, entry, persistence, relative, wrapper, narrow, guarded }) => {
+        async ({
+          root,
+          files,
+          entry,
+          persistence,
+          relative,
+          wrapper,
+          narrow,
+          guarded,
+          serviceWorker,
+        }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -136,7 +163,9 @@ for (const {
                 ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
                 : guarded
                   ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
-                  : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+                  : serviceWorker
+                    ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts`
+                    : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
             },
           });
           Reflect.set(globalThis, 'noCoiChildSandbox', sandbox);
@@ -174,6 +203,7 @@ for (const {
           wrapper,
           narrow,
           guarded,
+          serviceWorker,
         },
       );
       if (narrow) expect(observed.controlled).toBe(false);
@@ -186,6 +216,17 @@ for (const {
         stdout: oracle.stdout,
         stderr: oracle.stderr,
       });
+      // The way the answers came (ADR-0737): `wrapper` refuses the storage to the owner.
+      const byFile = await page.evaluate(async () => {
+        const top = (await navigator.storage.getDirectory()) as unknown as {
+          keys(): AsyncIterable<string>;
+        };
+        for await (const name of top.keys()) if (name === '.rifty-child-replies') return true;
+        return false;
+      });
+      expect(byFile).toBe(
+        browserName === 'chromium' && !serviceWorker && !wrapper && !CHILDLESS.has(entry),
+      );
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',

@@ -71,6 +71,7 @@ export async function runsInNode(
   files: Files,
   lines: readonly string[],
   baseURL: string | undefined,
+  after?: (cwd: string) => Promise<unknown>,
 ): Promise<Run[]> {
   const runs: Run[] = [];
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-native-'));
@@ -83,6 +84,7 @@ export async function runsInNode(
       const read = (name: string) => readFile(join(cwd, name), 'utf8');
       runs.push(report(line, exit, await read('out.txt'), await read('err.txt'), cwd));
     }
+    await after?.(cwd);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -94,6 +96,7 @@ export async function runsInWorkbench(
   name: string,
   files: Files,
   lines: readonly string[],
+  after?: () => Promise<unknown>,
 ): Promise<Run[]> {
   await gotoHarness(page);
   await bootOwner(page, {
@@ -119,6 +122,7 @@ export async function runsInWorkbench(
       const read = async (file: string) => (await execLine(page, `cat ${file}`)).out;
       runs.push(report(line, exit, await read('out.txt'), await read('err.txt'), root));
     }
+    await after?.();
     return runs;
   } finally {
     await closeOwner(page);

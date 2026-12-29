@@ -113,9 +113,11 @@ const date = () => {
 };
 const first = process.argv[2];
 if (first === undefined) console.log(date());
+// The header's own timer ends a second, now and then behind the clock (Node's too): a header that stands
+// for good never ends this.
 else (function next() {
-  if (new Date().toUTCString() === first) setTimeout(next, 10);
-  else console.log(date() === first ? 'stands' : 'moves');
+  if (date() === first) setTimeout(next, 10);
+  else console.log('moves');
 })();`,
     });
     // The worker's own globals: a program's end clears what it armed.
