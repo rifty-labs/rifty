@@ -98,7 +98,17 @@ for (const fault of ['quota', 'slow', 'stuck'] as const) {
         void (Reflect.get(globalThis, 'run') as SandboxCommandRun).stop();
       });
       if (fault === 'slow') {
-        await expect.poll(() => page.workers().length).toBe(1);
+        // ADR-0740: the page keeps 4597's preview for a restart. Its Worker may still be starting.
+        // The owner and writer.js share a URL, so keep the original owner's identity.
+        const remaining = async () => {
+          const workers = page.workers();
+          const preview = workers.find((worker) => worker.url().startsWith('blob:'));
+          const named = preview && (await preview.evaluate(() => self.name)) === 'rifty preview';
+          return workers
+            .filter((worker) => !named || worker !== preview)
+            .map((worker) => (worker === owner ? 'owner' : worker.url()));
+        };
+        await expect.poll(remaining).toEqual(['owner']);
         await expect
           .poll(() => page.evaluate(() => Reflect.get(globalThis, 'ports')))
           .toEqual([[4597], []]);
@@ -136,8 +146,9 @@ for (const fault of ['quota', 'slow', 'stuck'] as const) {
       effects: { applied: 'yes', persistence: fault === 'slow' ? 'flushed' : 'failed' },
       error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
     });
-    if (fault === 'slow')
+    if (fault === 'slow') {
       expect(observed.next).toMatchObject({ exitCode: 0, stdout: 'savedchild' });
-    else expect(observed.next).toMatchObject({ exitCode: 0, stdout: '' });
+      await expect.poll(() => page.workers().length).toBe(0);
+    } else expect(observed.next).toMatchObject({ exitCode: 0, stdout: '' });
   });
 }
