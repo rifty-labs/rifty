@@ -58,7 +58,7 @@
   --rf-divider: #313239;
   --rf-control-line: #666a76;
   --rf-placeholder: #adb1bd;
-  --rf-disabled: #adb1bd;
+  --rf-disabled: #9297a4;
 
   /* — text — */
   --rf-text: #edeef2;
@@ -890,7 +890,6 @@ body {
   align-items: center;
   gap: 7px;
   margin: 0 0 5px;
-  padding: 0 2px;
   color: var(--rf-text-dim);
   font: 560 13px / 18px var(--rf-font-sans);
 }
@@ -900,7 +899,7 @@ body {
 }
 .rf-scm__empty {
   margin: 0;
-  padding: 4px 2px 6px;
+  padding: 4px 0 6px;
   color: var(--rf-text-dim);
   font: 400 12.5px / 17px var(--rf-font-sans);
 }
@@ -1036,7 +1035,7 @@ body {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 4px 7px;
-  padding: 5px 2px;
+  padding: 5px 0;
   border-radius: var(--rf-r-xs);
   color: var(--rf-text-dim);
 }
@@ -2146,7 +2145,7 @@ button.rf-status__item:not(:disabled):hover {
 }
 button.rf-status__item:disabled {
   cursor: not-allowed;
-  color: var(--rf-text-faint);
+  color: var(--rf-disabled);
 }
 .rf-status__branch {
   max-width: 24%;
@@ -2289,6 +2288,9 @@ button.rf-status__item:disabled {
   }
 }
 @media (max-width: 760px) {
+  .rf-status__reason span {
+    display: none;
+  }
   .rf-status__scope span {
     display: none;
   }
@@ -2488,8 +2490,8 @@ button.rf-status__item:disabled {
 .rf-browser-details__export .rf-btn:disabled {
   opacity: 1;
   color: var(--rf-disabled);
-  background: transparent;
-  border-color: var(--rf-line-strong);
+  background: var(--rf-hover);
+  border-color: transparent;
   font-weight: 500;
 }
 .rf-btn--amber {

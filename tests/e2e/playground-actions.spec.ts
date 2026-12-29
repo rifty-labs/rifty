@@ -688,22 +688,32 @@ test('the focus accent follows the keyboard between editor, terminal and files',
     );
   const fill = (tab: (typeof tabs)[number]) =>
     tab.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const bottomInset = (tab: (typeof tabs)[number]) =>
+    tab.evaluate((node) => {
+      const bar = node.closest('.rf-tabsbar, .rf-console__head, .rf-sidebar__nav, .rf-ai__head');
+      if (!bar) throw new Error('Missing pane header');
+      return bar.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
+    });
   const idleFiles = await fill(files);
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);
+  const inset = await bottomInset(tabs[0]!);
   expect.soft(focused).not.toBe(idleFiles);
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
   expect.soft(await fill(tabs[1]!)).toBe(focused);
+  expect.soft(await bottomInset(tabs[1]!)).toBe(inset);
   expect.soft(await fill(tabs[0]!)).not.toBe(focused);
   await files.focus();
   await expect.poll(accented).toEqual([false, false, true]);
   expect.soft(await fill(files)).toBe(focused);
+  expect.soft(await bottomInset(files)).toBe(inset);
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
   expect(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
+  expect.soft(await bottomInset(page.locator('.rf-ai__head strong'))).toBe(inset);
 });
 
 test('opening a pane sends typing to its input and settings return to the draft', async ({

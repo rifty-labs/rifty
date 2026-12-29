@@ -396,7 +396,7 @@ const REAL_VITE_PRESET: Preset = {
   setup: 'from-scratch',
   templateId: REACT_VITE_TEMPLATE.id,
   blurb: 'Run React 19 and React Router on Vite with Fast Refresh.',
-  glyph: { text: 'RE', color: '#61DAFB' },
+  glyph: { text: 'TSX', color: '#61DAFB' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: [
     'src/App.tsx',
@@ -426,7 +426,7 @@ const VITE8_PRESET: Preset = {
   setup: 'instant',
   templateId: 'vite8',
   blurb: 'Run Vite 8 with Rolldown WASI, build for production and preview.',
-  glyph: { text: 'V8', color: '#E8D44D' },
+  glyph: { text: 'V', color: '#BAA4FF' },
   tag: { text: 'instant', tone: 'live' },
   openFiles: ['src/main.js'],
   files: [{ path: 'src/main.js', content: REAL_VITE_SOURCE }],

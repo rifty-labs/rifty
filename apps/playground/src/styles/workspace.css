@@ -176,21 +176,23 @@ body.rf-resizing iframe {
   padding: 0 8px;
 }
 .rf-sidebar__nav {
-  padding: 0 10px 0 7px;
+  padding: 0 10px 0 0;
   gap: 0;
 }
 .rf-sidebar__nav .rf-iconbtn {
   margin-left: auto;
 }
 .rf-sidebar__tab {
-  height: 30px;
-  border-radius: var(--rf-r-xs);
+  height: 100%;
   padding: 0 9px;
   color: var(--rf-text-faint);
   background: transparent;
   border: 0;
   cursor: pointer;
   font: 540 13.5px / 18px var(--rf-font-sans);
+}
+.rf-sidebar__tab:first-child {
+  padding-left: 16px;
 }
 .rf-sidebar__tab:hover {
   color: var(--rf-text);
@@ -432,10 +434,10 @@ body.rf-resizing iframe {
 .rf-preview__address {
   display: flex;
   align-items: center;
+  height: 100%;
   gap: 2px;
   min-width: 0;
   margin-right: auto;
-  border-radius: var(--rf-r-xs);
 }
 .rf-preview__chrome > .rf-iconbtn {
   position: relative;
@@ -631,8 +633,7 @@ body.rf-resizing iframe {
   align-items: center;
 }
 .rf-terminal-tab {
-  height: 30px;
-  border-radius: var(--rf-r-xs);
+  height: 100%;
   display: flex;
   align-items: center;
   flex: none;
