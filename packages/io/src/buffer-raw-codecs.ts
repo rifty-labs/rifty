@@ -4,9 +4,9 @@
  * and Express uploads) decodes with them. They take any ArrayBufferView as `this`; ranges are bytes.
  */
 
+import { writeEncoded } from './buffer-bounded-write.ts';
 import { type CanonicalEncoding, decode } from './buffer-codec.ts';
 import { bufferOutOfBounds } from './buffer-limits.ts';
-import { writeEncoded } from './buffer-prototype.ts';
 import { bytesOf, isView } from './util/view-bytes.ts';
 
 const CODECS: readonly (readonly [member: string, encoding: CanonicalEncoding])[] = [

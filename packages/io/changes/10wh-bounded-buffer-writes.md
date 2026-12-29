@@ -1,0 +1,1 @@
+- `Buffer.write` bounds UTF-8, UTF-16LE, ASCII, Latin-1 and hex encoding to the destination and writes UTF-8 directly into compatible views.

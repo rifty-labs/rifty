@@ -11,6 +11,7 @@
  * (via `declare`) so this file needs no type-back import — avoids a circular dep madge would flag.
  */
 
+import { writeEncoded } from './buffer-bounded-write.ts';
 import {
   type CanonicalEncoding,
   type Encoding,
@@ -21,6 +22,7 @@ import {
   normalizeEncoding,
   resolveEncoding,
   unknownEncodingError,
+  validateOffset,
 } from './buffer-codec.ts';
 
 // Opaque ctor (no `import type { Buffer }`) keeps the dependency one-way.
@@ -69,25 +71,6 @@ function bufferEquals(this: Uint8Array, other: Uint8Array): boolean {
   return true;
 }
 
-/** Writes what of `s` fits in `room` bytes at `offset`: whole characters only, as Node. */
-export function writeEncoded(
-  into: Uint8Array,
-  s: string,
-  encoding: CanonicalEncoding,
-  offset: number,
-  room: number,
-): number {
-  const bytes = encode(s, encoding);
-  let n = Math.min(bytes.length, room);
-  if (n < bytes.length) {
-    // No partial utf8 sequence or utf16 unit.
-    if (encoding === 'utf8') while (n > 0 && ((bytes[n] ?? 0) & 0xc0) === 0x80) n--;
-    else if (encoding === 'utf16le') n &= ~1;
-  }
-  into.set(bytes.subarray(0, n), offset);
-  return n;
-}
-
 function bufferWrite(
   this: Uint8Array,
   s: string,
@@ -95,41 +78,31 @@ function bufferWrite(
   lengthOrEncoding?: number | Encoding,
   encodingArg?: Encoding,
 ): number {
-  // Node overloads write(s[, offset][, length][, encoding]) → (offset, length, encoding).
+  const size = reflectApply(typedArrayLength, this, []);
+  if (offsetOrEncoding === undefined) return writeEncoded(this, s, 'utf8', 0, size);
   let offset: number;
-  let length: number | undefined;
+  let length: number;
   let encoding: Encoding | undefined;
-
-  if (typeof offsetOrEncoding === 'string') {
-    offset = 0;
-    length = undefined;
+  if (typeof offsetOrEncoding === 'string' && lengthOrEncoding === undefined) {
     encoding = offsetOrEncoding;
+    offset = 0;
+    length = size;
   } else {
-    offset = offsetOrEncoding ?? 0;
+    validateOffset(offsetOrEncoding, 'offset', size);
+    offset = offsetOrEncoding;
+    length = size - offset;
     if (typeof lengthOrEncoding === 'string') {
-      length = undefined;
       encoding = lengthOrEncoding;
     } else {
-      length = lengthOrEncoding;
       encoding = encodingArg;
+      if (lengthOrEncoding !== undefined) {
+        validateOffset(lengthOrEncoding, 'length', size);
+        if (lengthOrEncoding < length) length = lengthOrEncoding;
+      }
     }
   }
-
-  if (offset < 0 || offset > this.length) {
-    throw new RangeError(
-      `The value of "offset" is out of range. It must be >= 0 && <= ${this.length}. Received ${offset}`,
-    );
-  }
-  if (length === undefined) length = this.length - offset;
-  if (length < 0 || length > this.length) {
-    throw new RangeError(
-      `The value of "length" is out of range. It must be >= 0 && <= ${this.length}. Received ${length}`,
-    );
-  }
-
-  // Node: a falsy encoding is utf8; any other goes through `getEncodingOps`.
   const canonical = encoding ? resolveEncoding(encoding) : 'utf8';
-  return writeEncoded(this, s, canonical, offset, Math.min(length, this.length - offset));
+  return writeEncoded(this, s, canonical, offset, length);
 }
 
 function bufferSwap16(this: Uint8Array): Uint8Array {
