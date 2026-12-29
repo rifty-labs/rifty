@@ -30,7 +30,7 @@ export interface NoCoiTwinsModule {
 export type NoCoiNodeComposition = NoCoiChildComposition<NoCoiNet, () => Promise<NoCoiTwinsModule>>;
 
 /** Stated by an owner part: `npm-install` by `install`, `shell` (and its `git`) by `projectCommand`, `opfs` by `opfs`. */
-type OwnerStated = 'npm-install' | 'shell' | 'git' | 'opfs';
+type OwnerStated = 'npm-install' | 'shell' | 'git' | 'native-twins' | 'opfs';
 export type NoCoiListedCapability = Exclude<NoCoiCapability, OwnerStated>;
 
 /**
@@ -40,6 +40,11 @@ export type NoCoiListedCapability = Exclude<NoCoiCapability, OwnerStated>;
 export interface NoCoiOwnerComposition {
   /** The capabilities whose only parts are in the Node list: ready carries them before it lands. */
   readonly capabilities: readonly NoCoiListedCapability[];
+  /**
+   * `native-twins`, the owner's half: twin preparation's `import()`, or its absence as shipped
+   * (`nativeTwinsAbsent.owner`, `absent` on it). The child's half is the Node list's `twins`.
+   */
+  readonly twins: (() => Promise<NoCoiTwinsModule>) & { readonly absent?: true };
   /** The program core's `import()` (`./internal/no-coi/program`): states no capability. */
   readonly program: () => Promise<typeof import('./no-coi-program-core.ts')>;
   /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
@@ -64,6 +69,7 @@ const OWNER_STATED: Readonly<Record<OwnerStated, string>> = {
   'npm-install': 'install',
   shell: 'projectCommand',
   git: 'projectCommand',
+  'native-twins': 'twins',
   opfs: 'opfs',
 };
 
@@ -74,6 +80,7 @@ export function composedCapabilities(composition: NoCoiOwnerComposition): NoCoiC
     ...composition.capabilities,
     ...(install ? (['npm-install'] as const) : []),
     ...(projectCommand ? (['shell', 'git'] as const) : []),
+    ...(composition.twins && !composition.twins.absent ? (['native-twins'] as const) : []),
     ...(opfs ? (['opfs'] as const) : []),
   ];
 }

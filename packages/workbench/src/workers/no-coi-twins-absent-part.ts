@@ -9,6 +9,6 @@ import type { NoCoiTwinsModule } from './no-coi-owner-composition.ts';
 export const nativeTwinsAbsent: NoCoiTwinsPart<() => Promise<NoCoiTwinsModule>> = {
   capability: 'native-twins',
   absent: true,
-  owner: () => import('./no-coi-twins-absent.ts'),
+  owner: Object.assign(() => import('./no-coi-twins-absent.ts'), { absent: true } as const),
   launch: async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
 };

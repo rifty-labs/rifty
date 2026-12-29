@@ -17,7 +17,6 @@ export const start = noCoiOwner({
     'zlib',
     'net',
     'fetch',
-    'native-twins',
   ],
   program: () => import('./no-coi-owner-program.ts') as never,
   install: {
@@ -25,5 +24,6 @@ export const start = noCoiOwner({
     claims: () => import('./no-coi-install-claims.ts'),
   },
   projectCommand: () => import('./no-coi-project-command.ts'),
+  twins: () => import('./no-coi-twin-preparation.ts'),
   opfs: opfsStorage,
 });
