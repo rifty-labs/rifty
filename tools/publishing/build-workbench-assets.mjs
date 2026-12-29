@@ -150,7 +150,7 @@ export async function buildWorkbenchWorkerGraph({
   // The no-COI entry boots through an import() of the owner's or the child's graph; the owner
   // asks for what runs a program from its start, beside opening.
   const bootEntries = rawEntries['no-coi-toolchain-worker']
-    ? [...NO_COI_START_ENTRIES, 'no-coi-program-core', 'no-coi-child-entry'].map(
+    ? [...NO_COI_START_ENTRIES, 'no-coi-owner-program', 'no-coi-child-entry'].map(
         (name) => `packages/workbench/src/workers/${name}.ts`,
       )
     : [];
