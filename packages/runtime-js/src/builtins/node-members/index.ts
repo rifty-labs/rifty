@@ -65,15 +65,22 @@ export const cluster = (): object => members().cluster.cluster();
  * sees; whatever it does with one opens the file, for all of them (an instance of one class leads to
  * another: `mime.params.constructor`). `arrow`: Node's are arrow functions, without a `prototype`.
  */
-export function lateMembers<From extends object>(
+export const lateMembers = <From extends object>(
   take: (all: Members) => From,
+  names: string,
+  arrow = false,
+): Record<string, unknown> => lateOf(() => take(members()), names, arrow);
+
+/** As `lateMembers`, of any file. */
+export function lateOf<From extends object>(
+  read: () => From,
   names: string,
   arrow = false,
 ): Record<string, unknown> {
   const fills: ((from: From) => void)[] = [];
   const open = (): void => {
     if (fills.length === 0) return;
-    const from = take(members()); // a file that did not come leaves them waiting: the next use asks again
+    const from = read(); // a file that did not come leaves them waiting: the next use asks again
     for (let i = 0; i < fills.length; i++) fills[i]?.(from);
     fills.length = 0;
   };

@@ -22,8 +22,8 @@ import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
 import { wrapFunction } from './host-async-hold.ts';
 import { http2Constants } from './http2-constants.ts';
-import { lateMembers } from './node-members/index.ts';
-import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
+import { lateMembers, lateOf } from './node-members/index.ts';
+import { nodeSockets } from './node-sockets/index.ts';
 import { askPool } from './pool-request.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
 import { deprecate } from './util.ts';
@@ -126,14 +126,27 @@ function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R
   return Object.defineProperties(read, { name: { value: name }, length: { value: length } });
 }
 
-/** `resolve` and one for each record type, with the names Node's have; `length`: of `resolve`. */
-const resolvers = (length: number, from: () => Pick<NodeSockets, 'resolveRecords'>) =>
+type Kind = 'callback' | 'promise';
+/** Node's `Resolver`, and its functions over one that all of a program's share. */
+const resolver = (kind: Kind) =>
+  lateOf(() => ({ Resolver: nodeSockets().resolvers.classes[kind] }), 'Resolver');
+const setServers = (kind: Kind) =>
+  asNode('defaultResolverSetServers', 1, (servers) =>
+    nodeSockets().resolvers.setServers(nodeStartupOptions(), kind, servers),
+  );
+const asks = (kind: Kind) =>
   Object.fromEntries(
-    ' 4 6 Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' ').map((of) => {
-      const query = `query${of === '4' ? 'A' : of === '6' ? 'Aaaa' : of}`;
-      const ask = (...args: unknown[]) => from().resolveRecords(of, args);
-      return [`resolve${of}`, asNode(`bound ${of ? query : 'resolve'}`, of ? 2 : length, ask)];
-    }),
+    'getServers resolve resolve4 resolve6 resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse'
+      .split(' ')
+      .map((name) => {
+        const type = /^resolve(.+)/.exec(name)?.[1];
+        const query = type ? `query${type === '4' ? 'A' : type === '6' ? 'Aaaa' : type}` : name;
+        const length =
+          name === 'getServers' ? 0 : name === 'resolve' && kind === 'callback' ? 3 : 2;
+        const ask = (...args: unknown[]) =>
+          nodeSockets().resolvers.ask(nodeStartupOptions(), kind, name, args);
+        return [name, asNode(`bound ${name === 'reverse' ? 'getHostByAddr' : query}`, length, ask)];
+      }),
   );
 /** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
 const failures = Object.fromEntries(
@@ -187,14 +200,15 @@ export const dns = {
     if (asksNobody(hostname)) deferTick(forItsProcess(answer));
     else askPool(answer, 'GetAddrInfoReqWrap');
   },
-  ...resolvers(3, () => nodeSockets()),
   lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
-  reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
+  ...resolver('callback'),
   ...resultOrder,
+  setServers: setServers('callback'),
   ADDRCONFIG: 32,
   ALL: 16,
   V4MAPPED: 8,
   ...failures,
+  ...asks('callback'),
   promises: {
     lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
       if (hostname) validators().validateString(hostname, 'hostname');
@@ -212,13 +226,14 @@ export const dns = {
         else askPool(answer, 'GetAddrInfoReqWrap');
       });
     },
-    ...resolvers(2, () => nodeSockets().promises),
     lookupService: asNode('lookupService', 2, (...args) =>
       nodeSockets().promises.lookupService(...args),
     ),
-    reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().promises.reverse(...args)),
+    ...resolver('promise'),
     ...resultOrder,
+    setServers: setServers('promise'),
     ...failures,
+    ...asks('promise'),
   },
 };
 
@@ -241,6 +256,8 @@ export function childDnsModule(run: <T>(call: () => T) => T): typeof dns {
             value,
             wrapFunction(value as () => unknown, {
               apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
+              // A `Resolver` asks for the process that made it.
+              construct: (target, args, made) => run(() => Reflect.construct(target, args, made)),
             }),
           );
         return [name, own.get(value) ?? value];
@@ -306,7 +323,18 @@ export const createHttp2 = () => ({
   constants: http2Constants(),
   createServer: notImpl('http2.createServer'),
   createSecureServer: notImpl('http2.createSecureServer'),
-  getDefaultSettings: notImpl('http2.getDefaultSettings'),
+  /** nghttp2's own: `@grpc/grpc-js` reads them before it connects. */
+  getDefaultSettings: () => ({
+    __proto__: null,
+    headerTableSize: 4096,
+    enablePush: true,
+    initialWindowSize: 65535,
+    maxFrameSize: 16384,
+    maxConcurrentStreams: 4294967295,
+    maxHeaderSize: 65535,
+    maxHeaderListSize: 65535,
+    enableConnectProtocol: false,
+  }),
   getPackedSettings: notImpl('http2.getPackedSettings'),
   getUnpackedSettings: notImpl('http2.getUnpackedSettings'),
   performServerHandshake: notImpl('http2.performServerHandshake'),
