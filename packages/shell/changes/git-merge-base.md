@@ -1,1 +1,1 @@
-- Support `git merge-base` for two commits, including `--all` and `--is-ancestor`, and `git diff --no-relative` for Changesets status.
+- Run `npx changeset status` and `--since=<ref>` with `git merge-base` and root-relative, rename-aware `git diff --name-only --diff-filter` against the working tree. Two-commit `merge-base` also supports `--all` and `--is-ancestor`.

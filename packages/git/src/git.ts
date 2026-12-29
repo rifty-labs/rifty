@@ -19,7 +19,6 @@ import {
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
-import { diffEntry } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -210,6 +209,7 @@ export interface Git {
     paths: string[] | undefined,
     limit: number | false,
   ): Promise<StagedNames>;
+  worktreeNames(ref: string, paths: string[], limit: number | false): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
@@ -374,16 +374,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: string[]) =>
     diffPairs(blobPairs(from, to, paths), readBlob);
 
-  const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
+  const worktreePairs = async (pathspecs: string[] = [], ref?: string) => {
     const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
     const track = await tracksFileMode(carrier.fs, dir);
-    const side = async (entry: WalkerEntry | null | undefined, mode?: number | null) => {
-      if (!entry || !mode) return;
-      const bytes =
-        (await entry.content()) ??
-        (await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() })).blob;
-      return { mode, bytes };
-    };
+    const disk = new Map<string, WalkerEntry>();
+    const read = async (oid: string) => (await disk.get(oid)?.content()) ?? readBlob(oid);
     const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
     if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
@@ -404,22 +399,30 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         }
         return Promise.all(paths);
       },
-      map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
+      map: async (filepath, [stage, workdir, tree]) => {
         if (filepath === '.' || (pathspecs.length && !specMatches(filepath, pathspecs))) return;
         const old = ref === undefined ? stage : tree;
         const before = (await old?.type()) === 'blob' ? old : undefined;
         const tracked = (await stage?.type()) === 'blob';
         const after = tracked && (await workdir?.type()) === 'blob' ? workdir : undefined;
-        if (!before && !after) return;
         const oldMode = await before?.mode();
         const mode = after && worktreeMode(await after.mode(), await stage?.mode(), track);
-        const same = !executableChanged(oldMode, mode);
-        if (before && after && same && (await before.oid()) === (await after.oid())) return;
-        return diffEntry(filepath, await side(before, oldMode), await side(after, mode));
+        const was =
+          before && oldMode ? { filepath, mode: oldMode, oid: await before.oid() } : undefined;
+        const now = after && mode ? { filepath, mode, oid: await after.oid() } : undefined;
+        if (was?.oid === now?.oid && !executableChanged(oldMode, mode)) return;
+        if (now && after) disk.set(now.oid, after);
+        return { filepath, before: was, after: now };
       },
     });
     // The walk goes by directories: `d/e` before `d.txt`.
-    return (entries as DiffEntry[]).sort((a, b) => byBytes(a.filepath, b.filepath));
+    const pairs = entries as ReturnType<typeof blobPairs>;
+    pairs.sort((a, b) => byBytes(a.filepath, b.filepath));
+    return { pairs, read };
+  };
+  const diffWalk = async (paths?: string[], ref?: string) => {
+    const { pairs, read } = await worktreePairs(paths, ref);
+    return diffPairs(pairs, read);
   };
 
   /** Conservative path-name closure for tree-merging porcelain; `forced`: it takes its place. */
@@ -660,6 +663,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         paths,
       );
       return stagedNames(pairs, readBlob, limit);
+    },
+    async worktreeNames(ref, paths, limit) {
+      const { pairs, read } = await worktreePairs(paths, await resolveRevision(ref));
+      return stagedNames(pairs, read, limit);
     },
     async diff(input = { kind: 'unstaged' }) {
       switch (input.kind) {

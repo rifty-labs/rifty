@@ -147,3 +147,51 @@ it('reads the branch point in pre-commit while the index is locked', async () =>
   );
   expect(rifty).toEqual(git);
 });
+
+it('filters one tree against the files on disk after pairing renames', async () => {
+  const names = ['diff', '--name-only', '--no-relative'];
+  const ref = oid('HEAD');
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .git('mv', 'packages/a/file', 'moved')
+        .write('moved', 'first\nmore\n')
+        .rm('packages/b/file')
+        .write('added', 'added\n')
+        .git('add', 'added')
+        .write('untracked', 'other\n'),
+    [
+      [...names, ref],
+      [...names, '--diff-filter=d', ref],
+      [...names, '--diff-filter=R', 'HEAD'],
+      [...names, '--diff-filter=D', ref],
+      [...names, '--diff-filter=ACM', 'main'],
+      [...names, '--diff-filter=d', ref, '--', '../../moved'],
+      ['-c', 'diff.renames=false', ...names, '--diff-filter=A', ref],
+      ['diff', '--name-status', '--diff-filter=R', '-z', ref],
+    ],
+    'packages/b',
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('compares the chosen commit with unstaged edits, even when the index says otherwise', async () => {
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .write('packages/a/file', 'committed\n')
+        .git('commit', '-qam', 'edit')
+        .write('packages/b/file', 'staged\n')
+        .git('add', 'packages/b/file')
+        .write('packages/b/file', 'other\n')
+        .write('packages/a/file', 'first\n'),
+    ['HEAD', 'main', oid('main')].map((ref) => [
+      'diff',
+      '--name-only',
+      '--diff-filter=d',
+      '--no-relative',
+      ref,
+    ]),
+  );
+  expect(rifty).toEqual(git);
+});

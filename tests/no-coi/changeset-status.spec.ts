@@ -75,6 +75,7 @@ changesetTest(
       expect(JSON.parse(await inRepo('cat plan.json'))).toEqual(plan);
       // An untracked changeset would enter the plan if --since were ignored.
       await inRepo('cp .changeset/new.md .changeset/draft.md');
+      expect(await pkg('npx changeset status --since=main')).toContain('lib-a');
       await pkg('npx changeset status --since=main --output=plan.json');
       expect(JSON.parse(await pkg('cat plan.json'))).toEqual(plan);
       expect(await pkg(`git diff --name-only --diff-filter=d --no-relative ${tip}`)).toBe(

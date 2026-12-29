@@ -67,7 +67,7 @@ import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-rest
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { doStash } from './_git-stash.ts';
-import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
+import { changesText, diffNamesText, diffOptions, listedFiles, pageOf } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
@@ -446,8 +446,8 @@ async function doDiff(
           : ref === 'HEAD'
             ? { kind: 'head-workdir', pathspecs }
             : { kind: 'ref-workdir', ref, pathspecs };
-    if (input.kind === 'staged' && changes.names) {
-      ctx.stdout.write(await stagedText(g, input, changes.names, filter, z, ctx));
+    if (changes.names && input.kind !== 'refs' && input.kind !== 'unstaged') {
+      ctx.stdout.write(await diffNamesText(g, input, changes.names, filter, z, ctx));
     } else if (filter || z)
       throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');
     else if (listed) {

@@ -285,18 +285,25 @@ export function diffOptions(beforeDash: string[]) {
   return { positionals, staged, changes, listed, z, filter };
 }
 
-export async function stagedText(
+export async function diffNamesText(
   g: Git,
-  input: Extract<DiffInput, { kind: 'staged' }>,
+  input: Exclude<DiffInput, { kind: 'refs' | 'unstaged' }>,
   names: 'only' | 'status',
   filter: string,
   z: boolean,
   ctx: CommandContext,
 ) {
   const page = await pageOf(g, ctx);
-  await assertMergedPaths(g, input.pathspecs ?? []);
+  if (input.kind === 'staged') await assertMergedPaths(g, input.pathspecs ?? []);
   const { copies, limit } = await renameOptions(g);
-  const { files, skipped } = await g.stagedNames(input.ref, input.pathspecs, limit);
+  const { files, skipped } =
+    input.kind === 'staged'
+      ? await g.stagedNames(input.ref, input.pathspecs, limit)
+      : await g.worktreeNames(
+          input.kind === 'head-workdir' ? 'HEAD' : input.ref,
+          input.pathspecs ?? [],
+          limit,
+        );
   // An added file may be a copy of another changed one: git names that, and leaves the copy out of a filter.
   const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
   if (
