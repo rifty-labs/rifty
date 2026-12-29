@@ -34,6 +34,7 @@ import { IMPORT, PREFIX, originalMessage, originalText } from './context-text.ts
 import { type Importer, importer } from './import-callback.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
+import { sourceSyntax } from './source-syntax.ts';
 import type {
   CompiledScript,
   ContextCodeGeneration,
@@ -270,6 +271,7 @@ function compileInMain(
 
 export const scopeEngine: HostVmEngine = {
   name: 'host',
+  syntax: sourceSyntax,
   checkSyntax(script) {
     try {
       checkSyntax(script.code);

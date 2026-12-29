@@ -42,7 +42,8 @@ const NODE_THROWS = new Set([
 
 const VALUE = { named: 'IMPORT', default: 'DEFAULT', aliased: 'ALIASED' } as const;
 const PROPERTY = { named: 'x', default: 'default', aliased: 'x y' } as const;
-const LOAD = '!ModuleLoadError: Failed to wrap transformed ESM body for <module>: ';
+const load = (words: string) =>
+  `!NotImplementedError: Not implemented: module-loader.syntax (<module>: ${words})`;
 
 /** The namespace binding as a pattern or logical target: main's `(ns())` there fails the module's compile. */
 export const failsLoad = (w: CaseWrite, kind: ImportKind): boolean =>
@@ -56,8 +57,8 @@ function mainValues(w: CaseWrite, kind: ImportKind): string[] {
   if (kind === 'namespace') {
     // `(ns()) = v`: not a reference — V8 throws at the write (or rejects the module).
     if (w.form === 'pattern' || w.form === 'pattern-default')
-      return [`${LOAD}Invalid destructuring assignment target`];
-    if (w.form === 'logical') return [`${LOAD}Invalid left-hand side in assignment`];
+      return [load('Invalid destructuring assignment target')];
+    if (w.form === 'logical') return [load('Invalid left-hand side in assignment')];
     if (w.form === 'postfix' || w.form === 'prefix')
       return [`!ReferenceError: Invalid left-hand side expression in ${w.form} operation`];
     if (w.form === 'for') return ['!ReferenceError: Invalid left-hand side in for-loop'];

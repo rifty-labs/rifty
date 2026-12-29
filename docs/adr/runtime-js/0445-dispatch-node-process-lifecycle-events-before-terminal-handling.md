@@ -319,3 +319,10 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   the program ran on, so its next output raced the parent's `terminate()` (#1952). rifty's own listeners on
   ports and channels stand for C++ (`ownTarget`; `check:own-listeners`): what a signal handler or a
   socket's listener throws there is answered at once.
+- 2026-12-29 — a file that does not compile throws V8's `SyntaxError` again (undoes the 2026-11-23 rollback). What misled
+  then has a source now: the words come from V8 reading the file as the body it is, left open to the end of the text
+  (`openBodyError`), a module's with `import` and `export` blanked (`check-syntax.ts`); the place from acorn's stop and V8's
+  own rule for each message (`vm/context-syntax.ts`, made for `vm`, #1394). Nothing of the file runs. Measured on 9,000
+  mutations of real files: compat process.md "Fatal error stderr bytes". A text rifty's parser alone refuses, or V8
+  refuses only as rifty rewrote it, is `NotImplementedError('module-loader.syntax')`: no fault of the program's is claimed.
+  All of it is read on the first such file (`vm-engine.js`, ADR-0640), `node --check`'s part too.

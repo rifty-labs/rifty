@@ -344,12 +344,16 @@ describe('Function-routing walk counts and adversarial positions', () => {
 
     vfs.loadFixture({ [id]: 'export const value = new Function(;' });
     const parseSpy = vi.spyOn(Parser.prototype, 'parse');
+    const parses: number[] = [];
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
+        parseSpy.mockClear();
         loader.registry.invalidate(id);
-        await expect(loader.loadById(id, true)).rejects.toThrow(/Unexpected token/);
+        await expect(loader.loadById(id, true)).rejects.toThrow("Unexpected token ';'");
+        parses.push(parseSpy.mock.calls.length);
       }
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      expect(parses[0]).toBeGreaterThan(0);
+      expect(parses[1]).toBe(parses[0]);
     } finally {
       parseSpy.mockRestore();
     }
@@ -361,30 +365,5 @@ describe('Function-routing walk counts and adversarial positions', () => {
     const loader = createModuleLoader(vfs, { cwd: '/work' });
     for (const from of [undefined, '/work', '/work/'])
       expect((await loader.import('./m.mjs?a', from)).default).toBe('/work');
-  });
-
-  it('keeps the ESM syntax-error stack frames unchanged through cachedTransformEsm', async () => {
-    const vfs = new MemoryFsSync();
-    vfs.loadFixture({
-      '/work/bad.mjs': 'export const x = 1;\nexport const = ;\n',
-    });
-    const loader = createModuleLoader(vfs, { cwd: '/work' });
-    let caught: Error | undefined;
-    try {
-      await loader.import('/work/bad.mjs', '/work/__entry__.mjs');
-    } catch (error) {
-      caught = error as Error;
-    }
-    expect(caught).toBeDefined();
-    const frames = (caught?.stack ?? '')
-      .split('\n')
-      .slice(1, 4)
-      .map((line) =>
-        line
-          .trim()
-          .split(' (')[0]
-          ?.replace(/^at Module\./, 'at '),
-      );
-    expect(frames).toEqual(['at transformEsm', 'at cachedTransformEsm', 'at finishPreparation']);
   });
 });

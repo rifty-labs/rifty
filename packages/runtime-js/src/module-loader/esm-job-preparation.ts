@@ -10,7 +10,6 @@ import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-glob
 import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
-import { ModuleLoadError } from './errors.ts';
 import type { TransformResult } from './esm-ast.ts';
 import type { TransformHelperNames } from './esm-declaration-plan.ts';
 import type {
@@ -23,6 +22,7 @@ import type {
 import { refuseImportFormat } from './import-format-gap.ts';
 import { moduleUrl } from './module-url.ts';
 import type { ResolvedModule } from './resolver.ts';
+import { esmSyntaxError, syntaxGap } from './source-error.ts';
 
 // biome-ignore lint/security/noGlobalEval: the module's body needs native source coordinates.
 const indirectEval = eval;
@@ -42,7 +42,13 @@ export function finishPreparation(
   const { source } = resolved;
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
-  const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  let prepared: ReturnType<typeof prepareEsmTransform>;
+  try {
+    prepared = prepareEsmTransform(source, resolved.id);
+  } catch (error) {
+    throw esmSyntaxError(error, source, urlOf(resolved));
+  }
+  const { transformed, functionHelper } = prepared;
   // Before a dependency's hooks run, as Node, which has compiled it by now.
   // Node keeps none of a URL that is no file's.
   if (resolved.url !== resolved.id) keepSourceMap(urlOf(resolved), source);
@@ -157,11 +163,7 @@ function compileEsmBody(
   } catch (error) {
     publishRuntimeGlobal('esmLastBody', body);
     publishRuntimeGlobal('esmLastFile', resolved.id);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      resolved.id,
-      `Failed to wrap transformed ESM body for ${resolved.id}: ${(error as Error).message ?? String(error)}`,
-      resolved.id,
-    );
+    // The source is a module to rifty's parser: what V8 refuses is rifty's text of it.
+    throw syntaxGap(url, error as Error);
   }
 }

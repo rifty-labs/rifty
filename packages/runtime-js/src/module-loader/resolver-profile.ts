@@ -108,9 +108,10 @@ export function detectJavaScriptKind(
   return known ?? detectSyntax(source);
 }
 
-/** Node's syntax detection of a file no package type classifies: ES module only if it fails as CommonJS and parses as one. */
+/** Node's syntax detection of a file no package type classifies: ES module only if it fails as CommonJS and parses as one, or breaks there on module syntax. */
 export function detectSyntax(source: string): 'cjs' | 'esm' {
-  return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
+  if (parsesAsCommonJs(source)) return 'cjs';
+  return parsesWithAcorn(source, 'module') || isBrokenEsModule(source) ? 'esm' : 'cjs';
 }
 
 /**

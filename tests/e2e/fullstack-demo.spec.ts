@@ -214,7 +214,7 @@ test.describe('Fullstack demo — Express + node:sqlite through the SW preview b
       await runTerminalLineSettled(page, `echo 'const = ;' >> src/main.js`);
       await expect
         .poll(() => terminalBuffer(page, 0), { timeout: 45_000 })
-        .toContain('Failed to parse ESM source');
+        .toContain("SyntaxError: Unexpected token '='");
       await expect
         .poll(() => terminalBuffer(page, 0), { timeout: 45_000 })
         .toContain('[nodemon] app crashed - waiting for file changes before starting');

@@ -35,10 +35,8 @@ Row 4 loads since 2026-12-23 (ADR-0641: `Object` no longer starts the pass).
 Same parse, same refusal: `await` read as a top-level name (`var await = 1; f(await)`), and an
 assignment to a call (`f()++`), which V8 accepts and acorn does not; the second also in a
 `new Function` body that holds `eval` or `import`.
-Dedup: no backlog/traps/ADR-declined match for `new.target`; neighbours, not
-duplicates: `module-compile-error-node-syntax-error` (owns the
-`ModuleLoadError SYNTAX_ERROR` wrapper for real syntax errors),
-the `Function`-token gate is ADR-0641's. Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
+Dedup: no backlog/traps/ADR-declined match for `new.target`; a neighbour, not
+a duplicate: the `Function`-token gate is ADR-0641's. Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
 goal). No compat row.
 
 ## Acceptance

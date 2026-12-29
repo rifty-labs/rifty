@@ -154,16 +154,16 @@ describe('ESM job concurrency', () => {
       '/work/x.mjs': 'export const = 2;',
     });
     const loader = createModuleLoader(vfs, { cwd: '/work' });
-    const code = (promise: Promise<unknown>) =>
+    const outcome = (promise: Promise<unknown>) =>
       promise.then(
         () => 'ok',
-        (error: { code?: string }) => error.code,
+        (error: Error) => error.message,
       );
     const first = await Promise.all([
-      code(loader.import('./ra.mjs', '/work/e.mjs')),
-      code(loader.import('./rb.mjs', '/work/e.mjs')),
+      outcome(loader.import('./ra.mjs', '/work/e.mjs')),
+      outcome(loader.import('./rb.mjs', '/work/e.mjs')),
     ]);
-    expect(first).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+    expect(first).toEqual(["Unexpected token '='", "Unexpected token '='"]);
     vfs.writeFileSync('/work/x.mjs', new TextEncoder().encode("export const x = 'x';"));
     expect((await loader.import('./rb.mjs', '/work/e.mjs')).rb).toBe('rbsx');
     expect((await loader.import('./x.mjs', '/work/e.mjs')).x).toBe('x');
@@ -174,13 +174,13 @@ describe('ESM job concurrency', () => {
       '/work/r.mjs': 'export const = 1;',
       '/work/q.mjs': "import './r.mjs';",
     });
-    const code = (promise: Promise<unknown>) =>
+    const outcome = (promise: Promise<unknown>) =>
       promise.then(
         () => 'ok',
-        (error: { code?: string }) => error.code,
+        (error: Error) => error.message,
       );
-    const r = code(loader.import('./r.mjs', '/work/e.mjs'));
-    const q = code(loader.import('./q.mjs', '/work/e.mjs'));
-    expect([await r, await q]).toEqual(['SYNTAX_ERROR', 'SYNTAX_ERROR']);
+    const r = outcome(loader.import('./r.mjs', '/work/e.mjs'));
+    const q = outcome(loader.import('./q.mjs', '/work/e.mjs'));
+    expect([await r, await q]).toEqual(["Unexpected token '='", "Unexpected token '='"]);
   });
 });

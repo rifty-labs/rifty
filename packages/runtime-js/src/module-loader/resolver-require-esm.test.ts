@@ -222,7 +222,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
     expect(resolver.resolve('./commonjs.js', opts).kind).toBe('cjs');
     expect(resolver.resolve('./module.js', opts).kind).toBe('esm');
     expect(resolver.resolve('./wrapper-collision.js', opts).kind).toBe('esm');
-    expect(resolver.resolve('./invalid.js', opts).kind).toBe('cjs');
+    expect(resolver.resolve('./invalid.js', opts).kind).toBe('esm');
     expect(resolver.resolve('./shebang.js', opts).kind).toBe('esm');
   });
 

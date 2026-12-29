@@ -44,7 +44,7 @@ describe('import of a .wasm file is the module-loader.wasm-import gap', () => {
   it('require() and import.meta.resolve are untouched', async () => {
     const l = loader({ '/w/res.mjs': "export const url = import.meta.resolve('./a.wasm');" });
     expect(() => l.require('./a.wasm', '/w/entry.cjs')).toThrow(
-      expect.objectContaining({ code: 'SYNTAX_ERROR' }),
+      new SyntaxError('Invalid or unexpected token'),
     );
     expect((await l.import('./res.mjs', '/w/entry.mjs')).url).toBe('file:///w/a.wasm');
   });

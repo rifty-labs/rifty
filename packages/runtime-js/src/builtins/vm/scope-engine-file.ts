@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { asyncContext, noteBuiltInPrototype } from '@riftydev/io/internal';
-import { parse } from 'acorn';
+import { Parser, getLineInfo, parse, tokTypes, tokenizer } from 'acorn';
 import {
   addMessageRewrite,
   restoreMessage,
@@ -29,6 +29,7 @@ import { sourceColumn } from './callsite-projection.ts';
 import { vmEngineOver } from './engine-from-file.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
+import type { SourceSyntax } from './source-syntax.ts';
 import { type HostVmEngine, isVmContext } from './types.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
@@ -37,6 +38,10 @@ const host = {
   asyncContext,
   noteBuiltInPrototype,
   parse,
+  Parser,
+  getLineInfo,
+  tokTypes,
+  tokenizer,
   HostFunction,
   addMessageRewrite,
   restoreMessage,
@@ -75,8 +80,14 @@ function engine(): HostVmEngine {
   return loaded;
 }
 
+/** What V8 says of a file that does not compile; read with the engine, whatever `node:vm` runs on. */
+export const sourceSyntax = (): SourceSyntax => engine().syntax;
+
 export const scopeEngine: HostVmEngine = {
   name: 'host',
+  get syntax() {
+    return engine().syntax;
+  },
   checkSyntax: (script) => engine().checkSyntax?.(script),
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
   createGlobal: (codeGeneration) => engine().createGlobal(codeGeneration),

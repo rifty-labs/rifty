@@ -6,8 +6,8 @@ import {
 } from '../builtins/fatal-report.ts';
 import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
+import { sourceSyntax } from '../builtins/vm/scope-engine-file.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
-import { placeOf } from './source-place.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
 export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';
@@ -67,7 +67,7 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const place = placeOf(name, source, 'script', error.message);
+    const place = sourceSyntax().placeOf(name, source, 'script', error.message);
     if (place !== null) {
       const head = refusal === undefined ? place.head : `${place.head.slice(0, -1)}${refusal}\n\n`;
       error.stack = `${head}${firstLine}`;

@@ -4,6 +4,7 @@
  * T17). `runInThisContext` is deliberately NOT on the engine: it always runs in
  * the host realm via `(0,eval)` and never goes through a sandbox engine.
  */
+import type { SourceSyntax } from './source-syntax.ts';
 
 /** What `createContext` made a context of; nothing on the object tells, as in Node. */
 export const vmContexts = new WeakSet<object>();
@@ -34,6 +35,8 @@ export interface CompiledScript {
 
 /** The `host` engine, which also compiles functions outside any context. */
 export interface HostVmEngine extends VmEngine {
+  /** What V8 says of a file that does not compile. */
+  readonly syntax: SourceSyntax;
   createGlobal(codeGeneration?: ContextCodeGeneration): ContextObject;
   /** `vm.compileFunction`, its arguments' checks included; `mainLoader`: `USE_MAIN_CONTEXT_DEFAULT_LOADER`; `caller`: whose callers a `SyntaxError`'s stack starts at. */
   compileFunction(

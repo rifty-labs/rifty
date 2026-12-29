@@ -25,8 +25,7 @@ unchanged): `=`, `+=`, `&&=` (writing), `++`, `--`, array and object destructuri
 constant variable.`, guest exit 0). Loud, another class: assigning the namespace binding itself
 (`n = {}`): Node `TypeError`, guest `ReferenceError` (`Invalid left-hand side in assignment`).
 `= Node`: `||=` on a truthy import and `??=` on a non-nullish one (no write in either), `delete x`
-(a parse-time `SyntaxError` in Node; the guest's report reads `ModuleLoadError` with acorn's
-message, `runtime-js/module-compile-error-node-syntax-error`). The table records the error class
+(a parse-time `SyntaxError` in Node; the guest's too since 2026-12-29). The table records the error class
 only; Node's message is recorded for the top-level row alone.
 
 Module code is strict in Node in every case. The guest compiles module bodies sloppy

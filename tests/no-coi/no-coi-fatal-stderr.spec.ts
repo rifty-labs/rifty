@@ -92,15 +92,10 @@ function fatalShape(stderr: string, root: string): FatalShape {
   };
 }
 
-// Residuals: a compile error prints the loader's ModuleLoadError, with no header; a miss
-// has no `node:internal` header.
+// Residual: a miss has no `node:internal` header.
 const NO_HEADER = { header: null } as const;
-const loaderError = (file: string, message: string) => ({
-  ...NO_HEADER,
-  error: `ModuleLoadError: ${message}`,
-  stack: false,
-  props: `code: 'SYNTAX_ERROR',\nspecifier: '<root>/${file}',\nimporter: '<root>/${file}'`,
-});
+/** Every frame of Node's is `node:internal`. */
+const ALL_NODES = { stack: false } as const;
 const rows: readonly FatalRow[] = [
   {
     name: 'cjs-entry-throw',
@@ -125,19 +120,13 @@ const rows: readonly FatalRow[] = [
     name: 'cjs-syntax-error',
     files: { 'syntax.cjs': 'const a = 1;\nlet x = ;\n' },
     nodeArgv: ['syntax.cjs'],
-    residual: loaderError(
-      'syntax.cjs',
-      "Failed to compile CJS module <root>/syntax.cjs: Unexpected token ';'",
-    ),
+    residual: ALL_NODES,
   },
   {
     name: 'esm-syntax-error',
     files: { 'syntax.mjs': 'const a = 1;\nlet x = ;\n' },
     nodeArgv: ['syntax.mjs'],
-    residual: loaderError(
-      'syntax.mjs',
-      'Failed to parse ESM source for <root>/syntax.mjs: Unexpected token (2:8)',
-    ),
+    residual: ALL_NODES,
   },
   {
     name: 'eval-module-not-found',

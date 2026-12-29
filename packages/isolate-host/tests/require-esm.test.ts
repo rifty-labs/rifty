@@ -61,8 +61,6 @@ const ROWS = [
   './im.js',
   'dual',
 ];
-/** CommonJS files Node fails to compile (and warns "Failed to load the ES module" for). */
-const CJS_SYNTAX_ROWS = ['./a.cjs', './e.cjs'];
 
 /** Run by `require` from `-e` and from `probe.js`; its last stdout line is one JSON row per case. */
 const PROBE = `
@@ -126,51 +124,17 @@ function nodeFile(files: Map<string, Uint8Array>, entry: string): Run {
 const fileMap = (extra: Readonly<Record<string, string>> = {}): Map<string, Uint8Array> =>
   new Map(Object.entries({ ...FILES, ...extra }).map(([p, c]) => [p, new TextEncoder().encode(c)]));
 
-const loaderError = (code: string, message: string): unknown[] => [
-  'ModuleLoadError',
-  'ModuleLoadError',
-  code,
-  message,
-];
-
-/**
- * A module that fails to compile is rifty's `ModuleLoadError` (`SYNTAX_ERROR`) around the
- * parser's message on every host, not V8's `SyntaxError`
- * (`backlog/runtime-js/module-compile-error-node-syntax-error`, user-deferred).
- */
-function pinRow(row: Row): Row {
-  const [f, e] = row as [string, unknown[]];
-  if (CJS_SYNTAX_ROWS.includes(f)) {
-    expect(e.slice(0, 3)).toEqual(['SyntaxError', 'SyntaxError', null]);
-    return [
-      f,
-      loaderError('SYNTAX_ERROR', `Failed to compile CJS module <root>/${f.slice(2)}: ${e[3]}`),
-    ];
-  }
-  if (f === './tm/bad.js') {
-    expect(e.slice(0, 4)).toEqual(['SyntaxError', 'SyntaxError', null, "Unexpected token '='"]);
-    return [
-      f,
-      loaderError(
-        'SYNTAX_ERROR',
-        'Failed to parse ESM source for <root>/tm/bad.js: Unexpected token (1:13)',
-      ),
-    ];
-  }
-  return row;
-}
-
-/** Rows: Node's, pinned rows projected to the four fields rifty's error carries. */
+/** Rows: Node's. */
 function compare(nodeStdout: string, guestStdout: string): void {
   const last = (out: string): Row[] => JSON.parse(out.trimEnd().split('\n').at(-1) ?? '') as Row[];
-  const pinned = new Set([...CJS_SYNTAX_ROWS, './tm/bad.js']);
-  const project = (row: Row): Row =>
-    pinned.has(row[0] as string) ? [row[0], (row[1] as unknown[]).slice(0, 4)] : row;
-  expect(last(guestStdout).map(project)).toEqual(last(nodeStdout).map(pinRow));
+  expect(last(guestStdout)).toEqual(last(nodeStdout));
   // Before the rows: what the required modules print (`im.js`: its `import.meta.url`).
   const head = (out: string): string[] => out.trimEnd().split('\n').slice(0, -1);
   expect(head(guestStdout)).toEqual(head(nodeStdout));
 }
+
+/** CommonJS files Node fails to compile (and warns "Failed to load the ES module" for). */
+const CJS_SYNTAX_ROWS = ['./a.cjs', './e.cjs'];
 
 /** Node's "Failed to load the ES module" warning: absent in rifty (`backlog/runtime-js/cjs-esm-syntax-load-warning`). */
 function expectNodeWarnings(stderr: string, root: string): void {

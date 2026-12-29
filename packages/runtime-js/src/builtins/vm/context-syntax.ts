@@ -35,7 +35,7 @@ export interface Stop {
 
 export function acornStop(
   code: string,
-  sourceType: 'script' | 'commonjs',
+  sourceType: 'script' | 'commonjs' | 'module',
   [head, tail] = ['', ''],
 ): Stop | undefined {
   const tokens: Token[] = [];
@@ -114,6 +114,17 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
   if (starts) return find((text) => starts.test(text)) ?? at(next);
   const [, keyword] = /^(?:Cannot use |')(import|super)\b(?!\.)/.exec(message) ?? [];
   if (keyword) return find((text) => text.startsWith(keyword)) ?? at(next);
+  // V8 marks the dot of its first use.
+  const [, own] = /^Private field '(#.+)' must/s.exec(message) ?? [];
+  if (own) {
+    const use = tokens.find(
+      ({ type, start, end }, i) =>
+        type.label === 'privateId' &&
+        code.slice(start, end) === own &&
+        tokens[i - 1]?.type.label === '.',
+    );
+    if (use) return [use.start - 1, use.start];
+  }
   if (READ.test(message)) {
     const read = message.startsWith('Missing catch') ? tokens.at(-1) : before;
     return read ? [read.start, read.end] : at(next);
@@ -141,10 +152,9 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
 
 const lines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/);
 
-/** Node's head of a `SyntaxError`'s stack: the line V8 stopped on and a mark under it. */
-export function place(error: unknown, code: string, stop: Stop, script: Place): void {
-  if (!(error instanceof SyntaxError) || typeof error.stack !== 'string') return;
-  const [start, end] = marked(error.message, code, stop);
+/** The line V8 stopped on under its file's name, and a mark under it. */
+export function placeAbove(message: string, code: string, stop: Stop, script: Place): string {
+  const [start, end] = marked(message, code, stop);
   const before = lines(code.slice(0, start));
   const own = before[before.length - 1] ?? '';
   const [line = ''] = lines(code.slice(start));
@@ -153,8 +163,14 @@ export function place(error: unknown, code: string, stop: Stop, script: Place): 
   const mark =
     endColumn < own.length ? '' : own.replace(/[^\t]/g, ' ') + '^'.repeat(endColumn - own.length);
   const head = `${script.filename ?? 'evalmachine.<anonymous>'}:${before.length + (script.lineOffset ?? 0)}`;
+  return `${head}\n${own}${line}\n${mark}\n`;
+}
+
+/** Node's head of a `SyntaxError`'s stack. */
+export function place(error: unknown, code: string, stop: Stop, script: Place): void {
+  if (!(error instanceof SyntaxError) || typeof error.stack !== 'string') return;
   Object.defineProperty(error, 'stack', {
-    value: `${head}\n${own}${line}\n${mark}\n\n${error.stack}`,
+    value: `${placeAbove(error.message, code, stop, script)}\n${error.stack}`,
     writable: true,
     configurable: true,
   });

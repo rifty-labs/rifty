@@ -70,7 +70,7 @@ const c: ParityCase = {
     },
   },
   code: `
-    const kind = (e) => e instanceof SyntaxError || e?.code === 'SYNTAX_ERROR' ? 'syntax' : (String(e?.message).match(/missing-[xy]|c-fail/) ?? ['other'])[0];
+    const kind = (e) => e instanceof SyntaxError ? 'syntax' : (String(e?.message).match(/missing-[xy]|c-fail/) ?? ['other'])[0];
     const fmt = (r) => (r.status === 'fulfilled' ? 'ok' : kind(r.reason));
     const out = [];
     for (let n = 0; n < 4; n++) {

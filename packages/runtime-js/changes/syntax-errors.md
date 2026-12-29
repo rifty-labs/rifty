@@ -1,0 +1,2 @@
+- A file with a syntax error throws Node's `SyntaxError`: V8's words, and above them the file, the line and `^` (a CommonJS file's in `stack`, an ES module's in the fatal report). It was `ModuleLoadError: Failed to compile CJS module …` or `Failed to parse ESM source for …` with rifty's own frames.
+- A `.js` file of a package without `type` that has `export` and a syntax error is an ES module, as in Node.

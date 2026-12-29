@@ -346,45 +346,17 @@
       "stderr": "<root>/main.js:1\nPromise.reject(new Error('r'));\n               ^\n\nError: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "syntax-error-entry": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-closing-brace": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-brace-closed-later": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "wrapper-escape": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-dependency": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-missing-paren": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "syntax-error-entry": "node",
+    "stray-closing-brace": "node",
+    "stray-brace-closed-later": "node",
+    "wrapper-escape": "node",
+    "syntax-error-dependency": "node",
+    "syntax-error-missing-paren": "node",
     "module-not-found-entry": "node",
     "module-not-found-dependency": "node",
     "module-not-found-package": "node",
     "esm-throw": "node",
-    "esm-syntax-error": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.mjs',\n  importer: '<root>/main.mjs'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "esm-syntax-error": "node",
     "fs-callback-turn-order": "node",
     "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
@@ -1470,45 +1442,17 @@
       "stderr": "<root>/main.js:1\nPromise.reject(new Error('r'));\n               ^\n\nError: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "syntax-error-entry": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-closing-brace": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-brace-closed-later": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "wrapper-escape": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-dependency": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-missing-paren": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "syntax-error-entry": "node",
+    "stray-closing-brace": "node",
+    "stray-brace-closed-later": "node",
+    "wrapper-escape": "node",
+    "syntax-error-dependency": "node",
+    "syntax-error-missing-paren": "node",
     "module-not-found-entry": "node",
     "module-not-found-dependency": "node",
     "module-not-found-package": "node",
     "esm-throw": "node",
-    "esm-syntax-error": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to parse ESM source for <root>/main.mjs: Unexpected token (2:8) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.mjs',\n  importer: '<root>/main.mjs'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "esm-syntax-error": "node",
     "fs-callback-turn-order": "node",
     "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
@@ -2780,36 +2724,12 @@
       "stderr": "Error: r\n    at Object.<anonymous> (<root>/main.js:1:16)\n    at [eval]:1:295\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "syntax-error-entry": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected token ';'\n    at [eval]:1:196 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-closing-brace": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:279 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "stray-brace-closed-later": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Unexpected identifier 'console'\n    at [eval]:1:227 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "wrapper-escape": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: Single function literal required\n    at [eval]:1:243 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-dependency": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/lib/broken.js: Function statements require a function name\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/lib/broken.js',\n  importer: '<root>/lib/broken.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "syntax-error-missing-paren": {
-      "stdout": "",
-      "stderr": "ModuleLoadError: Failed to compile CJS module <root>/main.js: missing ) after argument list\n    at [eval]:1:198 {\n  code: 'SYNTAX_ERROR',\n  specifier: '<root>/main.js',\n  importer: '<root>/main.js'\n}\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "syntax-error-entry": "node",
+    "stray-closing-brace": "node",
+    "stray-brace-closed-later": "node",
+    "wrapper-escape": "node",
+    "syntax-error-dependency": "node",
+    "syntax-error-missing-paren": "node",
     "module-not-found-dependency": {
       "stdout": "",
       "stderr": "Error: Cannot find module './nope'\nRequire stack:\n- <root>/main.js\n- <root>/[eval]\n    at Object.<anonymous> (<root>/main.js:2:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js', '<root>/[eval]' ]\n}\n\nNode.js v24.16.0\n",

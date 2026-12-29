@@ -25,7 +25,7 @@
    isolate `esm-files-rows.ts` (16 rows, 6 pinned), parity
    `modules/extensionless-file-format`, `modules/extensionless-two-routes`, browser `extensionless-esm-bin.spec.ts`. Stays open:
    the pinned rows' owners — wasm ESM integration (compat modules.md "WebAssembly module
-   imports"), the CJS syntax-error shape (`runtime-js/module-compile-error-node-syntax-error`),
+   imports"),
    the `"type": "commonjs"` ESM-entry quirk
    (`runtime-js/esm-loader-node-divergences`).
    → I1 I4
@@ -33,8 +33,8 @@
 ## Open questions
 
 - Settled 2026-12-26 (manager, ADR-0445): Node's report with its place on every host; was deferred twice
-  (goal amends 2026-11-23). Left: the isolate's place (`runtime-js/isolate-fatal-report-header`), a syntax
-  error's class, message and place (`runtime-js/module-compile-error-node-syntax-error`).
+  (goal amends 2026-11-23). Left: the isolate's place (`runtime-js/isolate-fatal-report-header`). A syntax
+  error's class, message and place: Node's since 2026-12-29 (ADR-0445).
 
 - Settled (probe 2026-11-23): in the isolate every `require()` of an ES module
   fails `TypeError: URLConstructor is not a constructor` before the module runs
@@ -50,9 +50,6 @@
   `distribution/isolate-host-rejection-reason-copy`); ES module entry frames
   (landed 2026-12-26, ADR-0683); the isolate `require(esm)`
   `URLConstructor` failure (since PR #440 `ERR_REQUIRE_ESM`, compat isolate-host.md).
-
-- Deferred (goal amend 2026-11-23): the syntax-error report's class, message and place
-  (`runtime-js/module-compile-error-node-syntax-error`); the rows stay named compat rows.
 
 - Outside the report's frame contract by the manager's reading (2026-11-23,
   not the user's words; ADR-0571 §Not the user's words, accepted by the

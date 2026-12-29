@@ -65,7 +65,7 @@ const c: ParityCase = {
     'module cjs import: ReferenceError | require: [object Object] ["k"] k=cjs',
     'module ambiguous import: [object Module] [] | require: [object Object] []',
     'module shebang import: [object Module] ["k"] k=shebang-esm | require: [object Module] ["k"] k=shebang-esm',
-    'module wasm import: NotImplementedError | require: SYNTAX_ERROR',
+    'module wasm import: NotImplementedError | require: SyntaxError',
     'module esm.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Module] ["k"] k=esm',
     'module cjs.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Object] ["k"] k=cjs',
     // Node: import reads "commonjs", the CommonJS loader detects ESM and require()s it mid-load.
@@ -73,25 +73,22 @@ const c: ParityCase = {
     'commonjs cjs import: [object Module] ["default","module.exports"] | require: [object Object] ["k"] k=cjs',
     'commonjs ambiguous import: [object Module] ["default","module.exports"] | require: [object Object] []',
     'commonjs shebang import: ERR_REQUIRE_CYCLE_MODULE | require: [object Module] ["k"] k=shebang-esm',
-    'commonjs wasm import: SYNTAX_ERROR | require: SYNTAX_ERROR',
+    'commonjs wasm import: SyntaxError | require: SyntaxError',
     'commonjs esm.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Module] ["k"] k=esm',
     'commonjs cjs.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Object] ["k"] k=cjs',
     'typeless esm import: [object Module] ["k"] k=esm | require: [object Module] ["k"] k=esm',
     'typeless cjs import: [object Module] ["default","module.exports"] | require: [object Object] ["k"] k=cjs',
     'typeless ambiguous import: [object Module] ["default","module.exports"] | require: [object Object] []',
     'typeless shebang import: [object Module] ["k"] k=shebang-esm | require: [object Module] ["k"] k=shebang-esm',
-    'typeless wasm import: NotImplementedError | require: SYNTAX_ERROR',
+    'typeless wasm import: NotImplementedError | require: SyntaxError',
     'typeless esm.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Module] ["k"] k=esm',
     'typeless cjs.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Object] ["k"] k=cjs',
     '',
   ].join('\n'),
   // Declared (Node's side): no WebAssembly ESM integration, the import is that named gap (compat
-  // modules.md "WebAssembly module imports"); a CommonJS compile error is the loader's
-  // `ModuleLoadError` SYNTAX_ERROR (backlog runtime-js/module-compile-error-node-syntax-error).
+  // modules.md "WebAssembly module imports").
   nodeDeclared: (stdout) =>
-    stdout
-      .replace(/wasm import: \[object Module\] \[\]/g, 'wasm import: NotImplementedError')
-      .replace(/\bSyntaxError\b/g, 'SYNTAX_ERROR'),
+    stdout.replace(/wasm import: \[object Module\] \[\]/g, 'wasm import: NotImplementedError'),
 };
 
 export default c;
