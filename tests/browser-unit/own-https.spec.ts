@@ -53,7 +53,11 @@ test('HTTPS inside a project: clients of another process as in Node, Vite with `
     });
     const text = page.frameLocator('iframe[src="/preview/5199/"]').locator('#app');
     await expect(text).toHaveText('first', { timeout: 30_000 });
-    // Its hot update comes over a WebSocket of the same server.
+    // Its hot update comes over a WebSocket of the same server, and the page is heard there.
+    await expect(page.frameLocator('iframe[src="/preview/5199/"]').locator('#told')).toHaveText(
+      'hello, too',
+      { timeout: 30_000 },
+    );
     await writeOwnerFile(page, '/scratch/text.js', "export const text = 'second';\n");
     await expect(text).toHaveText('second', { timeout: 30_000 });
   } finally {
