@@ -4,7 +4,7 @@
  * kill or a terminate closes what it left open, as a kernel does.
  */
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
-import type { FsSync, OpenFile, VfsMutationGuard } from '@riftydev/vfs';
+import type { FsStat, FsSync, OpenFile, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, dirname, guardVfsMutations } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
@@ -52,26 +52,31 @@ function fileOf(caller: SyncRpcCallerContext | undefined, id: number): OpenFile 
 
 /**
  * What an open for writing meets: a plain file it may take, a free name it may make, or anything else
- * (a link, a directory, a socket, a name `O_EXCL` refuses, no directory for it, a refusal).
+ * (a link, a directory, a socket, a refusal). `O_EXCL`'s `EEXIST` and `ENOENT` are thrown: were they the
+ * caller's to find, a name let go meanwhile would be made by it over another program's new file.
  */
 function writeTarget(
   vfs: FsSync,
   path: string,
   { create, exclusive }: FsOpenForWrite,
 ): 'file' | 'free' | 'other' {
+  const missing = (error: unknown) => error instanceof VfsError && error.code === 'ENOENT';
+  let there: FsStat;
   try {
-    const { isFile, socket } = vfs.statSync(path);
-    return isFile && socket === undefined && !exclusive ? 'file' : 'other';
+    there = vfs.statSync(path);
   } catch (error) {
-    if (!create || !(error instanceof VfsError) || error.code !== 'ENOENT') return 'other';
+    if (!create || !missing(error)) return 'other';
+    if (!exclusive) return 'free';
+    // `O_EXCL` walks to its directory before the guard is asked.
+    try {
+      return vfs.lstatSync(dirname(path)).isDirectory ? 'free' : 'other';
+    } catch (refusal) {
+      if (missing(refusal)) throw new VfsError('ENOENT', path);
+      return 'other';
+    }
   }
-  // `O_EXCL` walks to its directory before the guard is asked.
-  if (!exclusive) return 'free';
-  try {
-    return vfs.lstatSync(dirname(path)).isDirectory ? 'free' : 'other';
-  } catch {
-    return 'other';
-  }
+  if (exclusive) throw new VfsError('EEXIST', path);
+  return there.isFile && there.socket === undefined ? 'file' : 'other';
 }
 
 export function installFsFdHandlers(
@@ -135,10 +140,14 @@ export function installFsFdHandlers(
         } else {
           done = guardVfsMutations(guard, [{ kind: 'write', path }], () => {
             caller?.detached?.throwIfAborted();
-            // Another program's file, made while the guard held this one.
-            if (writeTarget(vfs, path, write) !== 'free') return null;
-            vfs.writeFileSync(path, new Uint8Array(), write.mode);
-            return put(vfs.openFileSync(path));
+            // Another program may have made the file while the guard held this open: that one is taken.
+            const now = writeTarget(vfs, path, write);
+            if (now === 'other') return null;
+            if (now === 'free') vfs.writeFileSync(path, new Uint8Array(), write.mode);
+            const file = vfs.openFileSync(path);
+            const reply = put(file);
+            if (now === 'file' && write.truncate) file.truncateSync(0);
+            return reply;
           });
         }
         return done instanceof Promise ? done.catch(refused) : done;

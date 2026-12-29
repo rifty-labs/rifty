@@ -75,12 +75,12 @@ it('a plain path: one exchange, whether the file is made, emptied or taken', asy
   }
 });
 
-it('a refusal or a link: that exchange, then the separate calls', async () => {
+it('`x` refused: that exchange; another refusal or a link: then the separate calls', async () => {
   const rows = {
-    '/p/f wx': 'fs.open,fs.lstat,fs.lstat',
+    '/p/f wx': 'fs.open',
     '/p/none r+': 'fs.open,fs.stat',
     '/p/d r+': 'fs.open,fs.stat',
-    '/p/none/x wx': 'fs.open,fs.lstat,fs.lstat,fs.lstat',
+    '/p/none/x wx': 'fs.open',
     '/p/lf r+': 'fs.open,fs.stat,fs.stat,fs.readlink,fs.stat,fs.open,fs.open,fs.readlink,fs.open',
     '/p/ld/n w':
       'fs.open,fs.stat,fs.stat,fs.readlink,fs.stat,fs.writeChunk,fs.writeChunk,fs.readlink,fs.writeChunk,fs.open,fs.open,fs.readlink,fs.open',

@@ -79,6 +79,8 @@ async function guest(oneExchange: boolean) {
   if (!oneExchange) Object.defineProperty(view, 'openForWriteSync', { value: undefined });
   setSyncMirror(view);
   const fs = loadBuiltin('fs') as unknown as Fs;
+  // The first look at a directory only the namespace shows makes its private entry at the owner; not an open's.
+  for (const shown of ['/home', '/usr']) fs.statSync(shown);
   fs.writeFileSync('/home/project/f', 'OLD');
   fs.mkdirSync('/home/project/node_modules/pkg', { recursive: true });
   fs.mkdirSync('/tmp/d');

@@ -66,7 +66,7 @@ export interface FsOpenForWrite {
 /**
  * `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). With `write` it is
  * the look, the create or the truncate, and the open; `null` = anything but a plain file or a free name
- * is there: nothing changed, no guard was asked, the caller's separate calls answer.
+ * is there: nothing changed, the caller's separate calls answer. `O_EXCL` refused is the answer itself.
  */
 export interface FsOpenRequest {
   readonly path: string;

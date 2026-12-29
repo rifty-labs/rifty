@@ -155,6 +155,39 @@ describe('another guest between any two exchanges of an open', () => {
       expect([at, answers.sort()]).toEqual([at, ['EEXIST open', 'ok']]);
     }
   });
+
+  // A lock file: `wx` is refused, its holder lets go, another takes it. The refusal is the answer.
+  it.each([
+    ['held by a third', (s: FsSync) => s.writeFileSync('/dir/lock', bytes('HELD'))],
+    ['in no directory yet', (s: FsSync) => s.rmSync('/dir', { recursive: true })],
+  ])("'wx' of a name %s, free and taken by another meanwhile: exactly one has it", (_, before) => {
+    const rows: string[] = [];
+    for (let freed = 1; freed <= 6; freed++)
+      for (let taken = freed; taken <= 7; taken++) {
+        const { store, guest } = owner();
+        store.mkdirSync('/dir', {});
+        before(store);
+        const answers: string[] = [];
+        const lock = (view: FsSync) => {
+          setSyncMirror(view);
+          answers.push(code(() => fs.closeSync(fs.openSync('/dir/lock', 'wx'))));
+        };
+        const two = guest().fs;
+        const one: FsSync = guest((exchange) => {
+          if (exchange === freed) {
+            store.mkdirSync('/dir', { recursive: true });
+            store.rmSync('/dir/lock', { force: true });
+          }
+          if (exchange !== taken) return;
+          lock(two);
+          setSyncMirror(one);
+        }).fs;
+        lock(one);
+        if (answers.filter((answer) => answer === 'ok').length > 1)
+          rows.push(`freed ${freed} taken ${taken}`);
+      }
+    expect(rows).toEqual([]);
+  });
 });
 
 describe('under the owner’s guard', () => {
@@ -188,8 +221,11 @@ describe('under the owner’s guard', () => {
     const { open } = guest();
     const row = (path: string, write: Partial<FsOpenForWrite>) => {
       asked.length = 0;
-      const reply = open(path, write);
-      return `${reply === null ? 'separate calls' : 'opened'}: ${asked.join()}`;
+      let answer = 'opened';
+      const refusal = code(() => {
+        if (open(path, write) === null) answer = 'separate calls';
+      });
+      return `${refusal === 'ok' ? answer : refusal.split(' ')[0]}: ${asked.join()}`;
     };
     expect([
       row('/n', {}),
@@ -206,10 +242,10 @@ describe('under the owner’s guard', () => {
       'opened: write /f',
       'opened: ',
       'opened: ',
+      'EEXIST: ',
       'separate calls: ',
       'separate calls: ',
-      'separate calls: ',
-      'separate calls: ',
+      'ENOENT: ',
       'separate calls: ',
     ]);
     expect([store.statSync('/n').mode, read(store, '/f')]).toEqual([0o640, '']);
@@ -235,14 +271,28 @@ describe('under the owner’s guard', () => {
     expect([read(store, '/n'), held]).toEqual(['', []]);
   });
 
-  it('held while another makes the file: it is not emptied, `x` leaves it to the separate calls', async () => {
-    const { store, asked, held, guest, free } = guarded();
-    const { open } = guest();
-    const replies = [open('/n', {}), open('/n', { exclusive: true })];
-    store.writeFileSync('/n', bytes('THEIRS'));
+  it('held while another makes the file: that one is opened, emptied only by `O_TRUNC`; `x` is `EEXIST`', async () => {
+    for (const [truncate, left] of [
+      [false, 'THEIRS'],
+      [true, ''],
+    ] as const) {
+      const { store, asked, held, guest, free } = guarded();
+      const { open } = guest();
+      const [plain, exclusive] = [open('/n', { truncate }), open('/n', { exclusive: true })];
+      store.writeFileSync('/n', bytes('THEIRS'));
+      free();
+      expect(await plain).toMatchObject({ ino: store.statSync('/n').metadata?.ino });
+      await expect(exclusive).rejects.toMatchObject({ code: 'EEXIST', path: '/n' });
+      expect([asked, read(store, '/n'), held]).toEqual([['write /n', 'write /n'], left, ['/n']]);
+    }
+  });
+
+  it('held while a directory comes there: the separate calls answer, nothing changed', async () => {
+    const { store, held, guest, free } = guarded();
+    const made = guest().open('/n', { truncate: true });
+    store.mkdirSync('/n', {});
     free();
-    expect(await Promise.all(replies)).toEqual([null, null]);
-    expect([asked, read(store, '/n'), held]).toEqual([['write /n', 'write /n'], 'THEIRS', []]);
+    expect([await made, held]).toEqual([null, []]);
   });
 
   it('refused after the change (a publication that failed): its error, no file left open', async () => {
