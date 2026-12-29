@@ -70,7 +70,7 @@
     {
       "surface": "Direct CommonJS and ESM loading",
       "status": "partial",
-      "notes": "The namespace of sass-embedded through require() and import(). One list of ESM names serves every version: a name a version lacks is there as `undefined` (`SassModule` through 1.100.0, `renderSync` in 2.x). Through 1.77.8 CommonJS also has `SassBoolean`, which the native package lacks."
+      "notes": "The namespace of sass-embedded through require() and import(). One list of ESM names serves every version: a name a version lacks is there as `undefined` (`SassModule` through 1.100.0, `renderSync` in 2.x). Through 1.77.8 CommonJS also has `SassBoolean`, which the native package lacks. In 2.x `import sass from` works, natively it is a `SyntaxError` (no default export)."
     },
     {
       "surface": "Compile and initialized compiler lifecycle",
@@ -80,12 +80,12 @@
     {
       "surface": "Modern importers, logger, source maps, and errors",
       "status": "partial",
-      "notes": "The finite Node oracle covers sync/async importers, containingUrl, warnings/deprecations, source-map bytes, sassMessage, and spans. The text of an error or a warning names a file of the project by its absolute path or from the current directory; the native package writes it from its own Dart directory (`../../../../src/app.scss`): `backlog/npm-client/sass-embedded-paths-in-messages`."
+      "notes": "The finite Node oracle covers sync/async importers, containingUrl, warnings/deprecations, source-map bytes, sassMessage, and spans. `compile()` of a missing file throws an error that is no `sass.Exception`; what a custom function or an importer throws lacks the native `Error: ` before its text; a function that returns a `CalculationOperation` fails before 1.100.0. The text of an error or a warning names a file of the project by its absolute path or from the current directory; the native package writes it from its own Dart directory (`../../../../src/app.scss`): `backlog/npm-client/sass-embedded-errors-as-native`."
     },
     {
       "surface": "Legacy render API",
-      "status": "supported",
-      "notes": "renderSync output, stats keys, and legacy-js-api deprecation match the exact Node oracle."
+      "status": "partial",
+      "notes": "renderSync output, stats keys, and legacy-js-api deprecation match the exact Node oracle. With `outFile` and `sourceMap` the map names its sources by `file:` URLs, natively by relative paths; the error of a missing file has `status` 3 without `file` and `line`, natively 1 with them."
     },
     {
       "surface": "Vite 7.3.6 SCSS dev, HMR, and build",
@@ -142,7 +142,7 @@
     "tests/browser-unit/sass-network-measurement.spec.ts"
   ],
   "limitations": [
-    "The full differential runs in the suite for 1.100.0 and 1.108.2; 1.77.8, 1.85.1, 1.90.0, 1.97.3, 1.109.0, 2.0.1 and 2.3.0 were compared on Node v24.16.0 once, with the differences named above.",
+    "The full differential runs in the suite for 1.100.0 and 1.108.2. By hand on Node v24.16.0: 1.77.8, 1.85.1, 1.90.0, 1.97.3, 1.109.0, 2.0.1 and 2.3.0, with the differences named above.",
     "Supported rows are proven by the exact Node differential and real Chromium Vite acceptance; named unsupported surfaces remain explicit failures.",
     "The sync-compile async-importer deadlock is an explicit deliberate divergence, never a parity claim."
   ]

@@ -1,9 +1,3 @@
-/**
- * Every package rifty puts a twin beside, with `overrides` on either name and with the project's own
- * copy of the twin or of what it depends on: the install ends, the project's packages are where and
- * what npm 11.21.3 makes them, the twin has the version its package runs on. The set is rifty's own (recipes and companions): a new substitution without versions here
- * is red. Metadata is synthetic, npm and rifty read the same.
- */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RegistryClient, install } from '@riftydev/npm-client';
@@ -15,6 +9,13 @@ import {
 import { MemoryVfs } from '@riftydev/vfs';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+/**
+ * Every package rifty puts a twin beside, with `overrides` on either name and with the project's own
+ * copy of the twin or of what it depends on: the install ends, the project's packages are where and
+ * what npm 11.21.3 makes them, the twin has the version its package runs on. The set is rifty's own (recipes and companions): a new substitution without versions here
+ * is red. Metadata is synthetic, npm and rifty read the same.
+ */
+import sass from '../../tools/shadow-registry/src/fixtures/sass-1.100.0-registry.json';
 import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
 type Entries = Readonly<Record<string, { readonly version: string }>>;
@@ -44,8 +45,10 @@ const VERSIONS: Readonly<Record<string, readonly [string, string]>> = {
   bcryptjs: ['3.0.3', '2.4.3'],
 };
 
-/** What rifty checks of a twin's metadata before it takes it. */
+/** What a twin depends on; where rifty checks it first, as the recipe has it. */
 function fieldsOf(name: string): object {
+  if (name === 'sass')
+    return { dependencies: sass.dependencies, optionalDependencies: sass.optionalDependencies };
   for (const { acquisition } of recipes) {
     if (acquisition.kind !== 'registry' || acquisition.name !== name) continue;
     const its = acquisition.dependencyProjection;

@@ -1,9 +1,9 @@
 ---
 area: npm-client
 status: draft
-title: sass-embedded names a project's file in messages as the native package does
+title: sass-embedded reports errors, and its legacy API answers, as the native package does
 created: 2026-12-29
-why: the text of a Sass error or warning differs from Node's wherever it names a file of the project; a test or tool that compares or parses that text sees another path
+why: the text of a Sass error differs from Node's wherever it names a file of the project, a missing stylesheet is no `sass.Exception`, and `renderSync` writes another source map; a tool that parses or tests these sees something else
 sources: [ADR-0344, docs/public/compat/sass-embedded.md]
 code: [tools/shadow-registry/src/internal/catalog-source.ts, tools/shadow-registry/src/test-sass-contract-probe.ts]
 ---
@@ -24,6 +24,16 @@ writes a path from there, or the absolute one where that has fewer parts (`/tmp/
 longest path. `absoluteFirstFrame` of the facade makes the first frame absolute and leaves the others: the transcripts
 it was measured on have their file outside the project (`/contract/compiler.scss`), where both spell it absolute. CSS,
 source maps, `loadedUrls`, `span` and `sassMessage` are equal.
+
+Also differ (review of #2050, same Node, 60 calls on ten versions):
+
+| call | native | facade |
+|---|---|---|
+| `compile('missing.scss')`, 1.90.0 and later | `sass.Exception` with `span.url` | an error with an empty `name`, not `instanceof sass.Exception` |
+| an error thrown by a custom function or an importer | `Error: mine` | `mine` |
+| `renderSync({ file, outFile, sourceMap: true })` | `sources: ["../src/app.scss"]` | `sources: ["file:///…/src/app.scss"]` |
+| `renderSync` of a missing file | `status` 1, `file`, `line` | `status` 3 without them |
+| a function that returns `SassCalculation.calc(new CalculationOperation(…))`, 1.77.8 and 1.90.0 | `calc(1px + 2%)` | `TypeError`; from 1.100.0 equal |
 
 Without a `logger` Sass writes the warnings to stderr itself, so the facade does not see them; what the native one
 writes there was not compared.
