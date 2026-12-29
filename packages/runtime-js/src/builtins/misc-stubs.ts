@@ -89,13 +89,10 @@ function refusedModule(
 /** Node's module, with Node's `url()` answer when no inspector listens: rifty has none to open. */
 const refusedInspector = (id: string, members: Parameters<typeof lateMembers>[0]) =>
   Object.assign(
-    refusedModule(
-      id,
-      ['open', 'close', 'url', 'waitForDebugger'],
-      ['console', 'Network', 'NetworkResources', 'DOMStorage'],
-    ),
+    refusedModule(id, ['open', 'close', 'url', 'waitForDebugger'], ['console']),
     { url },
     lateMembers(members, 'Session'),
+    refusedModule(id, [], ['Network', 'NetworkResources', 'DOMStorage']),
   );
 function url(): undefined {}
 export const inspector = refusedInspector('inspector', (all) => all.inspector);
