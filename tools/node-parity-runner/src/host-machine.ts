@@ -1,8 +1,9 @@
 /**
  * What this harness host gives a guest beyond the VFS (ADR-0595): its `/bin/sh` is the rifty
- * shell, and as a Node host its engine's heap reading is `node:v8`'s (AGENTS §Fidelity, OS
- * readings). Returns the undo.
+ * shell, and as a Node host its engine's heap reading is `node:v8`'s and the room of its store the
+ * real disk's (AGENTS §Fidelity, OS readings). Returns the undo.
  */
+import { statfsSync } from 'node:fs';
 import { getHeapStatistics } from 'node:v8';
 import {
   installChildCommandExecutor,
@@ -11,6 +12,7 @@ import {
   installRuntimeJsFsHandlers,
 } from '@riftydev/runtime-js';
 import { syncMirror } from '@riftydev/vfs';
+import { setStoreSpace } from '@riftydev/vfs/internal';
 import {
   getKernelDispatcher,
   globalProcessManager,
@@ -30,9 +32,14 @@ export function installHarnessHostMachine(): () => void {
   installEngineHeapStatistics(() => ({ ...getHeapStatistics() }));
   const { memoryUsage } = process;
   installEngineMemoryUsage(() => memoryUsage());
+  setStoreSpace(() => {
+    const { bsize, blocks, bavail } = statfsSync('/');
+    return { quota: blocks * bsize, usage: (blocks - bavail) * bsize };
+  });
   return () => {
     installEngineHeapStatistics(null);
     installEngineMemoryUsage(null);
+    setStoreSpace(null);
     installChildCommandExecutor(null);
   };
 }
