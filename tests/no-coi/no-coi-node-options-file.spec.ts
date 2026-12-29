@@ -58,11 +58,11 @@ test('an option, --check and a FileHandle as on Node; a program without them rea
   await same('--check', 'ok.js');
   if (browserName === 'chromium') expect(requests).toContain('node-options');
   await same('--check', 'broken.js');
+  await same('flags.cjs');
   // Refused here as before (compat process.md): by its own name, not by a file's.
   const sync = await run(page, 'node sync.cjs');
-  expect(sync.exitCode).toBe(1);
+  expect(sync).toMatchObject({ status: 'failed', exitCode: null });
   expect(sync.stderr).toContain('Not implemented: child_process.spawnSync');
-  await same('flags.cjs');
 });
 
 test('files that do not come fail the call by name; the next program reads again', async ({
