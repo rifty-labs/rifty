@@ -45,13 +45,16 @@ function readName(
   return (path) => take(pieces, path, wholePath ? from : path.lastIndexOf('/') + 1);
 }
 
-/** A pattern of the `.gitattributes` in `dir` ('' or with a `/` at its end), for paths of files below it. */
+/** A pattern of the `.gitattributes` in `dir` ('' or with a `/` at its end), for paths of files below it.
+ * One that begins with `!` or names a directory takes none. */
 export function attributePattern(
-  pattern: string,
+  pattern: string | Uint8Array,
   dir: string,
   fold: boolean,
 ): ((path: string) => boolean) | undefined {
-  const matches = readName(byteText(pattern), byteText(dir).length, fold);
+  const text = byteText(pattern);
+  if (text.startsWith('!') || text.endsWith('/')) return undefined;
+  const matches = readName(text, byteText(dir).length, fold);
   return matches && ((path) => matches(pathText(path, fold)));
 }
 

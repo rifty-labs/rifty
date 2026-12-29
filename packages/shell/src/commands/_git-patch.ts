@@ -85,9 +85,8 @@ function isNoTime(raw: string): boolean {
   return (day === '1970-01-01' ? 0 : -1440) + Number(hour) * 60 + Number(minute) === east;
 }
 
-export function unquote(raw: string): string {
-  if (!raw.startsWith('"')) return raw;
-  if (!raw.endsWith('"')) throw new NotImplementedError('git.apply.path');
+/** The bytes of a name in C quotes; undefined: git takes it for no such name. */
+export function unquoteBytes(raw: string): Uint8Array | undefined {
   const bytes: number[] = [];
   const escapes: Record<string, number> = {
     a: 7,
@@ -106,12 +105,17 @@ export function unquote(raw: string): string {
     if (code === undefined) bytes.push(...encoder.encode(m[0]));
     else if (code.length === 3) bytes.push(Number.parseInt(code, 8));
     else if (Object.hasOwn(escapes, code)) bytes.push(escapes[code]!);
-    else throw new NotImplementedError('git.apply.path');
+    else return undefined;
   }
+  return Uint8Array.from(bytes);
+}
+
+function unquote(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  const bytes = raw.endsWith('"') ? unquoteBytes(raw) : undefined;
+  if (!bytes) throw new NotImplementedError('git.apply.path');
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      Uint8Array.from(bytes),
-    );
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new NotImplementedError('git.apply.path');
   }

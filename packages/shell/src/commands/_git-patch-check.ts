@@ -19,7 +19,7 @@ export async function checkPatchRoundTrip(
     refuse('core.autocrlf');
   if ((await g.getConfig('core.attributesfile', 'true')) !== undefined)
     refuse('core.attributesFile');
-  if ((await g.getConfig('core.eol', 'true')) === 'crlf') refuse('core.eol');
+  const crlf = (await g.getConfig('core.eol', 'true'))?.toLowerCase() === 'crlf';
   const files = new Set(await g.listNamed());
   const changed = new Set<string>();
   // An old path that no longer occurs in the index can still obstruct a backup.
@@ -42,19 +42,21 @@ export async function checkPatchRoundTrip(
     if (lstatOrNull(fs, joinPath(root, name))?.isDirectory)
       refuse('git.stash.directory-replacement');
   const local = await g.worktreeChanges();
-  // Its own `add` and `restore` name the files, after the edits are hidden.
-  for (const name of [...changed, ...local.map(({ filepath }) => filepath)])
-    assertNoPattern(name, 'add');
+  // It hides the edits of what is staged too, and names those files to `restore` and `add`.
+  const hidden = local.filter(({ filepath }) => changed.has(filepath));
+  for (const name of changed) assertNoPattern(name, 'add');
   await assertOnlyNamed(
     g,
     'restore',
-    local.map(({ filepath }) => filepath),
+    hidden.map(({ filepath }) => filepath),
     (path) => path,
   );
   const indexed = new Map(local.map(({ filepath, before }) => [filepath, before?.bytes] as const));
   const paths = [...new Set([...changed, ...indexed.keys()])];
-  const rules = local.filter(({ filepath }) => basename(filepath) === '.gitattributes');
-  for (const { filepath, after } of rules) if (after && after.mode >> 12 !== 8) refuse(filepath);
+  for (const { filepath, after } of local)
+    if (basename(filepath) === '.gitattributes' && after && after.mode >> 12 !== 8)
+      refuse(filepath);
+  const rules = hidden.filter(({ filepath }) => basename(filepath) === '.gitattributes');
   const said = [...(await attributesOf(g, fs, root, paths))];
   // The rules of the index stand while the edits are hidden.
   if (rules.length)
@@ -68,7 +70,7 @@ export async function checkPatchRoundTrip(
       )),
     );
   for (const [file, attributes] of said) {
-    const change = conversion(attributes);
+    const change = conversion(attributes, crlf);
     if (change === 'other') refuse(`.gitattributes: ${file}`);
     if (change === 'none') continue;
     const path = joinPath(root, file);
@@ -86,14 +88,14 @@ const hasCRLF = (data: Uint8Array) => {
 };
 
 /** What git does with CRLF of such a file; `other`: it may write other bytes to the disk or the index. */
-function conversion(attributes: Attributes): 'none' | 'lf' | 'auto' | 'other' {
+function conversion(attributes: Attributes, crlf: boolean): 'none' | 'lf' | 'auto' | 'other' {
   if (attributes.get('ident') === true) return 'other';
   if (['filter', 'working-tree-encoding'].some((name) => typeof attributes.get(name) === 'string'))
     return 'other';
   if (attributes.has('crlf')) return 'other'; // the old name of `text`
   const [text, eol] = [attributes.get('text'), attributes.get('eol')];
   if (text === false || (text === undefined && eol === undefined)) return 'none';
-  if ((eol !== undefined && eol !== 'lf') || (typeof text === 'string' && text !== 'auto'))
+  if ((eol === undefined ? crlf : eol !== 'lf') || (typeof text === 'string' && text !== 'auto'))
     return 'other';
   return text === 'auto' ? 'auto' : 'lf';
 }

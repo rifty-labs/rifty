@@ -132,6 +132,11 @@ describe('names with brackets, beside git', () => {
       [(r) => dirty(r).write('app/s/page.tsx', 'new\n'), ['add', '-u', PAGE]],
       [(r) => dirty(beside(r)).rm('app/s/page.tsx'), ['add', PAGE]],
       [users('r'), ['add', USER]],
+      // A set holds bytes: `[é]` takes no `é`.
+      [(r) => r.write('p/[é].js', '1\n').write('p/é.js', 'mine\n'), ['add', 'p/[é].js']],
+      [(r) => r.write('p/[имя].js', '1\n').write('p/я.js', 'mine\n'), ['add', 'p/[имя].js']],
+      [(r) => r.write('p/[é][é].js', '1\n').write('p/é.js', 'mine\n'), ['add', 'p/[é][é].js']],
+      [(r) => r.write('p/[x][.js', '1\n').write('p/x[.js', 'mine\n'), ['add', 'p/[x][.js']],
       [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', PAGE]],
       [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', '-f', '--', PAGE]],
     ];

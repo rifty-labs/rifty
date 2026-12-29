@@ -1,6 +1,6 @@
 import { attributePattern, configBoolean, type makeGit } from '@riftydev/git';
 import { basename, joinPath } from '@riftydev/vfs/internal';
-import { unquote } from './_git-patch.ts';
+import { unquoteBytes } from './_git-patch.ts';
 import { type commandFileSystem, lstatOrNull } from './_shared.ts';
 
 /** `name`: true, `-name`: false, `name=value`: the value. */
@@ -19,26 +19,26 @@ function readWord(word: string): Word | undefined {
   return [name, sign === '-' ? false : sign === '!' ? undefined : (value ?? true)];
 }
 
-/** gitattributes(5): the patterns of gitignore, but none that begins with `!` or ends with `/`. */
+/** gitattributes(5). */
 function readRules(rules: Rules, text: string, dir: string, macros: boolean, fold: boolean): void {
   for (const line of text.replace(/^\ufeff/, '').split('\n')) {
-    const [, quoted, bare = '', rest = ''] =
-      /^[ \t\r]*(?:("(?:[^"\\]|\\.)*")(?=[ \t\r]|$)|([^ \t\r]+))(.*)$/s.exec(line) ?? [];
-    if (!quoted && (!bare || bare.startsWith('#'))) continue;
+    const quoted = /^[ \t\r]*("(?:[^"\\]|\\.)*")(.*)$/s.exec(line);
+    const name = quoted && unquoteBytes(quoted[1] as string);
+    const [, bare = '', after = ''] = /^[ \t\r]*([^ \t\r]+)(.*)$/s.exec(line) ?? [];
+    if (!name && (!bare || bare.startsWith('#'))) continue;
+    const rest = name ? (quoted[2] ?? '') : after;
     const words = rest
       .split(/[ \t\r]+/)
       .filter((word) => word !== '')
       .map(readWord);
     if (words.includes(undefined)) continue;
-    const macro = /^\[attr\](.*)$/.exec(bare)?.[1];
+    const macro = name ? undefined : /^\[attr\](.*)$/.exec(bare)?.[1];
     if (macro !== undefined) {
-      const name = macro || words.shift()?.[0];
-      if (macros && name) rules.macros.set(name, words as Word[]);
+      const called = macro || words.shift()?.[0];
+      if (macros && called) rules.macros.set(called, words as Word[]);
       continue;
     }
-    const pattern = quoted ? unquote(quoted) : bare;
-    if (pattern.startsWith('!') || pattern.endsWith('/')) continue;
-    const matches = attributePattern(pattern, dir, fold);
+    const matches = attributePattern(name ?? bare, dir, fold);
     if (matches) rules.lines.push({ dir, matches, words: words as Word[] });
   }
 }
@@ -83,7 +83,7 @@ export async function attributesOf(
       const found = new Map<string, string | boolean | undefined>();
       // From the strongest: the first word on an attribute stands, also `!name`.
       const take = (words: readonly Word[]) => {
-        for (const [name, value] of words.toReversed()) {
+        for (const [name, value] of [...words].reverse()) {
           if (found.has(name)) continue;
           found.set(name, value);
           if (value === true) take(rules.macros.get(name) ?? []);

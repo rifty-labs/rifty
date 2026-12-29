@@ -35,7 +35,7 @@ it.each<[string, Record<string, string>, boolean?]>([
   [
     'quotes and escapes',
     {
-      '': '"a b.js" m1\n"src/\\303\\251.js" m1\n"x\\"q.js" m1\n"back\\\\\\\\s.js" m1\n\\#h.js m1\n"a.js m2\n',
+      '': '"a b.js" m1\n"src/\\303\\251.js" m1\n"x\\"q.js" m1\n"back\\\\\\\\s.js" m1\n\\#h.js m1\n"a.js m2\n"\\377.js" m2\n"\\[id\\].js" m1\n"src/\\*.js" m1\n',
     },
   ],
   [

@@ -202,6 +202,59 @@ it('a deleted pages/[id].js beside pages/i.js stops nothing', async () => {
   );
   expect(rifty).toEqual(git);
 });
+it.each([
+  ['CRLF', '* text', 128],
+  ['crlf', '* text=auto', 128],
+  ['crlf', '* text eol=lf', 0],
+  ['crlf', '* -text', 0],
+])('core.eol %s with %s', async (eol, rules, code) => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .git('config', 'core.eol', eol)
+        .write('.gitattributes', `${rules}\n`)
+        .git('add', '-A')
+        .write('x', '2\n'),
+    [['diff', '--staged', '--raw', '-z']],
+  );
+  if (code) expect(rifty.said).toMatchObject([{ code, out: '' }]);
+  else expect(rifty).toEqual(git);
+});
+it('a local pages/[id].js beside pages/i.js, not staged, stops nothing', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('pages/[id].js', '1\n')
+        .write('pages/i.js', '1\n')
+        .git('add', '-A')
+        .git('commit', '-qm', 'pages')
+        .write('pages/[id].js', '2\n')
+        .write('x', '1\n')
+        .git('add', 'x')
+        .write('x', '2\n'),
+    [['diff', '--staged', '--raw', '-z']],
+  );
+  expect(rifty).toEqual(git);
+});
+it('a rule of the index beside a local one below it', async () => {
+  const { rifty } = await session(
+    (r) =>
+      r
+        .write('.gitattributes', '*.js -ident\n')
+        .write('sub/.gitattributes', '*.js -ident\n')
+        .write('sub/a.js', '1\n')
+        .git('add', '-A')
+        .git('commit', '-qm', 'rules')
+        .write('.gitattributes', '*.js ident\n')
+        .write('sub/a.js', '2\n')
+        .git('add', '-A')
+        .write('.gitattributes', '# local\n')
+        .write('sub/.gitattributes', '# local\n')
+        .write('sub/a.js', '3\n'),
+    [['diff', '--staged', '--raw', '-z']],
+  );
+  expect(rifty.said).toMatchObject([{ code: 128, out: '' }]);
+});
 it('the rules in the index count too: they stand while the edits are hidden', async () => {
   const rules = (inIndex: string, onDisk: string) => (r: Repo) =>
     r

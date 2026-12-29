@@ -12,7 +12,6 @@ import type { CommandContext } from '../types.ts';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
-import { escapeRegExp } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -85,12 +84,10 @@ export async function alsoNamed(
   for (const each of bracketed) {
     const { path, level } = bracketsOf(each, mapPathspec, verb);
     const names = segmentsOf(path);
-    const source = names.map((name, at) =>
-      at < level ? escapeRegExp(name) : patternSource(name, { path: true, git: true }),
-    );
-    const pattern = new RegExp(`^${source.join('/')}$`, 'u');
+    const typedAt = names.slice(0, level).map((name) => `${name}/`);
+    const takes = readPathPattern(names.join('/'), typedAt.join(''), false);
     for (const name of new Set(all))
-      if (name !== path && pattern.test(name)) others.push([each, name]);
+      if (!pathspecMatch(name, path) && takes(name)) others.push([each, name]);
   }
   return others;
 }
