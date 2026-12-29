@@ -3,6 +3,7 @@
  * connection to a host outside is the page fetch's (ADR-0181).
  */
 import {
+  Duplex,
   NotImplementedError,
   checkSecureContext,
   connectHttpTls,
@@ -84,6 +85,21 @@ function early(args: unknown[], make: () => object): object | undefined {
   );
 }
 
+/** The page's own TLS to a host outside is a stream of rifty's `net` with `secureConnecting`: a `TLSSocket` too. */
+function meetOutside(TLSSocket: { prototype: object }): void {
+  Object.defineProperty(TLSSocket, Symbol.hasInstance, {
+    value(this: { prototype: object }, value: unknown) {
+      return (
+        // Not a program's class made of it.
+        (this.prototype === TLSSocket.prototype &&
+          value instanceof Duplex &&
+          'secureConnecting' in value) ||
+        Function.prototype[Symbol.hasInstance].call(this, value)
+      );
+    },
+  });
+}
+
 let originals: Tls | undefined;
 export function createTls(): Tls {
   let own: Tls | undefined;
@@ -98,6 +114,7 @@ export function createTls(): Tls {
     }
     const tls = asset().tls();
     // Node's, before the places its code reads are a module's of ours: this one's now, an earlier program's before.
+    if (!originals) meetOutside(tls.TLSSocket as { prototype: object });
     originals ??= Object.defineProperties({}, Object.getOwnPropertyDescriptors(tls)) as Tls;
     own = originals;
     for (const name of READ)
