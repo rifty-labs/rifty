@@ -114,11 +114,7 @@ export class SnapshotFs {
     if (frame.ownerEpoch !== this.#ownerEpoch) return;
     if (frame.root !== this.#root) return;
     if (frame.type !== 'snapshot') {
-      if (
-        this.#treeRevision === null ||
-        frame.treeRevision <= this.#treeRevision ||
-        (frame.type === 'file-update' && frame.treeRevision !== this.#treeRevision + 1)
-      ) {
+      if (this.#treeRevision === null || frame.treeRevision <= this.#treeRevision) {
         throw new Error(`${frame.type} does not follow the bound snapshot`);
       }
       // The decoder proved the complete path. Check against the old view before changing it.
