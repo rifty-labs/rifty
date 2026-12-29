@@ -158,7 +158,8 @@ Candidates:
   and the program gets no task after the answer. All it wrote is in that answer, so it also speaks for a
   `dispose()` that cut the restart's wait. With I/O under way it only answers and runs on: a `dispose()`
   asks again, `terminate()` frees the guard, as before. Whatever the page throws from the answer on, the
-  old Worker is let go. `close()` returns nothing now: probe and flush are `ending`'s.
+  old Worker is let go. `close()` returns nothing now: stop and flush are `ending`'s. The whole order of the
+  end, and who ends the Worker in each case: ADR-0697 §5.
 
 ## Consequences
 

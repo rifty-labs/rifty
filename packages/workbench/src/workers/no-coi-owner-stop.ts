@@ -4,7 +4,8 @@
  * realm runs reaches the page but fs answers, a child's fs request gets no answer and the program's
  * servers end. The program dies at the end of its first turn with no fs request of its own in
  * flight (what it began lands); then the store takes no more writes and the flush follows. The
- * Worker runs on only for the flush; the page ends it, also at its total bound.
+ * Worker runs on only for the flush: it ends itself with that answer (`last`, ADR-0377), or the page
+ * ends it, also at its total bound.
  */
 import { stopNoCoiChildRequests } from '@riftydev/runtime-js/internal/runtime-worker-boot';
 import type { FsSync } from '@riftydev/vfs';
@@ -43,7 +44,7 @@ export function ownGuest<T extends OwnerGuest>(installed: T): T {
   return installed;
 }
 
-/** Past the stop the page ends the Worker, after its flush: the Worker does not close itself. */
+/** Past the stop only the last flush's answer or the page ends the Worker, never its program's end or `close()`. */
 export const ownerStopped = (): boolean => stopped;
 
 let death: Promise<void> | undefined;

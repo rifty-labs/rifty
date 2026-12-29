@@ -6,7 +6,8 @@ Date: 2026-12-27
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
 > in its turn nothing but fs answers and `ports` reaches the page and the owner's program's ports end; the program dies,
 > as a dead child realm's does, at the first check (a host timer) that finds no fs request in flight (what it began
-> lands), and the store takes no new write. Then the barrier, then the answer, then terminate.
+> lands), and the store takes no new write. Then the last flush: with its answer the Worker frees the storage and
+> ends itself, or the page terminates it (§5).
 
 ## Context
 
@@ -44,8 +45,8 @@ Within the wait the old resident answered other realms and held its port (backlo
      in the wait itself lives until its death: below) and lets the realm's lock go
      (`leaveRealm()`, called, not a hook): without a table of ports a peer tells the end of a connection by
      that lock alone;
-   - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
-     `self.close()`): the page's flush may come late, the page terminates it after.
+   - the program's end no longer ends the Worker (`exited` once its port went, or its `self.close()`):
+     the page's flush may come late (§5).
 
    Then, at the first check (a host timer task, its microtasks and ticks done) that finds no fs request of its
    own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
@@ -71,6 +72,25 @@ Within the wait the old resident answered other realms and held its port (backlo
    `givePortsUpAtDeath`, the mirror's from `installRemoteSyncFs`); its fs paths ask no guard of their own
    but `fs-fd` and `fs-stdio`. The mirror and the store's door are its whole fs border. The realm's own work (flush, drain,
    commit, heal, the page's RPC) never asks.
+5. **One order of the end, with ADR-0377's last flush (its correction 2026-12-28).** The page sends `stop` →
+   the inputs close → the program dies at its quiet point → the store is sealed → the page's last flush
+   (`last`) lands or fails → the Worker frees its writer lock, answers `ended` and ends its realm (the native
+   `close`, bound at load, not the program's). The page's `terminate()` follows every outcome; it is what
+   ends the Worker only where no `ended` came:
+
+   | Case | Ends the Worker |
+   |---|---|
+   | the last flush landed or failed, no native I/O under way | itself, with the answer |
+   | native I/O under way at the answer | the page; the lock stays until then |
+   | no answer in 1 s (stuck), the stop refused (a start-bin launch), 30 s over, the stop failed | the page |
+   | beside a project command (nothing dies, no seal) | as the first two rows; the command ends with it |
+   | past the stop, the program's own end or `close()` | not that: the rows above |
+   | memory storage, crashed | the page, at once (no stop, no flush) |
+
+   Dead and sealed, nothing adds a write, yet one may still be under way at the answer: an op the disk never
+   settles is reported failed after the vfs's 30 s from its own start (ADR-0358), which may be before the
+   page's 30 s from the call. The flush then answers a failure with the op pending: no `ended`, and the seal's
+   own release waits for that op too. Beside a command its program may write in the turn of the answer.
 
 Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the seal is the store's
 `closeAll`; the stop rides the fs lane's order and busy rule.
