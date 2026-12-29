@@ -15,8 +15,8 @@ export interface CorsProxy {
 
 let proxy: CorsProxy | undefined;
 
-/** By name: `Authorization`, `Private-Token` (GitLab), `X-Api-Key`, `npm-otp`, … One too many only goes direct. */
-const LOGIN = /auth|token|secret|key|otp|passw|session|signature|cookie/i;
+/** By name: `Authorization`, `Private-Token` (GitLab), `X-Api-Key`, `npm-otp`, … One too many only goes direct. No cookie leaves the page at all. */
+const LOGIN = /auth|token|secret|key|otp|passw|session|signature/i;
 
 /** `routes`: what a host tells its realms of the network, a JSON record (net's `installHttpRegistry` reads its registry). */
 export function installCorsProxy(routes: string | undefined): void {
