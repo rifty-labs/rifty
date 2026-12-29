@@ -1203,7 +1203,8 @@ describe('toolchain close()', () => {
       args: [],
     });
     const sent = worker.sent.length;
-    const fs = runtime.close();
+    const fs = runtime.ending;
+    runtime.close();
     const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
     const notRunning = {
       name: 'WorkerTerminated',

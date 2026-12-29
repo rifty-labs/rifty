@@ -29,6 +29,7 @@ import {
   onSettled,
   otherOf,
   postedBy,
+  stopWaiting,
 } from './message-port-link.ts';
 import { createPortLog } from './message-port-log.ts';
 import {
@@ -62,13 +63,6 @@ interface PortRecord {
   peer: PortRecord;
 }
 
-/** The other end of a pair made here, which stays here. */
-export interface KeptPeer {
-  readonly port: MessagePort;
-  /** All it hears will come from the thread the moved end goes to. */
-  readonly fresh: boolean;
-}
-
 /** The pairs that `worker_threads` splits, in every thread the same way. */
 export interface PortLinks {
   /** Runs `send`, which moves the listed ports with their ends. */
@@ -100,7 +94,6 @@ interface MessagePortRefState {
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
-  readonly peer: (port: object) => KeptPeer | undefined;
   readonly sync: MessagePortSync;
   /** `captureHeldPorts`. */
   readonly capture: () => () => void;
@@ -278,10 +271,6 @@ export function messagePortOwner(port: object) {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
 }
 
-export function keptPeer(port: object): KeptPeer | undefined {
-  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
-}
-
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
 export function messagePortSync(): MessagePortSync | undefined {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.sync;
@@ -349,6 +338,7 @@ export function installMessagePortReference(
     here.delete(keyOf(record.end));
     known.delete(record.end.id);
     endOver(record.end);
+    stopWaiting(otherOf(record.end));
   };
   /** Linked ends in this thread whose pair is split. */
   const here = new Map<string, PortRecord>();
@@ -356,11 +346,17 @@ export function installMessagePortReference(
   const known = new PortEnds();
   const know = (end: PortEnd): void => {
     if (!known.has(end.id))
-      known.add(end.id, end, (one) => isSettled(one) && isSettled(otherOf(one)));
+      known.add(end.id, end, (one) => {
+        const other = otherOf(one);
+        return isOver(one) || isOver(other) || (isSettled(one) && isSettled(other));
+      });
   };
-  /** An end here may still wait for its `'close'`. */
+  /** Until its other end is over, which alone waits for it; one here may still wait for its `'close'`. */
   const lives = (ends: ThreadEnds, end: PortEnd): void =>
-    ends.add(keyOf(end), end, (one) => isSettled(one) && !here.has(keyOf(otherOf(one))));
+    ends.add(keyOf(end), end, (one) => {
+      const other = otherOf(one);
+      return isOver(other) || (isSettled(one) && !here.has(keyOf(other)));
+    });
   const wholePair = (record: PortRecord): boolean =>
     record.peer !== record && !record.moved && !record.peer.moved;
   /** The other end, in another thread: it tells when it ends. */
@@ -726,12 +722,6 @@ export function installMessagePortReference(
       links,
       detached,
       owner: (port) => records.get(port)?.owner,
-      peer: (port) => {
-        const record = records.get(port);
-        return record === undefined || !wholePair(record) || record.peer.closed
-          ? undefined
-          : { port: record.peer.port, fresh: !record.posted };
-      },
       sync,
       capture() {
         const before = new Set(held);

@@ -147,10 +147,16 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
+      /\/agent-option\/(host|port|socketPath|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
+  },
+  {
+    match: /\/agent-option\/family=6$/,
+    verdict: 'declared',
+    why: 'Its server listens at 127.0.0.1 alone; here a server answers at every loopback address (backlog net/server-answers-at-every-loopback-address)',
+    rifty: () => 'status 200 body v4 reusedSocket false',
   },
   {
     match:

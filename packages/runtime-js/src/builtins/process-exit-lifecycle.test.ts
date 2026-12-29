@@ -350,6 +350,51 @@ describe('process.exit re-entry (ADR-0445)', () => {
     }
   });
 
+  it('process.abort() takes back what the listeners catch, then ends the process', async () => {
+    const parked = vi.fn((): never => {
+      throw new Error('parked');
+    });
+    const { process, frames, flush } = processWithControl(parked);
+    const heard = vi.fn();
+    process.on('SIGABRT', heard);
+    process.on('SIGIOT', heard);
+    await flush();
+    frames.length = 0;
+    expect(() => process.abort()).toThrow('parked');
+    await flush();
+    expect(frames).toEqual([
+      { kind: 'control:caught-signals', mask: 0 },
+      { kind: 'control:self-signal', signal: 'SIGABRT' },
+    ]);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('process.abort() of a program already dead neither returns nor parks the realm its children use', async () => {
+    const parked = vi.fn((): never => {
+      throw new Error('parked');
+    });
+    const { process, frames, flush, send } = processWithControl(parked);
+    Object.defineProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await flush();
+      frames.length = 0;
+      expect(() => process.abort()).toThrow(
+        expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT' }),
+      );
+      await flush();
+      expect(parked).not.toHaveBeenCalled();
+      expect(frames).toEqual([]);
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(realmRecord, key);
+    }
+  });
+
   it("a program dead of a signal hears no 'beforeExit' when its loop drains, as Node", async () => {
     const { process, send } = processWithControl();
     const heard: string[] = [];

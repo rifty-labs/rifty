@@ -50,7 +50,7 @@ import {
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
-import { CROSS_REALM_PROBE_MS, askPort, loopbackAddress, portAnswers } from './exchange.ts';
+import { CROSS_REALM_PROBE_MS, askPort, portAnswers } from './exchange.ts';
 import { KNOWN_METHODS, maxHeaderSize } from './methods.ts';
 import { fetchHttp } from './registry-route.ts';
 import { type Peer, type Program, connectOptions, lost, peerOf, refusal } from './socket-peer.ts';
@@ -394,7 +394,7 @@ export class Socket extends ClientSocket {
    */
   #dialPort(peer: Peer): void {
     const { port, url } = peer;
-    let address = loopbackAddress(url.hostname);
+    let { address } = peer;
     const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
@@ -463,6 +463,7 @@ export class Socket extends ClientSocket {
       this.#asks = false;
       this.#hold();
       address = at;
+      this.#peer = { ...peer, address };
       submit();
       loopTask(go);
       resolve();
@@ -488,9 +489,8 @@ export class Socket extends ClientSocket {
 
   /** Where the `ClientRequest` that took it goes. */
   route() {
-    const { port, url } = this.#peer as Peer;
-    if (!this.#server)
-      return { kind: 'refused' as const, address: loopbackAddress(url.hostname), port };
+    const { address, port } = this.#peer as Peer;
+    if (!this.#server) return { kind: 'refused' as const, address, port };
     if (registrations.get(port) !== this.#server) return;
     return { kind: 'local' as const, port };
   }
@@ -733,7 +733,7 @@ export class Socket extends ClientSocket {
     return this.#loading;
   }
 
-  async #send({ kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
+  async #send({ address, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
     const { method, path, signal } = request;
     if (kind === 'loopback') {
       const asked = {
@@ -748,7 +748,7 @@ export class Socket extends ClientSocket {
       // Another process has the port by now: this connection went with the one before.
       if ((await portHolder(port, hasPortTable())) !== this.#holder)
         throw connResetException('socket hang up');
-      return askPort(port, loopbackAddress(url.hostname), asked, () => this.#refed);
+      return askPort(port, address, asked, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
     const headers = request.headers as [string, string][];

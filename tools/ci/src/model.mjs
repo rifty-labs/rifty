@@ -2,7 +2,7 @@
 // runner-hours = job completed − started, jobs with a runner only, rerun duplicates dropped;
 // gating run = `pull_request`/`merge_group`/`push` run of the workflow carrying `CI gate`
 // (merge_group: the merge queue's candidate, ADR-0588).
-import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
+import { DRAFT_GATE_JOB, GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 
 /**
  * @typedef {import('./source.mjs').Run} Run
@@ -172,7 +172,7 @@ export async function loadModel(source, from, to) {
     const attempts = [];
     for (const { n, jobs, start } of attemptsOf(all)) {
       if (n > 1 && start >= ms(to)) continue;
-      const gateJob = jobs.find((j) => j.name === GATE_JOB);
+      const gateJob = jobs.find((j) => j.name === GATE_JOB || j.name === DRAFT_GATE_JOB);
       const gate = gateJob ? gateJob.conclusion : null;
       // gate concluded success/failure ⇒ no run-level cancel: a test job `cancelled` with a runner
       // timed out (traps.md ci-cancelled-vs-timeout) and is red, not superseded.

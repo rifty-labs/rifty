@@ -96,3 +96,6 @@ export function onSettled({ cells, side }: PortEnd, settled: () => void): void {
   if (wait?.async) apply(then, wait.value, [settled]);
   else settled();
 }
+
+/** Ends the waits of `onSettled` for `end`, which keep its words: the pair's other end, which made them, is over. */
+export const stopWaiting = ({ cells, side }: PortEnd): number => notify(cells, OVER + side);

@@ -388,11 +388,13 @@ export function createResolver(
 
 /** `import` that finds nothing: Node v24.16.0 `esm/resolve.js` `finalizeResolution`, `packageResolve`. */
 function importNotFound(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromFile: string,
   fromDir: string,
+  /** Who asks for the package. */
+  packageFor = fromFile,
 ): Error {
   let path: string;
   if (isRelativeSpecifier(specifier)) path = joinPath(fromDir, specifier);
@@ -404,8 +406,8 @@ function importNotFound(
     const packageDir = nodeModulesPaths(fromDir)
       .map((dir) => joinPath(dir, name))
       .find((dir) => vfs.statSyncOrNull(dir)?.isDirectory);
-    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile, false);
-    if (subpath === '') {
+    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, packageFor, false);
+    if (subpath === '' && !specifier.endsWith('/')) {
       const manifest = joinPath(packageDir, 'package.json');
       const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
         ? readPackageJson(vfs, pkgCache, manifest)
@@ -759,7 +761,7 @@ function resolveExported(
     throw pathNotExported(subpath, pkgJsonPath, importedFrom);
   }
 
-  const targetPath = joinPath(pkgDir, target);
+  const targetPath = targetAt(pkgDir, target);
   const exactTarget = resolveExactPackageTarget(vfs, targetPath);
   if (exactTarget !== null) return exactTarget;
   throw noTarget(vfs, targetPath, specifier, esm ? importedFrom : null);
@@ -769,12 +771,19 @@ function resolveExported(
 function noTarget(vfs: ModuleTree, path: string, specifier: string, from: string | null): Error {
   return from === null
     ? new ModuleLoadError('MODULE_NOT_FOUND', specifier, `Cannot find module '${path}'`)
-    : importFindsNone(path, from, vfs.statSyncOrNull(path)?.isDirectory);
+    : importFindsNone(path, from, path.endsWith('/') || vfs.statSyncOrNull(path)?.isDirectory);
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
 function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
-  return vfs.statSyncOrNull(targetPath)?.isFile === true ? targetPath : null;
+  const isFile = !targetPath.endsWith('/') && vfs.statSyncOrNull(targetPath)?.isFile;
+  return isFile ? targetPath : null;
+}
+
+/** A trailing slash stays: such a target is a directory. */
+function targetAt(dir: string, target: string): string {
+  const path = isAbsolute(target) ? normalizePath(target) : joinPath(dir, target);
+  return target.endsWith('/') && path !== '/' ? `${path}/` : path;
 }
 
 /**
@@ -803,23 +812,18 @@ function resolveImportsSpecifier(
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
-  const beside = resolved.startsWith('./') || resolved.startsWith('../');
-  if (beside || isAbsolute(resolved)) {
-    const path = beside ? joinPath(dir, resolved) : normalizePath(resolved);
+  if (isRelativeSpecifier(resolved) || isAbsolute(resolved)) {
+    const path = targetAt(dir, resolved);
     const target = resolveExactPackageTarget(vfs, path);
     if (target === null) throw noTarget(vfs, path, specifier, esm ? fromFile : null);
     return target;
   }
   // Bare specifier — recurse through the normal bare resolver.
-  return resolveBareSpecifier(
-    vfs,
-    pkgCache,
-    resolved,
-    dir,
-    joinPath(dir, 'package.json'),
-    esm,
-    order,
-  );
+  const found = resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
+  if (found === null && esm) {
+    throw importNotFound(vfs, pkgCache, resolved, fromFile, dir, joinPath(dir, 'package.json'));
+  }
+  return found;
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {

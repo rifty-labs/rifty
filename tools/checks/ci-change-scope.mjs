@@ -133,30 +133,40 @@ export async function queueProof(runs, jobsOf, sha, path) {
 const RED = new Set(['failure', 'timed_out']);
 
 /**
- * The green browser probe of `sha` (ADR-0588 correction 2026-12-28): its gate and every browser job
- * succeeded, first attempt. One red on the head — a red gate or job, a re-run — and none counts (a
- * red stays red: a second probe is a re-roll, also one that cancelled the first after its red); a
- * probe cancelled or unfinished without a red has no vote.
+ * The run whose green browser lanes on `sha` stand for its queue candidate's (ADR-0588 corrections
+ * 2026-12-28, 2026-12-28b): the ready mark's run — the queue admitted the PR on its `CI gate`, so
+ * its latest attempt counts, and every browser job must have run there: a head whose run predates
+ * the ready-mark rule has a green `CI gate` over skipped ones. Else a green browser probe, first
+ * attempt: one red on the head — a red gate or job, a re-run — and none counts (a red stays red: a
+ * second probe is a re-roll, also one that cancelled the first after its red); a probe cancelled or
+ * unfinished without a red has no vote.
  * @param {Run[]} runs
  * @param {(id: number) => Promise<Job[]>} jobsOf
  * @param {string} sha the PR head
  * @param {string} path workflow file of this run
  * @returns {Promise<Proof>}
  */
-export async function probeProof(runs, jobsOf, sha, path) {
+export async function headProof(runs, jobsOf, sha, path) {
   const why = [];
   let green = null;
   let red = false;
   for (const run of runs) {
-    if (run.event !== PROBE_EVENT || run.head_sha !== sha || run.path !== path) continue;
+    if (run.head_sha !== sha || run.path !== path) continue;
+    if (run.event !== PROBE_EVENT && run.event !== 'pull_request') continue;
     const jobs = await jobsOf(run.id);
+    if (run.event === 'pull_request') {
+      const off = notGreen(jobs, ['CI gate', ...QUEUE_PROOF_JOBS.browser]);
+      if (off.length === 0) return { run: run.id, why: [] };
+      why.push(`pull_request run ${run.id}: ${off.join(', ')} not green`);
+      continue;
+    }
     const bad = notGreen(jobs, [PROBE_GATE, ...QUEUE_PROOF_JOBS.browser]);
     if (run.run_attempt !== 1) bad.push(`attempt ${run.run_attempt}`);
     if (bad.length === 0) green ??= run.id;
     else why.push(`probe run ${run.id}: ${bad.join(', ')} not green`);
     red ||= run.run_attempt !== 1 || jobs.some((j) => RED.has(j.conclusion ?? ''));
   }
-  if (green === null && why.length === 0) why.push(`no browser probe of ${sha}`);
+  if (green === null && why.length === 0) why.push(`no browser run of ${sha}`);
   return { run: red ? null : green, why };
 }
 
@@ -293,17 +303,17 @@ function classify(base, head, what) {
   }
 }
 
-/** A candidate's browser lanes: skipped only for a green probe of the very head it merges. */
-async function candidateProbe(base, candidate) {
+/** A candidate's browser lanes: skipped only for a green run of the very head it merges. */
+async function candidateProof(base, candidate) {
   try {
     const head = candidateHead(base, candidate);
     if (head === null)
       return { run: null, why: `${candidate} is no merge of one PR head on ${base}` };
     const { path, runs, jobs } = github();
-    const { run, why } = await probeProof(await runs(head), jobs, head, path);
-    return { run, why: run === null ? why.join('; ') : `probe run ${run} of head ${head}` };
+    const { run, why } = await headProof(await runs(head), jobs, head, path);
+    return { run, why: run === null ? why.join('; ') : `run ${run} of head ${head}` };
   } catch (error) {
-    return { run: null, why: `probe unreadable (${message(error)})` };
+    return { run: null, why: `browser run unreadable (${message(error)})` };
   }
 }
 
@@ -340,10 +350,13 @@ async function main() {
       return writeResult({ code: true, reason: 'merge_group without base/head: full gate' });
     const scope = classify(base, head, 'merge-queue candidate');
     if (!scope.code) return writeResult(scope);
-    // `static-queue` runs this too, for `process` alone: it holds no token and reads no probe
+    // `static-queue` runs this too, for `process` alone: it holds no token and reads no run
     if (!process.env.GITHUB_TOKEN)
-      return writeResult({ ...scope, reason: `${scope.reason}; no token: probe not looked up` });
-    const { run, why } = await candidateProbe(base, head);
+      return writeResult({
+        ...scope,
+        reason: `${scope.reason}; no token: browser run not looked up`,
+      });
+    const { run, why } = await candidateProof(base, head);
     const lanes = run === null ? 'browser lanes run here' : 'browser lanes skipped';
     return writeResult({
       ...scope,

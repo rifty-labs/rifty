@@ -1,0 +1,1 @@
+- New starter repositories track changes to executable permissions. Existing Git configuration stays as saved.

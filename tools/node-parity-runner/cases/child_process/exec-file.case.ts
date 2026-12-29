@@ -31,7 +31,7 @@ const c: ParityCase = {
     import { Buffer } from 'node:buffer';
     import nodeProcess from 'node:process';
     import { promisify } from 'node:util';
-    const executable = nodeProcess.versions.rifty ? 'node' : nodeProcess.execPath;
+    const executable = nodeProcess.execPath;
 
     const descriptor = Object.getOwnPropertyDescriptor(
       childProcess,
