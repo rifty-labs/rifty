@@ -106,7 +106,8 @@ export interface SameRealmBindings {
   readonly runtimeProxy: typeof import('../internal/proxy-identity.ts').runtimeProxy;
   readonly sameRealmCallbacks: typeof bootstrap.sameRealmCallbacks;
   readonly sameRealmChild: typeof import('./child_process-child.ts').sameRealmChild;
-  readonly sameRealmLoader: typeof import('../internal/same-realm-loader.ts').sameRealmLoader;
+  /** Asked at each child: the loader entry gives it after this module's load. */
+  readonly realmLoader: () => typeof import('../internal/same-realm-loader.ts').sameRealmLoader;
   readonly sendNodeIpc: typeof import('../internal/node-ipc-channel.ts').sendNodeIpc;
   readonly SIGNALS: typeof import('@riftydev/io').SIGNALS;
   readonly startNodeProcessIpc: typeof import('../internal/node-ipc-inbox.ts').startNodeProcessIpc;
@@ -181,7 +182,7 @@ export function sameRealmScript({
   runtimeProxy,
   sameRealmCallbacks,
   sameRealmChild,
-  sameRealmLoader,
+  realmLoader,
   sendNodeIpc,
   SIGNALS,
   startNodeProcessIpc,
@@ -617,7 +618,7 @@ export function sameRealmScript({
         // Construct before entry, while the child's process and environment are active.
         const loader = a.loaderOwner
           ? a.loaderOwner(childCwd, builtins, childGlobal)
-          : sameRealmLoader?.(store, childCwd, builtins, childGlobal);
+          : realmLoader()?.(store, childCwd, builtins, childGlobal);
         return (specifier: unknown): unknown => {
           if (typeof specifier !== 'string')
             throw new TypeError('require specifier must be a string');

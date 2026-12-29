@@ -115,7 +115,7 @@ const bindings: SameRealmBindings = {
   runtimeProxy,
   sameRealmCallbacks,
   sameRealmChild,
-  sameRealmLoader,
+  realmLoader: () => sameRealmLoader,
   sendNodeIpc,
   SIGNALS,
   startNodeProcessIpc,
