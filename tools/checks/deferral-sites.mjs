@@ -185,11 +185,11 @@ export const SITES = [
     ),
   },
   {
-    file: 'packages/runtime-js/src/builtins/process-stdio-writer.ts',
-    site: 'tty cursor callbacks',
-    node: 'as readline’s',
+    file: 'packages/runtime-js/src/builtins/tty-classes.ts',
+    site: 'tty.WriteStream close',
+    node: 'the socket closes after destroy',
     gates: 1,
-    unreachable: 'stdout is no TTY on the isolate host: the methods are absent, as in Node',
+    unreachable: 'the isolate host has no terminal fd',
   },
   {
     file: 'packages/runtime-js/src/builtins/fs-streams.ts',

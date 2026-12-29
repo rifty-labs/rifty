@@ -2,23 +2,21 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
+import { type Duplex, bytesToString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
-import { assertGuestAlive } from '@riftydev/kernel/internal';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
-import { OUTPUT_FD, type OutputFdSource, outputFd } from './stdio-fd-source.ts';
-import { ttyClasses } from './tty-classes.ts';
+import {
+  OUTPUT_FD,
+  type OutputFdSource,
+  encodeChunk,
+  outputFd,
+  outputOptions,
+} from './stdio-fd-source.ts';
+import { ttyClasses, ttyControls } from './tty-classes.ts';
 
 /** Registered: the installing and the shaping runtime copy may differ. */
 const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
-
-// --- stdio plumbing (shared by spec + no-spec processes) ---
-
-/** Node's stdout/stderr on a pipe or TTY write a string natively: never the pool. */
-function encodeChunk(chunk: string | Uint8Array, encoding: Encoding = 'utf8'): Uint8Array {
-  return typeof chunk === 'string' ? unpooledFromString(chunk, encoding) : chunk;
-}
 
 type StdioCallback = () => void;
 type WriteCallback = (error?: Error | null) => void;
@@ -40,65 +38,27 @@ export interface NodeStdioWriter extends EventEmitter {
   clearScreenDown?(cb?: StdioCallback): boolean;
 }
 
-function writeControl(stream: NodeStdioWriter, sequence: string, cb?: StdioCallback): boolean {
-  const ok = stream.write(sequence);
-  if (cb) deferTick(cb);
-  return ok;
-}
-
-function attachTtyControls(
-  stream: NodeStdioWriter,
-  size: { readonly cols: number; readonly rows: number },
-): NodeStdioWriter {
-  stream.columns = size.cols;
-  stream.rows = size.rows;
-  stream.getWindowSize = () => [stream.columns ?? 0, stream.rows ?? 0];
-  stream.clearLine = (dir, cb): boolean => {
-    const direction = dir ?? 0;
-    const mode = direction < 0 ? 1 : direction > 0 ? 0 : 2;
-    return writeControl(stream, `\x1b[${mode}K`, cb);
-  };
-  stream.cursorTo = (x, yOrCb, cb): boolean => {
-    const y = typeof yOrCb === 'number' ? yOrCb : undefined;
-    const callback = typeof yOrCb === 'function' ? yOrCb : cb;
-    const sequence = y === undefined ? `\x1b[${Math.max(0, x) + 1}G` : `\x1b[${y + 1};${x + 1}H`;
-    return writeControl(stream, sequence, callback);
-  };
-  stream.moveCursor = (dx, dy, cb): boolean => {
-    let sequence = '';
-    if (dx < 0) sequence += `\x1b[${-dx}D`;
-    else if (dx > 0) sequence += `\x1b[${dx}C`;
-    if (dy < 0) sequence += `\x1b[${-dy}A`;
-    else if (dy > 0) sequence += `\x1b[${dy}B`;
-    return writeControl(stream, sequence, cb);
-  };
-  stream.clearScreenDown = (cb): boolean => writeControl(stream, '\x1b[0J', cb);
-  return stream;
-}
-
-function detachTtyControls(stream: NodeStdioWriter): NodeStdioWriter {
-  Reflect.deleteProperty(stream, 'columns');
-  Reflect.deleteProperty(stream, 'rows');
-  Reflect.deleteProperty(stream, 'getWindowSize');
-  Reflect.deleteProperty(stream, 'clearLine');
-  Reflect.deleteProperty(stream, 'cursorTo');
-  Reflect.deleteProperty(stream, 'moveCursor');
-  Reflect.deleteProperty(stream, 'clearScreenDown');
-  return stream;
-}
-
 export function applyTtyShape(
   stream: NodeStdioWriter,
   isTTY: boolean,
   size: { readonly cols: number; readonly rows: number },
 ): void {
   stream.isTTY = isTTY;
-  if (isTTY) attachTtyControls(stream, size);
-  else detachTtyControls(stream);
+  if (isTTY) {
+    stream.columns = size.cols;
+    stream.rows = size.rows;
+  } else {
+    Reflect.deleteProperty(stream, 'columns');
+    Reflect.deleteProperty(stream, 'rows');
+  }
   // An installed stream is Node's `tty.WriteStream` exactly while its fd is the terminal.
   const proto = (stream as { [TTY_STREAMS]?: ReturnType<typeof ttyClasses> })[TTY_STREAMS]
     ?.WriteStream.prototype;
-  if (!proto) return;
+  if (!proto) {
+    if (isTTY) Object.assign(stream, ttyControls);
+    else for (const name of Object.keys(ttyControls)) Reflect.deleteProperty(stream, name);
+    return;
+  }
   const current = Object.getPrototypeOf(stream);
   if (isTTY && current !== proto) Object.setPrototypeOf(stream, proto);
   if (!isTTY && current === proto) Object.setPrototypeOf(stream, Object.getPrototypeOf(proto));
@@ -143,7 +103,8 @@ export function makeStdioWriter(
     },
   }) as NodeStdioWriter;
   Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
-  return isTTY ? attachTtyControls(stream, size) : stream;
+  if (isTTY) applyTtyShape(stream, true, size);
+  return stream;
 }
 
 type DefaultOutputSink = (fd: 1 | 2, bytes: Uint8Array) => void;
@@ -212,19 +173,7 @@ export function installOutputStreams(
     if (!writer || !descriptor) continue;
     const stream = new DuplexClass({
       readable: false,
-      decodeStrings: false,
-      emitClose: false,
-      allowHalfOpen: false,
-      write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
-        assertGuestAlive();
-        try {
-          descriptor.write(encodeChunk(chunk, encoding));
-        } catch (error) {
-          done(error as Error);
-          return;
-        }
-        done();
-      },
+      ...outputOptions(descriptor),
       destroy: stdioDestroy(process),
     } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
     Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });

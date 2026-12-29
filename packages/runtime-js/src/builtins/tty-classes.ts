@@ -1,15 +1,30 @@
 /** `tty.ReadStream`/`WriteStream` over one stream core (ADR-0619). */
-import { type Duplex, NotImplementedError } from '@riftydev/io';
+import {
+  type Duplex,
+  NotImplementedError,
+  deferTask,
+  loadBuiltin,
+  nodeInternals,
+} from '@riftydev/io';
+import { format } from '@riftydev/io/internal';
 import type { TtyMode } from '@riftydev/kernel';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
+import { nodeError } from '../internal/node-validators.ts';
+import {
+  PROCESS_FDS,
+  type ProcessFdSources,
+  TTY_FDS,
+  outputOptions,
+  terminalInputWriter,
+} from './stdio-fd-source.ts';
+import { queueRequestTurn } from './timers.ts';
 import { getColorDepth, hasColors } from './tty-colors.ts';
 
 /** Posts this process's terminal mode events; registered across bundle copies. */
 export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
 /** This process's mode event (no `pid`), or one relayed from descendant `pid`. */
 export type TtyModePost = (mode: TtyMode, pid?: number) => void;
-/** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
-export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
+export { TTY_FDS } from './stdio-fd-source.ts';
 /** `process[TTY_SCREEN]`: the process's terminal size, the tty's winsize: never a stream's. */
 export const TTY_SCREEN = Symbol.for('rifty.runtime-js.tty-screen.v1');
 type ResizeListener = (cols: number, rows: number) => void;
@@ -49,7 +64,7 @@ const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
 /** A TTY stdin's event-loop hold: `ref()` passes true, `unref()` false. */
 export const TTY_REF = Symbol.for('rifty.runtime-js.tty-ref.v1');
 
-// Node's TTY stdin members (own and `net.Socket.prototype`'s) rifty's `stream.Duplex` lacks,
+// Node's TTY socket members (own and `net.Socket.prototype`'s) rifty's `stream.Duplex` lacks,
 // loud by name: parity `process/tty-stdin-surface`. `_final` stays absent (a Writable calls a
 // present one at `end()`).
 export const SOCKET_METHODS = [
@@ -124,77 +139,178 @@ export function setRawMode<T extends TtyReadable>(this: T, flag: unknown): T {
   return this;
 }
 
+const InvalidFd = nodeError(RangeError, 'ERR_INVALID_FD', (_, fd: unknown) =>
+  format('"fd" must be a positive integer: %s', fd),
+);
+
+function initFailed(): never {
+  const { codes } = nodeInternals('internal/errors') as unknown as {
+    codes: { ERR_SYSTEM_ERROR: new (info: object) => Error & { code: string } };
+  };
+  const error = new codes.ERR_SYSTEM_ERROR({
+    errno: -22,
+    code: 'EINVAL',
+    message: 'invalid argument',
+    syscall: 'uv_tty_init',
+  });
+  error.code = 'ERR_TTY_INIT_FAILED';
+  error.message = 'TTY initialization failed: uv_tty_init returned EINVAL (invalid argument)';
+  throw error;
+}
+
+interface ScreenWriter {
+  columns: number;
+  rows: number;
+  destroyed: boolean;
+  emit(event: string, ...args: unknown[]): void;
+}
+
+function ttyProcess() {
+  return loadBuiltin('process') as {
+    [PROCESS_FDS]: ProcessFdSources;
+    [TTY_FDS]?: readonly boolean[];
+    [TTY_SCREEN]: TtyScreen;
+  };
+}
+
+/** Node listens for SIGWINCH on stdio alone. A separately opened writer keeps its snapshot. */
+function _refreshSize(this: ScreenWriter): void {
+  if (this.destroyed)
+    throw new TypeError("Cannot read properties of null (reading 'getWindowSize')");
+  const { cols, rows } = ttyProcess()[TTY_SCREEN];
+  if (this.columns === cols && this.rows === rows) return;
+  this.columns = cols;
+  this.rows = rows;
+  this.emit('resize');
+}
+
+export const ttyControls = {
+  getWindowSize(this: ScreenWriter) {
+    return [this.columns, this.rows];
+  },
+  cursorTo(this: ScreenWriter, x: number, y?: number, cb?: unknown) {
+    return control('cursorTo', this, x, y, cb);
+  },
+  moveCursor(this: ScreenWriter, dx: number, dy: number, cb?: unknown) {
+    return control('moveCursor', this, dx, dy, cb);
+  },
+  clearLine(this: ScreenWriter, dir: number, cb?: unknown) {
+    return control('clearLine', this, dir, cb);
+  },
+  clearScreenDown(this: ScreenWriter, cb?: unknown) {
+    return control('clearScreenDown', this, cb);
+  },
+};
+
+function control(name: string, ...args: unknown[]) {
+  const fn = loadBuiltin('readline')?.[name];
+  if (typeof fn !== 'function') throw new NotImplementedError(`tty.WriteStream.${name}`);
+  return fn(...args);
+}
+
+function openWriter(
+  fd: number,
+  Core: typeof Duplex,
+  target: typeof Core | ((fd: number) => Duplex),
+): Duplex {
+  assertGuestAlive();
+  if ((fd | 0) !== fd || fd < 0) throw new InvalidFd(fd);
+  const proc = ttyProcess();
+  const { stdin, stdout, stderr } = proc[PROCESS_FDS];
+  const source = fd === 0 ? stdin : fd === 1 ? stdout : fd === 2 ? stderr : undefined;
+  if (!source || source.closed) initFailed();
+  if (!proc[TTY_FDS]?.[fd]) {
+    const on = (fd === 1 ? stdout : stderr)?.on;
+    if (fd === 0 ? stdin?.isFile() : typeof on === 'object' || typeof on === 'string') initFailed();
+    throw new NotImplementedError('tty.WriteStream', 'pipe');
+  }
+  const output = fd === 0 ? terminalInputWriter(proc) : fd === 1 ? stdout : stderr;
+  if (!output) initFailed();
+  const { cols, rows } = proc[TTY_SCREEN];
+  const stream: Duplex = Reflect.construct(
+    Core,
+    [
+      {
+        readableHighWaterMark: 0,
+        ...outputOptions(output),
+        read() {
+          throw new NotImplementedError('tty.WriteStream.read');
+        },
+        destroy(this: ScreenWriter, error: Error | null, done: (error: Error | null) => void) {
+          done(error);
+          // The handle closes after the turn's immediates.
+          deferTask(() => queueRequestTurn(() => this.emit('close', !!error)));
+        },
+      },
+    ],
+    target,
+  );
+  // stdout/stderr share the prototype. A CLI can probe their absent _handle or bytesWritten.
+  socketGaps(stream, 'WriteStream');
+  return Object.assign(stream, { columns: cols, rows });
+}
+
+function socketGaps(target: object, key: string): void {
+  const gap = (name: string) => () => {
+    throw new NotImplementedError(`tty.${key}.${name}`);
+  };
+  for (const name of SOCKET_METHODS) {
+    Object.defineProperty(target, name, { value: gap(name), writable: true, configurable: true });
+  }
+  for (const name of SOCKET_PROPERTIES) {
+    Object.defineProperty(target, name, { get: gap(name), configurable: true });
+  }
+}
+
 /** One pair of classes per stream core, shared by every bundle copy. */
 export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
   const owner = DuplexClass as unknown as { [CLASSES]?: TtyClasses };
   const existing = owner[CLASSES];
   if (existing) return existing;
-  // Node's arity; a second stream on a terminal fd needs a tty handle rifty lacks. Named by
-  // their keys: a bundler renames a `function ReadStream` declaration (ADR-0571).
+  // Keep the names through bundling (ADR-0571) and Node's arities.
   const { ReadStream, WriteStream } = {
     // biome-ignore lint/complexity/useArrowFunction: a class must be constructible.
     ReadStream: function (_fd: number, _options?: unknown): never {
       throw new NotImplementedError('tty.ReadStream');
     },
-    // biome-ignore lint/complexity/useArrowFunction: a class must be constructible.
-    WriteStream: function (_fd: number): never {
-      throw new NotImplementedError('tty.WriteStream');
+    WriteStream: function (this: unknown, fd: number): Duplex {
+      if (!new.target && this instanceof WriteStream)
+        throw new NotImplementedError('tty.WriteStream.call');
+      return openWriter(fd, DuplexClass, new.target ?? WriteStream);
     },
   };
   for (const Class of [ReadStream, WriteStream]) {
     Object.setPrototypeOf(Class, DuplexClass);
-    Class.prototype = Object.create(DuplexClass.prototype, {
-      constructor: { value: Class, writable: true, configurable: true },
-    });
-  }
-  Object.defineProperty(ReadStream.prototype, 'setRawMode', {
-    value: setRawMode,
-    writable: true,
-    configurable: true,
-  });
-  const methods: Record<string, (this: TtyReadable, ...args: unknown[]) => unknown> = {
-    ref(this: TtyReadable) {
-      holdLoop(this, true, 'ref');
-      return this;
-    },
-    unref(this: TtyReadable) {
-      holdLoop(this, false, 'unref');
-      return this;
-    },
-  };
-  for (const name of SOCKET_METHODS) {
-    methods[name] = () => {
-      throw new NotImplementedError(`tty.ReadStream.${name}`);
-    };
-  }
-  for (const [name, value] of Object.entries(methods)) {
-    Object.defineProperty(ReadStream.prototype, name, {
-      value,
-      writable: true,
-      configurable: true,
-    });
-  }
-  for (const name of SOCKET_PROPERTIES) {
-    Object.defineProperty(ReadStream.prototype, name, {
-      get() {
-        throw new NotImplementedError(`tty.ReadStream.${name}`);
+    const proto = Class.prototype;
+    Object.setPrototypeOf(proto, DuplexClass.prototype);
+    const methods: Record<string, (this: TtyReadable, flag: unknown) => unknown> = {
+      // Only an active read can hold the loop. Writes to the terminal are synchronous.
+      ref() {
+        if (Class === ReadStream) holdLoop(this, true, 'ref');
+        return this;
       },
-      configurable: true,
-    });
+      unref() {
+        if (Class === ReadStream) holdLoop(this, false, 'unref');
+        return this;
+      },
+    };
+    if (Class === ReadStream) methods.setRawMode = setRawMode;
+    if (Class === ReadStream) socketGaps(proto, 'ReadStream');
+    for (const [name, value] of Object.entries(methods)) {
+      Object.defineProperty(proto, name, {
+        value,
+        writable: true,
+        configurable: true,
+      });
+    }
   }
-  // Node's plain assignments: `isTTY`, then the colour methods (`tty-colors.ts`).
-  for (const [name, value] of [
-    ['isTTY', true],
-    ['getColorDepth', getColorDepth],
-    ['hasColors', hasColors],
-  ] as const) {
-    Object.defineProperty(WriteStream.prototype, name, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
+  Object.assign(WriteStream.prototype, {
+    isTTY: true,
+    getColorDepth,
+    hasColors,
+    _refreshSize,
+    ...ttyControls,
+  });
   const classes = { ReadStream, WriteStream } as TtyClasses;
   Object.defineProperty(owner, CLASSES, { value: classes });
   return classes;

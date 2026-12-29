@@ -1,11 +1,15 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
-import { NotImplementedError, type StdinState } from '@riftydev/io';
+import { NotImplementedError, type StdinState, unpooledFromString } from '@riftydev/io';
 import type { KernelProcessOutput, KernelStdioOutputWriter } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
-import { TTY_FDS } from './tty-classes.ts';
+
+/** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
+export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
 
 export const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 export interface StdinFdSource {
+  isFile(): boolean;
   readonly closed: boolean;
   /** Input not here yet is being read (Node's loop waits for it): the stream, or an `fs.read(0)`. */
   readonly awaited: boolean;
@@ -34,6 +38,30 @@ export interface OutputFdSource {
   write(bytes: Uint8Array): void;
   close(): void;
 }
+/** Node's stdout/stderr on a pipe or TTY write a string natively: never the pool. */
+export function encodeChunk(chunk: string | Uint8Array, encoding = 'utf8'): Uint8Array {
+  return typeof chunk === 'string' ? unpooledFromString(chunk, encoding) : chunk;
+}
+
+/** One write path for stdio and a program's own tty.WriteStream. */
+export function outputOptions(descriptor: OutputFdSource) {
+  return {
+    decodeStrings: false,
+    emitClose: false,
+    allowHalfOpen: false,
+    write(chunk: string | Uint8Array, encoding: string, done: (error?: Error) => void) {
+      assertGuestAlive();
+      try {
+        descriptor.write(encodeChunk(chunk, encoding));
+      } catch (error) {
+        done(error as Error);
+        return;
+      }
+      done();
+    },
+  };
+}
+
 // Of the load: a program may replace the global one, and Node writes its report natively.
 const { Uint8Array: HostUint8Array } = globalThis;
 /** An fd over the kernel's writer: open until closed. */
