@@ -64,7 +64,8 @@ one origin with your page.
 
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
-The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
+The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous. Which tools run
+without isolation and which do not: [no-coi.md](https://github.com/rifty-labs/rifty/blob/main/docs/public/compat/no-coi.md).
 
 ## Agent in an existing no-COI app
 
@@ -849,7 +850,7 @@ named feature.
 Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs
 (`os.availableParallelism()`, `os.cpus().length`, `navigator.hardwareConcurrency`), default 4.
 It caps, never inflates; any positive integer, anything else rejects before any effect.
-Toolchain mode refuses it: its realms report 1 CPU (no `worker_threads` there), and a project
+Toolchain mode refuses it: its realms report 1 CPU, and a project
 command's `navigator.hardwareConcurrency` stays the browser's. See ADR-0629.
 
 `createSandbox` degrades gracefully: OPFS init failure falls back to in-memory
@@ -911,7 +912,7 @@ its members' starts with) plus `capability`, the one that error names:
 |---|---|---|---|
 | `child-process` | `child_process.spawn`, `child_process.spawn.stdio` | `child_process.spawn` | `spawn()` |
 | `child-process` | `child_process.execSync` (stock refuses it too, no `capability`) | `child_process.execSync` | `execSync()` |
-| `worker-threads` | `worker_threads.Worker`, `toolchain.threaded-wasm` (stock refuses them too, no `capability`) | `worker_threads.Worker` | `new Worker()` |
+| `worker-threads` | `worker_threads.Worker`, `toolchain.threaded-wasm` (stock refuses the second too: `worker_threads.Worker.shared-memory`, no `capability`) | `worker_threads.Worker` | `new Worker()` |
 | `worker-threads` | `node:worker_threads` (new) | `worker_threads` | `new MessageChannel()` |
 | `npm-install` | `npm.install` | `sandbox.toolchain.install` | `toolchain.install()` |
 | `net` | `toolchain.dev-hmr` | `sandbox.toolchain.startBin` | `toolchain.startBin()` |

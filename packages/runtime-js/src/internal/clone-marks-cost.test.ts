@@ -3,7 +3,7 @@ import { publishKernelEntryBootstrap } from '@riftydev/kernel';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NODE_ENTRY_BOOTSTRAP_PROTOCOL } from '../builtins/node-entry-runtime-config.ts';
 import { NodeProcess } from '../builtins/process.ts';
-import { kernelThreadPort } from '../builtins/worker_threads-kernel.ts';
+import { kernelThreadPort } from '../builtins/worker_threads-realm.ts';
 import { installCloneAdmission } from './clone-admission.ts';
 import { assertCloneable, markAsUncloneable } from './clone-marks.ts';
 

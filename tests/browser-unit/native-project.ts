@@ -1,8 +1,8 @@
 /** One project in the Workbench and under native Node: what each command of it reports. */
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type Page, expect } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
@@ -76,7 +76,10 @@ export async function runsInNode(
   const runs: Run[] = [];
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-native-'));
   try {
-    for (const [file, text] of Object.entries(files)) await writeFile(join(cwd, file), text);
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(dirname(join(cwd, file)), { recursive: true });
+      await writeFile(join(cwd, file), text);
+    }
     const flags = `--no-audit --no-fund --registry ${baseURL}/npm-registry/ --cache .npm-cache`;
     expect(await native(`npm install ${flags}`, cwd)).toBe(0);
     for (const line of lines) {

@@ -349,28 +349,32 @@ async function runInstalledBin(
 ): Promise<ToolchainResultValue> {
   const saved = early(import('./no-coi-saved-toolchain.ts'));
   const ready = await ownerProgram();
-  const { prepareSavedToolchain } = await saved;
-  await prepareSavedToolchain(input.cwd);
+  await (await saved).prepareSavedToolchain(input.cwd);
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
-  const exitCode = await ready.runBin(
-    input,
-    ready.net,
-    twinSubstitution,
-    () => twins?.cancel(),
-    (restored) => {
-      // Only a lost ADR-0601 identity discards a failed run's live mirror.
-      mustTerminate = restored.identityLost;
-      retirement.afterFlush ||= restored.retire;
-    },
-  );
-  await flushMirror();
-  if (!retirement.afterFlush) return { exitCode };
-  mustTerminate = true;
-  return {
-    exitCode,
-    retire: true,
-    activationState: activationSnapshot(activationCwd ?? input.cwd, activationBindings),
-  };
+  // What the bin left behind ends with this realm only where it is replaced: a failed bin or flush keeps it.
+  try {
+    const exitCode = await ready.runBin(
+      input,
+      ready.net,
+      twinSubstitution,
+      () => twins?.cancel(),
+      (restored) => {
+        // Only a lost ADR-0601 identity discards a failed run's live mirror.
+        mustTerminate = restored.identityLost;
+        retirement.afterFlush ||= restored.retire;
+      },
+    );
+    await flushMirror();
+    if (!retirement.afterFlush) return { exitCode };
+    mustTerminate = true;
+    return {
+      exitCode,
+      retire: true,
+      activationState: activationSnapshot(activationCwd ?? input.cwd, activationBindings),
+    };
+  } finally {
+    ready.settleNoCoiEnds(mustTerminate);
+  }
 }
 
 let residentPort: number | null = null;

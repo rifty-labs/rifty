@@ -6,8 +6,9 @@
  * and ends it by a sync call, so nothing the child asks after that is served.
  */
 import { browserGlobals, ownTarget } from '@riftydev/io/internal/primitives';
-import { readKernelSyncApi } from '@riftydev/kernel';
+import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { type ReplyFileOffer, offerReplyFile } from './child-reply-file.ts';
 import {
   NO_COI_CHILD_NAME,
@@ -24,6 +25,8 @@ export interface NoCoiChildRequest {
   readonly token: string;
   readonly init: NoCoiChildInit;
   readonly transfer: readonly MessagePort[];
+  /** What the program's own data moves; no port among it. */
+  readonly moved?: readonly Transferable[];
   readonly events: MessagePort;
 }
 
@@ -38,8 +41,35 @@ const END_RPC = 'no-coi-child.end';
 /** The realm's own, taken before a guest's `MessagePort`, whose listener holds the guest's loop. */
 const HostChannel = globalThis.MessageChannel;
 
+/** `untold`: the realm that would tell the process table of its end is gone. */
+type EndHosted = (untold: boolean) => void;
 /** By token: how to end it; `null`: its end overtook its start, which then starts nothing. */
-const hosted = new Map<string, (() => void) | null>();
+const hosted = new Map<string, EndHosted | null>();
+
+/** The Workers a program's end has ended so far, their routes refused, while it is not known what becomes of this realm. */
+let held: Set<Worker> | null = null;
+
+export function holdNoCoiEnds(): void {
+  held ??= new Set();
+}
+
+/** A last flush the disk holds longer than this leaves what the program started running no more. */
+const REALM_ENDS_WITHIN_MS = 250;
+
+/**
+ * `realmEnds`: this realm is replaced next, and what it created ends with it. Terminated here just
+ * before, their notices would be dropped and Chromium would keep this realm until reload (ADR-0548).
+ */
+export function settleNoCoiEnds(realmEnds: boolean): void {
+  const workers = held;
+  held = null;
+  if (workers === null || workers.size === 0) return;
+  const end = (): void => {
+    for (const worker of workers) worker.terminate();
+  };
+  if (realmEnds) hostSetTimeout(end, REALM_ENDS_WITHIN_MS);
+  else end();
+}
 
 /** By token: the ports a child has open, and the child of the owner's realm it descends from. */
 const listening = new Map<string, { readonly root: string; readonly ports: readonly number[] }>();
@@ -90,6 +120,9 @@ export function hostNoCoiChild(
     refuse("the no-COI child's route is refused");
     return;
   }
+  // Before the Worker: past it nothing here throws and leaves it.
+  const asker = callerOf(init.transport.endpoint);
+  const host = new HostChannel();
   let worker: Worker;
   try {
     worker = new (browserGlobals().Worker)(noCoiChildTransport().workerUrl, {
@@ -102,10 +135,7 @@ export function hostNoCoiChild(
   }
   const root = parent?.root ?? token;
   const children = new Set<string>();
-  const host = new HostChannel();
   let live = true;
-  // Once: a program may replace `URL` later.
-  const asker = callerOf(init.transport.endpoint);
   const replies = offerReplyFile(
     (question) => answerNoCoiChild(question, asker),
     caller.hold,
@@ -113,14 +143,26 @@ export function hostNoCoiChild(
     (message) => events.postMessage({ type: 'error', message }),
   );
   // Once: its token leaves `hosted` first.
-  const end = (): void => {
+  const end: EndHosted = (untold) => {
     live = false;
-    worker.terminate();
+    if (held === null) worker.terminate();
+    else held.add(worker);
     caller.end();
     host.port1.close();
     events.close();
     parent?.children.delete(token);
-    for (const child of [...children]) endNoCoiChild(child);
+    // A process's are its table's to end; a thread's are its process's, which lives and knows of none.
+    for (const child of [...children]) endNoCoiChild(child, untold || init.thread !== undefined);
+    if (untold && init.thread === undefined) {
+      const { context } = caller;
+      globalProcessManager.settleRemoteProcess(
+        init.pid,
+        context.callerPid,
+        null,
+        'SIGKILL',
+        context,
+      );
+    }
     setPorts(token, root, []);
     replies.end();
   };
@@ -139,7 +181,12 @@ export function hostNoCoiChild(
     const start = (offer: ReplyFileOffer): void => {
       if (!live) return;
       const ports = 'port' in offer ? [offer.port] : [];
-      worker.postMessage({ ...init, replies: offer }, [...transfer, host.port2, ...ports]);
+      try {
+        worker.postMessage({ ...init, replies: offer }, [...transfer, host.port2, ...ports]);
+      } catch (error) {
+        // `workerData` the creator could post here, and this realm cannot post on: a stream.
+        events.postMessage({ type: 'error', message: `${error}` });
+      }
     };
     // Not `instanceof Promise`: a program may have put its own there.
     if ('then' in replies.offer) void replies.offer.then(start);
@@ -175,12 +222,12 @@ export function hostNoCoiChild(
 }
 
 /** A token it never started, or ended already: nothing else ends. */
-export function endNoCoiChild(token: string): void {
+export function endNoCoiChild(token: string, untold = false): void {
   const end = hosted.get(token);
   if (end === undefined) hosted.set(token, null);
   else if (end !== null) {
     hosted.delete(token);
-    end();
+    end(untold);
   }
 }
 
@@ -198,7 +245,7 @@ const owner: NoCoiChildHost = {
     }
     hostNoCoiChild(request);
   },
-  end: endNoCoiChild,
+  end: (token) => endNoCoiChild(token),
 };
 
 let parent: NoCoiChildHost | null = null;
@@ -206,8 +253,8 @@ let parent: NoCoiChildHost | null = null;
 /** A child realm: its children are asked of the owner by this port, from its init. */
 export function setNoCoiChildHostPort(port: MessagePort): void {
   parent = {
-    start: ({ token, init, transfer, events }) =>
-      port.postMessage({ token, init }, [events, ...transfer]),
+    start: ({ token, init, transfer, moved = [], events }) =>
+      port.postMessage({ token, init }, [events, ...transfer, ...moved]),
     // A blocked owner or page (the SW's 504): asked again, so no 'exit' comes before the child's end.
     // Owner unreachable (no Service Worker, page gone): it ends the child when it reads the port.
     end(token) {

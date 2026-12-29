@@ -27,19 +27,16 @@ const lines = (run: Run) => ({
     .sort(),
 });
 
-for (const { version, refused } of [
+for (const { version, threads, refused } of [
   {
     version: 5,
-    refused: {
-      threads: 'worker_threads.Worker',
-      vmThreads: 'worker_threads.Worker',
-      vmForks: 'v8.setFlagsFromString',
-    },
+    threads: true,
+    refused: { vmThreads: 'v8.setFlagsFromString', vmForks: 'v8.setFlagsFromString' },
   },
-  { version: 4, refused: {} },
+  { version: 4, threads: true, refused: {} },
   // Its pool's child asks `process.memoryUsage()` for its answer after each file.
-  { version: 3, refused: {} },
-  { version: 2, refused: {} },
+  { version: 3, threads: false, refused: { threads: 'worker_threads.Worker.postMessage.port' } },
+  { version: 2, threads: false, refused: {} },
 ])
   test(`npm test runs Vitest ${version} as in Node`, async ({ page, baseURL }) => {
     test.setTimeout(240_000);
@@ -52,7 +49,8 @@ for (const { version, refused } of [
     for (const name of FILES)
       files[name] = await readFile(join(root, 'tests/no-coi/fixtures/vitest', name), 'utf8');
     const pools = Object.keys(refused).map((pool) => `npx vitest run sum --pool=${pool}`);
-    const inNode = runsInNode(files, LINES, baseURL);
+    const compared = threads ? [...LINES, 'npx vitest run sum --pool=threads'] : LINES;
+    const inNode = runsInNode(files, compared, baseURL);
 
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
@@ -82,22 +80,22 @@ for (const { version, refused } of [
           sandbox.dispose();
         }
       },
-      { root, files, lines: [...LINES, ...pools].map(toFiles) },
+      { root, files, lines: [...compared, ...pools].map(toFiles) },
     );
     expect(observed.install, observed.install.stderr).toMatchObject({ exitCode: 0 });
     expect(observed.page).toEqual([false, 'undefined']);
 
     const native = await inNode;
-    expect(native.map(({ exit }) => exit)).toEqual([0, 0, 1]);
+    expect(native.map(({ exit }) => exit)).toEqual(threads ? [0, 0, 1, 0] : [0, 0, 1]);
     expect(native[0]?.out).toContain('Tests  3 passed (3)');
     expect(native[1]?.out).toContain('Tests  1 passed (1)');
     expect(native[2]?.out).toContain('Tests  1 failed | 3 passed (4)');
     const runs = observed.runs.map(({ exitCode, out, err }, index) =>
-      report(LINES[index] ?? '', exitCode, out, err, '/shared'),
+      report(compared[index] ?? '', exitCode, out, err, '/shared'),
     );
-    expect(runs.slice(0, LINES.length).map(lines)).toEqual(native.map(lines));
+    expect(runs.slice(0, compared.length).map(lines)).toEqual(native.map(lines));
     for (const [index, feature] of Object.values(refused).entries()) {
-      const run = runs[LINES.length + index];
+      const run = runs[compared.length + index];
       expect(run?.exit).toBe(1);
       expect(run?.err.join('\n')).toContain(`Not implemented: ${feature}`);
     }

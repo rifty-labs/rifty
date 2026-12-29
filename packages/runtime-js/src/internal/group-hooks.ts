@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { createChildProcessBuiltin, processCommandIo } from '../builtins/child_process.ts';
 import type { KernelWorkers } from '../builtins/kernel-workers.ts';
+import type { ThreadRealms } from '../builtins/thread-realms.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';
 import type zlibModule from '../builtins/zlib.ts';
 import type { ModuleLoader } from '../module-loader/loader.ts';
@@ -23,8 +24,14 @@ interface GroupHooks {
     readonly Worker: typeof Worker;
     readonly create: typeof createWorkerThreadsModule;
   };
-  /** Children and threads in kernel Workers; set with the node-entry worker URL. */
+  /** Children in kernel Workers; set with the node-entry worker URL. */
   kernelWorkers?: KernelWorkers;
+  /** Threads in Worker realms: kernel Workers with isolation, the owner's Workers without. */
+  threadRealms?: ThreadRealms;
+  /** Without isolation: the program is over, so are its threads (no process table has them). */
+  endThreads?: () => void;
+  /** Without isolation: a refusal that leaves the program waiting in vain. */
+  refusalLeft?: () => unknown;
   /** The QuickJS engine, loaded before a program that selected it runs. */
   loadQuickjs?: () => Promise<unknown>;
   /** Each process's own `node:zlib`: the root one per rebind, a same-realm child's. */
@@ -51,4 +58,18 @@ export function kernelWorkers(): KernelWorkers {
     'kernelWorkers',
     'this realm runs with kernel Workers and its entry did not bring their code: call configureNodeEntryWorker(...) from @riftydev/runtime-js/builtins/node-entry-url at boot',
   );
+}
+
+/** For a realm already known to start its threads in Workers. */
+export function threadRealms(): ThreadRealms {
+  if (groupHooks.threadRealms !== undefined) return groupHooks.threadRealms;
+  throw new NotImplementedError(
+    'threadRealms',
+    'this realm starts threads in Workers and its entry did not bring their code',
+  );
+}
+
+/** Before the realm's next program: the threads of the last one end here. */
+export function endProgramThreads(): void {
+  groupHooks.endThreads?.();
 }

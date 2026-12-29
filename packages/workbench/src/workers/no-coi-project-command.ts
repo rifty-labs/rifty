@@ -27,6 +27,7 @@ import {
   openCommandStdio,
   runNodeEntry,
   setDefaultProcessOutputSink,
+  settleNoCoiEnds,
   takeUnhandledRejection,
 } from '@riftydev/runtime-js/internal';
 import {
@@ -347,6 +348,7 @@ export async function runNoCoiProjectCommand(
     if (restored?.retire === 'after-flush') retirement.afterFlush = true;
     lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
+    settleNoCoiEnds(requiresTermination || liveAfterExit || retireRealm || unrestored !== null);
     if (unrestored !== null && terminalGap === null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
       requiresTermination = true;

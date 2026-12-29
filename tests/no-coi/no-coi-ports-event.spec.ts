@@ -333,7 +333,7 @@ test('no-COI: a Worker given up after a `runBin` tells its ports closed', async 
       '/app/ports.mjs',
       `import { Worker } from 'node:worker_threads';
 Object.defineProperty(process, 'arch', { value: 'other', configurable: false });
-new Worker('./none.cjs');`,
+new Worker('./none.cjs', { workerData: new SharedArrayBuffer(4) });`,
     );
     await sandbox.runtime.eval(
       `require('node:http').createServer((_, res) => res.end('eval')).listen(${port}); void 0`,

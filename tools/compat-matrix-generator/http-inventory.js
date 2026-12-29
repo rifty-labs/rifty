@@ -274,7 +274,7 @@ export const httpMatrix = {
     [
       'Agent-owned HTTP(S) connections',
       '⚠️',
-      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` or `secureConnect` event. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` or `secureConnect` event. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. Not tried in a no-COI thread.',
     ],
     [
       'Agent DNS on fetch',

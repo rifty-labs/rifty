@@ -26,7 +26,7 @@ import {
   markAsUncloneable,
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
-import { kernelWorkers } from '../internal/group-hooks.ts';
+import { threadRealms } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
@@ -55,9 +55,10 @@ import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd } from './process.ts';
 import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-serdes.ts';
-import type { KernelThread } from './worker_threads-kernel.ts';
+import { isThreadRefusal } from './worker_threads-clone-error.ts';
 import { type WorkerLaunch, resolveWorkerLaunch, sameRealmStdio } from './worker_threads-launch.ts';
 import { type WorkerPort, createWorkerPort, deliverToPort } from './worker_threads-port.ts';
+import type { KernelThread } from './worker_threads-realm.ts';
 
 interface WorkerOptions {
   workerData?: unknown;
@@ -138,12 +139,7 @@ export class Worker extends EventEmitter {
     this.ownerProcess = (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     const entry = parseWorkerEntry(script, getProcessCwd(), opts.eval);
-    if (isSandboxToolchainRealm()) {
-      throw new NotImplementedError(
-        'worker_threads.Worker',
-        'no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime',
-      );
-    }
+    if (isSandboxToolchainRealm()) threadRealms().assertAvailable?.();
     this.launch = resolveWorkerLaunch(opts);
     if (entry.kind === 'eval' && !this.launch.kernelBacked) {
       // TODO(backlog: runtime-js/worker-eval-data-url-entry)
@@ -162,9 +158,9 @@ export class Worker extends EventEmitter {
     this.env = env;
     // Node pipes into its bootstrap process's streams, not a reassigned global.
     this.kernelThread = this.launch.kernelBacked
-      ? new (kernelWorkers().Thread)(publicNodeProcess(), this.launch.capture)
+      ? new (threadRealms().Thread)(publicNodeProcess(), this.launch.capture, threadRealms().start)
       : null;
-    this.threadId = nextThreadId++;
+    this.threadId = allocateThreadId();
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
@@ -239,7 +235,15 @@ export class Worker extends EventEmitter {
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
           peerError: (error) => deferTask(() => this.fail(error), this.ownerProcess),
           // a task of the owner's loop
-          exit: (code) => admitTask(() => this.finish(code), this.ownerProcess),
+          exit: (code) => {
+            admitTask(() => this.finish(code), this.ownerProcess);
+            // Refused, the process ending: no `'exit'`, as in Node, and nothing held.
+            if (!this.exited) this.references.dispose();
+          },
+          over: () => {
+            this.exited = true;
+            this.references.dispose();
+          },
         },
       );
     } catch (err) {
@@ -316,7 +320,14 @@ export class Worker extends EventEmitter {
   postMessage(msg: unknown, transferList?: unknown): void {
     if (this.kernelThread !== null) {
       // Node: after 'exit' the port is gone; neither the value nor the list is read.
-      if (!this.exited) this.kernelThread.post(msg, transferList);
+      if (this.exited) return;
+      try {
+        this.kernelThread.post(msg, transferList);
+      } catch (error) {
+        if (isThreadRefusal(error)) this.references.refused(error);
+        throw error;
+      }
+      this.references.reached();
       return;
     }
     assertCloneable(msg);
@@ -339,6 +350,7 @@ export class Worker extends EventEmitter {
    */
   terminate(callback?: unknown): Promise<number | undefined> {
     assertGuestAlive();
+    this.references.reached();
     this.ref();
     if (typeof callback === 'function') {
       const process = publicNodeProcess() as { emitWarning(...args: string[]): void };
@@ -377,6 +389,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown, adopt?: () => void): void {
+    this.references.reached();
     if (nodeStartupOptions().reportsModules === 'process') relayModuleReport(msg);
     admitTask(() => {
       adopt?.();
@@ -418,9 +431,13 @@ export class Worker extends EventEmitter {
     try {
       this.emitToOwner('error', [error]);
     } finally {
-      deferTask(() => {
-        if (!isNodeProcessExiting(this.ownerProcess)) this[kEnd](1);
-      }, this.ownerProcess);
+      // Ended by that very `'error'`, the process hears no `'exit'`, and nothing holds it.
+      const end = (): void => {
+        if (isNodeProcessExiting(this.ownerProcess)) this.references.dispose();
+        else this[kEnd](1);
+      };
+      if (isNodeProcessExiting(this.ownerProcess)) end();
+      else deferTask(end, this.ownerProcess);
     }
   }
 
@@ -476,7 +493,6 @@ export class Worker extends EventEmitter {
 const settled = async <T>(value: T): Promise<T> => value;
 
 // Node: the main thread is 0 (`threadId` below), Workers 1, 2, …
-let nextThreadId = 1;
 let activeSameRealmContext: WorkerThreadContext | null = null;
 let cachedProcessWorkerContext: WorkerThreadContext | null | undefined;
 
@@ -506,7 +522,7 @@ export function _resetFallbackWarnState(): void {
 
 /** Test-only: the next Worker gets Node's first id (1). Not public API. */
 export function _resetThreadIdCounterForTests(): void {
-  nextThreadId = 1;
+  lastThreadIds.delete(nodeStartupOptions());
 }
 
 export const isMainThread = true;
@@ -607,9 +623,9 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
     return null;
   }
   const launch = bootstrap.launch;
-  if (launch.ports !== undefined) kernelWorkers().adoptThreadPorts(launch.ports);
+  if (launch.ports !== undefined) threadRealms().ports?.adoptThreadPorts(launch.ports);
   const context: WorkerThreadContext = {
-    parentPort: kernelWorkers().threadPort(proc, (port, msg) =>
+    parentPort: threadRealms().threadPort(proc, (port, msg) =>
       withSameRealmWorkerContextSync(context, () => deliverToPort(port, msg)),
     ),
     workerData: launch.workerData,
@@ -621,6 +637,15 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
 
 function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
+}
+
+/** By program, from 1, as `environments`. */
+const lastThreadIds = new WeakMap<object, number>();
+function allocateThreadId(): number {
+  const program = nodeStartupOptions();
+  const id = (lastThreadIds.get(program) ?? 0) + 1;
+  lastThreadIds.set(program, id);
+  return id;
 }
 
 /** By program: without COI a realm runs one after another, in one process object. */
@@ -652,8 +677,11 @@ export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown
       else environment().set(key, value);
     },
     getEnvironmentData: (key: unknown) => environment().get(key),
-    receiveMessageOnPort: (port: unknown) =>
-      kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
+    receiveMessageOnPort(port: unknown) {
+      const { ports } = threadRealms();
+      if (ports === undefined) throw new NotImplementedError('worker_threads.receiveMessageOnPort');
+      return ports.receiveMessageOnPort(port, activeWorkerContext()?.parentPort);
+    },
   };
 
   // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).

@@ -7,10 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type NoCoiChildRequest,
   endNoCoiChild,
+  holdNoCoiEnds,
   hostNoCoiChild,
   noCoiChildHost,
   setNoCoiChildHostPort,
+  settleNoCoiEnds,
 } from './no-coi-child-host.ts';
+import { spawnNoCoiChild } from './no-coi-child-process.ts';
 import {
   createNoCoiChildSyncApi,
   openNoCoiChildRoute,
@@ -287,6 +290,92 @@ describe('a no-COI child at the owner', () => {
     fail('late');
     await over;
     expect(heard).toEqual([{ type: 'error', message: 'boom' }]);
+  });
+});
+
+describe('the Workers a program leaves behind', () => {
+  it.each([
+    [false, 'the owner runs on: they are terminated'],
+    [true, 'the owner is replaced: they are left to end with it, their notices would be dropped'],
+  ])('realm ends %s: %s; refused from the first moment either way', async (realmEnds, _why) => {
+    const { request: asked } = request('left');
+    hostNoCoiChild(asked);
+    RecordingWorker.made[0]?.ready();
+    holdNoCoiEnds();
+    endNoCoiChild('left');
+    expect(RecordingWorker.made[0]?.terminated).toBe(false);
+    const late = request('late', asked.init.transport.endpoint);
+    hostNoCoiChild(late.request);
+    await late.over;
+    expect(late.heard).toEqual([{ type: 'error', message: expect.stringContaining('refused') }]);
+    settleNoCoiEnds(realmEnds);
+    expect(RecordingWorker.made.map(({ terminated }) => terminated)).toEqual([!realmEnds]);
+    // The next end is at once again.
+    const { request: next } = request('next');
+    hostNoCoiChild(next);
+    endNoCoiChild('next');
+    expect(RecordingWorker.made[1]?.terminated).toBe(true);
+    // This realm still lives, its last flush held: what the program left does not run on.
+    await vi.waitFor(() => expect(RecordingWorker.made[0]?.terminated).toBe(true));
+  });
+});
+
+// Before the nested parent below: from there on this realm asks another owner.
+describe('a no-COI child as its parent starts it', () => {
+  const start = () => {
+    const child = spawnNoCoiChild('node server.js', ['/server.js'], { cwd: '/', ipc: 'none' });
+    if (child instanceof Error) throw child;
+    return child;
+  };
+
+  it('is asked for in the call: a parent that blocks next waits for a child that runs', () => {
+    const { handle } = start();
+    expect(RecordingWorker.made).toHaveLength(1);
+    handle.kill('SIGKILL');
+  });
+
+  it('outlives a `Promise` and a `crypto.randomUUID` of its parent’s program', async () => {
+    const { Promise: HostPromise } = globalThis;
+    const uuid = vi
+      .spyOn(crypto, 'randomUUID')
+      .mockReturnValue('00000000-0000-4000-8000-000000000000');
+    globalThis.Promise = class extends HostPromise<never> {
+      constructor() {
+        throw new Error('fake');
+        // biome-ignore lint/correctness/noUnreachable: a derived constructor calls super
+        super(() => {});
+      }
+    } as unknown as PromiseConstructor;
+    const ended: unknown[] = [];
+    const children = [start(), start()];
+    for (const { handle } of children) handle.on('exit', (code) => ended.push(code));
+    await new HostPromise((resolve) => setTimeout(resolve, 0));
+    globalThis.Promise = HostPromise;
+    uuid.mockRestore();
+    expect([ended, RecordingWorker.made.map(({ terminated }) => terminated)]).toEqual([
+      [],
+      [false, false],
+    ]);
+    children[1]?.handle.kill('SIGKILL');
+    expect(RecordingWorker.made.map(({ terminated }) => terminated)).toEqual([false, true]);
+    children[0]?.handle.kill('SIGKILL');
+  });
+
+  it('killed in the same turn, its Worker is ended and it exits once by the signal', async () => {
+    const { handle } = start();
+    const exits: unknown[] = [];
+    const exited = new Promise<void>((resolve) =>
+      handle.on('exit', (code, signal) => {
+        exits.push([code, signal]);
+        resolve();
+      }),
+    );
+    handle.kill('SIGKILL');
+    await exited;
+    await until(() => RecordingWorker.made[0]?.terminated === true);
+    RecordingWorker.made[0]?.ready();
+    expect(RecordingWorker.made.map(({ posted }) => posted)).toEqual([[]]);
+    expect(exits).toEqual([[null, 'SIGKILL']]);
   });
 });
 

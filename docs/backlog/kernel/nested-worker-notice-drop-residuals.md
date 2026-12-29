@@ -28,8 +28,9 @@ Left:
   spends them); a Worker ended after the last read, in the entry's drain before `self.close()`; a
   hung owner, a throw before `endWorkbenchOwner`; a page kill (`workbench-browser-owner.ts`
   `failProtocol`, a failed project close). A fatal owner waits.
-- Never seen in a test: the no-COI owner ends a child (`no-coi-child-host.ts`), and the page ends the
-  owner right after: sandbox dispose, a retired realm (ADR-0581). The shape root children always had.
+- Without isolation: a program ends its own child or thread, and its realm is retired right after. What it leaves
+  behind at its end is closed (ADR-0747 §6: a retired owner takes them with it), but where its last flush ends just
+  after the 250 ms at which it terminates them.
   The toolchain owner (`runtime-js/src/host.ts`) is a second call site; `endWorkbenchOwner` misses it.
 - A support child that exits independently (failed script load or an old self-closing asset)
   can still race the page ending the probe. The successful reply test covers matched assets.

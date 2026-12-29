@@ -4,7 +4,7 @@ import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
 const fail = `fs.writeFileSync('made', 'saved');
-new (require('node:worker_threads').Worker)('./worker.js');`;
+new (require('node:worker_threads').Worker)('./worker.js', { workerData: new SharedArrayBuffer(4) });`;
 const program = `const fs = require('node:fs');
 const child = require('node:child_process').fork('./writer.js');
 // The engine may still resume a job. Each outward call must stop independently.
@@ -144,7 +144,7 @@ for (const fault of ['quota', 'slow', 'stuck'] as const) {
       exitCode: null,
       worker: 'replaced',
       effects: { applied: 'yes', persistence: fault === 'slow' ? 'flushed' : 'failed' },
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker.shared-memory' },
     });
     if (fault === 'slow') {
       expect(observed.next).toMatchObject({ exitCode: 0, stdout: 'savedchild' });

@@ -86,7 +86,14 @@ for (const { title, lock, project, installed, refused } of [
       ),
     ).toEqual(native);
     if (refused) {
-      expect(observed.refusal).toMatchObject({ exitCode: 1 });
-      expect(observed.refusal?.stderr).toContain('Not implemented: worker_threads.Worker');
+      // ADR-0747 §5: a named gap ends the command, with no status of the program's own.
+      expect(observed.refusal).toMatchObject({
+        status: 'failed',
+        exitCode: null,
+        error: { feature: 'worker_threads.Worker.shared-memory' },
+      });
+      expect(observed.refusal?.stderr).toContain(
+        'Not implemented: worker_threads.Worker.shared-memory',
+      );
     }
   });

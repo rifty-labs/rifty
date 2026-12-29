@@ -1,0 +1,1 @@
+- `ProcessManager.hostThread`: a `worker_threads` thread whose Worker the caller started itself is in the process table as a kernel thread is (ADR-0747).

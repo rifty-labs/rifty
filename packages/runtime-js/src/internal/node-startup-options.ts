@@ -8,6 +8,8 @@ import { forgetBuiltin, realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
+  /** The tokens themselves, as its program was started: a thread inherits these, never `process.execArgv`. */
+  readonly execArgv: readonly string[];
   /** The given options by Node's full name. */
   readonly values: NodeCommandLine['values'];
   /** `--require` operands in order, resolved from the program's cwd. */
@@ -51,10 +53,12 @@ const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v5');
 function compile(
   values: NodeCommandLine['values'],
   reportsModules?: NodeStartupOptions['reportsModules'],
+  execArgv: readonly string[] = [],
 ): NodeStartupOptions {
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
   return Object.freeze({
+    execArgv: Object.freeze([...execArgv]),
     values,
     preloads: list('--require'),
     imports: list('--import'),
@@ -80,8 +84,9 @@ const NONE = compile(new Map());
 export function installNodeStartupOptions(
   values: NodeCommandLine['values'],
   reportsModules?: NodeStartupOptions['reportsModules'],
+  execArgv?: readonly string[],
 ): void {
-  const value = compile(values, reportsModules);
+  const value = compile(values, reportsModules, execArgv);
   Object.defineProperty(realmRecord, RECORD, { value, configurable: true });
   forgetBuiltin('cluster');
   // A key the last program added to its `constants` is not this one's.

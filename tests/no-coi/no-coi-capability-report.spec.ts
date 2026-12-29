@@ -35,11 +35,7 @@ const STOCK: readonly Row[] = [
   { feature: 'node_modules.bin', status: 'working' },
   { feature: 'child_process.spawn.stdio', status: 'working' },
   { feature: 'child_process.spawn', status: 'working' },
-  {
-    feature: 'worker_threads.Worker',
-    status: 'throwing',
-    error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
-  },
+  { feature: 'worker_threads.Worker', status: 'working' },
   {
     feature: 'os.parallelism',
     status: 'degraded',
@@ -54,7 +50,7 @@ const STOCK: readonly Row[] = [
   {
     feature: 'toolchain.threaded-wasm',
     status: 'throwing',
-    error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+    error: { name: 'NotImplementedError', feature: 'worker_threads.Worker.shared-memory' },
   },
   { feature: 'toolchain.dev-hmr', status: 'working' },
   {

@@ -1,0 +1,1 @@
+- Capability report without isolation: `worker_threads.Worker` is `working` with a Service Worker; `toolchain.threaded-wasm` names `worker_threads.Worker.shared-memory` (ADR-0747).

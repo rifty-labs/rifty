@@ -5,6 +5,7 @@
 import { NotImplementedError, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { latePosts } from '../internal/message-port-link.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { defineData } from '../internal/primordial-error.ts';
@@ -183,7 +184,14 @@ export class NodeProcessExit {
     if (this.#exiting) return;
     this.#exiting = true;
     completeSubmittedIo(this.#host.process);
-    if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
+    if (!sameRealmCallbacks(this.#host.process)) {
+      endUnsettledEntry(this.#host);
+      const refusal = groupHooks.refusalLeft?.();
+      if (refusal !== undefined && (this.#host.readExitCode() ?? 0) === 0) {
+        this.#host.writeStderr(`${refusal}\n`);
+        this.#host.writeExitCode(1);
+      }
+    }
     // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
     const turn = openTurn();
     let returned = false;

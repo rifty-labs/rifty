@@ -14,7 +14,7 @@ export {
   noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
-export { noCoiChildPorts } from '../ipc/no-coi-child-host.ts';
+export { holdNoCoiEnds, noCoiChildPorts, settleNoCoiEnds } from '../ipc/no-coi-child-host.ts';
 export {
   type NoCoiChildComposition,
   installNoCoiChildWorker,
@@ -187,3 +187,5 @@ export {
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';
 export type { SerializedRuntimeError } from '../protocol.ts';
 export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';
+
+export { endProgramThreads } from './group-hooks.ts';

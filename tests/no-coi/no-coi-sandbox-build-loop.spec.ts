@@ -79,7 +79,8 @@ const threadedWasmProbeExpression = `(() => {
   });
   const memory = new WebAssembly.Memory({ initial: 1 });
   let worker;
-  try { new (require('node:worker_threads').Worker)('/unused-worker.cjs'); }
+  const threads = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+  try { new (require('node:worker_threads').Worker)('/unused-worker.cjs', { workerData: threads }); }
   catch (error) { worker = { name: error.name, feature: error.feature }; }
   return {
     worker,
@@ -134,11 +135,7 @@ const expectedCapabilityReport = {
       feature: 'child_process.spawn',
       status: 'working',
     },
-    {
-      feature: 'worker_threads.Worker',
-      status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
-    },
+    { feature: 'worker_threads.Worker', status: 'working' },
     {
       feature: 'os.parallelism',
       status: 'degraded',
@@ -153,7 +150,7 @@ const expectedCapabilityReport = {
     {
       feature: 'toolchain.threaded-wasm',
       status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker.shared-memory' },
     },
     { feature: 'toolchain.dev-hmr', status: 'working' },
     {
@@ -1209,9 +1206,8 @@ test('capability and no-COI degradation contract — designed RED', async ({ pag
           });
           const first = await run();
           const second = await run();
-          let thread;
-          try { new wt.Worker('/project/thread.cjs'); }
-          catch (error) { thread = { name: error.name, feature: error.feature }; }
+          const thread = await new Promise((resolve, reject) =>
+            new wt.Worker('/project/thread.cjs').once('error', reject).once('exit', resolve));
           let execSync;
           try { cp.execSync('node /project/child.cjs'); }
           catch (error) { execSync = { name: error.name, feature: error.feature }; }
@@ -1247,7 +1243,7 @@ test('capability and no-COI degradation contract — designed RED', async ({ pag
     expect(surfaces.value).toEqual({
       first: { code: 0, signal: null, out: 'child-console\n', err: 'child-error\n' },
       second: { code: 0, signal: null, out: 'child-console\n', err: 'child-error\n' },
-      thread: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+      thread: 0,
       cpus: 1,
       parallelism: 1,
       execSync: { name: 'NotImplementedError', feature: 'child_process.execSync' },
@@ -1257,7 +1253,7 @@ test('capability and no-COI degradation contract — designed RED', async ({ pag
       privatePrototypeIsGlobal: true,
     });
     expect(surfaces.stderr).not.toContain('same-realm');
-    expect(surfaces.stdout).not.toContain('thread-console');
+    expect(surfaces.stdout).toContain('thread-console');
     assertHostSnapshot(await hostSnapshot(host), baseline);
   } finally {
     await disposeSandbox(host);
@@ -2005,7 +2001,7 @@ test('native WASM allocation covers real installed bin, CJS, ESM and REPL descri
       { probeExpression: threadedWasmProbeExpression },
     );
     const expected = {
-      worker: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+      worker: { name: 'NotImplementedError', feature: 'worker_threads.Worker.shared-memory' },
       shared: [
         'own-literal-true',
         'inherited-literal-true',
@@ -2072,7 +2068,7 @@ const wrap = (error, count) => {
 };
 const makeGap = (feature, hint) => {
   try {
-    new (require('node:worker_threads').Worker)('/unused-worker.cjs');
+    new (require('node:worker_threads').Worker)('/unused-worker.cjs', { workerData: new SharedArrayBuffer(1) });
   } catch (error) {
     return new error.constructor(feature, hint);
   }
