@@ -140,6 +140,7 @@ export function createNpm(host: NpmHost): Npm {
         const tree = await load(options);
         for (const node of held.map((path) => tree.inventory.get(path)))
           if (node) node.canReplaceWith = () => false;
+        showLinked(tree);
         return tree;
       };
       try {
@@ -160,6 +161,23 @@ export function createNpm(host: NpmHost): Npm {
       for (const gone of set) gone.inert = true;
       return set;
     },
+  };
+}
+
+/**
+ * From a lock npm looks for what is missing along the edges, and a link has none: it would not see
+ * that a package below its target has got a twin. The link has one until npm starts to place.
+ */
+function showLinked(tree: ArboristNode): void {
+  const links = [...tree.inventory.values()].filter(({ isLink }) => isLink);
+  if (links.length === 0) return;
+  const { assertRootOverrides } = tree;
+  for (const link of links)
+    (link.edgesOut as Map<string, object>).set('', { name: '', to: link.target, valid: true });
+  tree.assertRootOverrides = () => {
+    for (const link of links) (link.edgesOut as Map<string, object>).delete('');
+    tree.assertRootOverrides = assertRootOverrides;
+    tree.assertRootOverrides();
   };
 }
 
@@ -263,9 +281,7 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
       const kept = await Promise.all(names.map(isKept));
       return names.filter((_, index) => kept[index]);
     },
-    readlink: async (path: string) => {
-      throw new NotImplementedError('npm-client.linked-package', path);
-    },
+    readlink: (path: string) => vfs.readlink(path),
   };
 }
 

@@ -70,9 +70,12 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   lock's entries, the substitutes with what they need, and what the tarballs bring.
 
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an
-optional edge too. Refused by name: a tree npm closes with a link (`npm-client.linked-package`),
-a package whose tarball bundles its own twin (`npm-client.bundled-twin`),
-`overrides` with nested or `$` values, `npm-shrinkwrap.json`, `yarn.lock`, locks v1/v2.
+optional edge too. Refused by name: a package whose tarball bundles its own twin
+(`npm-client.bundled-twin`), `npm-shrinkwrap.json`, `yarn.lock`, locks v1/v2. A link is put on disk
+as npm puts it (2026-12-29): what stands in its place goes, its target never; what the target needs
+alone is written below the target. From a lock npm looks for what is missing along the edges, and a
+link has none, so it would not see a twin below one: `showLinked` (`ideal-tree.ts`) gives it one for
+that look.
 
 Replaced: ADR-0042 (placement), ADR-0023 (which subgraph is resolved again), ADR-0051's correction of
 2026-12-23 (a required dependency of an optional package is now checked), ADR-0361/0543 where the

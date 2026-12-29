@@ -5,7 +5,7 @@ import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
 import { isInTarball } from './lockfile-lookup.ts';
 
-const PACKAGE_PATH = /^node_modules\/(?!\.)/;
+const PACKAGE_PATH = /(?:^|\/)node_modules\/(?!\.)/;
 export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
 export interface PackageIdentity {
@@ -26,6 +26,8 @@ export async function removeReplacedPackages(
   before: Readonly<Record<string, Partial<LockfileEntry>>>,
   next: Lockfile,
   installing: readonly PreparedInstallPackage<PlacedPackage>[],
+  /** Path → the link's text. */
+  links: ReadonlyMap<string, string>,
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
@@ -68,12 +70,18 @@ export async function removeReplacedPackages(
 
   // Sorted: a package comes before what is nested in it.
   for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
-    // An entry outside `node_modules`, and the link to it, is a directory of the user's own.
-    if (!PACKAGE_PATH.test(path) || normalizePath(path) !== path) continue;
-    if ((after[path] ?? before[path])?.link) continue;
+    // An entry outside `node_modules` is a directory of the user's own.
+    if (!PACKAGE_PATH.test(path) || !isPlain(path)) continue;
     await checkpoint();
     const found = await locate(path);
     if (found === undefined) continue;
+    const text = links.get(path);
+    if (text !== undefined) {
+      const isThere =
+        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
+      if (!isThere) await remove(found.at);
+      continue;
+    }
     const goes = incoming.has(path);
     if (found.link) {
       if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
@@ -89,6 +97,12 @@ export async function removeReplacedPackages(
     }
   }
 }
+
+/** `../` alone leads out of the project, to what a link leads to. */
+const isPlain = (path: string): boolean => {
+  const inside = path.replace(/^(?:\.\.\/)+/, '');
+  return normalizePath(inside) === inside;
+};
 
 /** What is on disk below `cwd`, each directory read once. */
 export function treeReader(vfs: Vfs, cwd: string) {
@@ -106,13 +120,13 @@ export function treeReader(vfs: Vfs, cwd: string) {
   };
   /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
   const locate = async (path: string) => {
-    let at = '';
+    let at = /^(?:\.\.\/)*/.exec(path)![0].slice(0, -1);
     let entry: VfsDirent | undefined;
-    for (const name of path.split('/')) {
+    for (const name of path.slice(at === '' ? 0 : at.length + 1).split('/')) {
       if (entry && !entry.isDirectory) return undefined;
       entry = (await list(at)).get(name);
       if (entry === undefined) return undefined;
-      at = joinPath(at, name);
+      at = at ? `${at}/${name}` : name;
       if (entry.isSymbolicLink) break;
     }
     return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };

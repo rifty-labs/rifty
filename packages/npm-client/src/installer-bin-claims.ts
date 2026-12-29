@@ -24,13 +24,15 @@ import { lockfilePathBareName } from './lockfile-lookup.ts';
 export function packageLinkTargets(
   root: string,
   packages: readonly PreparedInstallPackage[],
+  /** Directories links lead to. */
+  linked: readonly string[] = [],
 ): readonly string[] {
-  const canonicalRoot = normalizePath(root);
+  const roots = ['', ...linked].map((dir) => joinPath(normalizePath(root), dir));
   const targets = new Set<string>();
   for (const prepared of packages) {
     const pkg = prepared.package;
-    const packageRoot = joinPath(canonicalRoot, prepared.relativePath);
-    if (!isStrictDescendant(canonicalRoot, packageRoot)) {
+    const packageRoot = joinPath(normalizePath(root), prepared.relativePath);
+    if (!roots.some((dir) => isStrictDescendant(dir, packageRoot))) {
       throw invalidPackageLinkPath(prepared.relativePath, `install path for ${pkg.name}`);
     }
     targets.add(packageRoot);
@@ -188,8 +190,10 @@ async function installedVersion(vfs: Vfs | null, packageRoot: string): Promise<u
 }
 
 function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClaim[] {
-  return Object.entries(lockfile?.packages ?? {}).flatMap(([installPath, { bin }]) => {
-    // Workspace folders are not under node_modules; a path that escapes it is not npm's.
+  const packages = lockfile?.packages ?? {};
+  return Object.entries(packages).flatMap(([installPath, { link, resolved = '', ...entry }]) => {
+    const bin = link ? packages[resolved]?.bin : entry.bin;
+    // What a link leads to is not under node_modules; a path that escapes it is not npm's.
     const isInstalled =
       installPath.startsWith('node_modules/') && normalizePath(installPath) === installPath;
     if (!isInstalled || bin === undefined) return [];

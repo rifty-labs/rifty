@@ -21,6 +21,8 @@ export interface ArboristNode {
   readonly resolved: string | null;
   readonly integrity: string | null;
   readonly isLink: boolean;
+  /** What a link leads to; any other node is its own. */
+  readonly target: ArboristNode;
   /** In a package's tarball; the root's own list does not count. */
   readonly inDepBundle: boolean;
   /** An optional package this platform cannot have, or one that failed: in the lock, not on disk. */
@@ -35,6 +37,8 @@ export interface ArboristNode {
   readonly edgesIn: ReadonlySet<ArboristEdge>;
   readonly parent: ArboristNode | null;
   readonly children: ReadonlyMap<string, ArboristNode>;
+  /** The first npm does when it starts to place packages. */
+  assertRootOverrides(): void;
   /** What `require(name)` finds from here. */
   resolve(name: string): ArboristNode | undefined;
   /** Whether another version may take its place for a new request. */

@@ -22,6 +22,7 @@ import {
   type InstallScriptEvent,
   type InstallScriptHost,
   type InstallScriptPackage,
+  linkedScripts,
   runInstallScripts,
   scriptedPackages,
 } from './install-scripts.ts';
@@ -44,7 +45,7 @@ import {
   settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
-import { normalizeInstallArgs } from './installer-request.ts';
+import { installScriptRefusal, isForEddy, normalizeInstallArgs } from './installer-request.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import {
@@ -57,12 +58,14 @@ import { createSubstitutionReporter } from './internal/shadow/substitution.ts';
 import {
   type Lockfile,
   type NormalizedResolvedPackage,
+  linkInstallLinks,
   linkInstallPackageBins,
   linkInstallPackageFiles,
   packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
-import { type OverrideMap, hasNested } from './overrides.ts';
+import type { OverrideMap } from './overrides.ts';
+import { normalizePackageBin } from './package-bin.ts';
 import type { ResolvedProject } from './project-tree.ts';
 import type { PackageRegistry, Packument } from './registry.ts';
 import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
@@ -367,7 +370,7 @@ export async function install(
     opts.uninstall === undefined &&
     opts.npmOptions === undefined &&
     !isFrozen &&
-    !hasNested(request.manifest) && // its request carries strings
+    isForEddy(request) &&
     !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(
@@ -426,7 +429,8 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const { tree, packages } = resolved;
+  const { tree, packages, links } = resolved;
+  const linked = links.map(({ target }) => target);
   // Downloads end in any order.
   const fetched = [...cacheHits].sort(([a], [b]) => (a < b ? -1 : 1));
   const provenancePackages = fetched.map(([key, cacheHit]): InstallPackageProvenance => {
@@ -448,9 +452,18 @@ export async function install(
   const twinPaths = new Set(
     shadowPlan.substitutions.map((fact) => registryAcquisitionInstallPath(fact)),
   );
-  const preparedPackages = preflightPackageInstallPaths(packages);
-  opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
-  const currentBinSources = installPackageBinSources(preparedPackages, shadowPlan);
+  const preparedPackages = preflightPackageInstallPaths(packages, linked);
+  opts.assertPortablePaths?.([
+    ...packageLinkTargets(opts.cwd, preparedPackages, linked),
+    ...links.map(({ relativePath }) => joinPath(opts.cwd, relativePath)),
+  ]);
+  const currentBinSources = [
+    ...installPackageBinSources(preparedPackages, shadowPlan),
+    ...links.map(({ name, relativePath, manifest }) => ({
+      package: { name, bin: normalizePackageBin(name, manifest.bin) },
+      nodeModulesDir: relativePath.slice(0, -name.length - 1),
+    })),
+  ];
   const bins = await settlePackageBins(
     replacesTree ? null : opts.vfs,
     opts.cwd,
@@ -459,12 +472,22 @@ export async function install(
     lockfile,
     recorded,
   );
+  const { scripts } = opts;
+  const linkedToRun =
+    opts.ignoreScripts === true
+      ? []
+      : (await linkedScripts(opts.vfs, opts.cwd, links)).filter((pkg) => !scripts?.denies?.(pkg));
+  if (!scripts && linkedToRun[0])
+    throw installScriptRefusal(linkedToRun[0].name, Object.keys(linkedToRun[0].scripts)[0]);
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
   if (isFrozen)
-    await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
+    for (const dir of ['', ...linked.filter((dir) => !/(^|\/)node_modules\//.test(dir))])
+      if (dir === '' || preparedPackages.some(({ relativePath: at }) => at.startsWith(`${dir}/`)))
+        await opts.vfs.rm(joinPath(opts.cwd, dir, 'node_modules'), {
+          ...{ recursive: true, force: true },
+        });
   const skipped = skippedOptionals(tree.root, optionalDependencies);
-  const { scripts } = opts;
   const scripted = scripts
     ? scriptedPackages(
         preparedPackages.filter(
@@ -506,6 +529,7 @@ export async function install(
   const paths = [
     ...preparedPackages.map(({ relativePath }) => relativePath),
     ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
+    ...links.map(({ relativePath }) => relativePath),
   ];
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
@@ -517,7 +541,8 @@ export async function install(
   };
   try {
     await dropTreeRecord(opts.vfs, opts.cwd);
-    if (toRun.length > 0) changes = await treeUndo(opts.vfs, opts.cwd, scripts!, toLink);
+    if (toRun.length + linkedToRun.length > 0)
+      changes = await treeUndo(opts.vfs, opts.cwd, scripts!, [...toLink, ...links]);
     if (!replacesTree)
       await removeReplacedPackages(
         opts.vfs,
@@ -531,6 +556,7 @@ export async function install(
         },
         { ...lockfile, packages: installedEntries(lockfile, new Set(paths)) },
         preparedPackages,
+        new Map(links.map(({ relativePath, text }) => [relativePath, text])),
         shadowPlan,
         anew,
         bins.links
@@ -540,6 +566,7 @@ export async function install(
         changes?.discard ?? (scripts && ((path) => scripts.remove(joinPath(opts.cwd, path)))),
       );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, toWrite, step);
+    await linkInstallLinks(opts.vfs, opts.cwd, links, step);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
       opts.cwd,
@@ -561,10 +588,10 @@ export async function install(
         substitutions.line,
       );
     };
-    if (toRun.length === 0) await linkBins();
+    if (toRun.length + linkedToRun.length === 0) await linkBins();
     else {
-      const run = (event: InstallScriptEvent) =>
-        runInstallScripts(event, toRun, {
+      const run = (event: InstallScriptEvent, packages = toRun) =>
+        runInstallScripts(event, packages, {
           ...{ cwd: opts.cwd, lockfile, host: scripts!, removed },
           optionalSet: (path) => optionalPaths(resolved, path),
           checkpoint,
@@ -574,6 +601,12 @@ export async function install(
         await linkBins();
         await run('install');
         await run('postinstall');
+        await run('preinstall', linkedToRun);
+        await run('prepare', linkedToRun);
+        // What `prepare` has built can be a command.
+        if (linkedToRun.length > 0) await linkBins();
+        await run('install', linkedToRun);
+        await run('postinstall', linkedToRun);
       };
       await (scripts!.during ? scripts!.during(shadowPlan, work) : work());
       for (const { nodeModulesDir, owner, command } of bins.links)
@@ -608,12 +641,17 @@ export async function install(
       opts.vfs,
       opts.cwd,
       lockfile,
-      new Set(paths.filter((path) => !removed.has(path))),
+      new Set([...paths.filter((path) => !removed.has(path)), ...linked]),
     );
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {
-    packages: installedPackages.map(({ package: pkg }) => pkg),
+    packages: [
+      ...installedPackages.map(({ package: pkg }) => pkg),
+      ...links.map(({ name, version, relativePath }) => ({
+        ...{ name, version, files: {}, dependencies: {}, installPath: relativePath },
+      })),
+    ],
     lockfile,
     conflicts: [],
     ...(Object.keys(skipped).length === 0 ? {} : { skippedOptionalDependencies: skipped }),

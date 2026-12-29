@@ -161,7 +161,9 @@ export function openProject({
         async (root, leaveOut) => {
           refused = refusedPackages(root, policy, npm);
           if (refused.size > 0) leaveOut();
-          const wanted = placedPackages(root).filter((node) => !isSubstituted(node, policy));
+          const wanted = placedPackages(root).filter(
+            (node) => !node.isLink && !isSubstituted(node, policy),
+          );
           const files = new Map<string, Readonly<Record<string, Uint8Array>>>();
           for (const node of wanted) void downloads.start(node);
           for (const node of wanted.filter(({ package: pkg }) => pkg.bundleDependencies)) {
@@ -224,7 +226,7 @@ export function openProject({
       const { root } = tree;
       if (refusedPackages(root, own, npm).size > 0) tree.leaveOut();
       return placedPackages(root)
-        .filter((node) => !isSubstituted(node, own))
+        .filter((node) => !node.isLink && !isSubstituted(node, own))
         .map(({ location }) => location);
     },
   };

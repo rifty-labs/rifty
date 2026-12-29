@@ -27,7 +27,7 @@ export async function treeUndo(
   vfs: Vfs,
   cwd: string,
   host: Pick<InstallScriptHost, 'rename' | 'remove'>,
-  incoming: readonly PreparedInstallPackage[],
+  incoming: readonly Pick<PreparedInstallPackage, 'relativePath'>[],
 ): Promise<TreeUndo> {
   const at = (path: string) => joinPath(cwd, path);
   const remove = (path: string) => host.remove(at(path));
@@ -100,8 +100,9 @@ export async function treeUndo(
       await move(path, aside);
     },
     async undo() {
-      if (!hadTree) return remove('node_modules');
+      if (!hadTree) await remove('node_modules');
       for (const [path, aside] of moves.reverse()) {
+        if (!hadTree && path.startsWith('node_modules/')) continue;
         await remove(path);
         if (aside !== null) await host.rename(at(aside), at(path));
       }

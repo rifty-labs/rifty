@@ -161,8 +161,6 @@ export async function resolveInstallTree(
 /**
  * Marks `inert` what npm's lock has and nothing here runs: what only a replaced package needs, and
  * what a recipe omits of a twin nobody else asks for. All else in the tree stays with what it needs.
- * A link's own needs are its target's: a tree with one is refused (`npm-client.linked-package`), so
- * none is followed here.
  */
 function leaveOutReplaced(
   root: ArboristNode,
@@ -208,7 +206,9 @@ function leaveOutReplaced(
 }
 
 /** What a package has npm install, by name; an optional peer is taken where it is. */
-function requestsOf({ edgesOut }: ArboristNode): readonly (readonly [string, ArboristNode])[] {
+function requestsOf(node: ArboristNode): readonly (readonly [string, ArboristNode])[] {
+  const { name, edgesOut, isLink, target } = node;
+  if (isLink) return [[name, target]];
   return [...edgesOut.values()].flatMap(({ name, type, to }) =>
     to && !to.inert && type !== 'peerOptional' ? [[name, to] as const] : [],
   );
@@ -294,6 +294,7 @@ function textWithTwins(
     const at = lockfilePathBareName(path);
     // Older rifty's own scheme: no address npm can ask.
     if (entry.resolved?.startsWith('rifty:')) Reflect.deleteProperty(entry, 'resolved');
+    if (entry.link) continue;
     if (from === 'frozen lock' || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
     if (policy.keepsOriginal(at)) {
       // Pinned as a substitute: says nothing of what the override asks for.

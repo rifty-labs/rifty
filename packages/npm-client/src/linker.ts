@@ -102,17 +102,21 @@ export function packageBinPath(claim: PackageBinClaim): string {
   return `${claim.nodeModulesDir}/.bin/${claim.command}`;
 }
 
+/** `linked`: directories links lead to; npm puts there what theirs alone needs. */
 export function preflightPackageInstallPaths<TPackage extends ResolvedPackage>(
   packages: readonly TPackage[],
+  linked: readonly string[] = [],
 ): readonly PreparedInstallPackage<TPackage>[] {
   const prepared: PreparedInstallPackage<TPackage>[] = [];
   for (const pkg of packages) {
     const rawPath = pkg.installPath;
     const relativePath = rawPath ?? `node_modules/${pkg.name}`;
     const suffix = `node_modules/${pkg.name}`;
+    const around = linked.find((dir) => relativePath.startsWith(`${dir}/node_modules/`));
+    const inside = around === undefined ? relativePath : relativePath.slice(around.length + 1);
     if (
-      !relativePath.startsWith('node_modules/') ||
-      normalizePath(relativePath) !== relativePath ||
+      !inside.startsWith('node_modules/') ||
+      normalizePath(inside) !== inside ||
       (relativePath !== suffix && !relativePath.endsWith(`/${suffix}`))
     ) {
       throw invalidPackageInstallPath(relativePath, pkg.name);
@@ -223,6 +227,21 @@ export async function linkInstallPackageFiles(
       await vfs.chmod(joinPath(target, entryPath), mode);
       await checkpoint();
     }
+  }
+}
+
+/** What stood there is gone (`removeReplacedPackages`), but for the same link. */
+export async function linkInstallLinks(
+  vfs: Vfs,
+  root: string,
+  links: readonly { readonly relativePath: string; readonly text: string }[],
+  checkpoint: () => void | Promise<void>,
+): Promise<void> {
+  for (const { relativePath, text } of links) {
+    await checkpoint();
+    const path = joinPath(root, relativePath);
+    await vfs.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+    if ((await vfs.readlink(path).catch(() => null)) !== text) await vfs.symlink(text, path);
   }
 }
 

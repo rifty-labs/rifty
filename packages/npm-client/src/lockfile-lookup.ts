@@ -21,8 +21,10 @@ export function pinnedEntryForParent(
   }
 }
 
-/** Bare package name of a v3 lockfile install path (last `node_modules/` segment). */
+/** Bare package name of a v3 lockfile install path (last `node_modules/` segment); '' of a
+ * directory a link leads to. */
 export function lockfilePathBareName(path: string): string {
+  if (!/(^|\/)node_modules\//.test(path)) return '';
   return path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
 }
 

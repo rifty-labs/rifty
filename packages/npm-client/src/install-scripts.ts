@@ -3,13 +3,17 @@
  * `install`, `postinstall`; by depth, then path. A failed one of a required package fails the
  * install; an optional package goes, with the packages only it needs.
  */
+import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
+import type { PlacedLink } from './install-packages.ts';
 import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 
 const EVENTS = ['preinstall', 'install', 'postinstall'] as const;
-export type InstallScriptEvent = (typeof EVENTS)[number];
+/** Of a directory a link leads to; npm runs them at every install, the commands linked after `prepare`. */
+const LINK_EVENTS = ['preinstall', 'prepare', 'install', 'postinstall'] as const;
+export type InstallScriptEvent = (typeof LINK_EVENTS)[number];
 
 /** A package of the tree that has install scripts. */
 export interface InstallScriptPackage {
@@ -106,6 +110,29 @@ export function scriptedPackages(
   return found.sort(
     ({ installPath: a }, { installPath: b }) => depth(a) - depth(b) || a.localeCompare(b, 'en'),
   );
+}
+
+/** The directories links lead to that have scripts, each once. */
+export async function linkedScripts(
+  vfs: Vfs,
+  cwd: string,
+  links: readonly PlacedLink[],
+): Promise<readonly ScriptedPackage[]> {
+  const found = new Map<string, ScriptedPackage>();
+  for (const { name, version, relativePath, target } of links) {
+    // Not the lock's, which has no scripts.
+    const manifest = JSON.parse(await vfs.readFileText(joinPath(cwd, target, 'package.json')));
+    const own = (manifest.scripts ?? {}) as Partial<Record<string, string>>;
+    const scripts = Object.fromEntries(
+      LINK_EVENTS.flatMap((event) => (own[event] ? [[event, own[event]]] : [])),
+    );
+    if (Object.keys(scripts).length === 0) continue;
+    found.set(target, {
+      ...{ name, version, bundled: false, scripts, manifest },
+      ...{ installPath: target, owner: relativePath },
+    });
+  }
+  return [...found.values()].sort((a, b) => a.installPath.localeCompare(b.installPath, 'en'));
 }
 
 /** npm looks into the `node_modules` of a tarball only where its package bundles something. */

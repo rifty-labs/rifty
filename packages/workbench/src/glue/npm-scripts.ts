@@ -86,7 +86,11 @@ export async function readNpm(
     },
   });
   validateLogLevel(config);
-  return { words: npmWords(config), ctx: { ...mapped, env: { ...config.env }, config } };
+  const calledFrom = at(given.cwd).cwd;
+  return {
+    words: npmWords(config),
+    ctx: { ...mapped, env: { ...config.env }, config, calledFrom },
+  };
 }
 
 /** What npm says of its settings, then its refusal of them. */
