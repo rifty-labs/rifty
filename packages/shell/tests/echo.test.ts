@@ -32,6 +32,12 @@ describe('echo', () => {
     expect(out()).toBe('a\tb\nc\n');
   });
 
+  it('-e reads \\u and \\U in any locale', async () => {
+    const { ctx, out } = makeCtx();
+    await echo(['-e', '\\u2713 \\U1F600 \\u'], ctx);
+    expect(out()).toBe('✓ 😀 \\u\n');
+  });
+
   it('-E keeps escapes literal (the default)', async () => {
     // Failure mode: interpreting \t when escapes are explicitly disabled.
     const { ctx, out } = makeCtx();

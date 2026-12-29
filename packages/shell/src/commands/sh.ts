@@ -9,6 +9,7 @@ import { checkShFile } from '../sh-file.ts';
 import { type ShLine, fileArgv, parseShInvocation } from '../sh-invocation.ts';
 import { openShFile, readShFile } from '../sh-open.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
+import { commandFileSystem } from './_shared.ts';
 
 type Run = (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;
 type RunLine = (line: string, sh: ShLine, ctx: CommandContext) => Promise<ShellCommandResult>;
@@ -29,10 +30,12 @@ export function shFileHere(fileSystem: () => FsSync, runLine: RunLine): Run {
 export function bashCmd(runLine: RunLine): ShellCommand {
   return async (args, ctx) => {
     const name = ctx.argv0 ?? 'bash';
-    const invocation = bashInvocation(args, ctx.executable!, name, ctx.env);
-    if (invocation.line !== undefined) return runLine(invocation.line, invocation, ctx);
-    ctx.stderr.write(`${name}: -c: option requires an argument\n`);
-    return 2;
+    const invocation = bashInvocation(args, ctx.executable!, name, commandFileSystem(ctx), ctx);
+    if ('code' in invocation) {
+      ctx.stderr.write(invocation.message);
+      return invocation.code;
+    }
+    return runLine(invocation.text, invocation, ctx);
   };
 }
 
