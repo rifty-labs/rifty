@@ -49,8 +49,7 @@ export class Runner {
   ) {
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
-      ...{ dialect: host.dialect, name: host.name, fs: host.fs, bashProgram: host.bashProgram },
-      bashFile: host.bashFile,
+      ...host,
       place: (name, { state, at }) => {
         if (name === 'LINENO') return String(this.line(at));
         if (name === 'FUNCNAME') return state.running;
