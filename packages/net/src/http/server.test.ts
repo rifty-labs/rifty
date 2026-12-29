@@ -16,6 +16,8 @@ import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openProgramNet } from '../builtins.ts';
+import { PreviewCookies } from '../cross-realm/preview-cookies.ts';
+import { passSockets } from '../cross-realm/preview-socket-cookies.ts';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
@@ -383,6 +385,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     // the upgrade channel subscribes only after it; a microtask is not enough.
     await new Promise<void>((resolve) => httpServer.on('listening', () => resolve()));
 
+    const stopHost = passSockets(port, new PreviewCookies());
     const channel = new BroadcastChannel(portChannelNameForPort(port));
     const seen: Array<{ type?: string; data?: unknown }> = [];
     channel.addEventListener('message', (e) => {
@@ -411,6 +414,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     channel.close();
+    stopHost();
     wss.close();
     httpServer.close();
   });
@@ -469,10 +473,11 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     );
     for (const attempt of ['1', '2']) {
       const headers = ['X-Try', attempt];
-      channel.postMessage({ type: 'open', cid: 'twice', url: 'ws://localhost:4122/', headers });
+      const open = { type: 'open', cid: 'twice', url: 'ws://localhost:4122/', headers };
+      channel.postMessage({ ...open, passed: true });
     }
     channel.postMessage({ type: 'close', cid: 'twice', from: 'client', code: 1006 });
-    channel.postMessage({ type: 'probe', cid: 'twice' });
+    channel.postMessage({ type: 'probe', cid: 'twice', passed: true });
     // The probe is answered last: after the client's `close` the attempt is nobody's.
     await waitFor(() => seen.includes('close'));
     expect(asked).toEqual(['1']);
@@ -1093,7 +1098,9 @@ it('a raw server hears an upload as it arrives', async () => {
   });
   server.listen(0);
   const { port } = server.address() as { port: number };
-  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const headers = { 'Content-Length': 9 };
+  const options = { port, host: '127.0.0.1', method: 'POST', agent: false as const, headers };
+  const req = httpDefault.request(options);
   const answered = new Promise((resolve) => req.on('response', resolve));
   req.write('first');
   await vi.waitFor(() => expect(read).toMatch(/first$/));

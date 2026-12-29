@@ -6,6 +6,7 @@
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { nodeTestBuiltins } from '@riftydev/runtime-js/internal/builtins/node-test';
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
@@ -30,6 +31,7 @@ export const list: NoCoiOwnerProgramList = {
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,
+    nodeTestBuiltins,
     netBuiltins,
   ],
   installShell: installProjectShell,

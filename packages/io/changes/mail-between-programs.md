@@ -1,0 +1,1 @@
+- Internal: `registerHttpTls` takes the check of `tls.createSecureContext`'s options too.

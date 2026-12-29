@@ -9,6 +9,7 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from './host-project-inputs.ts';
+import { decodeToolchainReady } from './host-toolchain-ready.ts';
 import {
   exactInput,
   validateActivationState,
@@ -31,6 +32,7 @@ import type {
   FsOperation,
   FsRequest,
   FsResult,
+  NoCoiCapability,
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
   ToolchainCommandInput,
@@ -127,11 +129,18 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
   readonly toolchainVfs: { readonly backend: 'opfs' | 'memory'; readonly reason?: string };
+  /** The owner's composition, from its ready message. */
+  readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
-  /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned fs only. */
-  close(): RuntimeFs;
+  /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
+  close(): void;
+  /** What lets the Worker go. Its `flush` may be the last thing it does: then `ended` has the answer. */
+  readonly ending: Pick<RuntimeFs, 'stat' | 'flush'> & {
+    /** Once the Worker ended itself: whether all it held is on disk. */
+    readonly ended: Promise<boolean>;
+  };
 }
 
 interface PendingEval {
@@ -186,6 +195,10 @@ function createRuntimeController(
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;
   let closed = false; // close(): every caller sees the Worker gone
+  let tellEnded!: (landed: boolean) => void;
+  const ended = new Promise<boolean>((resolve) => {
+    tellEnded = resolve;
+  });
   let pageMemory: PageMemory | undefined;
   let childWorkerUrl = opts.workerUrl;
   let nextId = 1;
@@ -194,6 +207,7 @@ function createRuntimeController(
   const pendingRequests = new Map<number, PendingRequest>();
   let toolchainBackend: 'opfs' | 'memory' | null = null;
   let toolchainReason: string | undefined;
+  let toolchainCapabilities: readonly NoCoiCapability[] | undefined;
   let waitingCause: { readonly name: string; readonly message: string } | undefined;
   let toolchainReadySettled = false;
   let resolveToolchainReady: ((backend: 'opfs' | 'memory') => void) | undefined;
@@ -399,6 +413,7 @@ function createRuntimeController(
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
+          toolchainCapabilities = msg.capabilities;
           settleToolchainReady();
           break;
         }
@@ -432,6 +447,7 @@ function createRuntimeController(
           break;
         }
         case 'fs-result': {
+          if (msg.ended) tellEnded(msg.result.ok);
           const p = pendingRequests.get(msg.result.id);
           if (p?.kind === 'fs') {
             pendingRequests.delete(msg.result.id);
@@ -727,6 +743,10 @@ function createRuntimeController(
         ...(toolchainReason === undefined ? {} : { reason: toolchainReason }),
       };
     },
+    get toolchainCapabilities() {
+      if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
+      return toolchainCapabilities;
+    },
     snapshotToolchainState() {
       return activationState === null
         ? null
@@ -746,7 +766,15 @@ function createRuntimeController(
       rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;
       handlers.clear();
-      return createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
+    },
+    ending: {
+      ...createRuntimeFs((operation) =>
+        requestFs(
+          { ...operation, ...(operation.op === 'flush' ? { last: true } : {}), id: nextId++ },
+          true,
+        ),
+      ),
+      ended,
     },
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
@@ -760,36 +788,4 @@ function createRuntimeController(
       activationState = Object.freeze({ ...validated, vfsBackend: backend });
     },
   };
-}
-
-function decodeToolchainReady(value: unknown): 'opfs' | 'memory' | null {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.getPrototypeOf(value) !== Object.prototype ||
-    Object.getOwnPropertySymbols(value).length !== 0
-  ) {
-    return null;
-  }
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).sort();
-  if (
-    (keys.length !== 3 && keys.length !== 4) ||
-    keys[0] !== 'protocol' ||
-    keys[1] !== 'type' ||
-    keys[2] !== 'vfsBackend' ||
-    (keys.length === 4 && keys[3] !== 'vfsReason')
-  ) {
-    return null;
-  }
-  if (Object.values(descriptors).some((descriptor) => !('value' in descriptor))) return null;
-  const frame = value as Record<string, unknown>;
-  if (
-    'vfsReason' in frame &&
-    (frame.vfsBackend !== 'memory' || typeof frame.vfsReason !== 'string')
-  )
-    return null;
-  if (frame.type !== 'toolchain-ready' || frame.protocol !== TOOLCHAIN_PROTOCOL) return null;
-  return frame.vfsBackend === 'opfs' || frame.vfsBackend === 'memory' ? frame.vfsBackend : null;
 }

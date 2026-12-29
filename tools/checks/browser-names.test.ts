@@ -27,3 +27,9 @@ it('reds on the read that sent a key to the registry proxy, and on each other wa
     [`${file} origin`, [end + 2]],
   ]);
 }, 60_000);
+
+it("reads the modules a Worker entry built as one file inlines (they are not the outer graph's inputs)", async () => {
+  const file = 'packages/workbench/src/workers/no-coi-worker.ts';
+  const found = [...(await browserNames()).keys()].filter((at) => at.startsWith(file));
+  expect(found.sort()).toEqual([`${file} name`, `${file} reportError`]);
+}, 60_000);

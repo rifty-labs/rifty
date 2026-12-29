@@ -22,6 +22,8 @@ export type PipeFrame =
   /** Who listens answers requests, and reads no bytes. */
   | { readonly http: true }
   | { readonly type: 'unseen'; readonly sent: number }
+  /** Heard before, and what it said is lost: it is not let in twice. */
+  | { readonly type: 'answered' }
   | { readonly type: 'again' }
   | { readonly data: Uint8Array }
   | { readonly read: number }
@@ -238,7 +240,14 @@ export class Pipe {
     const { pass, refused, unseen, again, stop } = this.#knock as PipeKnock;
     if ('type' in frame) {
       if (frame.type === 'again') again();
-      else unseen(frame.sent);
+      else if (frame.type === 'unseen') unseen(frame.sent);
+      else {
+        // The server has the connection: its client leaves.
+        const gone = { gone: true, reset: false, at: this.#tools.order() } as const;
+        if (pass) pass(gone);
+        else this.#channel?.postMessage(gone);
+        this.#answer({ refuse: true });
+      }
       return;
     }
     const accepted = 'accept' in frame;
@@ -251,7 +260,7 @@ export class Pipe {
       this.#leave();
     } else if (pass) {
       // The kernel resets what waits in the backlog of a socket that closes.
-      if (!accepted) this.#hear({ gone: true, reset: true, at: 0 });
+      if (!accepted) this.#hear({ gone: true, reset: true, at: Number.POSITIVE_INFINITY });
     } else {
       if (!accepted) this.#leave();
       if ('refuse' in frame) this.#done?.(refused);
@@ -316,8 +325,14 @@ export class Pipe {
         this.#error = tcp && (this.#peerEnded || (late && !frame.reset)) ? 'EPIPE' : 'ECONNRESET';
       this.#peerGone = this.#peerEnded = true;
       // The first write past the close brings a reset, the next one fails by it: its bytes are lost.
-      if (late && !frame.reset && first !== this.#sent.at(-1)?.at)
-        socket.destroy(this.#fail('write', 'EPIPE'));
+      // Past a reset the first one does.
+      const reset = frame.reset || (tcp && first !== undefined && !late);
+      const last = this.#sent.at(-1)?.at ?? 0;
+      if (reset ? last > frame.at : late && first !== last) {
+        const error = this.#fail('write', reset ? (this.#error as Code) : 'EPIPE');
+        if (this.#blocked) this.#blocked(error);
+        else socket.destroy(error);
+      }
       this.#turn();
     }
   }

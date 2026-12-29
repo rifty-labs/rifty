@@ -10,7 +10,6 @@ import {
   EMPTY_TREE,
   FETCH_WRITES,
   RemoteError,
-  StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
   makeGit,
@@ -44,15 +43,15 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
-import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
+import { cloneDestination, deepenBy, doClone, parseClone } from './_git-clone.ts';
 import { doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitfileError, findRepoRoot, withoutRepository } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
-import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
+import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
-import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
+import { doLog, parseLog, prettyFor, writeEntries } from './_git-log.ts';
 import { doMergeBase } from './_git-merge-base.ts';
 import {
   type MergeFlags,
@@ -61,12 +60,13 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
-import { assertNoPattern, assertOnlyNamed, isPattern } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed, assertRepoPaths, isPattern } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
+import { doStash } from './_git-stash.ts';
 import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -129,17 +129,6 @@ function makeShellGit(
     client: makeGit({ ...options, assertPortablePaths }),
     assertPortablePaths,
   };
-}
-
-/** Publish one complete repo-relative path set as deterministic absolutes. */
-async function assertRepoPaths(
-  assertion: PortablePathAssertion | undefined,
-  root: string,
-  paths: Iterable<string>,
-): Promise<void> {
-  if (assertion === undefined) return;
-  const absolute = [...new Set(paths)].map((path) => normalizePath(joinPath(root, path))).sort();
-  await assertion(absolute);
 }
 
 /** Short (7-char) oid, git's default abbreviation length. */
@@ -862,11 +851,6 @@ async function writeRepoFile(
   await vfs.writeFile(abs, bytes);
 }
 
-async function assertCleanForRevert(g: Git): Promise<void> {
-  const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
-  if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
-}
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
@@ -880,8 +864,16 @@ async function planCleanRevert(
     throw new NotImplementedError('git.revert.submodule');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
-  // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
-  // it left it, mode included, or the revert would merge.
+  const paths = commit.diff.map((entry) => entry.filepath);
+  // The commit takes the entire index. Unstaged edits outside these paths stay on disk.
+  for (const { filepath, status } of await strictStatus(g)) {
+    if (status === '111') continue;
+    const overlaps = (p: string) => pathspecMatch(p, filepath) || pathspecMatch(filepath, p);
+    if ((status !== '121' && status !== '101') || paths.some(overlaps))
+      throw new NotImplementedError('git.revert.dirty-worktree');
+  }
+
+  // HEAD must still have the commit's post-image, mode included.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
   const others = new Set(await g.listFiles());
@@ -896,7 +888,7 @@ async function planCleanRevert(
     if (covered || !sameEntry(current, postImage))
       throw new NotImplementedError('git.revert.conflict');
   }
-  return commit.diff.map((entry) => entry.filepath);
+  return paths;
 }
 
 async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<number> {
@@ -909,7 +901,6 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
 
   try {
     const { author, committer } = await bothFrom(g, ctx.env);
-    await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
     if (object.type !== 'commit') {
@@ -1346,92 +1337,6 @@ async function doApply(
   }
 }
 
-function stashRefIndex(ref: string): number | undefined {
-  const match = /^stash@\{(\d+)\}$/.exec(ref);
-  return match?.[1] === undefined ? undefined : Number(match[1]);
-}
-
-async function doStash(g: Git, args: string[], ctx: CommandContext, root: string): Promise<number> {
-  const first = args[1];
-  const sub = first === undefined || first.startsWith('-') ? 'push' : first;
-  const legacySave = sub === 'save';
-  const op = sub === 'save' ? 'push' : sub;
-  if (!['push', 'pop', 'apply', 'drop', 'list', 'clear', 'create'].includes(op)) {
-    return renderCheckoutError(new NotImplementedError(`git.stash.${op}`), ctx);
-  }
-  if (op === 'list') return doStashList(g, args.slice(2), ctx);
-  let message: string | undefined;
-  let refIdx: number | undefined;
-  const rest = first === undefined || first.startsWith('-') ? args.slice(1) : args.slice(2);
-  if (op === 'push' || op === 'create') {
-    const parts: string[] = [];
-    for (let i = 0; i < rest.length; i++) {
-      const t = rest[i] as string;
-      if (t === '-u' || t === '--include-untracked' || t === '--all') {
-        return renderCheckoutError(new NotImplementedError('git.stash.include-untracked'), ctx);
-      }
-      if (t === '-m' || t === '--message') {
-        const msg = rest[++i];
-        if (msg === undefined)
-          return renderCheckoutError(new NotImplementedError('git.stash.message-missing'), ctx);
-        parts.push(msg);
-      } else if (t.startsWith('-m') && t.length > 2) {
-        parts.push(t.slice(2));
-      } else if (t.startsWith('--message=')) {
-        parts.push(t.slice('--message='.length));
-      } else if (t.startsWith('-')) {
-        return renderCheckoutError(
-          new NotImplementedError(`git.stash.${t.replace(/^-+/, '')}`),
-          ctx,
-        );
-      } else {
-        if (!legacySave) {
-          return renderCheckoutError(new NotImplementedError('git.stash.pathspec'), ctx);
-        }
-        parts.push(t);
-      }
-    }
-    message = parts.join(' ') || undefined;
-  } else if (op === 'pop' || op === 'apply' || op === 'drop') {
-    for (const t of rest) {
-      if (t.startsWith('-')) {
-        return renderCheckoutError(
-          new NotImplementedError(`git.stash.${t.replace(/^-+/, '')}`),
-          ctx,
-        );
-      }
-      if (refIdx !== undefined)
-        return renderCheckoutError(new NotImplementedError('git.stash.args'), ctx);
-      refIdx = stashRefIndex(t);
-      if (refIdx === undefined)
-        return renderCheckoutError(new NotImplementedError('git.stash.ref'), ctx);
-    }
-  } else if (rest.length > 0) {
-    return renderCheckoutError(new NotImplementedError('git.stash.args'), ctx);
-  }
-  try {
-    if (op === 'push') {
-      const tracked = (await strictStatus(g))
-        .filter(({ status }) => status[0] !== '0' || status[2] !== '0')
-        .map(({ filepath }) => filepath);
-      await assertRepoPaths(ctx.assertPortablePaths, root, tracked);
-    }
-    const author = op === 'push' || op === 'create' ? await authorFrom(g, ctx.env) : undefined;
-    const result = await g.stash(op as Parameters<Git['stash']>[0], message, refIdx, author);
-    if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
-    if (typeof result === 'string') ctx.stdout.write(`${result}\n`);
-    return 0;
-  } catch (e) {
-    if (e instanceof StashRefusal) {
-      if (e.kept) ctx.stdout.write('The stash entry is kept in case you need it again.\n');
-      ctx.stderr.write(`${e.message}\n`);
-      return e.exitCode;
-    }
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
-  }
-}
-
 async function doLsRemote(client: Git, args: string[], ctx: CommandContext): Promise<number> {
   let prefix: string | undefined;
   let forPush = false;
@@ -1480,14 +1385,6 @@ async function doLsRemote(client: Git, args: string[], ctx: CommandContext): Pro
   }
 }
 
-/**
- * Run a NETWORK verb (`fetch`/`pull`/`push`) over smart-HTTP on an existing repo.
- * Any failure — an unsupported-transport / cross-origin NotImplementedError, or a
- * real network/protocol error from isomorphic-git — surfaces as a loud exit-128
- * with its message on stderr (never a fake success). The `<url>` positional is
- * optional (else the remote config is used). `pull` commits the merge under the
- * shell-env identity. (`clone` is separate — see {@link doClone}.)
- */
 /** True if a token is a clone/remote URL (has a scheme, is scp-like, or a path) vs a remote NAME. */
 function isUrlLike(s: string): boolean {
   return (
@@ -1527,6 +1424,7 @@ async function doNetwork(
   const positionals: string[] = [];
   let force = false;
   let depth: number | undefined;
+  let deepen = 0;
   let singleBranch = false;
   let tags = false;
   let prune = false;
@@ -1547,6 +1445,12 @@ async function doNetwork(
       if (verb === 'pull')
         return renderCheckoutError(new GitUsageError(`unknown option \`prune-tags'\n${PULL}`), ctx);
       pruneTags = true;
+    } else if (verb === 'fetch' && (t === '--deepen' || t.startsWith('--deepen='))) {
+      try {
+        deepen = deepenBy(t === '--deepen' ? rest[++i] : t.slice(9));
+      } catch (error) {
+        return renderCheckoutError(error, ctx);
+      }
     } else if (t === '--depth') {
       const raw = rest[++i];
       if (raw === undefined)
@@ -1565,6 +1469,11 @@ async function doNetwork(
     }
   }
   if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (deepen && depth !== undefined)
+    return renderCheckoutError(
+      new GitUsageError("options '--deepen' and '--depth' cannot be used together", 128),
+      ctx,
+    );
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -1595,6 +1504,7 @@ async function doNetwork(
     ...(refspec.ref !== undefined ? { ref: refspec.ref } : {}),
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
+    ...(deepen ? { depth: deepen, relative: true } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),
@@ -1788,11 +1698,15 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'stash') {
     const operation = args[1]?.startsWith('-') ? 'push' : (args[1] ?? 'push');
-    if (!['push', 'save', 'pop', 'apply', 'drop', 'list', 'clear', 'create'].includes(operation)) {
+    if (
+      !['push', 'save', 'pop', 'apply', 'drop', 'list', 'clear', 'create', 'store'].includes(
+        operation,
+      )
+    ) {
       return null;
     }
     if (operation === 'list') return null;
-    if (operation === 'drop' || operation === 'clear') return { kind: 'metadata', path: 'refs' };
+    if (['drop', 'clear', 'store'].includes(operation)) return { kind: 'metadata', path: 'refs' };
     return operation === 'create' ? { kind: 'metadata', path: 'git' } : { kind: 'worktree' };
   }
   if (sub === 'apply' && args.slice(1).includes('')) return null;
@@ -2007,6 +1921,8 @@ async function runGit(
     } catch (error) {
       if (error instanceof IndexLocked) {
         if (sub === 'stash') {
+          if (args[1] === 'pop')
+            ctx.stdout.write('The stash entry is kept in case you need it again.\n');
           ctx.stderr.write(`error: ${error.message}\nerror: could not write index\n`);
           return 1;
         }
@@ -2099,7 +2015,7 @@ async function runGit(
       case 'pull':
         return doNetwork(g, sub, args, ctx);
       case 'push':
-        return doPush(g, args, ctx, root);
+        return doPush(g, args, ctx, root, vfs, programs);
     }
   }
 
@@ -2158,8 +2074,9 @@ export async function git(
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
-    // A commit takes a fresh turn on either side of a hook.
-    if (args[0] === 'commit') return await runGit(args, ctx, undefined, programs);
+    // Hooks run outside the owner's queue and the repository turn.
+    if (args[0] === 'commit' || args[0] === 'push')
+      return await runGit(args, ctx, undefined, programs);
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
     if (root === null) return await runGit(args, ctx);

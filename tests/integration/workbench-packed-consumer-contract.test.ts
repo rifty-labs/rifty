@@ -1,4 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -6,7 +8,10 @@ import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostBuiltinAliases } from '../../tools/publishing/workbench-asset-builtins.mjs';
 import { killTypeChecks, typeCheckInChild } from './typescript-diagnostics.mjs';
-import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
+import {
+  assertExactFirstPartyImports,
+  declaredValuesMissing,
+} from './workbench-packed-consumer-package-contract.mjs';
 import { installedPackagePackPlan } from './workbench-packed-consumer-package-manager.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
 
@@ -33,6 +38,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   // still carry it (ADR-0616).
   './internal/builtins/base',
   './internal/builtins/child-process',
+  './internal/builtins/node-test',
   './internal/builtins/readline',
   './internal/builtins/vm',
   './internal/builtins/wasi',
@@ -59,10 +65,12 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './node-members.js',
   './node-sockets.js',
   './node-glob.js',
+  './node-test.js',
   './vm-engine.js',
   './module-hooks.js',
   './parcel-watcher.js',
   './fs-cp.js',
+  './watch-mode.js',
   './node-source-map.js',
   './env/capabilities',
   './builtins',
@@ -278,6 +286,29 @@ describe('packed Workbench consumer TypeScript contract', () => {
 });
 
 describe('packed Workbench first-party package contract', () => {
+  it('names a value the published types declare and the JS lacks, not a type-only export', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'declared-values-'));
+    try {
+      const entry = { types: resolve(dir, 'entry.d.ts'), js: resolve(dir, 'entry.js') };
+      writeFileSync(
+        resolve(dir, 'parts.d.ts'),
+        'export declare class Widget {}\nexport declare function run(): void;\nexport declare const there: 1;\n',
+      );
+      writeFileSync(
+        entry.types,
+        "export { run, there, type Widget } from './parts.js';\nexport type { run as Run } from './parts.js';\n",
+      );
+      writeFileSync(entry.js, 'export const there = 1;\n');
+      expect(declaredValuesMissing([entry])).toEqual([`${entry.types}: run`]);
+      const gone = resolve(dir, 'gone.d.ts');
+      expect(declaredValuesMissing([{ ...entry, types: gone }])).toEqual([
+        `${gone}: no such module`,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('accepts only an exact declared-to-emitted import set', () => {
     expect(() =>
       assertExactFirstPartyImports(

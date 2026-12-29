@@ -94,21 +94,16 @@ describe('git revert over links and modes', () => {
     expect((await sh.run('git status --porcelain')).stdout).toBe('');
   });
 
-  /**
-   * Declared (backlog vfs/git-vfs-fidelity-exec-symlink-attributes): the clean check is mode-blind.
-   * git 2.43 on a content commit then `chmod 755 f`: `git revert HEAD` exits 128 ("Your local
-   * changes to the following files would be overwritten by merge: f"), `f` kept (0755, `u`). rifty
-   * reverts and restores the mode. Pinned: a fix reds this row.
-   */
-  it('declared: a mode-only change in the worktree is overwritten, not refused', async () => {
+  // Git 2.53 refuses with 128, leaving both the edit and owner x intact.
+  it('revert refuses a mode-only edit of the file it would overwrite', async () => {
     const { fs, sh } = await based();
     fs.writeFileSync('/repo/f', new TextEncoder().encode('u\n'));
     expect((await sh.run('git add f')).exitCode).toBe(0);
     expect((await sh.run('git commit -m mod')).exitCode).toBe(0);
     fs.chmodSync('/repo/f', 0o755);
     const r = await sh.run('git revert HEAD');
-    expect([r.exitCode, r.stderr]).toEqual([0, '']);
-    expect((fs.statSync('/repo/f').mode ?? 0) & 0o777).toBe(0o644);
-    expect(new TextDecoder().decode(fs.readFileBytesSync('/repo/f'))).toBe('t\n');
+    expect([r.exitCode, r.stderr]).toEqual([128, 'Not implemented: git.revert.dirty-worktree\n']);
+    expect((fs.statSync('/repo/f').mode ?? 0) & 0o777).toBe(0o755);
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/repo/f'))).toBe('u\n');
   });
 });

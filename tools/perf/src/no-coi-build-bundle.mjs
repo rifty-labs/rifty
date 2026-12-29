@@ -129,11 +129,13 @@ const SCRIPTS = [
   'node-glob.js',
   'node-members.js',
   'node-sockets.js',
+  'node-test.js',
   'vm-engine.js',
   'module-hooks.js',
   'parcel-watcher.js',
   'node-source-map.js',
   'fs-cp.js',
+  'watch-mode.js',
 ];
 
 /**

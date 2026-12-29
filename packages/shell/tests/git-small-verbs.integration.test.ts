@@ -1005,6 +1005,8 @@ it.runIf(gitHttpBackendAvailable()).each([600, 2000])(
       whole = false;
       expect((await shell.run('cd r; git fetch')).exitCode).toBe(128);
       expect((await shell.run('git fetch --depth 4')).exitCode).toBe(128);
+      expect((await shell.run('git fetch --deepen=3')).exitCode).toBe(128);
+      expect((await shell.run('git log --format=%s')).stdout).toBe('6\n');
       whole = true;
       expect((await shell.run('git fetch --depth 4')).exitCode).toBe(0);
       new Repo(host).git('fetch', '-q', '--depth', '4');

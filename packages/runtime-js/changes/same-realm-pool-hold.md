@@ -1,0 +1,1 @@
+- A child process on a host that has no Worker for it waits for its `dns` answers: `lookup`, `resolve*`, `reverse`, `lookupService` and their promises. It ended after the first one. After `process.exit()` none of them comes.

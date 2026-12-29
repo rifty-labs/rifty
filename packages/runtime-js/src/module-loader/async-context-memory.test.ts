@@ -2,14 +2,12 @@
  * What the async context notes of a rejection (`async-context.ts`) is let go with the error and the
  * store: a server that handles its rejections does not grow.
  */
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext, runInThisContext } from 'node:vm';
+import { runInThisContext } from 'node:vm';
 import { asyncLocalStorage } from '@riftydev/io/internal';
 import { expect, it } from 'vitest';
+import { collect, kept } from '../internal/collected.test-helper.ts';
 import { rewriteScript } from './script-rewrite.ts';
 
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
 const als = new (asyncLocalStorage())<object>();
 /** As the module loader compiles a program's text. */
 const program = runInThisContext(
@@ -27,7 +25,7 @@ const program = runInThisContext(
 
 const heap = async (): Promise<number> => {
   for (let i = 0; i < 3; i++) {
-    gc();
+    collect();
     await new Promise((resolve) => setImmediate(resolve));
   }
   return process.memoryUsage().heapUsed;
@@ -80,8 +78,7 @@ it('a handled error that is kept holds no store', async () => {
         return Promise.all([program.own(error), twice, twice].map((each) => each.catch(() => {})));
       });
     })();
-  await heap();
-  expect(stores.map((ref) => ref.deref())).toEqual([undefined, undefined, undefined]);
+  expect(await kept(stores)).toBe(0);
   expect(errors).toHaveLength(3);
 });
 
@@ -93,6 +90,5 @@ it('neither the error nor its store is held', async () => {
     refs.push(new WeakRef(store), new WeakRef(error));
     await als.run(store, () => program.passed(() => program.own(error)).catch(() => {}));
   })();
-  await heap();
-  expect(refs.map((ref) => ref.deref())).toEqual([undefined, undefined]);
+  expect(await kept(refs)).toBe(0);
 });

@@ -2,9 +2,9 @@
 export const RUN_NODE = `
 const cp = require('node:child_process');
 const cwd = process.cwd();
-// \`node\` is what each side is started as: its path, version and name are not compared.
+// \`node\` is what each side is started as: its path and version are not compared.
 const clean = (text) => text.replaceAll(cwd, '<cwd>').replaceAll(process.execPath, 'node')
-  .replaceAll(process.version, '<version>').replaceAll('Use \`' + process.argv0 + ' ', 'Use \`node ')
+  .replaceAll(process.version, '<version>')
   .replace(/\\(node:\\d+\\)/g, '(node:PID)')
   // An error's brace: behind its last frame in Node, behind its message where rifty drops its own frames.
   .replace(/ \\{$/gm, '');

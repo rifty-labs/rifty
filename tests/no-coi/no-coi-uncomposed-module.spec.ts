@@ -542,7 +542,12 @@ test("the frontend-build set beside its service worker: the page's check of the 
 }) => {
   test.setTimeout(120_000);
   const result = await besideSetSw(page, SET_WORKER);
-  expect(result, JSON.stringify(result)).toEqual(refusedBesideSetSw);
+  // Without net in the composition the row names it, as the refusal does (ADR-0622 2026-12-28 row 2).
+  const hmr = {
+    ...refusedBesideSetSw.hmr,
+    error: { ...refusedBesideSetSw.hmr.error, capability: 'net' },
+  };
+  expect(result, JSON.stringify(result)).toEqual({ ...refusedBesideSetSw, hmr });
 });
 
 test("[fault: observable-order] a restart after a service worker without preview routing took the page: the relaunch refuses as startBin does, the preview's src kept", async ({
@@ -1039,7 +1044,7 @@ const shellLines = [
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =
-  /^packages\/shell\/src\/(?!(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
+  /^packages\/shell\/src\/(?!(?:exec-commands(?:-part)?|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
 
 test('the frontend-build set without the shell: owner and child exec a file as stock, refuse sh and its commands by name', async ({
   page,

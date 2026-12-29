@@ -10,6 +10,7 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import { NotImplementedError } from './errors.ts';
 import type { HttpParserFile, HttpParserHost } from './http-parser-file.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
@@ -51,6 +52,15 @@ const bareName = (specifier: string): string =>
  * or `isBuiltin` names it, and a user's `node:` specifier does not reach it (`isNodeBuiltinSpecifier`).
  */
 const ownModule = (name: string): boolean => P().StringPrototypeIncludes(name, ':');
+/** Node 24.16.0's builtins that exist only as `node:<name>`: the bare name is a package's. */
+const SCHEME_ONLY = {
+  __proto__: null,
+  sea: true,
+  sqlite: true,
+  test: true,
+  'test/reporters': true,
+} as unknown as Record<string, true>;
+const isSchemeOnlyBuiltin = (name: string): boolean => name in SCHEME_ONLY;
 
 /**
  * Plug a higher-layer package's Node-shape exports into the loader so user code
@@ -62,7 +72,8 @@ const ownModule = (name: string): boolean => P().StringPrototypeIncludes(name, '
  * `loadBuiltin` returns `Record<string, unknown> | null`, so callers project
  * the namespace at the boundary.
  */
-export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): void {
+export function registerBuiltin<T>(specifier: string, factory: BuiltinFactory<T>): void {
+  const name = bareName(specifier);
   factories[name] = factory as BuiltinFactory<unknown>;
   cache().delete(name);
 }
@@ -94,7 +105,7 @@ export function registerBuiltins(groups: readonly BuiltinGroup[]): void {
 }
 
 export function isBuiltinSpecifier(specifier: string): boolean {
-  return factories[bareName(specifier)] !== undefined;
+  return !isSchemeOnlyBuiltin(specifier) && factories[bareName(specifier)] !== undefined;
 }
 
 export function loadBuiltin(specifier: string): Record<string, unknown> | null {
@@ -123,7 +134,8 @@ export function listBuiltins(): string[] {
   const keys = P().ObjectKeys(factories);
   for (let i = 0; i < keys.length; i++) {
     const name = keys[i] as string;
-    if (factories[name] !== undefined && !ownModule(name)) P().ArrayPrototypePush(names, name);
+    if (factories[name] === undefined || ownModule(name)) continue;
+    P().ArrayPrototypePush(names, isSchemeOnlyBuiltin(name) ? `node:${name}` : name);
   }
   return names;
 }
@@ -131,7 +143,7 @@ export function listBuiltins(): string[] {
 /** A Node builtin's specifier (`fs`, `node:fs`): registered, not an embedder's own module. */
 export function isNodeBuiltinSpecifier(specifier: string): boolean {
   const name = bareName(specifier);
-  return !ownModule(name) && factories[name] !== undefined;
+  return !ownModule(name) && !isSchemeOnlyBuiltin(specifier) && factories[name] !== undefined;
 }
 
 /** Loader-local HTTP clients. Host binding only, outside the guest specifier table. */
@@ -139,9 +151,21 @@ type HttpBuiltinFactory = (
   readEnv: () => Record<string, string | undefined>,
 ) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
 
+/** STARTTLS and its like, between two programs of the project. */
+export const NO_OWN_TLS =
+  "the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`)";
+
 export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
-export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): void {
+/** Throws what Node's `tls.createSecureContext` does of its options. */
+export let checkSecureContext = (_options: Record<string, unknown>): void => {
+  throw new NotImplementedError('tls.createSecureContext');
+};
+export function registerHttpTls(
+  connect: NonNullable<typeof connectHttpTls>,
+  check: typeof checkSecureContext,
+): void {
   connectHttpTls = connect;
+  checkSecureContext = check;
 }
 
 /** `node:tls`'s defaults as it made them: a program can put its own in their place. */

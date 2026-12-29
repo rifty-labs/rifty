@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { WASI_POLL_JS } from '../../tools/node-parity-runner/cases/wasi/poll-guest.ts';
+import { REFUSED_SH_FILES, refusedShFile } from '../fixtures/refused-sh-file.ts';
 import { terminalLineSync } from '../fixtures/terminal-oracle.ts';
 import {
   bootOwner,
@@ -117,36 +118,6 @@ c.on('close', (code, signal) => console.log(JSON.stringify({ out, err, code, sig
 c.stdin.end();
 `;
 
-/**
- * A preflight refusal as a spawning program sees it: execa (pnpm's) catches a synchronous
- * `spawn` throw and carries it on `new ChildProcess()`; `spawnSync` and `execFile` too.
- */
-const REFUSED = `const cp = require('node:child_process');
-const seen = {};
-try {
-  cp.spawn('./refused.sh', []);
-  seen.spawn = 'started';
-} catch (error) {
-  const carrier = new cp.ChildProcess();
-  seen.spawn = [error.message, carrier.pid === undefined];
-}
-try {
-  const r = cp.spawnSync('./refused.sh');
-  seen.spawnSync = r.error ? r.error.message : 'status ' + r.status;
-} catch (error) {
-  seen.spawnSync = error.message;
-}
-const done = (message) => {
-  seen.execFile = message;
-  console.log(JSON.stringify(seen));
-};
-try {
-  cp.execFile('./refused.sh', (error) => done(error ? error.message : 'ran'));
-} catch (error) {
-  done(error.message);
-}
-`;
-
 // pnpm's isolated layout (as pnpm 11.5.2 makes it): packages in the store, `node_modules/<pkg>`
 // links into it, a package's own `node_modules/.bin` launchers reaching a dependency by
 // `$basedir/../../../../../<dep>` (physical `..` through the links); and a `bin → node_modules/.bin` link.
@@ -167,6 +138,7 @@ const EXECUTABLE = [
   'node_modules/.bin/d',
   'node_modules/.bin/w',
   'node_modules/.bin/gone',
+  'node_modules/.bin/refused',
   'node_modules/tool/a',
   'node_modules/tool/d',
   'node_modules/tool/w',
@@ -178,6 +150,8 @@ const EXECUTABLE = [
   'option.sh',
   'node_modules/npm/bin/node-gyp-bin/node-gyp',
   'refused.sh',
+  'syntax.sh',
+  'lost.sh',
   'canonical.sh',
   `${STORE}/st/a`,
   `${STORE}/st/d`,
@@ -193,7 +167,7 @@ const EXECUTABLE = [
 ];
 
 const files = (root: string): Record<string, string> => ({
-  'package.json': `${JSON.stringify({ name: 'sh-files', private: true, scripts: { probe: 'tool a "b c" <empty' } })}\n`,
+  'package.json': `${JSON.stringify({ name: 'sh-files', private: true, scripts: { probe: 'tool a "b c" <empty', refused: './refused.sh' } })}\n`,
   empty: '',
   'parent.cjs': PARENT,
   'node_modules/tool/cli.cjs': CLI,
@@ -204,6 +178,7 @@ const files = (root: string): Record<string, string> => ({
   'node_modules/.bin/a': launcher(root, 'a', 'a'),
   'node_modules/.bin/d': launcher(root, 'd', 'd'),
   'node_modules/.bin/w': launcher(root, 'w', 'w'),
+  'node_modules/.bin/refused': REFUSED_SH_FILES['refused.sh']!,
   // A launcher whose sh target is gone: sh's own diagnostic after the exec.
   'node_modules/.bin/gone': launcher(root, 'a', 'gone'),
   'short.sh': '#!/bin/sh\nnode short.cjs\nsh -c "node short.cjs"\ncat\n',
@@ -227,7 +202,6 @@ fi
 `,
   'node_modules/npm/node_modules/node-gyp/bin/node-gyp.js':
     "console.log('gyp', process.argv.slice(2));\n",
-  'refused.sh': '#!/bin/sh\necho early\numask 022\n',
   // Programs of the script share its fd 0: each reads what it reads, the rest is the next one's.
   'left.sh': `#!/bin/sh
 node -e "const b = Buffer.alloc(4); console.log(require('fs').readSync(0, b), String(b))"
@@ -305,7 +279,7 @@ exit $c
   '.husky/pre-commit': 'a staged\nnode -e "process.exit(process.env.FAIL ? 4 : 0)"\necho checked\n',
   // An exec target judged by its resolved path: `/bin//sh -c` is `sh -c`.
   'canonical.sh': '#!/bin/sh\necho early\ns=/bin//sh\nexec "$s" -c "echo line"\n',
-  'refused.cjs': REFUSED,
+  ...REFUSED_SH_FILES,
   'spawn-path.cjs': SPAWN_PATH,
   [`${STORE}/st/a`]: '#!/bin/sh\necho "st-a:$0:" "$@"\n',
   [`${STORE}/st/d`]: 'echo "st-d:$0:" "$@"\n',
@@ -552,16 +526,25 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       `node -e "for (const p of [${pid}, ${ppid}]) try { process.kill(p, 0); console.log('alive', p) } catch (e) { console.log(e.code) }"`,
     );
     expect.soft(left.stdout.replaceAll('\r\n', '\n'), JSON.stringify(left)).toBe('ESRCH\nESRCH\n');
-    // No TypeError in place of the name, nothing of the file run (no `early`).
+    // What rifty lacks, by every start of the file: named, 1, nothing of it run (no `early`).
     const spawned = await terminalRun(page, 'node refused.cjs');
-    const seen = JSON.parse(spawned.stdout) as Record<string, unknown>;
-    const name = expect.stringContaining('shell.builtin');
-    expect.soft(seen, JSON.stringify(spawned)).toEqual({
-      spawn: [name, true],
-      spawnSync: name,
-      execFile: name,
-    });
-    expect.soft(spawned.status, JSON.stringify(spawned)).toBe(0);
+    expect
+      .soft(JSON.parse(spawned.stdout || 'null'), JSON.stringify(spawned))
+      .toEqual(refusedShFile('/home/project', true));
+    const why = 'shell.builtin (/home/project/refused.sh: line 4: `umask`';
+    for (const [line, name] of [
+      ['./refused.sh', why],
+      ['sh refused.sh', why],
+      ['exec ./refused.sh', why],
+      ['npm run refused', why],
+      // Local npx runs node files only, whatever a sh file holds (ADR-0618).
+      ['npx refused', 'runtime-js.bin-launcher ('],
+    ] as const) {
+      const run = await terminalRun(page, line);
+      expect.soft(run.status, `${line}\n${JSON.stringify(run)}`).toBe(1);
+      expect.soft(run.stderr, line).toContain(`Not implemented: ${name}`);
+      expect.soft(run.stdout, line).not.toContain('early');
+    }
   } finally {
     await closeOwner(page);
   }

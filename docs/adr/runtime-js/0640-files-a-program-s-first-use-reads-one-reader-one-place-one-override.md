@@ -87,8 +87,8 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
 - 2026-12-27 — `node-members.js` (40 KB, 14 KB gzipped): functions of `util`, `dns`, `tls`, `cluster`, `perf_hooks` and
   `process` few programs call, with Node's `internal/mime`, `internal/util/diff` and `checkServerIdentity`. The module holds
   a stand-in for each (`node-members/index.ts` `lateMembers`) that opens the file at the first use of any kind, so `name`,
-  `length` and what a class has read as Node's; constants stay in the bundle but
-  `http2.constants` (2.6 KB gzipped), read as `node:http2` is made. Rejected: getters on the module, which a namespace import
+  `length` and what a class has read as Node's; constants stay in the bundle
+  (`http2.constants` since 2026-12-28, below). Rejected: getters on the module, which a namespace import
   or a `{ ...util }` opens all at once.
 - 2026-12-27 — `node-sockets.js` (44 KB, 12 KB gzipped): `lib/dgram.js`, `lib/internal/{dgram,blocklist,socketaddress}.js` over a
   port of their native address code and a UDP binding that is Linux's loopback with nobody on it (what another party
@@ -110,5 +110,21 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   `assert.deep*`, `util.isDeepStrictEqual` or `assert.throws` with an object. Its bindings stay in the bundle: they are
   taken before a program's globals. Of 23 ordinary programs on Node 24.16.0 only Mocha's test compares so.
   Rejected: `node:wasi` (−7.2 KB gzipped): Vite 8, the Playground's default, would read it in each of rolldown's threads.
+- 2026-12-28 — exception: `http2.constants` is in the start bundle again (+2.2 KB gzipped). Vite and Vitest load `http2`
+  at every start (`http-proxy-3`) and read no constant, and each read is a request: Vite 7 in the Playground's terminal,
+  Enter to ready, 484 → 424 ms at 50 ms a request, 20 Mbit/s. Rejected: the object as a `Proxy` that waits for its first
+  use: `structuredClone` and `postMessage` refuse one. With it `dns.getDefaultResultOrder` and its setter (+0.1 KB): Vite 8
+  asks the order at each `listen`.
 - 2026-12-27 — a file's URL beside the bundle is built as the bundle loads (`atLoad`): a program that stubs `URL`
   (`{ createObjectURL }`, usual in tests) failed the first compression, copy or comparison.
+- 2026-12-28 — `watch-mode.js` (10 KB, 3.7 KB gzipped; ADR-0734), read by `node --watch` and by the processes it starts.
+- 2026-12-28 — "once per HTTP cache" held only under `immutable`: the Playground's workers asked for fixed names, which a
+  host revalidates, so every start of Vite made a request for each file it opens. Its build names them by content now
+  (`workbench-workers-plugin.ts`), in the chunk that asks too. The published packages keep fixed names (`__RIFTY_ASSETS_URL`
+  is a directory of them): a host serves a release's directory `immutable` under the release's own path.
+- 2026-12-28 — into `node-members.js` (64 KB, 18 KB gzipped): `util.parseArgs` and the histograms of `perf_hooks`, whole, from the
+  timeline's set (−5.0 KB gzipped of the start set). One instance a process as before: over its `argv`, over its timers. Cost: a frame
+  of the stand-in in the stack of an error they throw, `require('cluster')` and each Vitest worker (`process.binding('natives')`) read 6 KB more, and the first `parseArgs` of a program takes
+  3–4 ms, 5–8 in a fresh browser, with and without COI (it took 0.3; localhost, five browsers each). A program may have replaced built-ins
+  before its first `parseArgs`, so opening the file and `parseArgs` call none of theirs: tables are made by their first reader. A histogram calls the program's `Math` and `BigInt.asIntN`; Node's does not. The file is
+  printed with esbuild's `keepNames`: a bundler that minifies it changed every function's `name`.

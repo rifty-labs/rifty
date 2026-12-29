@@ -287,10 +287,10 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
     'TLS option %s is the request error naming it',
     async (option) => {
       const err = await errorOf(
-        https.request({ hostname: 'api.example.com', [option]: 'value' } as Record<
-          string,
-          unknown
-        >),
+        https.request({
+          hostname: 'api.example.com',
+          [option]: option === 'secureProtocol' ? 'TLS_method' : 'value',
+        } as Record<string, unknown>),
       );
       expect(err.message).toMatch(new RegExp(`node:https\\.${option}`));
     },

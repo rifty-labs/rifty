@@ -1,6 +1,6 @@
 ---
 kind: epic
-status: draft
+status: ready
 title: Composable no-COI sandbox — take only the capabilities the program needs
 created: 2026-12-17
 value: A page without cross-origin isolation builds a real Vite project in a sandbox holding only what that build uses
@@ -32,66 +32,93 @@ User, 2026-12-18: «в сценарии install опционален. Хочет
 
 ## Invariants
 
-<!-- Evidence on main 1d68cb235, 2026-12-26. "No-COI lane": `playwright.no-coi.config.ts`, chromium, green in
-1d68cb235's merge-group run 51872438424. "The set": the frontend-build set's fixture composition, from sources
-(`tests/no-coi/fixtures/no-coi-frontend-build-worker.ts`: base + child processes + zlib + threads, readline absent,
-the installer composed and not fetched on the snapshot route); no public entry composes it (map item 7).
-Since 1d68cb235 (2026-12-26): #1071 (2729c3fb5f) took twin preparation and the npm installer out of the set's
-composition, #1619 (510da84ae8) web streams. Rows: set spec › "the frontend-build set builds a Vite project from its
-snapshot as Node does; …" (steps `npm installer`, `twin preparation`, `web streams`; `toolchain.install` refuses naming
-'npm-install'), › "the frontend-build set without twin preparation: …", › "an owner with net and without twin
-preparation refuses startBin …"; `no-coi-uncomposed-module.spec.ts` › "the frontend-build set without web streams: …",
-› "… without web streams and zlib: …" (`?zlib=none`).
+<!-- Evidence on main 2d9663c8f7, 2026-12-28 (read there: the specs and fixtures named, ADR-0622, the map).
+"No-COI lane": `playwright.no-coi.config.ts`, chromium, green in 2d9663c8f7's merge-group run 52204010467. "The
+set": the frontend-build set's fixture composition, from sources (`tests/no-coi/fixtures/no-coi-frontend-build-start.ts`
+with its program and child modules: base + child processes + threads + zlib; readline, web streams, vm, WASI, net,
+Node's fetch and the shell absent; no installer, project command or OPFS; twin preparation's absence), entries
+`no-coi-frontend-build-worker.ts`, `-no-zlib-worker.ts`, `-command-worker.ts` (#1658), its service worker
+`no-coi-frontend-build-sw.ts` (lifecycle and the sync-fs bridge, no preview routing; #1657); no published entry
+composes it (map item 7).
 I1 — true only for part. The set applies a snapshot of a Vite 7 project and `runBin vite build`s it, memory, no
 registry, `dist/` byte-equal to Node's: `tests/no-coi/no-coi-frontend-build-set.spec.ts` › "the frontend-build set
 builds a Vite project from its snapshot as Node does; its owner requests no left-out capability" (PR #944; set cut
-down by #963, #964, #967, #968, #969, #983, #998). Not shown on the set: composition through the public SDK, published
-packages and the page's own bundler, OPFS, the install route. Its registry answers 404 for
-`@napi-rs/lzma-linux-x64-gnu` (`frontend-build-snapshot.ts`). The stock sandbox on the bench's project, a real
-registry: `pnpm bench:no-coi-build run --runs 0` on 1d68cb235 stops before any browser run, the producer refusing
-"Dependency snapshot requires a caller lockfile pin for node_modules/@napi-rs/lzma-linux-x64-gnu; refusing newly
-resolved or changed identity" (`@rollup/wasm-node`'s optional native package, which the project's npm lock does not
-pin; not bisected). Stock `dist/` on today's main, either route: unchecked.
-I2 — false. Owner rows of the set spec (row above, its steps): the owner requests no file of net, shell, OPFS
-storage, vm, WASI, npm installer, fetch, readline, and none of zlib on `?zlib=none` — requests, not artifacts. The
-installer is still composed in the set (fixture worker, "row 7"). Taking one out reds the scenario: only zlib has a row
-(› "the frontend-build set without zlib, Vite's default config: the build fails at zlib.gzip naming the capability,
-after writing dist, as Node's would"); child processes and threads have none. No row checks the set's artifacts for
-uncomposed code (`tests/integration/builtin-lists-proof.mjs` › `provePackedBuiltinLists`, PR #887, checks packed runtime
-compositions that leave one group out, not the set).
-I3 — not measured. The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
+down by #963, #964, #967, #968, #969, #983, #998, #1071, #1619). Its baker's registry answers the packages rifty never
+downloads metadata only (`@napi-rs/lzma-linux-x64-gnu` among them), anything else 404 (`frontend-build-snapshot.ts`).
+Not shown on the set: the scenario's project in its spec (that spec builds `vite-trees/vite7-npm`, whose one dependency
+is `vite` 7.3.8, four sources, no React), composition through the public SDK, published packages and the page's own
+bundler, OPFS, the install route. The scenario's project, composition, packages and bundler are in the e2e added with
+this note: `tests/integration/packed/no-coi-frontend-build.spec.ts` builds the bench's project
+(`tools/perf/no-coi-build/project`: React, TypeScript, `@gravity-ui/uikit`, Vite 7.3.6; its lock vendored in
+`registry/no-coi-build`, Node's `dist` recorded against the same registry, `frontend-build-bench-node-dist.mts`),
+`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0720); the snapshot, made
+by the packed producer from that registry, is made before that build, so it holds in CI. Throwaway (PR #1874, run
+twice, by its author and its reviewer): the worker and the service worker imported from the set's fixtures, sources,
+and the page on the packed root `createSandbox` with `requireCrossOriginIsolation: false`: every step passes, `dist/`
+byte-equal. Not shown by it: `createNoCoiSandbox`, a published worker entry and service worker, their code from
+`dist`. Stock on the bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (a commit of #1706, in main;
+its later code emits the same bytes), both routes, memory
+and OPFS, built, `dist/` byte-equal to Node's, npm requests 0 / 167 (ADR-0622 2026-12-26); 1d68cb235's producer
+refusal no longer stops it.
+I2 — false. Owner rows of the set spec (I1's row, its steps): the owner requests no file of net, shell, OPFS storage,
+vm, WASI, npm installer, fetch, readline, web streams or twin preparation, and none of zlib in the set without zlib —
+requests. Artifacts, from sources: `tests/integration/no-coi-set-artifacts.test.ts` (node lane; #1658, ADR-0622
+2026-12-26), esbuild with `splitting` over each set entry, both realms, every emitted file, by the set's table
+(`frontend-build-set-capabilities.ts`): the set and the set without zlib emit no source of an uncomposed capability;
+the set with the project command still emits net and the installer (pinned). Not judged: a `packages/<name>/src` file
+no pattern names, a third-party package's further files, git (no pattern); no row over published `dist` or by
+Vite/Rollup (map item 7). Taking one out reds the scenario: no row on the scenario's project. zlib has one on
+`vite7-npm` (› "the frontend-build set without zlib, Vite's default config: the build fails at zlib.gzip naming the
+capability, after writing dist, as Node's would"); child processes and threads have none.
+I3 — false: no reading shows it (not measured). The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
 the rule is `tools/perf/no-coi-build/README.md` §"Not slower"; series recorded in the map for #997 (K1), #1034 (S1),
 #1081 (S3) (item 2) and readline's cut (U3, item 7; boot only), not slower; #927 (item 2): fast-4g snapshot apply
 1.03 (quartiles 1.03–1.06), localhost later children 1.00 (0.95–1.06), "more pairs" under that rule, no verdict
-(PR #927 §Speed); other PRs of this goal: unchecked. Against the pre-epic code (72ca5423a / 1051f1db3): not yet measured.
-I4 — true only for part. The owner: the stock owner is the core with every part (`no-coi-toolchain-owner.ts` →
-`no-coi-owner-core.ts`, PR #952, ADR-0622), the set uses the same core, and the no-COI specs that open the stock sandbox pass
-on it (no-COI lane). The child and the service worker: not composed (map item 6); the stock child lists every group
-(`no-coi-child-entry.ts`), the set has a child module of its own (`no-coi-frontend-build-child.ts`).
+(PR #927 §Speed); #1071, #1619, #1658, #1657, #1706, #1707: no speed reading in the map or their PR bodies (#1706
+leaves its pairs to the manager); other PRs of this goal: unchecked. Against the pre-epic code (72ca5423a /
+1051f1db3): not yet measured.
+I4 — true only for part. One core per realm, stock its composition with every part: the owner
+(`no-coi-toolchain-owner.ts` → `no-coi-owner-core.ts`, PR #952, ADR-0622); the child (`installNoCoiChildWorker(composition)`,
+runtime-js: stock's `no-coi-child-entry.ts` is its list and the call, the set's child module the same with its own;
+#1706); the service worker (lifecycle and ping, preview routing, the sync-fs bridge as parts, `./sw` composing all
+three; #1657). The no-COI specs that open the stock sandbox pass on it (no-COI lane). Written twice: the Worker
+entry's dispatch (child name, storage mark, the owner's import) in `no-coi-toolchain-worker.ts` and the set's start
+module (map item 6), and the copies differ: since f9a40be0b5 (ADR-0694) stock's puts the engine's `SharedArrayBuffer`
+on the global first, owner and child; the set's start module does not, so a program on the set has no
+`SharedArrayBuffer` and nothing names a capability (read, not run).
 I5 — true only for part. By name on use, no-COI lane: Node modules — `no-coi-uncomposed-module.spec.ts` › "an
 uncomposed module imports, links by name and throws by name on use" (net; PR #936, ADR-0621) and its set rows
-without vm, WASI and net / net / zlib / Node's fetch / the shell / readline, `no-coi-uncomposed-zlib.spec.ts`;
+without vm, WASI and net / net / zlib / Node's fetch / the shell / readline / web streams, `no-coi-uncomposed-zlib.spec.ts`;
 promises — `vm.measureMemory()` and `promisify(execFile)` rows there, `packages/io/src/absent-builtins-node.test.ts`
 (map item 4); `npm run` and npm install — `no-coi-owner-composition.spec.ts` › "a composition without the installer
 and the project command refuses them by name; base ops work", › "npm install in a project command without the
 installer exits 1 naming it"; storage — same spec › "without OPFS storage: omitted and preferred run in memory and
 say so, required rejects naming it; …"; a child process's `sh` — `no-coi-uncomposed-module.spec.ts` › "the
 frontend-build set without the shell: …"; a preview — same spec › "the frontend-build set without net: startBin
-refuses before it claims; …". False: no no-COI toolchain sandbox composes without child processes or threads; a packed runtime Worker
+refuses before it claims; …", › "a composition with net beside a service worker without preview routing: …" (#1657,
+the page's preview seam naming 'net'); a native package needing a twin — `no-coi-frontend-build-set.spec.ts` › "the
+frontend-build set without twin preparation: …" (#1071). Global `WebSocket`, `CloseEvent`, `MessageEvent`: the
+base's in every composition, the set's as stock's (`no-coi-uncomposed-module.spec.ts` › "the frontend-build set's
+global WebSocket is stock's: …", #1707); in a set without net a socket's egress is stock's, a loopback socket reaches
+the real machine, not the sandbox (`backlog/net/global-websocket-loopback` owes it a refusal naming 'net').
+False: no no-COI toolchain sandbox composes without child processes or threads; a packed runtime Worker
 without them, on a page without COOP/COEP, runs and throws by name on use of the module (`builtin-lists-proof.mjs`
 › `provePackedBuiltinLists`, PR #887, absences PR #936; unit rows `packages/runtime-js/src/builtins/groups/absent.test.ts`);
 the child-process way in on a composition without them has no row; no composition has a shell without git, and no source
-under `packages/*/src` names a 'git' capability. "No read yields a value Node would not give": rows for the members
-those specs read; the whole read surface unchecked.
+under `packages/*/src` names a 'git' capability (PR #1877 adds the id). "No read yields a value Node would not
+give": rows for the members those specs read; the whole read surface unchecked.
 I6 — false. `tools/checks/client-bundle-budget.mjs` caps stock artifacts (main, sw, generic, the toolchain start
-set and start set + runner), packed, in CI; no set, no bytes fetched until built. No row on main prints the set's
-bytes (the set spec lists source paths; the bench measures stock). Last recorded, before ready: map item 2, S3
-(PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the set's 161850 (method and
-commit not recorded in S3). Stock bytes on 1d68cb235: unchecked (I1, the bench stopped).
-status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
-expected-failure, does not exist (no `test.fail` under `tests/no-coi`; the set spec passes on a fixture); map item 3
-makes it the flip's condition. The user's confirmation of what the manager took (Decisions: the git-refusal clause,
-item 1's artifacts clause), the flip's other condition, is given: 2026-12-26, «ок».
+set and start set + runner), packed, in CI; no set row, no bytes fetched until built. No row on main prints the set's
+bytes (the set spec and `no-coi-set-artifacts.test.ts` list source paths; the bench measures stock). Last absolute
+reading, before ready: map item 2, S3 (PR #1081): stock start set 205942 B min (bench `--runs 0`, bedd63778); the
+set's 161850 (method and commit not recorded in S3); later rows (ADR-0622, map items 5–7) record each PR's delta and
+files per stage only.
+status ready: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
+expected-failure (map item 3's condition): `tests/integration/packed/no-coi-frontend-build.spec.ts`, added with this
+note, run by CI's `packed` step, the scenario's project (the bench's), composition, packages, bundler and `dist`
+(I1). §FIT 6: `## Challenge` (2026-12-17) reused, outcome and route unchanged; the 2026-12-28 decisions choose among
+item 7's forks. §FIT 7: `## Challenge` › final check 2026-12-28, 8 problems, and its second pass, none open. The user's confirmation of
+what the manager took (Decisions) is given: 2026-12-26, «ок».
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
 (raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
 reading on 1051f1db3, load not recorded (raw:
@@ -163,6 +190,37 @@ evidence, not the user's full conversation; the facts below were checked against
 6. agent — the I4 evidence was overstated: fixed above.
 7. agent — the I2 figure for vm + QuickJS left out two groups: fixed above.
 
+final check: 2026-12-28 — 8 problems (README §FIT 7: one fresh read-only reviewer, Claude Opus 5.6, over goal, map,
+ADR-0720 and the evidence they cite, with the user's words as recorded here; each finding checked against its
+evidence)
+
+1. agent — the acceptance carrier builds `vite7-npm` (only `vite`), not the scenario's project (React, TypeScript,
+   `@gravity-ui/uikit`, …: the bench's); I1's "not shown" omitted it. Resolved by moving the carrier (c0b809ab56): it builds
+   `tools/perf/no-coi-build/project` from a vendored registry of its lock; I1 and map item 3 say so.
+2. agent — I4: the set's Worker entry lacks stock's `SharedArrayBuffer` (ADR-0694). Recorded in I4; left in map item 7.
+3. agent — ADR-0720 §6 named no row for wasi, git, opfs, and a `child_process.spawn` sh row that does not exist. Fixed
+   there.
+4. agent — map item 7's bullets on net↔fetch, web streams' lists and the absences' home predate ADR-0720. Fixed
+   there; the open question on shell's core in the start set is outside this edit's items (left for its owner).
+5. agent — I3's evidence read "not measured", not false. Fixed above.
+6. agent — the rejected cheaper route (load on first use, Challenge 1) had no `rejected route` line. Added
+   (Decisions).
+7. agent — I1 called dc553468d0 #1706's head (it is e5977173ca). Fixed above.
+8. agent — "about 20 new subpaths" told the user; ADR-0720 §3–4 named 28 (29 since PR #1874's review). Noted beside
+   the weak spot and in ADR-0720.
+
+second pass: 2026-12-28 — the carrier moved to the bench's project and the evidence, ADR-0720 and the map changed after
+the final check, so two fresh read-only reviewers (Claude Opus 5.6, GPT Astra 6.3; PR #1874's review) read all three
+again at b85761bae9. The 8 above: closed. New, all agent's, each checked against its evidence and fixed where it stood:
+
+1. I2 counted zlib's row as the scenario's: it builds `vite7-npm`. Map item 7 now owes all three capabilities a row on
+   the scenario's project.
+2. ADR-0720: a child realm started with another module than the owner's is not caught; `no-coi/git` has no code of its
+   own until the shell composes without git; the rows of absent child processes were not named.
+3. map: item 3 said the snapshot is proven (it is made; `dist` proves it) and "nothing refused" (the install probe is);
+   item 7's requests for `createExecChildCommands` and its service worker's preview routing predated the
+   design's build and #1657.
+
 ## Decisions
 
 - Coarse capabilities first; a single module may be offered separately, or in a lighter named
@@ -207,6 +265,20 @@ evidence, not the user's full conversation; the facts below were checked against
   §Tier): transparent fallback, visible correct degradation or loud throw, never wrong bytes/provenance, a hang
   or trusted torn state (`docs/process/rules/fault-classes.md`) (user, 2026-12-26, asked to confirm the tier:
   «По цели - ок»).
+- The public composition entry lives at `@riftydev/sdk/no-coi/*`; capability ids stay as they are
+  (`child-process`, `worker-threads`, `readline`, `web-streams`, `vm`, `wasi`, `zlib`, `net`, `fetch`, `shell`,
+  `git`, `npm-install`, `native-twins`, `opfs`); the set is `frontend-build` (ADR-0720). Weak spots: about 20 new
+  subpaths in the SDK (ADR-0720 names 29); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
+- The ready set: one published worker entry the host imports in one line, as for stock, plus the building blocks
+  for any other composition; zlib in by default; storage memory by default. Weak spots: any other composition means
+  writing four files; a host with `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the
+  snapshot (user, 2026-12-28: «ок по всему»).
+- The page: a separate `createNoCoiSandbox` takes the page's part (`preview`); the root `createSandbox` does not
+  change. Weak spot: two page functions for one boot (user, 2026-12-28: «ок по всему»).
+- Reports: the existing Node-feature rows turn `throwing`, plus one row per absent capability that has none. Weak
+  spot: an embedder asking "is net composed" must know which rows net backs (user, 2026-12-28: «ок по всему»).
 - "Builds" is `vite build`. Dev server, HMR and preview come with the server capability.
+- rejected route: load on first use without a composition (Challenge 1) — violates Outcome (what is not composed is
+  not in the bundle; artifacts too, user 2026-12-26).
 - rejected route: runtime flags — violates Outcome (the code still ships).
 - rejected route: a second, smaller worker beside the stock one — violates I4.

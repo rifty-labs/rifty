@@ -2,7 +2,6 @@ import { vfsToGitFs } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { absoluteWalkPath, assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
-import { alternate } from '../index-lock.ts';
 import type { CommandContext } from '../types.ts';
 
 const enc = new TextEncoder();
@@ -107,6 +106,9 @@ export function syncVfs(namespace: FsSync): Vfs {
   return vfs;
 }
 
+/** The name of an index lent to a hook. */
+export const alternate = /^next-index-[0-9a-f-]{36}\.lock$/;
+
 /** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
 export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
   const fs = linkView(ctx.fileSystem ?? syncMirror());
@@ -120,6 +122,7 @@ export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
     return file;
   };
   const io = git.promises;
+  const { sync } = io;
   return {
     promises: {
       ...io,
@@ -129,6 +132,7 @@ export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
       lstat: (p) => io.lstat(path(p)),
       unlink: (p) => io.unlink(path(p)),
       rename: (a, b) => io.rename(path(a), path(b)),
+      ...(sync && { sync: (p) => sync(path(p)) }),
     },
   };
 }

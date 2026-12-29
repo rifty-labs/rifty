@@ -19,6 +19,12 @@ export interface SuiteOutcome {
   readonly stderr: string;
 }
 
+/** What the browser lanes' published Workers print otherwise than Node: [row, Node's, rifty's]. */
+export const PUBLISHED = [
+  // `minifyWhitespace` of the published build.
+  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
+] as const;
+
 /** Files of `parallel/` not run, each with its reason (Node needs a flag rifty has no counterpart for). */
 export const NOT_RUN: Readonly<Record<string, string>> = {
   'test-events-on-async-iterator.js':
@@ -69,10 +75,6 @@ const BROWSER: Readonly<Record<string, Declared>> = {
     stderr: '',
     stdout: 'Mismatched',
   },
-  'test-events-add-abort-listener.mjs': {
-    owner: 'runtime-js/node-test-runner-built-in (`node:test` absent on browser hosts)',
-    stderr: "Built-in 'node:test' is not implemented",
-  },
 };
 export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declared>>>> = {
   isolate: {
@@ -83,7 +85,7 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
         'AssertionError [ERR_ASSERTION]: Values have same structure but are not reference-equal:',
     },
     'test-events-add-abort-listener.mjs': {
-      owner: 'runtime-js/node-test-runner-built-in (`node:test` absent here as on browser hosts)',
+      owner: 'docs/public/compat/test.md (`node:test` is absent on the isolate host)',
       stderr: "Built-in 'node:test' is not implemented",
     },
   },

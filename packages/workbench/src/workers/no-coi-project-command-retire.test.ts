@@ -1,7 +1,11 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { build } from 'esbuild';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 // ADR-0581, review round 3 (S1): within one command, a process that froze `Error` without
 // changing a slot's value is followed by the next in-place `node` as on main (the frozen
@@ -10,7 +14,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 // real command in a fresh Node process: freezing `Error` would poison this test runner.
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 
 interface Outcome {
   status: string;
@@ -21,36 +24,29 @@ interface Outcome {
   retire?: boolean;
 }
 
-// Async, so a row's timeout is a working hang guard (a sync child blocks the timer). Own process
-// group: tsx runs the code in a node child of its own, so a timed-out row's tree is killed after it.
-const groups = new Set<number>();
+// Async, so a row's timeout is a working hang guard (a sync child blocks the timer).
+let running: ChildProcess | undefined;
 afterEach(() => {
-  for (const pid of groups) {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // ESRCH: the group already exited
-    }
-  }
-  groups.clear();
+  running?.kill('SIGKILL');
 });
 
-async function run(files: Record<string, string>, command: string): Promise<Outcome> {
-  const code = `import '@riftydev/runtime-js';
+// The runtime's graph (some 960 files) is built once: a row pays its process and its command.
+const PROGRAM = `import '@riftydev/runtime-js';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
-import { runNoCoiProjectCommand } from ${JSON.stringify(`${here}no-coi-project-command.ts`)};
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 void (async () => {
+const [files, command] = JSON.parse(process.argv[2]);
 const fs = new MemoryFsSync();
 fs.mkdirSync('/project', { recursive: true });
-fs.loadFixture(${JSON.stringify(files)});
+fs.loadFixture(files);
 setSyncMirror(fs);
 Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
 let stdout = '';
 let stderr = '';
 const write = process.stdout.write.bind(process.stdout);
 const result = await runNoCoiProjectCommand(
-  { project: { root: '/project' }, command: ${JSON.stringify(command)}, cwd: '/project', env: {} },
+  { project: { root: '/project' }, command, cwd: '/project', env: {} },
   new AbortController().signal,
   { fs, flush: async () => 'memory', effects: () => 'unknown', onOutput(chunk, stream) { if (stream === 'stdout') stdout += chunk; else stderr += chunk; } },
 );
@@ -58,14 +54,31 @@ write('@@' + JSON.stringify({ status: result.status, exitCode: result.exitCode, 
 process.exit(0);
 })();
 `;
-  // spawn, not execFile: execFile drops `detached`.
-  const child = spawn(TSX, ['--eval', code], {
-    cwd: here,
-    detached: true,
+let directory: string;
+let program: string;
+beforeAll(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'rifty-retire-'));
+  program = join(directory, 'program.mjs');
+  await build({
+    stdin: { contents: PROGRAM, loader: 'ts', resolveDir: here },
+    outfile: program,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    keepNames: true,
+    ignoreAnnotations: true, // `sideEffects`: a bare import of the runtime stays
+    banner: {
+      js: "import { createRequire as hostRequire } from 'node:module'; const require = hostRequire(import.meta.url);",
+    },
+  });
+}, 30_000); // the hang guard of `vitest.config.ts`: 0.7 s here
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+async function run(files: Record<string, string>, command: string): Promise<Outcome> {
+  const child = spawn(process.execPath, [program, JSON.stringify([files, command])], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const pid = child.pid;
-  if (pid !== undefined) groups.add(pid);
+  running = child;
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8').on('data', (s: string) => {
@@ -74,11 +87,7 @@ process.exit(0);
   child.stderr.setEncoding('utf8').on('data', (s: string) => {
     stderr += s;
   });
-  try {
-    await once(child, 'close');
-  } finally {
-    if (pid !== undefined) groups.delete(pid);
-  }
+  await once(child, 'close');
   const json = /@@(.*)@@/su.exec(stdout)?.[1];
   if (json === undefined) throw new Error(`no outcome\n${stdout}\n${stderr}`);
   return JSON.parse(json) as Outcome;
@@ -86,9 +95,7 @@ process.exit(0);
 
 const B = "console.log('b', new Error('ok').stack.split('\\n')[0]);\n";
 
-// physical: a row ≤ 1.8 s on EPYC 7763, the first ≤ 3.9 s (CI, 32 jobs 2026-12-05/07), margin
-// 2.6×. The first row also pays tsx's transform of the runtime-js/vfs graph: a fresh CI VM starts
-// with tsx's cache cold (`TSX_DISABLE_CACHE=1` makes every row pay it: locally 1.1 → 2.2 s).
+// physical: a row ≤ 0.35 s here, 1.8 s on one core shared with 6 busy loops, margin 5.6× (#1994).
 describe(
   'a later in-place node after the realm retired, in the same command',
   { timeout: 10_000 },

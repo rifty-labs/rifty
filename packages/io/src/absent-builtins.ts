@@ -320,6 +320,10 @@ function installNetAbsent(): void {
   if (connectHttpTls === undefined)
     registerHttpTls(
       thrower('tls.connect', "node:net is not in this sandbox: add the 'net' capability"),
+      thrower(
+        'tls.createSecureContext',
+        "node:net is not in this sandbox: add the 'net' capability",
+      ),
     );
   if (httpExchange === undefined)
     registerHttpExchange(

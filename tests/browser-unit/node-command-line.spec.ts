@@ -34,7 +34,8 @@ test('node takes its command line as Node does on a terminal line', async ({ pag
       expect.soft(stdinProgramResult(line, exit, own)).toEqual(expected[index]);
       expect.soft(told, line).toEqual(UNDELIVERED_LINES.get(line) ?? []);
     }
-    const refused = await execLine(page, 'node --watch app.js');
+    // From NODE_OPTIONS Node's watchers start each other without end (ADR-0734).
+    const refused = await execLine(page, 'NODE_OPTIONS=--watch node app.js');
     expect.soft(refused.out).toContain('Not implemented: node.option.--watch');
     expect.soft(refused.exit).toBe(1);
   } finally {

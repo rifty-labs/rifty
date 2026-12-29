@@ -10,14 +10,11 @@ code: [packages/git/src/git-stash.ts, packages/git/src/stash-log.ts]
 
 ## Context
 
-`refs/stash` and `.git/logs/refs/stash` are two writes. A failure of the
-second leaves the first in place; the command rejects.
+`refs/stash` and `logs/refs/stash` are separate writes. Store, push and drop
+write and sync the ref first, then the log (last drop removes the log first).
+A reported failure attempts to put both back. Closing the tab between writes
+or failure of the repair can leave the ref ahead of the log.
 
-- Push writes the ref, then reads and writes the log. Use `makeGit` over
-  `vfsToGitFs(linkView(new MemoryFsSync()))`, push an edit with message
-  first, edit again, fail the last readFile of the log with EIO during
-  `g.stash('push', 'second')`: refs/stash is the new stash, the list
-  shows only first. The next push names first as the stash before it.
-- Drop writes the log, then the ref: fail the writeFile of refs/stash and
-  the ref still names the dropped stash. Of the last stash the ref goes
-  first: fail the unlink of the log and `list` still shows it.
+Git 2.53 and rifty list the old entries in that window, and rifty derives
+both files from the log on the next store or drop (see `stash-log.test.ts`).
+Native `git rev-parse stash@{0}` can still warn and give the ref instead.

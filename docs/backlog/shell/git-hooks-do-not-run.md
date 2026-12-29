@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: "`git push` and other verbs run the hooks of the repository"
+title: "`merge`, `checkout`, `pull` and other verbs run the hooks of the repository"
 created: 2026-12-23
-why: a push skips the project's checks
+why: a hook of these verbs is skipped in silence
 sources: [docs/backlog/shell/reference/child-git-npm-evidence.md]
 code: [packages/shell/src/commands/_git-hooks.ts, packages/shell/src/commands/git.ts]
 ---
@@ -13,8 +13,12 @@ code: [packages/shell/src/commands/_git-hooks.ts, packages/shell/src/commands/gi
 The four commit hooks run (`_git-commit-turn.ts`). A hook can run git, so the repository turn
 and the owner's queue are free then. Check HEAD again afterwards.
 
-A push names an executable `pre-push` it skipped; git passes it the remote and URL, and the
-refs on stdin. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing. `post-index-change`,
-`reference-transaction` and `post-rewrite` on amend get a warning only. Silent: a commit from the Source
-Control panel (`playground-session-tools-owner.ts`), and a `core.hooksPath` set in `~/.gitconfig` or an
-`[include]`d file.
+`pre-push` runs (`_git-push.ts`). Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing.
+`post-index-change`, `reference-transaction` and `post-rewrite` on amend get a warning only. Silent: a commit
+from the Source Control panel (`playground-session-tools-owner.ts`), and a `core.hooksPath` set in
+`~/.gitconfig` or an `[include]`d file.
+
+A `pre-push` that appears while a push without one reads the remote's refs: git 2.53 runs it. In Workbench the
+owner's queue puts that write after the push; without a queue (`createSandbox` no-COI, a bare `Shell`) the push
+goes unchecked, if the program writes the hook beside its own push. A `pre-push` that makes a repository of the
+caller's directory (`git init` there): git sends, rifty refuses, 128.

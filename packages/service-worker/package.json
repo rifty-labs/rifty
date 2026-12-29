@@ -15,13 +15,16 @@
     "url": "https://github.com/rifty-labs/rifty/issues"
   },
   "keywords": ["rifty", "browser", "webcontainer", "service-worker", "preview"],
-  "sideEffects": ["./dist/sw.js"],
+  "sideEffects": ["./src/sw.ts", "./dist/sw.js"],
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./sw": "./src/sw.ts"
+    "./sw": "./src/sw.ts",
+    "./internal/sw-lifecycle": "./src/sw-lifecycle.ts",
+    "./internal/sw-sync-fs": "./src/sync-fs-bridge.ts",
+    "./internal/sw-preview": "./src/sw-preview.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -37,12 +40,24 @@
       "./sw": {
         "types": "./dist/sw.d.ts",
         "import": "./dist/sw.js"
+      },
+      "./internal/sw-lifecycle": {
+        "types": "./dist/internal/sw-lifecycle.d.ts",
+        "import": "./dist/internal/sw-lifecycle.js"
+      },
+      "./internal/sw-sync-fs": {
+        "types": "./dist/internal/sw-sync-fs.d.ts",
+        "import": "./dist/internal/sw-sync-fs.js"
+      },
+      "./internal/sw-preview": {
+        "types": "./dist/internal/sw-preview.d.ts",
+        "import": "./dist/internal/sw-preview.js"
       }
     }
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "tsup"
+    "build": "tsup && tsup --config tsup.parts.config.ts"
   },
   "dependencies": {
     "@riftydev/io": "workspace:*"

@@ -57,6 +57,11 @@ too, to that origin, to its other ports and to the rest of its domain; in a sand
 `node:net` send none. As a second defence the site's server checks the `Origin` of
 each `WebSocket` handshake.
 
+A program's own cookies in the preview are kept by your page, in its memory: a login holds until your page
+is reloaded. The program is sent none of your site's cookies by a preview request. `HttpOnly` there hides a
+cookie from `document.cookie` only: scripts of your origin can reach what the preview can, so treat it as
+one origin with your page.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
@@ -225,7 +230,7 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
@@ -248,10 +253,10 @@ A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use
 
-Sixteen files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
+Seventeen files are read by the first call that needs them, from beside the Worker's own:
+`watch-mode.js` (3.7 KB gzipped, `node --watch`), `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `http-parser.wasm` (25 KB gzipped, the first `http.request` over a socket of its own agent, or `require('_http_common')`), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
+`path.matchesGlob`), `node-members.js` (18 KB gzipped, the first `require('cluster')`, or the first call of `util.parseArgs`, `perf_hooks.createHistogram`, `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-test.js` (47 KB gzipped, the first `node:test` or `node --test`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
 gzipped, the first `module.registerHooks()`, `-r` preload, replaced loading member of `Module` or call of one, changed `module.paths`, `require.resolve` with options, file under a written `Module.wrapper`), `parcel-watcher.js` (3 KB gzipped, the first `require('@parcel/watcher')`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
@@ -271,6 +276,8 @@ the bundle loads, before the entry's body.
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+Previews also want `worker-src blob:`: by a small Worker the page hears its servers while a debugger pauses it. Without it
+they work, and the console says so once: a `GET` answered in such a pause is asked again, other requests get a 502.
 
 A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
 starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
@@ -403,7 +410,9 @@ const sandbox = await opening; // Still waits for actual readiness.
 `SandboxOpening<T>` is a Promise with an early runtime.on view. No replay; attach
 before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready (what runs a
 program loads after it: Headerless toolchain).
-Native contention adds waiting-for-storage-writer with its cause before admission.
+Native contention adds waiting-for-storage-writer with its cause before admission: another
+owner's, or an old Worker's that let go of nothing before it was terminated (stuck, with a write or read under way, crashed, or replaced with no
+flush asked).
 Generic mode has no toolchain handshake phase.
 
 Snapshot progress uses operation=snapshot and its existing request id (scoped to
@@ -744,9 +753,10 @@ the bounds, unless refused as busy when it arrived (then it never applied); past
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
-ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
-the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
-makes from the flush request to the termination (up to the 30 s bound when storage is
+ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked. With the
+answer the Worker ends itself and frees the storage for the next one, or, with a later write
+or a read under way, is terminated. A call still pending rejects with `WorkerTerminated`, and a write made
+from the flush request to that end (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
 `restart-loses-writes-after-flush-answer`).
 
@@ -889,3 +899,37 @@ engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
 The generic runtime has the same default (ADR-0674).
+
+### Capability report on a no-COI composition
+
+The owner's ready message carries its composition (`capabilities`, ADR-0622); `capabilityReport`
+follows it (while a restart opens the next Worker, the last opened one's list). Stock lists all 14 capabilities: its report is unchanged. Each absent capability makes a
+row `throwing`, its `error` the call's (`name`, `feature`: the call's, or for a module what each of
+its members' starts with) plus `capability`, the one that error names:
+
+| Capability absent | Row | `error.feature` | Call it matches |
+|---|---|---|---|
+| `child-process` | `child_process.spawn`, `child_process.spawn.stdio` | `child_process.spawn` | `spawn()` |
+| `child-process` | `child_process.execSync` (stock refuses it too, no `capability`) | `child_process.execSync` | `execSync()` |
+| `worker-threads` | `worker_threads.Worker`, `toolchain.threaded-wasm` (stock refuses them too, no `capability`) | `worker_threads.Worker` | `new Worker()` |
+| `worker-threads` | `node:worker_threads` (new) | `worker_threads` | `new MessageChannel()` |
+| `npm-install` | `npm.install` | `sandbox.toolchain.install` | `toolchain.install()` |
+| `net` | `toolchain.dev-hmr` | `sandbox.toolchain.startBin` | `toolchain.startBin()` |
+| `net` | `node:net` (new) | `net` | `net.createServer()` |
+| `vm` | `node:vm` (whatever `vmEngine`) | `vm` | `vm.runInNewContext()` |
+| `fetch` | `fetch` (new) | `fetch` | `fetch()` |
+| `readline` | `node:readline` (new) | `readline` | `readline.createInterface()` |
+| `web-streams` | `node:stream/web` (new) | `stream/web` | `new ReadableStream()` |
+| `wasi` | `node:wasi` (new) | `wasi` | `new WASI()` |
+| `zlib` | `node:zlib` (new) | `zlib` | `zlib.gzipSync()` |
+| `shell` | `project.run` (new) | `sandbox.project.run` | `project().run()`: its outcome's `error`, the feature in its text |
+| `shell` | `sh` (new; `child_process.spawn` of a file stays `working`) | `sh` | `spawn('sh')`, `exec()` |
+| `shell` | `child_process.execSync` (as above; its command line is sh's) | `sh` | `execSync()` |
+| `git` | `git` (new; names `shell`: `git` is a command of sh) | `child_process.spawn.shell-command` | `spawn('git')` |
+| `native-twins` | `npm.native-twins` (new) | `twin-catalogue` | a package that needs a twin |
+| `opfs` | `storage.opfs` (new) | `StorageCapabilityError` (no feature) | `storage: { persistence: 'required' }` |
+
+Without `child-process` too, the `sh` and `git` rows are `spawn()`'s: `child_process.spawn`, naming `child-process`.
+
+A Worker file of another protocol version than the page (an older one: no list) is refused at
+the handshake, `NotImplementedError('sandbox.toolchain.worker')`: the list is never assumed.

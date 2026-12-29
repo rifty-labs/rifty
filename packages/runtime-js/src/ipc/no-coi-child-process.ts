@@ -1,5 +1,6 @@
 import {
   EventEmitter,
+  NotImplementedError,
   type Readable,
   type Writable,
   inheritedPageMemory,
@@ -26,13 +27,15 @@ export function spawnNoCoiChild(
   command: string,
   args: readonly string[],
   options: SpawnWorkerChildOptions,
-): {
-  handle: ProcessHandle;
-  stdin: Writable;
-  stdout: Readable;
-  stderr: Readable;
-  inbound: EventEmitter;
-} {
+):
+  | NotImplementedError
+  | {
+      handle: ProcessHandle;
+      stdin: Writable;
+      stdout: Readable;
+      stderr: Readable;
+      inbound: EventEmitter;
+    } {
   const parent = activeChildProcessContext();
   const evaluation = options.eval;
   const plan = buildChildExecutionPlan(
@@ -49,7 +52,17 @@ export function spawnNoCoiChild(
       : [NODE_PROCESS_IDENTITY.execPath, ...args];
   const env = snapshotChildEnvironment(options.env, parent.env, true);
   const vmEngine = selectedVmEngineName();
-  const route = openNoCoiChildRoute(parent.federated);
+  let route: ReturnType<typeof openNoCoiChildRoute>;
+  try {
+    route = openNoCoiChildRoute(parent.federated);
+  } catch (error) {
+    if (
+      error instanceof NotImplementedError &&
+      error.feature === 'child_process.spawn.service-worker'
+    )
+      return error;
+    throw error;
+  }
   const transport = route.transport;
   const control = new HostChannel();
   const input = new HostChannel();
