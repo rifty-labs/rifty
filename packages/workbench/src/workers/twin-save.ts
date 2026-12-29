@@ -56,6 +56,8 @@ export function twinSave(
     },
     async refused(dir: string): Promise<void> {
       const known = before.get(dir);
+      // The emptied cache first: in one batch a file too big for the disk would have it refused again.
+      await store.flush();
       store.retryReplica?.((path) => !path.startsWith(prefix) && !known?.has(path));
       await store.flush();
     },

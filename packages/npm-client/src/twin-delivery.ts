@@ -185,6 +185,8 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
       resetVersion(fs, dir);
       await saved(dir);
       const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
+      // Again after the download: what the disk refused meanwhile is not the cache's doing.
+      await saved(dir);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
       fs.mkdirSync(root, {});

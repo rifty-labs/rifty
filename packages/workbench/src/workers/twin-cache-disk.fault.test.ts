@@ -121,6 +121,7 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
   const dispatcher = new SyncRpcDispatcher();
   const hits: string[] = [];
   let serving = () => {};
+  let during: (() => Promise<void>) | null = null;
   const closeTwins = installProjectTwins(
     dispatcher,
     project.projectRoot,
@@ -129,6 +130,7 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
     async (url: string) => {
       hits.push(url);
       if (url.endsWith('.tgz')) {
+        await during?.();
         serving();
         return new Response(packed);
       }
@@ -151,6 +153,10 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
       }) as Promise<string>,
     onTarball: (run: () => void) => {
       serving = run;
+    },
+    /** Runs while the package is on its way. */
+    duringDownload: (run: () => Promise<void>) => {
+      during = run;
     },
     edit: async (path: string, value: string) => {
       authority.writeFileSync(path, encoder.encode(value));
@@ -256,39 +262,63 @@ it('refuses with the reason on a disk with no room for the cache; the project go
   await two.leave();
 });
 
+/**
+ * One batch of the package and of `writes`: they are made while delivery waits, after the download, for a
+ * write of before, so both gather behind it. `made` runs with the package's files, all still held.
+ */
+async function inOneBatch(
+  files: ReturnType<typeof disk>,
+  store: { readonly fsSync: OpfsFsSync; readonly fs: FsSync; readonly container: string },
+  served: Promise<void>,
+  writes: () => void,
+) {
+  const flushes = vi.spyOn(store.fsSync, 'flush');
+  await served;
+  const before = flushes.mock.calls.length;
+  await vi.waitFor(() => expect(flushes.mock.calls.length).toBeGreaterThan(before));
+  writes();
+  files.resumeOne();
+  await vi.waitFor(() => {
+    const cache = store.fs
+      .readdirSync(store.container)
+      .find((entry) => /^\.(twin|rifty-twins)\+/.test(entry.name));
+    const marker = `${store.container === '/' ? '' : store.container}/${cache?.name}/.rifty-twin-ready.json`;
+    expect(cache !== undefined && store.fs.existsSync(marker)).toBe(true);
+  });
+  files.resume();
+  flushes.mockRestore();
+}
+/** Holds the disk with a write of the project once the package's tarball is asked for. */
+function holdAtTarball(files: ReturnType<typeof disk>, one: Awaited<ReturnType<typeof page>>) {
+  return new Promise<void>((resolve) => {
+    one.onTarball(() => {
+      files.pause();
+      one.authority.writeFileSync(`${dirname(one.main)}/earlier`, encoder.encode('earlier'));
+      void one.fsSync.flush();
+      resolve();
+    });
+  });
+}
+const storeOf = (one: Awaited<ReturnType<typeof page>>) => ({
+  fsSync: one.fsSync,
+  fs: one.authority,
+  container: dirname(dirname(dirname(one.main))),
+});
+
 it('saves the files of a program that shared the refused batch', async () => {
   const files = disk();
   const one = await page(files);
   const root = dirname(dirname(one.main));
   one.authority.writeFileSync(`${root}/data.db`, encoder.encode('old'));
   expect(await failed(one.fsSync)).toBe(0);
-  // An earlier write holds the disk while the package and the program's files gather behind it.
-  one.onTarball(() => {
-    files.pause();
-    one.authority.writeFileSync(`${root}/earlier`, encoder.encode('earlier'));
-    void one.fsSync.flush();
-  });
+  const served = holdAtTarball(files, one);
   const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
-  const cache = () =>
-    one.authority
-      .readdirSync(dirname(root))
-      .find((entry) => entry.name.startsWith('.twin+') && entry.isDirectory);
-  await vi.waitFor(() => {
-    const dir = cache();
-    expect(
-      dir && one.authority.existsSync(`${dirname(root)}/${dir.name}/.rifty-twin-ready.json`),
-    ).toBe(true);
+  await inOneBatch(files, storeOf(one), served, () => {
+    files.limit(1024 * 1024);
+    one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+    one.authority.writeFileSync(`${root}/plain`, encoder.encode('plain'));
   });
-  one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
-  one.authority.writeFileSync(`${root}/plain`, encoder.encode('plain'));
-  const synced = Promise.resolve(one.fsSync.syncFile(`${root}/data.db`)).then(
-    () => 'synced',
-    (error: unknown) => `refused: ${String(error)}`,
-  );
-  files.limit(1024 * 1024);
-  files.resume();
   await refused;
-  await synced;
   expect(await failed(one.fsSync)).toBe(0);
   await one.edit(one.main, 'edited\n');
   await one.leave();
@@ -361,24 +391,61 @@ it('leaves alone what the project had unsaved before the package, and gives it',
   one.fsSync.closeAll();
 });
 
-it('saves the files of the refused batch past one the project had unsaved before', async () => {
+it.each(['before the package', 'during its download'] as const)(
+  'saves the files of the refused batch past a file too big for the disk, refused %s',
+  async (when) => {
+    const files = disk();
+    const one = await page(files);
+    const root = dirname(dirname(one.main));
+    files.limit(1024 * 1024);
+    // Refused once and saved since: refused with the cache it is the cache's doing again.
+    one.authority.writeFileSync(`${root}/again`, new Uint8Array(2 * 1024 * 1024));
+    expect(await failed(one.fsSync)).toBe(1);
+    const big = async () => {
+      one.authority.writeFileSync(`${root}/again`, encoder.encode('small'));
+      await one.fsSync.flush();
+      one.authority.writeFileSync(`${root}/big`, new Uint8Array(2 * 1024 * 1024));
+      expect(await failed(one.fsSync)).toBe(1);
+    };
+    if (when === 'before the package') await big();
+    const served = holdAtTarball(files, one);
+    if (when === 'during its download') one.duringDownload(big);
+    const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
+    let synced: Promise<unknown> | undefined;
+    await inOneBatch(files, storeOf(one), served, () => {
+      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+      one.authority.writeFileSync(`${root}/again`, encoder.encode('rewritten'));
+      synced = Promise.resolve(one.fsSync.syncFile(`${root}/data.db`)).catch(() => {});
+    });
+    await refused;
+    await synced;
+    one.authority.writeFileSync(`${root}/after`, encoder.encode('after'));
+    const report = await one.fsSync.flush();
+    expect(report.failures.map((failure) => failure.path)).toEqual([`${root}/big`]);
+    one.fsSync.closeAll();
+    resetSyncMirror();
+
+    const { fsSync: later } = await installOpfsFs(files.directory, { layout: 'replica' });
+    expect(text(later, `${root}/data.db`)).toBe('new');
+    expect(text(later, `${root}/again`)).toBe('rewritten');
+    expect(text(later, `${root}/after`)).toBe('after');
+    later.closeAll();
+  },
+);
+
+it('empties the refused cache though a file of its batch is itself too big for the disk', async () => {
   const files = disk();
   const one = await page(files);
   const root = dirname(dirname(one.main));
-  files.limit(1024 * 1024);
-  one.authority.writeFileSync(`${root}/big`, new Uint8Array(7 * 1024 * 1024));
-  expect(await failed(one.fsSync)).toBe(1);
-  one.onTarball(() => {
-    files.pause();
-    one.authority.writeFileSync(`${root}/earlier`, encoder.encode('earlier'));
-    void one.fsSync.flush();
-    setTimeout(() => {
-      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
-      files.resume();
-    }, 100);
+  const served = holdAtTarball(files, one);
+  const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
+  await inOneBatch(files, storeOf(one), served, () => {
+    files.limit(1024 * 1024);
+    one.authority.writeFileSync(`${root}/big`, new Uint8Array(2 * 1024 * 1024));
   });
-  await expect(one.load()).rejects.toThrow(/no room on the disk/);
-  // Taken into the same batch again, the big one would have it refused again.
+  await refused;
+  // As without a package: the project's report has its own file, and what is written next is saved.
+  one.authority.writeFileSync(`${root}/after`, encoder.encode('after'));
   const report = await one.fsSync.flush();
   expect(report.failures.map((failure) => failure.path)).toEqual([`${root}/big`]);
   one.fsSync.closeAll();
@@ -407,6 +474,10 @@ it('saves the files of the refused batch without COI too', async () => {
   );
   fs.writeFileSync('/app/data.db', encoder.encode('old'));
   expect(await failed(fsSync)).toBe(0);
+  let hold = () => {};
+  const served = new Promise<void>((resolve) => {
+    hold = resolve;
+  });
   vi.stubGlobal('fetch', async (url: string) => {
     if (!String(url).endsWith('.tgz')) {
       const dist = { tarball, integrity: await computeIntegrity(packed) };
@@ -415,6 +486,7 @@ it('saves the files of the refused batch without COI too', async () => {
     files.pause();
     fs.writeFileSync('/app/earlier', encoder.encode('earlier'));
     void fsSync.flush();
+    hold();
     return new Response(packed);
   });
   const prepare = createTwinPreparation(
@@ -427,16 +499,10 @@ it('saves the files of the refused batch without COI too', async () => {
     context.twinDurability,
   );
   const prepared = prepare('/app');
-  await vi.waitFor(() => expect(fs.existsSync('/app/earlier')).toBe(true));
-  await vi.waitFor(() => {
-    const cache = fs
-      .readdirSync('/')
-      .find((entry) => `/${entry.name}`.startsWith(TWIN_CACHE_PREFIX));
-    expect(cache && fs.existsSync(`/${cache.name}/.rifty-twin-ready.json`)).toBe(true);
+  await inOneBatch(files, { fsSync, fs, container: '/' }, served, () => {
+    files.limit(1024 * 1024);
+    fs.writeFileSync('/app/data.db', encoder.encode('new'));
   });
-  fs.writeFileSync('/app/data.db', encoder.encode('new'));
-  files.limit(1024 * 1024);
-  files.resume();
   expect((await prepared).results[0]?.error).toMatch(/no room on the disk/);
   expect(await failed(fsSync)).toBe(0);
   fsSync.closeAll();
