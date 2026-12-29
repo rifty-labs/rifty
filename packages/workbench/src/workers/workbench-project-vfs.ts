@@ -127,6 +127,8 @@ export function createWorkbenchProjectVfs(
   // Page baseline vs journal cursor: a revision the frame cannot show is consumed unpublished.
   let publishedRevision: number | null = null;
   let consumedRevision: number | null = null;
+  /** The page may miss a revision up to the consumed one: only a full frame is right (ADR-0741). */
+  let pageBehind = false;
   const publicationAdmissions = new Set<PublicationAdmission>();
   let resolvePublicationIdle: (() => void) | null = null;
   const gate = createAdmissionGate();
@@ -185,20 +187,22 @@ export function createWorkbenchProjectVfs(
     return records;
   };
 
-  const rawPublishCurrent = (mode: 'force' | 'guarded' | 'background' = 'force'): void => {
+  /** `began`: the revision the admitted change that publishes began at; `null`: none does. */
+  const rawPublishCurrent = (began: 'force' | number | null = 'force'): void => {
     const records = pendingRecords();
     const state = projectState(
       options.authority,
       projectRoot,
       publishedRevision as number,
       records,
-      mode,
+      began !== 'force' && pageBehind ? null : began,
     );
     if (state === null) {
       consume(records, options.authority.treeRevision);
       return;
     }
     options.emit(state);
+    if (state.frame.type === 'snapshot') pageBehind = false;
     publishedRevision = state.frame.treeRevision;
     consume(records, state.frame.treeRevision);
   };
@@ -246,7 +250,7 @@ export function createWorkbenchProjectVfs(
     const targetRevision = options.authority.treeRevision;
     if (consumedRevision !== null && consumedRevision >= targetRevision) return;
     try {
-      rawPublishCurrent(guardStart === publishedRevision ? 'guarded' : 'background');
+      rawPublishCurrent(guardStart ?? null);
     } catch (error) {
       throw failOwnerPreserving(error);
     }
@@ -412,6 +416,7 @@ export function createWorkbenchProjectVfs(
           // recovery. No tentative/recovered revision crosses to the page.
           cursor.acknowledge(options.authority.treeRevision);
           consumedRevision = options.authority.treeRevision;
+          pageBehind = true;
           return scoped;
         }
         return chain(

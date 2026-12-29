@@ -29,6 +29,9 @@ reads `''` as the base directory, so every `path_*` call shares it. Node → rif
 | `path_create_directory` | 20 → 20 | 28 → 20 | 28 → 0 |
 | `path_link` (old name) | 54 → 63 | 28 → 63 | 28 → 63 (in the new name) |
 
+2026-12-29 (review of ADR-0741 point 5): the Workbench owner (`OwnerVfsAuthority.symlinkSync`) takes a link whose target is empty
+or holds a NUL; the page refuses that entry and its session ends. `fs.symlink` refuses both before; WASI's `path_symlink`: not run.
+
 Owner: runtime-wasi (`resolveAt`). Trigger: a program relying on this error. Compat: `wasi.md` row `path_link`.
 
 Dedup (2026-11-30): «trailing slash», «empty path» in titles, `code:` and traps: no item.

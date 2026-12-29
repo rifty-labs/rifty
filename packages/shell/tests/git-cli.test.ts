@@ -292,7 +292,7 @@ it('checkout <name> that is both a branch and a tracked file → switches to the
   expect(await g.currentBranch()).toBe('dev');
 });
 
-// --- `git config` (bounded v1: get / set; full-dump flags are loud) ----------
+// --- `git config` ----------
 
 it('config set then get round-trips (set: silent exit 0; get: value + exit 0)', async () => {
   await seedCommittedRepo();
@@ -311,11 +311,13 @@ it('config of an unset key → exit 1, empty stdout (git behavior)', async () =>
   expect(out()).toBe('');
 });
 
-it('config --list (full dump) → exit 128, loud Not implemented ceiling', async () => {
+it('config --list shows repository settings, unsupported scopes still refuse by name', async () => {
   await seedCommittedRepo();
-  const { ctx, err } = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['config', '--list'], ctx)).toBe(128);
-  expect(err()).toContain('Not implemented: git.config');
+  const { ctx, err, out } = makeCtx({ cwd: '/repo', env: ENV });
+  expect(await git(['config', '--list'], ctx)).toBe(0);
+  expect(out()).toContain('core.filemode=true\n');
+  expect(await git(['config', '--system', '--list'], ctx)).toBe(128);
+  expect(err()).toContain('Not implemented: git.config.system');
 });
 
 it('config --get with value-pattern operands is a loud ceiling, not a silent pattern miss', async () => {

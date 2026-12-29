@@ -45,7 +45,7 @@ import {
 } from './_git-checkout.ts';
 import { cloneDestination, deepenBy, doClone, parseClone } from './_git-clone.ts';
 import { doCommit } from './_git-commit.ts';
-import { doConfig } from './_git-config.ts';
+import { configWrites, doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitfileError, findRepoRoot, withoutRepository } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
@@ -1413,12 +1413,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     }
   }
   if (sub === 'fetch' || sub === 'push') return { kind: 'metadata', path: 'git' };
-  if (sub === 'config') {
-    const get = args.includes('--get');
-    if (args.some((arg) => arg.startsWith('-') && arg !== '--get')) return null;
-    const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
-    return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
-  }
+  if (sub === 'config') return configWrites(args) ? { kind: 'metadata', path: 'config' } : null;
   if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
   if (sub === 'remote') {
@@ -1673,8 +1668,7 @@ async function runGit(
   if (sub !== undefined && REPO_VERBS.has(sub)) {
     const root = await findRepoRoot(vfs, ctx.cwd);
     if (root === null) {
-      if (sub === 'config' && (args.length === 2 || (args[1] === '--get' && args.length === 3)))
-        return doConfig(makeShellGit(ctx.cwd, ctx).client, args, ctx);
+      if (sub === 'config') return doConfig(makeShellGit(ctx.cwd, ctx).client, args, ctx, false);
       ctx.stderr.write('fatal: not a git repository (or any of the parent directories): .git\n');
       return 128;
     }

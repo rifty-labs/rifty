@@ -1,0 +1,8 @@
+{
+  "name": "probe-hooks",
+  "private": true,
+  "type": "module",
+  "scripts": { "postinstall": "npx simple-git-hooks" },
+  "devDependencies": { "simple-git-hooks": "2.14.0" },
+  "simple-git-hooks": { "pre-commit": "pnpm lint-staged" }
+}
