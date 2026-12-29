@@ -188,15 +188,29 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
   if (traced !== undefined && traced !== 'all' && traced !== 'no-node-modules')
     return 'invalid value for --trace-require-module';
   if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
-  if (values.get('--check') === true && values.has('--eval'))
-    return 'either --check or --eval can be used, not both';
+  // Node names each at once.
+  const found: string[] = [];
+  const either = (one: string, other: string) => {
+    if ((values.get(one) ?? false) !== false && (values.get(other) ?? false) !== false)
+      found.push(`either ${one} or ${other} can be used, not both`);
+  };
+  either('--check', '--eval');
+  if (values.get('--test') === true) {
+    if (!['process', 'none', undefined].includes(values.get('--test-isolation') as string))
+      found.push('invalid value for --test-isolation');
+    either('--test', '--check');
+    either('--test', '--eval');
+    either('--test', '--interactive');
+    if (values.has('--watch-path'))
+      found.push('--watch-path cannot be used in combination with --test');
+  }
   if (values.get('--watch') === true) {
     const beside = ['--check', '--eval', '--interactive', '--test-force-exit'].find(
-      (name) => values.get(name) !== undefined && values.get(name) !== false,
+      (name) => (values.get(name) ?? false) !== false,
     );
-    if (beside !== undefined) return `either --watch or ${beside} can be used, not both`;
+    if (beside !== undefined) either('--watch', beside);
   }
-  return null;
+  return found.length === 0 ? null : found.join('\nnode: ');
 }
 
 /** V8's own report, and Node's of what V8 left: whole lines. */

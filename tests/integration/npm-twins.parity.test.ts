@@ -12,7 +12,7 @@ import {
   type ShadowRuntimeTier,
   builtinShadowSubstitutionCatalog,
 } from '@riftydev/shadow-registry/internal';
-import { MemoryVfs } from '@riftydev/vfs';
+import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
@@ -123,7 +123,9 @@ const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
 
 interface Row {
   readonly title: string;
-  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: Strings }>[];
+  readonly steps: readonly Readonly<{ dependencies: Strings; overrides?: object }>[];
+  /** What the directory `libs/a`, which the project depends on, asks for. */
+  readonly linked?: Strings;
   /** The version asked for, where that is the replaced package's. */
   readonly wanted?: string;
 }
@@ -133,13 +135,20 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     Object.fromEntries(names.map((of) => [asker(of), '1.0.0']));
   const overridden = [name, twin].flatMap((of) =>
     VERSIONS[of]!.flatMap((version) =>
-      [{ [of]: version }, { [of]: `^${version}` }, { [`${of}@>=0.1`]: version }].flatMap(
-        (overrides) =>
-          [askFor(name), askFor(name, twin)].map((dependencies) => ({
+      [
+        { [of]: version },
+        { [of]: `^${version}` },
+        { [`${of}@>=0.1`]: version },
+        { [asker(name)]: { [of]: version } },
+      ].flatMap((overrides) =>
+        [askFor(name), askFor(name, twin)].map((dependencies) => {
+          const wanted = Object.values(overrides)[0]!;
+          return {
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
-            steps: [{ dependencies, overrides: overrides as Strings }],
-            ...(of === name && { wanted: Object.values(overrides)[0]! }),
-          })),
+            steps: [{ dependencies, overrides }],
+            ...(of === name && { wanted: typeof wanted === 'string' ? wanted : version }),
+          };
+        }),
       ),
     ),
   );
@@ -160,7 +169,33 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
     wanted: version,
   }));
-  return [...overridden, ...locked, ...fresh];
+  // Rules of several levels: the project's for the package holds, whatever another says of its twin.
+  const older = VERSIONS[twin]![1];
+  const levels = [
+    { [name]: other, [asker(name)]: { [twin]: older } },
+    { [`${name}@>=0.1`]: other, 'asks-more': { [twin]: older } },
+    { [asker(name)]: { [name]: other }, [twin]: older },
+    { [asker(name)]: { [name]: other }, [twin]: `$${twin}` },
+    { [asker(name)]: { [name]: { '.': other, [`${twin}@>=0`]: older } } },
+    { [name]: { [twin]: older } },
+  ].map((overrides, index) => ({
+    title: `overrides ${JSON.stringify(overrides)}`,
+    steps: [
+      {
+        // npm refuses to override what the project itself asks for, but by `$`.
+        dependencies: { ...askFor(name), ...(index === 3 && { [twin]: VERSIONS[twin]![0] }) },
+        overrides,
+      },
+    ],
+    wanted: index < 5 ? other : own,
+  }));
+  const linked = [{}, { [name]: other }].map((beside) => ({
+    title: `${name} of a linked directory, beside ${JSON.stringify(beside)}`,
+    steps: [{ dependencies: { a: 'file:libs/a', ...beside } }],
+    linked: { [name]: own },
+    wanted: Object.values(beside)[0] ?? own,
+  }));
+  return [...overridden, ...levels, ...locked, ...fresh, ...linked];
 }
 
 it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
@@ -176,10 +211,12 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
     },
     async (dir, address, node) => {
       origin = address;
-      const one = async ({ title, steps, wanted }: Row, index: number) => {
+      const one = async ({ title, steps, wanted, linked }: Row, index: number) => {
         const manifests = steps.map((step) => JSON.stringify({ name: 'app', ...step }));
         const cwd = join(dir, `${index}`);
-        await mkdir(cwd);
+        const directory = JSON.stringify({ name: 'a', version: '1.0.0', dependencies: linked });
+        await mkdir(join(cwd, 'libs/a'), { recursive: true });
+        if (linked) await writeFile(join(cwd, 'libs/a/package.json'), directory);
         for (const manifest of manifests) {
           await writeFile(join(cwd, 'package.json'), manifest);
           await node([cli, 'install', '--package-lock-only', '--no-audit', '--prefix', cwd]);
@@ -187,8 +224,10 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
         const npm = versions(await readFile(join(cwd, 'package-lock.json'), 'utf8'));
         for (const runtimeTier of ['coi', 'no-coi'] as const) {
           const row = `${title}, ${runtimeTier}`;
-          const vfs = new MemoryVfs();
-          await vfs.mkdir('/app', { recursive: true });
+          const { vfs: store, fsSync } = createMemoryFs();
+          const vfs = new LinkResolvingVfs(store, new LinkResolvingFsSync(fsSync));
+          await vfs.mkdir('/app/libs/a', { recursive: true });
+          if (linked) await vfs.writeFile('/app/libs/a/package.json', directory);
           const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
           let outcome = '';
           const again = async () =>
@@ -213,6 +252,19 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           expect(await vfs.exists(`/app/node_modules/${OWN}`), row).toBe(!REPLACED.has(name));
           expect(await again(), row).toBe('installed');
           expect(await vfs.readFileText('/app/package-lock.json'), row).toBe(lock);
+          // Version 2 has the twin in its section for older npms, and no edge that npm knows nothing of.
+          const old = lock.replace('"lockfileVersion": 3', '"lockfileVersion": 2');
+          await vfs.writeFile('/app/package-lock.json', old);
+          for (const time of ['first', 'second']) {
+            expect(await again(), row).toBe('installed');
+            const { dependencies, ...rest } = JSON.parse(
+              await vfs.readFileText('/app/package-lock.json'),
+            );
+            expect(rest, `${row}, ${time}`).toEqual(JSON.parse(old));
+            const { [name]: it, [twin]: beside } = dependencies;
+            expect(it?.requires ?? {}, row).not.toHaveProperty([twin]);
+            expect((it?.dependencies?.[twin] ?? beside).version, row).toBe(FIXED[twin] ?? version);
+          }
         }
       };
       const settled = await Promise.allSettled(rowsOf(name, twin).map(one));

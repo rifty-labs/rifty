@@ -9,7 +9,7 @@
  *   - the ripgrep tool -> the ripgrep BINARY
  * runtime-js alone (no host executor, ADR-0595) has no `git` and no `bash`, so
  * spawning either fails as Node fails on a machine without it (with the shell's
- * executor `git` runs, `bash` is still ENOENT):
+ * executor both run):
  * an `'error'` with ENOENT, `'close'` with -2, nothing on stderr
  * (parity: cases/child_process/missing-command-error). It MUST NOT fake-succeed.
  *
@@ -79,7 +79,7 @@ describe('spawn ceiling (F09 / Q-2026-05-30-063) — impossible tools are walled
   it.each([
     // The substrate of opencode's git tool (Git.run -> ChildProcess.make('git')).
     ['git', ['status']],
-    // The substrate of opencode's bash tool: this machine has sh, not bash.
+    // The substrate of opencode's bash tool.
     ['bash', ['-c', 'echo hi']],
   ])("spawn('%s') fails as Node does on a machine without it", async (command, args) => {
     const { code, stderr, error } = await collect(spawn(command, args));
@@ -275,7 +275,7 @@ describe('no-COI toolchain without a Service Worker', () => {
   });
   it('keeps argument validation synchronous', () => {
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
-    expect(() => spawn('node', ['-e', '0'], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })).toThrow(
+    expect(() => spawn('node', ['-e', '0'], { stdio: ['ipc', 'pipe', 'pipe'] })).toThrow(
       expect.objectContaining({ feature: 'child_process.spawn.stdio' }),
     );
   });

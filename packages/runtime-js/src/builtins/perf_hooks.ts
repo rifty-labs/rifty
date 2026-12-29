@@ -1,9 +1,10 @@
 import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
 import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
+import { DOMException } from '../internal/dom-exception.ts';
+import type { Repeat } from './node-members/histogram-handle.ts';
 import { lateMembers } from './node-members/index.ts';
 import createNodePerf from './perf/generated/node-perf.js';
-import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import { setImmediate, setInterval } from './timers.ts';
 
@@ -15,7 +16,6 @@ const arrayIncludes = primordials.ArrayPrototypeIncludes as (
 ) => boolean;
 let isolateEvents: object | undefined;
 let clone = globalThis.structuredClone;
-const Exception = globalThis.DOMException;
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
 const hostEvents = {
   Event: globalThis.Event,
@@ -121,7 +121,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
     'internal/perf/event_loop_utilization': isolateEvents
       ? { eventLoopUtilization: () => engineGap('eventLoopUtilization') }
-      : lateMembers('perf_hooks', 'eventLoopUtilization'),
+      : lateMembers((all) => all.perf_hooks, 'eventLoopUtilization'),
     'internal/perf/timerify': () => engineGap('timerify'),
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
     'internal/webidl': {
@@ -136,16 +136,12 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
             assertCloneable(value);
             return clone(value);
           },
-      // Only histograms call it. Unmarked, the host clones a monitor to `{}`.
-      markTransferMode: markAsUncloneable,
-      kClone: Symbol('messaging_clone_symbol'),
-      kDeserialize: Symbol('messaging_deserialize_symbol'),
     },
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },
       customInspectSymbol: customInspect,
-      lazyDOMException: (message: string, name: string) => new Exception(message, name),
+      lazyDOMException: (message: string, name: string) => new DOMException(message, name),
       observes(recorded: readonly unknown[], type: unknown): boolean {
         if (arrayIncludes(recorded, type)) return true;
         try {
@@ -161,14 +157,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       },
     },
   };
-  const performanceHandles = performanceBinding(repeat);
-  const load = createNodePerf(
-    primordials,
-    (id) => (id === 'performance' ? performanceHandles : gap(id)),
-    (id) => bindings[id] ?? gap(id),
-    process,
-  );
-  const { createHistogram } = load('internal/histogram');
+  const load = createNodePerf(primordials, gap, (id) => bindings[id] ?? gap(id), process);
   const { performance, Performance } = load('internal/perf/performance');
   const { PerformanceObserver, PerformanceObserverEntryList } = load('internal/perf/observe');
   const { PerformanceEntry } = load('internal/perf/performance_entry');
@@ -184,17 +173,24 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     PerformanceObserverEntryList,
     PerformanceResourceTiming,
   } as Globals;
+  // Node clones a histogram; the isolate's structuredClone has no handle for one (ADR-0598).
+  const { createHistogram, monitorEventLoopDelay } = isolateEvents
+    ? {
+        createHistogram: () => gap('createHistogram'),
+        monitorEventLoopDelay: () => gap('monitorEventLoopDelay'),
+      }
+    : lateMembers(
+        // Marked: the host would clone a monitor to `{}`.
+        (all) => all.histograms(now, repeat, markAsUncloneable),
+        'createHistogram monitorEventLoopDelay',
+      );
   const builtin = {
     ...globals,
-    // Node clones a histogram; the isolate's structuredClone has no handle for one (ADR-0598).
+    createHistogram,
+    monitorEventLoopDelay,
     ...(isolateEvents
-      ? {
-          createHistogram: () => gap('createHistogram'),
-          monitorEventLoopDelay: () => gap('monitorEventLoopDelay'),
-        }
+      ? {}
       : {
-          createHistogram,
-          monitorEventLoopDelay: load('internal/perf/event_loop_delay'),
           eventLoopUtilization: (performance as { eventLoopUtilization: unknown })
             .eventLoopUtilization,
         }),

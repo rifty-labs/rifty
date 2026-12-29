@@ -1,0 +1,1 @@
+- New asset `node-test.js` (47 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:test` or `node --test` reads it.

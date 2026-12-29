@@ -28,6 +28,7 @@ export function spawnWorkerChild(
     const entry = buildConfiguredNodeEntryWorkerEntry({
       kind: 'eval',
       ...options.eval,
+      ipc: options.ipc,
       remoteFs: true,
       ...(options.terminal ? { terminal: options.terminal } : {}),
     });

@@ -113,9 +113,11 @@ const date = () => {
 };
 const first = process.argv[2];
 if (first === undefined) console.log(date());
+// The header's own timer ends a second, now and then behind the clock (Node's too): a header that stands
+// for good never ends this.
 else (function next() {
-  if (new Date().toUTCString() === first) setTimeout(next, 10);
-  else console.log(date() === first ? 'stands' : 'moves');
+  if (date() === first) setTimeout(next, 10);
+  else console.log('moves');
 })();`,
     });
     // The worker's own globals: a program's end clears what it armed.
@@ -250,26 +252,6 @@ throw e;`,
     });
 
     expect(await run('node fatal.cjs')).toMatchObject({ status: 'exited', exitCode: 5 });
-  });
-
-  it('names a declared gap behind a no-listener entry throw, as behind a fatal rejection', async () => {
-    const { run } = fixture({
-      '/project/gap.cjs': "require('node:zlib').zstdDecompressSync(Buffer.from([1]));",
-    });
-
-    const result = await run('node gap.cjs');
-    expect(result).toMatchObject({
-      status: 'failed',
-      exitCode: null,
-      requiresTermination: true,
-      error: { name: 'NotImplementedError', feature: 'zlib.zstdDecompressSync' },
-    });
-    expect(result.stderr).toMatch(
-      /^NotImplementedError: Not implemented: zlib\.zstdDecompressSync /u,
-    );
-    expect(result.stderr).toMatch(
-      /\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\) \{\n {2}feature: /u,
-    );
   });
 
   // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.

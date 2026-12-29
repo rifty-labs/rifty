@@ -1,83 +1,158 @@
-/**
- * `git config` — bounded get/set over the {@link makeGit} facade
- * (`.git/config` alone). `config <key>` (or `--get`) prints the
- * value + `\n` (exit 0); an UNSET key → exit 1, no output (real git 2.50.1).
- * `config <key> <value>` writes it, silent (exit 0). Full-dump / multi-value /
- * value-pattern / unset flags (`--list`/`--get-all`/`--unset`/…) have no iso-git
- * analog → loud {@link NotImplementedError} (exit 128). Bounded v1, never a
- * silent partial.
- */
-import { SeveralValuesError, type makeGit } from '@riftydev/git';
+import { SeveralValuesError, configOutput, keyName, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
+import { GitUsageError } from './_git-options.ts';
+import { PatternError, parsePattern } from './_posix-regex.ts';
+import { lineMatcher } from './_regex-match.ts';
 
-/**
- * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
- * the package's public surface, so we derive it from the factory's return type.
- */
 type Git = ReturnType<typeof makeGit>;
+type Action = 'get' | 'get-all' | 'get-regexp' | 'list' | 'add' | 'set';
 
-/**
- * `git config` — get (`<key>` / `--get <key>`) or set (`<key> <value>`). A
- * bare-key get of an UNSET value → exit 1 silent (git's behavior). Any other
- * flag (`--list`/`--get-all`/`--unset`/…) is a loud ceiling (exit 128); iso-git
- * has no full-dump primitive.
- */
-export async function doConfig(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+// Git stops parsing options at the key. A value like "--get" is data.
+function parseConfig(args: string[]) {
+  let local = false;
+  let nul = false;
+  let origin = false;
+  let action: Action | undefined;
+  const select = (next: Action) => {
+    if (action && action !== next)
+      throw new GitUsageError(`options '--${next}' and '--${action}' cannot be used together`);
+    action = next;
+  };
+  let at = 1;
+  for (; at < args.length; at++) {
+    const arg = args[at]!;
+    if (!arg.startsWith('-') || arg === '-') break;
+    if (arg === '--') {
+      at++;
+      break;
+    }
+    if (arg === '--local') local = true;
+    else if (arg === '--null') nul = true;
+    else if (arg === '--show-origin') origin = true;
+    else if (/^-[lz]+$/.test(arg)) {
+      if (arg.includes('l')) select('list');
+      if (arg.includes('z')) nul = true;
+    } else if (
+      arg === '--get' ||
+      arg === '--get-all' ||
+      arg === '--get-regexp' ||
+      arg === '--list' ||
+      arg === '--add'
+    )
+      select(arg.slice(2) as Action);
+    else throw new NotImplementedError(`git.config.${arg.replace(/^-+/, '').split('=')[0]}`);
+  }
+  const count = args.length - at;
+  const key = args[at] ?? '';
+  if (
+    at === 1 &&
+    ['get', 'set', 'list', 'unset', 'rename-section', 'remove-section', 'edit'].includes(key)
+  )
+    throw new NotImplementedError(`git.config.${key}`);
+  if (!action && !count) throw new NotImplementedError('git.config', 'no key');
+  action ??= count === 1 ? 'get' : 'set';
+  const write = action === 'set' || action === 'add';
+  if (origin && write)
+    throw new GitUsageError(
+      '--show-origin is only applicable to --get, --get-all, --get-regexp, and --list',
+    );
+  if (action === 'list' && count) throw new GitUsageError('wrong number of arguments, should be 0');
+  if (action === 'add' && count !== 2)
+    throw new GitUsageError('wrong number of arguments, should be 2');
+  if (action !== 'list' && !count)
+    throw new GitUsageError('wrong number of arguments, should be from 1 to 2');
+  if (count > (write ? 2 : 1)) throw new NotImplementedError('git.config.value-pattern');
+  return { action, local, nul, origin, key, write, value: args[at + 1] };
+}
+
+export function configWrites(args: string[]): boolean {
   try {
-    return await runConfig(g, args, ctx);
+    return parseConfig(args).write;
+  } catch {
+    return false; // The command reports the parse error.
+  }
+}
+
+function keyError(key: string) {
+  if (key.indexOf('.') <= 0) return 'key does not contain a section';
+  if (key.endsWith('.')) return 'key does not contain variable name';
+  if (!/^[a-z\d-]+\.(?:.*\.)?[a-z][a-z\d-]*$/i.test(key)) return 'invalid key';
+  return undefined;
+}
+
+// As for a key, fold only before the first and after the last dot.
+function keyPattern(pattern: string) {
+  const folded = pattern.replace(/^[^.]+|[^.]+$/g, (part) =>
+    part.replace(/[A-Z]/g, (c) => c.toLowerCase()),
+  );
+  const { node, warnings } = parsePattern(folded, true, false);
+  if (warnings.length) throw new PatternError();
+  return lineMatcher([node]).test;
+}
+
+export async function doConfig(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  repo = true,
+): Promise<number> {
+  try {
+    const { action, local, nul, origin, key, write, value } = parseConfig(args);
+    // Another file to read and write.
+    if (ctx.env.GIT_CONFIG !== undefined) throw new NotImplementedError('git.GIT_CONFIG');
+    if (!repo && local)
+      throw new GitUsageError('--local can only be used inside a git repository', 128);
+    if (!repo && write) throw new GitUsageError('not in a git directory', 128);
+    const keyed = action === 'get' || action === 'get-all' || write;
+    const error = keyed && keyError(key);
+    if (error) {
+      ctx.stderr.write(`error: ${error}: ${key}\n`);
+      return write && error !== 'invalid key' ? 2 : 1;
+    }
+    if (write) {
+      await g.setConfig(key, value!, action === 'add');
+      return 0;
+    }
+    const name = keyName(key);
+    const matches = action === 'get-regexp' ? keyPattern(key) : (k: string) => !keyed || k === name;
+    const entries = await g.listConfig(!repo ? 'command' : local ? 'local' : 'all');
+    if (!entries) {
+      if (action === 'list')
+        throw new GitUsageError(
+          "unable to read config file '.git/config': No such file or directory",
+          128,
+        );
+      return 1;
+    }
+    const found = entries.filter((entry) => matches(entry.key));
+    // Unscoped queries follow includes in Git. Never report a partial list.
+    if (
+      !local &&
+      (action !== 'get' || origin || !found.length) &&
+      entries.some(({ key }) => /^(include\.path|includeif\..*\.path)$/.test(key))
+    )
+      throw new NotImplementedError('git.config.include');
+    if (action !== 'list' && !found.length) return 1;
+    const separator = nul ? '\n' : action === 'list' ? '=' : ' ';
+    for (const entry of action === 'get' ? found.slice(-1) : found) {
+      const source = origin ? entry.origin + (nul ? '\0' : '\t') : '';
+      const label = keyed ? '' : entry.key + (entry.value === undefined ? '' : separator);
+      ctx.stdout.write(configOutput(source + label + (entry.value ?? '') + (nul ? '\0' : '\n')));
+    }
+    return 0;
   } catch (e) {
+    if (e instanceof PatternError) {
+      ctx.stderr.write(`error: invalid key pattern: ${args.at(-1)}\n`);
+      return 6;
+    }
     if (e instanceof SeveralValuesError) {
       const advice = `Use a regexp, --add or --replace-all to change ${e.key}.`;
       ctx.stderr.write(`warning: ${e.keyName} has multiple values\n`);
       ctx.stderr.write(`error: ${e.message}\n       ${advice}\n`);
       return 5;
     }
-    // Ceilings throw the typed NotImplementedError → exit 128 + bare message
-    // (cluster-consistent with checkout/restore), never a leaked generic exit-1.
     return renderCheckoutError(e, ctx);
   }
-}
-
-async function runConfig(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  const rest = args.slice(1);
-  // `--get <key>` is the one supported flag; everything else loud-throws.
-  let getFlag = false;
-  const positionals: string[] = [];
-  for (const t of rest) {
-    if (t === '--get') {
-      getFlag = true;
-      continue;
-    }
-    if (t.startsWith('-')) {
-      throw new NotImplementedError(`git.config.${t.replace(/^-+/, '')}`);
-    }
-    positionals.push(t);
-  }
-
-  const key = positionals[0];
-  if (key === undefined) {
-    // Bare `git config` (no key) — not a get/set; loud ceiling, never silent.
-    throw new NotImplementedError('git.config', 'no key');
-  }
-
-  // `<key> <value>` → set (silent, exit 0). `--get <key> <value-pattern>` is a
-  // real git form, but this bounded v1 has no value-pattern primitive; loud
-  // ceiling beats a silent false miss/match.
-  if (getFlag && positionals.length !== 1) {
-    throw new NotImplementedError('git.config.value-pattern');
-  }
-  if (positionals.length > 2 && !getFlag) {
-    throw new NotImplementedError('git.config.value-pattern');
-  }
-  if (positionals.length === 2 && !getFlag) {
-    await g.setConfig(key, positionals[1] as string);
-    return 0;
-  }
-
-  const value = await g.getConfig(key);
-  if (value === undefined) return 1; // unset → exit 1, no output (real git)
-  ctx.stdout.write(`${value}\n`);
-  return 0;
 }

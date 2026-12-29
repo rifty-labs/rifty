@@ -14,7 +14,7 @@ import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { dateFormatter } from './_git-date.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
-import { assertNoPattern, logPath } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed, logPath } from './_git-pathspec.ts';
 import {
   NAMED,
   type Pretty,
@@ -29,8 +29,13 @@ import {
   type ChangesPlan,
   assertOneKind,
   changesText,
+  diffFilter,
+  filterNames,
+  namesText,
   pageOf,
   readChangesOption,
+  renameOptions,
+  warnSkipped,
 } from './_git-stat.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -40,9 +45,9 @@ const LACKING = new Set(
   `after all-match alternate-refs anchored ancestry-path author author-date-order basic-regexp before binary bisect
   boundary break-rewrites cc check cherry cherry-mark cherry-pick children clear-decorations
   color-moved color-moved-ws color-words combined-all-paths committer compact-summary cumulative date-order
-  decorate-refs decorate-refs-exclude default-prefix dense diff-algorithm diff-filter diff-merges dirstat dirstat-by-file do-walk
+  decorate-refs decorate-refs-exclude default-prefix dense diff-algorithm diff-merges dirstat dirstat-by-file do-walk
   dst-prefix encoding exclude exclude-first-parent-only exclude-hidden exit-code expand-tabs extended-regexp ext-diff find-copies find-copies-harder
-  find-object find-renames fixed-strings follow full-diff full-history full-index function-context glob graph
+  find-object find-renames fixed-strings full-diff full-history full-index function-context glob graph
   grep grep-reflog help histogram ignore-all-space ignore-blank-lines ignore-cr-at-eol ignore-matching-lines
   ignore-missing ignore-space-at-eol ignore-space-change ignore-submodules indent-heuristic indexed-objects
   inter-hunk-context invert-grep irreversible-delete ita-invisible-in-index left-only left-right line-prefix log-size mailmap max-age
@@ -58,8 +63,8 @@ const LACKING = new Set(
 );
 /** They ask for what rifty does anyway. */
 const NOTHING = new Set(
-  `color=auto color=never no-color no-color-moved no-diff-merges no-ext-diff no-follow no-graph
-  no-commit-id no-decorate-refs no-decorate-refs-exclude no-mailmap no-notes no-relative no-rename-empty no-renames no-show-signature no-source
+  `color=auto color=never no-color no-color-moved no-ext-diff no-graph
+  no-commit-id no-decorate-refs no-decorate-refs-exclude no-mailmap no-notes no-relative no-show-signature no-source
   no-standard-notes no-textconv no-use-mailmap`.split(/\s+/),
 );
 
@@ -69,6 +74,11 @@ export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'skip'> {
   /** What of each commit's files is printed, if `listed`. */
   changes: ChangesPlan;
   listed?: boolean;
+  filter: string;
+  follow?: boolean;
+  noRenames?: boolean;
+  noRenameEmpty?: boolean;
+  noMergeDiff?: boolean;
   style: string;
   /** `style` came as an option. */
   styled?: boolean;
@@ -107,6 +117,7 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     depth: -1,
     words: [],
     changes: {},
+    filter: '',
     dashed: dash >= 0,
     files: dash < 0 ? [] : args.slice(dash + 1),
   };
@@ -163,6 +174,12 @@ export function parseLog(args: readonly string[], style: string): LogPlan {
     else if (long && name === 'date') plan.date = needed();
     else if (long && name === 'max-count') most(needed());
     else if (long && name === 'skip') plan.skip = Math.max(0, integer(needed()));
+    else if (long && name === 'diff-filter') plan.filter += diffFilter(value ?? rest.shift());
+    else if (arg === '--no-rename-empty') plan.noRenameEmpty = true;
+    else if (arg === '--no-renames') plan.noRenames = true;
+    else if (arg === '--no-diff-merges') plan.noMergeDiff = true;
+    else if (arg === '--follow' || arg === '--no-follow') plan.follow = arg === '--follow';
+    else if (long && name === 'follow') throw new GitUsageError("option `follow' takes no value");
     else if (long && readChangesOption(plan.changes, name, value, () => rest.shift()))
       plan.listed = true;
     else if (arg === '-s' || arg === '--no-patch') {
@@ -335,6 +352,8 @@ export async function doLog(
     const typed = words.filter((word) => !word.startsWith('--'));
     const { revisions, files } = await splitRevisions(g, typed, dashed, ctx);
     const paths = [...files, ...plan.files];
+    if (plan.follow && paths.length !== 1)
+      throw new GitUsageError('--follow requires exactly one pathspec', 128);
     for (const path of paths) assertNoPattern(path, 'log');
     const pretty = await prettyFor(g, plan, ctx);
     const kept = words.filter((word) => word.startsWith('--') || revisions.includes(word));
@@ -351,21 +370,50 @@ export async function doLog(
     const mapped = paths.map((path) => logPath(path, mapPathspec));
     const page = await pageOf(g, ctx);
     const counted = plan.changes.names === undefined;
-    const changes = async ({ oid, parents }: Shown): Promise<string> => {
+    let selection: LogOptions['changes'];
+    let mostSkipped = 0;
+    const filter = filterNames(plan.filter);
+    if (filter || plan.follow) {
+      if (reverse) throw new NotImplementedError('git.log.reverse-filter');
+      if (plan.follow && typeof mapped[0] !== 'string')
+        throw new NotImplementedError('git.log.follow-glob');
+      const { copies, limit } = await renameOptions(g);
+      if (copies && !plan.noRenames) throw new NotImplementedError('git.log.copies');
+      selection = {
+        follow: plan.follow === true,
+        renames: plan.noRenames ? false : limit,
+        renameEmpty: !plan.noRenameEmpty,
+        mergeDiff: !!firstParent && !plan.noMergeDiff,
+        select(files, skipped) {
+          mostSkipped = Math.max(mostSkipped, skipped);
+          return filter?.(files) ?? files;
+        },
+      };
+    }
+    const changes = async ({ oid, parents, changes: selected }: Shown): Promise<string> => {
       // Of a merge git shows none, but for those since its first parent.
       if (!plan.listed || (parents.length > 1 && !firstParent)) return '';
-      const files = await g.changedFiles(parents[0], oid, mapped, counted);
-      return changesText(files, plan.changes, page, plan.z);
+      if (selected && plan.changes.names)
+        return namesText(selected, plan.changes.names, page, plan.z);
+      if (selected?.some((f) => f.oldPath !== undefined))
+        throw new NotImplementedError('git.log.rename-stat');
+      const names = selected?.map((f) => f.filepath);
+      const files = await g.changedFiles(parents[0], oid, names ?? mapped, counted);
+      // As a pathspec a name also takes what is under it: `a` that became `a/b`.
+      const shown = names ? files.filter((f) => names.includes(f.filepath)) : files;
+      return changesText(shown, plan.changes, page, plan.z);
     };
     const entries = await g
       .log({
         ...(ref.length === 0 ? {} : { ref }),
         filepath: mapped,
+        ...(selection && { changes: selection }),
         ...(merges && noMerges ? { depth: 0 } : depth < 0 ? {} : { depth }),
         ...(skip === undefined ? {} : { skip }),
         ...(firstParent ? { firstParent } : {}),
         ...(merges || noMerges ? { merges: merges === true } : {}),
       })
+      .finally(() => warnSkipped(ctx, mostSkipped))
       .catch(async (error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
         const { lost, child, why, listed } = error as LostHistoryError<LogEntry>;
@@ -395,6 +443,8 @@ export async function doStashList(
 ): Promise<number> {
   try {
     const plan = parseLog(args, '%gd: %gs');
+    if (plan.filter || plan.follow)
+      throw new NotImplementedError(`git.stash.list.${plan.follow ? 'follow' : 'diff-filter'}`);
     if (plan.reverse)
       throw new GitUsageError(
         "options '--reverse' and '--walk-reflogs' cannot be used together",
@@ -424,6 +474,44 @@ export async function doStashList(
     }
     const shown = entries.slice(skip, depth < 0 ? undefined : skip + depth);
     await writeEntries(shown, pretty, ctx);
+    return 0;
+  } catch (error) {
+    return renderCheckoutOrFatal(error, ctx);
+  }
+}
+
+/** `show` selects the commit before filtering its files. `log -1 -- path` can walk past it. */
+export async function showNames(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  map: PathspecMapper,
+): Promise<number> {
+  try {
+    const before = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined);
+    for (const flag of before)
+      if (flag.startsWith('-') && !/^(?:--name-only|-z|--(?:pretty|format)=.*)$/.test(flag))
+        throw new NotImplementedError(`git.show.${flag.replace(/^--?/, '').split('=')[0]}`);
+    const plan = parseLog(args, (await g.getConfig('format.pretty')) ?? 'medium');
+    if (plan.words.length > 1) throw new NotImplementedError('git.show.args');
+    for (const file of plan.files) assertNoPattern(file, 'show');
+    const [word = 'HEAD'] = plan.words;
+    if (word.includes('..')) throw new NotImplementedError('git.show.range');
+    // Of a tree or a file git shows the contents, of an annotated tag its text first.
+    if (word.includes(':')) throw new NotImplementedError('git.show.object');
+    const object = await g.resolveObjectRevision(word);
+    const [commit] = await g.log({ ref: word, depth: 1 });
+    if (!commit) throw new NotImplementedError('git.show.object');
+    if (commit.oid !== object) throw new NotImplementedError('git.show.tag');
+    if (commit.parents.length > 1) throw new NotImplementedError('git.show.combined');
+    await assertOnlyNamed(g, 'show', plan.files, map, {
+      revisions: [commit.oid, ...commit.parents],
+    });
+    const files = await g.changedFiles(commit.parents[0], commit.oid, plan.files.map(map), false);
+    if (plan.files.length > 0 && files.length === 0) return 0;
+    const names = changesText(files, plan.changes, await pageOf(g, ctx), plan.z);
+    if (plan.style === 'format:' || plan.style === '') ctx.stdout.write(names);
+    else await writeEntries([commit], await prettyFor(g, plan, ctx), ctx, () => names);
     return 0;
   } catch (error) {
     return renderCheckoutOrFatal(error, ctx);

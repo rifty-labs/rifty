@@ -1,13 +1,7 @@
-import git, {
-  type GitAuth,
-  type FsClient,
-  type ServerRef,
-  type TreeEntry,
-  type WalkerEntry,
-} from 'isomorphic-git';
+import git, { type GitAuth, type FsClient, type ServerRef, type TreeEntry } from 'isomorphic-git';
 import { addPaths } from './add.ts';
-import { branchUpstream, byBytes, changeBranch, listBranchEntries } from './branch.ts';
-import { type FileStat, changedFiles } from './changed-files.ts';
+import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
+import { type FileStat, changedFiles, changedPairs } from './changed-files.ts';
 import { assertNothingIn, cloneInto } from './clone.ts';
 import {
   type CommitWords,
@@ -19,7 +13,6 @@ import {
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
-import { diffEntry } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -47,25 +40,29 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
-import { onlyMergeBase } from './merge-base.ts';
+import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
+import { mergeBases, onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
-import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
+import { firstUnmatched, named, pathspecMatch, specMatches } from './pathspec.ts';
 import { pushRefs } from './push-refs.ts';
 import { readHead, refsMeant } from './refs.ts';
 import {
   addRemote,
   configText,
   getSetting,
+  listConfig,
   listRemotes,
   removeRemote,
-  replaceSetting,
   tracksFileMode,
+  tracksLinks,
+  writeSetting,
 } from './repo-config.ts';
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
+import { isShallow } from './shallow.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
-import { type StagedNames, blobPairs, diffPairs, stagedNames } from './staged-names.ts';
+import { type StagedNames, blobPairs, diffPairs, logChanges, stagedNames } from './staged-names.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
@@ -82,6 +79,7 @@ import type {
   CloneArgs,
   DiffEntry,
   DiffInput,
+  DiffPaths,
   FetchArgs,
   GitIdentity,
   GitRef,
@@ -109,12 +107,11 @@ import {
   GITLINK,
   above,
   assertInPlace,
-  executableChanged,
   parentsOf,
   placeEntry,
   removeEntries,
-  worktreeMode,
 } from './worktree-entry.ts';
+import { worktreePairs } from './worktree-pairs.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -142,7 +139,7 @@ export interface Git {
   changedFiles(
     from: string | undefined,
     to: string,
-    paths?: readonly (string | BracketPath)[],
+    paths?: readonly (string | BracketPath)[] | ((path: string, submodule?: boolean) => boolean),
     counted?: boolean,
   ): Promise<FileStat[]>;
   /** Puts a commit together; index and refs stay as they are. */
@@ -153,10 +150,12 @@ export interface Git {
   refs(): Promise<GitRef[]>;
   /** Shortens names as the repository's size and `core.abbrev` say. */
   shortIds(): Promise<ShortId>;
+  isShallow(): Promise<boolean>;
   /** Read a local git config value, undefined if unset; `bare` for a name without `=`, by default ''. */
   getConfig(path: string, bare?: string): Promise<string | undefined>;
   /** Write a local git config value into `.git/config`. */
-  setConfig(path: string, value: string): Promise<void>;
+  setConfig(path: string, value: string, add?: boolean): Promise<void>;
+  listConfig(scope: 'local' | 'command' | 'all'): ReturnType<typeof listConfig>;
   /** The branch follows `branch` of `remote`: a name, or an address. */
   setUpstream(name: string, upstream: { remote: string; branch: string }): Promise<void>;
   /**
@@ -185,10 +184,12 @@ export interface Git {
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
   listNamed(): Promise<string[]>;
+  lsFiles(input: ListInput): Promise<ListedFile[]>;
   /** `git mv`'s part in the index: staged entries under new names, whatever the files hold. */
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
+  mergeBases(oneOid: string, twoOid: string): Promise<string[]>;
   /** What `git diff one...two` starts from. */
   mergeBase(one: string, two: string): Promise<string>;
   /** True only when `status()` provably skips repo-relative `path`. */
@@ -204,9 +205,10 @@ export interface Git {
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   stagedNames(
     ref: string | undefined,
-    paths: string[] | undefined,
+    paths: DiffPaths | undefined,
     limit: number | false,
   ): Promise<StagedNames>;
+  worktreeNames(paths: DiffPaths, limit: number | false, ref?: string): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
@@ -303,23 +305,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     await opts.assertPortablePaths(absolute);
   };
 
-  /** `path` matches any of `specs` (exact or directory-prefix). */
-  const specMatches = (path: string, specs: string[]): boolean =>
-    specs.some((s) => pathspecMatch(path, s));
-
   const { refs, peelTagToCommit, readCommit, resolveRevision, resolveObjectRevision } = revisionsOf(
     { ...repo, cache: bound.cache },
   );
 
   /** Files and submodules. */
   const ENTRIES = ['blob', 'commit'];
-  const allTreeBlobs = async (ref: string, kinds = ['blob']): Promise<BlobRef[]> => {
+  const allTreeBlobs = async (ref: string | undefined, kinds = ['blob']): Promise<BlobRef[]> => {
     const blobs: BlobRef[] = [];
     await git.walk({
       fs,
       dir,
-      cache: bound.cache,
-      trees: [git.TREE({ ref })],
+      ...(ref !== undefined && { cache: bound.cache }),
+      trees: [ref === undefined ? git.STAGE() : git.TREE({ ref })],
       map: async (filepath, [entry]): Promise<void> => {
         if (filepath === '.' || !entry || !kinds.includes(await entry.type())) return;
         blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
@@ -328,19 +326,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return blobs;
   };
 
-  const allStageBlobs = async (kinds = ['blob']): Promise<BlobRef[]> => {
-    const blobs: BlobRef[] = [];
-    await git.walk({
-      fs,
-      dir,
-      trees: [git.STAGE()],
-      map: async (filepath, [entry]): Promise<void> => {
-        if (filepath === '.' || !entry || !kinds.includes(await entry.type())) return;
-        blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
-      },
-    });
-    return blobs;
-  };
+  const allStageBlobs = (kinds?: string[]) => allTreeBlobs(undefined, kinds);
 
   const stageBlob = async (
     filepath: string,
@@ -368,55 +354,21 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   const readBlob = async (oid: string) =>
     (await git.readBlob({ fs, dir, cache: bound.cache, oid })).blob;
-  const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: string[]) =>
-    diffPairs(blobPairs(from, to, paths), readBlob);
+  const commitDiff = async (from: string | undefined, to: string, paths: DiffPaths = []) =>
+    diffPairs(
+      await changedPairs({ fs: carrier.fs, dir, cache: bound.cache }, from, to, paths),
+      readBlob,
+    );
 
-  const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
+  const diskPairs = async (paths?: DiffPaths, ref?: string) => {
     const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
     const track = await tracksFileMode(carrier.fs, dir);
-    const side = async (entry: WalkerEntry | null | undefined, mode?: number | null) => {
-      if (!entry || !mode) return;
-      const bytes =
-        (await entry.content()) ??
-        (await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() })).blob;
-      return { mode, bytes };
-    };
-    const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
-    if (ref !== undefined) trees.push(git.TREE({ ref }));
-    const entries = await git.walk({
-      fs: walkFs,
-      dir,
-      trees,
-      // walk lists children before map. Only the index admits worktree paths.
-      iterate: (walk, children) => {
-        const paths = [];
-        for (const child of children) {
-          const [stage, , tree] = child;
-          if (stage) paths.push(walk(child));
-          else if (tree) {
-            const refOnly: WalkerEntry[] = [];
-            refOnly[2] = tree;
-            paths.push(walk(refOnly));
-          }
-        }
-        return Promise.all(paths);
-      },
-      map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
-        if (filepath === '.' || (pathspecs.length && !specMatches(filepath, pathspecs))) return;
-        const old = ref === undefined ? stage : tree;
-        const before = (await old?.type()) === 'blob' ? old : undefined;
-        const tracked = (await stage?.type()) === 'blob';
-        const after = tracked && (await workdir?.type()) === 'blob' ? workdir : undefined;
-        if (!before && !after) return;
-        const oldMode = await before?.mode();
-        const mode = after && worktreeMode(await after.mode(), await stage?.mode(), track);
-        const same = !executableChanged(oldMode, mode);
-        if (before && after && same && (await before.oid()) === (await after.oid())) return;
-        return diffEntry(filepath, await side(before, oldMode), await side(after, mode));
-      },
-    });
-    // The walk goes by directories: `d/e` before `d.txt`.
-    return (entries as DiffEntry[]).sort((a, b) => byBytes(a.filepath, b.filepath));
+    const links = await tracksLinks(carrier.fs, dir);
+    return worktreePairs({ fs: walkFs, dir, track, links }, readBlob, paths, ref);
+  };
+  const diffWalk = async (paths?: DiffPaths, ref?: string) => {
+    const { pairs, read } = await diskPairs(paths, ref);
+    return diffPairs(pairs, read);
   };
 
   /** Conservative path-name closure for tree-merging porcelain; `forced`: it takes its place. */
@@ -583,9 +535,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
     },
-    setConfig(path, value) {
-      return replaceSetting(carrier.fs, dir, path, value);
+    setConfig(path, value, add) {
+      return writeSetting(carrier.fs, dir, path, value, add);
     },
+    listConfig: (scope) => listConfig(carrier.fs, dir, scope),
     async setUpstream(name, upstream) {
       await (await follow({ fs: carrier.fs, dir }, name, upstream))();
     },
@@ -598,7 +551,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     refs,
     shortIds: () => shortIds(repo),
-    async log({ ref, filepath, ...rest } = {}) {
+    isShallow: () => isShallow(repo),
+    async log({ ref, filepath, changes, ...rest } = {}) {
       const repo = { fs: carrier.fs, dir, cache: bound.cache };
       const commitOf = async (rev: string) => {
         const oid = await resolveObjectRevision(rev);
@@ -608,22 +562,18 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       };
       const tips = await parseTips(repo, [ref || 'HEAD'].flat(), commitOf);
       const paths = [filepath ?? []].flat();
-      const found = await history(repo, { tips, paths, ...rest }).catch((error: unknown) => {
+      const select = changes && logChanges(changes, paths, repo, readBlob);
+      const input = { tips, paths: changes?.follow ? [] : paths, select, ...rest };
+      const found = await history(repo, input).catch((error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
         const { lost, child, why, listed } = error as LostHistoryError<HistoryEntry>;
         throw new LostHistoryError(lost, child, why, listed.map(toLogEntry));
       });
       return found.map(toLogEntry);
     },
-    currentBranch() {
-      return curBranch();
-    },
-    listBranches() {
-      return git.listBranches({ fs, dir });
-    },
-    resolveRef(ref) {
-      return git.resolveRef({ fs, dir, ref });
-    },
+    currentBranch: curBranch,
+    listBranches: () => git.listBranches({ fs, dir }),
+    resolveRef: (ref) => git.resolveRef({ fs, dir, ref }),
     resolveRevision,
     resolveObjectRevision,
     async hashBlob(object) {
@@ -632,9 +582,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    lsFiles: (input) => lsFiles(carrier.fs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
+    mergeBases: (one, two) => mergeBases(repo, one, two),
     async mergeBase(one, two) {
       const [a, b] = [await resolveRevision(one), await resolveRevision(two)];
       return onlyMergeBase(repo, a, b, `${one}...${two}`);
@@ -660,27 +612,33 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       );
       return stagedNames(pairs, readBlob, limit);
     },
+    async worktreeNames(paths, limit, ref) {
+      const { pairs, read } = await diskPairs(paths, ref && (await resolveRevision(ref)));
+      return stagedNames(pairs, read, limit);
+    },
     async diff(input = { kind: 'unstaged' }) {
       switch (input.kind) {
         case 'unstaged':
           return diffWalk(input.pathspecs);
         case 'staged':
-          return blobMapDiff(
-            await treeBlobsOrEmpty(input.ref ?? 'HEAD'),
-            await allStageBlobs(),
-            input.pathspecs,
+          return diffPairs(
+            blobPairs(
+              await treeBlobsOrEmpty(input.ref ?? 'HEAD'),
+              await allStageBlobs(),
+              input.pathspecs,
+            ),
+            readBlob,
           );
         case 'head-workdir':
           return diffWalk(input.pathspecs, 'HEAD');
         case 'ref-workdir':
           return diffWalk(input.pathspecs, await resolveRevision(input.ref));
-        case 'refs': {
-          const [from, to] = [
+        case 'refs':
+          return commitDiff(
             await resolveRevision(input.oldRef),
             await resolveRevision(input.newRef),
-          ];
-          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(to), input.pathspecs);
-        }
+            input.pathspecs,
+          );
       }
     },
     async reset(input) {
@@ -718,10 +676,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           type: 'commit',
           oid,
           commit,
-          diff: await blobMapDiff(
-            parent === undefined ? [] : await allTreeBlobs(parent),
-            await allTreeBlobs(oid),
-          ),
+          diff: await commitDiff(parent, oid),
         };
       }
       if (obj.type === 'blob') {

@@ -230,3 +230,10 @@ its bytes and `len(gzip.compress(bytes, mtime=0))` on each revision.
 - §1's graph includes undici's `fetch`; a loopback `http:` request runs it over a rifty dispatcher.
 - §4: `user-agent` and six more headers the browser owns are dropped outside with a warning, no
   longer rejected.
+
+## Correction (2026-12-29)
+
+- §4: `cookie`, `origin`, `referer` and `sec-fetch-site` are dropped outside too, no longer rejected: the
+  user's decision of 2026-12-29. h3's `proxyRequest` (Nitro, Nuxt) passes on what a page sent and
+  answered 502 to each request. One warning a site names those dropped. Other `sec-*` go without a word
+  (ADR-0704 §3). Still rejected: what changes the message or is only a program's own (`expect`, `te`, `proxy-*`, …).

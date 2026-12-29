@@ -53,6 +53,7 @@ import readWriteBufferPoolCase from '../../../tools/node-parity-runner/cases/fs/
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
+import writeDataKindsCase from '../../../tools/node-parity-runner/cases/fs/write-data-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
@@ -89,12 +90,23 @@ import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modul
 import endThenCloseCase from '../../../tools/node-parity-runner/cases/net/end-then-close.case.ts';
 import endThenResetCase from '../../../tools/node-parity-runner/cases/net/end-then-reset.case.ts';
 import rawCloseOrderCase from '../../../tools/node-parity-runner/cases/net/raw-close-order.case.ts';
+import {
+  REFUSED,
+  REFUSED_FILES,
+} from '../../../tools/node-parity-runner/cases/test/refused-programs.ts';
+import {
+  RUN_FILES,
+  RUN_FILES_IN_PROCESSES,
+  commandPrograms,
+} from '../../../tools/node-parity-runner/cases/test/run-files-programs.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { abortSignalTimeoutPrograms } from './abort-signal-timeout-programs.ts';
 import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
+import { domExceptionPrograms } from './dom-exception-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -108,6 +120,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { signalListenerPrograms, upgradeListenerPrograms } from './own-listener-programs.ts';
 import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import { portLogPrograms } from './port-log-programs.ts';
 import {
@@ -515,6 +528,7 @@ console.log(JSON.stringify({
  * their own file stores (buffer ownership: the store behind the guest differs per host).
  */
 export const builtinPrograms: readonly NodeFileProgram[] = [
+  ...commandPrograms,
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
@@ -532,6 +546,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['--dns-result-order=ipv4first', 'main.js'],
   },
   ...connectionCloseThenEndPrograms,
+  ...upgradeListenerPrograms,
   {
     name: 'http-connection-close-beside-timers',
     files: { 'main.js': connectionCloseBesideTimersCase.code },
@@ -767,6 +782,11 @@ console.log('done');
     argv: ['main.js'],
   },
   {
+    name: 'fs-write-data-kinds',
+    files: { 'main.js': writeDataKindsCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'fs-file-signal',
     files: { 'main.js': fileSignalCase.code },
     argv: ['main.js'],
@@ -854,8 +874,7 @@ setTimeout(() => ee.emit('x', 'late'), 10);
     argv: ['main.js'],
   },
   {
-    // Node's `EventTarget` rethrows a listener's error on a later tick; a host one reports it
-    // during dispatch: pinned, same owner.
+    // Node's `EventTarget` rethrows a listener's error on a later tick.
     name: 'events-add-abort-listener-throw',
     files: {
       'main.js': `const { addAbortListener } = require('node:events');
@@ -940,6 +959,18 @@ same('replaced');
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...fatalReportCoiPrograms,
+  // `node --test`, a process per file: the program's children start their own.
+  {
+    name: 'node-test-files',
+    files: { ...RUN_FILES, 'main.cjs': RUN_FILES_IN_PROCESSES },
+    argv: ['main.cjs'],
+  },
+  {
+    // Pinned: coverage, snapshots, reruns, module mocks and watch are refused by name.
+    name: 'node-test-refused',
+    files: { ...REFUSED_FILES, 'main.cjs': REFUSED },
+    argv: ['main.cjs'],
+  },
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
   {
@@ -973,6 +1004,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...portBetweenThreadsPrograms,
   ...portLogPrograms,
   ...receiveMessagePrograms,
+  ...signalListenerPrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
@@ -1005,6 +1037,8 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
   ...uncaughtContextPrograms,
   ...rejectionContextPrograms,
   ...sourceMapPrograms,
+  ...abortSignalTimeoutPrograms,
+  ...domExceptionPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
     files: { 'main.js': code },
@@ -1589,14 +1623,18 @@ export function nodeFileRoot(parent: string, name: string, oracleRoot: string): 
 /**
  * A program's own text can carry rifty's runtime frames at the dev server's URLs: a served
  * runtime location reads `<runtime>/packages/<file>` (port, checkout path and
- * line:column dropped), so a pin holds on every machine.
+ * line:column dropped), so a pin holds on every machine; of a generated file the line:column alone.
  */
 const RUNTIME_LOCATION =
   /https?:\/\/[^\s()]*?\/packages\/([^\s():?]+)(?:\?[^\s():]*)?(?::\d+){0,2}/gu;
 
 export function nodeFileNormalized(outcome: NodeFileOutcome, root: string): NodeFileOutcome {
   const paths = (text: string) =>
-    text.split(root).join('<root>').replace(RUNTIME_LOCATION, '<runtime>/packages/$1');
+    text
+      .split(root)
+      .join('<root>')
+      .replace(RUNTIME_LOCATION, '<runtime>/packages/$1')
+      .replace(/(node:internal\/test_runner):\d+:\d+/gu, '$1');
   return {
     stdout: paths(outcome.stdout),
     stderr: paths(outcome.stderr),

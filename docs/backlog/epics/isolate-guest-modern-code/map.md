@@ -23,4 +23,4 @@ and @react-pdf/renderer 4.9.2 = Node on the isolate host.
 
 ## Out of scope
 
-- `data:` URL imports (`runtime-js/process-module-loader-surface`), ESM diagnostics text (direction F).
+- ESM diagnostics text (direction F).

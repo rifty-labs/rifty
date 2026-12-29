@@ -10,7 +10,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
 import { parseNpmAlias } from './npm-alias.ts';
-import type { OverrideMap } from './overrides.ts';
+import { type OverrideMap, hasNested, withoutNested } from './overrides.ts';
 
 export interface NormalizedInstallRequest {
   readonly dependencies: Record<string, string>;
@@ -139,7 +139,7 @@ async function readRootPackageJson(
     dependencies: readStringRecord(raw, 'dependencies'),
     devDependencies: readStringRecord(raw, 'devDependencies'),
     optionalDependencies: readStringRecord(raw, 'optionalDependencies'),
-    overrides: readStringRecord(raw, 'overrides'),
+    overrides: readStringRecord({ overrides: withoutNested(raw.overrides) }, 'overrides'),
   };
 }
 
@@ -200,11 +200,27 @@ function assertRegistryOverrideTargets(overrides: OverrideMap | undefined): void
   }
 }
 
+/** npm links it: a directory by its path. An archive there is unpacked. */
+export const isDirectorySpec = (range: string): boolean =>
+  /^(?:file:|~?\/|\.{1,2}(?:\/|$))/.test(range.trim()) &&
+  !/\.(?:tgz|tar\.gz|tar)$/i.test(range.trim());
+
+/** The request of an install Eddy can answer: it sees no directory and is told no nested rule. */
+export const isForEddy = ({
+  manifest,
+  dependencies,
+  optionalDependencies,
+  opts,
+}: NormalizedInstallRequest): boolean =>
+  !hasNested(manifest) &&
+  !Object.values({ ...dependencies, ...optionalDependencies, ...opts.overrides }).some(
+    isDirectorySpec,
+  );
+
 function unsupportedDependencySpec(range: string): string | null {
   const spec = range.trim();
-  if (spec === '.' || spec === '..') return 'file';
-  if (/^(?:\.{0,2}\/|\/)/.test(spec)) return 'file';
-  if (/^(file|link):/.test(spec)) return 'file';
+  if (isDirectorySpec(spec)) return null;
+  if (/^(?:file:|link:|~?\/|\.{1,2}\/)/.test(spec)) return 'file';
   if (spec.startsWith('workspace:')) return 'workspace';
   if (/^(git\+|git:|github:|gitlab:|bitbucket:)/.test(spec) || /\.git(?:#|$)/.test(spec)) {
     return 'git';
@@ -225,8 +241,7 @@ function isGithubShorthand(spec: string): boolean {
 }
 
 function unsupportedOverrideTargetSpec(target: string): string | null {
-  // npm resolves `$name` against the root manifest's dependencies (ADR-0451).
-  if (target.startsWith('$')) return 'override-reference';
+  if (target.startsWith('$')) return null; // of the project's own dependency, looked at itself
   const raw = target.trim();
   const withoutAlias = /^npm:/i.test(raw) ? raw.slice(4) : raw;
   const direct = unsupportedDependencySpec(withoutAlias);

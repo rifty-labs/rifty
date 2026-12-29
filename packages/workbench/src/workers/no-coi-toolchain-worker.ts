@@ -7,8 +7,6 @@
 import { startNoCoiWorker } from './no-coi-worker.ts';
 
 startNoCoiWorker({
-  child: async () => (await import('./no-coi-child-entry.ts')).startNoCoiChild(),
-  owner: async () => {
-    await import('./no-coi-toolchain-owner.ts');
-  },
+  child: () => import('./no-coi-child-entry.ts'),
+  owner: () => import('./no-coi-toolchain-owner.ts'),
 });

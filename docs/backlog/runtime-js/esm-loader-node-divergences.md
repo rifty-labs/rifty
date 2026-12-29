@@ -151,8 +151,12 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
+- `format: 'commonjs'` a load hook gives a `data:` URL: the text runs; Node `MODULE_NOT_FOUND` (PR #2027 review).
+- Under load hooks a module whose link failed keeps its text: the next `import()` of the URL fails again; Node asks the
+  hooks once more and takes a mended source (same review; a file too).
+- `require.resolve(x, { paths })` and `require(x)` keep their answers apart: with a relative `NODE_PATH` and a `chdir`
+  between them the second looks anew; Node gives the first answer (same review).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
-- `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name

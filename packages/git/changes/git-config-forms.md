@@ -1,0 +1,1 @@
+- `listConfig` returns settings and origins in read order. `setConfig` can append another value while preserving unrelated lines and bytes.

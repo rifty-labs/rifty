@@ -84,7 +84,7 @@ describe('exec without the shell', () => {
     expect(stockAnswers).toEqual(
       names.map((name) => [
         name,
-        SHELL_RUN_PROGRAM_NAMES.has(name)
+        SHELL_RUN_PROGRAM_NAMES.has(name) || name === 'bash'
           ? 'program'
           : ['kill', 'ps', 'node'].includes(name)
             ? 'machine'

@@ -73,6 +73,9 @@ export type Output = number | '/dev/null' | readonly [path: string, ino: number]
 export type Outputs = readonly [stdout: Output, stderr: Output];
 
 export interface CommandContext {
+  /** Physical program reached by PATH, distinct from argv[0]. */
+  readonly executable?: string;
+  readonly diagnosticPrefix?: string;
   cwd: string;
   /** The name the command was started by (its argv[0]: `./shlink` for sh through a link). */
   readonly argv0?: string;

@@ -7,6 +7,7 @@ import { browserGlobals } from '@riftydev/io';
 import { closeTurn, openTurn, rejectionFrame, runInFrame, runReport } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
+import { readActiveNodeProcess } from '../builtins/process-bootstrap-identity.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
@@ -28,6 +29,7 @@ import {
   noteRejection,
   noteThrow,
   ownErrors,
+  throwOn,
   thrownAt,
 } from './throw-place.ts';
 
@@ -100,10 +102,19 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
   // Its listeners run in the async context it was rejected in, as in Node.
   const frame = rejectionFrame(promise, reason);
-  return frame === undefined
-    ? unhandled(reason, promise)
-    : (runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean);
+  if (frame !== undefined)
+    return runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean;
+  lost = true;
+  try {
+    return unhandled(reason, promise);
+  } finally {
+    lost = false;
+  }
 }
+
+let lost = false;
+/** A rejection is told now, and nothing knows its async context (`rejectionFrame`). */
+export const rejectionIsLost = (): boolean => lost;
 
 function unhandled(reason: unknown, promise: unknown): boolean {
   countRejectionEvent();
@@ -130,6 +141,17 @@ function unhandled(reason: unknown, promise: unknown): boolean {
   recordRejection(fatal ?? reason);
   // A current exit signal still settles the drain, but is never a guest error.
   return isRiftyProcessExit(reason) || fatal !== null;
+}
+
+/**
+ * An `EventTarget` listener's error, thrown on from a tick as Node's `event_target.js` does: what
+ * dispatched goes on. False: `exit()` unwinds, or the errors are not ours.
+ */
+export function throwFromTick(error: unknown): boolean {
+  const process = readActiveNodeProcess() as { nextTick(run: () => void): void } | null;
+  if (process === null || errorOwner() === undefined || isRiftyProcessExit(error)) return false;
+  process.nextTick(() => throwOn(error));
+  return true;
 }
 
 /** `target` is asked once more, with an event the program may cancel without the browser's report. */

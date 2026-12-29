@@ -254,7 +254,7 @@ tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
 
 export const createTls = (): Record<string, unknown> => {
   const late = lateMembers(
-    'tls',
+    (all) => all.tls,
     'TLSSocket Server SecureContext createSecureContext checkServerIdentity',
   );
   tlsDefaults.checkServerIdentity = late.checkServerIdentity;

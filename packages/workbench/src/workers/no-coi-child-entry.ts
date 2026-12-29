@@ -2,12 +2,13 @@ import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from 
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
   type NoCoiChildComposition,
-  installNoCoiChildWorker,
+  installNoCoiChildWorker as installChild,
   noCoiCaller,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { nodeTestBuiltins } from '@riftydev/runtime-js/internal/builtins/node-test';
 import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
@@ -34,6 +35,7 @@ export const composition: NoCoiChildComposition = {
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,
+    nodeTestBuiltins,
     netBuiltins,
   ],
   installShell: installProjectShell,
@@ -68,7 +70,8 @@ export const composition: NoCoiChildComposition = {
   },
 };
 
-/** A call, not module code: the owner's realm loads this module too. */
-export function startNoCoiChild(): void {
-  installNoCoiChildWorker(composition);
-}
+/**
+ * The starter, for the dispatch to call with `composition`: the owner's realm loads this module too.
+ * A binding, not a re-export: tsup's Rollup pass writes that as a second import of runtime-js.
+ */
+export const installNoCoiChildWorker: typeof installChild = installChild;

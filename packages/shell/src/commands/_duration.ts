@@ -1,4 +1,5 @@
 /** The durations of GNU `sleep` and `timeout`: what C's `strtod` reads, then one of `s m h d`. */
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 
 const UNIT_SECONDS: Record<string, number> = { '': 1, s: 1, m: 60, h: 3600, d: 86400 };
 const DURATION =

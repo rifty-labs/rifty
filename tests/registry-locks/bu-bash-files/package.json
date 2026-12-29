@@ -1,0 +1,10 @@
+{
+  "name": "bu-bash-files",
+  "private": true,
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "direct": "./scripts/build.sh",
+    "tool": "x package"
+  },
+  "dependencies": { "husky": "9.1.7" }
+}
