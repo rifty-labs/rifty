@@ -8,10 +8,7 @@ import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 import { startStockOwnerWithout } from './no-coi-stock-without.ts';
 
 startNoCoiWorker({
-  child: async () => (await import('./no-coi-without-net-child.ts')).start(),
-  owner: () =>
-    startStockOwnerWithout('net', {
-      program: () => import('./no-coi-without-net-program.ts'),
-      childEntry: () => import('./no-coi-without-net-child.ts'),
-    }),
+  child: () => import('./no-coi-without-net-child.ts'),
+  owner: (child) =>
+    startStockOwnerWithout('net', () => import('./no-coi-without-net-program.ts'), child),
 });

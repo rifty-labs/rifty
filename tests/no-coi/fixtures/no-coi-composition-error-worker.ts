@@ -3,16 +3,19 @@
  * Compositions that disagree with themselves (ADR-0622), one per `?case=`: the stock owner's parts and
  * the stock program and child, each case changing one thing. Before ready: a capability without what
  * it requires, an owner part against the list both ways. At landing: the program's or the child's
- * parts against the list. No child of these ever starts a program: a child realm is the stock one.
+ * parts against the list. A case's child module is the child stage's, which the owner checks; no
+ * child of these ever starts a program.
  */
 import type { BuiltinGroup } from '@riftydev/io';
-import type { NoCoiChildComposition } from '@riftydev/runtime-js/internal';
 import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 import type {
   NoCoiCapability,
   NoCoiOwnerComposition,
 } from '@riftydev/workbench/internal/no-coi/owner';
-import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
+import {
+  type NoCoiChildModule,
+  startNoCoiWorker,
+} from '@riftydev/workbench/internal/no-coi/worker';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -49,12 +52,16 @@ const stockChild = () => import('../../../packages/workbench/src/workers/no-coi-
 /** The stock child, its builtins changed. */
 const child =
   (change: (groups: readonly BuiltinGroup[]) => BuiltinGroup[]) =>
-  async (): Promise<{ composition: NoCoiChildComposition }> => {
-    const { composition } = await stockChild();
-    return { composition: { ...composition, builtins: change(composition.builtins) } };
+  async (): Promise<NoCoiChildModule> => {
+    const module = await stockChild();
+    return {
+      ...module,
+      composition: { ...module.composition, builtins: change(module.composition.builtins) },
+    };
   };
 
-const CASES: Record<string, Partial<NoCoiOwnerComposition>> = {
+type Case = Partial<NoCoiOwnerComposition> & { child?: () => Promise<NoCoiChildModule> };
+const CASES: Record<string, Case> = {
   'net-needs-fetch': { capabilities: without('fetch') },
   'fetch-needs-web-streams': { capabilities: without('web-streams') },
   'git-needs-shell': { capabilities: without('shell') },
@@ -63,13 +70,13 @@ const CASES: Record<string, Partial<NoCoiOwnerComposition>> = {
   'owner-part-unlisted': { capabilities: without('opfs') },
   'program-absence': { program: program(zlibAbsent) },
   'child-absence': {
-    childEntry: async () => import('./no-coi-without-zlib-child.ts'),
+    child: async () => import('./no-coi-without-zlib-child.ts'),
   },
-  'child-neither': { childEntry: child((groups) => groups.filter((g) => g.capability !== 'zlib')) },
+  'child-neither': { child: child((groups) => groups.filter((g) => g.capability !== 'zlib')) },
   // A JS host's loader that forgot to return the module: loaded, so not taken for one that did not load.
-  'child-not-returned': { childEntry: (async () => void (await stockChild())) as never },
+  'child-not-returned': { child: (async () => void (await stockChild())) as never },
   'child-unlisted': { capabilities: without('zlib'), program: program(zlibAbsent) },
-  'child-without-net': { childEntry: () => import('./no-coi-without-net-child.ts') },
+  'child-without-net': { child: () => import('./no-coi-without-net-child.ts') },
   'child-twins': {
     capabilities: without('native-twins'),
     twins: Object.assign(() => import('@riftydev/workbench/internal/no-coi/native-twins-absent'), {
@@ -78,24 +85,27 @@ const CASES: Record<string, Partial<NoCoiOwnerComposition>> = {
   },
 };
 
+const variant = CASES[new URL(self.location.href).searchParams.get('case') ?? ''];
+const { child: childStage = stockChild, ...owner } = variant ?? {};
 startNoCoiWorker({
-  child: async () => (await stockChild()).startNoCoiChild(),
-  owner: async () => {
-    const variant = CASES[new URL(self.location.href).searchParams.get('case') ?? ''];
+  child: childStage,
+  owner: async (handed) => {
     if (variant === undefined) throw new Error('no such case');
     const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
-    startNoCoiOwner({
-      capabilities: STOCK,
-      program: program(),
-      childEntry: stockChild,
-      install: {
-        installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
-        claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
+    startNoCoiOwner(
+      {
+        capabilities: STOCK,
+        program: program(),
+        install: {
+          installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
+          claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
+        },
+        projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
+        twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
+        opfs: opfsStorage,
+        ...owner,
       },
-      projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
-      twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
-      opfs: opfsStorage,
-      ...variant,
-    });
+      handed,
+    );
   },
 });

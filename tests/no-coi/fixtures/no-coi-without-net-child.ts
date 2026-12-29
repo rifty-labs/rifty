@@ -3,7 +3,7 @@
  * `netBuiltins` and none of net's parts.
  */
 import { netAbsent } from '@riftydev/io';
-import { type NoCoiChildComposition, installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+import type { NoCoiChildComposition } from '@riftydev/runtime-js/internal';
 import { composition as stock } from '../../../packages/workbench/src/workers/no-coi-child-entry.ts';
 
 export const composition: NoCoiChildComposition = {
@@ -14,4 +14,4 @@ export const composition: NoCoiChildComposition = {
   watchPorts: undefined,
 };
 
-export const start = (): void => installNoCoiChildWorker(composition);
+export { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';

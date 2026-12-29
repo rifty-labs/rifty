@@ -53,6 +53,7 @@ import {
   applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
+import type { NoCoiChild } from './no-coi-worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -92,13 +93,10 @@ let program: Promise<NoCoiOwnerProgram>;
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
 let programFailure: unknown;
 
-function fetchProgram(): void {
+function fetchProgram(loadChild: NoCoiChild): void {
   // Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's
   // module too, or the first child waits for the network; if it fails, that child reports it.
-  const fetched = Promise.all([
-    composition.program(),
-    composition.childEntry().catch(() => null),
-  ]).then(
+  const fetched = Promise.all([composition.program(), loadChild().catch(() => null)]).then(
     ([module, child]) => {
       // Both realms' parts against the list, before anything installs: a mismatch fails every program.
       const found = module.check(composition.capabilities, module.list, child);
@@ -706,7 +704,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
 }
 
 /** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
-export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
+export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition, child: NoCoiChild): void {
   // One that disagrees with itself never opens: `createSandbox` rejects with its error.
   const refused = compositionError(entryComposition);
   if (refused) {
@@ -714,7 +712,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     return;
   }
   composition = entryComposition;
-  fetchProgram();
+  fetchProgram(child);
   runtimeWorker = bootRuntimeWorker(
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,

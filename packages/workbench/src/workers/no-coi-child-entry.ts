@@ -2,7 +2,6 @@ import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from 
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
   type NoCoiChildComposition,
-  installNoCoiChildWorker,
   noCoiCaller,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
@@ -70,7 +69,5 @@ export const composition: NoCoiChildComposition = {
   },
 };
 
-/** A call, not module code: the owner's realm loads this module too. */
-export function startNoCoiChild(): void {
-  installNoCoiChildWorker(composition);
-}
+/** The starter, for the dispatch to call with `composition`: the owner's realm loads this module too. */
+export { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
