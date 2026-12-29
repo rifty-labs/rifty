@@ -270,3 +270,14 @@ it('the SDK login home can be absent until a global write', async () => {
   expect(write.exitCode, write.stderr).toBe(0);
   expect((await sh.run('git config user.name')).stdout).toBe('Jo\n');
 });
+
+it('a user file may add to a remote without taking its name', async () => {
+  const { run, write, same } = setup();
+  write('home/.gitconfig', '[remote "origin"]\n\tprune = true\n');
+  await run(['init', '-q', '-b', 'main']);
+  write('a/.git/config', '[core]\n\tbare = false\n');
+  await run(['remote', 'add', 'origin', 'https://h.example/r']);
+  same('a/.git/config');
+  await run(['remote', 'add', 'origin', 'https://h.example/other']);
+  same('a/.git/config');
+});

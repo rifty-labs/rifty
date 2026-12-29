@@ -14,10 +14,10 @@ export function userFiles(ctx: CommandContext): string[] {
 
 export function globalFile(ctx: CommandContext): string {
   if (ctx.env.GIT_CONFIG_GLOBAL === '') return '';
-  const files = userFiles(ctx);
+  const files = userFiles(ctx).reverse();
   if (!ctx.env.HOME && !ctx.env.GIT_CONFIG_GLOBAL) throw new GitUsageError('$HOME not set', 128);
   const fs = commandFileSystem(ctx);
-  return files.findLast((file) => fs.statSyncOrNull(file) !== null) ?? files.at(-1)!;
+  return files.find((file) => fs.statSyncOrNull(file) !== null) ?? files[0]!;
 }
 
 /** Different working trees share this file. The guard must see the same target as the writer. */

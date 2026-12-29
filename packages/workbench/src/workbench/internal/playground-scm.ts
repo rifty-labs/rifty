@@ -62,9 +62,9 @@ export interface PlaygroundScmAuthority {
   readonly projectRoot: string;
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
-  readonly commitIdentity: () => Promise<GitIdentity>;
-  /** The owner settles an applied mutation even if its derived read fails. */
-  readonly onMutationRefreshFailure?: (error: unknown) => void;
+  readonly commitIdentity: (who: 'author' | 'committer') => Promise<GitIdentity>;
+  /** The owner opens a project and settles an applied mutation even if the derived read fails. */
+  readonly onRefreshFailure?: (error: unknown) => void;
 }
 
 /** Select exact Git/VFS blobs from the public status code and semantic area. */
@@ -203,8 +203,8 @@ export async function createPlaygroundScmAdapter(
     try {
       await refresh();
     } catch (error) {
-      if (!authority.onMutationRefreshFailure) throw error;
-      authority.onMutationRefreshFailure(error);
+      if (!authority.onRefreshFailure) throw error;
+      authority.onRefreshFailure(error);
     }
   };
 
@@ -268,7 +268,14 @@ export async function createPlaygroundScmAdapter(
     }
   };
 
-  current = await readSnapshot();
+  try {
+    current = await readSnapshot();
+  } catch (error) {
+    // The project opens all the same: its terminal is where a bad config file is repaired.
+    if (!authority.onRefreshFailure) throw error;
+    current = inspectPlaygroundScmSnapshot({ history: [], changes: [] });
+    authority.onRefreshFailure(error);
+  }
 
   const scm: PlaygroundScm = {
     snapshot() {
@@ -350,8 +357,9 @@ export async function createPlaygroundScmAdapter(
       const refusal = await commitRefusal(git);
       if (refusal !== null) throw new Error(refusal);
       assertUnsignedCommit(await git.getConfig('commit.gpgsign', 'true'));
-      const who = await commitIdentity();
-      const oid = await git.commit({ message, author: who, committer: who });
+      const author = await commitIdentity('author');
+      const committer = await commitIdentity('committer');
+      const oid = await git.commit({ message, author, committer });
       await refreshAfterMutation();
       return oid;
     },

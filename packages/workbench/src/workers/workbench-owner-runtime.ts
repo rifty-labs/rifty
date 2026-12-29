@@ -661,7 +661,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             projectVfs,
             vfs,
             git,
-            commitIdentity: () => resolveOwnerGitCommitIdentity(git),
+            commitIdentity: (who) => resolveOwnerGitCommitIdentity(git, undefined, who),
             tsWorkerUrl: playgroundTypeScriptWorkerUrl(config),
             nodeWorkerRuntimeEnv,
             send: (frame) => {

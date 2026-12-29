@@ -2,6 +2,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import {
+  type ConfigEntry,
   configBoolean,
   configEntries,
   configValues,
@@ -181,9 +182,16 @@ export async function writeSetting(
 }
 
 /** Of several urls the last, as isomorphic-git's fetch and push take it. */
-export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]> {
+export const listRemotes = async (fs: GitFs, dir: string): Promise<RemoteEntry[]> =>
+  remotesOf(await settings(fs, dir));
+
+/** Of `.git/config` alone: a user file may set `remote.origin.prune` and leave the name free. */
+export const localRemotes = async (fs: GitFs, dir: string): Promise<RemoteEntry[]> =>
+  remotesOf(configEntries((await configFile(fs, dir)).text));
+
+function remotesOf(entries: ConfigEntry[]): RemoteEntry[] {
   const urls = new Map<string, string>();
-  for (const { section, subsection, name, value } of linkEntries(await settings(fs, dir))) {
+  for (const { section, subsection, name, value } of linkEntries(entries)) {
     if (section !== 'remote' || subsection === undefined) continue;
     urls.set(subsection, (name === 'url' ? value : urls.get(subsection)) ?? '');
   }
@@ -205,7 +213,7 @@ export async function addRemote(
   url: string,
 ): Promise<void> {
   if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
-  const names = (await listRemotes(fs, dir)).map((entry) => entry.remote);
+  const names = (await localRemotes(fs, dir)).map((entry) => entry.remote);
   if (names.includes(remote)) throw new RemoteError(`remote ${remote} already exists.`, 3);
   assertFetchable([...names, remote]);
   const { path, text } = await configFile(fs, dir);

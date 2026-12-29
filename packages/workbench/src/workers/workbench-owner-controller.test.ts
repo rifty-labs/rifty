@@ -227,6 +227,7 @@ describe('Workbench owner controller', () => {
     const playgroundTools = {
       closing: false,
       initialScmSnapshot: Object.freeze({ history: Object.freeze([]), changes: Object.freeze([]) }),
+      publishInitialFailure: vi.fn(),
       handle: vi.fn(async () => {}),
     };
     const closeAuthority = vi.fn(async () => {

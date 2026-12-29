@@ -12,6 +12,7 @@ import type {
   PlaygroundSessionToolResult,
 } from '../workbench/internal/playground-session-tools-transport.ts';
 import type { OwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
+import { ownerGitFs } from './owner-git-commit-identity.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
@@ -1268,5 +1269,85 @@ describe('owner-resident Playground session tools', () => {
     await service.close();
     await packages.quiesce();
     await expect(projectVfs.close()).rejects.toBeInstanceOf(ClosedHandleError);
+  });
+
+  it('opens a project whose global Git file is bad, says why and recovers [fault: torn-state]', async () => {
+    const vfs = new SyncMirrorVfs();
+    const owner = createOwnerVfsAuthorityComposition(new MemoryFsSync(), {
+      ownerEpoch: 'session-tools-bad-config-owner',
+      initialRoots: ['/', '/.rifty'],
+    });
+    setSyncMirror(owner.authority, { async: vfs });
+    write(owner.authority, SOURCE, 'export {};\n');
+    const git = makeGit({ fs: ownerGitFs(syncMirror(), PROJECT_ROOT), dir: PROJECT_ROOT });
+    await git.init();
+    await git.commit({ message: 'initial', author: COMMIT_IDENTITY, committer: COMMIT_IDENTITY });
+    const settings = PROJECT_ROOT.replace(/tree$/, 'guest/home/.gitconfig');
+    write(owner.authority, settings, '[bad\n');
+    const packages = createActivePackageState(owner, vfs);
+    const failures: Error[] = [];
+    const projectVfs = createWorkbenchProjectVfs({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      authority: owner.authority,
+      appliedMutations: owner.appliedMutations,
+      packageMutations: packages.mutations,
+      durability: 'ephemeral',
+      emit: () => {},
+      fatal: (error) => failures.push(error),
+    });
+    projectVfs.publishSnapshot();
+    const frames: OwnerPlaygroundSessionToolsFrame[] = [];
+    const service = await createOwnerPlaygroundSessionTools({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      owner,
+      packages,
+      projectVfs,
+      vfs,
+      git,
+      commitIdentity: async () => COMMIT_IDENTITY,
+      tsWorkerUrl: 'ts-lsp-worker.js',
+      nodeWorkerRuntimeEnv: {},
+      send: (frame) => {
+        frames.push(structuredClone(frame));
+        return undefined;
+      },
+      fatal: (error) => failures.push(error),
+      log: () => {},
+    });
+    // The page takes no frame of a project before it is open.
+    expect(frames).toEqual([]);
+    service.publishInitialFailure();
+    expect(frames).toEqual([
+      expect.objectContaining({
+        health: expect.objectContaining({
+          status: 'degraded',
+          error: expect.objectContaining({
+            message: 'bad config line 1 in file /home/rifty/.gitconfig',
+          }),
+        }),
+      }),
+    ]);
+    write(owner.authority, settings, '[user]\n\tname = Ada\n');
+    await service.handle({
+      type: 'workbench:playground-session-tools-request',
+      requestId: 'retry',
+      operation: { type: 'scm:refresh' },
+    });
+    expect(frames).toContainEqual(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({
+          changes: [{ path: '/src/main.ts', code: '??', area: 'working' }],
+        }),
+      }),
+    );
+    expect(frames).toContainEqual(
+      expect.objectContaining({ health: { scope: 'scm', status: 'healthy' } }),
+    );
+    await service.close();
+    await packages.quiesce();
+    await projectVfs.close();
+    expect(failures).toEqual([]);
   });
 });

@@ -55,7 +55,7 @@ it('a panel already open sees later terminal config writes only in its own proje
       projectRoot: dir,
       vfs,
       git,
-      commitIdentity: () => resolveOwnerGitCommitIdentity(git, {}),
+      commitIdentity: (who) => resolveOwnerGitCommitIdentity(git, {}, who),
     });
     const cwd = '/home/project';
     const shell = new Shell({
@@ -81,10 +81,19 @@ it('a panel already open sees later terminal config writes only in its own proje
     /git config commit.gpgsign false.*git commit --no-gpg-sign/,
   );
   expect(await a.shell.run('git rev-parse HEAD && git show :file')).toEqual(before);
-  await a.shell.run('git config commit.gpgsign false');
+  await a.shell.run('git config commit.gpgsign false && git config --global author.name Writer');
+  await a.shell.run('git config --global committer.email bot@example.invalid');
   await a.scm.commit('panel');
-  const log = await a.shell.run('git log -3 --format=%s/%an/%ae');
+  const log = await a.shell.run('git log -3 --format=%s/%an/%ae/%cn/%ce');
   expect(log.stdout).toBe(
-    'panel/Ada/ada@example.invalid\nterminal/Ada/ada@example.invalid\nseed/starter/s@example.invalid\n',
+    [
+      'panel/Writer/ada@example.invalid/Ada/bot@example.invalid',
+      'terminal/Ada/ada@example.invalid/Ada/ada@example.invalid',
+      'seed/starter/s@example.invalid/starter/s@example.invalid\n',
+    ].join('\n'),
+  );
+  await a.shell.run('echo "[bad" > ~/.gitconfig');
+  await expect(a.scm.commit('broken')).rejects.toThrow(
+    `bad config line 1 in file ${GUEST_HOME}/.gitconfig`,
   );
 });
