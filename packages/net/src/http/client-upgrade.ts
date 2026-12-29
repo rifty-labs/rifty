@@ -37,6 +37,8 @@ import {
 
 import type { ClientUpgrades, UpgradeBindings } from './client-upgrade-file.ts';
 
+export type { ClientUpgrades };
+
 export function connRefusedError(address: string, port: number): Error {
   return Object.assign(new Error(`connect ECONNREFUSED ${address}:${port}`), {
     errno: -111,
