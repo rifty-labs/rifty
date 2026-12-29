@@ -1,0 +1,1 @@
+- `overrides` in `package.json` work whole, as in npm: nested objects (`{ "glob": { "minimatch": "^10" } }`), `.` and `$name`. `npm install` and `npm ci` refused such a project before.
