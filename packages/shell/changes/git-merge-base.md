@@ -1,1 +1,2 @@
 - Run `npx changeset status` and `--since=<ref>` with `git merge-base` and root-relative, rename-aware `git diff --name-only --diff-filter` against the working tree. Two-commit `merge-base` also supports `--all` and `--is-ancestor`.
+- Storybook's change detection gets its answers: `git diff --name-only -z --diff-filter` without a revision, and `<rev>^{commit}`.

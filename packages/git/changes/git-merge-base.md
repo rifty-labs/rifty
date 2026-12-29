@@ -1,2 +1,3 @@
 - `mergeBases(oneOid, twoOid)` returns all best common ancestors of two commits, respecting shallow boundaries.
-- `worktreeNames` compares a commit with tracked files on disk and detects renames.
+- `worktreeNames` compares a commit, or the index, with tracked files on disk and detects renames.
+- A revision may end in `^{commit}`.

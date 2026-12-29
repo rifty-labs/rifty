@@ -503,7 +503,7 @@ const matrices = [
       [
         '`rev-parse <rev…>` / `--short[=<n>]` / `--verify` / `--abbrev-ref` / `--show-toplevel` and the other path answers',
         '⚠️',
-        'As git 2.53.0, messages and statuses included: revisions, `^{commit}`, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--is-shallow-repository`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id has the length git gives it. Refused by name, 128: other options, `@{…}`, other `^{…}`, `<rev>:<path>`, ranges, `^<rev>`, a path instead of a revision, a cwd inside `.git`.',
+        'As git 2.53.0, messages and statuses included (but for a `<rev>^{commit}` that is no commit git first says what it is): revisions, `^{commit}`, `--quiet`, `--git-dir`, `--absolute-git-dir`, `--git-common-dir`, `--is-inside-work-tree`, `--is-shallow-repository`, `--show-prefix`, `--show-cdup` (`packages/shell/tests/git-rev-parse.test.ts` compares with live git). A short id has the length git gives it. Refused by name, 128: other options, `@{…}`, other `^{…}`, `<rev>:<path>`, ranges, `^<rev>`, a path instead of a revision, a cwd inside `.git`.',
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',

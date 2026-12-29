@@ -212,3 +212,50 @@ it('names a file that became a link to the same text', async () => {
   );
   expect(rifty).toEqual(git);
 });
+
+// The commands of `storybook dev` 11.1.2. `status` shows a rename otherwise (backlog shell/git-status-other-forms).
+it.each<[string, (r: Repo) => Repo]>([
+  ['a clean tree', (r) => r],
+  [
+    'edits of every kind',
+    (r) =>
+      r
+        .write('packages/a/file', 'edit\n')
+        .rm('packages/b/file')
+        .git('mv', 'from', 'to')
+        .write('staged', 'staged\n')
+        .git('add', 'staged')
+        .write('имя', 'edit\n')
+        .write('новый', 'untracked\n'),
+  ],
+])("answers Storybook's change detection on %s", async (name, change) => {
+  const names = ['diff', '--name-only', '-z'];
+  const { rifty, git } = await session(
+    (r) =>
+      change(
+        r
+          .write('from', 'a\nb\nc\n')
+          .write('имя', 'name\n')
+          .git('add', '.')
+          .git('commit', '-qm', 'files'),
+      ),
+    [
+      [...names, '--diff-filter=ad', '--cached'],
+      [...names, '--diff-filter=ad'],
+      [...names, '--diff-filter=A', '--cached'],
+      [...names, '--diff-filter=A'],
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+      ['rev-parse', '--verify', '--quiet', 'main^{commit}'],
+      ['rev-parse', '--verify', '--quiet', 'start^{commit}'],
+      ['rev-parse', '--verify', '--quiet', 'missing^{commit}'],
+      mb('main', 'HEAD'),
+      [...names, '--diff-filter=ad', oid('start^{commit}')],
+      [...names, '--diff-filter=A', oid('start^{commit}')],
+      ['rev-parse', 'HEAD'],
+      ...(name === 'a clean tree' ? [['status', '--porcelain']] : []),
+    ],
+    '',
+    { GIT_OPTIONAL_LOCKS: '0' },
+  );
+  expect(rifty.said).toEqual(git.said);
+});

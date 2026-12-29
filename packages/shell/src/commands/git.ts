@@ -466,7 +466,7 @@ async function doDiff(
           : ref === 'HEAD'
             ? { kind: 'head-workdir', pathspecs: matches }
             : { kind: 'ref-workdir', ref, pathspecs: matches };
-    if (changes.names && input.kind !== 'refs' && input.kind !== 'unstaged') {
+    if (changes.names && input.kind !== 'refs') {
       ctx.stdout.write(await diffNamesText(g, input, changes.names, filter, z, ctx));
     } else if (filter || z)
       throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');

@@ -336,20 +336,25 @@ export function diffOptions(beforeDash: string[]) {
 
 export async function diffNamesText(
   g: Git,
-  input: Exclude<DiffInput, { kind: 'refs' | 'unstaged' }>,
+  input: Exclude<DiffInput, { kind: 'refs' }>,
   names: 'only' | 'status',
   filter: string,
   z: boolean,
   ctx: CommandContext,
 ) {
   const page = await pageOf(g, ctx);
-  if (input.kind === 'staged') await assertMergedPaths(g, input.pathspecs ?? []);
+  if (input.kind === 'staged' || input.kind === 'unstaged')
+    await assertMergedPaths(g, input.pathspecs ?? []);
   const { copies, limit } = await renameOptions(g);
   const { files, skipped } =
     input.kind === 'staged'
       ? await g.stagedNames(input.ref, input.pathspecs, limit)
       : await g.worktreeNames(
-          input.kind === 'head-workdir' ? 'HEAD' : input.ref,
+          input.kind === 'head-workdir'
+            ? 'HEAD'
+            : input.kind === 'ref-workdir'
+              ? input.ref
+              : undefined,
           input.pathspecs ?? [],
           limit,
         );
