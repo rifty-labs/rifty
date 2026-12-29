@@ -52,7 +52,7 @@ Taken again on the finished change (2026-12-29, 8 cores, load 12–21, a profile
    page out of the back/forward cache: so only for a file with an answer in it, whole or not, or an
    hour old.
 6. The way is chosen once, at the child's start. No `readwrite-unsafe` (Chromium < 121), no storage, a
-   full disk: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
+   full disk: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` of `realmRecord` says
    why. A disk that fills later: the owner holds an answer over 64 KB, and the child takes it by its question's
    number through the Service Worker; the question is not asked again.
 

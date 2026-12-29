@@ -25,12 +25,12 @@ const files = {
   'parent.cjs': `require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });`,
   'nested.cjs': `
 const left = Number(process.argv[2]);
-const own = globalThis[Symbol.for('rifty.runtime-js.child-replies.v1')];
+const own = globalThis[Symbol.for('rifty.realm.v1')]?.[Symbol.for('rifty.runtime-js.child-replies.v1')];
 if (own) console.log('way', own.path);
 if (left) require('node:child_process').spawn('node', ['nested.cjs', left - 1], { stdio: 'inherit' });`,
   'child.cjs': `
 const fs = require('node:fs');
-const { path, refused } = globalThis[Symbol.for('rifty.runtime-js.child-replies.v1')];
+const { path, refused } = globalThis[Symbol.for('rifty.realm.v1')][Symbol.for('rifty.runtime-js.child-replies.v1')];
 console.log('way', path, refused ?? '');
 const big = 'rifty '.repeat(500_000);
 fs.writeFileSync('big.txt', big);

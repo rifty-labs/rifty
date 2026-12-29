@@ -7,7 +7,7 @@
  * The head is written last. `readwrite-unsafe` promises no order between two handles, so a reader
  * takes an answer only whole: of its own number and with its hash.
  */
-import { browserGlobals } from '@riftydev/io/internal/primitives';
+import { browserGlobals, realmRecord } from '@riftydev/io/internal/primitives';
 
 /** Before a guest's: these are rifty's, and a child asks through nothing else a program can replace. */
 const HostChannel = globalThis.MessageChannel;
@@ -266,7 +266,7 @@ export function offerReplyFile(
 
 /** Which way its answers come, and why not by a file: for whoever asks this realm. */
 export function sayReplyPath(refused: string | undefined): void {
-  Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.child-replies.v1'), {
+  Object.defineProperty(realmRecord, Symbol.for('rifty.runtime-js.child-replies.v1'), {
     value: refused === undefined ? { path: 'file' } : { path: 'service-worker', refused },
     configurable: true,
   });
