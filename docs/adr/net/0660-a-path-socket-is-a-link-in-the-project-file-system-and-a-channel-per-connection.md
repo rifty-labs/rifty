@@ -53,7 +53,7 @@ A framed duplex with byte room is the only one of its kind here. A connection at
 
 - What reads the store below the view sees a dangling link: `Dirent` of a socket says `isSymbolicLink()`,
   an archive carries it as a link. A restored one is a stale socket.
-- `http.Server` on a path and `socketPath` need HTTP/1.1 over these bytes: refused by name.
+- `http.Server` on a path and `socketPath` carry HTTP/1.1 over these bytes (ADR-0705, Corrections).
 - The server's thread answers a `connect`, not a kernel's backlog: while it runs synchronous code the client waits.
 - A frozen tab keeps its connections, as a stopped process does.
 - Without COI one realm runs a command's programs in turn: each one's end closes its sockets (`endSockets`), or the

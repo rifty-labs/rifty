@@ -1,3 +1,4 @@
-server Not implemented: tls.TLSSocket.isServer (the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`))
-ETLS Error initiating TLS - Not implemented: tls.connect.socket (the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`))
-250 nobody sent little
+ESOCKET unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca
+250 over TLS_AES_256_GCM_SHA384
+ESOCKET unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca
+250 over TLS_AES_256_GCM_SHA384

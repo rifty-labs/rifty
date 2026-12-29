@@ -1,0 +1,6 @@
+#app {
+  color: #ff0000;
+  &:hover {
+    color: blue;
+  }
+}

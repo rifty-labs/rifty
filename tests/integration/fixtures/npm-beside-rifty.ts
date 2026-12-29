@@ -249,7 +249,12 @@ export async function npmBesideRifty(
           _name: string,
           command: string,
           ctx: Parameters<typeof runNestedShellCommand>[2],
-        ) => runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env }), command, ctx),
+        ) =>
+          runNestedShellCommand(
+            new Shell({ cwd: ctx.cwd, env: ctx.env, fileSystem }),
+            command,
+            ctx,
+          ),
         packageScripts: {
           run: async (
             command: string,

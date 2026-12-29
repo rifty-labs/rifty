@@ -94,6 +94,32 @@ function assertNodeEntry(
   );
 }
 
+/**
+ * What the twin needs beside what the replaced package needed: a lock that lost one of them would
+ * end in a tree whose program does not start. npm goes on, for the replaced package names its own.
+ */
+function assertNamesAll(
+  recipe: BuiltinShadowSubstitutionRecipe,
+  { dependencies, optionalDependencies }: ShadowRegistryDependencyProjection,
+  files: Readonly<Record<string, Uint8Array>>,
+  twin: string,
+): void {
+  if (recipe.acquisition.kind !== 'registry' || recipe.acquisition.dependencyProjection) return;
+  const manifest: unknown = JSON.parse(new TextDecoder().decode(files['package.json']));
+  if (!isRecord(manifest) || !isRecord(manifest.dependencies)) return;
+  // One named in both is optional to npm; the registry's metadata has it there alone.
+  const optional = isRecord(manifest.optionalDependencies) ? manifest.optionalDependencies : {};
+  const known = { ...optional, ...dependencies, ...optionalDependencies };
+  const lost = Object.keys(manifest.dependencies).filter((name) => !(name in known));
+  if (lost.length === 0) return;
+  throw Object.assign(
+    new Error(
+      `EBROKENLOCK: package-lock.json does not name ${lost.join(', ')} for ${twin}, the substitute of ${recipe.trigger.name}, which needs it. Nothing was installed. Delete package-lock.json and run install again: installed versions may change.`,
+    ),
+    { code: 'EBROKENLOCK' as const },
+  );
+}
+
 /** Whether a twin's tarball has what its recipe stands on: the entries it loads, what it bundles. */
 export function assertTwinTarball(
   recipe: BuiltinShadowSubstitutionRecipe,
@@ -102,6 +128,7 @@ export function assertTwinTarball(
   twin: string,
 ): void {
   assertNodeEntry(recipe, files, twin);
+  assertNamesAll(recipe, projection, files, twin);
   for (const name of projection.bundledDependencies) {
     const range = projection.dependencies[name] ?? projection.optionalDependencies[name];
     let manifest: unknown;

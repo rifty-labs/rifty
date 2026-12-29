@@ -1,6 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { hasNativePnpm, pinnedPnpm } from './pnpm.ts';
+import { hasNativePnpm, pinnedPnpm, pnpmSource } from './pnpm.ts';
 
 /** `pnpm <args>` 12.31.0 in `/w/a`, a package of the workspace `/w`. */
 function wanted(
@@ -54,5 +55,28 @@ describe('the pnpm a project pins', () => {
     expect(
       ['9.15.0', '10.33.4', '11.29.1', '12.0.0', '12.31.0', '13.0.0-alpha.0'].map(hasNativePnpm),
     ).toEqual([false, false, false, true, true, true]);
+  });
+});
+
+describe('a crash of the wasm build', () => {
+  const entry = (error: string) =>
+    `const runWasm = async () => { throw Object.assign(new Error('${error}'), { name: '${error === 'other' ? 'Error' : 'RuntimeError'}' }); };
+const artifact = '';
+process.exitCode = await runWasm(artifact, { executable: '', args: [''] })
+`;
+  const run = (error: string) => {
+    const scope = { dir: '/t', pkg: { name: '@pnpm/wasm', version: '12.30.1' } };
+    const source = pnpmSource('/t/dist/pnpm.mjs', scope, entry(error)) as string;
+    return spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8' });
+  };
+  it('is told with the version and what to do, status 1', () => {
+    const { status, stderr } = run('memory access out of bounds');
+    expect(status).toBe(1);
+    expect(stderr).toBe(
+      'pnpm 12.30.1 crashed: memory access out of bounds in its WebAssembly build. The fault is in pnpm itself, Node has it too. What it was doing is not finished: run the command again.\n',
+    );
+  });
+  it('leaves any other error as it is', () => {
+    expect(run('other').stderr).toContain('Error: other');
   });
 });

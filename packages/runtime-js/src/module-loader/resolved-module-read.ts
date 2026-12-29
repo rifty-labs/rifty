@@ -4,7 +4,6 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { type ExportsField, readWhole } from './package-config.ts';
-import { pnpmTwinSource } from './pnpm-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 import { tscTwinSource } from './typescript-twin.ts';
@@ -115,9 +114,7 @@ export interface ModuleAnalysis {
 export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
 const withoutShebang = (text: string): string =>
-  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
-    ? text.replace(/^#![^\n\r\u2028\u2029]*/, '')
-    : text;
+  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? `//${text.slice(2)}` : text;
 
 /** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
 export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {
@@ -232,8 +229,8 @@ export function readResolvedModule(
   const source =
     main ??
     (scope
-      ? (tscTwinSource(scope, filePath, twinHook) ??
-        pnpmTwinSource(scope, filePath, text, twinHook) ??
+      ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope, text) : undefined) ??
+        tscTwinSource(scope, filePath, twinHook) ??
         twinEntrySource(scope, filePath, text, twinHook))
       : text);
   return {

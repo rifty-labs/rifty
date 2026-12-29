@@ -10,10 +10,9 @@ type Manifest = { name: string; version: string; dist?: Record<string, unknown> 
 
 /**
  * A project's vendored registry at `origin`: `project.registry`'s archives (`provenance.json`),
- * SRI-checked, packuments from each archive's own manifest; esbuild-wasm 0.28.0 (the no-COI recipe's)
- * with its original registry answer. Packages rifty never downloads answer as the real registry does,
- * metadata only: esbuild 0.28.0, which rifty picks again for the locks' 0.28.2, and its platform
- * packages; the twin's `@napi-rs/lzma-linux-x64-gnu`; `fsevents` (`rollup-companions/provenance.json`).
+ * SRI-checked, packuments from each archive's own manifest. Packages rifty never downloads answer as the
+ * real registry does, metadata only: the twin's `@napi-rs/lzma-linux-x64-gnu`, `fsevents`
+ * (`rollup-companions/provenance.json`).
  * Anything else answers 404, as an absent package. `path`: the request's, percent-decoded.
  */
 export async function vendoredRegistry(project: VendoredProject, origin: string) {
@@ -48,14 +47,10 @@ export async function vendoredRegistry(project: VendoredProject, origin: string)
     '../../integration/fixtures/registry/rollup-companions/',
     import.meta.url,
   );
-  const wasm = fileURLToPath(new URL('packages/esbuild-wasm-0.28.0', companions));
-  const manifest = JSON.parse(await readFile(`${wasm}.json`, 'utf8'));
-  serve(manifest, await readFile(`${wasm}.tgz`), manifest.dist.tarball, manifest.dist.integrity);
-  const { packages, metadata } = JSON.parse(
+  const { metadata } = JSON.parse(
     await readFile(new URL('provenance.json', companions), 'utf8'),
-  ) as Record<'packages' | 'metadata', { file: string; integrity: string }[]>;
-  const esbuild = packages.find(({ file }) => file === 'esbuild-0.28.0')!;
-  for (const item of [esbuild, ...metadata]) {
+  ) as { metadata: { file: string; integrity: string }[] };
+  for (const item of metadata) {
     const answer = JSON.parse(
       await readFile(new URL(`packages/${item.file}.json`, companions), 'utf8'),
     ) as Manifest & { dist: { integrity: string } };

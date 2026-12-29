@@ -8,11 +8,12 @@ import riftyProcess from '@riftydev/runtime-js/builtins/process';
 import { createModuleLoaderWithBuiltinOverrides } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 const original = riftyProcess.env;
 afterEach(() => {
   riftyProcess.env = original;
+  vi.unstubAllGlobals();
 });
 
 const proxy = 'http://127.0.0.1:2';
@@ -36,9 +37,9 @@ function start(env: Env) {
   return createModuleLoader(new MemoryFsSync(), { cwd: '/work' });
 }
 
-function outcome(http: Http, scheme: string) {
+function outcome(http: Http, scheme: string, host = '127.0.0.1:1') {
   return new Promise<string>((resolve) => {
-    http.get(`${scheme}://127.0.0.1:1/`).on('error', (error) => {
+    http.get(`${scheme}://${host}/`).on('error', (error) => {
       const e = error as { feature?: string; code?: string };
       resolve(e.feature ?? String(e.code));
     });
@@ -71,7 +72,7 @@ for (const env of envs) {
     Object.assign(riftyProcess.env, changed);
     expect(await outcome(http, 'http')).toBe(plain === 1 ? 'ECONNREFUSED' : 'http.Agent.proxyEnv');
     expect(await outcome(https, 'https')).toBe(
-      secure === 1 ? 'node:https.loopback' : 'http.Agent.proxyEnv',
+      secure === 1 ? 'ECONNREFUSED' : 'http.Agent.proxyEnv',
     );
   });
 }
@@ -123,20 +124,24 @@ it('resident server ownership survives guest-local client defaults', async () =>
 });
 
 it('TLS reads the guest default at connection time, after module load', async () => {
-  const loader = start({});
-  const https = loader.require('https') as Http;
+  // Outside the project TLS is the page's, which checks every certificate.
+  const outside = 'outside.invalid';
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('fetched')));
+  const https = start({}).require('https') as Http;
   riftyProcess.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-  expect(await outcome(https, 'https')).toBe('node:https.rejectUnauthorized');
+  expect(await outcome(https, 'https', outside)).toBe('node:https.rejectUnauthorized');
   const second = start({}).require('https') as Http;
-  expect(await outcome(second, 'https')).toBe('node:https.loopback');
-  expect(await outcome(https, 'https')).toBe('node:https.rejectUnauthorized');
+  const passed = await outcome(second, 'https', outside);
+  expect(passed).not.toBe('node:https.rejectUnauthorized');
+  riftyProcess.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+  expect(await outcome(https, 'https', outside)).toBe('node:https.rejectUnauthorized');
   for (const rejectUnauthorized of [true, undefined]) {
-    const error = await new Promise<{ feature: string }>((resolve) => {
+    const error = await new Promise<{ feature?: string; code?: string }>((resolve) => {
       https
-        .get('https://127.0.0.1:1/', { rejectUnauthorized } as object)
-        .on('error', (e) => resolve(e as { feature: string }));
+        .get(`https://${outside}/`, { rejectUnauthorized } as object)
+        .on('error', (e) => resolve(e as { feature?: string }));
     });
-    expect(error.feature).toBe('node:https.loopback');
+    expect(error.feature ?? String(error.code)).toBe(passed);
   }
 });
 
@@ -166,7 +171,7 @@ it('module load and TLS connect see a replacement guest environment', async () =
   expect(await outcome(http, 'http')).toBe('http.Agent.proxyEnv');
   expect(await outcome(https, 'https')).toBe('http.Agent.proxyEnv');
   https.globalAgent = new https.Agent();
-  expect(await outcome(https, 'https')).toBe('node:https.rejectUnauthorized');
+  expect(await outcome(https, 'https', 'outside.invalid')).toBe('node:https.rejectUnauthorized');
 });
 
 it.each(['explicit', 'registered'])(

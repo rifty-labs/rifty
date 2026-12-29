@@ -29,7 +29,7 @@ describe('@riftydev/shadow-registry/twins catalogue contract', () => {
     const byName = new Map(TWIN_CATALOGUE.map((entry) => [entry.packageName, entry]));
     expect(byName.get('esbuild')).toEqual({
       packageName: 'esbuild',
-      admittedRange: '>=0.21.5 <0.29.0',
+      admittedRange: '>=0.17.0 <0.29.0',
       redirects: {
         'lib/main.js': 'lib/main.js',
         'bin/esbuild': 'bin/esbuild',

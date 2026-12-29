@@ -597,9 +597,12 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const isDirectory = isDirectorySpec(range);
+        const { packages } = result.lockfile;
+        const placed = packages[`node_modules/${name}`];
+        // A member is a link; its version, if it has one, is where the link leads.
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
-        if (!version && skipped !== null && !isDirectory)
+          (placed?.link ? packages[placed.resolved!] : placed)?.version ?? skipped?.version;
+        if (!version && skipped !== null && !isDirectory && !placed?.link)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = isDirectory
           ? range

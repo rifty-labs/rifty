@@ -1,0 +1,16 @@
+{
+  "name": "vitest-2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "nanoid": "^5.0.0",
+    "semver": "^7.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vitest": "2.1.9"
+  }
+}
