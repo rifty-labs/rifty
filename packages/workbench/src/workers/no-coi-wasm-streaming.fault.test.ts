@@ -53,10 +53,12 @@ async function run(command: string, files: Record<string, string | Uint8Array>) 
   return `${out}${exitCode}`;
 }
 
-const zlib = readFileSync(createRequire(import.meta.url).resolve('@riftydev/runtime-js/zlib.wasm'));
+const large = readFileSync(
+  createRequire(import.meta.url).resolve('@riftydev/runtime-js/node-crypto.wasm'),
+);
 let copies = 0;
 /** Never compiled before: an empty section of another name. V8 keeps what it has compiled. */
-const fresh = () => new Uint8Array([...zlib, 0, 2, 1, 97 + copies++]);
+const fresh = () => new Uint8Array([...large, 0, 2, 1, 97 + copies++]);
 
 it.each([
   'compileStreaming(of(bytes))',
@@ -64,9 +66,9 @@ it.each([
   'compile(bytes)',
 ])('a child waits for its own WebAssembly.%s', async (call) => {
   const out = await run('node parent.cjs', {
-    '/project/zlib.wasm': fresh(),
+    '/project/large.wasm': fresh(),
     '/project/child.cjs': `${OF}
-        const bytes = require('fs').readFileSync('zlib.wasm');
+        const bytes = require('fs').readFileSync('large.wasm');
         WebAssembly.${call}.then(() => console.log('done'));`,
     '/project/parent.cjs': `require('child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' })
         .on('exit', (code) => console.log('exit', code));`,
