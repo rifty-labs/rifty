@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
   bootOwner,
   closeOwner,
@@ -8,26 +9,24 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
-import { origin, serveViteRegistry } from './fixtures/npm-express/vite.ts';
-import { LINES, MONOREPO } from './fixtures/npm-workspaces-vite.ts';
+import { LINES, monorepo } from './fixtures/npm-workspaces-vite.ts';
 
 // no-COI twin: tests/no-coi/npm-workspaces-vite.spec.ts.
 test('a monorepo installs from its lock, builds, and its app opens', async ({ page }) => {
   test.setTimeout(180_000);
-  await serveViteRegistry(page);
   await gotoHarness(page);
   await page.context().route('**/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
   await bootOwner(page, {
     workspaceId: 'bu-npm-workspaces-vite',
     template: 'hidden-empty',
     publicProjectRoot: '/scratch',
-    registryOrigin: origin,
+    registryOrigin: new URL(registryUpstream({})).origin,
     persistence: 'ephemeral',
     npmImageUrl: '/npm.bin',
     npmImageMode: 'fallback',
   });
   try {
-    for (const [path, text] of Object.entries(MONOREPO))
+    for (const [path, text] of Object.entries(monorepo('bu-vite-7.3.6-dev')))
       await writeOwnerFile(page, `/scratch/${path}`, text);
     for (const line of LINES) {
       const { exit, out } = await execLine(page, line);

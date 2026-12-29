@@ -1,6 +1,8 @@
 /** A fresh monorepo: a Vite app over a library of its own, which a script builds. */
+import { readFileSync } from 'node:fs';
+
 const json = (value: object) => `${JSON.stringify(value, null, 2)}\n`;
-export const MONOREPO: Readonly<Record<string, string>> = {
+const FILES: Readonly<Record<string, string>> = {
   'package.json': json({
     name: 'monorepo',
     private: true,
@@ -31,7 +33,7 @@ console.log('core is built');
     type: 'module',
     scripts: { dev: 'vite --host 127.0.0.1 --port 5174 --strictPort', build: 'vite build' },
     dependencies: { '@mono/core': '*' },
-    devDependencies: { vite: '^7.3.8' },
+    devDependencies: { vite: '7.3.6' },
   }),
   'apps/web/index.html':
     '<!doctype html><main id="app"></main><script type="module" src="/main.ts"></script>\n',
@@ -41,10 +43,37 @@ document.querySelector('#app')!.textContent = answer(n);
 `,
 };
 
+/** Its files, with the lock npm writes for them over the packages of the gate's lock of Vite. */
+export function monorepo(viteLock: 'bu-vite-7.3.6-dev' | 'nocoi-vite-7.3.6-dev') {
+  const at = `tests/registry-locks/${viteLock}/package-lock.json`;
+  const { packages, ...rest } = JSON.parse(readFileSync(at, 'utf8'));
+  const own = (path: string) => {
+    const { scripts, type, exports, private: _, ...entry } = JSON.parse(FILES[path]!);
+    return entry;
+  };
+  const link = (resolved: string) => ({ resolved, link: true });
+  const lock = {
+    ...rest,
+    name: 'monorepo',
+    version: undefined,
+    packages: {
+      ...packages,
+      '': own('package.json'),
+      'apps/web': { ...own('apps/web/package.json'), name: undefined },
+      'packages/core': own('packages/core/package.json'),
+      'packages/docs': { ...own('packages/docs/package.json'), name: undefined },
+      'node_modules/@mono/core': link('packages/core'),
+      'node_modules/docs': link('packages/docs'),
+      'node_modules/web': link('apps/web'),
+    },
+  };
+  return { ...FILES, 'package-lock.json': json(lock) };
+}
+
 /** In turn, each from the root, exit 0; `npm run dev` comes after them. */
 export const LINES = [
-  'npm install',
   'npm ci',
+  'npm install',
   'npm run build',
   'grep -l "built" apps/web/dist/assets/*.js',
 ] as const;

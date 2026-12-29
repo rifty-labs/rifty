@@ -1,6 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
-import { origin, serveViteRegistry } from '../browser-unit/fixtures/npm-express/vite.ts';
-import { LINES, MONOREPO } from '../browser-unit/fixtures/npm-workspaces-vite.ts';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { LINES, monorepo } from '../browser-unit/fixtures/npm-workspaces-vite.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // COI twin: tests/browser-unit/npm-workspaces-vite.spec.ts.
@@ -10,7 +10,6 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
 }) => {
   test.skip(browserName !== 'chromium', 'Chromium npm image transport');
   test.setTimeout(180_000);
-  await serveViteRegistry(page);
   await page.goto('/no-coi-harness.html');
   await page.context().route('**/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
   const session = await page.evaluateHandle(
@@ -32,7 +31,11 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
       for (const [path, text] of Object.entries(files)) await project.fs.writeFile(path, text);
       return { sandbox, project };
     },
-    { root: process.cwd().replaceAll('\\', '/'), files: MONOREPO, registryOrigin: origin },
+    {
+      root: process.cwd().replaceAll('\\', '/'),
+      files: monorepo('nocoi-vite-7.3.6-dev'),
+      registryOrigin: new URL(registryUpstream({})).origin,
+    },
   );
   try {
     for (const line of LINES) {
