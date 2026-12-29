@@ -30,6 +30,13 @@ const c: ParityCase = {
     told('in', () => { const k = []; for (const n in real) k.push(n); return k.join(); });
     told('subclass', () => { class Mine extends Stats { constructor() { super(1, 0o100600); this.own = 1; } } const m = new Mine(); return [m.isFile(), m instanceof fs.Stats, m.own, Object.keys(m).length]; });
     told('big', () => { const b = fs.statSync('f', { bigint: true }); return [b instanceof fs.Stats, b.constructor.name, Object.keys(b).join(), b.isFile()]; });
+    told('patched call', () => {
+      const { call } = Function.prototype;
+      Function.prototype.call = () => 'patched';
+      const [one, big] = [fs.statSync('f'), fs.statSync('f', { bigint: true })];
+      Function.prototype.call = call;
+      return [one.size, one.isFile(), big.size, big.isFile()];
+    });
     told('assigned time', () => { const s = fs.statSync('f'); s.atime = 5; return [s.atime, Object.keys(s).includes('atime')]; });
   `,
 };

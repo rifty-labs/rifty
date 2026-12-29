@@ -256,7 +256,7 @@ describe('the classes', () => {
     // A file is as Node leaves it.
     for (const { row, node, here: value } of differing(n, h))
       expect(value.split('; ')[1], row).toBe(node.split('; ')[1]);
-    expect(owners).toHaveLength(30);
+    expect(owners).toHaveLength(24);
   });
 });
 

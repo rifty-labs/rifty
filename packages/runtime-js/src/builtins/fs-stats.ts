@@ -47,7 +47,11 @@ export interface BigIntStats extends StatsMembers<bigint> {
   birthtimeNs: bigint;
 }
 
-const { create, defineProperty, setPrototypeOf } = Object;
+const { defineProperty, setPrototypeOf } = Object;
+/** `new` alone: a program may replace what `Function.prototype` has. */
+type Made<F extends (this: never, ...values: never[]) => void> = new (
+  ...values: Parameters<F>
+) => ThisParameterType<F>;
 
 /** Node's are functions: a package calls them on an object of its own (`fs.Stats.prototype.constructor.call(o)`). */
 function StatsBase<T extends Count>(
@@ -206,9 +210,7 @@ export function statsOf(vs: FsStat): Stats {
           : 0;
   const mode = vs.mode ?? 0;
   const size = vs.size ?? 0;
-  const stats: Stats = create(Stats.prototype);
-  Stats.call(
-    stats,
+  return new (Stats as unknown as Made<typeof Stats>)(
     missing ? 0 : 1,
     missing || mode & S_IFMT ? mode : type | mode,
     vs.nlink ?? 0,
@@ -224,7 +226,6 @@ export function statsOf(vs: FsStat): Stats {
     vs.metadata?.ctime ?? 0,
     vs.metadata?.birthtime ?? 0,
   );
-  return stats;
 }
 
 export interface StatOptions {
@@ -240,9 +241,7 @@ export function nsOf(ms: number): bigint {
 /** The one shaping step every stat surface takes after its stat succeeded. */
 export function shapeStats(s: Stats, options: StatOptions | undefined): Stats | BigIntStats {
   if (options?.bigint !== true) return s;
-  const stats: BigIntStats = create(BigIntStats.prototype);
-  BigIntStats.call(
-    stats,
+  return new (BigIntStats as unknown as Made<typeof BigIntStats>)(
     BigInt(s.dev),
     BigInt(s.mode),
     BigInt(s.nlink),
@@ -258,7 +257,6 @@ export function shapeStats(s: Stats, options: StatOptions | undefined): Stats | 
     nsOf(s.ctimeMs),
     nsOf(s.birthtimeMs),
   );
-  return stats;
 }
 
 const kType = Symbol('type');

@@ -6,6 +6,7 @@
 
 import { NotImplementedError, unpooledFromString } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs/internal';
+import { outOfRange } from '../internal/node-received.ts';
 import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
@@ -143,7 +144,11 @@ export function lstatOrNull(np: string): { isDirectory: boolean; isSymbolicLink?
 
 export function parseOpenFlags(flags: OpenFlags): ParsedOpenFlags {
   const numeric = typeof flags === 'number' ? flags : openFlagsFromString(flags);
-  if (!Number.isInteger(numeric) || numeric < 0) throw fsError('EINVAL', undefined, 'open');
+  // Node's `validateInt32`: a wider number's low bits are another flag.
+  if (!Number.isInteger(numeric)) throw outOfRange('flags', 'an integer', numeric);
+  if (numeric !== (numeric | 0))
+    throw outOfRange('flags', '>= -2147483648 && <= 2147483647', numeric);
+  if (numeric < 0) throw fsError('EINVAL', undefined, 'open');
 
   // ADR-0153: classify flag bits. Behavioral flags rifty implements; inert flags are no-ops
   // on a regular VFS file (accepted, like Node); anything else → EINVAL.

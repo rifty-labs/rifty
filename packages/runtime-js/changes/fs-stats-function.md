@@ -1,2 +1,3 @@
 - `fs.Stats` and `BigIntStats` are functions, as in Node: `vinyl-fs` calls the first without `new`, so every gulp 5 build that writes files works. `fs.Dirent` takes Node's arguments.
 - `fs.open` and the streams take `rs`, `rs+`, `as`, `as+`, `O_SYNC` and `O_DSYNC`: a write answers as `fsync` after it would. They were refused.
+- A numeric open flag that is no int32 is `ERR_OUT_OF_RANGE`, as in Node; its low bits were taken, and could empty the file.

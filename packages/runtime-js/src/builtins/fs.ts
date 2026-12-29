@@ -279,7 +279,7 @@ function writeFileImpl(
     return;
   }
   const ps = pathToString(p);
-  const flag = flagOf(opts) ?? defaultFlag;
+  const flag = flagOf(opts) || defaultFlag;
   const parsed = parseOpenFlags(flag);
   const given = opts !== null && typeof opts === 'object' ? opts.mode : undefined;
   const mode = masked(parseFileMode(given, 'mode', 0o666));
