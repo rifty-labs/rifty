@@ -3,6 +3,7 @@ import git, { type FetchResult, type FsClient } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
+import { fetchRules, rejectedLines, withoutNegative } from './fetch-rules.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
@@ -21,12 +22,13 @@ interface Repo {
  * `shallow` has the old and the new lines while the pack is written, and the new ones after that.
  *
  * Without a `remote`, for an address, no `refs/remotes/` moves. `settle` runs before the refs do.
+ * Refs git would not move stay, told in `rejected`.
  */
 export async function fetchWhole(
   repo: Repo,
   { remote, ...args }: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'dir'>,
   settle?: () => Promise<void>,
-): Promise<FetchResult> {
+): Promise<FetchResult & { readonly rejected: readonly string[] }> {
   const { fs, dir } = repo;
   const inner = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
@@ -42,7 +44,8 @@ export async function fetchWhole(
     // isomorphic-git writes by a remote's `fetch` setting: here is one whose refs go nowhere.
     async readFile(at, opts) {
       const data = await inner.readFile(at, opts);
-      if (remote !== undefined || typeof data !== 'string' || !at.endsWith('/config')) return data;
+      if (typeof data !== 'string' || !at.endsWith('/config')) return data;
+      if (remote !== undefined) return withoutNegative(data);
       return `${data}\n[remote "${nowhere}"]\n\tfetch = +refs/heads/*:refs/remotes/${nowhere}/*\n`;
     },
     async writeFile(at, data, opts) {
@@ -74,6 +77,7 @@ export async function fetchWhole(
     },
   };
   const to = { promises: Object.assign(Object.create(inner), own) } as unknown as FsClient;
+  const rule = await fetchRules(repo, remote);
   const result = await git.fetch({ ...args, remote: remote ?? nowhere, fs: to, dir });
 
   const cache = {};
@@ -82,12 +86,17 @@ export async function fetchWhole(
   };
   if (result.fetchHead) await here(result.fetchHead);
   const written: [at: string, text: string][] = [];
+  const brought: [source: string, ref: string][] = [];
+  const rejected: [source: string, ref: string][] = [];
   for (const [at, text] of refs) {
     if (text === undefined || at === packed) continue;
     const is = await inner.readFile(at, 'utf8').catch(() => undefined);
-    if (is === text) continue;
-    if (!text.startsWith('ref: ')) await here(text.trim());
-    written.push([at, text]);
+    if (is !== text && !text.startsWith('ref: ')) await here(text.trim());
+    const ref = at.slice(gitdir.length + 1);
+    const { is: verdict, source } = await rule(ref, text);
+    if (source !== undefined && verdict !== 'drop') brought.push([source, ref]);
+    if (verdict === 'reject' && source !== undefined) rejected.push([source, ref]);
+    if (verdict === 'write' && is !== text) written.push([at, text]);
   }
   if (after !== undefined) {
     const left = linesOf(after);
@@ -110,7 +119,7 @@ export async function fetchWhole(
     await clearDirectory(fs, at);
     await new FileSystem(fs).write(at, text);
   }
-  return result;
+  return { ...result, rejected: rejectedLines(rejected, brought) };
 }
 
 const isHere = (repo: Repo, oid: string, cache = {}): Promise<boolean> =>
