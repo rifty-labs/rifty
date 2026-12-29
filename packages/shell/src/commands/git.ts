@@ -46,7 +46,7 @@ import { globalOptions, refuseOtherRepository, version } from './_git-global.ts'
 import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { doLog, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
-import { doLsFiles } from './_git-ls-files.ts';
+import { doGrep, doLsFiles } from './_git-ls-files.ts';
 import { doMergeBase } from './_git-merge-base.ts';
 import {
   type MergeFlags,
@@ -1307,11 +1307,11 @@ const UNIMPLEMENTED_SUBCOMMANDS = new Set([
   'sparse-checkout',
   'archive',
   'bundle',
-  'grep',
 ]);
 
 /** Verbs that operate on an EXISTING repo (everything but `init`/`clone`). */
 const REPO_VERBS = new Set([
+  'grep',
   'ls-files',
   'status',
   'add',
@@ -1658,9 +1658,6 @@ async function runGit(
       return doLsRemote(makeShellGit(dir, ctx).client, args, ctx);
     }
   }
-  // Every other known verb needs a repository. Real git verifies one governs the
-  // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
-  // never silently false-succeeds (e.g. `status` reporting a clean tree).
   if (sub !== undefined && REPO_VERBS.has(sub)) {
     const root = await findRepoRoot(vfs, ctx.cwd);
     if (root === null) {
@@ -1687,8 +1684,7 @@ async function runGit(
     const shellGit = makeShellGit(root, ctx);
     const g = shellGit.client;
     try {
-      // git reads the config before anything else: a line it cannot read stops every command here,
-      // not a commit half way.
+      // Reject broken config before the first write.
       await g.getConfig('core.bare');
     } catch (error) {
       return renderCheckoutError(error, ctx);
@@ -1698,6 +1694,8 @@ async function runGit(
         ? ctx
         : { ...ctx, assertPortablePaths: shellGit.assertPortablePaths };
     switch (sub) {
+      case 'grep':
+        return doGrep(g, args, ctx, root, mapPathspec);
       case 'ls-files':
         return doLsFiles(g, args, ctx, mapPathspec);
       case 'status':

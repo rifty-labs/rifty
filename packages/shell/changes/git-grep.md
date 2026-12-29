@@ -1,0 +1,1 @@
+- Search tracked working files with `git grep`, including Vue’s enum scan before the first commit, line numbers, repeated patterns, pathspecs and binary files.

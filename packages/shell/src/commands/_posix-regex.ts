@@ -112,7 +112,9 @@ export function parsePattern(
   source: string,
   extended: boolean,
   ignoreCase: boolean,
+  dialect: 'grep' | 'git' = 'grep',
 ): ParsedPattern {
+  const git = dialect === 'git';
   const text = [...source];
   const warnings: string[] = [];
   let unsure: string | null = null;
@@ -143,9 +145,11 @@ export function parsePattern(
     const [whole, low, comma, high] = m;
     const valid = (low !== '' || comma !== '') && rest.startsWith(close, whole.length);
     if (!valid) {
-      if (extended && (atStart || text[at] !== '}')) return null;
+      if (!git && extended && (atStart || text[at] !== '}')) return null;
       throw new PatternError(
-        rest.length === whole.length ? 'Unmatched \\{' : 'Invalid content of \\{\\}',
+        (git ? !rest.includes(close) : rest.length === whole.length)
+          ? 'Unmatched \\{'
+          : 'Invalid content of \\{\\}',
       );
     }
     const min = low === '' ? 0 : Number(low);
@@ -221,7 +225,7 @@ export function parsePattern(
     }
     const inside = text.slice(from, at).join('');
     at++;
-    if (!ranged && /^:.*[^:].*:$/su.test(inside)) {
+    if (!git && !ranged && /^:.*[^:].*:$/su.test(inside)) {
       throw new PatternError('character class syntax is [[:space:]], not [:space:]');
     }
     const listed: CharTest = (c) => tests.some((test) => test(c));
@@ -268,6 +272,13 @@ export function parsePattern(
         skip(op);
         const last = items.at(-1);
         const anchored = last?.kind === 'assert' && (extended || last.what !== 'line-start');
+        if (
+          git &&
+          ((atStart && (extended || op === '{')) ||
+            (!extended && (op === '*' || op === '{') && last?.kind === 'repeat'))
+        ) {
+          throw new PatternError('Invalid preceding regular expression');
+        }
         // `^{` is no interval: read below.
         if (anchored && !(op === '{' && last.what === 'line-start')) {
           throw new NotImplementedError('shell.grep.repeated-anchor', `'${source}'`);
@@ -318,7 +329,7 @@ export function parsePattern(
         skip(')');
         depth--;
         groups++;
-        items.push(group);
+        items.push(git && group.kind === 'repeat' ? { kind: 'cat', items: [group] } : group);
         atStart = false;
         continue;
       }
@@ -340,7 +351,7 @@ export function parsePattern(
           : c === '['
             ? bracket()
             : c === '.'
-              ? { kind: 'char', test: () => true }
+              ? { kind: 'char', test: (code) => !git || code !== 0 }
               : charNode(c, ignoreCase);
       if (c === '\\' && 'wWsS<>bB'.includes(text[at - 1]!)) classes = true;
       if (extended && c === ')') strayParenthesis = true;
@@ -360,6 +371,6 @@ export function parsePattern(
   };
 
   const node = alternation();
-  if (at < text.length) throw new PatternError('Unmatched ) or \\)');
+  if (at < text.length) throw new PatternError(git ? 'Unmatched ( or \\(' : 'Unmatched ) or \\)');
   return { node, warnings, unsure, classes, strayParenthesis };
 }
