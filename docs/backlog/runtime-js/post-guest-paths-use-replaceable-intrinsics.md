@@ -371,10 +371,18 @@ one run each). `Promise.prototype.then` put on the program's `setImmediate`, 50 
 `MessagePort.prototype.onmessage` that does nothing (`vfs/src/turns.ts`), 3000 files: 30 145 ms, `true`; by the code the
 same with the program alive. zone.js 176 ms and bluebird 242 ms, both `false`. Not closed by `await` alone:
 `Promise.all`/`race`/`allSettled` and a promise returned from an async function call the live `then`. Nor by
-putting the native `then` back at the death (tried 2026-12-29, Node, the real store and stop over native-handle stand-ins):
-what the batch under way and the stop registered while the program lived is already in its dead scheduler, no answer in
-2 s, stopped at once (0 of 50 on disk) or with the batch in flight (50 of 50); the same patch over a scheduler that
-lives on: 12 and 122 ms. Read at the call, synchronous, the program alive or dead alike, as before that PR: a
+putting the native `then` back at the death: what the batch under way and the stop registered while the program lived
+is already in its dead scheduler, a restore helps only what registers later. Tried 2026-12-29, a Node probe, not
+Chromium (the real store and stop over native-handle stand-ins, 50 files, one run a cell; hung = no answer in 2 s):
+
+| `then` | stopped at once | a batch in flight at the death |
+|---|---|---|
+| native | 7 ms, 50 on disk | 121 ms, 50 |
+| patched, its scheduler outlives the program | 12 ms, 50 | 122 ms, 50 |
+| patched | hung, 0 | hung, 50 |
+| patched, put back at the death | hung, 0 | hung, 50 |
+
+Read at the call, synchronous, the program alive or dead alike, as before that PR: a
 throwing `JSON.stringify`, `Map` or `Uint8Array` fails the commit at once, `flush()` reports 1 failure; a throwing
 `Array.prototype.map` loses the write and `flush()` reports 0 failures (`admitBatch` settles the batch
 unrecorded, `opfs-drain-scheduler.ts`).
