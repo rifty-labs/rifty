@@ -23,12 +23,13 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | the first `git fetch` of a remote added by hand with one branch | makes `<remote>/HEAD` | does not |
 | `git fetch`, the server's HEAD names another branch now | `origin/HEAD` stays | follows it |
 | `git fetch --tags`, a line `^refs/tags/*` | brings no tag | brings them |
-| `git fetch -p`, a line with a short name of the server (`side:refs/heads/work`) | deletes `work`, though it has `side` | keeps it |
+| `git fetch -p`, a line with a short name of the server or none (`side:refs/heads/work`, `:refs/heads/work`) | deletes `work`, though the server feeds it; exit 1 where it had to move | keeps and moves it, 0 |
 | `remote.origin.fetch = +refs/pull/*/head:refs/remotes/origin/pr/*` | brings them | 128, `git.fetch.refspec` |
 | a `fetch` line for `refs/pull/*`, `refs/notes/*`, for `refs/tags/*` without `--tags` | brings them | 0, brings none |
 | a line without `+` onto a tag that is here (`refs/heads/main:refs/tags/v1`) | 1, `would clobber existing tag` | 0, the tag moves: a commit only it named is lost |
-| branches into `refs/tags/*`, the server has a tag of that name | 128, `Cannot fetch both …` | 0, the branch goes there; `-p` prunes |
+| branches into `refs/tags/*`, the server has a tag of that name | 128, `Cannot fetch both …` | 0, the branch goes there; `-p` prunes; also beside a line with `*` in the middle (`refs/heads/*/x:…`), which was an internal error before PR 2133 |
 | `git fetch -p` with such a line, the server has the tag | the tag is there afterwards, but not with `--tags` or `tagOpt = --no-tags` | deletes it |
+| `git fetch -p --prune-tags` with such a line, a branch of the server feeds a tag that has not changed | the tag is there afterwards | deletes it |
 | `HEAD` on a branch that is a symbolic ref, or `ref:` and two blanks in `.git/HEAD`; a branch whose file is a link to the current one's (none is made by rifty's git) | 128; the branch alone moves | 0, the current branch moves |
 | `git fetch --depth 1`, the branch here is just behind that commit | 1, `[rejected]` | 0, moves forward |
 | `fetch = +refs/tags/x:refs/heads/y`, an annotated tag | 1, `y` stays | 0, `y` names the tag |
