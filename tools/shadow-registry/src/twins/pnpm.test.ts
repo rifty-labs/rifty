@@ -24,6 +24,23 @@ function wanted(
   return pinnedPnpm(fs, own, { argv: ['node', 'pnpm', ...args], env, cwd: () => '/w/a' });
 }
 
+it.each([
+  ['/p/src/deep', [], '12.20.0'],
+  ['/p/own/src', [], '12.31.0'],
+  ['/p/own', ['-C', '..', 'run', 'v'], '12.20.0'],
+  // `--dir` is the project's own directory: pnpm looks no higher.
+  ['/p', ['--dir', 'src', 'run', 'v'], '12.31.0'],
+])('no workspace, in %s %j: %s', (cwd, args, version) => {
+  const fs = new MemoryFsSync();
+  for (const dir of ['/p/src/deep', '/p/own/src']) fs.mkdirSync(dir, { recursive: true });
+  const write = (path: string, text: string) =>
+    fs.writeFileSync(path, new TextEncoder().encode(text));
+  write('/p/package.json', '{"packageManager":"pnpm@12.20.0"}');
+  write('/p/own/package.json', '{"name":"own"}');
+  const proc = { argv: ['node', 'pnpm', ...args], env: {}, cwd: () => cwd };
+  expect(pinnedPnpm(fs, '12.31.0', proc)).toBe(version);
+});
+
 describe('the pnpm a project pins', () => {
   it.each([
     ['pnpm@12.30.1', {}, '12.30.1'],

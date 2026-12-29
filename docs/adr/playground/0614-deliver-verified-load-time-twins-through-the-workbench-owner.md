@@ -126,7 +126,8 @@ version for WebContainers, `@pnpm/wasm`, from 12.9.1 on. Range `>=12.9.1 <13`.
   program that imports `bin/pnpm.mjs` where the native install puts the binary.
 - The twin has the version the project pins (`packageManager`), not the installed one: pnpm switches
   to it by a download of its own, which the wasm build refuses. Read where pnpm reads it: the
-  workspace root, or the directory of `--dir`, which after a script's name is the script's.
+  workspace root, the directory of `--dir` (after a script's name it is the script's), the nearest
+  `package.json` above.
   `pmOnFail`, `manage-package-manager-versions` and their environment names keep the installed version.
 - A pin below 12, 12.0.0–12.9.0, a prerelease and pnpm 13 are refused by name, with what works.
 - Rejected: `process.versions.webcontainer` (the package then only says to install `@pnpm/wasm`, and

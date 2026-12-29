@@ -4,10 +4,8 @@ import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { browserTwinHooks } from '@riftydev/shadow-registry/runtime/twin-triggers';
 import { TWIN_CATALOGUE } from '@riftydev/shadow-registry/twins';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { invocationTwins } from './no-coi-twin-rules.ts';
-
-afterEach(() => vi.unstubAllGlobals());
 
 const PNPM = '/project/node_modules/pnpm';
 const WASM = '/twins/@pnpm/wasm';
@@ -74,19 +72,27 @@ it('tells a crash of the published build with its version, status 1', () => {
     'pnpm 12.30.1 crashed: memory access out of bounds in its WebAssembly build. The fault is in pnpm itself, Node has it too. What it was doing is not finished: run the command again.\n',
   );
   expect(crash.status).toBe(1);
+  const both = "new Error('a worker ended'), new WebAssembly.RuntimeError('unreachable')";
+  expect(run(`throw new AggregateError([${both}], 'WASM runtime failed')`).stderr).toContain(
+    'pnpm 12.30.1 crashed: unreachable in',
+  );
   expect(run("throw new Error('other')").stderr).toContain('Error: other');
   expect(run('return 3').status).toBe(3);
 });
 
 it('is refused by what it needs on a page without shared memory', async () => {
-  vi.stubGlobal('SharedArrayBuffer', undefined);
-  const loader = createModuleLoader(machine(), {
-    cwd: '/project',
-    twinSubstitution: await invocationTwins({ catalogue: [], results: [] }),
-  });
-  expect(() =>
-    loader.resolver.resolve('pnpm/bin/pnpm.mjs', { fromFile: '/project/app.mjs', esm: true }),
-  ).toThrow(/pnpm@12\.30\.1 .*cross-origin isolation/);
+  for (const prepared of [
+    { catalogue: [], results: [] }, // no hint of a twin
+    { catalogue: TWIN_CATALOGUE.filter((rule) => rule.packageName !== 'pnpm'), results: [] },
+  ]) {
+    const loader = createModuleLoader(machine(), {
+      cwd: '/project',
+      twinSubstitution: await invocationTwins(prepared),
+    });
+    expect(() =>
+      loader.resolver.resolve('pnpm/bin/pnpm.mjs', { fromFile: '/project/app.mjs', esm: true }),
+    ).toThrow(/pnpm@12\.30\.1 .*the page is not cross-origin isolated/);
+  }
 });
 
 it("replaces the installer of an installed pnpm 12, never a project's own install.js", () => {

@@ -5,7 +5,12 @@ import {
   browserTwinHooks,
   needsBrowserTwin,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
-import { detectTwins, matchesWithoutThreads, threadsSource } from './no-coi-twin-detection.ts';
+import {
+  detectTwins,
+  matchesWithoutThreads,
+  refuseThreadedTwin,
+  threadsSource,
+} from './no-coi-twin-detection.ts';
 
 export interface PreparedTwins {
   catalogue: TwinSubstitutionOptions['catalogue'];
@@ -32,6 +37,7 @@ export function twinOptions(
     sourceFor: threadsSource,
     onMissingRule(name, version, subpath, bytes) {
       if (!needsBrowserTwin(name, subpath, bytes)) return;
+      refuseThreadedTwin(name, version);
       if (typeof source === 'function') {
         const ready = source(name, version);
         if (ready.catalogue.length) return twinOptions(ready);

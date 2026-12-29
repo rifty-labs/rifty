@@ -149,6 +149,9 @@ test('npx pnpm and npm install -g pnpm run pnpm 12 of the version the project pi
       'using pnpm v12.30.1',
     );
     expect(await run('(cd pinned && pnpm run v)')).toMatch(/\n1\.2\.3\n$/);
+    expect(await run('(mkdir -p pinned/src/deep && cd pinned/src/deep && pnpm run v)')).toMatch(
+      /\n1\.2\.3\n$/,
+    );
     // One download of the build: every command runs the same one.
     expect(asked.filter((key) => key.endsWith('.tgz') && key.includes('wasm'))).toHaveLength(1);
     for (const line of ['node install.js', 'npm run preinstall'])

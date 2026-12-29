@@ -38,18 +38,24 @@ function ownOptions(args: readonly string[]): readonly string[] {
   return args;
 }
 
-/** Where pnpm looks for `packageManager`: the workspace's root, or the directory it is started for. */
+/**
+ * Where pnpm looks for `packageManager`: the workspace's root, or the directory of `--dir`, or the
+ * nearest `package.json` from the one it is started in.
+ */
 function manifestDir(fs: FsSync, options: readonly string[], cwd: string): string {
-  let start = cwd;
+  let named: string | undefined;
   for (const [i, arg] of options.entries()) {
     const joined = /^(?:-C=?|--dir=)(.+)$/.exec(arg)?.[1];
     const dir = joined ?? (/^(?:-C|--dir)$/.test(arg) ? options[i + 1] : undefined);
-    if (dir) start = normalizePath(dir.startsWith('/') ? dir : `${cwd}/${dir}`);
+    if (dir) named = normalizePath(dir.startsWith('/') ? dir : `${cwd}/${dir}`);
   }
-  for (let dir = start; ; dir = dir.slice(0, dir.lastIndexOf('/'))) {
-    if (fs.statSyncOrNull(`${dir}/pnpm-workspace.yaml`)?.isFile) return dir;
-    if (dir === '') return start;
-  }
+  const above = (file: string) => {
+    for (let dir = named ?? cwd; ; dir = dir.slice(0, dir.lastIndexOf('/'))) {
+      if (fs.statSyncOrNull(`${dir}/${file}`)?.isFile) return dir;
+      if (dir === '') return;
+    }
+  };
+  return above('pnpm-workspace.yaml') ?? named ?? above('package.json') ?? cwd;
 }
 
 /** Whether pnpm switches to the pinned version: `pmOnFail` is `download` (its default). */
@@ -68,15 +74,6 @@ function switches(options: readonly string[], env: NodeJS.ProcessEnv, workspace:
       .some((value) => /^(?:false|0)$/i.test(value ?? '')) &&
     !/^[{\s]*(['"]?)pmOnFail\1\s*:\s*['"]?(?:ignore|warn|error)\b/m.test(workspace)
   );
-}
-
-/** Its WebAssembly build is threads over one memory. */
-export function assertPnpmMemory(own: string): void {
-  if (typeof SharedArrayBuffer === 'undefined')
-    throw new NotImplementedError(
-      `pnpm@${own}`,
-      'pnpm 12 is a native program; its WebAssembly build needs shared memory, which a page has only with cross-origin isolation',
-    );
 }
 
 /** The pnpm 12 a program at `own` is to run: the one its project pins, as pnpm itself switches to. */
@@ -158,10 +155,11 @@ export function pnpmSource(path: string, _scope: unknown, source: string): strin
     (run) => `try {
   ${run}
 } catch (error) {
-  if (error?.name !== 'RuntimeError') throw error;
+  const crash = [error, ...(error?.errors ?? [])].find((one) => one?.name === 'RuntimeError');
+  if (!crash) throw error;
   const { readFileSync } = await import('node:fs');
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  console.error(\`pnpm \${version} crashed: \${error.message} in its WebAssembly build. The fault is in pnpm itself, Node has it too. What it was doing is not finished: run the command again.\`);
+  console.error(\`pnpm \${version} crashed: \${crash.message} in its WebAssembly build. The fault is in pnpm itself, Node has it too. What it was doing is not finished: run the command again.\`);
   process.exitCode = 1;
 }`,
   );
