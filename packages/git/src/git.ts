@@ -13,6 +13,7 @@ import {
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
+import { readDiffSides } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -208,6 +209,7 @@ export interface Git {
     paths: DiffPaths | undefined,
     limit: number | false,
   ): Promise<StagedNames>;
+  worktreeChanges(paths?: DiffPaths): ReturnType<typeof readDiffSides>;
   worktreeNames(paths: DiffPaths, limit: number | false, ref?: string): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
@@ -612,6 +614,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       );
       return stagedNames(pairs, readBlob, limit);
     },
+    worktreeChanges: async (paths) => readDiffSides(await diskPairs(paths)),
     async worktreeNames(paths, limit, ref) {
       const { pairs, read } = await diskPairs(paths, ref && (await resolveRevision(ref)));
       return stagedNames(pairs, read, limit);

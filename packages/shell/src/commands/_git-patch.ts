@@ -1,19 +1,24 @@
 /** The files of a text patch, named from the root of the repository. */
-import { pathspecMatch } from '@riftydev/git';
+import { type makeGit, patchBytes, patchText, pathspecMatch } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { isAbsolute } from '@riftydev/vfs/internal';
-
-interface PatchLine {
-  op: ' ' | '-' | '+';
-  text: string;
-}
+import { type asyncVfs, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { binaryBlocks, inflatePatch } from './_git-binary.ts';
+import { type commandFileSystem, lstatOrNull } from './_shared.ts';
 
 export interface PatchHunk {
   oldStart: number;
-  oldLines: number;
   newStart: number;
-  newLines: number;
-  lines: PatchLine[];
+  before: string[];
+  after: string[];
+  atEnd: boolean;
+}
+
+export interface PatchOptions {
+  nowarn: boolean;
+  notice: (line: string) => void;
+  recount: boolean;
+  zero: boolean;
+  verbose: boolean;
 }
 
 export interface PatchFile {
@@ -21,6 +26,9 @@ export interface PatchFile {
   newPath: string | null;
   hunks: PatchHunk[];
   exec?: boolean;
+  base?: string;
+  target?: string;
+  binary?: ReturnType<typeof binaryBlocks>['forward'];
 }
 
 interface Section extends PatchFile {
@@ -69,14 +77,52 @@ function isNoTime(raw: string): boolean {
   return (day === '1970-01-01' ? 0 : -1440) + Number(hour) * 60 + Number(minute) === east;
 }
 
-/** git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`. */
+function unquote(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  if (!raw.endsWith('"')) throw new NotImplementedError('git.apply.path');
+  const bytes: number[] = [];
+  const escapes: Record<string, number> = {
+    a: 7,
+    b: 8,
+    t: 9,
+    n: 10,
+    v: 11,
+    f: 12,
+    r: 13,
+    '"': 34,
+    '\\': 92,
+  };
+  const encoder = new TextEncoder();
+  for (const m of raw.slice(1, -1).matchAll(/\\([0-3][0-7]{2}|.?)|[^\\]+/gs)) {
+    const code = m[1];
+    if (code === undefined) bytes.push(...encoder.encode(m[0]));
+    else if (code.length === 3) bytes.push(Number.parseInt(code, 8));
+    else if (Object.hasOwn(escapes, code)) bytes.push(escapes[code]!);
+    else throw new NotImplementedError('git.apply.path');
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      Uint8Array.from(bytes),
+    );
+  } catch {
+    throw new NotImplementedError('git.apply.path');
+  }
+}
+
+/** git strips the first directory, including a custom prefix. */
 function nameOf(raw: string, plain: boolean, bare = plain): string | null {
-  const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
+  const token = unquote(raw.replace(/\r$/, '').split('\t', 1)[0] ?? '');
   // A date or a time after a space is none of the name.
   if (!raw.includes('\t') && / (\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d)/.test(token)) throw refusal('path');
   if (token === '/dev/null' || (plain && isNoTime(raw))) return null;
   const at = token.indexOf('/');
-  if (token.startsWith('"') || isAbsolute(token) || (at < 0 && !bare)) throw refusal('path');
+  if (
+    token.includes('\0') ||
+    /[\udc80-\udcff]/u.test(token) ||
+    isAbsolute(token) ||
+    (at < 0 && !bare)
+  )
+    throw refusal('path');
   const parts = token.slice(at + 1).split('/');
   if (parts[0] === '' || parts.some((p) => p === '.' || p === '..' || p.toLowerCase() === '.git'))
     throw refusal('path');
@@ -88,6 +134,12 @@ function nameOf(raw: string, plain: boolean, bare = plain): string | null {
 /** The path a `diff --git a/x b/x` names twice: it may have spaces. */
 function namedTwice(line: string): string | null {
   const names = line.slice('diff --git '.length);
+  if (names.startsWith('"')) {
+    const mid = (names.length - 1) / 2;
+    if (names[mid] !== ' ') return null;
+    const a = nameOf(names.slice(0, mid), false);
+    return a === nameOf(names.slice(mid + 1), false) ? a : null;
+  }
   const below = (name: string) => name.slice(name.indexOf('/') + 1);
   for (let at = names.indexOf(' '); at > 0; at = names.indexOf(' ', at + 1)) {
     const [one, two] = [names.slice(0, at), names.slice(at + 1)];
@@ -98,37 +150,45 @@ function namedTwice(line: string): string | null {
 }
 
 /** `lines` from `at`, a `@@` line; the hunk ends where its counts say. */
-function readHunk(lines: readonly string[], at: number): PatchHunk | string {
-  const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(lines[at] ?? '');
-  if (!match) return 'corrupt';
-  const hunk: PatchHunk = {
-    oldStart: Number(match[1]),
-    oldLines: Number(match[2] ?? 1),
-    newStart: Number(match[3]),
-    newLines: Number(match[4] ?? 1),
-    lines: [],
+function readHunk(lines: string[], at: number, recount: boolean) {
+  const head = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(lines[at]!);
+  if (!head) throw refusal('corrupt');
+  const [, oldStart, oldCount = '1', newStart, newCount = '1'] = head;
+  const h: PatchHunk = {
+    oldStart: Number(oldStart),
+    newStart: Number(newStart),
+    before: [],
+    after: [],
+    atEnd: true,
   };
-  let [old, now] = [0, 0];
-  let noNewline = false;
-  for (let i = at + 1; old < hunk.oldLines || now < hunk.newLines; i++) {
-    const line = lines[i] ?? '';
+  let changed = false;
+  let i = at + 1;
+  while (i < lines.length) {
+    if (!recount && h.before.length === Number(oldCount) && h.after.length === Number(newCount))
+      break;
+    const line = lines[i]!;
     const op = line[0];
-    if (op === '\\') {
-      noNewline = true;
-      continue;
+    if (op !== ' ' && op !== '-' && op !== '+') break;
+    let text = `${line.slice(1)}\n`;
+    i++;
+    if (lines[i]?.startsWith('\\ ')) {
+      text = text.slice(0, -1);
+      i++;
     }
-    if (op !== ' ' && op !== '-' && op !== '+') return 'corrupt';
-    if (op !== '+') old++;
-    if (op !== '-') now++;
-    if (old > hunk.oldLines || now > hunk.newLines) return 'corrupt';
-    hunk.lines.push({ op, text: line.slice(1) });
+    if (op !== '+') h.before.push(text);
+    if (op !== '-') h.after.push(text);
+    h.atEnd = op !== ' ';
+    changed ||= h.atEnd;
   }
-  // Nor does git take one that changes nothing.
-  if (hunk.lines.every(({ op }) => op === ' ')) return 'corrupt';
-  return noNewline ? 'no-newline' : hunk;
+  if (
+    !changed ||
+    (!recount && (h.before.length !== Number(oldCount) || h.after.length !== Number(newCount)))
+  )
+    throw refusal('corrupt');
+  return { hunk: h, next: i };
 }
 
-function sectionsOf(text: string): Section[] {
+function sectionsOf(text: string, options: PatchOptions): Section[] {
   // CR is data inside a hunk. Strip it only when reading a header.
   const lines = text.split('\n');
   const sections: Section[] = [];
@@ -167,12 +227,28 @@ function sectionsOf(text: string): Section[] {
     if (line === '' || current?.refused !== undefined) continue;
     if (!current) throw refusal('format');
     if (line.startsWith('@@ ') && current.named) {
-      const hunk = readHunk(lines, i);
-      if (typeof hunk === 'string') current.refused = hunk;
-      else {
-        current.hunks.push(hunk);
-        i += hunk.lines.length;
-      }
+      const { hunk, next } = readHunk(lines, i, options.recount);
+      current.hunks.push(hunk);
+      i = next - 1;
+      continue;
+    }
+    const index = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/.exec(line);
+    if (index) {
+      current.base = index[1]!;
+      current.target = index[2]!;
+      continue;
+    }
+    if (line === 'GIT binary patch') {
+      if (
+        current.base?.length !== 40 ||
+        current.target?.length !== 40 ||
+        current.binary ||
+        current.hunks.length
+      )
+        throw refusal('binary-header');
+      const block = binaryBlocks(lines, i + 1);
+      current.binary = block.forward;
+      i = block.next - 1;
       continue;
     }
     const sole = /^(new|deleted) file mode (\d+)\r?$/.exec(line);
@@ -186,7 +262,9 @@ function sectionsOf(text: string): Section[] {
       if (moved[2]?.startsWith('"')) throw refusal('path');
       current.moved = [...(current.moved ?? []), moved[2] as string];
       if (/^(rename|copy) to /.test(line)) current.refused = moved[1] as string;
-    } else if (/^(old|new) mode /.test(line)) current.refused = 'mode';
+    } else if (/^new mode 100(644|755)\r?$/.test(line)) current.exec = line.includes('100755');
+    else if (/^old mode 100(644|755)\r?$/.test(line)) continue;
+    else if (/^(old|new) mode /.test(line)) current.refused = 'mode';
     else if (/^(Binary files |GIT binary patch)/.test(line)) current.refused = 'binary';
     else if (line.startsWith('\\')) current.refused = 'no-newline';
     else if (!/^(index |(dis)?similarity index )/.test(line)) current.refused = 'format';
@@ -220,10 +298,10 @@ function settle(file: Section, head: string): void {
  * left out; `diff -u` from where the command runs. git guesses where a name begins with that directory, or has
  * none, and goes on with the guess for the files after it: refused.
  */
-export function readPatch(text: string, directory: string): PatchFile[] {
+export function readPatch(text: string, directory: string, options: PatchOptions): PatchFile[] {
   const below = (path: string) => directory === '' || pathspecMatch(path, directory);
   const files: PatchFile[] = [];
-  const sections = sectionsOf(text);
+  const sections = sectionsOf(text, options);
   if (sections.length === 0)
     throw new ApplyPathFailure('No valid patches in input (allow with "--allow-empty")', 128);
   const bare = sections.filter(({ typed }) =>
@@ -259,39 +337,179 @@ export function assertWhitespace(value: string | undefined): void {
   throw new ApplyPathFailure(`unrecognized whitespace option '${value}'`, 128);
 }
 
-function linesOf(text: string): string[] {
-  if (text === '') return [];
-  if (!text.endsWith('\n')) throw refusal('no-newline');
-  return text.slice(0, -1).split('\n');
+/** Probe the advertised post-image line, then each distance below and above it, in that order. */
+function find(lines: string[], changed: boolean[], h: PatchHunk, zero: boolean) {
+  const end = lines.length - h.before.length;
+  const matches = (at: number) =>
+    at >= 0 &&
+    at <= end &&
+    h.before.every(
+      (line, j) =>
+        !changed[at + j] &&
+        (line === lines[at + j] ||
+          (!line.endsWith('\n') &&
+            lines[at + j]!.startsWith(line) &&
+            /^[ \t\r\n]*$/.test(lines[at + j]!.slice(line.length)))),
+    );
+  if (!zero && h.oldStart <= 1) return (!h.atEnd || end === 0) && matches(0) ? 0 : -1;
+  if (!zero && h.atEnd) return matches(end) ? end : -1;
+  const want = Math.min(lines.length, Math.max(0, h.newStart - 1));
+  for (let offset = 0; offset <= lines.length; offset++) {
+    if (matches(want + offset)) return want + offset;
+    if (offset && matches(want - offset)) return want - offset;
+  }
+  return -1;
 }
 
-/**
- * git looks for the lines of a hunk, as measured without settings: one whose old lines begin at 0 or 1
- * stands only at the beginning, one with no context below only at the end of the file. rifty takes the
- * place the hunk names and refuses where git would take another.
- */
-export function applyHunks(text: string, hunks: readonly PatchHunk[], filepath: string): string {
-  let image = linesOf(text);
-  let [grown, done] = [0, 0];
-  for (const { oldStart, oldLines, newStart, newLines, lines } of hunks) {
-    const side = (left: string) => lines.filter(({ op }) => op !== left).map((line) => line.text);
-    const [old, now] = [side('+'), side('-')];
-    const toEnd = lines.at(-1)?.op !== ' ';
-    const fits = (at: number): boolean =>
-      (oldStart > 1 || at === 0) &&
-      (toEnd ? at + old.length === image.length : at + old.length <= image.length) &&
-      old.every((line, i) => image[at + i] === line);
-    // `-5,0` stands after line 5.
-    const at = (oldLines === 0 ? oldStart : oldStart - 1) + grown;
-    const named = newLines === 0 ? newStart : newStart - 1;
-    if (at < done || !fits(at) || named !== at) {
-      const places = [...image.keys(), image.length].filter(fits);
-      if (places.length === 0) throw new ApplyPatchFailure(filepath, oldStart);
-      if (places.length > 1 || places[0] !== at || at < done) throw refusal('offset');
+function applyText(
+  text: string,
+  hunks: PatchHunk[],
+  path: string,
+  options: PatchOptions,
+  notice: (message: string) => void,
+): string {
+  let lines: string[] = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  let changed: boolean[] = Array(lines.length).fill(false);
+  for (const [number, h] of hunks.entries()) {
+    const at = find(lines, changed, h, options.zero);
+    if (at < 0) {
+      if (options.verbose)
+        notice(`error: while searching for:\n${h.before.join('').replaceAll('\r', '?')}\n`);
+      throw new ApplyPatchFailure(path, h.oldStart);
     }
-    image = [...image.slice(0, at), ...now, ...image.slice(at + old.length)];
-    grown += now.length - old.length;
-    done = at + now.length;
+    const offset = at + 1 - Math.max(1, h.newStart);
+    if (options.verbose && offset)
+      notice(
+        `Hunk #${number + 1} succeeded at ${at + 1} (offset ${offset} line${offset === 1 ? '' : 's'}).\n`,
+      );
+    const tail = at + h.before.length;
+    lines = lines.slice(0, at).concat(h.after, lines.slice(tail));
+    changed = changed.slice(0, at).concat(Array(h.after.length).fill(true), changed.slice(tail));
   }
-  return image.length === 0 ? '' : `${image.join('\n')}\n`;
+  return lines.join('');
+}
+
+export async function applyHunks(
+  g: ReturnType<typeof makeGit>,
+  bytes: Uint8Array,
+  file: PatchFile,
+  path: string,
+  options: PatchOptions,
+) {
+  if (file.binary) {
+    if (file.oldPath && (await g.hashBlob(bytes)) !== file.base)
+      throw new ApplyPathFailure(`${path}: patch does not apply`);
+    const next = await inflatePatch(file.binary);
+    if (file.newPath === null ? next.length !== 0 : (await g.hashBlob(next)) !== file.target)
+      throw refusal('binary-result');
+    return next;
+  }
+  if (!file.hunks.length) return bytes;
+  return patchBytes(applyText(patchText(bytes), file.hunks, path, options, options.notice));
+}
+
+export type ApplySource = { kind: 'file'; path: string } | { kind: 'stdin' };
+
+export function parseApply(args: string[], options: PatchOptions): ApplySource {
+  const patchFiles: string[] = [];
+  let flagsDone = false;
+  for (const t of args.slice(1)) {
+    if (flagsDone) {
+      patchFiles.push(t);
+      continue;
+    }
+    if (t === '--') {
+      flagsDone = true;
+      continue;
+    }
+    if (t === '-v' || t === '--verbose') {
+      options.verbose = true;
+      continue;
+    }
+    if (t === '--unidiff-zero') {
+      options.zero = true;
+      continue;
+    }
+    if (t === '--recount') {
+      options.recount = true;
+      continue;
+    }
+    if (t === '--whitespace=nowarn') {
+      options.nowarn = true;
+      continue;
+    }
+    if (t === '--3way' || t === '-3') throw new NotImplementedError('git.apply.3way');
+    if (t === '--cached') throw new NotImplementedError('git.apply.cached');
+    if (t === '--index') throw new NotImplementedError('git.apply.index');
+    if (t === '--check') throw new NotImplementedError('git.apply.check');
+    if (t === '--reverse' || t === '-R') throw new NotImplementedError('git.apply.reverse');
+    if (t === '--reject') throw new NotImplementedError('git.apply.reject');
+    if (t === '--binary') throw new NotImplementedError('git.apply.binary');
+    if (t === '--stat') throw new NotImplementedError('git.apply.stat');
+    if (t === '--numstat') throw new NotImplementedError('git.apply.numstat');
+    if (t === '--summary') throw new NotImplementedError('git.apply.summary');
+    if (t === '--whitespace' || t.startsWith('--whitespace='))
+      throw new NotImplementedError('git.apply.whitespace');
+    if (/^-p\d*$/.test(t)) throw new NotImplementedError('git.apply.strip');
+    if (t.startsWith('-') && t !== '-') {
+      throw new NotImplementedError(`git.apply.${t.replace(/^-+/, '')}`);
+    }
+    patchFiles.push(t);
+  }
+  if (patchFiles.length === 0) return { kind: 'stdin' };
+  if (patchFiles.length > 1) throw new NotImplementedError('git.apply.multiple-files');
+  const patchFile = patchFiles[0] as string;
+  return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
+}
+
+type ApplyAction =
+  | { kind: 'delete'; filepath: string }
+  | { kind: 'write'; filepath: string; content: Uint8Array; exec: boolean | undefined };
+
+export async function planApply(
+  g: ReturnType<typeof makeGit>,
+  fs: ReturnType<typeof commandFileSystem>,
+  vfs: NonNullable<ReturnType<typeof asyncVfs>>,
+  root: string,
+  files: PatchFile[],
+  options: PatchOptions,
+): Promise<ApplyAction[]> {
+  const seen = new Set<string>();
+  const actions: ApplyAction[] = [];
+  for (const file of files) {
+    if (
+      file.hunks.length === 0 &&
+      !file.binary &&
+      file.exec === undefined &&
+      file.oldPath !== null &&
+      file.newPath !== null
+    )
+      throw new NotImplementedError('git.apply.mode');
+    const target = file.newPath ?? file.oldPath;
+    if (target === null) throw new NotImplementedError('git.apply.format');
+    if (file.oldPath !== null && file.newPath !== null && file.oldPath !== file.newPath) {
+      throw new NotImplementedError('git.apply.rename');
+    }
+    if (seen.has(target)) throw new NotImplementedError('git.apply.duplicate-path');
+    seen.add(target);
+
+    const abs = normalizePath(joinPath(root, target));
+    if (options.verbose) options.notice(`Checking patch ${target}...\n`);
+    if (fs.canonical(abs, true, true) !== abs || lstatOrNull(fs, abs)?.isSymbolicLink)
+      throw new NotImplementedError('git.apply.symlink', target);
+    const exists = await vfs.exists(abs);
+    if (file.oldPath === null && exists)
+      throw new ApplyPathFailure(`${target}: already exists in working directory`);
+    if (file.oldPath !== null && !exists)
+      throw new ApplyPathFailure(`${target}: No such file or directory`);
+    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
+    const next = await applyHunks(g, currentBytes, file, target, options);
+    if (file.newPath === null) {
+      if (next.length) throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
+      actions.push({ kind: 'delete', filepath: target });
+    } else {
+      actions.push({ kind: 'write', filepath: target, content: next, exec: file.exec });
+    }
+  }
+  return actions;
 }

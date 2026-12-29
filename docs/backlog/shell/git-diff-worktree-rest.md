@@ -10,6 +10,10 @@ code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell
 
 ## Context
 
+- Plain `git diff` still uses `renderDiffEntries` like `show`. The worktree patch writer used for
+  `--binary` preserves both blob IDs and final line endings. `-diff` on text still gives a text patch
+  there, where Git 2.53 emits binary data (`git-lint-staged.integration.test.ts`).
+
 Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/tests/_host-git.ts`).
 
 - Submodule `sub` just added (`git add sub`), or its HEAD moved: `git diff --name-only HEAD` and `--name-status HEAD` print

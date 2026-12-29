@@ -29,6 +29,7 @@ const VALUES: Record<string, string[]> = {
   'apply.whitespace': ['nowarn', 'warn'],
   'color.ui': ['never', 'auto'],
   'branch.autosetupmerge': ['false', 'true', 'simple'],
+  'submodule.recurse': ['false'],
   'core.autocrlf': ['false'],
   'core.filemode': ['true', 'false'],
   'core.fsmonitor': ['false'],

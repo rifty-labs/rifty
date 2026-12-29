@@ -60,27 +60,19 @@ for (const cwd of ['', 'sub']) {
       expect(rifty.files).toContain(`${a} ${kind === 'LF' ? 'one\ntwo\n' : changed}`);
   });
   it.each([
-    ['sub/a"b', 'edit', 'path'],
-    ['sub/a\r', 'edit', 'path'],
-    [a, 'noLF', 'no-newline'],
-  ])(
-    `refuses unsupported metadata without rewriting %j from /${cwd}`,
-    async (path, kind, reason) => {
-      const { git, rifty } = await session(
-        (r) => windowsPatch(r, path, kind),
-        [['apply', input]],
-        cwd,
-      );
-      expect(git.said[0]).toMatchObject({ code: 0 });
-      expect(git.files).toContain(`${path} ${kind === 'noLF' ? changed.slice(0, -1) : changed}`);
-      expect(rifty.said[0]).toMatchObject({
-        code: 128,
-        err: expect.stringContaining(`git.apply.${reason}`),
-      });
-      expect(rifty.files).toContain(`${path} ${old}`);
-      expect(rifty.index).toEqual(git.index);
-    },
-  );
+    ['sub/a"b', 'edit'],
+    ['sub/a\r', 'edit'],
+    [a, 'noLF'],
+  ])(`applies quoted names and no-final-LF markers for %j from /${cwd}`, async (path, kind) => {
+    const { git, rifty } = await session(
+      (r) => windowsPatch(r, path, kind),
+      [['apply', input]],
+      cwd,
+    );
+    expect(git.said[0]).toMatchObject({ code: 0 });
+    expect(git.files).toContain(`${path} ${kind === 'noLF' ? changed.slice(0, -1) : changed}`);
+    expect(rifty).toEqual(git);
+  });
 }
 it('filters a CRLF mode header outside cwd before reading the body', async () => {
   const { git, rifty } = await session(

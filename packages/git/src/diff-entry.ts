@@ -1,7 +1,13 @@
 import { countLines, isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import type { DiffEntry, DiffHunk } from './types.ts';
+import { type BlobRef, GITLINK } from './worktree-entry.ts';
 
+export interface DiffPair {
+  filepath: string;
+  before: DiffSide | undefined;
+  after: DiffSide | undefined;
+}
 export interface DiffSide {
   readonly oid: string;
   readonly bytes: Uint8Array;
@@ -48,4 +54,21 @@ export function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide)
     },
     lines: countLines(was, is),
   };
+}
+
+export async function readDiffSides({
+  pairs,
+  read,
+}: {
+  pairs: Array<{ filepath: string; before: BlobRef | undefined; after: BlobRef | undefined }>;
+  read: (oid: string) => Promise<Uint8Array>;
+}): Promise<DiffPair[]> {
+  const side = async (blob?: BlobRef) =>
+    blob && blob.mode !== GITLINK ? { ...blob, bytes: await read(blob.oid) } : undefined;
+  const entries: DiffPair[] = [];
+  for (const { filepath, before, after } of pairs) {
+    const [a, b] = [await side(before), await side(after)];
+    if (a || b) entries.push({ filepath, before: a, after: b });
+  }
+  return entries;
 }

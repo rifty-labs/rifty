@@ -1,0 +1,9 @@
+{
+  "name": "bu-lint-staged-16",
+  "private": true,
+  "dependencies": {
+    "husky": "9.1.7",
+    "lint-staged": "16.4.0"
+  },
+  "lint-staged": { "*.js": "node lint.cjs" }
+}

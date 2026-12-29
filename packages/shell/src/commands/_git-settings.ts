@@ -46,8 +46,7 @@ function inherited(env: Record<string, string>): Entry[] {
 }
 
 /**
- * Settings every verb here goes by as git does; one read by some verbs only is refused. submodule.recurse
- * stays out until stash recovery works. core.abbrev acts in `log`, `rev-parse` and `commit`: simple-git commits with it.
+ * Settings every verb here goes by as git does; one read by some verbs only is refused. core.abbrev acts in `log`, `rev-parse` and `commit`: simple-git commits with it.
  */
 const READ = new Set(
   `user.name user.email core.abbrev core.filemode core.hookspath core.quotepath init.defaultbranch
@@ -63,6 +62,7 @@ const ONLY: Readonly<Record<string, boolean | RegExp>> = {
   'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
   'branch.autosetupmerge': /^(?:simple|true|yes|on|1|false|no|off|0|)$/i,
   'core.autocrlf': false,
+  'submodule.recurse': false,
   'core.fsmonitor': false,
   'core.ignorecase': false,
   // No Windows paths here, and no other owner of files.

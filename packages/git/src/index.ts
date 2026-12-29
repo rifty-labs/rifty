@@ -121,3 +121,7 @@ export type {
 } from './types.ts';
 export { EMPTY_TREE } from './merge.ts';
 export { type ListInput, type ListedFile, directoriesOf } from './ls-files.ts';
+export { patchBytes, patchText } from './patch-text.ts';
+export type { DiffPair, DiffSide } from './diff-entry.ts';
+export { patchHunks } from './line-diff.ts';
+export { isBinary } from './line-count.ts';

@@ -3,6 +3,7 @@
  * Structured data; the printed text is the shell's.
  */
 import { type Change, diffLines } from './diff-lines.ts';
+import { patchBytes } from './patch-text.ts';
 import type { DiffHunk } from './types.ts';
 
 const CONTEXT = 3;
@@ -21,22 +22,55 @@ function splitLines(text: string): string[] {
 
 /** Two texts → unified hunks (3-line context). Empty array when identical. */
 export function lineDiff(oldText: string, newText: string): DiffHunk[] {
-  const before = splitLines(oldText);
-  const after = splitLines(newText);
+  return hunks(splitLines(oldText), splitLines(newText));
+}
+
+/** A patch keeps the line endings. An unterminated line differs even from the same text with LF. */
+export function patchHunks(oldText: string, newText: string, context = CONTEXT) {
+  const split = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const before = split(oldText);
+  // Git uses at most 80 bytes of the preceding line that looks like a function.
+  let scan = 0;
+  let heading = '';
+  return hunks(before, split(newText), context).map((h) => {
+    let last: string | undefined;
+    while (scan < h.oldStart - 1) {
+      const line = before[scan++]!;
+      if (/^[a-zA-Z_$]/.test(line)) last = line;
+    }
+    if (last) {
+      // Git truncates the heading at the first broken UTF-8 sequence.
+      const bytes = patchBytes(last.slice(0, 80).replace(/[ \t\r\n]+$/, '')).subarray(0, 80);
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      heading = '';
+      for (let end = bytes.length; end > 0; end--) {
+        try {
+          heading = decoder.decode(bytes.subarray(0, end), { stream: true });
+          break;
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+        }
+      }
+    }
+    return { ...h, heading };
+  });
+}
+
+function hunks(before: string[], after: string[], context = CONTEXT): DiffHunk[] {
   // Changes with so few lines between that their contexts touch are one hunk.
   const groups: Change[][] = [];
   for (const change of diffLines(before, after, 'most')) {
     const group = groups.at(-1);
     const above = group?.at(-1);
-    if (group && above && change.at - (above.at + above.before) <= 2 * CONTEXT) group.push(change);
+    if (group && above && change.at - (above.at + above.before) <= 2 * context) group.push(change);
     else groups.push([change]);
   }
   return groups.map((group) => {
     const first = group[0] as Change;
     const last = group.at(-1) as Change;
-    const above = Math.min(CONTEXT, first.at);
+    const above = Math.min(context, first.at);
     const start = first.at - above;
-    const end = Math.min(before.length, last.at + last.before + CONTEXT);
+    const end = Math.min(before.length, last.at + last.before + context);
     const lines: string[] = [];
     let [from, newLines] = [start, 0];
     const put = (sign: string, some: readonly string[]): void => {

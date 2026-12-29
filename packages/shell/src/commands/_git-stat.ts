@@ -7,6 +7,7 @@ import {
   type ChangedName,
   type DiffInput,
   type DiffPaths,
+  type ShortId,
   configBoolean,
   configNumber,
   type makeGit,
@@ -16,6 +17,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
+import { rawHeader, worktreeText } from './_git-raw.ts';
 import { columns } from './_git-text.ts';
 
 type Git = ReturnType<typeof makeGit>;
@@ -316,6 +318,13 @@ export function diffFilter(spec: string | undefined): string {
 export function diffOptions(beforeDash: string[]) {
   const positionals: string[] = [];
   let staged = false;
+  let raw = false;
+  let noRenames = false;
+  let withPatch = false;
+  let output: string | undefined;
+  let context = 3;
+  let binary = false;
+  let formatOption: string | undefined;
   const changes: ChangesPlan = {};
   let listed = false;
   let z = false;
@@ -324,6 +333,30 @@ export function diffOptions(beforeDash: string[]) {
     const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
     if (t === '--cached' || t === '--staged') staged = true;
     else if (t === '--no-relative') continue;
+    else if (t === '--no-renames') noRenames = true;
+    else if (t === '--raw') raw = true;
+    else if (t === '--patch' || t === '--binary') {
+      withPatch = true;
+      binary ||= t === '--binary';
+    } else if (t === '-U0' || t === '--unified=0') {
+      context = 0;
+      withPatch = true;
+    } else if (name === 'output') {
+      output = value ?? beforeDash.shift();
+      if (output === undefined) throw new GitUsageError("option `output' requires a value");
+    } else if (
+      [
+        '--no-ext-diff',
+        '--no-textconv',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '--submodule=short',
+        '--no-color',
+      ].includes(t)
+    )
+      formatOption = name;
+    // An intent-to-add entry needs index v3. The index reader refuses it before listing names.
+    else if (t === '--ita-visible-in-index' || t === '--ita-invisible-in-index') continue;
     else if (t === '-z') z = true;
     else if (name === 'diff-filter') filter += diffFilter(value ?? beforeDash.shift());
     else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
@@ -331,21 +364,70 @@ export function diffOptions(beforeDash: string[]) {
     else positionals.push(t);
   }
   assertOneKind(changes);
-  return { positionals, staged, changes, listed, z, filter };
+  if (output !== undefined) {
+    if (staged || listed || filter) throw new NotImplementedError('git.diff.output.list');
+    if (!raw) withPatch = true;
+  }
+  if (raw && listed) throw new NotImplementedError('git.diff.raw.list');
+  if (formatOption && (staged || (!withPatch && !raw)))
+    throw new NotImplementedError(`git.diff.${formatOption}`);
+  if (withPatch && (staged || listed)) throw new NotImplementedError('git.diff.patch.list');
+  return {
+    positionals,
+    staged,
+    changes,
+    listed,
+    z,
+    filter,
+    raw,
+    withPatch,
+    noRenames,
+    output,
+    context,
+    binary,
+  };
+}
+
+export async function worktreeOutput(
+  g: Git,
+  input: DiffInput,
+  ctx: CommandContext,
+  raw: boolean,
+  z: boolean,
+  withPatch: boolean,
+  context: number,
+  binary: boolean,
+) {
+  if (input.kind !== 'unstaged') throw new NotImplementedError('git.diff.patch.refs');
+  await assertMergedPaths(g, input.pathspecs ?? []);
+  const files = await g.worktreeChanges(input.pathspecs);
+  return worktreeText(
+    files,
+    await g.shortIds(),
+    (await pageOf(g, ctx)).quote,
+    raw,
+    z,
+    withPatch,
+    context,
+    binary,
+  );
 }
 
 export async function diffNamesText(
   g: Git,
   input: Exclude<DiffInput, { kind: 'refs' }>,
-  names: 'only' | 'status',
+  names: 'only' | 'status' | 'raw',
   filter: string,
   z: boolean,
   ctx: CommandContext,
+  noRenames = false,
 ) {
   const page = await pageOf(g, ctx);
   if (input.kind === 'staged' || input.kind === 'unstaged')
     await assertMergedPaths(g, input.pathspecs ?? []);
-  const { copies, limit } = await renameOptions(g);
+  const { copies, limit } = noRenames
+    ? { copies: false, limit: false as const }
+    : await renameOptions(g);
   const { files, skipped } =
     input.kind === 'staged'
       ? await g.stagedNames(input.ref, input.pathspecs, limit)
@@ -359,7 +441,7 @@ export async function diffNamesText(
               : input.ref,
         );
   // An added file may be a copy of another changed one: git names that, and leaves the copy out of a filter.
-  const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
+  const mayCopy = names !== 'only' || filter !== '' || files.some((f) => f.oldPath !== undefined);
   if (
     copies &&
     mayCopy &&
@@ -368,7 +450,13 @@ export async function diffNamesText(
   )
     throw new NotImplementedError('git.diff.copies');
   warnSkipped(ctx, skipped);
-  return namesText(filterNames(filter)?.(files) ?? files, names, page, z);
+  return namesText(
+    filterNames(filter)?.(files) ?? files,
+    names,
+    page,
+    z,
+    names === 'raw' ? await g.shortIds() : undefined,
+  );
 }
 
 export async function renameOptions(g: Git) {
@@ -405,14 +493,21 @@ export function filterNames(filter: string) {
   };
 }
 
-export function namesText(files: ChangedName[], names: 'only' | 'status', page: Page, z = false) {
+export function namesText(
+  files: ChangedName[],
+  names: 'only' | 'status' | 'raw',
+  page: Page,
+  z = false,
+  shorten?: ShortId,
+) {
   const name = (s: string) => (z ? s : page.quote(s));
   const sep = z ? '\0' : '\t';
   return files
-    .map(({ filepath, status, oldPath }) => {
+    .map(({ filepath, status, oldPath, before, after }) => {
+      const head = shorten ? rawHeader(shorten, before, after) : '';
       const fields =
         names === 'only' ? [] : [status, ...(oldPath === undefined ? [] : [name(oldPath)])];
-      return [...fields, name(filepath)].join(sep) + (z ? '\0' : '\n');
+      return head + [...fields, name(filepath)].join(sep) + (z ? '\0' : '\n');
     })
     .join('');
 }

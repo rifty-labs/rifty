@@ -25,11 +25,11 @@ bumps the version, commits nothing and warns `the git command was not found` (Wo
 Settings git stops at and rifty passes: a bad `core.abbrev` in `.git/config` under a good one of `-c`; a bad
 `-c diff.renameLimit` or `diff.renames` for a `commit`. A hook that sets `core.abbrev` changes the summary of its own commit.
 
-`-c submodule.recurse` stays refused until lint-staged 16 and 17 can recover both files and index after `reset --hard`.
-Both need staged raw diff, stash store, apply --index and quiet drop.
-17 passes NUL paths on stdin to add/restore and reads both intent-to-add lists.
-Partial staging needs `diff --binary --output`, apply and its three-way retry. 17 also saves the index
-with write-tree, then restores selected entries. With no HEAD both versions warn and skip backup, even on git.
+lint-staged 16 and 17 retry a failed patch with `apply --3way`. 17 also saves the index with
+`write-tree`, compares it with `diff --cached --name-only --no-renames -z <tree> --` and restores
+selected entries with `--literal-pathspecs restore --staged --source=<tree>`. Without this retry a
+nearby edit can stop the commit and restore the original staged and unstaged versions.
+With no HEAD both versions warn and skip backup, even on git.
 
 Git 2.53 and 2.56.1, `foo.js` and `page.tsx` tracked in `app/[slug]/`, only `foo.js` edited and staged:
 `git diff --cached --name-status -- ':!app/[slug]/*'` gives `A foo.js` and `A page.tsx`, though `page.tsx` is as in `HEAD`;

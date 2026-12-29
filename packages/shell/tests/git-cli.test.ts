@@ -2054,8 +2054,8 @@ it('apply unsupported modes are loud ceilings', async () => {
     ].join('\n'),
   );
   const noNewline = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['apply', 'no-newline.patch'], noNewline.ctx)).toBe(128);
-  expect(noNewline.err()).toContain('Not implemented: git.apply.no-newline');
+  expect(await git(['apply', 'no-newline.patch'], noNewline.ctx)).toBe(0);
+  expect(await asyncVfs()?.readFileText('/repo/a.txt')).toBe('bye');
 });
 
 it('stash push/list/pop round-trips tracked worktree changes', async () => {

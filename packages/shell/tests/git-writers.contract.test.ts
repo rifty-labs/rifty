@@ -68,6 +68,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   diff: 'reads',
   stagedNames: 'reads',
   worktreeNames: 'reads',
+  worktreeChanges: 'reads',
   show: 'reads',
   listTags: 'reads',
   listRemotes: 'reads',

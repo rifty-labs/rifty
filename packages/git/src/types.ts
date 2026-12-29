@@ -26,6 +26,8 @@ export interface UnsupportedStatusEntry {
 export type StatusEntry = SupportedStatusEntry | UnsupportedStatusEntry;
 
 export interface ChangedName {
+  before?: import('./worktree-entry.ts').BlobRef | undefined;
+  after?: import('./worktree-entry.ts').BlobRef | undefined;
   filepath: string;
   status: string;
   oldPath?: string;

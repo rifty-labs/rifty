@@ -134,6 +134,7 @@ it('settings which select the behaviour already in force', async () => {
       'core.fsmonitor=false',
       'core.longpaths=true',
       'core.filemode',
+      'submodule.recurse=false',
       'core.ignorecase=false',
       'credential.helper=',
     ].flatMap((setting) => [
@@ -150,7 +151,6 @@ it('refuses unimplemented settings by key before writing, including submodule.re
   load(base, '/r');
   const sh = new Shell({ cwd: '/r', env: ENV });
   for (const setting of [
-    'submodule.recurse=false',
     'submodule.recurse',
     'commit.gpgsign=true',
     'color.ui=always',

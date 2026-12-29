@@ -48,7 +48,12 @@ export async function assertOnlyNamed(
   const known = [await g.listNamed()];
   if (from.disk) {
     const status = await g.status({ ignored: from.disk === 'ignored' });
-    known.push(status.map(({ filepath }) => filepath));
+    // add matches the index and disk. The old name of a move may be in HEAD alone.
+    known.push(
+      status
+        .filter((row) => verb !== 'add' || row.kind !== 'supported' || row.status !== '100')
+        .map(({ filepath }) => filepath),
+    );
   }
   for (const revision of from.revisions ?? []) {
     // The command itself says what is wrong with a revision.

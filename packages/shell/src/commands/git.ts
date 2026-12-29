@@ -7,11 +7,13 @@ import {
   type SupportedStatusEntry,
   assertSupportedTransport,
   makeGit,
+  patchBytes,
+  patchText,
   pathspecMatch,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import type { VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, type VfsMutationIntent } from '@riftydev/vfs';
 import {
   asyncVfs,
   dirname,
@@ -45,6 +47,7 @@ import { GitfileError, findRepoRoot, withoutRepository } from './_git-gitfile.ts
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
+import { inputPaths } from './_git-input-paths.ts';
 import { doLog, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
 import { doLsFiles } from './_git-ls-files.ts';
 import { doMergeBase } from './_git-merge-base.ts';
@@ -55,6 +58,18 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
+import { GitUsageError } from './_git-options.ts';
+import { checkPatchRoundTrip } from './_git-patch-check.ts';
+import {
+  ApplyPatchFailure,
+  ApplyPathFailure,
+  type ApplySource,
+  type PatchOptions,
+  assertWhitespace,
+  parseApply,
+  planApply,
+  readPatch,
+} from './_git-patch.ts';
 import {
   assertNoPattern,
   assertOnlyNamed,
@@ -65,6 +80,7 @@ import {
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { doRevParse } from './_git-rev-parse.ts';
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { doStash } from './_git-stash.ts';
@@ -76,25 +92,15 @@ import {
   listedFiles,
   pageOf,
   renderDiffEntries,
+  worktreeOutput,
 } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
 import { changesSubmodule, entryAt, sameEntry } from './_git-tree-entry.ts';
-import { commandFileSystem, lstatOrNull, readAllStdin } from './_shared.ts';
+import { commandFileSystem, lstatOrNull, readAllStdin, strerror } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 import type { EnvPrograms } from './env.ts';
-
-import { GitUsageError } from './_git-options.ts';
-import {
-  ApplyPatchFailure,
-  ApplyPathFailure,
-  type PatchFile,
-  applyHunks,
-  assertWhitespace,
-  readPatch,
-} from './_git-patch.ts';
-import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -396,16 +402,31 @@ async function doAdd(
 
 async function doDiff(
   g: Git,
+  root: string,
   args: string[],
   ctx: CommandContext,
   mapPathspec: PathspecMapper = identityPathspec,
+  plannedTarget?: string,
 ): Promise<number> {
   const rest = args.slice(1);
   const dashDash = rest.indexOf('--');
   const beforeDash = dashDash === -1 ? rest : rest.slice(0, dashDash);
   const afterDash = dashDash === -1 ? [] : rest.slice(dashDash + 1);
   try {
-    const { positionals, staged, changes, listed, z, filter } = diffOptions(beforeDash);
+    const {
+      positionals,
+      staged,
+      changes,
+      listed,
+      z,
+      filter,
+      raw,
+      withPatch,
+      noRenames,
+      output,
+      context,
+      binary,
+    } = diffOptions(beforeDash);
     let refs = positionals;
     let pathspecs = afterDash;
     let implicitPathspecs = false;
@@ -466,8 +487,30 @@ async function doDiff(
           : ref === 'HEAD'
             ? { kind: 'head-workdir', pathspecs: matches }
             : { kind: 'ref-workdir', ref, pathspecs: matches };
-    if (changes.names && input.kind !== 'refs') {
-      ctx.stdout.write(await diffNamesText(g, input, changes.names, filter, z, ctx));
+    if ((input.kind === 'staged' && raw) || (changes.names && input.kind !== 'refs')) {
+      if (raw) await checkPatchRoundTrip(g, commandFileSystem(ctx), root);
+      ctx.stdout.write(
+        await diffNamesText(g, input, changes.names ?? 'raw', filter, z, ctx, noRenames),
+      );
+    } else if ((raw || withPatch) && !filter) {
+      const text = await worktreeOutput(g, input, ctx, raw, z, withPatch, context, binary);
+      if (output === undefined) ctx.stdout.write(patchBytes(text));
+      else {
+        const fs = commandFileSystem(ctx);
+        const path = normalizePath(isAbsolute(output) ? output : joinPath(ctx.cwd, output));
+        try {
+          const actual = plannedTarget ?? fs.canonical(path, true, true);
+          await ctx.assertPortablePaths?.([...new Set([path, actual])]);
+          ctx.signal?.throwIfAborted();
+          if (fs.canonical(path, true, true) !== actual)
+            throw new GitUsageError('diff output changed while waiting to write', 128);
+          fs.writeFileSync(actual, patchBytes(text));
+        } catch (e) {
+          if (!(e instanceof VfsError)) throw e;
+          ctx.stderr.write(`fatal: could not open '${output}' for writing: ${strerror(e)}\n`);
+          return 128;
+        }
+      }
     } else if (filter || z)
       throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');
     else if (listed) {
@@ -931,90 +974,6 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
   }
 }
 
-type ApplySource = { kind: 'file'; path: string } | { kind: 'stdin' };
-
-function parseApply(args: string[]): ApplySource {
-  const patchFiles: string[] = [];
-  let flagsDone = false;
-  for (const t of args.slice(1)) {
-    if (flagsDone) {
-      patchFiles.push(t);
-      continue;
-    }
-    if (t === '--') {
-      flagsDone = true;
-      continue;
-    }
-    if (t === '--3way' || t === '-3') throw new NotImplementedError('git.apply.3way');
-    if (t === '--cached') throw new NotImplementedError('git.apply.cached');
-    if (t === '--index') throw new NotImplementedError('git.apply.index');
-    if (t === '--check') throw new NotImplementedError('git.apply.check');
-    if (t === '--reverse' || t === '-R') throw new NotImplementedError('git.apply.reverse');
-    if (t === '--reject') throw new NotImplementedError('git.apply.reject');
-    if (t === '--binary') throw new NotImplementedError('git.apply.binary');
-    if (t === '--stat') throw new NotImplementedError('git.apply.stat');
-    if (t === '--numstat') throw new NotImplementedError('git.apply.numstat');
-    if (t === '--summary') throw new NotImplementedError('git.apply.summary');
-    if (t === '--whitespace' || t.startsWith('--whitespace='))
-      throw new NotImplementedError('git.apply.whitespace');
-    if (/^-p\d*$/.test(t)) throw new NotImplementedError('git.apply.strip');
-    if (t.startsWith('-') && t !== '-') {
-      throw new NotImplementedError(`git.apply.${t.replace(/^-+/, '')}`);
-    }
-    patchFiles.push(t);
-  }
-  if (patchFiles.length === 0) return { kind: 'stdin' };
-  if (patchFiles.length > 1) throw new NotImplementedError('git.apply.multiple-files');
-  const patchFile = patchFiles[0] as string;
-  return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
-}
-
-/** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
-function patchableText(bytes: Uint8Array): string {
-  if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new NotImplementedError('git.apply.encoding');
-  }
-}
-
-type ApplyAction =
-  | { kind: 'delete'; filepath: string }
-  | { kind: 'write'; filepath: string; content: string; exec: boolean };
-
-async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<ApplyAction[]> {
-  const seen = new Set<string>();
-  const actions: ApplyAction[] = [];
-  for (const file of files) {
-    if (file.hunks.length === 0 && file.oldPath !== null && file.newPath !== null)
-      throw new NotImplementedError('git.apply.mode');
-    const target = file.newPath ?? file.oldPath;
-    if (target === null) throw new NotImplementedError('git.apply.format');
-    if (file.oldPath !== null && file.newPath !== null && file.oldPath !== file.newPath) {
-      throw new NotImplementedError('git.apply.rename');
-    }
-    if (seen.has(target)) throw new NotImplementedError('git.apply.duplicate-path');
-    seen.add(target);
-
-    const abs = normalizePath(joinPath(root, target));
-    const exists = await vfs.exists(abs);
-    if (file.oldPath === null && exists)
-      throw new ApplyPathFailure(`${target}: already exists in working directory`);
-    if (file.oldPath !== null && !exists)
-      throw new ApplyPathFailure(`${target}: No such file or directory`);
-    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
-    const next = applyHunks(patchableText(currentBytes), file.hunks, target);
-    if (file.newPath === null) {
-      if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
-      actions.push({ kind: 'delete', filepath: target });
-    } else {
-      actions.push({ kind: 'write', filepath: target, content: next, exec: file.exec === true });
-    }
-  }
-  return actions;
-}
-
 function repoRelativeCwd(root: string, cwd: string): string {
   const normalizedRoot = normalizePath(root);
   const normalizedCwd = normalizePath(cwd);
@@ -1037,10 +996,10 @@ async function readApplySource(
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
-    return patchableText(await vfs.readFile(path));
+    return patchText(await vfs.readFile(path));
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  return patchableText(await readAllStdin(ctx));
+  return patchText(await readAllStdin(ctx));
 }
 
 async function doApply(
@@ -1052,11 +1011,18 @@ async function doApply(
 ): Promise<number> {
   let source: ApplySource;
   try {
-    source = parseApply(args);
-    assertWhitespace(await g.getConfig('apply.whitespace'));
+    const options: PatchOptions = {
+      verbose: false,
+      zero: false,
+      recount: false,
+      nowarn: false,
+      notice: (line) => ctx.stderr.write(line),
+    };
+    source = parseApply(args, options);
+    if (!options.nowarn) assertWhitespace(await g.getConfig('apply.whitespace'));
     const patch = await readApplySource(vfs, ctx, source);
-    const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
-    const actions = await planApply(vfs, root, files);
+    const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd), options);
+    const actions = await planApply(g, commandFileSystem(ctx), vfs, root, files, options);
     if (ctx.assertPortablePaths) {
       const fs = commandFileSystem(ctx);
       await ctx.assertPortablePaths(
@@ -1073,9 +1039,11 @@ async function doApply(
         const error = await unlinkTracked(files, action.filepath, false);
         if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
-        await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
-        if (action.exec) await vfs.chmod(joinPath(root, action.filepath), 0o755);
+        await writeRepoFile(vfs, root, action.filepath, action.content);
+        if (action.exec !== undefined)
+          await vfs.chmod(joinPath(root, action.filepath), action.exec ? 0o755 : 0o644);
       }
+      if (options.verbose) options.notice(`Applied patch ${action.filepath} cleanly.\n`);
     }
     return 0;
   } catch (e) {
@@ -1389,6 +1357,7 @@ interface GitMutationPlan {
 }
 
 type PreparedGitInvocation =
+  | { readonly kind: 'diff'; readonly target: string }
   | { readonly kind: 'checkout'; readonly plan: PreparedCheckoutPlan }
   | { readonly kind: 'checkout-error'; readonly error: unknown }
   | { readonly kind: 'restore'; readonly plan: PreparedRestorePlan }
@@ -1490,6 +1459,24 @@ async function gitMutationPlan(
       intents: [{ kind: 'write', path: joinPath(init.dir, '.git') }],
       verifyRepoRoot: false,
       expectedRepoRoot: null,
+    };
+  }
+  if (sub === 'diff') {
+    const end = args.indexOf('--');
+    let output: string | undefined;
+    try {
+      output = diffOptions(args.slice(1, end < 0 ? undefined : end)).output;
+    } catch {
+      return null;
+    }
+    if (output === undefined) return null;
+    const path = normalizePath(isAbsolute(output) ? output : joinPath(ctx.cwd, output));
+    const physical = commandFileSystem(ctx).canonical(path, true, true);
+    return {
+      intents: [{ kind: 'write', path: physical }],
+      prepared: { kind: 'diff', target: physical },
+      verifyRepoRoot: true,
+      expectedRepoRoot: await findRepoRoot(vfs, ctx.cwd),
     };
   }
   const descriptor = describeRepoMutation(args);
@@ -1709,7 +1696,14 @@ async function runGit(
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':
-        return doDiff(g, args, ctx, mapPathspec);
+        return doDiff(
+          g,
+          root,
+          args,
+          portableCtx,
+          mapPathspec,
+          prepared?.kind === 'diff' ? prepared.target : undefined,
+        );
       case 'branch':
         return doBranch(g, args, ctx);
       case 'checkout':
@@ -1813,7 +1807,7 @@ export async function git(
     // getcwd's: after `cd link` the repository is the one that holds the link's target.
     const start = physicalCwd(commandFileSystem(outer), outer.cwd);
     const parsed = globalOptions(line, start, commandFileSystem(outer), outer.env);
-    args = parsed.args;
+    args = await inputPaths(parsed.args, outer);
     ctx = { ...outer, cwd: parsed.cwd, env: parsed.env, commandConfig: parsed.commandConfig };
   } catch (error) {
     return renderCheckoutError(error, outer);
