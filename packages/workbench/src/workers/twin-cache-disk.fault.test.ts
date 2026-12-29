@@ -74,6 +74,14 @@ function disk() {
       gate = null;
       open();
     },
+    /** Lets go what waits now; what comes after it waits. */
+    resumeOne: () => {
+      const go = open;
+      gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      go();
+    },
     /** The write that waits never ends: its page is gone. */
     drop: () => {
       gate = null;
@@ -193,6 +201,37 @@ it('waits for a disk that still writes past the report time', async () => {
   expect(two.hits).toEqual([]);
   expect(text(two.authority, two.main)).toBe('edited\n');
   await two.leave();
+});
+
+// `fence()` covers the writes before its call alone (`settledBarrier`): an install beside it does not hold it.
+it('gives the package once its own write has landed, whatever is written on beside it', async () => {
+  const files = disk();
+  const one = await page(files, REPORT_MS);
+  one.onTarball(files.pause);
+  const loading = one.load();
+  await pastReport(one.fsSync, loading);
+  let written = 0;
+  const beside = setInterval(() => {
+    one.authority.writeFileSync(
+      `${dirname(one.main)}/beside-${written++}`,
+      encoder.encode('beside'),
+    );
+  }, 5);
+  try {
+    await vi.waitFor(() => expect(written).toBeGreaterThan(3));
+    files.resumeOne();
+    const path = await loading;
+    // The package has landed; what is written beside it is still held.
+    const report = await one.fsSync.flush();
+    const cache = dirname(path);
+    expect(report.anyFailure?.((at) => `${at}/`.startsWith(`${cache}/`))).toBe(false);
+    expect(report.anyFailure?.((at) => at.includes('/beside-'))).toBe(true);
+  } finally {
+    clearInterval(beside);
+  }
+  files.resume();
+  await one.fsSync.fence();
+  await one.leave();
 });
 
 it('refuses with the reason on a disk with no room for the cache; the project goes on and is saved', async () => {
