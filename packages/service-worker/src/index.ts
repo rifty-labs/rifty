@@ -1,4 +1,5 @@
 export { registerServiceWorker } from './register.ts';
+export { ServiceWorkerRegistrationTimeoutError, registerInTime } from './register-in-time.ts';
 export { awaitServiceWorkerReplacement } from './replacement.ts';
 export {
   connectSyncFsBridge,

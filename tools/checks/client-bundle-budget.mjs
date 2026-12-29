@@ -87,7 +87,10 @@
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
-  main: { min: 76_000, gzip: 26_000 },
+  // 2026-12-29, gzip 26_000 → 27_000 (the manager's decision): #2085, a wait for the service worker's registration
+  // that ends (ADR-0642's correction). It runs on the page before any Worker, so no later file can hold it.
+  // Packed 26044 (run 52483246550, job 162365037767). min stays.
+  main: { min: 76_000, gzip: 27_000 },
   // 2026-12-27, gzip 10_000 → 9_300 (the manager's decision): the Worker owner of a preview port is gone
   // (ADR-0123 note). Packed 21716/8433 (probe 52130044347). Room for the preview's HTTP `Origin`, cookies and
   // page script: about 600 gzip by estimate. min stays: ×1.5 of the recorded evidence is 26009.

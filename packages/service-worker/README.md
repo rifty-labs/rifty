@@ -174,8 +174,10 @@ got)` pairs so a host can distinguish frame-skew from routing-skew.
 ### Registration helper
 
 `registerServiceWorker(scriptUrl, options)` wraps `navigator.serviceWorker
-.register` with `statechange` logging, a configurable activation timeout
-(default 30 s), and proper rejection on the `redundant` transition.
+.register` with `statechange` logging, a configurable timeout for the answer and again for the activation
+(default 30 s), and proper rejection on the `redundant` transition. Where `register()` does not answer, an active
+service worker of the same script that speaks this protocol version serves on after 5 s; without one it rejects
+with a `ServiceWorkerRegistrationTimeoutError`, whose `late` is the answer if it still comes.
 
 ## See also
 
