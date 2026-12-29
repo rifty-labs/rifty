@@ -243,8 +243,7 @@ const FAILURES: readonly {
   },
   {
     name: 'a manifest without packages that the installer refuses',
-    damage: ({ write }) =>
-      write('/package.json', '{"private":true,"overrides":{"kleur":{"ms":"2.0.0"}}}\n'),
+    damage: ({ write }) => write('/package.json', '{"private":true,"overrides":{"kleur":2}}\n'),
     says: /package-json\.overrides/,
     fix: ({ write }) => write('/package.json', KLEUR),
   },
