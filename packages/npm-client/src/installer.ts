@@ -392,7 +392,9 @@ export async function install(
       eddyClosureHash = staged.closureHash;
       eddyResolvedAt = staged.resolvedAt;
       eddyResolvedVia = staged.resolvedVia;
-      existingLockfile = staged.lockfile;
+      // The project's keeps its version.
+      const { lockfileVersion } = priorLockfile ?? staged.lockfile;
+      existingLockfile = { ...staged.lockfile, lockfileVersion };
     } else {
       eddyFallbackReason = staged.reason;
       eddyFallbackCause = staged.cause;

@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // v8.getHeapStatistics() has Node's fields as numbers (the harness host
-// installs node:v8's reading; a Worker without one throws, compat process.md).
+// installs node:v8's reading; a Worker without one has NaN for the heap, compat process.md).
 const c: ParityCase = {
   code: `
     const v8 = require('node:v8');

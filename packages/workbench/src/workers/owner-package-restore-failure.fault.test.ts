@@ -303,6 +303,28 @@ it('reopening before the first run restores at open without notifying the closed
   expect(project.onPackagesRestored).not.toHaveBeenCalled();
 });
 
+it('a project locked by npm 7 reopens, and its lock keeps version 2', async () => {
+  const { open, shell, state, tree, write } = await savedProject();
+  const lock = JSON.parse(tree()['/package-lock.json']!);
+  const { version, resolved, integrity } = lock.packages['node_modules/kleur'];
+  const old = {
+    ...lock,
+    lockfileVersion: 2,
+    dependencies: { kleur: { version, resolved, integrity } },
+  };
+  write('/package-lock.json', `${JSON.stringify(old, null, 2)}\n`);
+  const saved = tree();
+  expect(await open()).toMatchObject({ outcome: 'installed' });
+  await state.quiesce();
+  expect(tree()).toEqual(saved);
+
+  expect((await shell.run('npm install ms@2.0.0')).exitCode).toBe(0);
+  await state.quiesce();
+  const now = JSON.parse(tree()['/package-lock.json']!);
+  expect([now.lockfileVersion, Object.keys(now.dependencies)]).toEqual([2, ['kleur', 'ms']]);
+  expect(await open()).toMatchObject({ outcome: 'existing' });
+});
+
 const LOCK = `${ROOT}/package-lock.json`;
 const MS = `${ROOT}/node_modules/ms/index.js`;
 

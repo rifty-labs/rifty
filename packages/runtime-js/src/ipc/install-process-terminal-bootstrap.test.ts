@@ -219,6 +219,26 @@ describe('late Node process terminal bootstrap', () => {
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
   });
 
+  // Node 24.16.0 under a PTY: a child with stdio ['inherit', 'pipe', 'pipe'] hears SIGWINCH too.
+  it('tells a process whose fd 0 alone is the terminal of a resize, once', async () => {
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: false,
+      stderrIsTTY: false,
+      cols: 80,
+      rows: 24,
+    });
+    const events: string[] = [];
+    process.on('SIGWINCH', () => events.push('SIGWINCH'));
+    for (let i = 0; i < 2; i++) {
+      ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
+      await read(ipc);
+    }
+    expect(events).toEqual(['SIGWINCH']);
+  });
+
   it('retains a validated resize that arrives before the late bootstrap', async () => {
     // Fault class: torn-state. Kernel control can race the URL module
     // import; the single process owner must retain the newest grid even while

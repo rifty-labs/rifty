@@ -144,7 +144,7 @@ export function configValue(config: string, key: string, bare = ''): string | un
 }
 
 /** Of 32 bits; NaN: it does not fit; undefined: it is none. */
-function integer(value: string): number | undefined {
+export function integer(value: string): number | undefined {
   const [, sign, octal, digits, unit] =
     /^\s*([-+]?)(?:(0[0-7]*)|(0x[\da-f]+|[1-9]\d*))([kmg]?)$/i.exec(value) ?? [];
   if (unit === undefined) return undefined;

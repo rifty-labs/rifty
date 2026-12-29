@@ -161,14 +161,15 @@ describe('first-install lockfile Contract+RED', () => {
     expect(locked.firstMaterialization).toEqual({ kind: 'install', lockfile: lock() });
   });
 
-  it('carries the lockfile across the owner wire', () => {
-    const definition = definePlaygroundProject(lockedPlan(lock()), URL_CONTEXT);
+  it.each([2, 3])('carries a lockfile of version %i across the owner wire', (version) => {
+    const text = lock(undefined, version);
+    const definition = definePlaygroundProject(lockedPlan(text), URL_CONTEXT);
     const owner = inspectPlaygroundProjectDefinitionWire(
       structuredClone(playgroundProjectDefinitionWire(definition)),
       URL_CONTEXT,
     );
 
-    expect(owner.firstMaterialization).toEqual({ kind: 'install', lockfile: lock() });
+    expect(owner.firstMaterialization).toEqual({ kind: 'install', lockfile: text });
   });
 
   it.each([
@@ -190,11 +191,6 @@ describe('first-install lockfile Contract+RED', () => {
         optionalDependencies: { fsevents: '^2.3.3' },
       }),
       'plan.firstMaterialization.lockfile does not satisfy the plan\'s package.json: optionalDependencies.fsevents is absent in package.json, "^2.3.3" in the lock',
-    ],
-    [
-      'lockfileVersion 2 (rifty replays v3 only)',
-      lock(undefined, 2),
-      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): lockfileVersion is 2',
     ],
     [
       'lockfileVersion 1',

@@ -1164,8 +1164,8 @@ function corruptNodeCliEvalEntry(
     case 'program-node-serve':
       launch.nodeServe = false;
       break;
-    case 'program-ipc':
-      launch.ipc = 'none';
+    case 'invalid-ipc':
+      launch.ipc = 'raw';
       break;
   }
   return {

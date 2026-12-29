@@ -28,7 +28,7 @@ export type NodeCliEvalBootstrapFault =
   | 'exec-argv-last-not-string'
   | 'program-bin'
   | 'program-node-serve'
-  | 'program-ipc';
+  | 'invalid-ipc';
 
 export interface NodeCliEvalPreviewExpectation {
   readonly port: number;

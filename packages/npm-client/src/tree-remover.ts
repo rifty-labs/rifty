@@ -39,7 +39,14 @@ export async function treeRemover(
   locks: readonly (Lockfile | null)[],
   host: Pick<InstallScriptHost, 'remove' | 'rename'> | undefined,
 ): Promise<TreeRemover> {
-  const targets = await linkTargets(vfs, cwd, locks);
+  const given = new Set(
+    locks.flatMap((lock) =>
+      Object.entries(lock?.packages ?? {}).flatMap(([path, { link, resolved, integrity }]) =>
+        !link && (resolved || integrity) ? [path] : [],
+      ),
+    ),
+  );
+  const targets = await linkTargets(vfs, cwd, locks, given);
   const linked = locks.flatMap((lock) =>
     Object.values(lock?.packages ?? {}).flatMap(({ link, resolved }) =>
       link && resolved ? [resolved] : [],
@@ -63,9 +70,13 @@ export async function treeRemover(
       first < parts.length - 1 &&
       !path.startsWith('../') &&
       normalizePath(path) === path &&
+      // The store of another installer is not ours; all inside a package of the registry's is.
       parts.every(
         (name, index) =>
-          parts[index - 1] !== 'node_modules' || !name.startsWith('.') || OWN_ENTRY.test(name),
+          parts[index - 1] !== 'node_modules' ||
+          !name.startsWith('.') ||
+          OWN_ENTRY.test(name) ||
+          parts.some((_, end) => end < index && given.has(parts.slice(0, end).join('/'))),
       );
     if (!isInside) throw refusal(path, 'it is not in a node_modules of the project');
     // Above the first `node_modules` the user keeps directories as they like.
@@ -113,22 +124,20 @@ const refusal = (path: string, why: string): Error =>
     path,
   });
 
-/** By the locks, and by the links at the top of each `node_modules` they name. */
+/** By the locks, and by the links at the top of each `node_modules` they name; not `given`: the registry's. */
 async function linkTargets(
   vfs: Vfs,
   cwd: string,
   locks: readonly (Lockfile | null)[],
+  given: ReadonlySet<string>,
 ): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
-  const given = new Set<string>();
   const modules = new Set(['node_modules']);
   for (const lock of locks)
-    for (const [path, entry] of Object.entries(lock?.packages ?? {})) {
-      if (entry.link) {
-        if (!entry.resolved) continue;
-        found.add(entry.resolved);
-        modules.add(`${entry.resolved}/node_modules`);
-      } else if (entry.resolved || entry.integrity) given.add(path);
+    for (const entry of Object.values(lock?.packages ?? {})) {
+      if (!entry.link || !entry.resolved) continue;
+      found.add(entry.resolved);
+      modules.add(`${entry.resolved}/node_modules`);
     }
   const root = joinPath(cwd, '.');
   const follow = async (dir: string, name: string) => {

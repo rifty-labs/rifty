@@ -26,6 +26,7 @@ from test RESULTS is tracked in `docs/backlog/toolchain-build/compat-matrix-test
 - [vitest.md](./vitest.md) — `vitest run` for exactly vitest 4.1.11 on Vite 8.4.1 in the browser shell (COI), both pools; unclaimed modes and versions stay loud or ⚠️
 - [shell.md](./shell.md) — `@riftydev/shell` command language: bash's lines with redirects, heredocs, `$(…)`, `${X:-y}`, `$((…))`, `if`, `case`, loops, `[`, `export`, `set -e`, functions, `eval` and `source`; `[[` and arrays stay loud
 - [process.md](./process.md) — process lifecycle / event-loop drain + the drain-cap divergence (ADR-0152); the terminal `node <file>` command + its gaps (ADR-0155/0157)
+- [test.md](./test.md) — `node:test` and `node --test`: Node's own runner (ADR-0700); coverage, snapshots, watch and module mocks refused
 - [isolate-host.md](./isolate-host.md) — `@riftydev/isolate-host` `runCode` in a V8 isolate (ADR-0557): parity corpus, limits, declared ceilings; custom embedders of `@riftydev/isolate-guest` (ADR-0558)
 - [wasi.md](./wasi.md) — WASI preview1 syscall surface (`@riftydev/runtime-wasi`)
 - [incompatible-packages.md](./incompatible-packages.md) — packages rifty can't run (native deps)

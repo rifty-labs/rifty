@@ -18,7 +18,7 @@ test("every builtin of a program links Node's names", async ({ page }) => {
     const listed = await execLine(page, 'node list.cjs');
     expect(listed.exit, listed.out).toBe(0);
     const modules = JSON.parse(/\[".*"\]/u.exec(listed.out)![0]) as string[];
-    const files = nodeBuiltinNamesProgram(modules.map((id) => id.replace(/^node:/u, '')));
+    const files = nodeBuiltinNamesProgram(modules);
     for (const [name, text] of Object.entries(files)) await write(name, text);
     await write(
       'print.mjs',

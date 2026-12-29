@@ -2,8 +2,9 @@
 /**
  * The frontend-build set's no-COI toolchain (epic no-coi-composable-sandbox, map item 5), what its
  * entries share: base + child processes + threads (readline and web streams left out:
- * `readlineAbsent`, `webStreamsAbsent`), zlib or its absence as the entry hands it. The Worker's
- * dispatch is stock's (`startNoCoiWorker`); its owner is the core with the set's own composition
+ * `readlineAbsent`, `webStreamsAbsent`), zlib or its absence as the entry hands it. Composed from
+ * package entries only, as a host on published packages writes it (map item 7): the Worker's
+ * dispatch (`startNoCoiWorker`, stock's too), the owner core with the set's own composition
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in the
  * owner's rows. OPFS storage left with row 6, the project command with row 5 (an entry may hand it),
@@ -18,19 +19,17 @@
  * parts, the program's and the child's against them (ADR-0622). On the dev server this module is one
  * more request per realm, before the dispatch; bundled, it is inlined: 0 files.
  */
-import type { BuiltinGroup } from '../../../packages/io/src/index.ts';
+import type { BuiltinGroup } from '@riftydev/io';
 import type {
   NoCoiCapability,
   NoCoiOwnerComposition,
-} from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';
-import { startNoCoiWorker } from '../../../packages/workbench/src/workers/no-coi-worker.ts';
+} from '@riftydev/workbench/internal/no-coi/owner';
+import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
 
 /** The shell, where an entry composes it: the project command and the shell's Node part. */
 export interface SetShell {
   readonly projectCommand: NonNullable<NoCoiOwnerComposition['projectCommand']>;
-  readonly shell: () => Promise<
-    typeof import('../../../packages/workbench/src/workers/no-coi-project-shell.ts')
-  >;
+  readonly shell: () => Promise<typeof import('@riftydev/workbench/internal/no-coi/shell')>;
 }
 
 /**
@@ -58,9 +57,7 @@ export function startFrontendBuildSet(
       startFrontendBuildChild(group, installShell);
     },
     owner: async () => {
-      const { startNoCoiOwner } = await import(
-        '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
-      );
+      const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
       // The core's static graph has loaded: what the owner requested before this is its start graph
       // (the set spec); its composition's `import()`s all come after.
       performance.mark('rifty-set-owner-static-graph');
@@ -87,7 +84,10 @@ export function startFrontendBuildSet(
         // No `projectCommand` unless the entry composes the shell (row 5): `project.run` refuses naming 'shell'.
         projectCommand: shell?.projectCommand,
         // No twin preparation (row 7): its absence, refusing by name where a package needs a twin.
-        twins: Object.assign(() => import('./no-coi-twins-absent.ts'), { absent: true } as const),
+        twins: Object.assign(
+          () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
+          { absent: true } as const,
+        ),
         // No `opfs` (row 6): storage runs in memory.
         opfs: undefined,
       });
