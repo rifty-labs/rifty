@@ -1,0 +1,1 @@
+- A redirect to `https://localhost:<port>` of the project leads to that port's preview, as one to `http:` does, when the server there has TLS.

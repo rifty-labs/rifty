@@ -29,6 +29,10 @@ injected script) dispose of it without replying. BroadcastChannel gives no
 delivery receipt. Even two live endpoints hit this (`provenance-lie`).
 The death of a server's process is told by its lock (ADR-0189 §6).
 
+What the client sends then is dropped. A server writes its 101, a text and Close 4001 at once; a client
+(`ws`, the global `WebSocket`) that calls `send('login')` in `open` reaches it in Node, not here, and its
+`close(3001)` there is told to the server as 1000 (review of the global `WebSocket`, 2026-12-28).
+
 The synthetic echo tells the server it was answered. In the probe
 above, retain `peer` without calling `peer.destroy()`. A raw client
 that drains the server Close and never replies or ends stays open.

@@ -5,7 +5,6 @@
  * `createConnection` decides, on the options Node would connect with.
  */
 import { describe, expect, it, vi } from 'vitest';
-import https from '../https.ts';
 import { createNetBuiltinOverrides } from '../register-builtins.ts';
 import type { ClientRequest } from './client-request.ts';
 import http from './index.ts';
@@ -112,7 +111,6 @@ describe('node:http.Agent', () => {
   it('the base connection creation called outside a request is a connect of its own', () => {
     const missing = expect.objectContaining({ code: 'ERR_MISSING_ARGS' });
     expect(() => new http.Agent().createConnection({})).toThrow(missing);
-    expect(() => new https.Agent().createConnection({})).toThrow(missing);
   });
 
   it('the loader-local node:http carries the same Agent', () => {

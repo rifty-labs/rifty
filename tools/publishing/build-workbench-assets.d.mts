@@ -39,12 +39,15 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-domain.js'
       | 'node-members.js'
       | 'node-sockets.js'
+      | 'node-websocket.js'
       | 'node-glob.js'
+      | 'node-test.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
       | 'parcel-watcher.js'
       | 'fs-cp.js'
       | 'watch-mode.js'
+      | 'node-options.js'
       | 'node-source-map.js',
       string
     >

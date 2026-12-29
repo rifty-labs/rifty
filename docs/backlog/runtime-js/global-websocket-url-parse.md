@@ -31,7 +31,9 @@ rifty, the same calls, all four realms alike:
   'ftp' is not allowed.").
 - `http://127.0.0.1:1/` → `ws://127.0.0.1:1/` in both.
 
-Dedup: `global-websocket-text-bom`, `net/global-websocket-loopback` (routing, not parsing): no URL-parse item.
+A URL with a loopback host is undici's to parse since `node-websocket.js` (ADR-0640): these are left to the browser's class.
+
+Dedup: `global-websocket-text-bom`: no URL-parse item.
 
 ## Next
 

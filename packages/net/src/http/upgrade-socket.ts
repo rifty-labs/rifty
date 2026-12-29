@@ -1,6 +1,6 @@
 import { Buffer, Duplex, NotImplementedError, deferTask, unpooledConcat } from '@riftydev/io';
 import { unpooledCopy } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { bindFrame, clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { parseError } from './client-headers.ts';
@@ -21,6 +21,8 @@ export interface WebSocketBridgeFrame {
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
+  /** On `open` of a page: it says `wss:`, and not after its site. */
+  tls?: boolean;
   /** The path as the client wrote it; a page's client has only its URL. */
   target?: string;
   /** On `open`; none: `GET`, a browser's. */

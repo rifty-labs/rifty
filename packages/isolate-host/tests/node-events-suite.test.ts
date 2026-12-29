@@ -21,6 +21,13 @@ import {
 } from './node-events-suite.ts';
 import { inSandboxWritten } from './package-closure.ts';
 
+// Node's reporter prints no duration that is 0; the clock of a page without isolation steps by 0.1 ms.
+it('the mask takes a line with its duration and one without for the same', () => {
+  const of = (stdout: string) => masked({ exitCode: 0, stdout, stderr: '' }, 'any.mjs', '/ev/');
+  expect(of('  \u2714 a (0.1ms)\n\u2714 b (12ms)\n')).toEqual(of('  \u2714 a\n\u2714 b\n'));
+  expect(of('\u2714 a (0.1ms)\n')).not.toEqual(of('\u2716 a (0.1ms)\n'));
+});
+
 describe("Node's own events tests: the isolate gives live Node's outcome", () => {
   const files = suiteFiles();
   for (const file of RUN) {

@@ -269,6 +269,25 @@ describe('webSocketBridgeClientScript', () => {
     }
   });
 
+  it("connects by the browser's timers when the page's program has a fake clock", async () => {
+    const { win, restore } = installWindow();
+    const { setTimeout, clearTimeout } = globalThis;
+    try {
+      new Function(webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] }))();
+      Object.assign(globalThis, { setTimeout: () => 0, clearTimeout: () => {} });
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9022/missing');
+      const code = await new Promise((resolve) => {
+        ws.addEventListener('close', (e) => resolve((e as CloseEvent).code), { once: true });
+        setTimeout(resolve, 5_000, 'no answer');
+      });
+      expect(code).toBe(1006);
+    } finally {
+      Object.assign(globalThis, { setTimeout, clearTimeout });
+      restore();
+    }
+  });
+
   it('throws InvalidStateError when send() is called before OPEN', () => {
     const { win, restore } = installWindow();
 
@@ -534,6 +553,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly url?: string;
     readonly protocols?: readonly string[];
     readonly headers?: readonly string[];
+    readonly tls?: boolean;
   }
 
   function ackingPeer(guestPort: number): {
@@ -906,8 +926,9 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         ws.close();
       }
       const headers = ['Origin', 'http://localhost:9042'];
+      // The scheme of the site: it tells nothing of the server.
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers, tls: false }),
       ]);
       expect(other.opens).toEqual([
         expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
@@ -919,52 +940,55 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('refuses `wss:` on a site without TLS: no server of a project has it', async () => {
+  // webpack-dev-server writes it into its client with `--server-type https`.
+  it('tells the server of `wss:` on a site without TLS', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9046/' });
-    const peer = ackingPeer(9046);
+    const [own, other] = [ackingPeer(9046), ackingPeer(9056)];
 
     try {
       new Function(webSocketBridgeClientScript({ previewPort: 9046 }))();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
-      for (const url of ['wss://localhost:9046/', 'wss://localhost:5174/']) {
+      for (const url of ['wss://localhost:9046/ws', 'wss://localhost:9056/ws']) {
         const ws = new BrowserWebSocket(url);
-        const told: string[] = [];
-        ws.addEventListener('error', () => told.push('error'));
-        const closed = new Promise<number>((resolve) =>
-          ws.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
-        );
-        expect(await closed).toBe(1006);
-        expect(told).toEqual(['error']);
+        await expect(openOrClose(ws), url).resolves.toBe('open');
+        ws.close();
       }
-      expect(peer.opens).toEqual([]);
+      expect(own.opens).toMatchObject([{ url: 'ws://localhost:9046/ws', tls: true }]);
+      expect(other.opens).toMatchObject([{ url: 'ws://localhost:9056/ws', tls: true }]);
     } finally {
-      peer.close();
+      own.close();
+      other.close();
       restore();
     }
   });
 
-  it('bridges the full loopback family like the http server predicate (127/8, [::1], 0.0.0.0)', async () => {
+  it('bridges every host that is the project itself, by the rule of a request (loopbackHost)', async () => {
     const { win, restore } = installWindow({
       hostname: 'rifty.example',
       pathname: '/preview/9044/',
     });
     const peer = ackingPeer(9054);
+    const urls = [
+      'localhost',
+      'localhost.',
+      '127.0.0.5',
+      '0.0.0.0',
+      '[::1]',
+      '[::]',
+      '[::ffff:0:0]',
+    ].map((host) => `ws://${host}:9054/a`);
 
     try {
       const script = webSocketBridgeClientScript({ previewPort: 9044 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
-      for (const url of ['ws://127.0.0.5:9054/a', 'ws://[::1]:9054/b', 'ws://0.0.0.0:9054/c']) {
+      for (const url of urls) {
         const ws = new BrowserWebSocket(url);
         await expect(openOrClose(ws), url).resolves.toBe('open');
         ws.close();
       }
-      expect(peer.opens.map((f) => f.url)).toEqual([
-        'ws://127.0.0.5:9054/a',
-        'ws://[::1]:9054/b',
-        'ws://0.0.0.0:9054/c',
-      ]);
+      expect(peer.opens.map((f) => f.url)).toEqual(urls);
     } finally {
       peer.close();
       restore();

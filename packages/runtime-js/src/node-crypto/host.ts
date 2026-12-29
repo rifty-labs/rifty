@@ -10,6 +10,8 @@ interface Exports {
   readonly memory: WebAssembly.Memory;
   readonly _initialize: () => void;
   readonly initialize: (target: number) => void;
+  readonly initialize_tls: (tlsWrap: number, jsStream: number) => void;
+  readonly run_immediate: (run: number) => void;
   readonly invoke: (callback: number, args: number, length: number, construct: boolean) => number;
   readonly run_work: (work: number) => void;
   readonly release: (native: number) => void;
@@ -22,12 +24,27 @@ const NOTHING = new Uint8Array(0);
 const PERSISTENT = 0x80000000;
 const WASI_EBADF = 8;
 
-/** `internalBinding('crypto')` over one instance of the module. */
-export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCryptoDeps): object {
+/** What the bindings here share with the library over them. */
+export interface HostDeps extends NodeCryptoDeps {
+  /** `internalBinding('symbols')`, those C++ names. */
+  readonly symbols: Record<string, symbol>;
+  /** `internalBinding('stream_wrap').streamBaseState` */
+  readonly streamBaseState: Int32Array;
+}
+
+/** `internalBinding`'s `crypto`, `tls_wrap` and `js_stream` over one instance of the module. */
+export function createCryptoBinding(
+  module: WebAssembly.Module,
+  deps: HostDeps,
+): { readonly crypto: object; readonly tls_wrap: object; readonly js_stream: object } {
   const { Buffer, types } = deps;
   // node-host.h's first handles, same order; a call from JS truncates back to what it found.
   const table: unknown[] = [undefined, undefined, null, true, false, Object.prototype];
   const persistent: unknown[] = [];
+  /** Freed places of `persistent`. */
+  const vacant: number[] = [];
+  /** Internal fields: values, and pointers into the module. */
+  const fields = new WeakMap<object, unknown[]>();
   const natives = new WeakMap<object, number>();
   const wrappers = new Map<number, WeakRef<object>>();
   let thrown: { readonly error: unknown } | undefined;
@@ -197,6 +214,11 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     read_bytes(handle: number, pointer: number): void {
       memory().set(viewed(at(handle)), pointer >>> 0);
     },
+    write_bytes(handle: number, pointer: number): void {
+      const to = viewed(at(handle));
+      const start = pointer >>> 0;
+      to.set(memory().subarray(start, start + to.length));
+    },
     new_array_buffer(pointer: number, length: number): number {
       const start = pointer >>> 0;
       return push(
@@ -244,10 +266,15 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       return push(error);
     },
     new_class(callback: number): number {
+      // One that only C++ makes instances of.
+      if (callback === 0) return push(class {});
       const cls: Fn = function (...args) {
         bound(cls, callback, this, args, true);
       };
       return push(cls);
+    },
+    class_name(cls: number, name: number): void {
+      Object.defineProperty(at(cls), 'name', { value: at(name), configurable: true });
     },
     new_method: (callback: number) => push(method(callback)),
     set_method(target: number, name: number, callback: number): void {
@@ -259,8 +286,13 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         key === 'run' ? jobRun(callback) : method(callback);
     },
     set_proto_getter(cls: number, name: number, getter: number): void {
+      const read = at(getter) as Fn;
       Object.defineProperty((at(cls) as { prototype: object }).prototype, at(name) as string, {
-        get: at(getter) as () => unknown,
+        get() {
+          // V8 checks the signature.
+          if (!natives.has(this)) throw new TypeError('Illegal invocation');
+          return Reflect.apply(read, this, []);
+        },
       });
     },
     // A proxy's `getPrototypeOf` may throw.
@@ -279,7 +311,72 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       const args = list(pointer, length);
       return guarded(() => Reflect.construct(at(callee) as Fn, args));
     },
-    persist: (handle: number) => PERSISTENT + persistent.push(at(handle)) - 1,
+    set_proto_accessor(cls: number, name: number, getter: number, setter: number): void {
+      Object.defineProperty((at(cls) as { prototype: object }).prototype, at(name) as string, {
+        get: at(getter) as () => unknown,
+        set: at(setter) as (value: unknown) => void,
+      });
+    },
+    set_proto_value(cls: number, name: number, value: number): void {
+      (at(cls) as { prototype: Record<string, unknown> }).prototype[at(name) as string] = at(value);
+    },
+    inherit(cls: number, parent: number): void {
+      const prototypes = [cls, parent].map((c) => (at(c) as { prototype: object }).prototype);
+      Object.setPrototypeOf(prototypes[0] as object, prototypes[1] as object);
+    },
+    new_with: (cls: number) => push(Object.create((at(cls) as { prototype: object }).prototype)),
+    persist(handle: number): number {
+      const value = at(handle);
+      const place = vacant.pop() ?? persistent.length;
+      persistent[place] = value;
+      return PERSISTENT + place;
+    },
+    unpersist(handle: number): void {
+      const place = (handle >>> 0) - PERSISTENT;
+      persistent[place] = undefined;
+      vacant.push(place);
+    },
+    symbol(name: number): number {
+      const found = deps.symbols[text(name)];
+      return found ? push(found) : node.fail(name, 0, 0);
+    },
+    new_date: (ms: number) => push(new Date(ms)),
+    has: (object: number, key: number) =>
+      at(guarded(() => (at(key) as string) in (at(object) as object))) === true ? 1 : 0,
+    string_length: (handle: number) => (at(handle) as string).length,
+    field: (object: number, index: number) => push(fields.get(at(object) as object)?.[index]),
+    set_field(object: number, index: number, value: number): void {
+      node.set_pointer(object, index, at(value));
+    },
+    pointer: (object: number, index: number) =>
+      (fields.get(at(object) as object)?.[index] as number | undefined) ?? 0,
+    set_pointer(object: number, index: number, value: unknown): void {
+      const owner = at(object) as object;
+      const list = fields.get(owner) ?? [];
+      list[index] = value;
+      fields.set(owner, list);
+    },
+    stream_state(index: number, value: number): void {
+      deps.streamBaseState[index] = value;
+    },
+    uncaught(handle: number): void {
+      const error = at(handle);
+      deps.schedule(() => {
+        throw error;
+      });
+    },
+    now: () => deps.now(),
+    immediate(run: number): void {
+      deps.schedule(() => {
+        const mark = table.length;
+        try {
+          enter(() => wasm.run_immediate(run));
+        } finally {
+          table.length = mark;
+        }
+        rethrow();
+      });
+    },
     wrap(object: number, native: number): void {
       const wrapper = at(object) as object;
       natives.set(wrapper, native);
@@ -352,10 +449,11 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
 
   const wasm = new WebAssembly.Instance(module, imports).exports as unknown as Exports;
   wasm._initialize();
-  const binding = {};
-  table.push(binding);
-  wasm.initialize(table.length - 1);
+  const bindings = { crypto: {}, tls_wrap: {}, js_stream: {} };
+  table.push(bindings.crypto, bindings.tls_wrap, bindings.js_stream);
+  wasm.initialize(6);
+  wasm.initialize_tls(7, 8);
   table.length = 6;
   rethrow();
-  return binding;
+  return bindings;
 }

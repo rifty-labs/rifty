@@ -28,9 +28,11 @@ const WHOLE: Record<string, string> = {
   assert: 'node-assert.js',
   cluster: 'node-members.js',
   domain: 'node-domain.js',
+  // Behind `assert`, whose file it reads too.
+  'node:test': 'node-test.js',
 };
 /** A file is read once a realm: whoever else reads one of these must come before those that are in it. */
-const LAST = [...Object.keys(WHOLE), 'assert/strict'];
+const LAST = [...Object.keys(WHOLE), 'assert/strict', 'node:test/reporters'];
 
 it('an import of a builtin reads no file of its members; the use of the name does', async () => {
   const vfs = new MemoryFsSync();
@@ -49,7 +51,8 @@ export const use = () => [new BlockList().rules, all.BlockList === BlockList];
   const others = [...listBuiltins()].filter((name) => !LAST.includes(name) && name !== 'dgram');
   for (const name of [...others, ...LAST]) {
     const before = reads.length;
-    await loader.import(`node:${name}`, '/work/entry.mjs');
+    // Some are registered with the prefix: `node:test`, `node:sqlite`.
+    await loader.import(`node:${name.replace(/^node:/, '')}`, '/work/entry.mjs');
     if (reads.length > before) read[name] = reads.slice(before).join();
   }
   expect(read).toEqual(WHOLE);
@@ -59,4 +62,25 @@ export const use = () => [new BlockList().rules, all.BlockList === BlockList];
   expect(before).toBe(Object.keys(WHOLE).length);
   expect(use()).toEqual([[], true]);
   expect(reads.slice(before)).toEqual(['node-sockets.js']);
+});
+
+// How Vite and Prettier import it: each form takes the value of every name of `process`.
+it('an import of node:process does not read the options; a look at the allowed flags does', async () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/work/vite.mjs': "import process$1 from 'node:process';\nexport default process$1.cwd;",
+    '/work/prettier.mjs': "import process2 from 'process';\nexport default process2.argv;",
+    '/work/names.mjs':
+      "import * as all from 'node:process';\nimport { cwd, allowedNodeEnvironmentFlags as flags } from 'process';\nexport default () => [all.allowedNodeEnvironmentFlags === flags, flags.has('--no-warnings')];",
+  });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const before = reads.length;
+  await loader.import('./vite.mjs', '/work/entry.mjs');
+  await loader.import('./prettier.mjs', '/work/entry.mjs');
+  const { default: look } = (await loader.import('./names.mjs', '/work/entry.mjs')) as {
+    default(): unknown;
+  };
+  expect(reads.slice(before)).toEqual([]);
+  expect(look()).toEqual([true, true]);
+  expect(reads.slice(before)).toEqual(['node-options.js']);
 });

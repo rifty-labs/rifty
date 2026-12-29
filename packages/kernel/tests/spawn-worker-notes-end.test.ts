@@ -3,7 +3,7 @@
  * to outlive that Worker's termination notice. The Worker is the one stand-in (Node has no DOM Worker).
  */
 import { realmRecord } from '@riftydev/io';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { KERNEL_LAST_WORKER_END_KEY, lastWorkerEnd } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
@@ -77,4 +77,16 @@ it('the later of two ends is the one noted', () => {
   const before = performance.now();
   second.terminate();
   expect(lastWorkerEnd()).toBeGreaterThanOrEqual(Math.max(between, before));
+});
+
+it("the moment is the machine's under a program's fake clock", () => {
+  const handle = spawn(100);
+  const before = performance.now();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(-1);
+  try {
+    handle.terminate();
+  } finally {
+    clock.mockRestore();
+  }
+  expect(lastWorkerEnd()).toBeGreaterThanOrEqual(before);
 });

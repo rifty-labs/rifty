@@ -11,6 +11,7 @@ import { createReplicaPair } from './opfs-replica.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { OpfsVfs, acquireOpfsRoot } from './opfs.ts';
 import type { VfsStorageOptions } from './storage-options.ts';
+import { setStoreSpace, siteStorageSpace } from './store-space.ts';
 import { setSyncMirror } from './sync-mirror.ts';
 import type { Vfs } from './types.ts';
 
@@ -50,6 +51,7 @@ export async function installOpfsFs(
   if (layout === 'replica') {
     const pair = await createReplicaPair(mount, options);
     setSyncMirror(pair.fsSync, { async: pair.vfs });
+    setStoreSpace(siteStorageSpace());
     return pair;
   }
   const vfs = new OpfsVfs(mount);
@@ -59,6 +61,7 @@ export async function installOpfsFs(
   // `OpfsVfs` into `opfs-sync.ts`.
   const fsSync = await OpfsFsSync.init(vfs, mount, { ioReportTimeoutMs });
   setSyncMirror(fsSync, { async: vfs });
+  setStoreSpace(siteStorageSpace());
   return { vfs, fsSync };
 }
 

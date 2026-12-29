@@ -1,14 +1,14 @@
 import { decompressHost, fetchHost } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
-import { VfsError, dirname } from '@riftydev/vfs/internal';
+import { dirname } from '@riftydev/vfs/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
 import { sha256Identity } from '../glue/dep-snapshot.ts';
-import { lstatOrNull } from '../glue/vfs-entries.ts';
+import { readonlyMount } from './readonly-mount.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
 const decodedSize = 13_103_076;
-const digest = 'sha256:bbdae7afcfbc38ea9424759c2bb899db5af82053739a88e783ef0c9084d1e0da';
+const digest = 'sha256:08b18c5648d656964ecdab01a848ba21200a9f15c936821d5953719c8720dc46';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';
@@ -94,7 +94,13 @@ export async function fetchNpmImage(
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.
-export function npmMount(store: FsSync, image: FsSync, base = '', commands = true) {
+export function npmMount(
+  store: FsSync,
+  image: FsSync,
+  base = '',
+  commands = true,
+  project?: string,
+) {
   const bin = base + BIN;
   const modules = base + MODULES;
   const roots = [`${modules}/npm`, ...(commands ? [`${bin}/npm`, `${bin}/npx`] : [])];
@@ -107,52 +113,5 @@ export function npmMount(store: FsSync, image: FsSync, base = '', commands = tru
     `${base}/usr/local/lib`,
     modules,
   ]);
-  for (const path of parents) {
-    const prior = lstatOrNull(store, path);
-    if (prior && !prior.isDirectory) throw new Error(`${label}: not a directory: ${path}`);
-  }
-  for (const path of roots) {
-    if (lstatOrNull(store, path)) throw new Error(`${label}: path already exists: ${path}`);
-  }
-  const owns = (path: string) => roots.some((root) => path === root || path.startsWith(`${root}/`));
-  const virtual = (path: string) => parents.has(path) && !store.existsSync(path);
-  return {
-    virtual,
-    source: (path: string) => (owns(path) || virtual(path) ? image : store),
-    readdir(path: string) {
-      if (!parents.has(path) || virtual(path)) return this.source(path).readdirSync(path);
-      const entries = new Map(image.readdirSync(path).map((entry) => [entry.name, entry]));
-      for (const entry of store.readdirSync(path)) entries.set(entry.name, entry);
-      return [...entries.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    },
-    // Both stores name the destination on a missing parent. Only that miss precedes
-    // creation: source, claim and backend refusals must leave the prefix virtual.
-    create<T>(path: string, apply: () => T): T {
-      try {
-        return apply();
-      } catch (error) {
-        if (!(error instanceof VfsError && error.code === 'ENOENT' && error.path === path))
-          throw error;
-        const dir = parents.has(path) ? path : dirname(path);
-        if (!virtual(dir)) throw error;
-        store.mkdirSync(dir, { recursive: true });
-        return apply();
-      }
-    },
-    protect(path: string, destructive: boolean) {
-      if (owns(path) || (destructive && parents.has(path)))
-        throw new VfsError('EROFS', path, `EROFS: read-only ${label}: ${path}`);
-    },
-    copy(from: string, to: string, follow: boolean) {
-      if (!owns(from)) return false;
-      const stat = image.lstatSync(from);
-      if (!follow && stat.isSymbolicLink) {
-        const prior = lstatOrNull(store, to);
-        if (prior?.isDirectory) throw new VfsError('EISDIR', to);
-        if (prior) store.rmSync(to, {});
-        store.symlinkSync(image.readlinkSync(from), to);
-      } else store.writeFileSync(to, new Uint8Array(image.readFileBytesSync(from)), stat.mode);
-      return true;
-    },
-  };
+  return readonlyMount(store, image, base, parents, roots, label, project);
 }

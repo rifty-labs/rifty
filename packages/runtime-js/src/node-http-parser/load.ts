@@ -1,13 +1,15 @@
 /**
- * Node's HTTP parser and the socket half of its client, `http-parser.wasm`: a file read by the first
- * request over a socket of the program's own, or the first `require('_http_common')` (ADR-0640,
- * ADR-0705). Built by `tools/publishing/generate-node-http-parser.mjs`.
+ * Node's HTTP parser, the socket half of its client and its server's connection, `http-parser.wasm`: a
+ * file read by the first request over a socket of the program's own, the first connection of an
+ * `http.Server` that is bytes, or the first `require('_http_common')` (ADR-0640, ADR-0705). Built by `tools/publishing/generate-node-http-parser.mjs`.
  */
 import {
   Buffer,
   type HttpParserFile,
   type HttpParserHost,
   NotImplementedError,
+  deferPending,
+  isLoopbackHost,
   primordials,
   rootStreamTick,
 } from '@riftydev/io';
@@ -27,7 +29,12 @@ interface Shared {
   readonly Instance: typeof Instance;
   readonly NotImplementedError: typeof NotImplementedError;
   readonly asyncContext: typeof asyncContext;
+  readonly isLoopbackHost: typeof isLoopbackHost;
   readonly nextTick: typeof rootStreamTick;
+  /** `uv_hrtime`, in milliseconds. */
+  readonly now: () => number;
+  /** Behind every tick and promise job of this turn, ahead of timers. */
+  readonly deferPending: typeof deferPending;
   readonly primordials: typeof primordials;
   readonly runInFrame: typeof runInFrame;
 }
@@ -37,7 +44,10 @@ const shared: Shared = {
   Instance,
   NotImplementedError,
   asyncContext,
+  isLoopbackHost,
   nextTick: rootStreamTick,
+  now: performance.now.bind(performance),
+  deferPending,
   primordials,
   runInFrame,
 };

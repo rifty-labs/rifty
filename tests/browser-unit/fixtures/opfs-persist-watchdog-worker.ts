@@ -1,6 +1,10 @@
 /// <reference lib="webworker" />
 
+import { riftyLoaded } from './faked-realm-timers.ts';
+
 import { OpfsFsSync, OpfsVfs } from '@riftydev/vfs';
+
+riftyLoaded();
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
 const PRODUCTION_WATCHDOG_MS = 30_000;

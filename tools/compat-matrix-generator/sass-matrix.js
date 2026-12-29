@@ -23,6 +23,12 @@ function sassPolicyArray(value, label) {
   return value;
 }
 
+function sassSurfaceStatus(value, label) {
+  if (value === 'supported') return '✅';
+  if (value === 'partial') return '⚠️';
+  throw new Error(`sass-embedded policy: ${label} must be supported or partial`);
+}
+
 function buildSassMatrix(policyValue) {
   const policy = sassPolicyRecord(policyValue, 'root');
   if (policy.schema !== 1) throw new Error('sass-embedded policy: schema must be 1');
@@ -33,21 +39,16 @@ function buildSassMatrix(policyValue) {
     throw new Error('sass-embedded policy: state must be contract-red or final-green');
   }
   const finalGreen = policy.state === 'final-green';
-  const version = sassPolicyString(policy.version, 'version');
-  const source = sassPolicyRecord(policy.source, 'source');
-  const sourcePackage = sassPolicyString(source.package, 'source.package');
-  const sourceVersion = sassPolicyString(source.version, 'source.version');
-  const admission = sassPolicyRecord(policy.admission, 'admission');
-  if (admission.kind !== 'exact-only') {
-    throw new Error('sass-embedded policy: admission.kind must be exact-only');
-  }
-  sassPolicyString(admission.unsupportedFeature, 'admission.unsupportedFeature');
+  const source = sassPolicyString(policy.source, 'source');
+  const proven = sassPolicyArray(policy.provenVersions, 'provenVersions').map((value, index) =>
+    sassPolicyString(value, `provenVersions[${index}]`),
+  );
 
   const surfaces = sassPolicyArray(policy.surfaces, 'surfaces').map((value, index) => {
     const entry = sassPolicyRecord(value, `surfaces[${index}]`);
     return [
       sassPolicyString(entry.surface, `surfaces[${index}].surface`),
-      '⚠️', // exact-only admission: an exact-version ceiling (AGENTS.md §Fidelity)
+      sassSurfaceStatus(entry.status, `surfaces[${index}].status`),
       sassPolicyString(entry.notes, `surfaces[${index}].notes`),
     ];
   });
@@ -88,9 +89,9 @@ function buildSassMatrix(policyValue) {
   return {
     file: 'sass-embedded.md',
     title: 'Compatibility matrix — sass-embedded',
-    intro: `Exact install-only facade claim for \`sass-embedded@${version}\` over \`${sourcePackage}@${sourceVersion}\`; every supported row is an exact-version ceiling (⚠️): admission is exact-only. ${
+    intro: `\`sass-embedded\` of the version asked for runs as a facade over \`${source}\` of the same version; proven against real Node for ${proven.join(' and ')}. ${
       finalGreen
-        ? 'Proven against real Node and Chromium.'
+        ? 'Vite is proven in Chromium too.'
         : 'Proof against real Node and Chromium is pending.'
     }`,
     rows: [...surfaces, divergenceRow, ...unsupported],

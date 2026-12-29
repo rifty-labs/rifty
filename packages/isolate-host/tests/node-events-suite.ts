@@ -75,10 +75,6 @@ const BROWSER: Readonly<Record<string, Declared>> = {
     stderr: '',
     stdout: 'Mismatched',
   },
-  'test-events-add-abort-listener.mjs': {
-    owner: 'runtime-js/node-test-runner-built-in (`node:test` absent on browser hosts)',
-    stderr: "Built-in 'node:test' is not implemented",
-  },
 };
 export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declared>>>> = {
   isolate: {
@@ -89,7 +85,7 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
         'AssertionError [ERR_ASSERTION]: Values have same structure but are not reference-equal:',
     },
     'test-events-add-abort-listener.mjs': {
-      owner: 'runtime-js/node-test-runner-built-in (`node:test` absent here as on browser hosts)',
+      owner: 'docs/public/compat/test.md (`node:test` is absent on the isolate host)',
       stderr: "Built-in 'node:test' is not implemented",
     },
   },
@@ -144,8 +140,8 @@ export function masked(o: SuiteOutcome, file: string, root: string): SuiteOutcom
       .join('<suite>/')
       .replace(/\((?:node|rifty):\d+\)/g, '(node:<pid>)')
       .replace(/Use `(?:node|rifty) --trace-warnings/g, 'Use `node --trace-warnings')
-      // node:test reporter durations.
-      .replace(/\(\d+(?:\.\d+)?ms\)/g, '(<ms>)')
+      // node:test reporter durations: none is printed for 0.
+      .replace(/ \(\d+(?:\.\d+)?ms\)/g, '')
       .replace(/duration_ms \d+(?:\.\d+)?/g, 'duration_ms <ms>');
   return {
     exitCode: o.exitCode,

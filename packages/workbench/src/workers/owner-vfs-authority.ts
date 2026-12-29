@@ -625,17 +625,13 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     return missing;
   }
 
-  #trackedSubtree(root: string): string[] {
-    const logicalRoot = this.#logicalRoot(root);
+  /** `root` and what it holds in its authority root, by the store's listing, never the whole index. */
+  #trackedSubtree(root: string, logicalRoot = this.#logicalRoot(root)): string[] {
     const own = this.#entries.get(root);
-    if (own !== undefined && own.kind !== 'dir') return [root];
-    const paths: string[] = [];
-    for (const path of this.#entries.keys()) {
-      if ((path === root || descendantOf(path, root)) && this.#logicalRoot(path) === logicalRoot) {
-        paths.push(path);
-      }
-    }
-    return paths;
+    if (own === undefined || this.#logicalRoot(root) !== logicalRoot) return [];
+    if (own.kind !== 'dir') return [root];
+    const held = this.#fs.readdirSync(root).map(({ name }) => joinPath(root, name));
+    return [root, ...held.flatMap((path) => this.#trackedSubtree(path, logicalRoot))];
   }
 
   #logicalRoot(path: string): string {

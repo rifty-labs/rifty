@@ -32,14 +32,15 @@ import { nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
+import { throwFromTick } from '../internal/realm-error-traps.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
-import { letsOut } from '../internal/throw-place.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
   referenceWorker,
 } from '../internal/worker-reference.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { isTypeScriptFile } from '../module-loader/resolved-module-read.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -253,6 +254,12 @@ export class Worker extends EventEmitter {
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
       const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
+      // Not run unmeasured, as a child is not (`spawnViaSameRealm`).
+      if (coverage.process !== undefined)
+        throw new NotImplementedError(
+          'NODE_V8_COVERAGE',
+          'a same-realm thread runs in its parent realm and is not measured',
+        );
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);
@@ -444,14 +451,18 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.process ?? null,
       this.ownerBootstrap?.federated ?? false,
     );
-    let returned = false;
+    const emit = (): boolean => {
+      try {
+        return this.emit(event, ...args);
+      } catch (error) {
+        // All but `'exit'` come by Node's port, whose listener throws on from a tick.
+        if (event === 'exit' || !throwFromTick(error)) throw error;
+        return true;
+      }
+    };
     try {
-      const heard = runInFrame(this.#frame, this.emit, this, [event, ...args], called) as boolean;
-      returned = true;
-      return heard;
+      return runInFrame(this.#frame, emit, undefined, [], called) as boolean;
     } finally {
-      // Node's port hands the others on: thrown on from its own source.
-      if (!returned && event !== 'exit') letsOut('listener');
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
         previousBootstrap?.federated ?? false,

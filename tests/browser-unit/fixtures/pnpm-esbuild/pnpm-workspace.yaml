@@ -1,0 +1,7 @@
+allowBuilds:
+  esbuild: true
+# No metadata here: pnpm would ask for each release's date.
+minimumReleaseAge: 0
+updateNotifier: false
+fetchMinSpeedKiBps: 0
+fetchWarnTimeoutMs: 3600000

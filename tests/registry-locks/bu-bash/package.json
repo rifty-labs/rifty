@@ -1,0 +1,5 @@
+{
+  "name": "bu-bash",
+  "private": true,
+  "dependencies": { "cross-spawn": "7.1.2", "execa": "9.6.1", "zx": "8.8.5" }
+}

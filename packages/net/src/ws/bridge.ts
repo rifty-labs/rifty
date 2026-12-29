@@ -22,7 +22,8 @@
  * transport that keeps rifty-hosted dev servers reachable across realms.
  */
 
-import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
+import { EventEmitter, openHostBroadcastChannel, ownTarget } from '@riftydev/io';
+import { clearTimeout, queueMicrotask, setTimeout } from '@riftydev/io/internal';
 import { REALM, holdRealm } from '../cross-realm/realm-life.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
@@ -118,7 +119,7 @@ export class BridgedWebSocketServer extends EventEmitter {
   constructor(public readonly url: string) {
     super();
     this.channel = openHostBroadcastChannel(channelNameFor(url));
-    this.channel.addEventListener('message', this.onMessage);
+    ownTarget(this.channel).addEventListener('message', this.onMessage);
   }
 
   private onMessage = (e: MessageEvent): void => {
@@ -226,7 +227,7 @@ export class BridgedWebSocket extends EventTarget {
     this.cid = nextCid();
     for (const channelName of new Set([channelNameFor(url), portChannelNameFor(url)])) {
       const channel = openHostBroadcastChannel(channelName);
-      channel.addEventListener('message', this.onMessage);
+      ownTarget(channel).addEventListener('message', this.onMessage);
       this.channels.push(channel);
     }
     void holdRealm().then(() => {

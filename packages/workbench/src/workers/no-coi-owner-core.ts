@@ -53,6 +53,7 @@ import {
   applyRecoveryTimes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
+import type { NoCoiChildModule } from './no-coi-worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -69,6 +70,7 @@ let armDeadline!: (withinMs: number) => void;
 // The host's: Node's globals replace this realm's timers when it installs.
 const hostSetTimeout = globalThis.setTimeout;
 const hostClearTimeout = globalThis.clearTimeout;
+const hostQueueMicrotask = globalThis.queueMicrotask.bind(globalThis);
 /** The startup deadline binds it still, as on main where ready waited for all of it. */
 const deadline = new Promise<number>((resolve) => {
   armDeadline = resolve;
@@ -92,13 +94,10 @@ let program: Promise<NoCoiOwnerProgram>;
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
 let programFailure: unknown;
 
-function fetchProgram(): void {
+function fetchProgram(loadChild: () => Promise<NoCoiChildModule>): void {
   // Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's
   // module too, or the first child waits for the network; if it fails, that child reports it.
-  const fetched = Promise.all([
-    composition.program(),
-    composition.childEntry().catch(() => null),
-  ]).then(
+  const fetched = Promise.all([composition.program(), loadChild().catch(() => null)]).then(
     ([module, child]) => {
       // Both realms' parts against the list, before anything installs: a mismatch fails every program.
       const found = module.check(composition.capabilities, module.list, child);
@@ -158,6 +157,7 @@ async function ownerTwins() {
     () => installContext.fs.flush(),
     () => httpRegistry,
     twinHost,
+    installContext.twinDurability,
   );
   return twins;
 }
@@ -175,6 +175,8 @@ let activeCommand: {
   force(): void;
   /** With the command's chunk, before anything runs. */
   installs?: NoCoiCommandInstalls;
+  /** The project's. */
+  readonly root: string;
   allowedCommands?: readonly string[];
 } | null = null;
 
@@ -188,15 +190,18 @@ const besideCommand = (): boolean => busy === 'command' && !mustTerminate;
 
 /** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
+/** The project root the bash launchers are mounted for. */
+let bashFor: string | undefined;
 let npmAnalysis: Uint8Array | undefined;
 function mountNpm(url: string, signal: AbortSignal): Promise<void> {
+  const project = activeCommand?.root;
   npmMounting ??= (async () => {
     const beside = noCoiNpmFallback();
     const commands = beside === undefined;
     const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
     if (commands) assertFreshSandbox(installContext.fs);
     const image = await fetchNpmImage(url, signal, '', beside);
-    projectContext.mount(npmMount(installContext.fs, image.fs, '', commands));
+    projectContext.mount(npmMount(installContext.fs, image.fs, '', commands, project));
     npmAnalysis = image.analysis;
   })().catch((error) => {
     npmMounting = undefined;
@@ -414,7 +419,7 @@ async function startInstalledBin(
     started.exited.then(
       (exitCode) => closeToolchainWorker({ exitCode }),
       (error: unknown) =>
-        queueMicrotask(() => {
+        hostQueueMicrotask(() => {
           throw error;
         }),
     );
@@ -538,6 +543,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       id: request.id,
       controller,
       force,
+      root: input.project.root,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     send({ type: 'toolchain-command-started', id: request.id });
@@ -557,7 +563,12 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       }
       if (imageUrl !== undefined && fallback === undefined)
         await mountNpm(imageUrl, controller.signal);
-      const { runNoCoiProjectCommand, createNoCoiCommandInstalls } = await commandChunk;
+      const { runNoCoiProjectCommand, createNoCoiCommandInstalls, bashMount } = await commandChunk;
+      const { root } = activeCommand;
+      if (bashFor !== root && !npmAnalysis) {
+        projectContext.mount(bashMount(installContext.fs, '', root));
+        bashFor = root;
+      }
       installs = createNoCoiCommandInstalls(
         () => {
           if (composition.install === undefined) throw refusal('install');
@@ -568,7 +579,9 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       );
       activeCommand.installs = installs;
       controller.signal.addEventListener('abort', installs.programs.stop, { once: true });
-      const flush = async () => {
+      const flush = async (terminalGap = false) => {
+        // Already dead: force must not replace the gap with a second flush's cancellation.
+        if (terminalGap && activeCommand) activeCommand.force = () => {};
         // What a stopped one puts back is part of what is kept.
         await installs?.programs.close();
         return checkedRuntimeFsFlush(flushProject);
@@ -705,69 +718,78 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
-/** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
-export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
-  // One that disagrees with itself never opens: `createSandbox` rejects with its error.
-  const refused = compositionError(entryComposition);
-  if (refused) {
-    installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
-    return;
-  }
-  composition = entryComposition;
-  fetchProgram();
-  runtimeWorker = bootRuntimeWorker(
-    { load: async () => (await ownerProgram()).runtime },
-    composition.opfs,
-    () => (besideCommand() ? linkView(projectContext.host()) : undefined),
-  );
-  installNoCoiChildFsOwner(
-    self,
-    (config) => {
-      httpRegistry = config;
-      void program.then(
-        // Without net nothing in this realm routes to it.
-        (ready) => ready.net?.installHttpRegistry(config),
-        // The program that needs it reports the failure.
-        () => {},
-      );
-    },
-    () => activeCommand?.allowedCommands,
-  );
-  twinHost = captureTwinHost(runtimeWorker.host);
-  getKernelHandlers().register('twin.prepare', async (request, caller) =>
-    (twins ?? (await ownerTwins())).child(request, caller),
-  );
-  getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
-    const url = noCoiNpmImageUrl();
-    if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
-    // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pending = new Promise<'pending'>((resolve) => {
-      timer = hostSetTimeout(() => resolve('pending'), 20_000);
+/**
+ * An owner module's `start`: the composition is the only list of capabilities, groups and parts this
+ * core runs with (ADR-0622); the dispatch hands `child`, the Worker entry's child stage. Until then
+ * nothing runs. The owner module calls it, and the body is in here, not in a function beside: the other
+ * forms built moved a chunk's imports in a host's Vite build (ADR-0622 2026-12-29).
+ */
+export function noCoiOwner(
+  entryComposition: NoCoiOwnerComposition,
+): (child: () => Promise<NoCoiChildModule>) => void {
+  return (child) => {
+    // One that disagrees with itself never opens: `createSandbox` rejects with its error.
+    const refused = compositionError(entryComposition);
+    if (refused) {
+      installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
+      return;
+    }
+    composition = entryComposition;
+    fetchProgram(child);
+    runtimeWorker = bootRuntimeWorker(
+      { load: async () => (await ownerProgram()).runtime },
+      composition.opfs,
+      () => (besideCommand() ? linkView(projectContext.host()) : undefined),
+    );
+    installNoCoiChildFsOwner(
+      self,
+      (config) => {
+        httpRegistry = config;
+        void program.then(
+          // Without net nothing in this realm routes to it.
+          (ready) => ready.net?.installHttpRegistry(config),
+          // The program that needs it reports the failure.
+          () => {},
+        );
+      },
+      () => activeCommand?.allowedCommands,
+    );
+    twinHost = captureTwinHost(runtimeWorker.host);
+    getKernelHandlers().register('twin.prepare', async (request, caller) =>
+      (twins ?? (await ownerTwins())).child(request, caller),
+    );
+    getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
+      const url = noCoiNpmImageUrl();
+      if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
+      // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const pending = new Promise<'pending'>((resolve) => {
+        timer = hostSetTimeout(() => resolve('pending'), 20_000);
+      });
+      const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
+      return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
     });
-    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
-    return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
-  });
-  getKernelHandlers().register(NPM_INSTALL, (call) => {
-    if (!activeCommand?.installs) throw new Error('npm: no command is running');
-    const detached = noCoiCallerEnded((call as { caller: string }).caller);
-    return activeCommand.installs.programs.handle(call, { detached });
-  });
-  closeToolchainWorker = installToolchainCloseSignal(send);
-  setRuntimeWorkerFsComposition(() => {
-    installContext = createNoCoiInstallContext();
-    projectContext = createNoCoiProjectFs(installContext.fs);
-    setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-  });
-  self.addEventListener('message', onToolchainMessage);
-  void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
-    runtimeBackend = vfsBackend;
-    send({
-      type: 'toolchain-ready',
-      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
-      vfsBackend,
-      ...(reason === undefined ? {} : { vfsReason: reason }),
-      capabilities: composition.capabilities,
+    getKernelHandlers().register(NPM_INSTALL, (call) => {
+      if (!activeCommand?.installs) throw new Error('npm: no command is running');
+      const detached = noCoiCallerEnded((call as { caller: string }).caller);
+      return activeCommand.installs.programs.handle(call, { detached });
     });
-  });
+    closeToolchainWorker = installToolchainCloseSignal(send);
+    setRuntimeWorkerFsComposition(() => {
+      installContext = createNoCoiInstallContext();
+      projectContext = createNoCoiProjectFs(installContext.fs);
+      setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
+    });
+    self.addEventListener('message', onToolchainMessage);
+    void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
+      runtimeBackend = vfsBackend;
+      send({
+        type: 'toolchain-ready',
+        protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+        vfsBackend,
+        ...(reason === undefined ? {} : { vfsReason: reason }),
+        capabilities: composition.capabilities,
+      });
+    });
+  };
 }

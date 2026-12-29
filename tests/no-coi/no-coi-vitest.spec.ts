@@ -1,5 +1,5 @@
-// Vitest on Vite 7 without cross-origin isolation: `npm test` passes, a failing test fails it, both as
-// in Node; a pool that needs threads or V8's flags ends by name.
+// Vitest on Vite 7, and Vitest 2 on its own Vite 5, without cross-origin isolation: `npm test` passes, a
+// failing test fails it, both as in Node; a pool that needs threads or V8's flags ends by name.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Run, report, runsInNode, toFiles } from '../browser-unit/native-project.ts';
@@ -37,6 +37,9 @@ for (const { version, refused } of [
     },
   },
   { version: 4, refused: {} },
+  // Its pool's child asks `process.memoryUsage()` for its answer after each file.
+  { version: 3, refused: {} },
+  { version: 2, refused: {} },
 ])
   test(`npm test runs Vitest ${version} as in Node`, async ({ page, baseURL }) => {
     test.setTimeout(240_000);

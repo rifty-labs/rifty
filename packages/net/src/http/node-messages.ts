@@ -19,6 +19,8 @@ import {
 import { debuglog, isUint8Array } from '@riftydev/io/internal';
 import createNodeHttp from './generated/node-http.js';
 
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+
 export type HeaderValue = string | number | readonly string[];
 type Callback = (err?: Error | null) => void;
 export type WriteHeadHeaders = Record<string, HeaderValue | undefined> | readonly unknown[];
@@ -205,9 +207,10 @@ const bindings: Record<string, () => unknown> = {
     stopPerf: () => gap('perf_hooks.PerformanceObserver.http'),
   }),
   'internal/streams/state': () => ({ getDefaultHighWaterMark }),
+  // Resets the realm's `Date` header: the host's, no program's, whose end would leave the date standing.
   'internal/timers': () => ({
     setUnrefTimeout: (run: () => void, ms: number) => {
-      (setTimeout(run, ms) as { unref?: () => void }).unref?.();
+      (hostSetTimeout(run, ms) as { unref?: () => void }).unref?.();
     },
   }),
   'internal/util/debuglog': () => ({ debuglog }),

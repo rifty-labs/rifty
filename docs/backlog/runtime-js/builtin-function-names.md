@@ -16,8 +16,14 @@ module exports and globals differ — 39 bundler suffixes, the rest rifty's
 implementation names where Node has its own (Node's are not always the export
 name: `wrappedFn`, `bound _format`, `''`). The constructors the fatal report
 prints are unit `runtime-js/guest-builtin-names`; this is the rest. Browser
-hosts swept 2026-12-28 (published COI Worker): 43 bundler suffixes, `path.dirname`, `fs.open`,
-`stream.pipeline`, `http.createServer` among them. Fault class `sibling-drift` (source name vs public name).
+hosts swept 2026-12-28 (published COI Worker): 43 bundler suffixes (`dirname2`) —
+`path` isAbsolute, dirname, basename, parse, format; `url.pathToFileURL`; `process` stdout/stderr
+`_destroy`, setSourceMapsEnabled; `fs` fstat, ftruncate, futimes, open, read, readFile,
+realpath.native, writeFile, write; `fs/promises.open`; `os` version, uptime; `crypto` randomFill,
+randomUUID, Hash#update, Hmac#digest; `diagnostics_channel.channel`; `StringDecoder#end`; `stream`
+isDisturbed, isErrored, isReadable, isWritable, Readable#compose, pipeline, addAbortSignal, compose,
+set/getDefaultHighWaterMark; `stream/promises` finished, pipeline; `net` BlockList and SocketAddress
+getters; `http` createServer, Server#setTimeout, Agent#createConnection. Fault class `sibling-drift` (source name vs public name).
 
 Stream prototype methods (PR #433 reviews, re-measured 2026-11-24, Node v24.16.0): Node's
 `Readable/Writable/Duplex/Transform/PassThrough.prototype` methods are mostly enumerable and

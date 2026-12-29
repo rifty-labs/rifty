@@ -1,0 +1,1 @@
+- `node-members.js` (18 KB gzipped) holds `util.parseArgs` and the `perf_hooks` histograms too: a program's first call of one reads it; without it that call fails, by name. The worker chunks are 5 KB gzipped smaller.

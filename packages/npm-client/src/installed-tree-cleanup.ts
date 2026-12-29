@@ -1,11 +1,12 @@
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { PlacedPackage } from './install-packages.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
 import { isInTarball } from './lockfile-lookup.ts';
+import type { TreeRemover } from './tree-remover.ts';
 
-const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
 
 export interface PackageIdentity {
@@ -26,21 +27,23 @@ export async function removeReplacedPackages(
   before: Readonly<Record<string, Partial<LockfileEntry>>>,
   next: Lockfile,
   installing: readonly PreparedInstallPackage<PlacedPackage>[],
+  /** Path → the link's text. */
+  links: ReadonlyMap<string, string>,
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
   /** The commands of unchanged packages: they outlive a new version of the package around them. */
   commands: readonly string[],
   checkpoint: () => void | Promise<void>,
-  discard: (path: string) => Promise<void> = (path) =>
-    vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
+  { targets, isPlace }: TreeRemover,
+  discard: (path: string) => Promise<void>,
 ): Promise<void> {
   const after = next.packages;
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
   const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
-  for (const path of commands) kept.add(path);
+  for (const path of [...commands, ...targets]) kept.add(path);
   /** Every directory with one of them somewhere below it. */
   const above = new Set<string>();
   for (const path of kept)
@@ -64,30 +67,75 @@ export async function removeReplacedPackages(
     }
   };
 
+  /** It, but not what a link leads to. */
+  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
+
   if (!(await vfs.exists(cwd))) return;
 
   // Sorted: a package comes before what is nested in it.
   for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
-    // An entry outside `node_modules`, and the link to it, is a directory of the user's own.
-    if (!PACKAGE_PATH.test(path) || normalizePath(path) !== path) continue;
-    if ((after[path] ?? before[path])?.link) continue;
+    // An entry outside `node_modules` is a directory of the user's own.
+    if (!isPlace(path) || normalizePath(path) !== path) continue;
+    if (targets.has(path) && !tree.has(path)) continue;
     await checkpoint();
     const found = await locate(path);
     if (found === undefined) continue;
+    const text = links.get(path);
+    if (text !== undefined) {
+      const isThere =
+        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
+      if (!isThere) await remove(found.at);
+      continue;
+    }
     const goes = incoming.has(path);
     if (found.link) {
+      // Below a directory of the user's only a link npm made is not theirs.
+      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
       if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
     } else if (!tree.has(path) || (goes && !found.directory)) {
-      await remove(path);
+      await take(path);
     } else if (goes) {
       if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
         await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
+      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
       for (const nested of await packagesIn(modules, list))
-        if (!tree.has(nested)) await remove(nested);
+        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
     }
   }
+}
+
+/**
+ * A lock without the packages below a directory that are the directory's own: no link leads there any
+ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
+ */
+export async function withoutUnlinked(
+  vfs: Vfs,
+  cwd: string,
+  lock: Lockfile | null,
+): Promise<Lockfile | null> {
+  if (!lock?.packages) return lock;
+  const linked: string[] = [];
+  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
+    if (!link || !resolved) continue;
+    const at = joinPath(cwd, path);
+    const text = await vfs.readlink(at).catch(() => null);
+    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
+    const parts = resolved.split('/');
+    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
+    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
+    if (links.every((link) => link === null)) linked.push(resolved);
+  }
+  const packages = Object.fromEntries(
+    Object.entries(lock.packages).filter(
+      ([path]) =>
+        path.startsWith('node_modules/') ||
+        !path.includes('node_modules/') ||
+        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
+    ),
+  );
+  return { ...lock, packages };
 }
 
 /** What is on disk below `cwd`, each directory read once. */
@@ -104,20 +152,74 @@ export function treeReader(vfs: Vfs, cwd: string) {
     }
     return entries;
   };
-  /** The first link on the way to `path`, else `path` itself; undefined when nothing is there. */
+  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
+   * nothing is there. A link above is a directory as the user keeps it. */
   const locate = async (path: string) => {
     let at = '';
     let entry: VfsDirent | undefined;
     for (const name of path.split('/')) {
-      if (entry && !entry.isDirectory) return undefined;
+      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
+        return undefined;
       entry = (await list(at)).get(name);
       if (entry === undefined) return undefined;
       at = joinPath(at, name);
-      if (entry.isSymbolicLink) break;
+      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
     }
     return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
   };
+  const isDirectory = (path: string) =>
+    vfs.stat(joinPath(cwd, path)).then(
+      (stat) => stat.isDirectory,
+      () => false,
+    );
   return { listed, list, locate };
+}
+
+/**
+ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
+ * nothing goes past it or in its place. Asked before anything is written.
+ */
+export async function assertNoLinkBelow(
+  vfs: Vfs,
+  cwd: string,
+  paths: readonly string[],
+  /** Paths of links npm made or makes, with the text where it is known. */
+  made: ReadonlyMap<string, string | undefined>,
+): Promise<void> {
+  const { locate } = treeReader(vfs, cwd);
+  for (const path of paths) {
+    if (path.startsWith('node_modules/')) continue;
+    const found = await locate(path);
+    if (!found?.link) continue;
+    if (found.at === path && made.has(path)) {
+      const text = made.get(path);
+      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
+    }
+    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
+    throw new NotImplementedError(
+      'npm-client.linked-directory',
+      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
+    );
+  }
+}
+
+/**
+ * What to write of a package below a linked directory. The same one that is there is the user's to
+ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
+ */
+export async function lacking<T extends PlacedPackage>(
+  vfs: Vfs,
+  cwd: string,
+  { relativePath, package: pkg }: PreparedInstallPackage<T>,
+): Promise<Record<string, Uint8Array>> {
+  const manifest = pkg.files['package.json'];
+  const wanted = manifest && identity(new TextDecoder().decode(manifest));
+  const dir = joinPath(cwd, relativePath);
+  if (!(await holds(vfs, dir, wanted))) return pkg.files;
+  const isThere = await Promise.all(
+    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
+  );
+  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
 }
 
 /** Whether `dir` is a copy of the package `files` make up, by name and version. */

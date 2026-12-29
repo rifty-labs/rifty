@@ -34,3 +34,8 @@ worker. The browser refuses to clone such a buffer to another thread.
 
 - A class of rifty's own over `ArrayBuffer`: `Atomics.wait` refuses it, `WebAssembly` gives another class. A fake.
 - A patch of `webidl-conversions`: one package of many, and `X@V` only.
+
+## Corrections
+
+- 2026-12-29 — "`rolldown` ... does not end by itself": its WASI binding is refused where it runs now
+  (`worker_threads.Worker.shared-memory`, ADR-0543), and the program ends with exit code 1.

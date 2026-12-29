@@ -2,9 +2,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * An ArrayBuffer or SharedArrayBuffer as write `data` is Node's
- * ERR_INVALID_ARG_TYPE and creates nothing. Declared ≠ Node: callback
- * `writeFile` delivers it to the callback (Node throws), `writeSync`/`write`
- * throw without a code (backlog runtime-js/fs-write-data-argument-types).
+ * ERR_INVALID_ARG_TYPE and creates nothing. Every kind of data on every entry:
+ * `fs/write-data-kinds`.
  */
 const c: ParityCase = {
   code: `

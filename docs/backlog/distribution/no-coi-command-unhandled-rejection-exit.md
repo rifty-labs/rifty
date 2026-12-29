@@ -29,16 +29,12 @@ Still not Node's:
   since 2026-12-24; the realm is replaced after the command, and a second `node` in the same line
   throws `no-coi.nodeAfterLiveExit`.
 
-A declared gap (`NotImplementedError`) thrown at the top level or from a callback: the report is on stderr, the
-run is `failed`, `exitCode` null, `error` the structured gap (Node, which has no gap there, runs on).
-Decided 2026-12-27: it stays so, not status 1: the embedder must tell a gap of rifty from the program's own
-failure (`tests/no-coi/no-coi-agent-sdk.spec.ts`, `no-coi-project-command.ts` `terminalExitCode`).
-The Worker is replaced and what the program itself wrote is lost, in memory and on OPFS: a new file is gone, an
-overwritten one has its old bytes (2026-12-28, Chromium, 3 runs a cell, all equal; an uncaught gap at the top level,
-in a tick, a timer, a rejection; a refused `spawn` nobody listens to). Files from before the command stay. The
-realm is alive and knows, yet `runNoCoiProjectCommand` returns before its `flush()` where `requiresTermination`
-is set. The `retire` path (a terminal beside a pending import) flushes, snapshots and then replaces; a gap that
-ended the program at a terminal could take it. The user decides. Any other error keeps the writes.
+A declared gap that ends a program (`no-coi-project-command.ts` `cutLineAtGap`; 2026-12-29, #2010 review):
+
+- In an install script of an optional package it undoes the whole `npm install`: no `node_modules`, no lock (npm drops
+  that package and keeps the rest). The command says `failed`; the next install starts clean.
+- By reading, no trigger known: a throw of `activationSnapshot` after the command (memory, a huge project) answers with
+  an error but neither replaces nor frees the Worker, so later operations are refused as busy. Every retired command.
 
 A callback `runtime.eval` left behind that throws while a command's shell waits hangs the command (2026-12-28, 6 of
 6, memory and OPFS; main a80d05aca0 too, before #1726 the command failed loudly). In the eval: `const fs =

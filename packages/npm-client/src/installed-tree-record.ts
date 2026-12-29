@@ -10,6 +10,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { holds, identity, treeReader } from './installed-tree-cleanup.ts';
 import type { Lockfile, LockfileEntry, PackageBinClaim, PreparedInstallPackage } from './linker.ts';
+import type { TreeRemover } from './tree-remover.ts';
 
 const recordPath = (cwd: string) => joinPath(cwd, 'node_modules/.package-lock.json');
 
@@ -26,9 +27,10 @@ export function isProof(vfs: Vfs, cwd: string, record: string | null, kept: bool
   return record !== null && (kept || written.get(vfs)?.get(recordPath(cwd)) === record);
 }
 
-export async function dropTreeRecord(vfs: Vfs, cwd: string): Promise<void> {
-  const path = recordPath(cwd);
-  if (await vfs.exists(path)) await vfs.rm(path);
+export async function dropTreeRecord(vfs: Vfs, cwd: string, remover: TreeRemover): Promise<void> {
+  if (await remover.isModulesLink()) return; // goes itself
+  if (await vfs.exists(recordPath(cwd)))
+    await remover.removeFile('node_modules/.package-lock.json');
 }
 
 export async function restoreTreeRecord(vfs: Vfs, cwd: string, text: string): Promise<void> {
@@ -56,14 +58,20 @@ export async function writeTreeRecord(
   cwd: string,
   lockfile: Lockfile,
   installed: ReadonlySet<string>,
+  absentBuilds: readonly string[] = [],
 ): Promise<void> {
-  const { name, version, lockfileVersion, requires, rifty } = lockfile;
+  const { name, version, requires, rifty } = lockfile;
   const trace = rifty?.shadowSubstitutions;
   const applied = trace?.applied.filter((fact) => installed.has(fact.materialization.installPath));
   const record = {
-    ...{ name, version, lockfileVersion, requires },
+    ...{ name, version, lockfileVersion: 3, requires },
     packages: installedEntries(lockfile, installed),
-    ...(applied?.length && { rifty: { shadowSubstitutions: { ...trace, applied } } }),
+    ...((applied?.length || absentBuilds.length > 0) && {
+      rifty: {
+        ...(applied?.length && { shadowSubstitutions: { ...trace, applied } }),
+        ...(absentBuilds.length > 0 && { absentBuilds }),
+      },
+    }),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
 }
@@ -123,6 +131,12 @@ export async function finishedPackages(
 
 function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
   return parseTreeRecord(text)?.packages ?? {};
+}
+
+/** `writeTreeRecord`'s: an install need not ask npm again for what it does not have. */
+export function absentBuildsOf(record: Partial<Lockfile> | null): ReadonlySet<string> {
+  const { absentBuilds } = (record?.rifty ?? {}) as { readonly absentBuilds?: unknown };
+  return new Set(Array.isArray(absentBuilds) ? absentBuilds : []);
 }
 
 /** Damaged JSON is no record. */

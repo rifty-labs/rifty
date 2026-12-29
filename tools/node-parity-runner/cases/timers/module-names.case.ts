@@ -5,7 +5,7 @@ const c: ParityCase = {
   code: `
     for (const id of ['node:timers', 'node:timers/promises'])
       console.log(id, Reflect.ownKeys(require(id)).map(String).sort().join());
-    import('node:timers').then((names) => console.log('queueMicrotask' in names));
+    import('node:timers').then((names) => console.log(Object.keys(names).sort().join()));
   `,
 };
 

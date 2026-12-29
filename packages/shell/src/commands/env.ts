@@ -10,6 +10,7 @@ import type { FsSync } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
+  deniedBash,
   envMissMessage,
   lacksInterpreter,
   programDirName,
@@ -49,21 +50,20 @@ export function findProgram(
   const file =
     (path: string, spelled: string): ShellCommand =>
     async (args, ctx) => {
-      if (programs.execBin) {
-        const own = {
-          node: programs.host('node') ?? programs.shell('node'),
-          sh: programs.shell('sh')!,
-        };
-        const { execBin, execSh } = programs;
-        const at = { path, spelled };
-        return runFile(fs, execBin, execSh, own, name, at, args, ctx, !programs.shell('npx'));
-      }
-      ctx.stderr.write(`${who}: '${name}': no Node executor configured\n`);
-      return 126;
+      const own = {
+        node: programs.host('node') ?? programs.shell('node'),
+        sh: programs.shell('sh')!,
+        bash: programs.shell('bash')!,
+      };
+      const { execBin, execSh } = programs;
+      const at = { path, spelled };
+      return runFile(fs, execBin, execSh, own, name, at, args, ctx, !programs.shell('npx'));
     };
   const program = (own: string): ShellCommand | undefined =>
     programs.host(own) ??
-    (SHELL_RUN_PROGRAM_NAMES.has(own) || own === 'sh' ? programs.shell(own) : undefined);
+    (SHELL_RUN_PROGRAM_NAMES.has(own) || own === 'sh' || own === 'bash'
+      ? programs.shell(own)
+      : undefined);
   if (PROGRAM_FILE_BUILTINS.has(name)) {
     // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
     throw new NotImplementedError(
@@ -76,13 +76,20 @@ export function findProgram(
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
     const reached = reach(fs, ctx.cwd, spelled);
     if (reached.kind === 'file') {
-      if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
+      if (deniedBash(fs, reached)) denied = true;
+      else if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
     } else if (reached.kind !== 'missing') {
       // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
       denied = true;
     } else if (reached.path) {
       const own = programs.host(reached.path) ?? program(programDirName(reached.path) ?? '');
-      if (own) return (args, ctx) => own(args, { ...ctx, argv0: name });
+      if (own)
+        return (args, ctx) =>
+          own(args, {
+            ...ctx,
+            argv0: name,
+            ...(programDirName(reached.path!) === 'bash' && { executable: reached.path }),
+          });
     }
   }
   return { denied };

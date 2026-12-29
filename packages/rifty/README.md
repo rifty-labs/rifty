@@ -230,7 +230,7 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `node-options.js`, `watch-mode.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
@@ -253,10 +253,10 @@ A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use
 
-Seventeen files are read by the first call that needs them, from beside the Worker's own:
-`watch-mode.js` (3.7 KB gzipped, `node --watch`), `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
-`node:crypto` key, signature, cipher or password hash), `http-parser.wasm` (25 KB gzipped, the first `http.request` over a socket of its own agent, or `require('_http_common')`), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
+Twenty files are read by the first call that needs them, from beside the Worker's own:
+`node-options.js` (8 KB gzipped, the first `node` with an option such as `-e`, or with `NODE_OPTIONS`, the first look into `process.allowedNodeEnvironmentFlags`, the first `util.parseEnv` or `process.loadEnvFile`), `watch-mode.js` (3.7 KB gzipped, `node --watch`), `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
+`node:crypto` key, signature, cipher or password hash), `http-parser.wasm` (29 KB gzipped, the first `http.request` over a socket of its own agent, or `require('_http_common')`), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
+`path.matchesGlob`), `node-members.js` (30 KB gzipped, the first `require('cluster')`, or the first call of `fs.promises.open`, `util.parseArgs`, `perf_hooks.createHistogram`, `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-test.js` (49 KB gzipped, the first `node:test` or `node --test`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `node-websocket.js` (22 KB gzipped, the first `new WebSocket` to a server of the project), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
 gzipped, the first `module.registerHooks()`, `-r` preload, replaced loading member of `Module` or call of one, changed `module.paths`, `require.resolve` with options, file under a written `Module.wrapper`), `parcel-watcher.js` (3 KB gzipped, the first `require('@parcel/watcher')`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
@@ -276,6 +276,8 @@ the bundle loads, before the entry's body.
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+Previews also want `worker-src blob:`: by a small Worker the page hears its servers while a debugger pauses it. Without it
+they work, and the console says so once: a `GET` answered in such a pause is asked again, other requests get a 502.
 
 A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
 starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
@@ -307,7 +309,7 @@ Worker fetches from its start, beside opening; ready does not wait for it. The f
 `runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
 `open` or `applySnapshot` that starts before it lands; `fs` (the sandbox's or a project's)
 does not. `startupTimeoutMs` still binds
-it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
+it: what readiness left of it, counted from the opened sandbox. If it fails (offline, a 503) or
 has not landed by then (nor the QuickJS engine, where selected), each program call fails with
 `SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason: `runBin` and
 `startBin` reject, `project.run` settles as `failed` with it, `runtime.eval` resolves
@@ -852,7 +854,11 @@ command's `navigator.hardwareConcurrency` stays the browser's. See ADR-0629.
 
 `createSandbox` degrades gracefully: OPFS init failure falls back to in-memory
 storage (`sandbox.vfs.reason`), and service-worker registration failure only
-disables the preview path (`sandbox.swError`) — the REPL keeps working. Pass
+disables the preview path and child processes (`sandbox.swError`) — the REPL keeps working. A server or
+proxy that takes the request for `/sw.js` and never answers ends the wait too: after 5 s an active service
+worker of the same script serves on, if it speaks this version's protocol; without one the sandbox opens
+after 30 s, with the reason in `swError`, in a warning and in `capabilityReport`. If the answer comes after
+all, that service worker takes the page: previews load then, child processes start after a `restart()`. Pass
 `skipServiceWorker: true` for headless eval-only use, or
 `requireCrossOriginIsolation: false` to inspect capabilities without throwing.
 

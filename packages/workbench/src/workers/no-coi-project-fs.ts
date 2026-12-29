@@ -8,7 +8,7 @@ import {
   shownDirectory,
 } from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
-import type { npmMount } from './npm-image.ts';
+import type { readonlyMount } from './readonly-mount.ts';
 
 // One top-level owner namespace. In particular the receipt cannot have a guest-created parent link.
 export const TWIN_CACHE_PREFIX = '/.rifty-twins+';
@@ -33,7 +33,7 @@ export interface NoCoiProjectFsController {
   readonly fs: NoCoiProjectFs;
   /** The same files for the page's own calls: never the running command's policy or effects (ADR-0418). */
   host(readonlyPaths?: readonly string[]): NoCoiProjectFs;
-  mount(image: ReturnType<typeof npmMount>): void;
+  mount(image: ReturnType<typeof readonlyMount>): void;
   activate(policy: NoCoiProjectFsPolicy): () => void;
   effects(): 'no' | 'yes' | 'unknown';
   assertWritable(path: string): void;
@@ -62,7 +62,7 @@ function contains(root: string, path: string): boolean {
  * path to the policy (a write through a link into a readonly path is `EROFS`).
  */
 export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFsController {
-  let image: ReturnType<typeof npmMount> | undefined;
+  let image: ReturnType<typeof readonlyMount> | undefined;
   const source = (path: string) => image?.source(absolute(path)) ?? inner;
 
   function view(scope: Scope) {
@@ -239,7 +239,7 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
   return Object.freeze({
     fs,
     host: (readonlyPaths: readonly string[] = []) => view({ readonlyPaths, applied: 'no' }).fs,
-    mount(next: ReturnType<typeof npmMount>) {
+    mount(next: ReturnType<typeof readonlyMount>) {
       image = next;
       countMount();
     },

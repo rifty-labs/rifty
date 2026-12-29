@@ -1,0 +1,2 @@
+- `fetch` connects through a program's own `net.Socket.prototype.connect`, in its caller's async context (ADR-0709).
+- What `tls.connect()` returns is `instanceof tls.TLSSocket`.

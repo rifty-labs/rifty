@@ -75,8 +75,8 @@
     "code": "79ea8ee8118c88a35b79df3049b3e4d12c23b127cc32cee5a48ebb05cd348aa6"
   },
   "wasm": {
-    "bytes": 78046,
-    "sha256": "5cb7f00f0f8609828b928cc88957c29ebffba693c3492fbf7704eb2807f8ab33"
+    "bytes": 110554,
+    "sha256": "d55d75f96e8f0672d5d7ddff8350913e3cac467268b44c30e18eb95c369e423f"
   },
   "licence": "11dbd9c05e5424ff5f03980f1d39941fa09cc942bf1bc9ffdb27fba1e5d390f3",
   "lib": {
@@ -85,11 +85,13 @@
       "lib/internal/freelist.js": "86011a0ec68a26f52a139cde807c3de703c240d5f721558b92d647562ee92af2",
       "lib/_http_client.js": "1ee78a7b5d751d98e6bb26a83a0e0d2f4058d8d96934f89354e142b15b6b14aa",
       "lib/_http_common.js": "8d30323f5a0b01cb521de0ddde56ed374c063171f8346d0992ba653f36741879",
+      "lib/_http_server.js": "37f7054bf28aa99ee5b9a661fbbdee6afb2dc6594fb5da654ded3135d1331fed",
       "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429"
     },
     "modules": {
       "_http_client": "selected",
       "_http_common": "whole",
+      "_http_server": "selected",
       "internal/freelist": "whole"
     },
     "bindings": {
@@ -105,15 +107,27 @@
         "upgrade",
         "url"
       ],
+      "_http_outgoing": [
+        "OutgoingMessage",
+        "kUniqueHeaders",
+        "parseUniqueHeadersOption",
+        "validateHeaderName",
+        "validateHeaderValue"
+      ],
+      "buffer": [
+        "Buffer"
+      ],
       "diagnostics_channel": [
         "channel"
       ],
       "internal/assert": [],
       "internal/async_hooks": [
-        "defaultTriggerAsyncIdScope"
+        "defaultTriggerAsyncIdScope",
+        "getOrSetAsyncId"
       ],
       "internal/errors": [
-        "ConnResetException"
+        "ConnResetException",
+        "codes"
       ],
       "internal/http": [
         "checkShouldUseProxy",
@@ -135,6 +149,9 @@
       ],
       "internal/util/debuglog": [
         "debuglog"
+      ],
+      "net": [
+        "Socket"
       ],
       "rifty/client-connection": [
         "emitRequestTimeout",

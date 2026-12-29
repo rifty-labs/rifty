@@ -4,14 +4,10 @@
  * its list less 'zlib'; the program and the child list `zlibAbsent` in place of `zlibBuiltins`
  * (`no-coi-without-zlib-program.ts`, `-child.ts`).
  */
-import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
+import { stockOwnerWithout } from './no-coi-stock-without.ts';
 
-declare const self: DedicatedWorkerGlobalScope;
-
-if (self.name === 'rifty-no-coi-node-child/v1')
-  (await import('./no-coi-without-zlib-child.ts')).start();
-else
-  await startStockOwnerWithout('zlib', {
-    program: () => import('./no-coi-without-zlib-program.ts'),
-    childEntry: () => import('./no-coi-without-zlib-child.ts'),
-  });
+startNoCoiWorker({
+  child: () => import('./no-coi-without-zlib-child.ts'),
+  owner: () => stockOwnerWithout('zlib', () => import('./no-coi-without-zlib-program.ts')),
+});

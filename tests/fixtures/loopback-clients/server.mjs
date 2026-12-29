@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { initTRPC } from '@trpc/server';
 import { createHTTPServer } from '@trpc/server/adapters/standalone';
+import express from 'express'; // The MCP SDK's own.
 import { z } from 'zod';
 
 const listen = (server, port) => new Promise((resolve) => server.listen(port, resolve));
@@ -119,8 +120,13 @@ const mcp = createServer(async (req, res) => {
   await transport.handleRequest(req, res);
 });
 
-await Promise.all([listen(llm, 3411), listen(trpc, 3412), listen(mcp, 3413)]);
+const app = express();
+app.post('/file', (_req, res) => res.status(413).send('too large'));
+app.get('/', (_req, res) => res.send('page'));
+const site = createServer({ keepAliveTimeout: 100, keepAliveTimeoutBuffer: 0 }, app);
+
+await Promise.all([listen(llm, 3411), listen(trpc, 3412), listen(mcp, 3413), listen(site, 3415)]);
 export const close = () => {
-  for (const server of [llm, trpc, mcp]) server.close();
+  for (const server of [llm, trpc, mcp, site]) server.close();
 };
 process.send?.('up');

@@ -1,4 +1,4 @@
-import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -47,7 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
-import { Http2ServerRequest, createHttp2 } from './null-net-stubs.ts';
+import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -55,6 +55,7 @@ import {
   sameRealmCallbacks,
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
@@ -82,8 +83,7 @@ export interface ExecScriptArgs {
   opts: {
     cwd: string;
     env?: Record<string, string>;
-    __fork?: boolean;
-    serialization?: NodeIpcSerialization;
+    ipc: NodeIpcSerialization | null;
   };
   io: ProcessIO;
   ownHandle: ProcessHandle;
@@ -415,6 +415,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       memoryUsage,
       cpuUsage,
+      hrtime: ownHrtime(),
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       title: NODE_PROCESS_IDENTITY.title,
@@ -469,7 +470,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
     let ipcHeld = false;
-    if (a.opts.__fork) {
+    const serialization = a.opts.ipc;
+    if (serialization !== null) {
       const holdIpc = (held: boolean) => () => {
         ipcHeld = held;
         lifecycleWake();
@@ -479,7 +481,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ref: holdIpc(true),
         unref: holdIpc(false),
       });
-      const serialization = a.opts.serialization ?? 'json';
       const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
         childProcess.emit('message', message, undefined),
       );
@@ -605,6 +606,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('dns') === dns) {
+        const childDns = childDnsModule(withChildProcess);
+        overrides.set('node:dns', childDns);
+        overrides.set('node:dns/promises', childDns.promises);
+      }
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
       if (loadBuiltin('util') === utilModule)
         overrides.set('node:util', childUtilModule(childProcess));

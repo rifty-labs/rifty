@@ -1,0 +1,1 @@
+- `buf.write` of what is no string throws `ERR_INVALID_ARG_TYPE`, as in Node. It wrote the value's text or zeros.

@@ -36,7 +36,7 @@ export function createCjsResolution(
     if (isLoaderBuiltin(request)) return null;
     if (request[0] !== '.' || (request.length > 1 && !'./'.includes(request[1] as string))) {
       const own = parent?.paths as string[] | undefined;
-      return own?.length ? Array.from(own) : null;
+      return [...(own ?? []), ...resolver.globalPaths];
     }
     if (!parent?.id || !parent.filename) return ['.'];
     return [dirname(parent.filename)];

@@ -44,8 +44,8 @@ package. With both gone nothing says `needs-sass` was installed, so `sass` passe
 for, and once `needs-sass` is back the command goes to `sass`. All packages are installed as npm installs them;
 only the command differs.
 
-The last row is no part of this: `npm install sass-embedded@1.100.0` saves `^1.100.0`, and without a lock only
-the exact version is admitted (`sass-embedded-semver-admission.md`). The same before #1560.
+The last row is no part of this: `npm install sass-embedded@1.100.0` saves `^1.100.0`, and only the exact version was
+admitted then. Since 2026-12-29 the range installs; the owner of the command in that row was not measured again.
 
 ## Question
 

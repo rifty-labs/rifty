@@ -1,0 +1,1 @@
+- A new directory or link in what the page sees of a project goes to it as that one entry, not as the whole project (ADR-0741): unpacking a repository sent every file of it once for each directory.

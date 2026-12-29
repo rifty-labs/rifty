@@ -4,7 +4,8 @@ import type { members } from './members.ts';
 
 const FILE: AssetFile = {
   name: 'node-members.js',
-  neededBy: '`cluster` or a rare member of util, dns, tls, crypto or process',
+  neededBy:
+    '`fs.promises.open`, `util.parseArgs`, `cluster` or a rare member of util, perf_hooks, dns, tls, crypto or process',
   sibling: atLoad(nodeMembersUrl),
 };
 

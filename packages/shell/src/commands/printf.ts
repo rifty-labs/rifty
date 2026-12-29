@@ -1,7 +1,7 @@
 /**
  * `printf FORMAT [ARGS...]` — GNU-faithful formatted output.
  *
- * Conversions: %s %d %i %x %o %c %% . Escapes in FORMAT: \n \t \\ \r plus \xNN
+ * Conversions: %s %d %i %x %o %c %% . Escapes in FORMAT: `echo -e`'s named ones, \xNN
  * (hex) and \NNN (octal). FORMAT is recycled over ARGS until they are consumed
  * (`printf '%s ' a b c` => "a b c "); a pass that consumes no argument runs once
  * and stops (no infinite loop). No trailing newline is added — that's echo, not
@@ -12,6 +12,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { ShellCommand } from '../types.ts';
+import { ESCAPES } from './echo.ts';
 
 /** One conversion directive or a literal run, in FORMAT order. */
 type Token = { kind: 'lit'; text: string } | { kind: 'conv'; spec: string };
@@ -39,22 +40,7 @@ function decodeEscapes(s: string): string {
       r += String.fromCharCode(Number.parseInt(oct, 8));
       continue;
     }
-    switch (c) {
-      case 'n':
-        r += '\n';
-        break;
-      case 't':
-        r += '\t';
-        break;
-      case 'r':
-        r += '\r';
-        break;
-      case '\\':
-        r += '\\';
-        break;
-      default:
-        r += `\\${c}`; // unknown escape: keep literal (GNU behaviour)
-    }
+    r += ESCAPES[c] ?? `\\${c}`; // unknown escape: keep literal (GNU behaviour)
   }
   return r;
 }
@@ -105,6 +91,27 @@ function formatNumber(letter: string, arg: string): string | null {
   }
 }
 
+/** %b, %q, and any flag, width or precision (anything between % and the letter). */
+function refuse(spec: string): void {
+  const letter = spec.at(-1)!;
+  if (letter === 'b' || letter === 'q')
+    throw new NotImplementedError(`shell.printf.%${letter}`, 'conversion not supported');
+  if (letter !== '%' && (spec.length > 2 || !'sdioxc'.includes(letter)))
+    throw new NotImplementedError(
+      `shell.printf.${spec}`,
+      'flags/width/precision specifiers not supported',
+    );
+}
+
+/** What a run would refuse, told by the format alone. */
+export function checkPrintf(format = ''): void {
+  if (format.startsWith('-v')) throw new NotImplementedError('shell.printf.-v');
+  // `%(%F)T` reads as `%(%` and text: a run would print it.
+  if (/%[^A-Za-z%]*\(/u.test(format.replaceAll('%%', '')))
+    throw new NotImplementedError('shell.printf.%()T');
+  for (const token of tokenize(format)) if (token.kind === 'conv') refuse(token.spec);
+}
+
 export const printf: ShellCommand = async (args, ctx) => {
   const format = args[0] ?? '';
   const operands = args.slice(1);
@@ -127,16 +134,7 @@ export const printf: ShellCommand = async (args, ctx) => {
         ctx.stdout.write('%');
         continue;
       }
-      // Reject %b/%q and any flag/width/precision (anything between % and letter).
-      if (letter === 'b' || letter === 'q') {
-        throw new NotImplementedError(`shell.printf.%${letter}`, 'conversion not supported');
-      }
-      if (spec.length > 2 || !'sdioxc'.includes(letter)) {
-        throw new NotImplementedError(
-          `shell.printf.${spec}`,
-          'flags/width/precision specifiers not supported',
-        );
-      }
+      refuse(spec);
       const arg = operands[argIdx++] ?? '';
       if (letter === 's') {
         ctx.stdout.write(arg);

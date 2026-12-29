@@ -1,8 +1,8 @@
 /**
  * Node v24.16.0 `lib/internal/main/watch_mode.js` (MIT): what a process started with `--watch` runs
  * in place of its program, which is its child. The child names its modules over IPC
- * (`module-reports.ts`); with `--watch-path` it has no channel. `fork` where Node calls `spawn`
- * (TODO(backlog: runtime-js/spawn-ipc-stdio-slot)): the same child.
+ * (`module-reports.ts`); with `--watch-path` it has no channel. `fork` where Node calls `spawn`:
+ * the same child.
  */
 import type { ChildProcess } from 'node:child_process';
 import type { NodeCommandLine } from '../../internal/node-command-line.ts';
@@ -77,14 +77,15 @@ export function runWatchMode(host: WatchHost): void {
   /** Says so when the process takes more than 500 ms to stop. */
   function reportGracefulTermination(): () => void {
     let reported = false;
-    clearTimeout(graceTimer);
-    graceTimer = setTimeout(() => {
+    // The global's, as in `files-watcher.ts`.
+    globalThis.clearTimeout(graceTimer);
+    graceTimer = globalThis.setTimeout(() => {
       reported = true;
       say(`${blue}Waiting for graceful termination...${white}\n`);
     }, 500);
     graceTimer.unref();
     return () => {
-      clearTimeout(graceTimer);
+      globalThis.clearTimeout(graceTimer);
       if (reported) say(`${clear}${green}Gracefully restarted ${name}${white}\n`);
     };
   }

@@ -1,0 +1,10 @@
+{
+  "name": "nuxt-consent",
+  "private": true,
+  "scripts": { "consent": "nuxt-telemetry consent --global" },
+  "dependencies": {
+    "@nuxt/kit": "4.4.2",
+    "@nuxt/telemetry": "2.9.2",
+    "consola": "3.4.2"
+  }
+}

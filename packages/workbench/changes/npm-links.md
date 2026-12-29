@@ -1,0 +1,1 @@
+- `npm install <directory>` in the terminal links it and saves `file:` with its path; `npm install .` is `npm install`.

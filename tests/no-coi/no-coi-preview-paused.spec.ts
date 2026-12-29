@@ -5,14 +5,16 @@ const root = process.cwd().replaceAll('\\', '/');
 const PORT = 5201;
 const MAIN = `import http from 'node:http';
 const ran = [];
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   ${slowRoute}
   res.setHeader('content-type', 'text/html');
   res.end('<!doctype html>');
-}).listen(${PORT});`;
+});
+server.listen(${PORT});`;
 
-for (const { method, ...said } of pausedAnswers)
-  test(`no-COI: a ${method} whose answer comes while a debugger pauses the host`, async ({
+const closes = { method: 'POST', path: '/closes', status: 200, text: 'done' };
+for (const { method, path = '/slow', ...said } of [...pausedAnswers, closes] as (typeof closes)[])
+  test(`no-COI: a ${method} of ${path} whose answer comes while a debugger pauses the host`, async ({
     page,
   }) => {
     await page.goto('/no-coi-harness.html');
@@ -46,7 +48,7 @@ for (const { method, ...said } of pausedAnswers)
           ).previewUrl,
         PORT,
       );
-      expect(await answerInPause(page, url, PORT, method)).toEqual(said);
+      expect(await answerInPause(page, url, PORT, method, path)).toEqual(said);
     } finally {
       await sandbox.evaluate((sandbox) => sandbox.dispose());
     }
