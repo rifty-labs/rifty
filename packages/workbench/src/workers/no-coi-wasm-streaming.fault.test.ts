@@ -3,9 +3,9 @@ import { createRequire } from 'node:module';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { installWebAssemblyStreaming } from '@riftydev/runtime-js/internal';
+import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { nodeFetch } from '../../../runtime-js/src/builtins/fetch/install.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 
 // A compile belongs to the program that began it, in a realm several share.
