@@ -49,7 +49,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const { width, height } = size();
     const rail = compact() || collapsed();
     const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
-    const minEditor = chat ? 500 : 426;
+    const minEditor = chat ? 500 : 432;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
     const maxSidebar = clampSize(
@@ -126,7 +126,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   function toggleFocus(surface: Surface) {
     setFocus((f) => (f === surface ? undefined : surface));
   }
-  function showView(view: 'work' | 'split' | 'preview') {
+  function showView(view: Exclude<Surface, 'terminal'>) {
     const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
     setFocus(view === natural ? undefined : view);
   }

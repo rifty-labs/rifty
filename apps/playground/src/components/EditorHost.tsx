@@ -146,19 +146,25 @@ export function EditorHost(props: EditorHostProps) {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
+    let compact = container.clientWidth < 520;
+    const metrics = () => ({
+      fontSize: compact ? 13 : 14,
+      lineHeight: compact ? 20 : 23,
+      letterSpacing: compact ? -0.25 : 0,
+      lineNumbersMinChars: compact ? 2 : 3,
+      lineDecorationsWidth: compact ? 6 : 10,
+      wrappingIndent: compact ? ('same' as const) : ('indent' as const),
+      padding: compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
+    });
     editor = monaco.editor.create(container, {
       model: null,
       theme: 'rifty-dark',
       automaticLayout: true,
       minimap: { enabled: false },
-      fontSize: 14,
-      lineHeight: 23,
+      ...metrics(),
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
-      lineNumbersMinChars: 3,
       wordWrap: 'on',
-      wrappingIndent: 'indent',
-      padding: { top: 14, bottom: 14 },
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',
@@ -170,6 +176,11 @@ export function EditorHost(props: EditorHostProps) {
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+    });
+    editor.onDidLayoutChange(({ width }) => {
+      if (!width || compact === width < 520) return;
+      compact = width < 520;
+      editor?.updateOptions(metrics());
     });
     // Monaco can cache fallback glyph widths during the first layout.
     void document.fonts.ready.then(() => {

@@ -297,30 +297,13 @@ export function PreviewPanel(props: {
           <button
             type="button"
             class="rf-iconbtn"
-            title="Copy preview URL"
-            aria-label="Copy preview URL"
-            onClick={() => void copyUrl()}
-          >
-            <Icon name="copy" size={16} />
-          </button>
-          <button
-            type="button"
-            class="rf-iconbtn"
             title="Reload preview"
             aria-label="Reload preview"
             onClick={reload}
           >
             <Icon name="rotate-ccw" size={16} />
           </button>
-          <button
-            type="button"
-            class="rf-iconbtn"
-            title="Open preview in new tab"
-            aria-label="Open preview in new tab"
-            onClick={openTab}
-          >
-            <Icon name="external-link" size={16} />
-          </button>
+          <PreviewLinks onCopy={() => void copyUrl()} onOpen={openTab} />
         </Show>
         {props.actions}
       </div>
@@ -379,6 +362,70 @@ export function PreviewPanel(props: {
         )}
       </div>
     </section>
+  );
+}
+
+function PreviewLinks(props: { onCopy(): void; onOpen(): void }) {
+  const [expanded, setExpanded] = createSignal(false);
+  let toggle!: HTMLButtonElement;
+  function close() {
+    if (!expanded()) return;
+    setExpanded(false);
+    toggle.focus({ preventScroll: true });
+  }
+  return (
+    <div
+      class="rf-preview__links"
+      onFocusOut={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setExpanded(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && expanded()) {
+          event.preventDefault();
+          close();
+        }
+      }}
+    >
+      <button
+        type="button"
+        class="rf-iconbtn"
+        ref={toggle}
+        aria-label="Preview links"
+        title="Preview links"
+        aria-expanded={expanded()}
+        onClick={() => setExpanded(!expanded())}
+      >
+        <Icon name="ellipsis" size={17} />
+      </button>
+      <div class="rf-preview__link-actions">
+        <button
+          type="button"
+          class="rf-iconbtn"
+          title="Copy preview URL"
+          aria-label="Copy preview URL"
+          onClick={() => {
+            close();
+            props.onCopy();
+          }}
+        >
+          <Icon name="copy" size={16} />
+          <span>Copy preview URL</span>
+        </button>
+        <button
+          type="button"
+          class="rf-iconbtn"
+          title="Open preview in new tab"
+          aria-label="Open preview in new tab"
+          onClick={() => {
+            close();
+            props.onOpen();
+          }}
+        >
+          <Icon name="external-link" size={16} />
+          <span>Open in new tab</span>
+        </button>
+      </div>
+    </div>
   );
 }
 

@@ -219,7 +219,7 @@ body {
   height: 34px;
   border-radius: var(--rf-r-sm);
   min-width: 0;
-  max-width: min(340px, calc(50% - 414px));
+  max-width: min(340px, calc(50% - 386px));
   cursor: pointer;
 }
 .rf-chip__name {
@@ -351,28 +351,30 @@ body {
   background: var(--rf-accent-hover);
 }
 @media (max-width: 1200px) {
-  .rf-header .rf-chip {
-    max-width: 25%;
+  .rf-header {
+    gap: 8px;
   }
-  .rf-cmdbar {
-    position: static;
-    transform: none;
-    margin-left: auto;
-    width: 336px;
-    flex: none;
+  .rf-header .rf-chip {
+    max-width: calc(50% - 371px);
   }
   .rf-header__actions {
-    margin-left: 0;
     gap: 6px;
   }
 }
 @media (max-width: 1080px) {
   .rf-cmdbar {
+    position: static;
+    transform: none;
+    margin-left: auto;
+    flex: none;
     width: 34px;
     justify-content: center;
     padding: 0;
     background: transparent;
     border: 0;
+  }
+  .rf-header__actions {
+    margin-left: 0;
   }
   .rf-cmdbar__hint,
   .rf-cmdbar .rf-kbd {
@@ -1848,7 +1850,7 @@ button.rf-status__item:disabled {
   flex: none;
 }
 .rf-status__badge {
-  min-width: 0;
+  flex: none;
 }
 .rf-status__spacer {
   flex: 1;
@@ -1868,20 +1870,28 @@ button.rf-status__item:disabled {
   background: var(--rf-warn-wash);
   color: var(--rf-warn-text);
 }
-@media (max-width: 700px) {
-  .rf-status__language,
-  .rf-status__terminal span {
-    display: none;
-  }
+@media (max-width: 850px) {
   .rf-status__item {
     padding: 0 5px;
-    font-size: 11px;
   }
   .rf-statusbar {
     padding: 0 4px;
   }
 }
+@media (max-width: 780px) {
+  .rf-status__language {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .rf-status__terminal span {
+    display: none;
+  }
+}
 @media (max-width: 590px) {
+  .rf-status__item {
+    font-size: 11px;
+  }
   .rf-status__coi {
     display: none;
   }
@@ -2477,6 +2487,9 @@ button.rf-status__item:disabled {
 }
 .rf-projects__grid:has(.rf-pcard--new) {
   padding-bottom: 22px;
+}
+.rf-scratch + .rf-projects__grid {
+  margin-top: 3px;
 }
 .rf-pcard {
   position: relative;

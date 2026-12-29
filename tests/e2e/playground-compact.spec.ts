@@ -259,6 +259,8 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   const launcher = page.getByTestId('launcher');
   await launcher.getByRole('button', { name: /^Projects/ }).click();
   const toolbar = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  const start = launcher.getByRole('button', { name: 'New from starter' });
+  const before = await bounds(start);
   const tile = await bounds(launcher.locator('.rf-scratch__tile'));
   const reset = await bounds(toolbar);
   const panel = await bounds(launcher);
@@ -266,6 +268,7 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   const saved = launcher.locator('.rf-pcard__tile');
   await expect(saved).toBeVisible({ timeout: 60_000 });
+  expect(await bounds(start)).toEqual(before);
   expect(await bounds(saved)).toEqual(tile);
   expect(await bounds(toolbar)).toEqual(reset);
   expect(await bounds(launcher)).toEqual(panel);
@@ -280,4 +283,140 @@ test('each terminal shows its own shell controls in Help', async ({ page }) => {
   await expect(hint.getByText('+', { exact: true })).toBeVisible();
   await expect(hint).toContainText('Use + to open another shell while a program is running.');
   await expect(hint).toContainText('running programs own stdin');
+});
+
+test('at 800px a named view switch opens either pane and Split restores both', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const heading = page.frameLocator('[data-testid=preview] iframe').getByRole('heading', {
+    name: 'Workspace anatomy',
+  });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+  const live = await heading.elementHandle();
+  const controls = page.getByRole('group', { name: 'Workspace view' });
+  const groupText = () => controls.locator('button:visible').allInnerTexts();
+  await expect.poll(groupText).toEqual(['Editor', 'Split', 'Preview']);
+  const split = controls.getByText('Split', { exact: true });
+  await expect(split.locator('..')).toHaveAttribute('aria-pressed', 'true');
+  const edge = (await bounds(controls)).right;
+  const editor = page.getByTestId('editor');
+  await controls.getByText('Editor', { exact: true }).click();
+  await expect(page.getByTestId('preview')).toBeHidden();
+  await expect(editor).toBeInViewport();
+  expect((await bounds(controls)).right).toBeCloseTo(edge, 0);
+  await controls.getByText('Preview', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(heading).toBeInViewport();
+  await split.click();
+  await expect(editor).toBeInViewport();
+  await expect(heading).toBeInViewport();
+  expect((await bounds(controls)).right).toBeCloseTo(edge, 0);
+  expect(await live.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test('the compact editor fits source lines through the list markup at a readable size', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  await expect(editor.locator('.view-line').first()).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const visible = () =>
+    editor.evaluate((el) => {
+      const bottom = el.getBoundingClientRect().bottom;
+      return Array.from(el.querySelectorAll('.line-numbers')).filter(
+        (n) => n.textContent?.trim() && n.getBoundingClientRect().bottom <= bottom,
+      ).length;
+    });
+  await expect.poll(visible).toBeGreaterThanOrEqual(17);
+  const lines = editor.locator('.view-lines').first();
+  expect(
+    await lines.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
+  ).toBeGreaterThanOrEqual(13);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(lines).toHaveCSS('font-size', '14px');
+  await page.setViewportSize({ width: 800, height: 768 });
+  await expect.poll(visible).toBeGreaterThanOrEqual(17);
+});
+
+test('unsaved edits never push the browser warning behind the isolation indicator', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// unsaved\n');
+  await expect(page.locator('.rf-status__unsaved')).toBeVisible();
+  const badge = page.locator('[data-storage-badge]');
+  for (const width of [701, 720, 740, 768, 800, 620, 590, 516, 390, 320]) {
+    await page.setViewportSize({ width, height: 768 });
+    const overflow = await badge.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect.soft(overflow, `storage width at ${width}px`).toBeLessThanOrEqual(1);
+    await expect(badge).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
+test('header search remains centred clear of project and actions down to its icon breakpoint', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const status = page.locator('.rf-livepill');
+  await expect(status).toContainText('LIVE', { timeout: 60_000 });
+  for (const width of [1440, 1280, 1201, 1200, 1184, 1160, 1081]) {
+    await page.setViewportSize({ width, height: 768 });
+    const bar = await bounds(page.locator('.rf-cmdbar'));
+    expect.soft(Math.abs(bar.left + bar.right - width), `search at ${width}px`).toBeLessThan(2);
+    expect(bar.left - (await bounds(status)).right).toBeGreaterThanOrEqual(6);
+    expect(
+      (await bounds(page.locator('.rf-header__actions'))).left - bar.right,
+    ).toBeGreaterThanOrEqual(6);
+  }
+});
+
+test('a compact preview keeps Reload visible and offers both link actions from the keyboard', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  const toggle = preview.getByRole('button', { name: 'Preview links' });
+  const copy = preview.getByRole('button', { name: 'Copy preview URL' });
+  const open = preview.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeInViewport();
+  await expect(toggle).toBeInViewport();
+  await expect(copy).toBeHidden();
+  await toggle.press('Enter');
+  await toggle.press('Tab');
+  await expect(copy).toBeFocused();
+  await expect(open).toBeInViewport({ ratio: 0.99 });
+  await copy.press('Escape');
+  await expect(open).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await toggle.click();
+  await copy.click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(/\/preview\/5174\//);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  const popup = page.waitForEvent('popup');
+  await open.click();
+  const tab = await popup;
+  try {
+    await expect(
+      tab.frameLocator('iframe').getByRole('heading', { name: 'Workspace anatomy' }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await tab.close();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(toggle).toBeHidden();
+  await expect(copy).toBeInViewport();
+  await expect(open).toBeInViewport();
 });

@@ -72,7 +72,7 @@ export function CatalogSettings(props: {
         <div>
           <h3>Connection</h3>
           <p class="rf-ai__instructions">
-            Use the base URL and model ID from your OpenAI-compatible provider.
+            Enter your OpenAI-compatible provider’s full base URL or proxy path and the model ID.
           </p>
         </div>
         <Show when={props.value.models.length > 1}>
@@ -124,7 +124,7 @@ export function CatalogSettings(props: {
           <input
             aria-label="API key (optional)"
             type="password"
-            placeholder="Only for this chat"
+            placeholder="Enter a key for this chat"
             autocomplete="off"
             value={props.value.apiKeys[selected().provider] ?? ''}
             onInput={(event) =>
@@ -216,9 +216,11 @@ export function CatalogSettings(props: {
           disabled={!complete()}
           aria-label="Apply and reset chat"
           title={
-            props.hasHistory
-              ? undefined
-              : 'Starts a new conversation. Your draft and attachments are kept.'
+            !complete()
+              ? error() || 'Enter the base URL and model ID to apply'
+              : props.hasHistory
+                ? undefined
+                : 'Starts a new conversation. Your draft and attachments are kept.'
           }
         >
           {props.hasHistory ? 'Apply and reset chat' : 'Apply'}

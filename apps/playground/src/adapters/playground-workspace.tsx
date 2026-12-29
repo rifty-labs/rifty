@@ -12,79 +12,77 @@ export function PaneToggle(props: {
   pane: 'preview' | 'editor' | 'terminal';
 }) {
   const { mode, geometry } = props.layout;
-  const active = () => mode() === props.pane;
-  const showViews = () =>
-    props.pane !== 'terminal' && (!geometry().canSplit || geometry().chat > 0);
+  if (props.pane === 'terminal') {
+    const label = () => (mode() === 'terminal' ? 'Restore terminal layout' : 'Maximize terminal');
+    return (
+      <button
+        type="button"
+        class="rf-iconbtn rf-pane-toggle"
+        title={label()}
+        aria-label={label()}
+        onClick={() => props.layout.toggleFocus('terminal')}
+      >
+        <Icon name={mode() === 'terminal' ? 'restore' : 'maximize'} size={16} />
+      </button>
+    );
+  }
   const offerSplit = () => geometry().splitWithRail || geometry().canSplit;
-  const view = () => (mode() === 'editor' ? 'work' : mode());
-  const label = () => (active() ? `Restore ${props.pane} layout` : `Maximize ${props.pane}`);
-  function switchTo(next: 'work' | 'split' | 'preview', trigger: HTMLButtonElement) {
+  const maximize = () => geometry().canSplit && !geometry().chat;
+  const view = () => (mode() === 'work' ? 'editor' : mode());
+  const editorLabel = () => (maximize() ? 'Maximize editor' : 'Show editor');
+  const previewLabel = () => (maximize() ? 'Maximize preview' : 'Show preview');
+  const splitLabel = () =>
+    maximize() && mode() !== 'split' ? `Restore ${mode()} layout` : 'Split editor and preview';
+
+  function switchTo(next: 'editor' | 'split' | 'preview', trigger: HTMLButtonElement) {
     if (view() === next) return;
     const area = trigger.closest('.rf-editorarea');
-    props.layout.showView(next);
+    props.layout.showView(next === 'editor' && !maximize() ? 'work' : next);
     area
       ?.querySelector<HTMLButtonElement>('.rf-views [aria-pressed=true]')
       ?.focus({ preventScroll: true });
   }
+
+  // Keep the switch against the workspace's right edge in every view.
   return (
-    <Show
-      when={showViews()}
-      fallback={
+    <Show when={props.pane === (view() === 'editor' ? 'editor' : 'preview')}>
+      <fieldset class="rf-views" aria-label="Workspace view" data-split={offerSplit() || undefined}>
         <button
           type="button"
-          class="rf-iconbtn rf-pane-toggle"
-          title={label()}
-          aria-label={label()}
-          onClick={() => props.layout.toggleFocus(props.pane)}
+          aria-label={editorLabel()}
+          title={editorLabel()}
+          aria-pressed={view() === 'editor'}
+          onClick={(e) => switchTo('editor', e.currentTarget)}
         >
-          <Icon name={active() ? 'restore' : 'maximize'} size={16} />
+          <Icon name="code" size={15} />
+          <span>Editor</span>
         </button>
-      }
-    >
-      <Show when={props.pane === (view() === 'work' ? 'editor' : 'preview')}>
-        <fieldset
-          class="rf-views"
-          aria-label="Workspace view"
-          data-split={offerSplit() || undefined}
+        <Show when={offerSplit()}>
+          <button
+            type="button"
+            aria-label={splitLabel()}
+            title={
+              geometry().splitWithRail && !geometry().temporaryRail
+                ? 'Temporarily hide the sidebar to show both panes'
+                : splitLabel()
+            }
+            aria-pressed={view() === 'split'}
+            onClick={(e) => switchTo('split', e.currentTarget)}
+          >
+            <span>Split</span>
+          </button>
+        </Show>
+        <button
+          type="button"
+          aria-label={previewLabel()}
+          title={previewLabel()}
+          aria-pressed={view() === 'preview'}
+          onClick={(e) => switchTo('preview', e.currentTarget)}
         >
-          <button
-            type="button"
-            aria-label="Show editor"
-            title="Show editor"
-            aria-pressed={view() === 'work'}
-            onClick={(e) => switchTo('work', e.currentTarget)}
-          >
-            <Icon name="code" size={15} />
-            <span>Editor</span>
-          </button>
-          <Show when={offerSplit()}>
-            <button
-              type="button"
-              title={
-                geometry().splitWithRail
-                  ? 'Collapse the sidebar to show editor and preview together'
-                  : 'Show editor and preview together'
-              }
-              aria-label="Split editor and preview"
-              aria-pressed={view() === 'split'}
-              onClick={(e) => switchTo('split', e.currentTarget)}
-            >
-              <Icon name="columns" size={15} />
-              <span>Split</span>
-            </button>
-          </Show>
-          <button
-            type="button"
-            aria-label="Show preview"
-            title="Show preview"
-            aria-pressed={view() === 'preview'}
-            onClick={(e) => switchTo('preview', e.currentTarget)}
-          >
-            <Icon name="browser" size={15} />
-            <span>Preview</span>
-          </button>
-        </fieldset>
-      </Show>
+          <Icon name="browser" size={15} />
+          <span>Preview</span>
+        </button>
+      </fieldset>
     </Show>
   );
 }

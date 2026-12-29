@@ -1,6 +1,7 @@
-- The editor and terminal share a column beside a full-height preview. Expand
-  any pane and return to your layout without restarting the project. On narrow
-  screens Files and Git open from the side rail.
+- The editor and terminal share a column beside a full-height preview. Switch
+  between Editor, Split and Preview without restarting the project. On narrow
+  screens Files and Git open from the side rail. Find the preview link actions
+  under the ellipsis next to Reload.
 - The project chooser searches saved projects, scratch projects and starters
   together. Use the arrow keys and Enter to open a result.
 - Search commands, files and projects with Ctrl+K or Cmd+K. Saving a scratch
