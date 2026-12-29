@@ -951,6 +951,20 @@ const run = (how) => new Promise((done) => execFile(process.execPath, ['child.js
 run('fresh').then(() => run('waiting'));
 `;
 
+const THROWING = `const { port1, port2 } = new (require('node:worker_threads').MessageChannel)();
+process.on('uncaughtExceptionMonitor', (e, origin) => console.log(e.message, origin));
+process.on('exit', (code) => console.log('exit', code));
+port2.on('message', (value) => {
+  console.log('first', value);
+  process.nextTick(() => console.log('tick', value));
+  throw new Error('sync ' + value);
+});
+port2.on('message', async (value) => { console.log('second', value); throw new Error('async ' + value); });
+port2.onmessage = ({ data }) => { console.log('third', data); if (data === 2) port2.close(); };
+port1.postMessage(1);
+port1.postMessage(2);
+`;
+
 export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-receive-message-on-port',
@@ -1014,6 +1028,49 @@ port1.close();
   {
     name: 'worker-threads-port-fatal-listener',
     files: { 'main.js': FATAL_MAIN, 'child.js': FATAL_CHILD },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-listener-errors',
+    files: { 'main.js': `process.on('uncaughtException', () => {});\n${THROWING}` },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-listener-errors-unheard',
+    files: { 'main.js': THROWING },
+    argv: ['main.js'],
+  },
+  {
+    // Node calls an object's method from an `async` function: a promise job before its error.
+    name: 'worker-threads-port-listener-object',
+    files: {
+      'main.js': `const { port1, port2 } = new MessageChannel();
+port2.addEventListener('message', { handleEvent() { console.log('object'); throw new Error('object'); } });
+port2.addEventListener('message', () => {
+  port2.close();
+  queueMicrotask(() => process.on('uncaughtException', (e) => console.log('caught', e.message)));
+  throw new Error('function');
+});
+process.once('uncaughtException', (e) => console.log('first', e.message));
+port2.start();
+port1.postMessage(1);
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // The error is answered before what its listener queued.
+    name: 'worker-threads-port-listener-ends',
+    files: {
+      'main.js': `const { port1, port2 } = new (require('node:worker_threads').MessageChannel)();
+port2.on('message', () => {
+  port2.close();
+  queueMicrotask(() => process.on('uncaughtException', () => console.log('late')));
+  throw new Error('listener');
+});
+port1.postMessage(1);
+`,
+    },
     argv: ['main.js'],
   },
   {

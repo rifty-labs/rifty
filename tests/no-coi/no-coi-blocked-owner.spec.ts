@@ -14,6 +14,11 @@ import { expect, test } from './fixtures/test.ts';
  * A process beside them watches files nobody touches: its poll too waits out two calls, the count of
  * writes and then a read, and that read without an answer is no removal (ADR-0701).
  */
+const WORKERS = [
+  'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+  // The child's answers come through the Service Worker, not by a file (ADR-0737 §6).
+  'tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts',
+];
 const BLOCK_MS = 2 * SYNC_FS_TIMEOUT_MS + 5_000;
 // The write starts once the root is blocked (300 ms after `ready`; the root's last line says it did,
 // else a write before the block would pass without the retry too), the kill well after it is sent.
@@ -88,26 +93,31 @@ test('the owner is blocked: a killed child’s write lands before its parent’s
     });
     await page.goto('/no-coi-harness.html');
     const rifty = page.evaluate(
-      async ({ root, program, withinMs }) => {
+      async ({ root, program, withinMs, workers }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-        const sandbox = await createSandbox({
-          requireCrossOriginIsolation: false,
-          serviceWorkerUrl: '/sw.js',
-          storage: { persistence: 'preferred' },
-          toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-          },
-        });
-        Reflect.set(globalThis, 'noCoiBlockedOwnerSandbox', sandbox);
-        await sandbox.fs.writeFile('/blocked/blocked-owner.cjs', program);
-        return await Promise.race([
-          sandbox.project({ root: '/blocked' }).run('node blocked-owner.cjs').completion,
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('blocked-owner acceptance timed out')), withinMs),
-          ),
-        ]);
+        const sandboxes: { dispose(): void }[] = [];
+        Reflect.set(globalThis, 'noCoiBlockedOwnerSandboxes', sandboxes);
+        const run = async (worker: string) => {
+          const sandbox = await createSandbox({
+            requireCrossOriginIsolation: false,
+            serviceWorkerUrl: '/sw.js',
+            storage: { persistence: 'preferred', namespace: worker.replace(/\W/g, '-') },
+            toolchain: { workerUrl: `/@fs${root}/${worker}` },
+          });
+          sandboxes.push(sandbox);
+          await sandbox.fs.writeFile('/blocked/blocked-owner.cjs', program);
+          return await Promise.race([
+            sandbox.project({ root: '/blocked' }).run('node blocked-owner.cjs').completion,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('blocked-owner acceptance timed out')), withinMs),
+            ),
+          ]);
+        };
+        return await Promise.all(
+          workers.map(async (worker) => ({ worker, result: await run(worker) })),
+        );
       },
-      { root, program, withinMs: BLOCK_MS + 30_000 },
+      { root, program, withinMs: BLOCK_MS + 30_000, workers: WORKERS },
     );
     const [node, observed] = await Promise.all([oracle, rifty]);
     await test.info().attach('node-oracle', {
@@ -117,19 +127,23 @@ test('the owner is blocked: a killed child’s write lands before its parent’s
     expect(node.stdout).toBe(
       'child ready\nwrite before close true null SIGKILL\nwrite while blocked true\ntold of untouched files []\n',
     );
-    expect(observed, JSON.stringify(observed)).toMatchObject({
-      status: 'exited',
-      exitCode: 0,
-      stdout: node.stdout,
-      stderr: node.stderr,
-    });
+    const { stdout, stderr } = node;
+    expect(observed, JSON.stringify(observed)).toMatchObject(
+      WORKERS.map((worker) => ({
+        worker,
+        result: { status: 'exited', exitCode: 0, stdout, stderr },
+      })),
+    );
     await expect
       .poll(() => page.workers().length, {
-        message: 'only the SDK owner remains after process completion',
+        message: 'only the SDK owners remain after process completion',
       })
-      .toBe(1);
+      .toBe(WORKERS.length);
   } finally {
-    await page.evaluate(() => Reflect.get(globalThis, 'noCoiBlockedOwnerSandbox')?.dispose());
+    await page.evaluate(() => {
+      for (const sandbox of Reflect.get(globalThis, 'noCoiBlockedOwnerSandboxes') ?? [])
+        sandbox.dispose();
+    });
     await rm(directory, { recursive: true, force: true });
   }
 });

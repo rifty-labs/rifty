@@ -7,6 +7,7 @@ import { browserGlobals } from '@riftydev/io';
 import { closeTurn, openTurn, rejectionFrame, runInFrame, runReport } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
+import { readActiveNodeProcess } from '../builtins/process-bootstrap-identity.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
@@ -28,6 +29,7 @@ import {
   noteRejection,
   noteThrow,
   ownErrors,
+  throwOn,
   thrownAt,
 } from './throw-place.ts';
 
@@ -139,6 +141,17 @@ function unhandled(reason: unknown, promise: unknown): boolean {
   recordRejection(fatal ?? reason);
   // A current exit signal still settles the drain, but is never a guest error.
   return isRiftyProcessExit(reason) || fatal !== null;
+}
+
+/**
+ * An `EventTarget` listener's error, thrown on from a tick as Node's `event_target.js` does: what
+ * dispatched goes on. False: `exit()` unwinds, or the errors are not ours.
+ */
+export function throwFromTick(error: unknown): boolean {
+  const process = readActiveNodeProcess() as { nextTick(run: () => void): void } | null;
+  if (process === null || errorOwner() === undefined || isRiftyProcessExit(error)) return false;
+  process.nextTick(() => throwOn(error));
+  return true;
 }
 
 /** `target` is asked once more, with an event the program may cancel without the browser's report. */
