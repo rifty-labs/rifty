@@ -1,3 +1,8 @@
+/**
+ * `node:fs` / `node:fs/promises` members past `fs.ts`'s, so the export list is Node v24.16.0's (Linux): each
+ * real over what the VFS answers, or a named refusal (`NotImplementedError`), never `undefined`. Parity:
+ * `fs/module-export-list`.
+ */
 import { NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
@@ -10,11 +15,6 @@ import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
-/**
- * `node:fs` / `node:fs/promises` members past `fs.ts`'s, so the export list is Node v24.16.0's (Linux): each
- * real over what the VFS answers, or a named refusal (`NotImplementedError`), never `undefined`. Parity:
- * `fs/module-export-list`.
- */
 import { Stats as NodeStats } from './fs-stats.ts';
 import { setTimes } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
