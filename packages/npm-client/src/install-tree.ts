@@ -10,7 +10,7 @@ import type {
 } from '@riftydev/shadow-registry/internal';
 import { assertInSync } from './frozen-lockfile.ts';
 import type { IdealTreeRequest, Npm } from './ideal-tree.ts';
-import type { ArboristNode } from './internal/arborist/arborist-types.ts';
+import type { ArboristEdge, ArboristNode } from './internal/arborist/arborist-types.ts';
 import { isOutOfReach, isProven, substitutionRecipe } from './internal/shadow/admission.ts';
 import { assertRegistryShadowProjection } from './internal/shadow/registry-projection.ts';
 import { companionError } from './internal/shadow/substitution.ts';
@@ -266,9 +266,29 @@ async function finished(
     removeShadowed(unpacked);
     lock = root.meta.commit() as Lockfile;
   }
+  if (lock.lockfileVersion === 2)
+    lock = { ...lock, packages: { ...lock.packages }, dependencies: forOlderNpms(root, twins) };
   for (const [path, edges] of twins)
     if (lock.packages[path]) removeEdges(lock.packages[path], edges);
   return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile };
+}
+
+/** npm's `dependencies` of version 2, without the edges to twins. */
+function forOlderNpms(root: ArboristNode, twins: TwinEdges): object | undefined {
+  const hidden = [...twins].flatMap(([path, names]) => {
+    const edges = root.inventory.get(path)?.edgesOut as Map<string, ArboristEdge> | undefined;
+    return edges ? [{ edges, before: [...edges], names: Object.keys(names) }] : [];
+  });
+  for (const { edges, names } of hidden) for (const name of names) edges.delete(name);
+  try {
+    const { dependencies } = root.meta.commit() as Lockfile;
+    return dependencies;
+  } finally {
+    for (const { edges, before } of hidden) {
+      edges.clear();
+      for (const [name, edge] of before) edges.set(name, edge);
+    }
+  }
 }
 
 /** As npm's `#pruneBundledMetadeps`: what only bundled packages needed outside is in the tarball. */

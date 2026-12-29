@@ -392,7 +392,9 @@ export async function install(
       eddyClosureHash = staged.closureHash;
       eddyResolvedAt = staged.resolvedAt;
       eddyResolvedVia = staged.resolvedVia;
-      existingLockfile = staged.lockfile;
+      // The project's keeps its version.
+      const { lockfileVersion } = priorLockfile ?? staged.lockfile;
+      existingLockfile = { ...staged.lockfile, lockfileVersion };
     } else {
       eddyFallbackReason = staged.reason;
       eddyFallbackCause = staged.cause;
@@ -676,7 +678,7 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile, opts.npmOptions);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),

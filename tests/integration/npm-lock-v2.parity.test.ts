@@ -2,6 +2,8 @@
  * A project locked by npm 7 or 8 (`lockfileVersion` 2): npm 11.21.3 keeps the version, and with it the
  * `dependencies` section for older npms. All that both leave is compared, the lock byte for byte.
  */
+import { RegistryClient, install } from '@riftydev/npm-client';
+import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Files,
@@ -24,6 +26,7 @@ const PUBLISHED: Published = {
     '1.0.0': { dependencies: { inner: '1.0.0' }, bundleDependencies: ['inner'], bundled: {} },
   },
   inner: { '1.0.0': {} },
+  lacks: { '1.0.0': { optionalDependencies: { missing: '1.0.0' } } },
   ca: { '1.0.0': { dependencies: { cb: '1.0.0' } }, '2.0.0': { dependencies: { cb: '2.0.0' } } },
   cb: { '1.0.0': { dependencies: { ca: '2.0.0' } }, '2.0.0': { dependencies: { ca: '1.0.0' } } },
 };
@@ -126,6 +129,21 @@ describe('a lock of version 2', () => {
       },
       ['npm install', 'npm install leaf@2.0.0', 'npm uninstall tool', 'npm ci'],
     ],
+    [
+      'optional packages the registry has not',
+      {
+        'package.json': manifest({
+          dependencies: { lacks: '1.0.0' },
+          optionalDependencies: { missing: '1.0.0' },
+        }),
+      },
+      ['npm install', 'npm install', 'npm ci', 'npm install host'],
+    ],
+    [
+      'a name an override has, installed by that version',
+      { 'package.json': manifest({ overrides: { leaf: '1.0.0' } }) },
+      ['npm install leaf@1.0.0'],
+    ],
     ['of no packages', { 'package.json': manifest({}) }, ['npm install', 'npm install leaf']],
   ])('%s', ROW, (_, files, lines) => expectSameAsNpm(files, lines));
 
@@ -149,6 +167,35 @@ describe('a lock of version 2', () => {
       await ours.reopen();
       expect((await ours.run('npm install')).own).toEqual(left);
     }
+  });
+
+  it('without `packages` it is refused by name, and nothing changes', ROW, async () => {
+    const theirs = await both.npmProject();
+    await theirs.write({ 'package.json': manifest({ dependencies: { leaf: '1.0.0' } }) });
+    const { own } = await theirs.run(LOCK);
+    const { packages: _, ...lock } = JSON.parse(own['package-lock.json']!);
+    const files = { ...own, 'package-lock.json': JSON.stringify(lock) };
+    for (const line of ['npm install', 'npm ci']) {
+      const { code, own: left, installed, output } = await both.riftyOn('coi')(files, line);
+      expect({ code, left, installed }).toEqual({ code: 1, left: files, installed: {} });
+      expect(output).toContain('npm-client.lockfile.v2');
+    }
+  });
+
+  it("the caller's overrides are in the section for older npms too", ROW, async () => {
+    const dependencies = { tool: '1.0.0' };
+    const overrides = { leaf: '2.0.0' };
+    const locked = await both.npm({ 'package.json': manifest({ dependencies }) }, LOCK);
+    const theirs = await both.npm(
+      { ...locked.own, 'package.json': manifest({ dependencies, overrides }) },
+      'npm install',
+    );
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/p');
+    for (const [path, text] of Object.entries(locked.own)) await vfs.writeFile(`/p/${path}`, text);
+    const registry = new RegistryClient({ baseUrl: both.origin, maxRetries: 0 });
+    await install({ vfs, cwd: '/p', registry, overrides, ignoreScripts: true });
+    expect(await vfs.readFileText('/p/package-lock.json')).toBe(theirs.own['package-lock.json']);
   });
 
   it('`npm ci` refuses one that is behind package.json', ROW, async () => {

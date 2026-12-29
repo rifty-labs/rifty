@@ -129,15 +129,18 @@ describe('readExistingLockfile — legacy lockfileVersion', () => {
     expect(err.feature).toBe('npm-client.lockfile.v1');
   });
 
-  it('reads lockfileVersion 2 as 3, without the section for older npms', async () => {
+  it('reads lockfileVersion 2 without the section for older npms', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const lock = { name: 'root', version: '1.0.0', requires: true, packages: { '': {} } };
+    const lock = {
+      ...{ name: 'root', version: '1.0.0', lockfileVersion: 2, requires: true },
+      packages: { '': {} },
+    };
     await vfs.writeFile(
       joinPath('/proj', 'package-lock.json'),
-      JSON.stringify({ ...lock, lockfileVersion: 2, dependencies: {} }),
+      JSON.stringify({ ...lock, dependencies: {} }),
     );
-    expect(await readExistingLockfile(vfs, '/proj')).toEqual({ ...lock, lockfileVersion: 3 });
+    expect(await readExistingLockfile(vfs, '/proj')).toEqual(lock);
   });
 
   it('propagates NotImplementedError through install()', async () => {

@@ -336,9 +336,12 @@ export async function linkBinsWith(
 export interface Lockfile {
   name: string;
   version: string;
-  lockfileVersion: 3;
+  /** As the project's was; 3 where it had none. */
+  lockfileVersion: 2 | 3;
   requires: true;
   packages: Record<string, LockfileEntry>;
+  /** Of version 2: the same packages, for older npms. */
+  readonly dependencies?: object;
   readonly rifty?: Readonly<{
     shadowSubstitutions: ShadowSubstitutionLockfileTrace;
   }>;

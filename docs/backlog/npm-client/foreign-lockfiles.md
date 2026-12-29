@@ -19,7 +19,8 @@ npm 11.21.3's Arborist, bundled since ADR-0665, reads each of them itself:
 
 rifty hides the first two from it (`createNpm`, the marker is there) and refuses the last:
 `NotImplementedError('npm-client.lockfile.v1')`. Every other reader of the project's lock
-(restore on open, snapshots, `npm uninstall`, Eddy) knows `package-lock.json` v2 and v3 (Eddy: v3) alone.
+(restore on open, snapshots, `npm uninstall`, Eddy) knows `package-lock.json` v2 and v3 (Eddy: v3) alone. A v2
+without `packages` npm reads by its `dependencies`, as v1; rifty refuses it (`…v2`).
 
 ## Next
 

@@ -252,6 +252,19 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           expect(await vfs.exists(`/app/node_modules/${OWN}`), row).toBe(!REPLACED.has(name));
           expect(await again(), row).toBe('installed');
           expect(await vfs.readFileText('/app/package-lock.json'), row).toBe(lock);
+          // Version 2 has the twin in its section for older npms, and no edge that npm knows nothing of.
+          const old = lock.replace('"lockfileVersion": 3', '"lockfileVersion": 2');
+          await vfs.writeFile('/app/package-lock.json', old);
+          for (const time of ['first', 'second']) {
+            expect(await again(), row).toBe('installed');
+            const { dependencies, ...rest } = JSON.parse(
+              await vfs.readFileText('/app/package-lock.json'),
+            );
+            expect(rest, `${row}, ${time}`).toEqual(JSON.parse(old));
+            const { [name]: it, [twin]: beside } = dependencies;
+            expect(it?.requires ?? {}, row).not.toHaveProperty([twin]);
+            expect((it?.dependencies?.[twin] ?? beside).version, row).toBe(FIXED[twin] ?? version);
+          }
         }
       };
       const settled = await Promise.allSettled(rowsOf(name, twin).map(one));

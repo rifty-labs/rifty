@@ -46,7 +46,7 @@ export interface ArboristNode {
   /** Whether another version may take its place for a new request. */
   canReplaceWith(node: ArboristNode): boolean;
   readonly inventory: ReadonlyMap<string, ArboristNode>;
-  readonly meta: { lockfileVersion: number; commit(): unknown; toString(): string };
+  readonly meta: { commit(): unknown; toString(): string };
 }
 
 export interface ArboristOptions {

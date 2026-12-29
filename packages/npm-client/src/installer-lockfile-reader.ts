@@ -6,7 +6,6 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import type { NpmTreeOptions } from './ideal-tree.ts';
 import {
   type ShadowSubstitutionPlan,
   planShadowSubstitutionsFromLockfile,
@@ -17,7 +16,7 @@ import { isInTarball, lockfilePathBareName, pinnedEntryForParent } from './lockf
 import { jsonLayout, serializeWithLayout } from './package-json.ts';
 
 /** A lock of version 2 is one of version 3 with a section for older npms, `dependencies`: it is read
- * without, and `writeLockfileIfChanged` makes it anew. */
+ * without, and npm makes it anew with the tree. */
 export async function readExistingLockfile(vfs: Vfs, cwd: string): Promise<Lockfile | null> {
   const path = joinPath(cwd, 'package-lock.json');
   if (!(await vfs.exists(path))) return null;
@@ -32,10 +31,12 @@ export async function readExistingLockfile(vfs: Vfs, cwd: string): Promise<Lockf
   // v1 (npm 5/6) has no `packages`. Returning null would trigger a fresh resolve that overwrites the
   // user's lockfile: data loss disguised as caching. Throw so the gap is visible.
   if (parsed.lockfileVersion === 1) throw new NotImplementedError('npm-client.lockfile.v1');
+  if (parsed.lockfileVersion === 2 && !parsed.packages)
+    throw new NotImplementedError('npm-client.lockfile.v2', 'package-lock.json has no `packages`');
   if ((parsed.lockfileVersion !== 3 && parsed.lockfileVersion !== 2) || !parsed.packages)
     return null;
   const { dependencies: _, ...rest } = parsed;
-  const lock = { ...rest, lockfileVersion: 3 } as Lockfile;
+  const lock = rest as Lockfile;
   if (Object.values(lock.packages).some(isEarlierRiftys))
     throw new NotImplementedError(
       'npm-client.lockfile.earlier-rifty',
@@ -131,33 +132,12 @@ export function bundleCompletenessGap(
 }
 
 /** npm lays the lock out as package.json, and one on a single line with its defaults. */
-async function lockfileText(
-  vfs: Vfs,
-  cwd: string,
-  lockfile: Lockfile,
-  current: Uint8Array | null,
-  options: NpmTreeOptions | undefined,
-): Promise<string> {
-  const path = joinPath(cwd, 'package.json');
-  const manifest = (await vfs.exists(path)) ? await vfs.readFileText(path) : '';
-  const { indent, newline } = jsonLayout(manifest);
-  // npm keeps version 2 and makes any other a 3.
-  const written = isVersion2(current)
-    ? await (await import('./legacy-lockfile.ts')).asVersion2(
-        { vfs, cwd, manifest, options },
-        lockfile,
-      )
-    : lockfile;
-  return serializeWithLayout(written, { indent: indent || '  ', newline: newline || '\n' });
-}
-
-function isVersion2(bytes: Uint8Array | null): boolean {
-  if (bytes === null) return false;
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes))?.lockfileVersion === 2;
-  } catch {
-    return false;
-  }
+async function lockfileText(vfs: Vfs, cwd: string, lockfile: Lockfile): Promise<string> {
+  const manifest = joinPath(cwd, 'package.json');
+  const { indent, newline } = jsonLayout(
+    (await vfs.exists(manifest)) ? await vfs.readFileText(manifest) : '',
+  );
+  return serializeWithLayout(lockfile, { indent: indent || '  ', newline: newline || '\n' });
 }
 
 /**
@@ -169,14 +149,14 @@ export async function writeLockfileIfChanged(
   vfs: Vfs,
   cwd: string,
   lockfile: Lockfile,
-  /** Those the tree was made with. */
-  options?: NpmTreeOptions,
 ): Promise<boolean> {
   const path = joinPath(cwd, 'package-lock.json');
-  const current = (await vfs.exists(path)) ? await vfs.readFile(path) : null;
-  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile, current, options));
-  if (current?.length === next.length && current.every((byte, at) => byte === next[at]))
-    return false;
+  const next = new TextEncoder().encode(await lockfileText(vfs, cwd, lockfile));
+  if (await vfs.exists(path)) {
+    const current = await vfs.readFile(path);
+    if (current.length === next.length && current.every((byte, at) => byte === next[at]))
+      return false;
+  }
   await vfs.writeFile(path, next);
   return true;
 }

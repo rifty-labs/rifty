@@ -59,11 +59,11 @@ export async function writeTreeRecord(
   lockfile: Lockfile,
   installed: ReadonlySet<string>,
 ): Promise<void> {
-  const { name, version, lockfileVersion, requires, rifty } = lockfile;
+  const { name, version, requires, rifty } = lockfile;
   const trace = rifty?.shadowSubstitutions;
   const applied = trace?.applied.filter((fact) => installed.has(fact.materialization.installPath));
   const record = {
-    ...{ name, version, lockfileVersion, requires },
+    ...{ name, version, lockfileVersion: 3, requires },
     packages: installedEntries(lockfile, installed),
     ...(applied?.length && { rifty: { shadowSubstitutions: { ...trace, applied } } }),
   };
