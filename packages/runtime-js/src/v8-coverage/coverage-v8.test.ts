@@ -245,6 +245,7 @@ describe('small', () => {
       `switch (n) { case 0: break; default: return } ${rest}`,
       `for (const k in { a: 1 }) { continue; ${F} } ${rest}`,
       `if (n === 0) { throw 1 } ${rest}`,
+      `return 1; switch (n) { case 0: n++; } n ? ${F} : 0; for (;;) n;`,
     ]) {
       const source = `(function f(n) { const F = () => 0; ${code} })`;
       const drive = (f: (n: number) => unknown) => {

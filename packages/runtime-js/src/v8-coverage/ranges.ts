@@ -156,7 +156,7 @@ export function planCoverage(
     to.push({ start, end, open: inserted(open), close: inserted(close) });
   };
   const slot = (start: number, end: number): number => {
-    own.slots.push({ start, end, at: counters });
+    if (dead === 0) own.slots.push({ start, end, at: counters });
     return counters++;
   };
   const claim = (position: number): boolean => {
@@ -432,7 +432,8 @@ export function planCoverage(
             node.end,
             `${called.has(node) ? '(0,' : ''}new(${mark}.j)(${base + slot(position, -1)},`,
             `)?.${'ª'}${called.has(node) ? ')' : ''}`,
-            inner,
+            // The rewriting of an async generator gives a bare `yield` its operand.
+            node.argument ? inner : outer,
           );
         visit(node.argument);
         return;

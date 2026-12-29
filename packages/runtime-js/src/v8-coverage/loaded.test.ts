@@ -115,6 +115,7 @@ it.each([
   "module.exports = async () => { const f = Promise.resolve(function () { 'use strict'; return this === undefined; }); log((await f)(), (await f)?.(), (await f)``); }",
   "function* g() { 'use strict'; log((yield 1)()); } const i = g(); i.next(); i.next(function () { 'use strict'; return this === undefined; });",
   'let n = 0\nfunction* g() {\n  yield\n  [1].forEach(() => n++)\n}\n[...g()]\nlog(n)',
+  'async function* g(n) { while (n--) { yield; } const a = yield; log([yield, yield], a); return (yield) }\nmodule.exports = async () => { const all = []; for await (const x of g(2)) all.push(x); log(all) }',
   'const f = (...all) => all.length\nlog(f?.(), f?.(...[1, 2]), f?.(1))',
   "log(new (class A { [null] = () => 3 })()['null'].name)",
 ])('a counted program does what it did: %#', async (source) => {
