@@ -62,7 +62,7 @@ import {
   packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
-import type { OverrideMap } from './overrides.ts';
+import { type OverrideMap, hasNested } from './overrides.ts';
 import type { ResolvedProject } from './project-tree.ts';
 import type { PackageRegistry, Packument } from './registry.ts';
 import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
@@ -367,6 +367,7 @@ export async function install(
     opts.uninstall === undefined &&
     opts.npmOptions === undefined &&
     !isFrozen &&
+    !hasNested(request.manifest) && // its request carries strings
     !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(
