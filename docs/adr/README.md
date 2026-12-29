@@ -170,6 +170,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0701 | A poll of fs.watch asks how often the store was written |
 | 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
 
 ### runtime-wasi
@@ -213,9 +214,11 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
+| 0709 | A program that replaces net.Socket.prototype.connect gets Node's handle to answer from |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 | 0732 | The preview keeps its project's cookies in the host page |
 | 0736 | A program's request to a server of the project crosses as plain data |
+| 0737 | A no-COI child gets its owner's answers by a private file |
 | 0739 | TLS between a project's programs, and to its pages, is Node's own over OpenSSL |
 | 0740 | A page hears its previews' servers through a small Worker |
 

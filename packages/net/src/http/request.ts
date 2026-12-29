@@ -10,7 +10,7 @@
  */
 
 import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
-import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
+import { asyncContext, queueMicrotask, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers } from '@riftydev/io/internal/web-classes';
 import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
@@ -132,6 +132,8 @@ interface BodyHooks {
   readonly reader?: Parked;
   /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
   readonly arrived?: (() => boolean) | undefined;
+  /** The connection's end: of the message too, which can be closed long before. */
+  readonly gone?: Promise<void> | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -216,6 +218,11 @@ async function pipeBodyStream(
     void reader.cancel().catch(() => {});
   };
   target.once('close', onClose);
+  void hooks.gone?.then(() => {
+    terminal ??= 'cancelled';
+    parked[demand]?.();
+    void reader.cancel().catch(() => {});
+  });
   // closed can precede delivery of the final read. Wake a parked push, but
   // leave publication of EOF to the pump after it has processed those bytes.
   void reader.closed.then(
@@ -316,6 +323,7 @@ async function pipeBodyStream(
 export interface UploadConnection {
   /** Bytes or the end came. `false`: the connection is gone. */
   readonly arrived: () => boolean;
+  readonly gone: Promise<void>;
   /** The end came. */
   readonly complete: () => void;
   readonly excess?: () => void;
@@ -365,6 +373,7 @@ export function receive(
       upload?.complete();
     },
     arrived: upload?.arrived,
+    gone: upload?.gone,
     // The client is gone: the connection's close ends the message (`abortIncoming`).
     failure: () => {
       connection.destroy();

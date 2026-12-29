@@ -6,9 +6,17 @@ import {
   Buffer,
   NotImplementedError,
   openHostBroadcastChannel,
+  ownTarget,
   unpooledFromString,
 } from '@riftydev/io';
-import { hostWebSocket, runTurn } from '@riftydev/io/internal';
+import {
+  clearTimeout,
+  dateNow,
+  hostWebSocket,
+  queueMicrotask,
+  runTurn,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import type { PortAnswer } from '../port-exchange.ts';
@@ -55,11 +63,18 @@ export function connectionHasToken(value: string | null | undefined, token: stri
     : false;
 }
 
-interface UpgradeOptions {
+export interface UpgradeOptions {
   readonly url: string;
   readonly headers: Record<string, string>;
   readonly onUpgrade: (response: object, socket: WebSocketClientSocket, head: Uint8Array) => void;
   readonly onFailure: (error: Error) => void;
+  /** Its refusing server ended the connection; without it that ends with the refusal. */
+  readonly onEnd?: () => void;
+}
+
+export interface ClientUpgrade {
+  readonly socket: WebSocketClientSocket;
+  readonly cleanup: () => void;
 }
 
 /** To a server of this process or of another one: only its owner answers on the port's channel. */
@@ -75,12 +90,9 @@ export function openWebSocketClientUpgrade(
     /** The server refused with a response; without one it serves the request as any other. */
     readonly onResponse: (response?: PortAnswer) => void;
   },
-): {
-  readonly socket: WebSocketClientSocket;
-  readonly cleanup: () => void;
-} {
+): ClientUpgrade {
   const wsUrl = toWebSocketUrl(opts.url);
-  const cid = `http-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const key = headerValue(opts.headers, 'sec-websocket-key');
   if (!isValidWebSocketKey(key)) {
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
@@ -124,11 +136,19 @@ export function openWebSocketClientUpgrade(
     sendBridgeFrame: post,
   });
   const over = new AbortController();
-  const serverDied = (): void => {
+  /** The server is gone without a 101; what came of its refusal was the whole of it. */
+  const left = (error: Error): void => {
     cleanup();
-    if (opened) WebSocketClientSocket.receiveClose(socket, 1006);
-    else if (reply) reply.end();
-    else opts.onFailure(connectionReset());
+    if (reply) {
+      reply.end();
+      opts.onEnd?.();
+    } else opts.onFailure(error);
+  };
+  const serverDied = (): void => {
+    if (opened) {
+      cleanup();
+      WebSocketClientSocket.receiveClose(socket, 1006);
+    } else left(connectionReset());
   };
   const cleanup = (): void => {
     if (closed) return;
@@ -160,7 +180,10 @@ export function openWebSocketClientUpgrade(
   /** Read as any answer of a server is. */
   const refused = (bytes: Uint8Array): void => {
     if (!reply) {
-      reply = new Reply(opts.method, 64 * 1024, { whole: cleanup, gone: cleanup });
+      reply = new Reply(opts.method, 64 * 1024, {
+        whole: opts.onEnd ? () => {} : cleanup,
+        gone: cleanup,
+      });
       reply.response.then(opts.onResponse, opts.onFailure);
     }
     try {
@@ -214,19 +237,15 @@ export function openWebSocketClientUpgrade(
       return;
     }
     if (frame.type === 'close' && frame.from === 'server') {
-      if (!opened) {
+      if (opened) {
+        if (frame.code === 1006) over.abort();
+        WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
         cleanup();
-        if (reply) reply.end();
-        else opts.onFailure(connResetException('socket hang up'));
-        return;
-      }
-      if (frame.code === 1006) over.abort();
-      WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
-      cleanup();
+      } else left(connResetException('socket hang up'));
     }
   };
 
-  for (const channel of channels) channel.addEventListener('message', onMessage);
+  for (const channel of channels) ownTarget(channel).addEventListener('message', onMessage);
   void holdRealm().then(() => {
     if (closed) return;
     post({
@@ -253,10 +272,7 @@ export function openWebSocketClientUpgrade(
   return { socket, cleanup };
 }
 
-export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
-  readonly socket: WebSocketClientSocket;
-  readonly cleanup: () => void;
-} {
+export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): ClientUpgrade {
   const WebSocket = hostWebSocket();
   if (WebSocket === undefined) {
     throw new NotImplementedError(
@@ -270,7 +286,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
   }
   const protocols = splitHeaderList(headerValue(opts.headers, 'sec-websocket-protocol'));
-  const cid = `http-native-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-native-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let opened = false;
   let closed = false;
   const native = new WebSocket(wsUrl, [...protocols]);
@@ -354,7 +370,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   };
 
   native.addEventListener('open', onOpen);
-  native.addEventListener('message', onMessage);
+  ownTarget(native).addEventListener('message', onMessage);
   native.addEventListener('close', onClose);
   native.addEventListener('error', onError);
   socket.once('close', cleanup);

@@ -75,6 +75,7 @@
     "./node-test.js": "./src/builtins/node-test/generated/node-test.js",
     "./node-members.js": "./src/builtins/node-members/generated/node-members.js",
     "./node-sockets.js": "./src/builtins/node-sockets/generated/node-sockets.js",
+    "./node-websocket.js": "./src/builtins/fetch/generated/node-websocket.js",
     "./fs-cp.js": "./src/builtins/fs-cp/generated/fs-cp.js",
     "./watch-mode.js": "./src/builtins/watch-mode/generated/watch-mode.js",
     "./node-options.js": "./src/internal/node-options/generated/node-options.js",
@@ -246,6 +247,7 @@
       "./node-domain.js": "./dist/node-domain.js",
       "./node-members.js": "./dist/node-members.js",
       "./node-sockets.js": "./dist/node-sockets.js",
+      "./node-websocket.js": "./dist/node-websocket.js",
       "./node-glob.js": "./dist/node-glob.js",
       "./node-test.js": "./dist/node-test.js"
     }

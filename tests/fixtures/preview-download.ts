@@ -180,6 +180,38 @@ export async function downloadsOf(
     fetch('/asked').then(async (r) => (await r.text()).includes('endless closed')),
   );
 
+  // Its program has a fake clock, and turns it by an hour while the server ponders: the file still
+  // comes, and so does the next one.
+  frame = await open('');
+  clicks = 0;
+  await frame.evaluate(() => {
+    let now = 0;
+    const timers: (() => void)[] = [];
+    const turn = () => {
+      now += 3_600_000;
+      for (const run of timers) run();
+    };
+    Date.now = () => now;
+    Object.assign(globalThis, { setTimeout: (run: () => void) => timers.push(run), turn });
+  });
+  const [held, meanwhile] = ['held.txt', 'meanwhile.txt'].map((name) =>
+    page
+      .waitForEvent('download', {
+        predicate: (d) => d.suggestedFilename() === name,
+        timeout: 9_000,
+      })
+      .then(saved, () => `no ${name}`),
+  );
+  await link('/held', 'held.txt', 'attached');
+  await expect
+    .poll(() => frame.evaluate(() => fetch('/asked').then((r) => r.text())))
+    .toContain('GET /held');
+  await frame.evaluate('turn()');
+  await link('/plain', 'meanwhile.txt', 'attached');
+  await meanwhile;
+  await frame.evaluate(() => fetch('/release').then((r) => r.text()));
+  rows['a fake clock turned'] = { saved: `${await held}, ${await meanwhile}` };
+
   // It frames nothing, and still saves.
   frame = await open('csp');
   await look();

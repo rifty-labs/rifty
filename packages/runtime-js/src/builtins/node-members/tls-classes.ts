@@ -25,6 +25,8 @@ const ceiling = (member: string) =>
   new NotImplementedError(`tls.TLSSocket.${member}`, 'the browser gives no raw socket to encrypt');
 
 const REFUSED = [
+  '_wrapHandle',
+  '_start',
   'disableRenegotiation',
   'renegotiate',
   'exportKeyingMaterial',
@@ -89,6 +91,14 @@ export function createTlsClasses(): Record<string, unknown> {
       this.on('newListener', (event: unknown) => {
         if (HANDSHAKE.includes(String(event))) throw ceiling(String(event));
       });
+    }
+
+    // What `tls.connect` returns is the platform's socket.
+    static override [Symbol.hasInstance](value: unknown): boolean {
+      // biome-ignore lint/complexity/noThisInStatic: `this` is a class of the program's that extends it.
+      const ours = this === TLSSocket && value instanceof Duplex && 'secureConnecting' in value;
+      // biome-ignore lint/complexity/noThisInStatic: asked of that class, not of Duplex.
+      return ours || super[Symbol.hasInstance](value);
     }
 
     override _read(): void {

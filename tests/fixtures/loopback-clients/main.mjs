@@ -2,6 +2,7 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { Agent, createServer } from 'node:http';
+import { PassThrough } from 'node:stream';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import Anthropic from '@anthropic-ai/sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -122,6 +123,16 @@ await show('axios with a family', async () => {
     got.push(error.message);
   }
   return got;
+});
+// Express refuses a file it has not read: the connection ends, and the agent's next request goes out.
+await show('axios refused early', async () => {
+  const httpAgent = new Agent({ keepAlive: true, maxSockets: 1 });
+  const client = axios.create({ baseURL: 'http://localhost:3415', httpAgent, timeout: 5000 });
+  const file = new PassThrough();
+  file.write('its first bytes');
+  const refused = await client.post('/file', file).catch((e) => e);
+  const next = await client.get('/');
+  return [refused.response.status, refused.response.data, next.data];
 });
 await show('axios with a cookie jar', async () => {
   const server = createServer((req, res) =>

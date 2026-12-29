@@ -1,0 +1,1 @@
+- Internal: the seam through which `fetch` asks a program's own `net.Socket.prototype.connect` for a connection.

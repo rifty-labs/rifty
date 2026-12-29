@@ -4,7 +4,7 @@ status: draft
 title: A new window or frame of the preview goes to the wrong page where the program's intent is not its navigation
 created: 2026-12-27
 why: a navigation without a client is put to the program's pages (ADR-0690), and they know what they meant to do, not what the browser did
-user_story: As a developer whose app opens a payment window with "Please wait" in it, I want the window to load my `/pay`, but today it shows the host's page
+user_story: As a developer whose app opens a payment window with "Please wait" in it, and whose first script sends it on, I want the window to load my `/pay`, but today it shows the host's page
 sources: [ADR-0690, PR-1731-review, PR-1819-review]
 code: [packages/net/src/cross-realm/preview-address-script.ts, packages/service-worker/src/preview-frames.ts]
 ---
@@ -13,12 +13,23 @@ code: [packages/net/src/cross-realm/preview-address-script.ts, packages/service-
 
 Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
 
-1. The program's navigation goes to the host (it did not before ADR-0690):
-   `const p = window.open(''); p.document.write('<p>wait</p>'); setTimeout(() => { p.location.href = '/pay'; }, 300)`.
-   The same with an `iframe` written into, and with a blank `iframe` in an open shadow root.
-   `document.write` takes the window's listeners off and gives it the opener's address, so the page
-   no longer sees its blank window leave. A form or a link in it that the user or the opener sets off is the
-   program's; a link or `requestSubmit()` of a script inside what is written, run before `write` returns, is not.
+1. The program's navigation goes to the host (it did not before ADR-0690), from a window or frame it made blank
+   (`open('')`, an `iframe` without `src`; plain Chromium 108 and 148, a listener of the opener's on that window):
+
+   | What sends it on | Requests | `beforeunload` heard |
+   |---|---|---|
+   | `location`, `open(url, name)`, `target`, `src`, a form, a timer of a script in it | one each | one each: the program's |
+   | a script inside what is written, before the first `write` returns: `location`, `link.click()` | one | none: `write` took the listeners off |
+   | the same script, a click on a link with `target="_blank"` | one | no click heard |
+   | any, from a document without a `body`: `document.open()` alone, a `<script>` alone without `close()` | one | none, only `pagehide` |
+   | `mailto:`, a file by `blob:` | none | one: evidence of nothing, item 2 |
+
+   A `srcdoc` frame and one given `src='about:blank'` again have a `navigation.currentEntry`: `navigate` tells the
+   address, and their `beforeunload` is no evidence.
+
+   A script's `submit()` and `requestSubmit()` there are the program's. A form or a blank `iframe` in a
+   shadow root is not: `submit` and `load` do not leave it.
+   Also an `<iframe src="/inner">` in what is written into a window or frame (review of PR 1988; the same before it).
    Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
    frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
@@ -28,6 +39,15 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a link just clicked, or its menu opened, or a form just sent: the address it had before its own handler
      changed it, and the one the program gives it later: ten seconds;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
+   - a form just sent, GET or POST, whatever the query of the host's address: the browser writes a GET form's, so the
+     path alone counts: ten seconds.
+   - a `srcdoc` frame that has fetched something goes to an address: the Service Worker knows it and asks nobody, so the
+     address is kept for the host's next frame there, once, until that frame goes on or is removed (review of PR 1988).
+   - after a blank window of the program went to `mailto:` or to a file by `blob:`, or the user chose to stay in it (a
+     `beforeunload` prompt looks the same either way), at any address: ten seconds, while the window is open.
+   Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
+   other's form uses its evidence up, so one window shows the host's page (run: 5 rounds of 6; a second apart, both are right).
+   Two of one page are told apart (run: four rounds, COI and no-COI).
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
    - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
      document: the host's, such a page tells no history;
@@ -40,11 +60,11 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    Firefox: a new frame of the host at the address of a page that left (to another site or a JSON page,
    or removed after a download) is the program's, half an hour.
 4. A blank window that leaves tells no address, so it stands for the first navigation asked about (review of PR 1819):
-   - a form or a link with a `target` of a hidden frame, answered by a file or a 204; a blank frame given
-     `src='about:blank'` again, which asks nobody: the host's next frame goes to the program;
-   - `src='/file'` on one blank frame and another blank one sent to `/file` too: the same (not before PR 1819: there the
-     frame with the `src` used the evidence up). With a page instead of a file, only until it loads;
+   - `src='/file'` on one blank frame and another blank one sent to `/file` too: the host's next frame goes to the
+     program (not before PR 1819: there the frame with the `src` used the evidence up). With a page instead of a file, only until it loads;
    - a frame of the host, or of a second program, at the moment a blank frame of the program leaves;
+   - a `target` the page's handler gives and takes back at once, or a window renamed right after the click: the address
+     is answered, the leaving is not matched to it, and the host's next one goes to the program: ten seconds at most;
    - a page of the program and a page nested in it, each sending a blank frame at once.
 5. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
 

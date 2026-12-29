@@ -13,7 +13,13 @@ import {
   deferTick,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  clearTimeout,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import type { PortAnswer, PortRequest } from '../port-exchange.ts';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
@@ -35,6 +41,8 @@ type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
  * place, and the program goes on; here `'drain'` waits for the reader (ADR-0154).
  */
 const UNREAD_MS = 2_000;
+/** The machine's: a program may put a clock of its own over `performance`'s later. */
+const now = performance.now.bind(performance);
 
 /** Node hears that its client left a turn or two later, however long they take: an `end()` on its way comes first. */
 const afterLeaving = (run: () => void): void => handleCompletion(() => handleCompletion(run));
@@ -53,7 +61,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
   /** The upload waits for a reader (`request.ts`). */
   declare [demand]?: (() => void) | undefined;
   declare readonly [refusesTrailers]: boolean;
-  readonly #openedAt = performance.now();
+  readonly #openedAt = now();
   #expired = false;
   readonly #reply: Reply;
   /** Held: undici's Request, if it is one, owns the controller its signal follows. */
@@ -280,7 +288,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
   static expire(socket: ServerSocket, requestTimeout: number): void {
     const req = socket.#req;
     if (socket.#expired || !req || req.complete) return;
-    if (performance.now() - socket.#openedAt < requestTimeout) return;
+    if (now() - socket.#openedAt < requestTimeout) return;
     socket.#expired = true;
     socketOnError.call(socket, nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT'));
   }

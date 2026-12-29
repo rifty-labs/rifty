@@ -95,6 +95,13 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   would see is refused by name), read by the first `node:dgram`, `net.BlockList`, `net.SocketAddress` or
   `dns.lookupService`. The two classes are values, not calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
   instead. Its value never changes, so a program cannot tell; one it put in its place is read as before.
+- 2026-12-28 — `node-websocket.js` (67 KB, 22 KB gzipped): undici's `WebSocket`, Node's own, over net's connection, read by
+  the first `new WebSocket` to a loopback address (ADR-0676's rule). The constructor answers at once and connects inside, as
+  Node's, so no `import()`, and the file has a copy of undici's `fetch` algorithm. The global stays the browser's class:
+  each member of its prototype goes by whose object it is called on, from the realm's start, so `instanceof`, `extends`
+  and a method taken, wrapped or frozen before the first socket hold for both. Rejected: events and frames of our own over
+  the port bridge (a second WebSocket to keep as Node's); undici's class as the global (it cannot reach the network
+  outside, which the browser's does).
 - 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.

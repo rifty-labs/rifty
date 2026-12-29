@@ -14,13 +14,19 @@ Beside Node 24.16.0, `http` and `net` alike:
 
 | Server | Client | Node | rifty |
 |---|---|---|---|
-| `listen(0, '127.0.0.1')` | `::1`, or `localhost` with `family: 6` | `ECONNREFUSED` | connects |
+| `listen(0, '127.0.0.1')` | `::1`, `::`, or `localhost` with `family: 6` | `ECONNREFUSED` | connects |
 | `listen(0, '::1')` | `127.0.0.1`, or `localhost` with `family: 4` | `ECONNREFUSED` | connects |
 
 A port has one owner whatever its host: the registry and the port table (ADR-0671) key by port and keep
 no address, and a cell of the table has no bit left for one (`TAKES`, `BYTES`). `address()` says
 `127.0.0.1` for any host (ADR-0315). Declared for the agent in `cases/http/agent-matrix.declared.ts`
 (`agent-option/family=6`).
+
+`localhost` is `127.0.0.1` alone. On a machine whose hosts file has `::1` for it too, Node's socket tells of both, a `'lookup'` and a
+`'connectionAttempt'` each, and goes on to the second where the first refuses; rifty tells of one (seen in CI, 2026-12-28).
+
+`net.connect` to `127.1`, `0` or `0x7f000001` goes outside; Node's resolver reads each as an IPv4 address of
+the loopback. `fetch` and `http.request` reach the project: a URL writes them out (seen in review, 2026-12-29).
 
 ## Question
 
