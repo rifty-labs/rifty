@@ -506,7 +506,9 @@ class Parser extends WordSyntax {
     this.lines();
     if (this.dialect === 'bash' && !compounds.has(this.peek().raw)) this.unexpected('');
     if (++this.depth > 128) this.gap('nesting', 'more than 128 nested functions', name.at);
+    const { returns } = this;
     const body = this.command();
+    this.returns = returns; // its own
     this.depth--;
     return { kind: 'function', name, body, redirects: [] };
   }
@@ -602,15 +604,23 @@ class Parser extends WordSyntax {
     if (name === 'return' && this.path !== '') this.returns = true;
     if (name === 'printf') checkPrintf(args[0]);
     if (name === '[' || name === 'test') {
-      const asked = args[args.indexOf('-v') + 1];
-      if (args.includes('-v') && asked) this.special(asked, `-v ${asked}`, at);
+      for (const [i, arg] of args.entries()) {
+        const asked = arg === '-v' && /^[a-zA-Z_]\w*/u.exec(args[i + 1] ?? '')?.[0];
+        if (asked) this.special(asked, `-v ${asked}`, at);
+      }
     }
     let code: string | undefined;
     if (name === 'trap') code = checkBashTrap(args);
-    if (name === 'eval' && !args.includes(undefined)) code = args.join(' ');
+    if (name === 'eval' && !args.includes(undefined))
+      code = args.slice(Number(args[0] === '--')).join(' ');
     if (!code) return;
     try {
-      this.nested(code, at).parse();
+      // Names it gives are its own here: it may run later, or not at all.
+      const program = { ...this.bashProgram!, known: new Set(this.bashProgram!.known) };
+      const { path, dialect, background } = this;
+      const inner = new Parser(code, path, 0, dialect, background, this.line(at), program);
+      inner.parse();
+      if (name === 'eval' && inner.returns) this.returns = true;
     } catch (error) {
       // bash tells of it when it gets there.
       if (!(error instanceof ScriptSyntaxError)) throw error;

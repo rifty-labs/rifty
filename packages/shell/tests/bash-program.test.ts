@@ -72,6 +72,8 @@ const cases = [
   ['-c', 'echo $((COLUMNS - 2)):$((LINES))'],
   ['-c', `trap '[ -n "$x" ] && echo "$x"; fi' EXIT; x=1`],
   ['-c', 'eval "fi"; [ -v UID ] && echo on'],
+  ['-c', "eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\n' a"],
+  ['-c', 'f() { return 0; }; HOSTNAME=a; f; echo "$HOSTNAME"'],
   ['-c'],
 ];
 
@@ -121,6 +123,11 @@ it.each([
   'eval "[[ x ]]"',
   'printf "%5s" a',
   'printf -v x a',
+  'printf -vx a',
+  'printf "%(%Y)T" -1',
+  'eval -- "[[ x ]]"',
+  '[ -v no -o -v PPID ] && echo parent',
+  "trap 'HOSTNAME=x' EXIT; echo $HOSTNAME",
   '[ -v PPID ] && echo parent',
   'echo "$BASH_ARGC"',
 ])('preflights %s before the first profile or line effect', async (text) => {
@@ -162,6 +169,10 @@ it('an assignment that may not have run gives no value', async () => {
   const profile = { '/home/u/.profile': '[ -f init ] || return 0; HOSTNAME=mine' };
   const line = ['-lc', 'echo "${HOSTNAME:+set}"'];
   expect((await child(line, 'bash', profile)).stderr).toContain('HOSTNAME');
+  const evaluated = { '/home/u/.profile': "eval 'return 0'; HOSTNAME=mine" };
+  expect((await child(line, 'bash', evaluated)).stderr).toContain('HOSTNAME');
+  const defined = { '/home/u/.profile': 'f() { return 0; }; HOSTNAME=mine' };
+  expect((await child(line, 'bash', defined)).stdout).toBe('set\n');
   const failed = 'export HOSTNAME=a >/no/file; echo "$HOSTNAME"';
   expect((await child(['-c', failed])).stderr).toContain('special-parameter (HOSTNAME)');
 });
@@ -178,8 +189,12 @@ it('a terminal finds bash as any file on PATH', async () => {
 });
 
 it('without a Node executor a file runs nothing', async () => {
-  const sh = new Shell(machine({ '/work/a': '#!/bin/sh\necho ran\n' }));
-  for (const line of ['./a', 'env ./a'])
+  const files = {
+    '/work/a': '#!/bin/sh\necho ran\n',
+    '/work/n': '#!/usr/bin/node --no-warnings\n',
+  };
+  const sh = new Shell(machine(files));
+  for (const line of ['./a', 'env ./a', './n'])
     expect(await sh.run(line)).toMatchObject({ exitCode: 126, stdout: '' });
 });
 

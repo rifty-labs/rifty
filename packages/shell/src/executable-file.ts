@@ -70,13 +70,19 @@ function envForm(argument: string | null, line: string): ExecutableKind {
   return { kind: 'env', program, words: rest };
 }
 
+/** The machine's own bash, as `/bin/bash` holds it. */
+export function isBashLauncher(bytes: Uint8Array): boolean {
+  const parsed = parseInterpreterLine(bytes);
+  return parsed?.interpreter === '/usr/lib/rifty/bash' && parsed.argument === null;
+}
+
 /** Classify a file's bytes; an interpreter form rifty cannot run is a named refusal. */
 export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   const parsed = parseInterpreterLine(bytes);
   if (parsed === null) return { kind: 'sh-script' };
   const { interpreter, argument } = parsed;
   const line = argument === null ? interpreter : `${interpreter} ${argument}`;
-  if (interpreter === '/usr/lib/rifty/bash' && argument === null) return { kind: 'bash' };
+  if (isBashLauncher(bytes)) return { kind: 'bash' };
   if (ENV.has(interpreter)) return envForm(argument, line);
   if (SH.has(interpreter) && argument !== null)
     return { kind: 'sh-script', options: [interpreter, argument] };

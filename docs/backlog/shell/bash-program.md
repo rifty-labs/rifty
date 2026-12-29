@@ -18,6 +18,8 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 - Not bash's yet: `SHLVL` of the last program (one more), `$?` after a profile's `return n`, `$SHELL`, `$TERM`, `$HISTCMD`
   in an empty environment, `BASH_ARGV0=…` renaming `$0`, `trap … EXIT` when bash itself gets SIGTERM, a syntax
   error in a profile (bash goes on), `bash --version`, `printf` widths and `%q`, `HOSTNAME` assigned inside `if`, `{ }` or a function.
+- No-COI with the npm image: projects of one sandbox keep the bash launchers of the first project's root (`/app`, then `/`:
+  `/bin` still holds `bash` and cannot be renamed).
 
 ## Original evidence
 

@@ -119,7 +119,10 @@ function refuse(spec: string): void {
 
 /** What a run would refuse, told by the format alone. */
 export function checkPrintf(format = ''): void {
-  if (format === '-v') throw new NotImplementedError('shell.printf.-v');
+  if (format.startsWith('-v')) throw new NotImplementedError('shell.printf.-v');
+  // `%(%F)T` reads as `%(%` and text: a run would print it.
+  if (/%[^A-Za-z%]*\(/u.test(format.replaceAll('%%', '')))
+    throw new NotImplementedError('shell.printf.%()T');
   for (const token of tokenize(format)) if (token.kind === 'conv') refuse(token.spec);
 }
 
