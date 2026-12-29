@@ -20,6 +20,7 @@ import {
   awaitDrain,
   captureNodeProcessIdentity,
   exitNodeProcessAfterJobs,
+  hasIoRequest,
   installEventLoopKeepalive,
   installGuestRealm,
   installHostAsyncKeepalive,
@@ -162,6 +163,7 @@ export function install(list: NoCoiOwnerProgramList) {
     net: list.net,
     stopServing,
     untilQuiet: untilNoIoRequest,
+    isQuiet: () => !hasIoRequest(),
     stopGuest,
   };
 }

@@ -210,8 +210,9 @@ function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
 }
 
-function post(message: ToolchainResult): void {
-  send({ type: 'toolchain-result', result: message });
+/** `past`: also past the page's stop. */
+function post(message: ToolchainResult, past = false): void {
+  (past ? toPage : send)({ type: 'toolchain-result', result: message });
 }
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
@@ -679,9 +680,12 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     return;
   }
   if (!beside) busy = request.op;
+  // The page's own file call, as `fs-result`: no end the program's death made.
+  const files = request.op === 'project-fs';
   void dispatch(request)
     .then(
-      (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
+      (value) =>
+        post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }, files),
       (error: unknown) => {
         if (
           request.op === 'start-bin' &&
@@ -691,14 +695,17 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
         ) {
           closeToolchainWorker({ error: serializeRuntimeError(error) });
         } else
-          post({
-            id: request.id,
-            ok: false,
-            error: serializeRuntimeError(error),
-            ...(request.op === 'run-bin' && mustTerminate
-              ? { requiresTermination: true as const }
-              : {}),
-          });
+          post(
+            {
+              id: request.id,
+              ok: false,
+              error: serializeRuntimeError(error),
+              ...(request.op === 'run-bin' && mustTerminate
+                ? { requiresTermination: true as const }
+                : {}),
+            },
+            files,
+          );
       },
     )
     .finally(() => {

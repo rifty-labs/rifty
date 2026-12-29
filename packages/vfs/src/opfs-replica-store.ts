@@ -35,6 +35,8 @@ const MIN_COMPACTION_BYTES = 4 * 1024 * 1024;
 const REPAIR_SEGMENTS = 64;
 const MAX_SEGMENTS = 256;
 const REFUSED_ROOM_MS = 1000;
+/** At load: a program may put its own in its place, whose callbacks end with it (ADR-0697). */
+const HostPromise = Promise;
 /** In the no-COI owner a program can replace both later. */
 const hostSetTimeout = globalThis.setTimeout;
 const hostNow = performance.now.bind(performance);
@@ -58,7 +60,7 @@ async function acquireGuard(
       lastContention === undefined ? {} : { code: 'ERR_STORAGE_OCCUPIED' },
     );
   let timer!: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
+  const timeout = new HostPromise<never>((_, reject) => {
     timer = setTimeout(() => {
       expired = true;
       reject(timeoutError());
@@ -81,7 +83,7 @@ async function acquireGuard(
           });
         }
         lastContention = cause;
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+        await new HostPromise<void>((resolve) => setTimeout(resolve, 25));
         continue;
       }
       if (expired || performance.now() >= deadline) {
@@ -93,7 +95,7 @@ async function acquireGuard(
     }
   })();
   try {
-    return await Promise.race([acquiring, timeout]);
+    return await HostPromise.race([acquiring, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -250,7 +252,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
   closeAfter(settled: Promise<void>): void {
     if (this.#closing) return;
     this.#closing = true;
-    void Promise.all([settled, ...this.#readers]).then(() => {
+    void HostPromise.all([settled, ...this.#readers]).then(() => {
       this.#guard?.close();
       this.#guard = null;
     });
@@ -318,7 +320,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
           return await step();
         } catch (error) {
           if (error instanceof ReplicaCorruptionError || hostNow() >= until) throw error;
-          await new Promise<void>((resolve) => hostSetTimeout(resolve, 20));
+          await new HostPromise<void>((resolve) => hostSetTimeout(resolve, 20));
         }
       }
     };
@@ -345,7 +347,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       this.#forceBase = false;
       this.#postponed = 0;
       // New readers use the new map; only already-admitted native reads retain old segments.
-      await Promise.all(retiringReaders);
+      await HostPromise.all(retiringReaders);
       // HEAD already certifies the tree. Failed reclamation leaves only unreachable bytes.
       for (const digest of previous) {
         if (digest === encoded.digest) continue;
@@ -374,7 +376,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
 
   private async reading<T>(operation: () => Promise<T>): Promise<T> {
     let release!: () => void;
-    const settled = new Promise<void>((resolve) => {
+    const settled = new HostPromise<void>((resolve) => {
       release = resolve;
     });
     this.#readers.add(settled);

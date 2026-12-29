@@ -64,21 +64,23 @@ export function markIoWait(step: EndStep): void {
   waits.add(step);
 }
 
+/** An fs request of this realm's process is in its pool, a held one aside. */
+export function hasIoRequest(): boolean {
+  let any = false;
+  primordials.SetPrototypeForEach(inFlightIo(), (end) => {
+    if (!waits.has(end)) any = true;
+  });
+  return any;
+}
+
 /**
  * Settles at the end of the first turn of this realm's process (its microtasks and ticks done) with no
  * fs request in its pool: a stop's death comes then (ADR-0697), behind the writes the program began.
  */
 export function untilNoIoRequest(): Promise<void> {
-  const asked = (): boolean => {
-    let any = false;
-    primordials.SetPrototypeForEach(inFlightIo(), (end) => {
-      if (!waits.has(end)) any = true;
-    });
-    return any;
-  };
   return new primordials.Promise<void>((resolve) => {
     const check = (): void => {
-      if (asked()) hostSetTimeout(check, 0);
+      if (hasIoRequest()) hostSetTimeout(check, 0);
       else resolve();
     };
     hostSetTimeout(check, 0);

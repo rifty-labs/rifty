@@ -12,8 +12,8 @@ import { stopNoCoiChildRequests } from '@riftydev/runtime-js/internal/runtime-wo
 import type { FsSync } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
-/** The host's, at load: the program's timers replace it later. */
-const { setTimeout: hostSetTimeout } = globalThis;
+/** The host's, at load: a program's take their place later. */
+const { setTimeout: hostSetTimeout, Promise: HostPromise } = globalThis;
 
 interface OwnerGuest {
   /** Its servers, claims and connections end; it runs on. */
@@ -21,6 +21,8 @@ interface OwnerGuest {
   /** Settles at its first turn with no fs request of its own in flight (`untilNoIoRequest`): maybe
    * never, the bound is `stopOwner`'s. */
   untilQuiet(): Promise<void>;
+  /** Now, in a host task of its own. */
+  isQuiet(): boolean;
   stopGuest(): void;
 }
 
@@ -65,9 +67,12 @@ export function stopOwner(store: FsSync, within: number): Promise<void> {
   stopNoCoiChildRequests();
   guest?.stopServing();
   // No program yet: none has a request to wait for.
-  const quiet = guest ? guest.untilQuiet().then(() => true) : Promise.resolve(true);
-  const over = new Promise<false>((end) => hostSetTimeout(end, within, false));
-  death = Promise.race([quiet, over]).then((quiet) => {
+  const quiet = guest ? guest.untilQuiet().then(() => true) : HostPromise.resolve(true);
+  // Its last call may have ended since the last check.
+  const over = new HostPromise<boolean>((end) =>
+    hostSetTimeout(() => end(guest?.isQuiet() ?? true), within),
+  );
+  death = HostPromise.race([quiet, over]).then((quiet) => {
     seal.closeAll();
     died = true;
     guest?.stopGuest();

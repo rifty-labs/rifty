@@ -1,6 +1,6 @@
 import type { FsResult } from '@riftydev/runtime-js';
 // The stop over the shipped replica store; only the native OPFS handles are supplied (ADR-0697).
-import { untilNoIoRequest as untilQuiet } from '@riftydev/runtime-js/internal';
+import { hasIoRequest, untilNoIoRequest as untilQuiet } from '@riftydev/runtime-js/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { expect, it, vi } from 'vitest';
@@ -28,6 +28,7 @@ it('in its turn only fs answers reach the page and the servers end; past the tur
   ownGuest({
     stopServing: () => steps.push('serving ends'),
     untilQuiet,
+    isQuiet: () => !hasIoRequest(),
     stopGuest: () => {
       steps.push('dies');
       try {
@@ -62,6 +63,7 @@ it('in its turn only fs answers reach the page and the servers end; past the tur
   ownGuest({
     stopServing: () => steps.push('later serving'),
     untilQuiet,
+    isQuiet: () => !hasIoRequest(),
     stopGuest: () => steps.push('later'),
   });
   expect(steps).toEqual(['serving ends', 'dies', 'later']);
@@ -84,6 +86,7 @@ it('a stop ahead of the program seals the store all the same; one that installs 
   ownGuest({
     stopServing: () => steps.push('serving ends'),
     untilQuiet,
+    isQuiet: () => !hasIoRequest(),
     stopGuest: () => steps.push('dies'),
   });
   expect(steps).toEqual(['serving ends']);
@@ -100,7 +103,10 @@ it('a stop ahead of the program seals the store all the same; one that installs 
 /** `packages/rifty` `sandbox-restart.ts`, which sends it: the layer above. */
 const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 
-it('a program that never pauses is ended at its bound, from the stop: sealed, dead, and the stop says so', async () => {
+it.each([
+  ['at its bound, from the stop: sealed, dead, and the stop says so', false],
+  ['whose last call ended as the bound came: sealed, dead, nothing cut', true],
+])('a program that never paused till then is ended %s', async (_, quiet) => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('self', { postMessage: () => {} });
@@ -110,6 +116,7 @@ it('a program that never pauses is ended at its bound, from the stop: sealed, de
     ownGuest({
       stopServing: () => {},
       untilQuiet: () => new Promise(() => {}),
+      isQuiet: () => quiet,
       stopGuest: () => steps.push('dies'),
     });
     const store = { closeAll: () => steps.push('sealed') } as unknown as FsSync;
@@ -119,7 +126,11 @@ it('a program that never pauses is ended at its bound, from the stop: sealed, de
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
     expect(steps).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(steps).toEqual(['sealed', 'dies', 'the program was ended with fs calls in flight']);
+    expect(steps).toEqual([
+      'sealed',
+      'dies',
+      ...(quiet ? [] : ['the program was ended with fs calls in flight']),
+    ]);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -190,7 +201,12 @@ it.each([
     await until(() => up);
     expect(await booted.backend).toBe('opfs');
     const dies = vi.fn();
-    ownGuest({ stopServing: () => {}, untilQuiet: () => new Promise(() => {}), stopGuest: dies });
+    ownGuest({
+      stopServing: () => {},
+      untilQuiet: () => new Promise(() => {}),
+      isQuiet: () => false,
+      stopGuest: dies,
+    });
     const settled = syncStore() as FsSync & { flush(): Promise<unknown> };
     let rest = false;
     void settled.flush().then(() => {
