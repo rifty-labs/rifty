@@ -1,0 +1,1 @@
+- A program's global `WebSocket` to a loopback address reaches the project's own servers; it dialled the machine the browser runs on.

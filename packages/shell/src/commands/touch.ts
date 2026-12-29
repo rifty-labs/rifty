@@ -1,6 +1,7 @@
 /** `touch FILE...` — create empty files, or bump mtime if they already exist. */
 
 import { NotImplementedError } from '@riftydev/io';
+import { dateNow } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
@@ -8,14 +9,14 @@ import { commandFileSystem, enc, guardOperands, operandPath, strerror } from './
 
 /**
  * Update mtime of an existing file/dir on the command filesystem via
- * `FsSync.utimes` (ADR-0029). `Date.now()` can return the same value twice
+ * `FsSync.utimes` (ADR-0029). The clock can return the same value twice
  * in tight loops, so we monotonically bump the timestamp by at least 1 ms so
  * consecutive `touch`es are visibly distinct (matches GNU `touch` semantics
  * in practice).
  */
 function bumpMtime(fs: FsSync, path: string): void {
   const prev = fs.statSync(path).mtime ?? 0;
-  const now = Date.now();
+  const now = dateNow();
   const next = now > prev ? now : prev + 1;
   fs.utimes(path, next, next);
 }

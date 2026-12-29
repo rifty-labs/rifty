@@ -7,6 +7,7 @@ import {
   closeTurn,
   inspect,
   installedProxyIdentity,
+  keepTimers,
   openTurn,
   runInFrame,
   turnEvents,
@@ -65,6 +66,7 @@ interface HostTimerRefHooks {
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const now = performance.now.bind(performance);
+const dateNow = Date.now;
 const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
@@ -791,6 +793,7 @@ export function installTimerGlobals(): void {
   g.clearTimeout = clearTimeout;
   g.setInterval = setInterval;
   g.clearInterval = clearInterval;
+  keepTimers({ ...timers, now, dateNow } as unknown as typeof globalThis);
 }
 
 export default timers;

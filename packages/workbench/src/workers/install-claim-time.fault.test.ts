@@ -7,6 +7,14 @@ import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 
+// The file system takes the machine's `Date.now` when it loads.
+const machine = vi.hoisted(() => {
+  const now = Date.now;
+  const clock: { at: number | undefined } = { at: undefined };
+  Date.now = () => clock.at ?? now();
+  return clock;
+});
+
 function nativeOpfs(): FileSystemDirectoryHandle {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   class NativeFile {
@@ -56,14 +64,14 @@ it.each<[string, (fs: FsSync) => InstallStampClaimIo]>([
 ])('%s: after a reload node_modules is not newer than its record', async (_tier, claimsOf) => {
   const root = nativeOpfs();
   const { fsSync } = await installOpfsFs(root, { layout: 'replica' });
-  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+  machine.at = 1_000_000;
   try {
     fsSync.mkdirSync(TREE, { recursive: true });
     fsSync.writeFileSync(RECORD, new TextEncoder().encode('{}'));
-    now.mockReturnValue(5_000_000);
+    machine.at = 5_000_000;
     claimsOf(fsSync).write('/project', new TextEncoder().encode('claim'), { mkdirTree: true });
   } finally {
-    now.mockRestore();
+    machine.at = undefined;
   }
   await fsSync.flush();
   const { fsSync: again } = await installOpfsFs(root, { layout: 'replica' });

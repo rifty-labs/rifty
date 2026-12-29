@@ -918,6 +918,7 @@ export { chmod, chmodSync, fchmod, fchmodSync } from './fs-modes.ts';
 export { accessSync } from './fs-members.ts';
 export { createReadStream, createWriteStream } from './fs-streams.ts';
 export { watch, watchFile, unwatchFile, FSWatcher } from './fs-watch.ts';
+import { queueMicrotask } from '@riftydev/io/internal';
 import {
   FileReadStream,
   FileWriteStream,

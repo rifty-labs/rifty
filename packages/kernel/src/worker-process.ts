@@ -6,7 +6,13 @@
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
-import { bindFrame, runTurn } from '@riftydev/io/internal';
+import {
+  bindFrame,
+  clearTimeout,
+  queueMicrotask,
+  runTurn,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { createChildOutput, showOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';

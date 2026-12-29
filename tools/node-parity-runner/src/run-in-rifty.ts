@@ -375,6 +375,7 @@ const DEFAULT_DRAIN_CAP_MS = 1_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);
+const HOST_NOW = performance.now.bind(performance); // An in-realm case may fake the realm's.
 const PHYSICAL_NODE_ENTRY_URL = 'parity://node-entry';
 const PHYSICAL_NODE_ENTRY_HOST_RUNTIME = {
   RIFTY_PARITY_HOST_BOOTSTRAP: 'host-only',
@@ -1621,8 +1622,8 @@ export async function runInRiftyInCurrentRealm(
     let loopStart: number | undefined; // Its first turn: what the program computes before it ends by itself.
     let expired = false;
     const released = (): boolean => {
-      loopStart ??= performance.now();
-      expired = performance.now() - loopStart > caseMs;
+      loopStart ??= HOST_NOW();
+      expired = HOST_NOW() - loopStart > caseMs;
       return expired;
     };
     await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now, released }), stdinFeed]);
