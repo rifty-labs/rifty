@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `executeLine` accepts `{ focus: false }` to present a command without moving keyboard focus. It still focuses the terminal by default.
+- The stored history leaves out a command that may hold a key: npm's `_authToken`, `_auth`, `_password`, or a login in an address (`https://user:pass@host`, for `git` and others too). The history of the open terminal has it.
 - Ctrl+\ calls `onSignal('SIGQUIT')` unless a typed line's run reads the terminal; a busy run's is echoed as `^\`.
 - What a program prints after an empty Enter starts on its own row, not beside the prompt.
 - A pasted text keeps its line breaks: xterm hands them over as CR, which the editor dropped (`echo a⏎echo b` ran `echo aecho b`).

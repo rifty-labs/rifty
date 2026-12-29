@@ -37,7 +37,7 @@ const c: ParityCase = {
     fs.stat('a.txt', () => top.push('cb'));
     setImmediate(() => top.push('I'));
     const fd = fs.openSync('a.txt', 'r');
-    const busy = (ms) => { const until = Date.now() + ms; while (Date.now() < until); };
+    const busy = (ms) => { const until = performance.now() + ms; while (performance.now() < until); };
     const inside = [
       ['readFile', (cb) => fs.readFile('a.txt', cb)],
       ['stat', (cb) => fs.stat('a.txt', cb)],

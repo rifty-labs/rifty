@@ -327,13 +327,21 @@ function factoryArguments(
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
-  const resolve = (specifier: string, ...parent: unknown[]): string => {
-    if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
+  const resolve = (given: string, ...parent: unknown[]): string => {
+    const specifier = `${given}`;
+    if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
-    const dependency = locate(request.specifier, request.from);
-    return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
+    try {
+      const dependency = locate(request.specifier, request.from);
+      return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
+    } catch (error) {
+      // What is not there has one (`not-found-errors.ts`), and Node answers it.
+      const { url } = error as { url?: string };
+      if (url) return url;
+      throw error;
+    }
   };
   const meta = {
     __proto__: null,

@@ -18,6 +18,7 @@ import {
 import {
   type BrowserPlaygroundPreviewAuthority,
   createBrowserPlaygroundPreviewAuthority,
+  projectPreviews,
 } from './internal/playground-preview-registry.ts';
 import {
   type InspectedPlaygroundProjectDefinition,
@@ -655,7 +656,7 @@ export function startBrowserWorkspaceOwner(
       subscribe: subscribeRawPreview,
       requestSnapshot: requestRawPreview,
       mountRoute: (entry) =>
-        dependencies.mountPreview(entry.port, entry.ownerToken, deployment.previewPrefix),
+        dependencies.mountPreview(entry.port, entry.ownerToken, deployment.previewPrefix, opened),
       proveServiceWorkerControl: provePreviewControl,
       onDegraded(error) {
         currentPreviewHealth = Object.freeze({
@@ -889,6 +890,7 @@ export function startBrowserWorkspaceOwner(
       }),
       terminal,
       createTerminal: openTerminal,
+      previews: projectPreviews(transport.previews.registry),
       closeOwner,
     }) as ProjectSession<TReady>;
   };

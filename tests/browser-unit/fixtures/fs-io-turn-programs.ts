@@ -1,4 +1,8 @@
+import appendFileRmCase from '../../../tools/node-parity-runner/cases/fs/append-file-rm-callbacks.case.ts';
+import argumentsAtCallCase from '../../../tools/node-parity-runner/cases/fs/async-arguments-at-call.case.ts';
+import optionsAtCallCase from '../../../tools/node-parity-runner/cases/fs/async-options-at-call.case.ts';
 import callbackTurnOrderCase from '../../../tools/node-parity-runner/cases/fs/callback-turn-order.case.ts';
+import dirReadTurnsCase from '../../../tools/node-parity-runner/cases/fs/dir-read-turns.case.ts';
 
 // Unit runtime-js/fs-callbacks-io-turn: fs completions in their own loop turn, and the
 // process lifecycle around operations in flight. Node v24.16.0: every printed row
@@ -117,6 +121,50 @@ export const fsIoTurnPrograms = [
   {
     name: 'fs-worker-terminate-in-flight',
     files: { 'main.js': FS_IO_TURN_WORKER_TERMINATE, 'worker.js': FS_IO_TURN_WORKER },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-append-file-rm-callbacks',
+    files: { 'main.js': appendFileRmCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-async-arguments-at-call',
+    files: { 'main.js': argumentsAtCallCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-async-options-at-call',
+    files: { 'main.js': optionsAtCallCase.code },
+    argv: ['main.js'],
+  },
+  {
+    // Not a row of `fs/dir-read-turns`: the in-process runner's `uncaughtException` comes after the ticks.
+    // At the end of the directory: a throw before it goes back to the callback (`fs-dir-read-callback-throw`).
+    name: 'fs-dir-throwing-callback',
+    files: {
+      'main.js': `
+const fs = require('node:fs');
+fs.mkdirSync('empty', { recursive: true });
+const dir = fs.opendirSync('empty');
+process.once('uncaughtException', (e) => {
+  console.log('heard', e.message);
+  try { dir.closeSync(); } catch (error) { console.log(error.code); }
+  dir.read((error, entry) => { console.log('read2', error, entry); dir.close(); });
+  process.nextTick(() => console.log('tick of the listener'));
+});
+dir.read((error, entry) => {
+  console.log('read1', error, entry);
+  process.nextTick(() => console.log('tick'));
+  throw new Error('thrown');
+});
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-dir-read-turns',
+    files: { 'main.js': dirReadTurnsCase.code },
     argv: ['main.js'],
   },
 ] as const;

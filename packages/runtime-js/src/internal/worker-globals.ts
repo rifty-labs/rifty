@@ -33,6 +33,8 @@
  *                          the playground's `realVite.ts`); read by
  *                          `createRequire` there. Closure turning a
  *                          `from`-path into a bound `require()`.
+ *  - `builtin`           — published by `module-loader/loader.ts`: a builtin's object by its `node:` id, for
+ *                          `process.getBuiltinModule`.
  *  - `importFrom`        — published by `module-loader/loader.ts`: `import()` of the code of a file, for
  *                          `node:vm`'s `USE_MAIN_CONTEXT_DEFAULT_LOADER`.
  *  - `quickjsModulePromise` / `quickjsModuleSync` / `quickjsEngine` — one
@@ -63,6 +65,7 @@ export const RUNTIME_JS_GLOBAL_KEYS = {
   esmLastBody: 'esmLastBody',
   esmLastFile: 'esmLastFile',
   createRequireImpl: 'createRequireImpl',
+  builtin: 'builtin',
   importFrom: 'importFrom',
   quickjsModulePromise: 'quickjsModulePromise',
   quickjsModuleSync: 'quickjsModuleSync',
@@ -97,6 +100,8 @@ export interface RuntimeJsGlobalRecord {
   esmLastBody: string;
   esmLastFile: string;
   createRequireImpl: CreateRequireImpl;
+  /** The loader's object of a `node:` id. */
+  builtin: (id: string) => unknown;
   importFrom: (file: string) => (specifier: unknown, options?: unknown) => Promise<unknown>;
   quickjsModulePromise: Promise<QuickJSWASMModule>;
   quickjsModuleSync: QuickJSWASMModule;

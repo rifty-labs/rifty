@@ -9,6 +9,7 @@
  * `runStores` depends on an `AsyncLocalStorage`-shaped object exposing
  * `run(store, callback)`; the callback runs inside each bound store's `run`.
  */
+import { primordials } from '@riftydev/io';
 
 type OnMessage = (message: unknown, name: string | symbol) => void;
 
@@ -99,7 +100,7 @@ export class Channel {
   }
 }
 
-const channels = new Map<string | symbol, Channel>();
+const channels = new (primordials.SafeMap as unknown as MapConstructor)<string | symbol, Channel>();
 
 export function channel(name: string | symbol): Channel {
   const existing = channels.get(name);
@@ -311,7 +312,6 @@ export function tracingChannel(
 
 const diagnosticsChannel = {
   Channel,
-  TracingChannel,
   channel,
   hasSubscribers,
   subscribe,

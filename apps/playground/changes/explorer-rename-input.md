@@ -1,1 +1,0 @@
-- File explorer: a name being typed stays, with the focus and the caret, when the files change and when the browser refuses the clipboard to "Copy Path"; before, both saved the half-typed name. If its entry is gone, so is the field. F2 begins no second rename while an operation runs, as the buttons and the menu already did not.

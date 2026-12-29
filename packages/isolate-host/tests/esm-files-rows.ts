@@ -14,7 +14,9 @@ import {
   TLA_DECLARATION_END_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import {
+  MODULE_INTERCEPTION_FILES,
   MODULE_REGISTER_FILES,
+  MODULE_WRAPPER_FILES,
   REGISTER_HOOKS_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
@@ -103,6 +105,18 @@ export const ESM_ROWS: readonly EsmRow[] = [
     name: 'module.registerHooks()',
     files: REGISTER_HOOKS_FILES,
     entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'replaced members of Module',
+    files: MODULE_INTERCEPTION_FILES,
+    entry: 'app.js',
+    compare: 'all',
+  },
+  {
+    name: 'text added to Module.wrapper',
+    files: MODULE_WRAPPER_FILES,
+    entry: 'main.js',
     compare: 'all',
   },
   {

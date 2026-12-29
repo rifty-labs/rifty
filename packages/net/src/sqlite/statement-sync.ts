@@ -215,11 +215,11 @@ export class StatementSync {
 
   /**
    * Execute a non-row-returning statement (INSERT/UPDATE/DELETE). Mirrors Node's
-   * `run(...params)`, returning `{ lastInsertRowid, changes }` from
+   * `run(...params)`, returning `{ changes, lastInsertRowid }` from
    * `last_insert_rowid()` and `getRowsModified()`.
    *
    * @param params - Positional `?` values, or a single named-parameter object.
-   * @returns `{ lastInsertRowid, changes }`.
+   * @returns `{ changes, lastInsertRowid }`.
    */
   run(...params: StatementParam[]): RunResult {
     this.#stmt.reset();
@@ -234,7 +234,7 @@ export class StatementSync {
     const changes = this.#db.getRowsModified();
     const rowidResult = this.#db.exec('SELECT last_insert_rowid()');
     const lastInsertRowid = Number(rowidResult[0]?.values[0]?.[0] ?? 0);
-    return { lastInsertRowid, changes };
+    return { changes, lastInsertRowid };
   }
 
   /**

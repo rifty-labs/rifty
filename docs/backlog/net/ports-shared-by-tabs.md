@@ -23,6 +23,9 @@ tab's server answers, on main and on PR #1027. If its thread is busy, main refus
 #1027 waits for its answer. `listen(3000)` in the second tab gets `EADDRINUSE`
 from the first (`tests/no-coi/no-coi-port-owner.spec.ts`).
 
+The preview's cookies (ADR-0732) follow: both hosts pass a page's WebSocket on, the server takes the first,
+and its `Cookie` may be the other tab's.
+
 ## Next
 
 RED first: two tabs, the same port in both. One namespace of ports per running project, in the names of

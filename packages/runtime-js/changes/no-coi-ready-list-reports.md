@@ -1,0 +1,1 @@
+- Breaking change. The toolchain protocol is `rifty.sandbox-toolchain/v10`: its ready message carries the owner's `capabilities`; a peer of another version is refused at the handshake. `NoCoiCapability` is exported from the root.

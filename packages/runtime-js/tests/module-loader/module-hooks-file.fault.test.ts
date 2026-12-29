@@ -30,7 +30,8 @@ beforeEach(async () => {
       const { registerHooks } = require('node:module');
       exports.register = (hooks) => registerHooks(hooks);
       exports.count = () => { let n = 0; registerHooks({ resolve: (s, c, next) => (n++, next(s, c)) }); return () => n; };
-      exports.load = (id) => require(id);`,
+      exports.load = (id) => require(id);
+      exports.resolve = (...args) => require.resolve(...args);`,
   });
   loader = createModuleLoader(vfs, { cwd: '/entry.js' });
 });
@@ -43,9 +44,10 @@ interface Hooks {
   register(hooks?: unknown): unknown;
   count(): () => number;
   load(id: string): unknown;
+  resolve(id: string, options?: { paths: string[] }): string;
 }
 const failure = (reason: string) =>
-  `rifty: module.registerHooks() could not load module-hooks.js (${directory}/module-hooks.js): ${reason}`;
+  `rifty: node:module could not load module-hooks.js (${directory}/module-hooks.js): ${reason}`;
 const put = () => copyFileSync(FILE, join(directory, 'module-hooks.js'));
 
 it('is read by the first registration only; one that fails leaves the loader without hooks', async () => {
@@ -65,6 +67,18 @@ it('is read by the first registration only; one that fails leaves the loader wit
   const again = hooks.count();
   hooks.load('node:fs');
   expect([seen(), again()]).toEqual([2, 1]);
+});
+
+it('`require.resolve` reads it for `paths` only; without the file that call fails by name', () => {
+  const hooks = loader.require('./hooks.cjs') as Hooks;
+  expect(hooks.resolve('./a.cjs')).toBe('/a.cjs');
+  const paths = ['/'];
+  expect(() => hooks.resolve('./a.cjs', { paths })).toThrow(failure('ENOENT'));
+  expect(hooks.load('./a.cjs')).toEqual({ a: 1 });
+  put();
+  expect(hooks.resolve('./a.cjs', { paths })).toBe('/a.cjs');
+  rmSync(join(directory, 'module-hooks.js'));
+  expect(hooks.resolve('./c.cjs', { paths })).toBe('/c.cjs');
 });
 
 it.each([

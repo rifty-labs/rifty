@@ -231,12 +231,9 @@ export class ChildProcess extends EventEmitter {
       // A same-realm fork already queued exit behind its spawn tick. A refused
       // tick must not synthesize spawn after disconnect.
       if (!this.#spawned && (!receiver || ipc === null)) inline(() => this.#announceSpawn());
-      if (!receiver) streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
-      if (receiver) {
-        if (parentEnded()) destroyStdin.call(streams.stdin);
-        else streams.stdin.destroy();
-      }
+      if (receiver && parentEnded()) destroyStdin.call(streams.stdin);
+      else streams.stdin.destroy();
       // The parent has no end of a pipe it does not expose: nothing to wait for.
       if (orphans()) pipes.forEach((pipe, i) => !streams.expose[i + 1] && open.delete(pipe));
       // A throw interrupts Node's exit listener before maybeClose.
@@ -546,15 +543,18 @@ export function failedSpawn(
   stdio: ReturnType<typeof resolveWorkerStdio> | null = null,
 ): ChildProcess {
   const owner = publicNodeProcess();
-  const { Readable, Writable } = processStreams(owner);
+  const { Duplex, Writable } = processStreams(owner);
   const expose = stdio?.expose ?? [false, true, true];
-  const ended = (): Readable => {
-    // Close both failed pipes together, in handle order, after both EOFs.
-    const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
-      typeof Readable
-    >[0]);
-    return stream;
-  };
+  // Like a pipe socket, EOF ends the writable half. Handle close follows the error tick.
+  const ended = () =>
+    new Duplex({
+      read() {},
+      allowHalfOpen: false,
+      autoDestroy: false,
+      destroy(error: Error | null, done: (error: Error | null) => void) {
+        deferTick(() => deferTask(() => done(error)));
+      },
+    } as ConstructorParameters<typeof Duplex>[0]);
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
   let pendingWrite: ((error: Error) => void) | null = null;
   const stdin = expose[0]
@@ -573,7 +573,7 @@ export function failedSpawn(
     stdin,
     stdout,
     stderr,
-    stdio: [stdin, stdout, stderr],
+    stdio: [stdin, stdout, stderr, ...Array((stdio?.slots ?? 3) - 3).fill(null)],
     exitCode: null as number | null,
     signalCode: null,
     killed: false,
@@ -585,6 +585,34 @@ export function failedSpawn(
   });
   // A `ChildProcess` as Node's (`instanceof`); its own fields shadow the live child's accessors.
   Object.setPrototypeOf(child, ChildProcess.prototype);
+  const tick = (run: () => void) => (owner as { nextTick(run: () => void): void }).nextTick(run);
+  const closeIpc = (report: (emit: () => void) => void): void => {
+    Object.assign(child, { connected: false, channel: null });
+    report(() => child.emit('disconnect'));
+  };
+  // Node's channel is open until the failure is told: what is sent meets no peer (EPIPE).
+  if (stdio?.ipc)
+    Object.assign(child, {
+      connected: true,
+      channel: parentIpcChannel({ ref() {}, unref() {} }),
+      send: (...args: unknown[]) =>
+        sendNodeIpc(
+          {
+            owner: 'child_process',
+            connected: child.connected,
+            serialization: null,
+            peerClosed: true,
+            post() {},
+            tick,
+            emitError: (error) => child.emit('error', error),
+          },
+          args,
+        ),
+      disconnect() {
+        if (child.connected) closeIpc(tick);
+        else child.emit('error', ipcDisconnected());
+      },
+    });
   const close = (): void => {
     child.emit('close', errno, null);
     stdin?.destroy();
@@ -597,29 +625,37 @@ export function failedSpawn(
   // child's 'close' ahead of the caller's own listener on that pipe, as Node's.
   const pipes = [stderr, stdout].filter((stream) => stream !== null);
   let open = pipes.length;
-  let flowing = pipes.length;
+  // Node drains stdout, then stderr. A collector can destroy either before EOF.
+  const flush = () => {
+    const pipe = [stdout, stderr].find((p) => p && !p.destroyed && !p.writableFinished);
+    if (pipe) {
+      pipe.push(null);
+      pipe.resume();
+    } else {
+      for (const output of pipes) output.destroy();
+    }
+  };
   for (const stream of pipes) {
     stream.once('close', () => {
       if (--open === 0) close();
+      else if (!stream.writableFinished) flush();
     });
-    stream.once('end', () => {
-      // The failed process has reported its error. The handles close later.
-      if (--flowing === 0)
-        deferTask(() => {
-          for (const pipe of pipes) pipe.destroy();
-        });
-    });
+    stream.once('finish', flush);
   }
   // The failed launch precedes the first readable tick on its pipes.
-  (owner as { nextTick(run: () => void): void }).nextTick(() => {
+  tick(() => {
     child.exitCode = errno;
     child.emit('error', error);
-    if (pipes.length === 0) close();
-    else
-      for (const stream of [stdout, stderr]) {
-        stream?.push(null);
-        stream?.resume();
-      }
+    if (pipes.length > 0) flush();
+    // The channel is the last thing open: its end closes the child, then disconnects.
+    else if (!child.connected) close();
+    if (child.connected)
+      closeIpc((emit) =>
+        deferTask(() => {
+          if (pipes.length === 0) close();
+          emit();
+        }),
+      );
   });
   return child as unknown as ChildProcess;
 }

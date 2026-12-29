@@ -1,3 +1,4 @@
+import { realmRecord } from '@riftydev/io';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
 import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
@@ -23,6 +24,8 @@ beforeAll(() => {
 afterEach(() => {
   if (nativeProcess) Object.defineProperty(globalThis, 'process', nativeProcess);
   resetSyncMirror();
+  // Each row its own realm: a command that ends one leaves its program dead there.
+  Reflect.deleteProperty(realmRecord, '__riftyGuestDeath__');
 });
 
 function fixture(files: Record<string, string> = {}) {

@@ -114,6 +114,13 @@ port.postMessage('from eval'); port.postMessage('unread');
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: port2, cell }, transferList: [port2] });
   Atomics.wait(cell, 0, 0);
   console.log('eval', receiveMessageOnPort(port1));
+  const pair = new MessageChannel();
+  const made = new Worker(\`import { workerData, parentPort } from 'node:worker_threads'; import fs from 'node:fs'; import { sum } from './sum.mjs';
+const { port, cell } = workerData; await null;
+port.postMessage(['from a module', typeof fs.readFileSync, sum(20, 22)]); Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: pair.port2, cell }, transferList: [pair.port2] });
+  Atomics.wait(cell, 0, 1);
+  console.log('eval', receiveMessageOnPort(pair.port1));
+  await made.terminate();
   const code = await worker.terminate();
   console.log('terminated', code, receiveMessageOnPort(port1), receiveMessageOnPort(port1));
 })();
@@ -128,12 +135,8 @@ if (what === 'kinds') {
   port.postMessage(new SharedArrayBuffer(2));
 }
 if (what === 'unread') for (let i = 0; i < 5; i++) port.postMessage(new Uint8Array(14e6).fill(i));
-if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); }
-  const { Worker } = require('node:worker_threads');
-  try { new Worker('', { eval: true, workerData: port, transferList: [port] }); } catch (e) { port.postMessage(e.feature); }
-  const { port1, port2 } = new MessageChannel();
-  new Worker('', { eval: true, workerData: port2, transferList: [port2] });
-  try { port.postMessage(7, [port1]); } catch (e) { port.postMessage(e.feature); } }
+if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); } }
+if (what === 'on') { port.postMessage('here'); new (require('node:worker_threads').Worker)('require("node:worker_threads").workerData.postMessage("there")', { eval: true, workerData: port, transferList: [port] }); }
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);
 `;
 
@@ -163,8 +166,12 @@ const rest = async ({ port, end }) => {
   attempt('a pair that stays here', () => kind(receiveMessageOnPort(port1)?.message));
   port1.close();
   let t = start('own');
-  console.log("the thread's own port", t.read(), 'to a thread of its own', t.read(), 'an end it kept, posted here', t.read());
+  console.log("the thread's own port", t.read());
   await rest(t);
+  t = start('on');
+  attempt('before it went on to a third thread', t.read);
+  attempt('and from there', t.read);
+  await t.end;
   t = start('kinds');
   attempt('first', t.read);
   attempt('a port', t.read);
@@ -173,7 +180,6 @@ const rest = async ({ port, end }) => {
   t = start('unread');
   for (let i = 0; i < 5; i++) attempt('14 MB no. ' + i, t.read);
   console.log('events', await rest(t));
-  // Two ends to two Workers: neither would hear that the other ended.
   const ECHO = "const { workerData, parentPort } = require('node:worker_threads'); const use = (port) => port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); if (workerData) use(workerData); else parentPort.on('message', use);";
   const ways = {
     constructor: (port) => new Worker(ECHO, { eval: true, workerData: port, transferList: [port] }),
@@ -184,11 +190,7 @@ const rest = async ({ port, end }) => {
     const { port1, port2 } = new MessageChannel();
     const idle = new Worker(ECHO, { eval: true });
     const first = ways[one](port2, idle);
-    const goes = attempt('one end by ' + one + ', the other by ' + other, () => { ways[other](port1, idle).unref(); return 'goes'; });
-    if (!goes && one === 'constructor') { // the refused end stays as it was
-      port1.postMessage('hi');
-      console.log(await new Promise((done) => port1.once('message', done)));
-    }
+    attempt('one end by ' + one + ', the other by ' + other, () => { ways[other](port1, idle).unref(); return 'goes'; });
     await Promise.all([first.terminate(), idle.terminate()]);
   }
   attempt('one end by a getter of the other', () => {
@@ -199,12 +201,13 @@ const rest = async ({ port, end }) => {
     return 'go';
   });
   {
-    const { port1, port2 } = new MessageChannel();
+    let { port1, port2 } = new MessageChannel();
     const other = new MessageChannel();
-    const goes = attempt('one end in a post, the other by its getter', () => {
+    attempt('one end in a post, the other by its getter', () => {
       other.port1.postMessage({ port1, get x() { ways.constructor(port2).unref(); return 1; } }, [port1]);
       return 'goes';
     });
+    ({ port1, port2 } = new MessageChannel());
     attempt('the same after a post inside that failed', () => {
       other.port1.postMessage({ port1, get x() {
         try { other.port1.postMessage(() => {}, [port1]); } catch (e) { console.log('inside', e.name); }
@@ -213,10 +216,9 @@ const rest = async ({ port, end }) => {
       } }, [port1]);
       return 'goes';
     });
-    if (!goes) ways.constructor(port2).unref(); // refused, both stayed as they were
+    ({ port1, port2 } = new MessageChannel());
     const bare = Object.setPrototypeOf(port1, null);
     attempt('an end without its prototype', () => { other.port1.postMessage(1, [bare]); return 'goes'; });
-    Object.setPrototypeOf(port1, MessagePort.prototype).close();
   }
   {
     const { port1, port2 } = new MessageChannel();
@@ -952,7 +954,11 @@ run('fresh').then(() => run('waiting'));
 export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-receive-message-on-port',
-    files: { 'main.js': MAIN, 'w.cjs': THREAD },
+    files: {
+      'main.js': MAIN,
+      'w.cjs': THREAD,
+      'sum.mjs': 'export const sum = (a, b) => a + b;\n',
+    },
     argv: ['main.js'],
   },
   {

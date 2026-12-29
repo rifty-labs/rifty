@@ -16,7 +16,7 @@ the few it lists. (A name Node lacks too is Node's `SyntaxError` at link, ADR-06
 
 Measured on the COI Workbench, `main` 448283f794 with this item's PR: every
 `Object.getOwnPropertyNames(require(id))` of Node 24.16.0 (`_*`, `node:test`, `node:sea` left out) read
-off rifty's module. 252 names of 25 modules read `undefined` where Node has a value; `trace_events`
+off rifty's module; the names given since (2026-12-28) are out of the table. 252 names of 25 modules read `undefined` where Node has a value; `trace_events`
 is `Cannot find module`. Stand-ins of `loudProxy` modules (`cluster`, `repl`, …) are not in the count: they
 refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 
@@ -28,21 +28,21 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `child_process` | 1 | _forkChild |
 | `console` | 11 | _stdoutErrorHandler _stderrErrorHandler _ignoreErrors _times profile profileEnd timeStamp context createTask _stdout _stderr |
 | `constants` | 2 | EBADMSG ENOSTR |
-| `crypto` | 18 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate X509Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
-| `dns` | 45 | lookupService Resolver getDefaultResultOrder setDefaultResultOrder setServers ADDRCONFIG ALL V4MAPPED NODATA FORMERR SERVFAIL NOTFOUND NOTIMP REFUSED BADQUERY BADNAME BADFAMILY BADRESP CONNREFUSED TIMEOUT EOF FILE NOMEM DESTRUCTION BADSTR BADFLAGS NONAME BADHINTS NOTINITIALIZED LOADIPHLPAPI ADDRGETNETWORKPARAMS CANCELLED getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse |
-| `dns/promises` | 42 | lookupService Resolver getDefaultResultOrder setDefaultResultOrder setServers NODATA FORMERR SERVFAIL NOTFOUND NOTIMP REFUSED BADQUERY BADNAME BADFAMILY BADRESP CONNREFUSED TIMEOUT EOF FILE NOMEM DESTRUCTION BADSTR BADFLAGS NONAME BADHINTS NOTINITIALIZED LOADIPHLPAPI ADDRGETNETWORKPARAMS CANCELLED getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse |
+| `crypto` | 17 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
+| `dns` | 3 | Resolver setServers getServers |
+| `dns/promises` | 3 | Resolver setServers getServers |
 | `http` | 4 | _connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv |
-| `module` | 9 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths findPackageJSON |
+| `module` | 8 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths |
 | `net` | 5 | _createServerHandle _normalizeArgs BlockList SocketAddress Stream |
 | `node:sqlite` | 4 | StatementSync Session constants backup |
 | `path` | 1 | _makeLong |
 | `path/posix` | 3 | win32 posix _makeLong |
 | `perf_hooks` | 2 | eventLoopUtilization timerify |
-| `process` | 35 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill threadCpuUsage resourceUsage constrainedMemory availableMemory execve ref unref finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier abort initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
+| `process` | 29 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
 | `stream/consumers` | 1 | bytes |
 | `tls` | 14 | CLIENT_RENEG_LIMIT CLIENT_RENEG_WINDOW DEFAULT_CIPHERS DEFAULT_ECDH_CURVE DEFAULT_MIN_VERSION DEFAULT_MAX_VERSION getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols checkServerIdentity createSecureContext SecureContext |
 | `url` | 1 | fileURLToPathBuffer |
-| `util` | 16 | _errnoException _exceptionWithHostPort _extend convertProcessSignalToExitCode getCallSites getSystemErrorMap getSystemErrorName getSystemErrorMessage isArray toUSVString transferableAbortSignal transferableAbortController MIMEType MIMEParams diff setTraceSigInt |
+| `util` | 15 | _errnoException _exceptionWithHostPort _extend convertProcessSignalToExitCode getSystemErrorMap getSystemErrorName getSystemErrorMessage isArray toUSVString transferableAbortSignal transferableAbortController MIMEType MIMEParams diff setTraceSigInt |
 | `util/types` | 2 | isExternal isFloat16Array |
 | `v8` | 15 | cachedDataVersionTag getHeapSnapshot getHeapCodeStatistics getCppHeapStatistics setFlagsFromString takeCoverage stopCoverage writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile |
 | `vm` | 2 | createScript measureMemory |

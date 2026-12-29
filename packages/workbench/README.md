@@ -40,9 +40,9 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js` and `fs-cp.js` siblings, read by a
+sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js` and `watch-mode.js` (3.7 KB gzipped, for `node --watch`) siblings, read by a
 program's or a git commit's first compression (30 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `assert.deepEqual` or `util.isDeepStrictEqual` (6 KB gzipped), first `require('domain')` (4 KB gzipped), first `require('http2')`, `require('cluster')` or call of `util.MIMEType` and other rare functions (14 KB gzipped), first `net.BlockList` or `net.SocketAddress` (5 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped), first `require('@parcel/watcher')` (3 KB gzipped), first stack under `--enable-source-maps` (7.5 KB gzipped) and first `fs.cp` (4 KB gzipped; a call without its file fails naming it, its URL and what
+cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `assert.deepEqual` or `util.isDeepStrictEqual` (6 KB gzipped), first `require('domain')` (4 KB gzipped), first `require('cluster')` or call of `util.MIMEType` and other rare functions (11 KB gzipped), first `node:dgram`, `net.BlockList` or `net.SocketAddress` (12 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped), first `require('@parcel/watcher')` (3 KB gzipped), first stack under `--enable-source-maps` (7.5 KB gzipped) and first `fs.cp` (4 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
 every process start asks for them, and otherwise waits for the server each time.
@@ -62,6 +62,11 @@ its `WebSocket` takes the cookies of the page's user, `HttpOnly` and
 domain. `fetch`, `node:http` and `node:net` send none. As a second defence the
 site's server checks the `Origin` of each `WebSocket` handshake.
 
+A program's own cookies in the preview are kept by your page, in its memory: a login holds until your page
+is reloaded. The program is sent none of your site's cookies by a preview request. `HttpOnly` there hides a
+cookie from `document.cookie` only: scripts of your origin can reach what the preview can, so treat it as
+one origin with your page.
+
 Custom bundler deployments remain supported only when every worker entry
 (`@riftydev/workbench/owner-worker`, `@riftydev/workbench/kernel-worker`,
 `@riftydev/workbench/node-worker`, `@riftydev/workbench/dev-server-worker`, and
@@ -79,10 +84,10 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these sixteen of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these seventeen of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`,
@@ -114,6 +119,28 @@ Omission keeps `/preview/` and the original SW URL, including existing narrow
 scope deployments that do not open preview. Initial iframe navigation must be
 inside SW scope; this option does not rewrite new out-of-scope document
 navigations. See ADR-0409 and the packed consumer's `sandbox/` entry.
+
+## Several servers in one project
+
+`run().ready` resolves with the first port proved to answer, whatever it answers: of a page and an API opened
+by one `npm run dev`, usually the API's, as it opens first; of two opened at once, usually the lower, asked
+first. A port that does not answer holds up no other. `ready` does not wait for a page: a project of an API
+alone would wait for nothing. The host that shows a page chooses it from `session.previews`, the open ports as
+`ready` gives one (`{ port, url }`). A `node-server` Playground plan whose `dev` script is `node <entry>` is
+ready at its own `port` and lists it alone while it is open; of several `vite preview` runs the list has the
+newest's port.
+
+```js
+const stop = session.previews.subscribe((previews) => {
+  const page = previews.find(({ port }) => port === 5173);
+  if (page) frame.src = page.url;
+});
+```
+
+The listener gets the list at once and at each change; `snapshot()` reads it. The session's close empties the
+list, and both throw `ClosedHandleError` from then on. A host that does not know the
+port asks each `url`: a page answers 2xx or 3xx with `text/html`. A page's first answer may take long (Next
+compiles it then), so no answer yet is not "no page".
 
 ## Operation budgets
 
