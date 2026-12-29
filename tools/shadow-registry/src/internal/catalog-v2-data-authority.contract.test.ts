@@ -1020,9 +1020,9 @@ describe('shadow recipe v2 data authority', () => {
       {
         id: 'rifty.shadow-substitution.esbuild.v2',
         schema: 2,
-        admission: { kind: 'semver-admits', unsupportedFeature: 'esbuild.version' },
+        admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       },
-      // ADR-0543: the legacy and COI recipes coexist under explicit tiers.
+      // ADR-0543: one recipe per tier; both follow the request.
       {
         id: 'rifty.shadow-substitution.esbuild.wasm-node.v1',
         schema: 2,

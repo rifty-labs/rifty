@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
+  builtinRecipeById,
   builtinShadowSubstitutionCatalog,
   canonicalShadowJson,
 } from '@riftydev/shadow-registry/internal';
@@ -44,9 +45,7 @@ const exactEsbuildWasm = new Uint8Array(
   await readFile(requireFromRegistry.resolve('esbuild-wasm/esbuild.wasm')),
 );
 
-const builtinEsbuildRecipe = builtinShadowSubstitutionCatalog.recipes.find(
-  (recipe) => recipe.id === 'rifty.shadow-substitution.esbuild.v2',
-);
+const builtinEsbuildRecipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
 const builtinLightningRecipe = builtinShadowSubstitutionCatalog.recipes.find(
   (recipe) => recipe.id === 'rifty.shadow-substitution.lightningcss.v2',
 );

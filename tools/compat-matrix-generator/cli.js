@@ -25,7 +25,7 @@ const viteCommandMatrix = {
   file: 'vite-command.md',
   title: 'Compatibility matrix — installed Vite command',
   intro:
-    'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.4.1 (the product default since 2026-12-09); 8.0.16 (the default before) is not built in the gate since 2026-12-09; its Vite-helper install and rolldown load run nightly. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
+    'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.4.1 (the product default since 2026-12-09); 8.0.16 (the default before) is not built in the gate since 2026-12-09; its Vite-helper install and rolldown load run nightly. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI builds with Vite 5, 6 and 7, each with the esbuild its range asks for (`tests/no-coi/no-coi-vite-older.spec.ts`). ' +
     'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed. ≥ 8.2 (`lightningcss ^1.33.0`) installs in COI through the lightningcss range twin (`lightningcss.md`); 8.4.1 builds real CSS (row below). 8.4.1 `vite --version` returns `vite/8.4.1` in ≈3.1–3.7 s (3 of 3 runs; Node v24.16.0 on the same tree ≈0.2 s, native or WASI binding) and `vite build` of a one-file project builds (≈4 s, 1 run), measured 2026-12-08 with lightningcss overridden to 1.32.0: its rolldown WASI binding (1.3.4) creates its threads, passing SharedArrayBuffer `workerData` that the kernel Worker now carries shared. Until then the kernel Worker refused that `workerData` and `vite --version` did not return within ≈5 min (vite 8.2+ inferred). No-COI has no threads (ADR-0470): `vite` and `vite build` print `Not implemented: worker_threads.Worker` and exit 1 (8.0.16, 8.1.7), a program that only requires that binding prints it and has to be stopped (ADR-0694).',
   rows: [
     [
@@ -121,7 +121,7 @@ const viteCommandMatrix = {
     '`tests/e2e/generic-dev-server-lifecycle.spec.ts`',
   ],
   limitations: [
-    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh COI installs resolve the requested range. Vite 8.4.1 dev/build/preview uses Rolldown with an empty esbuild plan.',
+    'The Vite 7.3.6 fixture keeps esbuild 0.28.0 to preserve ADR-0375 exact COI/no-COI build bytes; fresh installs resolve the requested range. Vite 8.4.1 dev/build/preview uses Rolldown with an empty esbuild plan.',
     'Vite 8 `vite optimize`, other Vite 8 versions, and broader config/plugin parity are not claimed by the Vite 8 build/preview smoke.',
     'Preview traffic traverses the same-origin Service Worker/owner bridge, so `preview.cors` and `preview.allowedHosts` need direct-Node differential proof.',
     'Fallback-port publication when the requested Vite port is busy still needs browser proof; no hidden `strictPort` force exists.',

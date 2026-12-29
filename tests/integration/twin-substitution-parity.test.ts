@@ -29,7 +29,10 @@ import {
 } from '../../packages/vfs/src/internal/index.ts';
 import { createTwinLookup } from '../../packages/workbench/src/workers/no-coi-twin-preparation.ts';
 import { internalsShims } from '../../tools/shadow-registry/src/index.ts';
-import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
+import {
+  builtinRecipeById,
+  builtinShadowSubstitutionCatalog,
+} from '../../tools/shadow-registry/src/internal/index.ts';
 import { BROWSER_TWINS, TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
 import overlapOracle from './fixtures/lightningcss-overlap/native.json';
 import { twinHost } from './fixtures/twin-host.ts';
@@ -1087,9 +1090,7 @@ describe('real kernel worker twin entry points', () => {
   it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
     const vfs = new MemoryFsSync();
     const root = '/project/node_modules/esbuild';
-    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-      ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
-    );
+    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
     if (!recipe) throw Error('missing esbuild recipe');
     for (const { path, content } of recipe.materialization.files)
       writeText(vfs, `${root}/${path}`, content);

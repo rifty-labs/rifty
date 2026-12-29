@@ -39,7 +39,7 @@ throw new NotImplementedError('esbuild.cli');
 export const ESBUILD_ALIAS_PACKAGE = JSON.stringify(
   {
     name: 'esbuild',
-    version: '0.28.0',
+    version: '$version',
     main: './lib/main.cjs',
     types: '../esbuild-wasm/lib/main.d.ts',
     module: './lib/main.cjs',
@@ -461,27 +461,17 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
       schema: 2,
       id: 'rifty.shadow-substitution.esbuild.v2',
       runtimeTier: 'no-coi',
-      trigger: { name: 'esbuild', version: '0.28.0' },
-      admission: {
-        kind: 'semver-admits',
-        unsupportedFeature: 'esbuild.version',
-      },
+      trigger: { name: 'esbuild', version: '$version' },
+      admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       acquisition: {
         kind: 'registry',
         name: 'esbuild-wasm',
-        version: '0.28.0',
-        dependencyProjection: {
-          dependencies: {},
-          optionalDependencies: {},
-          omittedOptionalDependencies: {},
-          peerDependencies: {},
-          bundledDependencies: [],
-          unsupportedFeature: 'esbuild.acquisition',
-        },
+        version: '$version',
+        dependencyProjection: null,
       },
       materialization: {
         name: 'esbuild',
-        version: '0.28.0',
+        version: '$version',
         bin: { esbuild: 'bin/esbuild' },
         files: [
           file('bin/esbuild', ESBUILD_ALIAS_BIN),

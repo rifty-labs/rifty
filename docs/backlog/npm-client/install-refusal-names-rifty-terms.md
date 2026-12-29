@@ -18,5 +18,4 @@ npm: Not implemented: lightningcss.version (no-COI lightningcss@^1.33.0 refused:
 ```
 
 `lightningcss` is wanted by the newest Vite 8, which Vitest takes when no Vite is named; adding
-`"vite": "^7"` makes the same project install and run. `esbuild.version` reads the same way
-(`no-coi-esbuild-older-ranges`).
+`"vite": "^7"` makes the same project install and run.

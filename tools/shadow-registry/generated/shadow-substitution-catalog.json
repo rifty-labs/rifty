@@ -8,28 +8,21 @@
       "runtimeTier": "no-coi",
       "trigger": {
         "name": "esbuild",
-        "version": "0.28.0"
+        "version": "$version"
       },
       "admission": {
-        "kind": "semver-admits",
+        "kind": "requested-range",
         "unsupportedFeature": "esbuild.version"
       },
       "acquisition": {
         "kind": "registry",
         "name": "esbuild-wasm",
-        "version": "0.28.0",
-        "dependencyProjection": {
-          "dependencies": {},
-          "optionalDependencies": {},
-          "omittedOptionalDependencies": {},
-          "peerDependencies": {},
-          "bundledDependencies": [],
-          "unsupportedFeature": "esbuild.acquisition"
-        }
+        "version": "$version",
+        "dependencyProjection": null
       },
       "materialization": {
         "name": "esbuild",
-        "version": "0.28.0",
+        "version": "$version",
         "bin": {
           "esbuild": "bin/esbuild"
         },
@@ -54,16 +47,16 @@
           },
           {
             "path": "package.json",
-            "content": "{\n  \"name\": \"esbuild\",\n  \"version\": \"0.28.0\",\n  \"main\": \"./lib/main.cjs\",\n  \"types\": \"../esbuild-wasm/lib/main.d.ts\",\n  \"module\": \"./lib/main.cjs\",\n  \"type\": \"commonjs\",\n  \"bin\": {\n    \"esbuild\": \"./bin/esbuild\"\n  }\n}",
-            "sha256": "7e686c9edaff3817e7fae56dfab16f9615e9d1c5938b7e328a08c2e1a7acee1a",
-            "bytes": 217
+            "content": "{\n  \"name\": \"esbuild\",\n  \"version\": \"$version\",\n  \"main\": \"./lib/main.cjs\",\n  \"types\": \"../esbuild-wasm/lib/main.d.ts\",\n  \"module\": \"./lib/main.cjs\",\n  \"type\": \"commonjs\",\n  \"bin\": {\n    \"esbuild\": \"./bin/esbuild\"\n  }\n}",
+            "sha256": "4b67256f293cc74e532e613a13897e1794e3a8cb97e6aac3daaa53cf22103a68",
+            "bytes": 219
           }
         ]
       },
       "binding": {
         "adapterId": "rifty.runtime-adapter.esbuild.v1"
       },
-      "digest": "9f7c574497c6246e01b208fd7f167bcefd2df472f090d8308d3f4aaa279fcec4"
+      "digest": "f804869424eb610cfe2deeba4d753633165690747af68ee7e7c3a78ae37c6c77"
     },
     {
       "schema": 2,
@@ -295,5 +288,5 @@
       "digest": "62095cce9b9136d93eb44c8b47645dda221cd04e2cfc6b72b019e95b545eaafe"
     }
   ],
-  "digest": "8ca4840244638a5e0c7dd21e86e48bda516c352d208e0b1586bb9593d8b75805"
+  "digest": "1dd98d25f06f820464610504eb80d2b5f166e93fe2f6a5a8e729179dd2693bae"
 }

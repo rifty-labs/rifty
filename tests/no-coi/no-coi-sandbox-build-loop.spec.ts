@@ -3,6 +3,7 @@ import {
   childFsNativeTransformedModules,
   childFsScenario,
 } from '../../tools/perf/child-fs/scenario.mjs';
+import { builtinRecipeById } from '../../tools/shadow-registry/src/internal/index.ts';
 import {
   bootOwner,
   closeOwner,
@@ -34,10 +35,8 @@ const catalog = JSON.parse(
     ),
     'utf8',
   ),
-) as { digest: string; recipes: { id: string; digest: string }[] };
-const legacyRecipeDigest = catalog.recipes.find(
-  (recipe) => recipe.id === 'rifty.shadow-substitution.esbuild.v2',
-)?.digest;
+) as { digest: string };
+const recipeDigest = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0')?.digest;
 
 function moduleTransformLines(output: string): readonly string[] {
   const escape = String.fromCharCode(27);
@@ -2400,7 +2399,7 @@ test('build parity: headerless SDK dist equals live COI product bytes — design
           id: 'rifty.shadow-substitutions.builtin.v2',
           digest: catalog.digest,
         },
-        recipeDigest: legacyRecipeDigest,
+        recipeDigest,
         acquisition: {
           kind: 'registry',
           name: 'esbuild-wasm',

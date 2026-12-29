@@ -1,5 +1,8 @@
 import { internalsShims } from '@riftydev/shadow-registry';
-import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
+import {
+  builtinRecipeById,
+  builtinShadowSubstitutionCatalog,
+} from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -140,9 +143,7 @@ function deferred<T>() {
 }
 
 const esbuildRecipe = (() => {
-  const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-    (candidate) => candidate.id === 'rifty.shadow-substitution.esbuild.v2',
-  );
+  const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
   if (!recipe || recipe.acquisition.kind !== 'registry') {
     throw new Error('builtin esbuild registry-twin recipe is missing');
   }

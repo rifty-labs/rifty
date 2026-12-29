@@ -18,6 +18,7 @@ void planHasNoAssetField;
 
 function esbuildApplied(installPath = 'node_modules/esbuild') {
   return attestBuiltinShadowSubstitution({
+    substitutionId: 'rifty.shadow-substitution.esbuild.v2',
     trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
     installPath,
     acquisition: {
@@ -110,6 +111,7 @@ describe('shadow substitution planner contract', () => {
 
   it('detaches ingress values and rejects trace/tree drift', () => {
     const input = {
+      substitutionId: 'rifty.shadow-substitution.esbuild.v2',
       trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
       installPath: 'node_modules/esbuild',
       acquisition: {
@@ -213,6 +215,7 @@ describe('shadow substitution planner contract', () => {
     });
     expect(() =>
       attestBuiltinShadowSubstitution({
+        substitutionId: 'rifty.shadow-substitution.esbuild.v2',
         trigger: { name: 'esbuild', requestedRange: '0.28.0', version: '0.28.0' },
         installPath: 'node_modules/esbuild',
         acquisition: acquisition as {

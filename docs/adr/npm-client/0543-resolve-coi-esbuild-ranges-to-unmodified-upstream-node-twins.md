@@ -109,3 +109,14 @@ existing no-COI byte oracle and the Vite starter pin remain independent.
   Node 24.16.0, 1.33.0, 1,000 suspended calls: ~1 ms per call to enter, ~1.2 MiB
   linear memory each. V8 instance count returned to baseline after 900 successes
   and 100 rejections. Remove when upstream passes the native overlap table.
+
+- 2026-12-29 — without COI esbuild takes the requested version too: from the lock, or the newest in range. The exact
+  0.28.0 admission and "a COI lock pin fails by name" are gone for esbuild; lightningcss keeps its exact no-COI recipe.
+  - The way it runs stays: upstream's Node entry through SW children, its synchronous calls in place, its CLI refused as
+    `esbuild.cli` (ADR-0539 §6). The recipe is COI's but for `lib/in-place.cjs` and that CLI.
+  - No version allowlist, as with COI. Synchronous calls measured against stock esbuild-wasm on Node 24.16.0, the same
+    answers: 0.17.19, 0.18.20, 0.19.12, 0.20.2, 0.21.5, 0.23.1, 0.24.2, 0.25.0, 0.25.12, 0.27.7, 0.28.0, 0.28.2; the gate
+    keeps 0.21.5, 0.25.12, 0.28.0, 0.28.2 (`esbuild-in-place.test.ts`). In Chromium: `vite build` of Vite 5 and 6 equals
+    Node's (`no-coi-vite-older.spec.ts`).
+  - The binding to the generated 0.28.0 client stays in the recipe and is read by nobody
+    (backlog `distribution/no-coi-activation-bindings-shrink`); it goes with that client.

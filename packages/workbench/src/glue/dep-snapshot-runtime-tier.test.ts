@@ -191,7 +191,7 @@ it.each(['corrupt', 'missing', 'trace', 'identity'])(
   30_000,
 );
 
-it('refuses a COI 0.28.2 snapshot by no-COI tier before destination mutation', async () => {
+it('a COI 0.28.2 snapshot is applied without COI at its own version', async () => {
   const bytes = readFileSync(
     new URL(
       '../../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz',
@@ -245,22 +245,17 @@ it('refuses a COI 0.28.2 snapshot by no-COI tier before destination mutation', a
     runtimeTier: 'no-coi' as const,
     flush: async () => undefined,
   };
-  const error = await prepareDepSnapshotApplication(
-    target.fsSync,
-    '/target',
-    snapshot,
-    options,
-  ).then(
-    () => null,
-    (error: { name?: string; feature?: string; message?: string }) => ({
-      name: error.name,
-      feature: error.feature,
-      message: error.message,
-    }),
-  );
-  expect(error).toMatchObject({ name: 'NotImplementedError', feature: 'esbuild.version' });
-  expect(error?.message).toMatch(/no-coi/i);
-  expect(target.fsSync.readdirSync('/target').map((entry) => entry.name)).toEqual(['keep']);
+  const plan = await prepareDepSnapshotApplication(target.fsSync, '/target', snapshot, options);
+  await plan.prepareCache();
+  await plan.apply();
+  const read = (path: string) =>
+    JSON.parse(new TextDecoder().decode(target.fsSync.readFileBytesSync(`/target/${path}`)));
+  expect(read('package-lock.json').packages['node_modules/esbuild']).toMatchObject({
+    version: '0.28.2',
+    riftyShadowRecipe: 'rifty.shadow-substitution.esbuild.v2',
+  });
+  for (const name of ['esbuild', 'esbuild-wasm'])
+    expect(read(`node_modules/${name}/package.json`).version).toBe('0.28.2');
 }, 30_000);
 
 it('install claims distinguish the selected runtime policy', async () => {

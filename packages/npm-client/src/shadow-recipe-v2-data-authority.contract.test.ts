@@ -26,7 +26,8 @@ const RECIPES = [
     name: 'esbuild',
     version: '0.28.0',
     supportedRange: '^0.28.0',
-    unsupportedRange: '0.21.5',
+    // Follows the request: `installer-esbuild-upstream.test.ts`.
+    unsupportedRange: null,
     feature: 'esbuild.version',
   },
   {
@@ -54,7 +55,10 @@ interface MatrixCase {
 const CASES: MatrixCase[] = RECIPES.flatMap((recipe) =>
   (['direct', 'transitive'] as const).flatMap((shape) =>
     (['fresh', 'replay', 'eddy'] as const).flatMap((source) =>
-      (['supported', 'unsupported'] as const).map((outcome) => ({
+      (recipe.unsupportedRange === null
+        ? (['supported'] as const)
+        : (['supported', 'unsupported'] as const)
+      ).map((outcome) => ({
         recipe,
         shape,
         source,
@@ -527,7 +531,7 @@ async function runCase(
   const requestedRange =
     testCase.outcome === 'supported'
       ? testCase.recipe.supportedRange
-      : testCase.recipe.unsupportedRange;
+      : (testCase.recipe.unsupportedRange ?? '');
   const events: string[] = [];
   let vfs: MemoryVfs;
   let cache: InMemoryTarballCache;

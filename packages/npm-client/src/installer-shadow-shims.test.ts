@@ -1015,7 +1015,6 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
       ],
       ['user-esbuild-target', await makeEntry('user-esbuild-target', '0.28.0')],
       ['viteish', await makeEntry('viteish', '1.0.0', { esbuild: '^0.28.0' })],
-      ['viteish-old', await makeEntry('viteish-old', '1.0.0', { esbuild: '0.21.5' })],
     );
   }
 
@@ -1240,107 +1239,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     );
   });
 
-  const UNSUPPORTED_REQUEST = '0.21.5';
-  const unsupportedRequestError = {
-    name: 'NotImplementedError',
-    feature: 'esbuild.version',
-  };
-
-  it('refuses a direct registry-twin substitution when the request excludes exact esbuild 0.28.0', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const lines: string[] = [];
-
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { esbuild: UNSUPPORTED_REQUEST },
-        {
-          vfs,
-          cwd: '/proj',
-          registry: new FakeRegistry(await esbuildDb()),
-          onSubstitution: (line) => lines.push(line),
-        },
-      ),
-    ).rejects.toMatchObject(unsupportedRequestError);
-    expect(lines).toEqual([]);
-    expect(await vfs.exists('/proj/node_modules/esbuild/package.json')).toBe(false);
-  });
-
-  it('refuses a direct registry-twin substitution on replay when the request excludes exact esbuild 0.28.0', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const registry = new FakeRegistry(await esbuildDb());
-    await install('root', '1.0.0', { esbuild: '^0.28.0' }, { vfs, cwd: '/proj', registry });
-    const aliasBefore = await readText(vfs, '/proj/node_modules/esbuild/lib/main.cjs');
-    const packument = vi.spyOn(registry, 'getPackument');
-    const lines: string[] = [];
-
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { esbuild: UNSUPPORTED_REQUEST },
-        { vfs, cwd: '/proj', registry, onSubstitution: (line) => lines.push(line) },
-      ),
-    ).rejects.toMatchObject(unsupportedRequestError);
-    expect(packument).not.toHaveBeenCalled();
-    expect(lines).toEqual([]);
-    expect(await readText(vfs, '/proj/node_modules/esbuild/lib/main.cjs')).toBe(aliasBefore);
-  });
-
-  it('refuses a transitive registry-twin substitution outside its exact recipe', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const lines: string[] = [];
-
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { 'viteish-old': '1.0.0' },
-        {
-          vfs,
-          cwd: '/proj',
-          registry: new FakeRegistry(await esbuildDb()),
-          onSubstitution: (line) => lines.push(line),
-        },
-      ),
-    ).rejects.toMatchObject(unsupportedRequestError);
-    expect(lines).toEqual([]);
-    expect(await vfs.exists('/proj/node_modules/esbuild/package.json')).toBe(false);
-  });
-
-  it('refuses transitive replay when the recorded request drifts outside the recipe', async () => {
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const registry = new FakeRegistry(await esbuildDb());
-    await install('root', '1.0.0', { viteish: '1.0.0' }, { vfs, cwd: '/proj', registry });
-    const lockfile = JSON.parse(await readText(vfs, '/proj/package-lock.json')) as {
-      packages: Record<string, { dependencies?: Record<string, string> }>;
-    };
-    const viteish = lockfile.packages['node_modules/viteish'];
-    if (!viteish?.dependencies)
-      throw new Error('test setup: viteish lockfile dependencies missing');
-    viteish.dependencies.esbuild = UNSUPPORTED_REQUEST;
-    await vfs.writeFile('/proj/package-lock.json', JSON.stringify(lockfile));
-    const aliasBefore = await readText(vfs, '/proj/node_modules/esbuild/lib/main.cjs');
-    const packument = vi.spyOn(registry, 'getPackument');
-    const lines: string[] = [];
-
-    await expect(
-      install(
-        'root',
-        '1.0.0',
-        { viteish: '1.0.0' },
-        { vfs, cwd: '/proj', registry, onSubstitution: (line) => lines.push(line) },
-      ),
-    ).rejects.toMatchObject(unsupportedRequestError);
-    expect(packument).not.toHaveBeenCalled();
-    expect(lines).toEqual([]);
-    expect(await readText(vfs, '/proj/node_modules/esbuild/lib/main.cjs')).toBe(aliasBefore);
-  });
+  const OTHER_REQUEST = '0.21.5';
 
   it('lets an explicit user target bypass built-in registry-twin policy without shadow attribution', async () => {
     const vfs = new MemoryVfs();
@@ -1352,7 +1251,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     await install(
       'root',
       '1.0.0',
-      { esbuild: UNSUPPORTED_REQUEST },
+      { esbuild: OTHER_REQUEST },
       {
         vfs,
         cwd: '/proj',
@@ -1367,7 +1266,7 @@ describe('shadow substitutions — registry twins + retained legacy redirects', 
     await install(
       'root',
       '1.0.0',
-      { esbuild: UNSUPPORTED_REQUEST },
+      { esbuild: OTHER_REQUEST },
       {
         vfs,
         cwd: '/proj',
