@@ -5,11 +5,10 @@
  * printed as Node's `GetErrorSource` + `FormatErrorMessage` (empty reason).
  */
 import { parse as acornParse } from 'acorn';
-import { currentJob } from './esm-job-state.ts';
+import { jobOf } from './esm-job-state.ts';
 import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
 import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
 import { moduleUrl } from './module-url.ts';
-import { moduleKey } from './resolved-module-read.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 /** Node's `kUnderlineBufsize`. */
@@ -18,8 +17,7 @@ const encoder = new TextEncoder();
 
 /** The warnings for the stalled modules of `entry`, concatenated; '' when none is. */
 export function unsettledTopLevelAwaitWarnings(entry: ResolvedModule, deps: EsmLoaderDeps): string {
-  const entryRecord = deps.registry.get(moduleKey(entry));
-  const root = entryRecord && currentJob(entryRecord, deps);
+  const root = jobOf(entry, deps);
   let text = '';
   const visited = new Set<EsmJob>();
   const visit = (job: EsmJob): void => {
@@ -29,8 +27,7 @@ export function unsettledTopLevelAwaitWarnings(entry: ResolvedModule, deps: EsmL
     }
     for (const dependency of job.prepared?.dependencies ?? []) {
       if (dependency.resolved.kind !== 'esm') continue;
-      const record = deps.registry.get(moduleKey(dependency.resolved));
-      const child = record === undefined ? undefined : currentJob(record, deps);
+      const child = jobOf(dependency.resolved, deps);
       if (child === undefined || visited.has(child)) continue;
       visited.add(child);
       visit(child);

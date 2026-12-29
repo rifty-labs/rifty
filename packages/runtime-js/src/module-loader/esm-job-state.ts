@@ -8,6 +8,7 @@ import {
 } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
+import { moduleKey } from './resolved-module-read.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
@@ -189,23 +190,18 @@ export function startEvaluation(job: EsmJob): void {
   job.endEvaluation = (failure) => (failure ? reject(failure.error) : resolve());
 }
 
-let thrown: { readonly error: unknown; readonly turn: Promise<void> } | undefined;
-async function threeJobs(): Promise<void> {
+/** The promise job after a throw, made with it, that Node goes on to tell a main's error from. */
+export async function turnOfThrow(): Promise<void> {
   await null;
   await null;
   await null;
 }
-/** A module that awaited nothing itself threw `error`, now. */
-export function noteThrow(error: unknown): void {
-  if (throwTurn(error) === undefined) thrown = { error, turn: threeJobs() };
-}
-/** Resolved in the promise job after that throw which Node goes on to tell a main's error from. */
-export const throwTurn = (error: unknown): Promise<void> | undefined =>
-  thrown !== undefined && thrown.error === error ? thrown.turn : undefined;
 
-export function failEvaluation(job: EsmJob, error: unknown): void {
+/** `turn`: of the throw, where the module that threw had awaited nothing itself. */
+export function failEvaluation(job: EsmJob, error: unknown, turn?: Promise<void>): void {
   job.phase = 'errored';
   job.error = error;
+  job.throwTurn = turn;
   Object.defineProperty(job.record, 'error', {
     value: error,
     writable: true,
@@ -217,10 +213,16 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
   // AsyncModuleExecutionRejected: waiting importers fail now, in order, not ticks later; each
   // before its own capability rejects.
   for (const parent of job.asyncParents ?? []) {
-    if (parent.phase === 'evaluating') failEvaluation(parent, error);
+    if (parent.phase === 'evaluating') failEvaluation(parent, error, turn);
   }
   job.asyncParents = undefined;
   settleIfCycleRoot(job);
+}
+
+/** The job of a module the graph has now. */
+export function jobOf(resolved: ResolvedModule, deps: EsmLoaderDeps): EsmJob | undefined {
+  const record = deps.registry.get(moduleKey(resolved));
+  return record && currentJob(record, deps);
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {

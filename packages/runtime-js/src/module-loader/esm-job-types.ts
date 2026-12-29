@@ -122,6 +122,8 @@ export interface EsmJob {
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
   suspended: boolean;
+  /** Of an errored one: `turnOfThrow`. */
+  throwTurn?: Promise<void> | undefined;
   generatorStepActive: boolean;
   /** The top-level await site the body last reached (`esm-tla-sites.ts`). */
   awaitSite?: number;

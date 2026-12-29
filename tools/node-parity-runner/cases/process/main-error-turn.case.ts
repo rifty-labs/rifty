@@ -34,9 +34,22 @@ files['project/behind-exits.mjs'] = `import './awaits.mjs';${EXITS}`;
 files['project/beside.mjs'] = "import './awaits.mjs'; import './throws.mjs';";
 files['project/above.mjs'] = "import './throws.mjs'; import './awaits.mjs';";
 files['project/over-common.mjs'] = "import './ends.cjs';";
+// Two that throw; an error a caught `import()` has thrown before, the same value again.
+files['project/throws-too.mjs'] = "import './awaits.mjs'; throw new Error('too');";
+files['project/waits-throws.mjs'] = `import './awaits.mjs';${QUEUED}${THROWS}`;
+files['project/two.mjs'] = "import './waits-throws.mjs'; import './throws-too.mjs';";
+files['project/caught.mjs'] = "await import('./text.mjs').catch(() => {});";
+files['project/text.mjs'] = `${QUEUED}throw 'text';`;
+files['project/again.mjs'] = `import './caught.mjs';${QUEUED}throw 'text';`;
+files['project/cached.mjs'] = `import './caught.mjs'; import './queues.mjs'; import './text.mjs';`;
+files['project/queues.mjs'] = QUEUED;
+files['project/nan.mjs'] = `${QUEUED}throw NaN;`;
 const mains = Object.keys(files)
   .map((path) => path.slice('project/'.length))
-  .filter((name) => !['empty.mjs', 'dependency.mjs', 'awaits.mjs'].includes(name));
+  .filter(
+    (name) =>
+      !['empty', 'dependency', 'awaits', 'queues', 'caught'].includes(name.split('.')[0] as string),
+  );
 const lines = mains.flatMap((name) => [[name], ['--import', './empty.mjs', name]]);
 
 export default {

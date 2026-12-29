@@ -26,7 +26,8 @@ before the wrapper: `Error: oops`, status 1. `main` has it too (review of the `n
 Also other than Node, `main` too (the same review): a `process.nextTick` queued before an ES module's throw runs
 before the error is told (Node: after); under `--import`, a `Module.runMain` replaced by `-r` is called behind the
 `--import` modules (Node: ahead of them). Two `run({ isolation: 'none' })` started together: the second's file is its
-own main (Node: the first's is, for both).
+own main (Node: the first's is, for both). `node --import ./x.mjs --test --test-isolation=none a.cjs`, where `x.mjs`
+imported `a.cjs`: it is the main here, in Node there is none.
 
 ## Next
 

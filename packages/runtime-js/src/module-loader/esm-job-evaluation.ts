@@ -9,7 +9,6 @@ import {
   failEvaluation,
   finishEvaluation,
   markJobSuspended,
-  noteThrow,
   rebuildExports,
   requireAsyncModuleError,
   requireCycleError,
@@ -17,6 +16,7 @@ import {
   settleJobFailure,
   settleJobSuccess,
   startEvaluation,
+  turnOfThrow,
   withActiveEvaluation,
 } from './esm-job-state.ts';
 import {
@@ -113,12 +113,13 @@ export function evaluateAsyncJob(
     }
 
     const evaluateBody = (): undefined | Promise<void> => {
-      resolveOpaqueStarExports(job, prepared, importNamespaces);
       let invocation: ReturnType<typeof invokeAsyncFactory>;
       try {
+        resolveOpaqueStarExports(job, prepared, importNamespaces);
         invocation = invokeAsyncFactory(job, prepared, deps, importNamespaces);
       } catch (error) {
-        noteThrow(error); // Now: behind the dependencies' promises the `catch` runs a job later.
+        // Now: behind the dependencies' promises the `catch` runs a job later.
+        failEvaluation(job, error, turnOfThrow());
         throw error;
       }
       if (invocation instanceof Promise) {
@@ -152,8 +153,7 @@ export function evaluateAsyncJob(
     }
     return job.evaluation ?? Promise.resolve();
   } catch (error) {
-    noteThrow(error);
-    failEvaluation(job, error);
+    if (job.record.state !== 'errored') failEvaluation(job, error, turnOfThrow());
     return Promise.reject(error);
   } finally {
     stack.delete(job);

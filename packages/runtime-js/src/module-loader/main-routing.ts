@@ -1,7 +1,7 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import type { FsSync } from '@riftydev/vfs';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { throwTurn } from './esm-job-state.ts';
+import type { EsmJob } from './esm-job-types.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
@@ -132,9 +132,9 @@ export function tellingThrow<T>(
 export async function tellRejected(
   error: unknown,
   onThrow: (error: unknown) => void,
+  main: EsmJob | undefined,
 ): Promise<void> {
-  const turn = throwTurn(error);
-  if (turn) await turn;
+  if (main?.throwTurn) await main.throwTurn;
   onThrow(error);
 }
 

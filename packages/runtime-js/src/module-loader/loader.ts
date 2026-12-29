@@ -33,7 +33,7 @@ import {
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
-import { hasEsmJob, requireCycleError } from './esm-job-state.ts';
+import { hasEsmJob, jobOf, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
@@ -675,7 +675,7 @@ function createModuleLoaderCore(
         }, settled);
       }
       if (onThrow && (imported || resolved.kind === 'esm'))
-        void loaded.catch((error) => tellRejected(error, onThrow));
+        void loaded.catch((error) => tellRejected(error, onThrow, jobOf(resolved, deps)));
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
