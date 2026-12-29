@@ -39,6 +39,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-domain.js'
       | 'node-members.js'
       | 'node-sockets.js'
+      | 'node-websocket.js'
       | 'node-glob.js'
       | 'node-test.js'
       | 'vm-engine.js'
@@ -46,6 +47,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'parcel-watcher.js'
       | 'fs-cp.js'
       | 'watch-mode.js'
+      | 'node-options.js'
       | 'node-source-map.js',
       string
     >

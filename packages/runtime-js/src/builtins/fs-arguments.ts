@@ -11,7 +11,7 @@ import { Buffer } from './buffer.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { abortErrorOf } from './fs-signal.ts';
 import { utimesArgs } from './fs-times.ts';
-import { isAnyArrayBuffer } from './view-bytes.ts';
+import { isView } from './view-bytes.ts';
 
 type Options = Record<string, unknown>;
 
@@ -79,6 +79,21 @@ function isUrl(p: unknown): boolean {
   return typeof p === 'object' && p !== null && typeof (p as { href?: unknown }).href === 'string';
 }
 
+/** What to throw for data that is neither a string nor a view (`validateStringAfterArrayBufferView`). */
+export const notBytes = (name: 'data' | 'buffer', data: unknown): TypeError =>
+  invalidArgType(
+    `"${name}" argument`,
+    'of type string or an instance of Buffer, TypedArray, or DataView',
+    data,
+  );
+
+/** Node's `isCustomIterable`: `fs.promises` writes its items. */
+export function isCustomIterable(data: unknown): data is AsyncIterable<unknown> {
+  if (data == null || typeof data === 'string' || isView(data)) return false;
+  const o = data as Partial<AsyncIterable<unknown> & Iterable<unknown>>;
+  return typeof o[Symbol.asyncIterator] === 'function' || typeof o[Symbol.iterator] === 'function';
+}
+
 /** Node's `isFd`: an int32. */
 export const isFd = (p: unknown): p is number => typeof p === 'number' && p === (p | 0);
 
@@ -128,12 +143,8 @@ export const at = {
     validateBoolean(flush, 'options.flush');
     // String data is encoded at the call; a view's bytes are read when the write runs (lib/fs:
     // its memory; fs/promises: through its JS `buffer`/`byteOffset`/`byteLength`, view-bytes.ts).
-    if (isAnyArrayBuffer(data))
-      throw invalidArgType(
-        '"data" argument',
-        'of type string or an instance of Buffer, TypedArray, or DataView',
-        data,
-      );
+    const items = promise && isCustomIterable(data) ? data : null;
+    if (typeof data !== 'string' && !isView(data) && !items) throw notBytes('data', data);
     const bytes =
       typeof data === 'string'
         ? Buffer.from(data, ((o.encoding as string) || 'utf8') as 'utf8')
@@ -163,6 +174,9 @@ export const at = {
       aborted,
       path: aborted ? '' : promise ? validatedPath(path) : pathOrFd(path),
       bytes,
+      items,
+      // Of an iterable: read once the file is open.
+      late: () => ({ signal: o.signal, encoding: o.encoding }),
       flag,
       mode,
       signal,

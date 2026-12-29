@@ -27,7 +27,8 @@ beforeAll(async () => {
       : error;
   });
   image = fetched.fs;
-});
+  // Prepares the input, checks no time: a loaded CI runner took over the default 10 s.
+}, 65_000);
 // Stock Node 24.16.0 bundles npm 11.13.0. Ask its real installer for the
 // pinned 11.21.3 layout in an empty prefix, independent of local npm upgrades.
 let prefix: string;

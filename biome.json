@@ -38,6 +38,7 @@
       "packages/runtime-js/src/module-loader/generated/typescript-browser.js",
       "packages/runtime-js/src/builtins/fetch/generated/algorithm.js",
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
+      "packages/runtime-js/src/builtins/fetch/generated/node-websocket.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
       "packages/npm-client/src/internal/arborist/generated/arborist.js",
       "packages/workbench/src/glue/npm-config/generated/npm-config.js",
@@ -60,10 +61,12 @@
       "packages/runtime-js/src/module-loader/generated/module-hooks.js",
       "packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js",
       "packages/runtime-js/src/builtins/watch-mode/generated/watch-mode.js",
+      "packages/runtime-js/src/internal/node-options/generated/node-options.js",
       "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.js",
       "packages/runtime-js/src/source-maps/generated/**",
       "tools/publishing/node-source-map/vendor/**",
       "packages/runtime-js/tests/fixtures/node-crypto/**",
+      "packages/runtime-js/tests/fixtures/node-tls/**",
       "tools/publishing/node-crypto/vendor/**",
       "tools/publishing/node-http-parser/vendor/**",
       "packages/runtime-js/tests/fixtures/url-legacy/*-calls.json",
@@ -183,6 +186,39 @@
           "a11y": {
             "useSemanticElements": "off",
             "noNoninteractiveTabindex": "off"
+          }
+        }
+      }
+    },
+    {
+      "include": [
+        "packages/net/src/**",
+        "packages/io/src/**",
+        "packages/runtime-js/src/builtins/**",
+        "packages/runtime-js/src/internal/**",
+        "packages/runtime-js/src/ipc/**",
+        "packages/kernel/src/**",
+        "packages/shell/src/**",
+        "packages/vfs/src/**"
+      ],
+      "ignore": ["**/*.test.ts", "**/*.test-helper.ts", "**/*.fixture.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": [
+                  "setTimeout",
+                  "clearTimeout",
+                  "setInterval",
+                  "clearInterval",
+                  "setImmediate",
+                  "clearImmediate",
+                  "queueMicrotask"
+                ]
+              }
+            }
           }
         }
       }

@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/test.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
 
 // #914: SDK `serviceWorkerScope` narrower than the host page.
 const root = process.cwd().replaceAll('\\', '/');
@@ -231,6 +231,62 @@ const hostAnswers: {
     },
   },
 ];
+// Its answers come through the Service Worker only where its browser has no file for them (ADR-0737 §6).
+const fixtures = `/@fs${root}/tests/no-coi/fixtures/`;
+const throughServiceWorker = {
+  workerUrl: `${fixtures}no-coi-toolchain-worker-without-unsafe-handles.ts`,
+  scope: fixtures,
+};
+/** Its child, started after the host removed the registration: new Workers are no longer intercepted. */
+const afterUnregister = (page: Page, given: { workerUrl: string; scope: string }) =>
+  page.evaluate(
+    async ({ root, workerUrl, scope }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        serviceWorkerScope: scope,
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/gone/parent.cjs',
+          "const child = require('node:child_process').spawn('node', ['child.cjs']); child.stdout.on('data', (chunk) => process.stdout.write(chunk)); child.stderr.on('data', (chunk) => process.stderr.write(chunk)); child.on('close', (code) => console.log('child-close', code));",
+        );
+        await sandbox.fs.writeFile('/gone/child.cjs', "console.log('child ran');");
+        await (await navigator.serviceWorker.getRegistration(scope))?.unregister();
+        const run = await sandbox.project({ root: '/gone' }).run('node parent.cjs').completion;
+        return { controlled: navigator.serviceWorker.controller !== null, run };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, ...given },
+  );
+
+test('a child the SW no longer intercepts runs where its answers come by a file', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium has such handles');
+  let asked = 0;
+  await page.route('**/__rifty_sync_fs/**', (route) => {
+    asked += 1;
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/no-coi-harness.html');
+  const observed = await afterUnregister(page, { workerUrl, scope: inScope });
+  expect(observed.controlled).toBe(false);
+  expect(asked).toBe(0);
+  expect(observed.run).toMatchObject({
+    status: 'exited',
+    exitCode: 0,
+    stdout: 'child ran\nchild-close 0\n',
+    stderr: '',
+  });
+});
+
 for (const { name, answer } of hostAnswers)
   test(`a child the SW no longer intercepts refuses by name (${name})`, async ({ page }) => {
     let answered = 0;
@@ -240,35 +296,7 @@ for (const { name, answer } of hostAnswers)
         return route.fulfill(answer);
       });
     await page.goto('/no-coi-harness.html');
-    const observed = await page.evaluate(
-      async ({ root, workerUrl, inScope }) => {
-        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-        const sandbox = await createSandbox({
-          requireCrossOriginIsolation: false,
-          serviceWorkerUrl: '/sw.js',
-          serviceWorkerScope: inScope,
-          storage: { persistence: 'ephemeral' },
-          toolchain: { workerUrl },
-        });
-        try {
-          await sandbox.fs.writeFile(
-            '/gone/parent.cjs',
-            "const child = require('node:child_process').spawn('node', ['child.cjs']); child.stderr.on('data', (chunk) => process.stderr.write(chunk)); child.on('close', (code) => console.log('child-close', code));",
-          );
-          await sandbox.fs.writeFile('/gone/child.cjs', "console.log('child must not run');");
-          // Host removes the registration after opening: new Workers are no longer intercepted.
-          await (await navigator.serviceWorker.getRegistration(inScope))?.unregister();
-          const run = await sandbox.project({ root: '/gone' }).run('node parent.cjs').completion;
-          return {
-            controlled: navigator.serviceWorker.controller !== null,
-            run,
-          };
-        } finally {
-          sandbox.dispose();
-        }
-      },
-      { root, workerUrl, inScope },
-    );
+    const observed = await afterUnregister(page, throughServiceWorker);
     expect(observed.controlled).toBe(false);
     // The host's answer, not the dev server's, reached the child.
     if (answer !== undefined) expect(answered).toBeGreaterThan(0);
@@ -281,5 +309,5 @@ for (const { name, answer } of hostAnswers)
     expect(observed.run.stderr).toContain(
       'Not implemented: child_process.spawn.service-worker (the rifty Service Worker did not intercept',
     );
-    expect(observed.run.stderr).not.toContain('child must not run');
+    expect(observed.run.stderr).not.toContain('child ran');
   });

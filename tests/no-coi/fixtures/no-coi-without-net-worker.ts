@@ -4,14 +4,10 @@
  * parts, its list less 'net'; the program and the child list `netAbsent` in place of `netBuiltins`
  * and none of net's parts (`no-coi-without-net-program.ts`, `-child.ts`).
  */
-import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
+import { stockOwnerWithout } from './no-coi-stock-without.ts';
 
-declare const self: DedicatedWorkerGlobalScope;
-
-if (self.name === 'rifty-no-coi-node-child/v1')
-  (await import('./no-coi-without-net-child.ts')).start();
-else
-  await startStockOwnerWithout('net', {
-    program: () => import('./no-coi-without-net-program.ts'),
-    childEntry: () => import('./no-coi-without-net-child.ts'),
-  });
+startNoCoiWorker({
+  child: () => import('./no-coi-without-net-child.ts'),
+  owner: () => stockOwnerWithout('net', () => import('./no-coi-without-net-program.ts')),
+});

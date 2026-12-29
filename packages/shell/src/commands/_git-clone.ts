@@ -1,4 +1,4 @@
-import { assertSupportedTransport, type makeGit } from '@riftydev/git';
+import { assertSupportedTransport, configInteger, type makeGit } from '@riftydev/git';
 import type { Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
@@ -7,6 +7,22 @@ import { renderNetworkError } from './_git-merge.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 
 type Git = ReturnType<typeof makeGit>;
+
+export function deepenBy(value: string | undefined): number {
+  if (value === undefined) throw new GitUsageError("option `deepen' requires a value");
+  if (value === '') throw new GitUsageError("option `deepen' expects a numerical value");
+  const n = configInteger(value);
+  if (n === undefined)
+    throw new GitUsageError(
+      "option `deepen' expects an integer value with an optional k/m/g suffix",
+    );
+  if (Number.isNaN(n))
+    throw new GitUsageError(
+      `value ${value} for option \`deepen' not in range [-2147483648,2147483647]`,
+    );
+  if (n < 0) throw new GitUsageError('negative depth in --deepen is not supported', 128);
+  return n;
+}
 
 const CLONE: VerbOptions = {
   verb: 'clone',

@@ -31,7 +31,7 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `crypto` | 17 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
 | `dns` | 3 | Resolver setServers getServers |
 | `dns/promises` | 3 | Resolver setServers getServers |
-| `http` | 4 | _connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv |
+| `http` | 2 | setMaxIdleHTTPParsers setGlobalProxyFromEnv |
 | `module` | 8 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths |
 | `net` | 5 | _createServerHandle _normalizeArgs BlockList SocketAddress Stream |
 | `node:sqlite` | 4 | StatementSync Session constants backup |
@@ -40,7 +40,6 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `perf_hooks` | 2 | eventLoopUtilization timerify |
 | `process` | 29 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
 | `stream/consumers` | 1 | bytes |
-| `tls` | 14 | CLIENT_RENEG_LIMIT CLIENT_RENEG_WINDOW DEFAULT_CIPHERS DEFAULT_ECDH_CURVE DEFAULT_MIN_VERSION DEFAULT_MAX_VERSION getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols checkServerIdentity createSecureContext SecureContext |
 | `url` | 1 | fileURLToPathBuffer |
 | `util` | 15 | _errnoException _exceptionWithHostPort _extend convertProcessSignalToExitCode getSystemErrorMap getSystemErrorName getSystemErrorMessage isArray toUSVString transferableAbortSignal transferableAbortController MIMEType MIMEParams diff setTraceSigInt |
 | `util/types` | 2 | isExternal isFloat16Array |

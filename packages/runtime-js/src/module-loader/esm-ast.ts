@@ -16,6 +16,7 @@ import {
   parseNotingAsync,
 } from './async-context-rewrite.ts';
 import { type SourceHelperNames, createSourceHelperNames } from './cjs-source-rewrite.ts';
+import { coverage } from './coverage-edits.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
   type EsmDeclarationPlan,
@@ -114,8 +115,16 @@ export interface EsmTransformPlan {
 }
 
 /** The plan's body over `source` (the source it was planned from). */
-export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
-  const applied = applyEdits(source, plan.producers);
+export function renderEsmTransform(
+  source: string,
+  plan: EsmTransformPlan,
+  id: string,
+): TransformResult {
+  const counters = coverage.edits?.(source, id, true);
+  const applied = applyEdits(
+    source,
+    counters ? [counters[0], ...plan.producers, counters[1]] : plan.producers,
+  );
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);
   if (plan.asyncContext)
@@ -193,5 +202,5 @@ export function transformEsm(
     helpers,
   };
   onPlanned?.(plan);
-  return renderEsmTransform(source, plan);
+  return renderEsmTransform(source, plan, id);
 }

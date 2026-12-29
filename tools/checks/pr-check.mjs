@@ -321,6 +321,7 @@ export const STAGES = {
     'check:parcel-watcher-drift',
     'check:fs-cp-drift',
     'check:watch-mode-drift',
+    'check:node-options-drift',
     'check:cjs-lexer-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
@@ -348,10 +349,12 @@ export const STAGES = {
     'check:source-grep',
     'check:test-oracles',
     'check:deferrals',
+    'check:own-listeners',
     'check:dir-owner',
     'check:file-size',
     'check:install-stamp-writers',
     'check:maybe-sync', // ADR-0667
+    'check:npm-removals',
     'check:runtime-adapter-boundary', // ADR-0308
     'check:no-coi-start-io', // ADR-0620: sources only, in memory
     'check:browser-names', // ADR-0703: the same graphs
@@ -417,6 +420,7 @@ export const PROCESS_BLIND = new Set([
   'check:parcel-watcher-drift',
   'check:fs-cp-drift',
   'check:watch-mode-drift',
+  'check:node-options-drift',
   'check:cjs-lexer-drift',
   'check:node-encoding-drift',
   'check:node-blob-drift',
@@ -444,10 +448,12 @@ export const PROCESS_BLIND = new Set([
   'check:source-grep',
   'check:test-oracles',
   'check:deferrals',
+  'check:own-listeners',
   'check:dir-owner',
   'check:file-size',
   'check:install-stamp-writers',
   'check:maybe-sync',
+  'check:npm-removals',
   'check:runtime-adapter-boundary',
   'check:no-coi-start-io',
   'check:browser-names',

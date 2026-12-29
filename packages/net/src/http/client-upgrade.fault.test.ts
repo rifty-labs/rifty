@@ -1,4 +1,5 @@
 /** The client's end of an upgrade against a server in another realm: what ends it, what holds its process. */
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -316,4 +317,28 @@ describe('a WebSocket client of a server in another process', () => {
     expect(await outcome).toMatchObject({ code: 'ECONNRESET' });
     await released();
   });
+});
+
+it('waits for no death of its own realm when it serves its own client', async () => {
+  const mine = async () =>
+    ((await navigator.locks.query()).pending ?? []).filter(
+      ({ name }) => name === REALM_LOCK_PREFIX + REALM,
+    ).length;
+  const key = 'AQIDBAUGBwgJCgsMDQ4PEA==258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+  const accept = createHash('sha1').update(key).digest('base64');
+  const server = http.createServer();
+  server.on('upgrade', (_req: unknown, socket: unknown) =>
+    (socket as Upgraded).write(
+      Buffer.from(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      ),
+    ),
+  );
+  await new Promise<void>((resolve) => server.listen(0, () => resolve()));
+  const before = await mine();
+  const socket = await open((server.address() as { port: number }).port);
+  expect(await mine()).toBe(before);
+  socket.destroy();
+  server.close();
+  await released();
 });

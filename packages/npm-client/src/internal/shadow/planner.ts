@@ -1009,7 +1009,8 @@ function validateLockfileEntryProvenance(
 
 export function planShadowSubstitutionsFromLockfile(value: unknown): ShadowSubstitutionPlan {
   const lockfile = plain(value, 'lockfile');
-  if (lockfile.lockfileVersion !== 3)
+  // The `packages` of version 2 are the same.
+  if (lockfile.lockfileVersion !== 3 && lockfile.lockfileVersion !== 2)
     throw new TypeError('shadow substitution replay requires lockfile v3');
   const packages = plain(lockfile.packages, 'lockfile packages');
   const rifty = lockfile.rifty;

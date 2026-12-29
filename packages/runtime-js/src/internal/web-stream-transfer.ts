@@ -1,4 +1,4 @@
-import { primordials as P } from '@riftydev/io';
+import { primordials as P, ownTarget } from '@riftydev/io';
 import { browserWebStreams } from '@riftydev/io/internal/web-streams';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import {
@@ -13,6 +13,7 @@ import {
   markGuestStream,
   registerStreamTransfer,
 } from './clone-marks.ts';
+import { DOMException } from './dom-exception.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
 import { messagePortOwner } from './message-port-ref.ts';
 
@@ -21,7 +22,6 @@ const kTransferList = Symbol('messaging_transfer_list_symbol');
 const kDeserialize = Symbol('messaging_deserialize_symbol');
 const Channel = globalThis.MessageChannel;
 // A program may replace the global one (vitest's jsdom does).
-const { DOMException } = globalThis;
 const { add, has, delete: remove } = Set.prototype;
 const clone = globalThis.structuredClone;
 const {
@@ -64,13 +64,14 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
   });
   // Blink never reports peer close. Node's writable sink leaves the port
   // open after its peer's terminal error, even after the writer rejects.
-  port.addEventListener('message', ({ data }) => {
+  ownTarget(port).addEventListener('message', ({ data }) => {
     if (data.type === 'error') release();
   });
 }
 export function installWebStreams(module: Record<string, unknown>) {
   if (load) return;
   load = browserWebStreams({
+    DOMException,
     kTransfer,
     kTransferList,
     kDeserialize,

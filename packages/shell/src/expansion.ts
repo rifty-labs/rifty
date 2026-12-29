@@ -35,6 +35,8 @@ export interface ExpansionHost {
   /** `$0`. */
   readonly name: string;
   readonly fs: FsSync;
+  readonly bashProgram?: boolean;
+  readonly bashFile?: boolean;
   /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
   place(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
@@ -333,7 +335,7 @@ export class Expansion {
 
   /** Asked for in an expression. */
   private lacks(name: string, value: string | undefined): void {
-    if (this.bash && !PLACE.test(name)) refuseKept(name, value);
+    if (this.bash && !PLACE.test(name)) refuseKept(name, value, this.host.bashProgram);
   }
 
   /** `undefined`: unset. */
@@ -357,7 +359,7 @@ export class Expansion {
     return this.host.fail(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
   }
   private unsetStatus(state: State): number {
-    return this.bash ? (state.inner || state.errexit ? 1 : 127) : 2;
+    return this.bash ? (this.host.bashFile || state.inner || state.errexit ? 1 : 127) : 2;
   }
 
   /** Quoted text stays whole, unquoted expansions split on `IFS`. */

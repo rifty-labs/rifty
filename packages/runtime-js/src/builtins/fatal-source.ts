@@ -202,7 +202,8 @@ function sourceAbove(error: unknown): string {
     if (messageOf(error) === 'Maximum call stack size exceeded') return '';
     let at: number | undefined;
     if (!place.made) at = throwOffset(text, from, error);
-    else if (isNativeError(error)) at = madeOffset(text, from);
+    // Node makes a `DOMException` in a file of its own.
+    else if (isNativeError(error) && !(error instanceof DOMException)) at = madeOffset(text, from);
     if (at === undefined) return '';
     line = starts.filter((start) => start <= at).length;
     column = at - (starts[line - 1] as number) + 1;

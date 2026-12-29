@@ -129,9 +129,9 @@ describe('ProjectContentTransport', () => {
   it.each([
     'missing ancestor',
     'foreign branch',
-    'directory as leaf',
+    'excluded directory as leaf',
     'over directory',
-    'skipped revision',
+    'the revision it has',
     'structural fact',
     'foreign epoch',
     'foreign root',
@@ -154,8 +154,8 @@ describe('ProjectContentTransport', () => {
           return [file];
         case 'foreign branch':
           return [dir, { ...file, path: `${ROOT}/elsewhere/a` }];
-        case 'directory as leaf':
-          return [dir];
+        case 'excluded directory as leaf':
+          return [dir, { ...dir, path: `${dir.path}/node_modules` }];
         case 'over directory':
           return [{ ...file, path: dir.path }];
         case 'reused version':
@@ -190,7 +190,7 @@ describe('ProjectContentTransport', () => {
           type: 'file-update',
           root: fault === 'foreign root' ? '/other' : ROOT,
           ownerEpoch: fault === 'foreign epoch' ? 'other' : OWNER,
-          treeRevision: fault === 'skipped revision' ? 3 : fault === 'wrong baseline' ? 1 : 2,
+          treeRevision: fault === 'the revision it has' || fault === 'wrong baseline' ? 1 : 2,
           entries: changed(),
         },
       }),

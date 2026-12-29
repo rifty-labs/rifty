@@ -1,0 +1,11 @@
+{
+  "name": "nyc",
+  "private": true,
+  "scripts": {
+    "test": "mocha --reporter=tap --timeout=60000 lib.spec.cjs"
+  },
+  "devDependencies": {
+    "mocha": "12.0.3",
+    "nyc": "18.0.0"
+  }
+}

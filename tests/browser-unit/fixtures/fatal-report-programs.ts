@@ -205,6 +205,132 @@ t.dispatchEvent(new Event('x'));
 console.log('after');
 `,
   ),
+  // Node throws it on from a tick: what dispatched goes on, however long, and may still take it.
+  row(
+    'event-target-listener-held',
+    `const t = new EventTarget();
+t.addEventListener('x', () => { throw new Error('listener'); });
+t.dispatchEvent(new Event('x'));
+for (const until = Date.now() + 600; Date.now() < until; );
+console.log('after');
+`,
+  ),
+  row(
+    'event-target-listener-taken-after',
+    `const abort = new AbortController();
+abort.signal.addEventListener('abort', () => { throw new Error('listener'); });
+abort.abort();
+process.on('uncaughtException', (e, origin) => console.log(e.message, origin));
+console.log('after');
+setTimeout(() => console.log('timer'), 1);
+`,
+  ),
+  row(
+    'event-target-listeners-order',
+    `const t = new EventTarget();
+t.addEventListener('x', () => { console.log(1); throw new Error('one'); });
+t.addEventListener('x', () => { console.log(2); throw new Error('two'); });
+process.on('exit', (code) => console.log('exit', code));
+process.nextTick(() => console.log('tick before'));
+t.dispatchEvent(new Event('x'));
+process.nextTick(() => console.log('tick after'));
+console.log('after');
+`,
+  ),
+  row(
+    'event-target-listeners-heard',
+    `process.on('uncaughtException', (e, origin) => console.log('caught', e.message, origin));
+const t = new EventTarget();
+const bad = (name) => { console.log(name); throw new Error(name); };
+t.addEventListener('x', () => bad('one'));
+t.addEventListener('x', () => bad('two'));
+process.nextTick(() => console.log('tick before'));
+Promise.resolve().then(() => console.log('job before'));
+t.dispatchEvent(new Event('x'));
+process.nextTick(() => console.log('tick after'));
+Promise.resolve().then(() => console.log('job after'));
+console.log('end');
+`,
+  ),
+  row(
+    'event-target-listeners-async',
+    `process.on('uncaughtException', (e, origin) => console.log('caught', e.message, origin));
+process.on('unhandledRejection', (e) => console.log('rejection', e.message));
+const t = new EventTarget();
+t.addEventListener('x', { async handleEvent() { throw new Error('async object'); } });
+t.addEventListener('x', { handleEvent() { throw new Error('object'); } });
+t.addEventListener('x', async () => { throw new Error('async'); });
+t.dispatchEvent(new Event('x'));
+console.log('after');
+`,
+  ),
+  row(
+    'event-target-listener-async',
+    `const t = new EventTarget();
+t.addEventListener('x', async () => { throw new Error('async'); });
+t.dispatchEvent(new Event('x'));
+console.log('after');
+`,
+  ),
+  row(
+    'event-target-listener-then-exit',
+    `const t = new EventTarget();
+t.addEventListener('x', () => { throw new Error('listener'); });
+t.dispatchEvent(new Event('x'));
+console.log('after');
+process.exit(5);
+`,
+  ),
+  row(
+    'event-target-listener-then-throw',
+    `const t = new EventTarget();
+t.addEventListener('x', () => { throw new Error('listener'); });
+t.dispatchEvent(new Event('x'));
+throw new Error('own');
+`,
+  ),
+  // `then` of what a listener returned is read and called where the listener is.
+  row(
+    'event-target-listener-then-throws',
+    `const t = new EventTarget();
+t.addEventListener('x', () => ({ then() { throw new Error('call'); } }));
+t.addEventListener('x', () => ({ get then() { throw new Error('getter'); } }));
+queueMicrotask(() => {
+  t.dispatchEvent(new Event('x'));
+  console.log('after');
+  process.on('uncaughtException', (e) => console.log('caught', e.message));
+});
+`,
+  ),
+  // Chromium tells no error of a listener dispatched to while it tells another one.
+  row(
+    'event-target-listener-in-handler',
+    `const t = new EventTarget();
+t.addEventListener('x', () => { throw new Error('inner'); });
+process.on('uncaughtException', (e) => {
+  console.log('caught', e.message);
+  if (e.message !== 'outer') return;
+  t.dispatchEvent(new Event('x'));
+  console.log('after');
+});
+setTimeout(() => { throw new Error('outer'); }, 1);
+setTimeout(() => { throw new Error('next'); }, 20);
+`,
+  ),
+  {
+    // The place it was thrown from later, and caught, is not told.
+    name: 'report-event-target-listener-same-error',
+    files: {
+      'main.js': `globalThis.e = new Error('same');
+const t = new EventTarget();
+t.addEventListener('x', () => { throw e; });
+t.dispatchEvent(new Event('x'));
+try { require('./other.js'); } catch {}
+`,
+      'other.js': 'throw e;\n',
+    },
+    argv: ['main.js'],
+  },
   row(
     'module-through-finally',
     `const { log } = console;

@@ -72,6 +72,7 @@ import {
   type ModuleAnalysisLookup,
   formatOf,
   hasUnmappedExtension,
+  isJsonOfUrl,
   isTextFile,
   isTypeScriptFile,
   moduleKey,
@@ -225,6 +226,7 @@ function createModuleLoaderCore(
     requested: (directory, request) => reports?.requested(directory, request),
   });
   const nodeModule = createLoaderModule({
+    globalPaths: resolver.globalPaths,
     registry,
     stats,
     // Null prototype: the object every `require.cache` is.
@@ -385,9 +387,7 @@ function createModuleLoaderCore(
   /** Node's CommonJS translator: the `Module._load` of the moment loads a file not loaded yet, its answer is not read. */
   const importedRun = (resolved: ResolvedModule) => (): unknown => {
     const { id, kind, hooked } = resolved;
-    // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
-    if (kind === 'json' && resolved.suffix !== undefined)
-      return parseJsonModule(resolved.source, id);
+    if (isJsonOfUrl(resolved)) return parseJsonModule(resolved.source, id);
     const own = kind !== 'cjs' || hooked || isTypeScriptFile(id);
     if (own || !nodeModule.asked() || cjsCache()[id]?.loaded)
       return executeCjs(resolved, importedCjsDeps(resolved));

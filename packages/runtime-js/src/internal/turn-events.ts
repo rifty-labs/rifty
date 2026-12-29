@@ -4,7 +4,7 @@
  * event loop, whichever file added it. Only events the browser delivers in a task of their own
  * (`isDelivered`). A receiver that stands for an `EventTarget` (a `Proxy`, an heir) works as in Node.
  */
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, isOwnTarget } from '@riftydev/io';
 import {
   closeTurn,
   installedProxyIdentity,
@@ -13,7 +13,7 @@ import {
   turnEvents,
   turnMustWait,
 } from '@riftydev/io/internal';
-import { letsOut } from './throw-place.ts';
+import { throwFromTick } from './realm-error-traps.ts';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
@@ -40,7 +40,6 @@ const { apply } = Reflect;
 const {
   AbortController: NativeController,
   AbortSignal: NativeSignal,
-  DOMException: NativeException,
   EventTarget: NativeTarget,
 } = globalThis;
 const turns = new WeakMap<object, Handler>();
@@ -102,13 +101,19 @@ function through(native: NativeMethod, target: unknown, args: unknown[]): unknow
 }
 
 /**
- * `dispatchEvent` and `AbortController#abort` run their listeners inside the caller's turn; an
- * `AbortSignal.timeout()`, alone or in an `AbortSignal.any()`, ends in a task: its reason tells.
+ * `dispatchEvent` and `AbortController#abort`, which ends an `AbortSignal.timeout()` too, run their
+ * listeners inside the caller's turn.
  */
-function isDelivered(event: Event): boolean {
-  if (!event.isTrusted || event.type !== 'abort') return event.isTrusted;
-  const reason: unknown = (event.target as AbortSignal | null)?.reason;
-  return reason instanceof NativeException && reason.name === 'TimeoutError';
+const isDelivered = (event: Event): boolean => event.isTrusted && event.type !== 'abort';
+
+/** What a listener threw, or its promise was rejected with (Node's `addCatch`). */
+function refused(error: unknown): void {
+  if (!throwFromTick(error)) throw error;
+}
+
+/** Node calls an object's method from an `async` function of its own. */
+export async function handled(listener: Partial<EventListenerObject>, event: Event): Promise<void> {
+  if (listener.handleEvent) await listener.handleEvent(event);
 }
 
 function asTurn(listener: object): Handler {
@@ -118,16 +123,24 @@ function asTurn(listener: object): Handler {
     const delivered = isDelivered(event);
     if (delivered && turnMustWait(() => apply(run, this, [event]))) return;
     const turn = delivered && openTurn();
+    const own = isOwnTarget(this);
     let returned = false;
     try {
-      const result =
-        typeof listener === 'function'
-          ? apply(listener, this, [event])
-          : (listener as EventListenerObject).handleEvent(event);
+      let result: unknown;
+      try {
+        result =
+          typeof listener === 'function'
+            ? apply(listener, this, [event])
+            : handled(listener as EventListenerObject, event);
+        const then = !own && isObject(result) && (result as { then?: unknown }).then;
+        if (typeof then === 'function') apply(then as NativeMethod, result, [undefined, refused]);
+      } catch (error) {
+        if (own) throw error;
+        refused(error);
+      }
       returned = true;
       return result;
     } finally {
-      if (!returned) letsOut('listener');
       closeTurn(turn, returned);
     }
   };
@@ -219,14 +232,27 @@ function withSignal(args: unknown[]): unknown[] {
   return [args[0], args[1], view];
 }
 
-/** The program's list for the browser, which takes it member by member: each as its own object. */
-const signalsOf = (list: object): object => ({
+/** For `abort-signal-timeout.ts`: the browser's own `AbortSignal.any`, and who hears what one follows. */
+export const followedSignals: { any?: NativeMethod; hear?: (signal: object) => void } = {};
+
+interface Taken {
+  readonly signal: unknown;
+  readonly before: Taken | undefined;
+}
+/**
+ * The program's list for the browser, which takes it member by member: each as its own object,
+ * and `took` hears it.
+ */
+const signalsOf = (list: object, took: (signal: unknown) => void): object => ({
   get [Symbol.iterator]() {
     const iterate = (list as Partial<Iterable<unknown>>)[Symbol.iterator];
     if (typeof iterate !== 'function') return iterate;
     return function* () {
-      for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) })
-        yield signalOf(signal);
+      for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) }) {
+        const own = signalOf(signal);
+        took(own);
+        yield own;
+      }
     };
   },
 });
@@ -282,6 +308,7 @@ export function installTurnEvents(): void {
   abortedOf = Object.getOwnPropertyDescriptor(NativeSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
+  turnEvents.refused = throwFromTick;
   wrapMethod(prototype, 'addEventListener', (native, target, args) => {
     if (isTrap(target, args[0])) traps?.push(args);
     return through(native, target, withSignal(withTurn(target, args, asTurn)));
@@ -300,9 +327,20 @@ export function installTurnEvents(): void {
   // Chromium 116+.
   const any = Object.getOwnPropertyDescriptor(NativeSignal, 'any');
   if (any !== undefined) {
+    followedSignals.any = any.value;
     const value = runtimeProxy(any.value as NativeMethod, {
       apply(native, target, args) {
-        return apply(native, target, isObject(args[0]) ? [signalsOf(args[0])] : args);
+        if (!isObject(args[0])) return apply(native, target, args);
+        let last: Taken | undefined;
+        const list = signalsOf(args[0], (signal) => {
+          last = { signal, before: last };
+        });
+        const signal = apply(native, target, [list]);
+        // An aborted one follows nothing.
+        if (!apply(abortedOf, signal, []))
+          for (; last !== undefined; last = last.before)
+            followedSignals.hear?.(last.signal as object);
+        return signal;
       },
     });
     Object.defineProperties(NativeSignal, { any: { ...any, value } });

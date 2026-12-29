@@ -1,10 +1,8 @@
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Download, type Frame, type Page, expect } from '@playwright/test';
 import { openFrame } from '../browser-unit/fixtures/page-address.ts';
+import { serveByNode } from './node-server.ts';
 
 const dir = new URL('./preview-download/', import.meta.url);
 const files = (...names: string[]): Readonly<Record<string, string>> =>
@@ -180,6 +178,38 @@ export async function downloadsOf(
     fetch('/asked').then(async (r) => (await r.text()).includes('endless closed')),
   );
 
+  // Its program has a fake clock, and turns it by an hour while the server ponders: the file still
+  // comes, and so does the next one.
+  frame = await open('');
+  clicks = 0;
+  await frame.evaluate(() => {
+    let now = 0;
+    const timers: (() => void)[] = [];
+    const turn = () => {
+      now += 3_600_000;
+      for (const run of timers) run();
+    };
+    Date.now = () => now;
+    Object.assign(globalThis, { setTimeout: (run: () => void) => timers.push(run), turn });
+  });
+  const [held, meanwhile] = ['held.txt', 'meanwhile.txt'].map((name) =>
+    page
+      .waitForEvent('download', {
+        predicate: (d) => d.suggestedFilename() === name,
+        timeout: 9_000,
+      })
+      .then(saved, () => `no ${name}`),
+  );
+  await link('/held', 'held.txt', 'attached');
+  await expect
+    .poll(() => frame.evaluate(() => fetch('/asked').then((r) => r.text())))
+    .toContain('GET /held');
+  await frame.evaluate('turn()');
+  await link('/plain', 'meanwhile.txt', 'attached');
+  await meanwhile;
+  await frame.evaluate(() => fetch('/release').then((r) => r.text()));
+  rows['a fake clock turned'] = { saved: `${await held}, ${await meanwhile}` };
+
   // It frames nothing, and still saves.
   frame = await open('csp');
   await look();
@@ -250,24 +280,17 @@ export async function withNode<T>(
   browser: Browser,
   use: (node: { rows: Promise<unknown>; port: number }) => Promise<T>,
 ): Promise<T> {
-  const probe = createServer().listen(0);
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await once(probe.close(), 'close');
-  const server = spawn(process.execPath, ['server.mjs', String(port)], {
-    cwd: fileURLToPath(dir),
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const { ports, stop } = await serveByNode(fileURLToPath(new URL('server.mjs', dir)));
+  const port = ports[0] as number;
   const context = await browser.newContext();
   try {
-    await once(server.stdout, 'data');
     const page = await context.newPage();
     await page.goto(`http://localhost:${port}/asked`);
     const open = (path: string) => openFrame(page, `/${path}`, 'program');
     return await use({ rows: downloadsOf(page, open, port, port), port });
   } finally {
     await context.close();
-    server.kill('SIGKILL');
+    stop();
   }
 }
 

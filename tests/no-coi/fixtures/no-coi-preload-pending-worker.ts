@@ -14,5 +14,5 @@ FileSystemFileHandle.prototype.getFile = function (...args) {
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'fail-preload') failRead?.();
 });
-await import('../../../packages/runtime-js/src/worker-entry.ts');
+await import('@riftydev/runtime-js/worker');
 self.postMessage({ type: 'runtime-listener-installed' });

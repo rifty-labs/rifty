@@ -1,4 +1,4 @@
-import { buildPreviewPath } from '@riftydev/io/internal/primitives';
+import { buildPreviewPath, loopbackHost } from '@riftydev/io/internal/primitives';
 import { LAST_FRAMES_MS, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 
 export interface WebSocketBridgeInstrumentation {
@@ -43,6 +43,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   if (typeof BroadcastChannel === 'undefined') return;
   // By property: a Worker's program may have a 'const self' or 'const window' of its own.
   var scope = globalThis.window || globalThis;
+  // Before a program's own scripts put a fake clock there: the browser's WebSocket asks none.
+  var { setTimeout, clearTimeout } = globalThis;
   // What a relative address is resolved against. Read at each use: pushState changes it.
   function baseUrl() {
     return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
@@ -130,31 +132,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     var port = url.port || (url.protocol === 'wss:' ? '443' : '80');
     return portChannelNameForPort(port);
   }
-  function isLoopbackHostname(hostname) {
-    // Mirrors the http server's isLoopbackHost (packages/net/src/http/server.ts):
-    // localhost, 0.0.0.0, ::1 (bracketed or not), all of 127.0.0.0/8, and
-    // IPv4-mapped loopback (::ffff:127.x.x.x, dotted or hex halves).
-    var lower = hostname.toLowerCase();
-    var bracketed = /^\\[(.*)\\]$/.exec(lower);
-    if (bracketed) lower = bracketed[1];
-    if (lower === 'localhost' || lower === '0.0.0.0' || lower === '::1') return true;
-    if (lower.indexOf('::ffff:') === 0) {
-      var mapped = lower.slice(7);
-      if (/^127(\\.\\d{1,3}){3}$/.test(mapped)) return true;
-      var parts = mapped.split(':');
-      if (parts.length === 2) {
-        var hi = parseInt(parts[0], 16);
-        var lo = parseInt(parts[1], 16);
-        if (!isNaN(hi) && !isNaN(lo)) return ((hi >> 8) & 0xff) === 127;
-      }
-    }
-    return /^127(\\.\\d{1,3}){3}$/.test(lower);
-  }
+  var loopback = new RegExp(${JSON.stringify(loopbackHost.source)}, 'i');
   // The page lives on http://localhost:<its port>, whatever site shows it (ADR-0702).
   function remapPort(url) {
     if (previewPort === null) return null;
     if (url.host === page().host) return previewPort;
-    if (!isLoopbackHostname(url.hostname) && page().hostname !== url.hostname) return null;
+    if (!loopback.test(url.hostname) && page().hostname !== url.hostname) return null;
     return url.port === '' ? (url.protocol === 'wss:' ? 443 : 80) : Number(url.port);
   }
   function shouldBridge(url) {
@@ -341,6 +324,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // carries the one the page has on localhost.
       this.__frameUrl = guestFrameUrl(target);
       this.__frameOrigin = pageOrigin();
+      // On a site with TLS it is the scheme of the site, which a program copies from its page.
+      this.__tls = remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:';
       this.protocol = '';
       this.extensions = '';
       this.binaryType = 'blob';
@@ -362,9 +347,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__over = new AbortController();
       this.__opening = true;
       if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
-      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the page, which
-      // a program copies.
-      if (opaque || (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:')) {
+      if (opaque) {
         setTimeout(() => this.__lost());
         return;
       }
@@ -390,6 +373,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             type: 'open',
             cid: this.__cid,
             url: this.__frameUrl,
+            tls: this.__tls,
             headers: ['Origin', this.__frameOrigin],
             protocols: this.__protocols,
             realm: realm

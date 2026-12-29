@@ -109,3 +109,11 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   references are cut after the exit.
 - Rejected: `execFileSync` in general. The program shares the Worker that serves its child's files (ADR-0418 §5), so it would
   block its own answer (`backlog/distribution/no-coi-node-process-realm`).
+
+## Amendment 2026-12-29 — the answers come by a private file (ADR-0737)
+
+- The user's decision of 2026-12-29: a child gets its owner's answers by a file in the origin's OPFS where the
+  browser has `readwrite-unsafe` handles; §3's way through the Service Worker stays for where it has not. Replaces
+  «OPFS mailbox rejected (storage dependency and polling)» in Consequences.
+- Unchanged: a child needs a rifty Service Worker (§1), one owner, live files, no retry, an error whose
+  outcome is unknown.

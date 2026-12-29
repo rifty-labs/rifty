@@ -1,7 +1,8 @@
 /**
- * The project's `overrides`, in npm's own form (D-005, ADR-0451). rifty has spellings npm reads
- * otherwise or refuses: `parent>child` keys, a package named without `npm:`, and an override of a
- * direct dependency (npm: EOVERRIDE).
+ * The project's `overrides`, in npm's own form (D-005, ADR-0451). A nested object and `$name` are
+ * npm's as they stand. In a string of the top level rifty has spellings npm reads otherwise or
+ * refuses: `parent>child` keys, a package named without `npm:`, and an override of a direct
+ * dependency (npm: EOVERRIDE).
  * TODO(backlog: npm-client/overrides-rifty-dialect-vs-npm)
  */
 import { internalsShims } from '@riftydev/shadow-registry';
@@ -14,9 +15,27 @@ export interface OverrideMap {
   [key: string]: string;
 }
 
+/** npm's rules below one package: `.` is the package itself. */
+interface Nested {
+  [key: string]: string | Nested;
+}
+const isNested = (value: unknown): value is Nested =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Of package.json's: those of an `OverrideMap`. */
+export const withoutNested = (overrides: unknown): unknown =>
+  isNested(overrides)
+    ? Object.fromEntries(Object.entries(overrides).filter(([, value]) => !isNested(value)))
+    : overrides;
+
+/** An `OverrideMap` is not all of this package.json's. */
+export const hasNested = ({ overrides }: Readonly<Record<string, unknown>>): boolean =>
+  isNested(overrides) && Object.values(overrides).some(isNested);
+
 /** The value as npm reads it, or the package rifty's spelling names. */
 function npmSpec(value: string): string {
   const spec = value.trim();
+  if (value.startsWith('$')) return value; // npm: of the project's own dependency
   if (spec === '' || spec === '*' || spec === 'latest' || isLooseSemverRange(spec)) return value;
   if (parseNpmAlias(spec)) return value;
   return `npm:${spec.lastIndexOf('@') > 0 ? spec : `${spec}@*`}`;
@@ -56,40 +75,68 @@ function keyParts(key: string): { parent: string | undefined; child: string } {
 /** The package of `[parent>]name[@range]`. */
 const nameOf = (key: string) => /^@?[^@]+/.exec(keyParts(key).child)?.[0];
 
+const addBelow = (rules: Nested, parent: string, child: string, spec: string): void => {
+  const above = rules[parent];
+  rules[parent] = { ...(typeof above === 'string' ? { '.': above } : above), [child]: spec };
+};
+
+const names = (rules: Nested, name: string): boolean =>
+  Object.entries(rules).some(
+    ([key, below]) => nameOf(key) === name || (isNested(below) && names(below, name)),
+  );
+
+/** An override of a twin's name is for the project's own packages: `*` leaves rifty's edge as it is. */
+function exemptTwins(rules: Nested): void {
+  for (const [name, twin] of TWINS) {
+    if (!names(rules, twin)) continue;
+    // Where no rule of the project's fits; one further down would stand before the project's own.
+    rules[name] ??= {};
+    exemptTwin(rules, name, twin);
+  }
+}
+
+/** In every rule for `name`: npm looks there first for what `name` asks for. */
+function exemptTwin(rules: Nested, name: string, twin: string): void {
+  for (const [key, value] of Object.entries(rules)) {
+    if (isNested(value)) exemptTwin(value, name, twin);
+    if (nameOf(key) !== name) continue;
+    const below = isNested(value) ? Object.entries(value) : [['.', value] as const];
+    const others = below.filter(([child]) => nameOf(child) !== twin);
+    rules[key] = { ...Object.fromEntries(others), [twin]: '*' };
+  }
+}
+
 /** package.json for npm: `overrides` in its form, applied to the direct dependencies too. */
 export function withNpmOverrides(
   manifest: Readonly<Record<string, unknown>>,
-  overrides: OverrideMap | undefined,
+  overrides: OverrideMap = {},
 ): Record<string, unknown> {
-  if (overrides === undefined) return { ...manifest };
   const out: Record<string, unknown> = { ...manifest };
-  const forNpm: Record<string, string | Record<string, string>> = {};
-  const addBelow = (parent: string, child: string, spec: string) => {
-    const above = forNpm[parent];
-    forNpm[parent] = { ...(typeof above === 'string' ? { '.': above } : above), [child]: spec };
-  };
-  for (const [key, value] of Object.entries(overrides)) {
+  const forNpm: Nested = {};
+  // npm takes the first rule that fits: package.json's order.
+  const given = isNested(manifest.overrides) ? structuredClone(manifest.overrides) : {};
+  for (const [key, value] of Object.entries({ ...given, ...overrides })) {
+    if (isNested(value)) {
+      const above = forNpm[key];
+      forNpm[key] = above === undefined ? value : { ...(isNested(above) ? above : {}), ...value };
+      continue;
+    }
     const spec = npmSpec(value);
     const { parent, child: name } = keyParts(key);
     if (parent !== undefined) {
-      addBelow(parent, name, spec);
+      addBelow(forNpm, parent, name, spec);
       if (parent !== manifest.name) continue;
     }
     const below = forNpm[name];
-    if (parent === undefined)
-      forNpm[name] = typeof below === 'object' ? { ...below, '.': spec } : spec;
-    if (spec === '' || spec === '*') continue;
+    if (parent === undefined) forNpm[name] = isNested(below) ? { ...below, '.': spec } : spec;
+    if (spec === '' || spec === '*' || spec.startsWith('$')) continue;
     for (const section of SECTIONS) {
       const listed = out[section] as Readonly<Record<string, string>> | undefined;
       if (listed?.[name] !== undefined) out[section] = { ...listed, [name]: spec };
     }
   }
-  // An override of a twin's name is for the project's own packages: `*` leaves rifty's edge as it is.
-  for (const [name, twin] of TWINS) {
-    if (!Object.keys(overrides).some((key) => nameOf(key) === twin)) continue;
-    const rules = Object.keys(forNpm).filter((key) => nameOf(key) === name);
-    for (const rule of new Set([...rules, name])) addBelow(rule, twin, '*');
-  }
+  if (Object.keys(forNpm).length === 0) return out;
+  exemptTwins(forNpm);
   out.overrides = forNpm;
   return out;
 }

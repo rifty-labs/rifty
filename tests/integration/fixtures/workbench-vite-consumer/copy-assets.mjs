@@ -26,6 +26,7 @@ for (const name of [
   'node-domain.js',
   'node-members.js',
   'node-sockets.js',
+  'node-websocket.js',
   'node-glob.js',
   'node-test.js',
   'vm-engine.js',
@@ -33,6 +34,7 @@ for (const name of [
   'parcel-watcher.js',
   'fs-cp.js',
   'watch-mode.js',
+  'node-options.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

@@ -11,7 +11,7 @@ import { shallowCommits } from './shallow.ts';
 import { readStoredCommit } from './stored-commit.ts';
 import type { GitRef, LogEntry } from './types.ts';
 
-export const toLogEntry = ({ oid, commit, unfetched, left }: HistoryEntry): LogEntry => ({
+export const toLogEntry = ({ oid, commit, unfetched, left, changes }: HistoryEntry): LogEntry => ({
   oid,
   message: commit.message,
   author: commit.author,
@@ -21,7 +21,10 @@ export const toLogEntry = ({ oid, commit, unfetched, left }: HistoryEntry): LogE
   ...(commit.more.length > 0 && { more: commit.more }),
   ...(unfetched && { unfetched }),
   ...(left && { left }),
+  ...(changes && { changes }),
 });
+
+const COMMIT = '^{commit}';
 
 /** `cache`: isomorphic-git's, of the packs it has read. */
 export function revisionsOf(repo: { fs: GitFs; dir: string; cache: object }) {
@@ -71,6 +74,7 @@ export function revisionsOf(repo: { fs: GitFs; dir: string; cache: object }) {
     if (rev.includes('@{')) {
       throw new NotImplementedError('git.revspec.reflog', `unsupported reflog revspec: ${rev}`);
     }
+    if (rev.endsWith(COMMIT)) return resolveRevision(rev.slice(0, -COMMIT.length), asGit);
     if (/\^\{/.test(rev)) {
       throw new NotImplementedError('git.revspec.peel', `unsupported peel revspec: ${rev}`);
     }
@@ -136,6 +140,7 @@ export function revisionsOf(repo: { fs: GitFs; dir: string; cache: object }) {
     if (rev.includes('@{')) {
       throw new NotImplementedError('git.revspec.reflog', `unsupported reflog revspec: ${rev}`);
     }
+    if (rev.endsWith(COMMIT)) return resolveRevision(rev);
     if (/\^\{/.test(rev)) {
       throw new NotImplementedError('git.revspec.peel', `unsupported peel revspec: ${rev}`);
     }

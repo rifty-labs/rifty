@@ -73,6 +73,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-members/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-sockets/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/builtins/fetch/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/parcel-watcher/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-test/generated/asset-url.ts': 'import.meta.url',
@@ -80,6 +81,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/module-loader/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/fs-cp/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/watch-mode/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/internal/node-options/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/source-maps/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',

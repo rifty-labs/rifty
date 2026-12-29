@@ -8,3 +8,5 @@ http-proxy-middleware: 200 GET
 http-proxy-middleware: 200 POST body
 http-proxy-middleware, changeOrigin: 200 GET 
 http-proxy-middleware, changeOrigin: 200 POST body
+h3: 200 GET 
+h3: 200 POST body

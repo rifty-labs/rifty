@@ -1,6 +1,6 @@
 /** What a program blocks on runs in the owner's realm (ADR-0595 §6): the machine as the program sees it. */
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
-import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
+import { RIFTY_ACCOUNT, installChildCommandExecutor } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { npmCommands } from '../glue/npm-commands.ts';
@@ -49,6 +49,7 @@ export function installOwnerChildCommands(
     createShellChildCommands({
       fileSystem: () => guest().fileSystem,
       writes: guest,
+      uid: RIFTY_ACCOUNT.uid,
       processes: processTable,
       ...npmCommands(() => npm),
     }),

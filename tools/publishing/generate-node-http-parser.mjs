@@ -46,10 +46,18 @@ const EXPECTED = {
       'upgrade',
       'url',
     ],
+    _http_outgoing: [
+      'OutgoingMessage',
+      'kUniqueHeaders',
+      'parseUniqueHeadersOption',
+      'validateHeaderName',
+      'validateHeaderValue',
+    ],
+    buffer: ['Buffer'],
     diagnostics_channel: ['channel'],
     'internal/assert': [],
-    'internal/async_hooks': ['defaultTriggerAsyncIdScope'],
-    'internal/errors': ['ConnResetException'],
+    'internal/async_hooks': ['defaultTriggerAsyncIdScope', 'getOrSetAsyncId'],
+    'internal/errors': ['ConnResetException', 'codes'],
     'internal/http': [
       'checkShouldUseProxy',
       'getNextTraceEventId',
@@ -63,6 +71,7 @@ const EXPECTED = {
     'internal/options': ['getOptionValue'],
     'internal/perf/observe': ['hasObserver', 'startPerf', 'stopPerf'],
     'internal/util/debuglog': ['debuglog'],
+    net: ['Socket'],
     'rifty/client-connection': ['emitRequestTimeout', 'kError', 'listenSocketTimeout'],
     stream: ['addAbortSignal', 'finished'],
     timers: ['setImmediate'],
@@ -87,9 +96,13 @@ async function buildLib() {
         "const { kError, emitRequestTimeout, listenSocketTimeout } = require('rifty/client-connection');\n" +
         // Upstream's destructuring takes the codes of the rest of the file along.
         "const { ConnResetException } = require('internal/errors');\n",
+      _http_server: '',
       'internal/util': PRELUDE['internal/util'],
     },
-    wants: { _http_client: ['_deferToConnect', 'onSocketNT', 'socketErrorListener'] },
+    wants: {
+      _http_client: ['_deferToConnect', 'onSocketNT', 'socketErrorListener'],
+      _http_server: ['checkConnections', 'connectionListener', 'kConnections', 'kServerResponse'],
+    },
     expected: EXPECTED,
   });
   return {

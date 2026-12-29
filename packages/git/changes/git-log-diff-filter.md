@@ -1,0 +1,1 @@
+- `log` can select commits by changed names and follow a file across renames and copies. `isShallow()` reads the repository boundary and `fetch({ depth, relative: true })` extends it.

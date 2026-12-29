@@ -5,8 +5,14 @@
  */
 
 import type { Readable, SignalName, Writable } from '@riftydev/io';
-import { retireEventEmitterListeners } from '@riftydev/io';
-import { bindFrame, runTurn } from '@riftydev/io/internal';
+import { ownTarget, retireEventEmitterListeners } from '@riftydev/io';
+import {
+  bindFrame,
+  clearTimeout,
+  queueMicrotask,
+  runTurn,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { createChildOutput, showOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -192,7 +198,7 @@ export function startWorkerProcess(
     _startIpc(): void {
       if (this.#ipcStarted) return;
       this.#ipcStarted = true;
-      ports.ipc.onmessage = (ev: MessageEvent) => {
+      ownTarget(ports.ipc).onmessage = (ev: MessageEvent) => {
         let frame: IpcFrame;
         try {
           frame = decodeIpcFrame(ev.data);

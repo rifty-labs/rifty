@@ -14,7 +14,11 @@ interface Delivery {
   readonly host?: FetchHost;
   readonly fs: FsSync;
   readonly cachePrefix: string;
-  readonly flush: (dir: string) => Promise<boolean>;
+  /** Why the disk does not hold `dir`, `null` when it does. Until `wait` aborts a write past its time is
+   * waited for, not refused. */
+  readonly flush: (dir: string, wait: AbortSignal) => Promise<string | null>;
+  /** `dir` is refused and emptied: resolves once what its batch took along has been written again. */
+  readonly refused: (dir: string) => Promise<void>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -160,6 +164,10 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
+  async function saved(dir: string) {
+    const refused = await flush(dir, session.signal);
+    if (refused !== null) throw Error(`twin cache persistence failed: ${refused}`);
+  }
   async function provide(rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
     const scope = await computeIntegrity(
@@ -169,11 +177,16 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(options, dir, rule, version)) || !(await flush(dir))) {
+    if (
+      !(await verified(options, dir, rule, version)) ||
+      (await flush(dir, session.signal)) !== null
+    ) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
-      if (!(await flush(dir))) throw Error('twin cache persistence failed');
+      await saved(dir);
       const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
+      // Again after the download: what the disk refused meanwhile is not the cache's doing.
+      await saved(dir);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
       fs.mkdirSync(root, {});
@@ -186,10 +199,12 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         fs.writeFileSync(`${root}/${path}`, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-      if (!(await flush(dir))) {
+      try {
+        await saved(dir);
+      } catch (error) {
         resetVersion(fs, dir);
-        await flush(dir);
-        throw Error('twin cache persistence failed');
+        await options.refused(dir);
+        throw error;
       }
     }
     session.signal.throwIfAborted();

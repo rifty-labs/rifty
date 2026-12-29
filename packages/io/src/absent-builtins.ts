@@ -52,7 +52,7 @@ import {
   zlibHidden,
   zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
-import { httpExchange, registerHttpExchange } from './loopback.ts';
+import { httpExchange, registerHttpExchange, registerLoopbackWebSocket } from './loopback.ts';
 import { refuseWebStreams } from './streams/host.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
@@ -315,8 +315,11 @@ export const netAbsent = /* @__PURE__ */ absentBuiltins(
   {},
   installNetAbsent,
 );
-/** `tls.connect` and a loopback `fetch` are net's: without net they name net, as net's modules. */
+/** `tls.connect`, a loopback `fetch` and `WebSocket` are net's: without net they name net, as net's modules. */
 function installNetAbsent(): void {
+  registerLoopbackWebSocket(
+    thrower('WebSocket.loopback', "node:net is not in this sandbox: add the 'net' capability"),
+  );
   if (connectHttpTls === undefined)
     registerHttpTls(
       thrower('tls.connect', "node:net is not in this sandbox: add the 'net' capability"),
@@ -445,6 +448,8 @@ export const fetchAbsent = /* @__PURE__ */ Object.assign(
       const made = standIn(plan(shapes[i] as Shape, name, name), name, why);
       (target as Record<string, unknown>)[name] = made;
     }
+    // Its class is undici's too, over fetch's modules.
+    registerLoopbackWebSocket(thrower('WebSocket.loopback', why));
   },
   { absent: true } as const,
 );

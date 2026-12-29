@@ -1,0 +1,10 @@
+https "200 {\"hello\":\"a\",\"secure\":true,\"protocol\":\"https\"}"
+https "200 one two"
+https, no ca "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+axios {"hello":"b","secure":true,"protocol":"https"}
+axios {"items":20000}
+got {"hello":"c","secure":true,"protocol":"https"}
+undici {"hello":"d","secure":true,"protocol":"https"}
+undici fetch "one two"
+ws "echo hi"
+exit 0

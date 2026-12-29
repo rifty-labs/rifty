@@ -782,7 +782,7 @@ describe('install — package.json defaults', () => {
       JSON.stringify({
         name: 'app',
         version: '1.0.0',
-        dependencies: { local: 'file:../local' },
+        dependencies: { local: 'file:../local.tgz' },
       }),
     );
 
@@ -843,8 +843,8 @@ describe('install — package.json defaults', () => {
     expect((caught as NotImplementedError).feature).toBe('npm-client.dependency-spec.git');
   });
 
-  it('throws a named NotImplementedError for package.json path-like local specs', async () => {
-    for (const spec of ['.', '..', '../local']) {
+  it('throws a named NotImplementedError for an archive by its path', async () => {
+    for (const spec of ['./local.tgz', '../local.tar.gz', '/local.tar']) {
       const vfs = new MemoryVfs();
       await vfs.mkdir('/proj', { recursive: true });
       await vfs.writeFile(
@@ -879,7 +879,7 @@ describe('install — package.json defaults', () => {
       JSON.stringify({
         name: 'app',
         version: '1.0.0',
-        dependencies: { local: 'file:../local' },
+        dependencies: { local: 'file:../local.tgz' },
         overrides: { local: 'dep@1.0.0' },
       }),
     );

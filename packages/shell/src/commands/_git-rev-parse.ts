@@ -93,6 +93,7 @@ async function revParse(
     const answer = Object.hasOwn(answers, arg) ? answers[arg] : undefined;
     const cut = /^--short(?:=(\d+))?$/.exec(arg);
     if (answer !== undefined) print(answer);
+    else if (arg === '--is-shallow-repository') print(String(await g.isShallow()));
     else if (arg === '--verify') verify = true;
     else if (arg === '-q' || arg === '--quiet') quiet = true;
     else if (arg === '--abbrev-ref') abbrevRef = true;

@@ -7,8 +7,14 @@
  * `nextTick`'s queue and `patchPromiseForNextTick` (run at the pre-entry seam, Node workers only:
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
-import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
-import { runInFrame } from '@riftydev/io/internal';
+import {
+  type SignalName,
+  browserGlobals,
+  endSockets,
+  ownTarget,
+  unpooledFromString,
+} from '@riftydev/io';
+import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -31,7 +37,6 @@ import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
-import { underDispatch } from '../internal/throw-place.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
@@ -59,6 +64,7 @@ import { coerceExitCode } from './process-exit-code.ts';
 import { processFeatures } from './process-features.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { getBuiltinModule } from './process-get-builtin-module.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import { ProcessSignals, admittedFrame } from './process-kill.ts';
 import {
@@ -161,16 +167,6 @@ function chdir(dir: string): void {
 
 const monotonicNow = performance.now.bind(performance);
 
-function hrtime(time?: [number, number]): [number, number] {
-  const ms = monotonicNow();
-  const secs = Math.floor(ms / 1000);
-  const ns = Math.floor((ms - secs * 1000) * 1e6);
-  if (!time) return [secs, ns];
-  const [s0, n0] = time;
-  return [secs - s0, ns - n0];
-}
-hrtime.bigint = (): bigint => BigInt(Math.floor(monotonicNow() * 1e6));
-
 function uptime(): number {
   return monotonicNow() / 1000;
 }
@@ -246,7 +242,7 @@ export class NodeProcess extends EventEmitter {
     },
     requestExit: (signal, explicit, fatal) => {
       // A thread's parent hears its `'error'` once the thread itself ended.
-      const ends = explicit || (fatal && !this.#workerThread && !underDispatch());
+      const ends = explicit || (fatal && !this.#workerThread);
       const park = ends ? this.#awaitTermination : null;
       const last = explicit || park !== null;
       const request = (): void => {
@@ -289,7 +285,7 @@ export class NodeProcess extends EventEmitter {
   nextTick = nextTickOf(this);
   cwd = cwd;
   chdir = chdir;
-  hrtime = hrtime;
+  hrtime = ownHrtime();
   uptime = uptime;
   umask = wrappedUmask;
   memoryUsage = memoryUsage;
@@ -409,20 +405,20 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
       if (
-        launch?.kind === 'eval' ||
-        (launch?.kind === 'program' && (launch.ipc ?? 'none') === 'none')
+        (launch?.kind === 'eval' || launch?.kind === 'program') &&
+        (launch.ipc ?? 'none') === 'none'
       ) {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
       } else {
         this.#publicIpc = true;
-        const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
+        const ipc = launch?.ipc;
         this.#ipcSerialization = ipc === 'json' || ipc === 'advanced' ? ipc : null;
         this.connected = true;
         // A raw port never holds its Worker.
         if (this.#ipcSerialization === null) WorkerReference.dispose(this.#ipcReference);
-        this.#wireIpc(spec.stdio.ipc);
+        this.#wireIpc(spec.stdio.ipc, launch?.kind === 'eval' && launch.fromStdin === true);
         this.channel = childIpcChannel(this, this.#ipcReference);
       }
       if (spec.hostControl) this.#wireControl(spec.hostControl, true);
@@ -479,7 +475,7 @@ export class NodeProcess extends EventEmitter {
     this.#stdinPush(data);
   }
 
-  #wireIpc(port: MessagePort): void {
+  #wireIpc(port: MessagePort, fromStdin: boolean): void {
     this.#ipcPort = port;
     const tick = (run: () => void) => enqueueTick(run, [], this);
     const inbox = new NodeIpcInbox(this, tick, (message) =>
@@ -489,7 +485,7 @@ export class NodeProcess extends EventEmitter {
     this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
-    port.onmessage = (ev: MessageEvent): void => {
+    ownTarget(port).onmessage = (ev: MessageEvent): void => {
       const frame = this.#receiveControlFrame(ev.data);
       if (frame === null) return;
       if (frame.kind === 'ipc:message') {
@@ -501,7 +497,7 @@ export class NodeProcess extends EventEmitter {
             : decodeNodeIpcMessage(frame.payload, serialization);
         inbox.message(payload);
       } else if (frame.kind === 'ipc:disconnect') {
-        inbox.peerDisconnected(() => this.#disconnectIpc());
+        inbox.peerDisconnected(() => this.#disconnectIpc(), fromStdin && !this.stdin.readableEnded);
       } else {
         this.#receiveProcessControl(frame);
       }
@@ -545,7 +541,7 @@ export class NodeProcess extends EventEmitter {
   /** Control-only lane (a plain spawn's, or a thread's `host`): no public process.send/disconnect. */
   #wireControl(port: MessagePort, host = false): void {
     if (!host) this.#ipcPort = port;
-    port.onmessage = (event: MessageEvent): void =>
+    ownTarget(port).onmessage = (event: MessageEvent): void =>
       this.#receiveProcessControl(this.#receiveControlFrame(event.data));
     port.start();
   }
@@ -669,8 +665,7 @@ export class NodeProcess extends EventEmitter {
       throw new RangeError(`TTY resize must use positive integer cells; received ${cols}x${rows}`);
     }
     this.#latestTtyControlSize = { cols, rows };
-    setTtyScreen(this, cols, rows);
-    let changed = false;
+    let changed = setTtyScreen(this, cols, rows);
     for (const stream of this.#stdoutIsFile ? [this.stderr] : [this.stdout, this.stderr]) {
       if (!stream.isTTY || (stream.columns === cols && stream.rows === rows)) continue;
       stream.columns = cols;

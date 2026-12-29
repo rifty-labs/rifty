@@ -29,7 +29,10 @@ import {
 } from '../../packages/vfs/src/internal/index.ts';
 import { createTwinLookup } from '../../packages/workbench/src/workers/no-coi-twin-preparation.ts';
 import { internalsShims } from '../../tools/shadow-registry/src/index.ts';
-import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
+import {
+  builtinRecipeById,
+  builtinShadowSubstitutionCatalog,
+} from '../../tools/shadow-registry/src/internal/index.ts';
 import { BROWSER_TWINS, TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
 import overlapOracle from './fixtures/lightningcss-overlap/native.json';
 import { twinHost } from './fixtures/twin-host.ts';
@@ -965,7 +968,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
 
   it('refuses out-of-range, missing-twin, and entry-drift loudly on real catalogue entries', () => {
     const cases = [
-      { pkg: 'esbuild', badVer: '0.20.2', key: 'esbuild@0.28.2' as TarballKey, spec: 'esbuild' },
+      { pkg: 'esbuild', badVer: '0.16.17', key: 'esbuild@0.28.2' as TarballKey, spec: 'esbuild' },
       {
         pkg: 'rollup',
         badVer: '4.1.0',
@@ -1087,9 +1090,7 @@ describe('real kernel worker twin entry points', () => {
   it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
     const vfs = new MemoryFsSync();
     const root = '/project/node_modules/esbuild';
-    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-      ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
-    );
+    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
     if (!recipe) throw Error('missing esbuild recipe');
     for (const { path, content } of recipe.materialization.files)
       writeText(vfs, `${root}/${path}`, content);

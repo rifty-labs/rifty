@@ -189,11 +189,19 @@ post-getter-throws exit 1
   },
 };
 
+// The thread's end may reach the parent before the error nobody listens to ends it: 33 of 265, 16 at once.
+const UNLISTENED: Invariant = {
+  text: '`parent exit 1` last, before it at most one `exit 1`',
+  broken: (stdout) =>
+    stdout === 'parent exit 1\n' || stdout === 'exit 1\nparent exit 1\n' ? null : UNLISTENED.text,
+};
+
 /** Each racing row's invariant check, by program name. */
 export const workerErrorInvariants: ReadonlyMap<string, Invariant> = new Map([
   ['worker-error-order', ERROR_ORDER],
   ['worker-error-terminate-race', TERMINATE_RACE],
   ['worker-error-thread-listeners', THREAD_LISTENERS],
+  ['worker-error-unlistened', UNLISTENED],
 ]);
 
 const row = (name: string, kinds: readonly string[], extra = false) => ({
@@ -294,7 +302,6 @@ process.on('exit', (code) => console.log('parent exit', code));
   },
   {
     // No 'error' listener: the parent's own uncaught exception.
-    // Pinned: rifty's COI fatal report (compat process.md fatal stderr bytes ⚠️); status Node's.
     name: 'worker-error-unlistened',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');
@@ -303,6 +310,45 @@ w.on('exit', (code) => console.log('exit', code));
 process.on('exit', (code) => console.log('parent exit', code));
 `,
       'thread.js': THREAD,
+    },
+    argv: ['main.js'],
+    nodeInvariant: UNLISTENED.text,
+  },
+  // Behind the errors its listener queued before. One event each: Node may tell the second between the
+  // two ticks of the first.
+  ...['online', 'error'].map((event) => ({
+    name: `worker-error-of-a-listener-after-event-target-${event}`,
+    files: {
+      'main.js': `const { Worker } = require('worker_threads');
+process.on('uncaughtException', (e) => console.log('heard', e.message));
+const t = new EventTarget();
+t.addEventListener('x', () => { throw new Error('target'); });
+const worker = new Worker('throw new Error("thread")', { eval: true });
+worker.on('error', () => {}).on('${event}', () => { t.dispatchEvent(new Event('x')); throw new Error('${event}'); });
+`,
+    },
+    argv: ['main.js'],
+  })),
+  {
+    // What a `Worker`'s listener threw, taken by a handler or caught, marks no later error.
+    name: 'worker-error-of-a-listener-then-event-target',
+    files: {
+      'main.js': `const { Worker } = require('worker_threads');
+const worker = new Worker("require('worker_threads').parentPort.postMessage(1)", { eval: true });
+const dispatch = (name) => {
+  const t = new EventTarget();
+  t.addEventListener('x', () => { throw new Error(name); });
+  t.dispatchEvent(new Event('x'));
+  console.log('after', name);
+};
+process.on('uncaughtException', (e) => {
+  console.log('heard', e.message);
+  if (e.message === 'message') setTimeout(dispatch, 1, 'second');
+});
+worker.on('message', () => { throw new Error('message'); });
+try { worker.emit('message', 2); } catch (e) { console.log('caught', e.message); }
+dispatch('first');
+`,
     },
     argv: ['main.js'],
   },

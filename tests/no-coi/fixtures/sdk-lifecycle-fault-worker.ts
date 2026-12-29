@@ -26,4 +26,4 @@ FileSystemFileHandle.prototype.getFile = async function (...args) {
   }
   return Reflect.apply(nativeRead, this, args);
 };
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');

@@ -69,11 +69,11 @@
       "changes": "@npmcli/config, npm-registry-fetch's lib/auth.js and @npmcli/redact bundled and minified by esbuild with workspaces and semver left out, the settings' prose removed, fs, os, url, buffer and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0685)"
     },
     "packages/runtime-js/src/builtins/fetch/generated": {
-      "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
+      "files": ["algorithm.js", "classes.js", "node-websocket.js", "undici.LICENSE"],
       "package": "undici",
       "version": "7.25.0",
       "resolveFrom": ".",
-      "changes": "Request/Response/Headers/FormData graph and fetch algorithm patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
+      "changes": "Request/Response/Headers/FormData graph, fetch algorithm and WebSocket patched at exact anchors and minified by esbuild, tools/publishing/generate-fetch-classes.mjs",
       "sourcesKey": "version"
     },
     "packages/runtime-js/src/builtins/url-legacy/generated": {
@@ -345,7 +345,7 @@
         "packages/runtime-js/src/node-cli-info/generated/node.LICENSE",
         "packages/runtime-js/src/node-cli-info/generated/v8.LICENSE"
       ],
-      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts, served as module-hooks.js, port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652); builtins/watch-mode/{files-watcher,watch-program}.ts, served as watch-mode.js, port lib/internal/watch_mode/files_watcher.js and lib/internal/main/watch_mode.js (MIT) (ADR-0734)"
+      "changes": "lib/internal/main/print_help.js unedited in a function over its bindings; the option table and V8's option list (BSD-3-Clause) as Node prints them, without the list's processor line, tools/publishing/generate-node-cli-info.mjs; module-loader/hooked-loading.ts and module-hooks.ts, served as module-hooks.js, port lib/internal/modules/{customization_hooks,cjs/loader,esm/{load,resolve,translators}}.js (MIT) (ADR-0652); builtins/watch-mode/{files-watcher,watch-program}.ts, served as watch-mode.js, port lib/internal/watch_mode/files_watcher.js and lib/internal/main/watch_mode.js (MIT) (ADR-0734); v8-coverage/{ranges,collect}.ts, served in node-members.js, port the block coverage of V8's src/{parsing/parser-base.h,ast/source-range-ast-visitor.cc,interpreter/bytecode-generator.cc,debug/debug-coverage.cc,parsing/func-name-inferrer.cc} (BSD-3-Clause) (ADR-0738)"
     }
   },
   "firstParty": [
@@ -391,6 +391,7 @@
     "packages/runtime-js/src/builtins/deep-equal/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/sources.json",
     "packages/runtime-js/src/builtins/fetch/generated/algorithm.d.ts",
+    "packages/runtime-js/src/builtins/fetch/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/fetch/generated/classes.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/sources.json",
     "packages/runtime-js/src/builtins/url-legacy/generated/legacy.d.ts",
@@ -404,9 +405,11 @@
     "packages/runtime-js/src/module-loader/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/fs-cp/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/watch-mode/generated/asset-url.ts",
+    "packages/runtime-js/src/internal/node-options/generated/asset-url.ts",
     "packages/runtime-js/src/module-loader/generated/module-hooks.js",
     "packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js",
     "packages/runtime-js/src/builtins/watch-mode/generated/watch-mode.js",
+    "packages/runtime-js/src/internal/node-options/generated/node-options.js",
     "packages/runtime-js/src/module-loader/generated/typescript-browser.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/option-info.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/print-help.d.ts",

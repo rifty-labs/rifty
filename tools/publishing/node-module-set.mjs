@@ -293,7 +293,12 @@ export async function buildModuleSet({
           const completes =
             /^Object(?:DefinePropert(?:y|ies)|SetPrototypeOf)$/.test(e?.callee?.name) ||
             (e?.callee?.name === 'ObjectFreeze' && primNames.has('ObjectFreeze'));
-          const target = assigned ?? (completes ? (called ?? rootName(e.arguments[0])) : undefined);
+          // The module's own helper that completes something (net.js `protoGetter('remoteAddress', …)`).
+          const helper = entry.st.type === 'FunctionDeclaration' ? e?.callee?.name : undefined;
+          const target =
+            assigned ??
+            (completes ? (called ?? rootName(e.arguments[0])) : undefined) ??
+            (id === 'internal/errors' ? undefined : helper);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);

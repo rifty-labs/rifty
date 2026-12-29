@@ -1,5 +1,8 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import {
+  isThreadedPackage,
+  threadsRefused,
+} from '@riftydev/shadow-registry/runtime/threaded-bindings';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -45,8 +48,21 @@ export type PlacedPackage = NormalizedResolvedPackage & {
   readonly installPath: string;
 };
 
+/** A directory of the user's own, or another place in the tree, that `node_modules` leads to. */
+export interface PlacedLink {
+  readonly name: string;
+  readonly version: string;
+  readonly relativePath: string;
+  /** The link's text. */
+  readonly text: string;
+  /** Where it leads, from the project. */
+  readonly target: string;
+  readonly manifest: Readonly<Record<string, unknown>>;
+}
+
 export interface InstallPackages {
   readonly packages: readonly PlacedPackage[];
+  readonly links: readonly PlacedLink[];
   readonly substitutions: readonly AppliedShadowSubstitution[];
   /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
   readonly ownTwins: ReadonlySet<string>;
@@ -176,9 +192,23 @@ export function omissionOf(
   return undefined;
 }
 
+/** The install passes: what needs no rolldown runs (`rolldown-wasm-shared-memory-ceiling`). */
+export function warnThreaded(
+  { root }: InstallTree,
+  { runtimeTier }: TreePolicy,
+  onWarning?: (line: string) => void,
+): void {
+  if (runtimeTier !== 'no-coi') return;
+  const names = placedPackages(root).flatMap(({ inert, packageName }) =>
+    !inert && isThreadedPackage(packageName) ? [packageName] : [],
+  );
+  for (const name of new Set(names))
+    onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
+}
+
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
-  { root, leftOut }: InstallTree,
+  { root, leftOut, bindings }: InstallTree,
   policy: TreePolicy,
   omissions: Omissions,
   onWarning?: (line: string) => void,
@@ -189,6 +219,7 @@ export function warnLeftOut(
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
+      if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
       if (error instanceof KeyNotSentError && onWarning)
         withoutKey.set(error.packageName, error.message);
@@ -210,7 +241,7 @@ export function warnLeftOut(
 }
 
 function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
-  if (node.isLink) return new NotImplementedError('npm-client.linked-package', node.location);
+  if (node.isLink) return undefined;
   const { packageName: name, version } = node;
   const refused = policy.refused.get(`${name}@${version}`);
   if (refused) return refused;
@@ -242,8 +273,8 @@ export function isSubstituted(node: ArboristNode, policy: TreePolicy): boolean {
   return recipeAt(node, policy) !== undefined;
 }
 
-function recipeAt({ name, packageName, version }: ArboristNode, policy: TreePolicy) {
-  return name === packageName && !policy.keepsOriginal(name)
+function recipeAt({ name, packageName, version, isLink }: ArboristNode, policy: TreePolicy) {
+  return name === packageName && !isLink && !policy.keepsOriginal(name)
     ? substitutionRecipe(name, version, policy.runtimeTier)
     : undefined;
 }
@@ -283,7 +314,7 @@ export async function installPackages(
   const unpacked = new Map<ArboristNode, Unpacked>();
   const installed = new Set<ArboristNode>();
   for (const node of placed) {
-    if (node.inert || isSubstituted(node, policy)) continue;
+    if (node.inert || node.isLink || isSubstituted(node, policy)) continue;
     try {
       unpacked.set(node, await downloads.start(node));
     } catch (error) {
@@ -311,9 +342,18 @@ export async function installPackages(
   if (dropped.size > refused.size) leaveOutReplaced();
   const kept = placed.filter((node) => !node.inert);
   const packages: PlacedPackage[] = [];
+  const links: PlacedLink[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
   for (const node of kept) {
+    if (node.isLink) {
+      const { name, version, location, target } = node;
+      links.push({
+        ...{ name, version, relativePath: location, text: node.resolved!.slice('file:'.length) },
+        ...{ target: target.location, manifest: node.package },
+      });
+      continue;
+    }
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
@@ -367,7 +407,7 @@ export async function installPackages(
       }),
     );
   }
-  return { packages, substitutions, ownTwins, dropped };
+  return { packages, links, substitutions, ownTwins, dropped };
 }
 
 /**
@@ -389,7 +429,7 @@ export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): re
 }
 
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
-function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
+export function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
   const entry = packages[location]!;
   if (entry.integrity) return;
   const { name, version, resolved, ...rest } = entry;

@@ -1,6 +1,7 @@
 /** A command's redirects: their words read, their files opened and, at its end, written. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { expandBraces } from './brace-expand.ts';
+import type { RunnerHost } from './builtin.ts';
 import type { Expansion, Reading } from './expansion.ts';
 import {
   type Fd,
@@ -12,7 +13,6 @@ import {
   textFd,
   writerOf,
 } from './fds.ts';
-import type { RunnerHost } from './runner.ts';
 import type { Redirect, Word } from './script-tree.ts';
 import { Exit, type State } from './shell-state.ts';
 import type { ProcessExit } from './types.ts';

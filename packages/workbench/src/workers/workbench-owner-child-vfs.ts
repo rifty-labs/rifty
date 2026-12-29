@@ -3,12 +3,12 @@ import type { Fetcher } from '@riftydev/npm-client';
 import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
-import { reportHasFailure } from '../glue/install-stamp.ts';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
 import { TWIN_PREFIX, contains, guestPrivateRoot } from './guest-layout.ts';
 import { chain } from './maybe-sync.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
+import { twinSave } from './twin-save.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const twinPrefix = (root: string) => normalizePath(`${dirname(root)}/${TWIN_PREFIX}`);
@@ -100,10 +100,7 @@ export function installProjectTwins(
       createTwinDelivery({
         fs: authority,
         cachePrefix: twinPrefix(projectRoot),
-        flush: async (dir) => {
-          const report = await authority.flush();
-          return !report || !reportHasFailure(report, (path) => contains(dir, path));
-        },
+        ...twinSave(authority, twinPrefix(projectRoot)),
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),
       }),

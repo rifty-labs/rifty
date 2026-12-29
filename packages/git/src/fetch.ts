@@ -82,7 +82,7 @@ export async function fetchFrom(
   if (url) assertOneLogin(url, corsProxy);
   const net = {
     http: tellsWhatIsHere(http, repo.fs, repo.dir, last?.oid),
-    ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth },
+    ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth, relative: args.relative },
   };
   // A fetch that fails leaves nothing of the one before.
   await writeFetchHead(repo, '');

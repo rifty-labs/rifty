@@ -50,6 +50,7 @@ for (const name of [
   'node-domain.js',
   'node-members.js',
   'node-sockets.js',
+  'node-websocket.js',
   'node-glob.js',
   'node-test.js',
   'vm-engine.js',
@@ -57,6 +58,7 @@ for (const name of [
   'parcel-watcher.js',
   'fs-cp.js',
   'watch-mode.js',
+  'node-options.js',
   'node-source-map.js',
 ])
   copyFileSync(new URL(name, files), `dist/${name}`);

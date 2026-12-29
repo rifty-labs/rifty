@@ -1,12 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { type Frame, type Page, expect } from '@playwright/test';
 /**
  * What a program in the preview gets of its cookies, as on localhost. Shared by the COI and no-COI
  * lanes; every expected value is of Node 24.16 and Chromium with the same `preview-cookies/server.mjs`.
  */
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { type AddressInfo, createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
-import { type Frame, type Page, expect } from '@playwright/test';
+import { serveByNode } from '../../fixtures/node-server.ts';
 import { openFrame } from './page-address.ts';
 
 export const COOKIE_SERVER = readFileSync(
@@ -289,20 +288,11 @@ export async function onNode<T>(
   page: Page,
   facts: (page: Page, url: string, otherUrl: string) => Promise<T>,
 ): Promise<T> {
-  const ports = await freePorts(2);
   const path = fileURLToPath(new URL('./preview-cookies/plain.mjs', import.meta.url));
-  const server = spawn(process.execPath, [path, ...ports.map(String)]);
+  const { ports, stop } = await serveByNode(path, { ready: 'listening', count: 2 });
   const context = await page.context().browser()?.newContext();
   if (!context) throw new Error('no browser');
   try {
-    let log = '';
-    await new Promise<void>((resolve, reject) => {
-      server.stdout.on('data', (chunk) => {
-        log += chunk;
-        if (log.split('listening').length > ports.length) resolve();
-      });
-      server.once('exit', () => reject(new Error(log)));
-    });
     const host = await context.newPage();
     const [url, otherUrl] = ports.map((port) => `http://localhost:${port}/`) as [string, string];
     // Its frames are of one site with it, as those of the preview's host are.
@@ -310,22 +300,8 @@ export async function onNode<T>(
     return await facts(host, url, otherUrl);
   } finally {
     await context.close();
-    server.kill();
+    stop();
   }
-}
-
-async function freePorts(count: number): Promise<number[]> {
-  const servers = Array.from({ length: count }, () => createServer());
-  const ports = await Promise.all(
-    servers.map(
-      (server) =>
-        new Promise<number>((resolve) =>
-          server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)),
-        ),
-    ),
-  );
-  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
-  return ports;
 }
 
 /** The browser's own cookies are the host's: its program is sent none of them. */

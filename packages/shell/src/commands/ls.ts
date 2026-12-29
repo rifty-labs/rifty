@@ -148,6 +148,10 @@ function collect(fs: FsSync, dir: string, opts: Opts, color: boolean): Entry[] {
     });
   }
 
+  return ordered(entries, opts);
+}
+
+function ordered(entries: Entry[], opts: Opts): Entry[] {
   entries.sort((a, b) =>
     opts.byTime
       ? mtimeOf(b) - mtimeOf(a) || byteCompare(a.name, b.name) // mtime desc, name tiebreak
@@ -240,7 +244,7 @@ export const ls: ShellCommand = async (args, ctx) => {
 
   // Classify operands; a missing one is reported now (GNU exits 2, lists rest).
   const fileEntries: Entry[] = [];
-  const dirOperands: string[] = [];
+  const dirOperands: Entry[] = [];
   let exit = 0;
 
   for (const p of operands) {
@@ -262,18 +266,14 @@ export const ls: ShellCommand = async (args, ctx) => {
       }
       throw e;
     }
-    if (stat.isDirectory) {
-      dirOperands.push(p);
-    } else {
-      // A file operand is listed by its given name (no dir read), grouped first.
-      fileEntries.push({
-        name: p,
-        path: abs,
-        isDirectory: false,
-        isSymbolicLink: stat.isSymbolicLink === true,
-        stat,
-      });
-    }
+    const group = stat.isDirectory ? dirOperands : fileEntries;
+    group.push({
+      name: p,
+      path: abs,
+      isDirectory: stat.isDirectory,
+      isSymbolicLink: stat.isSymbolicLink === true,
+      stat,
+    });
   }
 
   // Header per directory only when >1 operand total (GNU rule).
@@ -281,18 +281,10 @@ export const ls: ShellCommand = async (args, ctx) => {
   const groups: string[] = [];
 
   if (fileEntries.length > 0) {
-    fileEntries.sort((a, b) =>
-      opts.byTime
-        ? mtimeOf(b) - mtimeOf(a) || byteCompare(a.name, b.name)
-        : byteCompare(a.name, b.name),
-    );
-    if (opts.reverse) fileEntries.reverse();
-    // File group is rendered as its own (header-less) block.
-    groups.push(renderDir(fileEntries, opts, ctx));
+    groups.push(renderDir(ordered(fileEntries, opts), opts, ctx));
   }
 
-  for (const p of dirOperands) {
-    const abs = resolve(ctx.cwd, p);
+  for (const { name: p, path: abs } of ordered(dirOperands, opts)) {
     const entries = collect(fs, abs, opts, colorEnabled(opts.color, ctx.isTTY ?? false));
     const body = renderDir(entries, opts, ctx);
     groups.push(showHeaders ? `${p}:\n${body}` : body);

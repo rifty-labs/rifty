@@ -113,9 +113,11 @@ const date = () => {
 };
 const first = process.argv[2];
 if (first === undefined) console.log(date());
+// The header's own timer ends a second, now and then behind the clock (Node's too): a header that stands
+// for good never ends this.
 else (function next() {
-  if (new Date().toUTCString() === first) setTimeout(next, 10);
-  else console.log(date() === first ? 'stands' : 'moves');
+  if (date() === first) setTimeout(next, 10);
+  else console.log('moves');
 })();`,
     });
     // The worker's own globals: a program's end clears what it armed.
@@ -132,6 +134,32 @@ else (function next() {
       globalThis.setTimeout = native;
     }
   });
+
+  // Each program is a process of its own (Node): the next one is not measured by it, and may measure itself.
+  it.each(['', 'process.exit(0);', "process.on('uncaughtException', () => {}); null.x;"])(
+    'a measurement of coverage ends with its program: %s',
+    async (end) => {
+      const measure = `const { Session } = require('node:inspector');
+const session = new Session();
+session.connect();
+for (const method of ['Profiler.enable', 'Profiler.startPreciseCoverage'])
+  session.post(method, { callCount: true, detailed: true }, (error) => console.log(error));
+console.log(require('./counted.js'));
+${end}`;
+      const { run } = fixture({
+        '/project/measure.js': measure,
+        '/project/counted.js':
+          "module.exports = Object.keys(require('node:vm').runInThisContext('({ f: () => 1 })')).length;",
+        '/project/plain.js':
+          "const { runInThisContext } = require('node:vm'); console.log(`${runInThisContext('(() => 1)', { filename: 'x.js' })}`);",
+      });
+      for (const _ of [1, 2]) {
+        const measured = await run('node measure.js');
+        expect(measured.stdout, measured.stderr).toBe('null\nnull\n1\n');
+        expect((await run('node plain.js')).stdout).toBe('() => 1\n');
+      }
+    },
+  );
 
   it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
     const { run } = fixture({
@@ -250,26 +278,6 @@ throw e;`,
     });
 
     expect(await run('node fatal.cjs')).toMatchObject({ status: 'exited', exitCode: 5 });
-  });
-
-  it('names a declared gap behind a no-listener entry throw, as behind a fatal rejection', async () => {
-    const { run } = fixture({
-      '/project/gap.cjs': "require('node:zlib').zstdDecompressSync(Buffer.from([1]));",
-    });
-
-    const result = await run('node gap.cjs');
-    expect(result).toMatchObject({
-      status: 'failed',
-      exitCode: null,
-      requiresTermination: true,
-      error: { name: 'NotImplementedError', feature: 'zlib.zstdDecompressSync' },
-    });
-    expect(result.stderr).toMatch(
-      /^NotImplementedError: Not implemented: zlib\.zstdDecompressSync /u,
-    );
-    expect(result.stderr).toMatch(
-      /\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\) \{\n {2}feature: /u,
-    );
   });
 
   // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.

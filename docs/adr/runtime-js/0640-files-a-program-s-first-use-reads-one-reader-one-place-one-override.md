@@ -95,6 +95,13 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   would see is refused by name), read by the first `node:dgram`, `net.BlockList`, `net.SocketAddress` or
   `dns.lookupService`. The two classes are values, not calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
   instead. Its value never changes, so a program cannot tell; one it put in its place is read as before.
+- 2026-12-28 — `node-websocket.js` (67 KB, 22 KB gzipped): undici's `WebSocket`, Node's own, over net's connection, read by
+  the first `new WebSocket` to a loopback address (ADR-0676's rule). The constructor answers at once and connects inside, as
+  Node's, so no `import()`, and the file has a copy of undici's `fetch` algorithm. The global stays the browser's class:
+  each member of its prototype goes by whose object it is called on, from the realm's start, so `instanceof`, `extends`
+  and a method taken, wrapped or frozen before the first socket hold for both. Rejected: events and frames of our own over
+  the port bridge (a second WebSocket to keep as Node's); undici's class as the global (it cannot reach the network
+  outside, which the browser's does).
 - 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.
@@ -128,3 +135,15 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   3–4 ms, 5–8 in a fresh browser, with and without COI (it took 0.3; localhost, five browsers each). A program may have replaced built-ins
   before its first `parseArgs`, so opening the file and `parseArgs` call none of theirs: tables are made by their first reader. A histogram calls the program's `Math` and `BigInt.asIntN`; Node's does not. The file is
   printed with esbuild's `keepNames`: a bundler that minifies it changed every function's `name`.
+- 2026-12-29 — `node-options.js` (8 KB gzipped): Node's option table, its command-line parser, the list of
+  `process.allowedNodeEnvironmentFlags` and `--check`, read by the first `node` line with an option, by `NODE_OPTIONS` and by a look into
+  the flags. A line without options is answered in the bundle. A file of its own: Next, tsx and `-e` read it, the rest of
+  `node-members.js` is nothing to them. The flags object stays: `import … from 'node:process'` (Vite, Prettier) takes its value.
+  Into `node-members.js` (22 KB gzipped): the class of `FileHandle`, read by the first `fs.promises.open`; before it no value is one.
+  Together −7.4 KB gzipped of the start set. The isolate guest has the class in its bundle: its `structuredClone` needs it at start.
+  Rejected: the codec of `serialization: 'advanced'` (−2 KB): it takes built-ins before a program's code, and carries a Worker's
+  fatal error to its parent: without the file the parent would be told another one.
+- 2026-12-29 — the parser of `.env` files into `node-options.js` (9 KB gzipped): `--env-file` has read it by then.
+  A client's WebSocket upgrade is a chunk net `import()`s, as its `strict.ts`: opening one is asynchronous anyway.
+  Rejected: that upgrade in `node-sockets.js`, handed to net through io: net alone, which opens one today, could not.
+  `spawnSync` and its two follow the work on them.

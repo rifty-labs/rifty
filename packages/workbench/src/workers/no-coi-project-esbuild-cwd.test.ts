@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getProcessCwd, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { ref, unref } from '@riftydev/runtime-js/internal';
-import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
+import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import {
   ESBUILD_RUNTIME_ADAPTER_ID,
   preparePackageEntryRuntime,
@@ -73,9 +73,7 @@ it('uses each fresh Node invocation cwd for esbuild, preserving its imported cwd
       '/project/node_modules/esbuild-wasm/esbuild.wasm',
       readFileSync(require.resolve('esbuild-wasm/esbuild.wasm')),
     );
-    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-      (candidate) => candidate.id === 'rifty.shadow-substitution.esbuild.v2',
-    );
+    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
     if (!recipe) throw new Error('missing esbuild recipe');
     for (const file of recipe.materialization.files) {
       const path = `/project/node_modules/esbuild/${file.path}`;

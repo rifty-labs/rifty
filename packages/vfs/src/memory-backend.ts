@@ -46,18 +46,6 @@ const encoder = new TextEncoder();
 const textEncodeFn = TextEncoder.prototype.encode;
 const utf8Encode = (s: string): Uint8Array => apply(textEncodeFn, encoder, [s]);
 const cmpCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const isFiniteNumber = Number.isFinite;
-/** Live wall clock when sane (honors fake timers in tests), falling back to load-time primordial. */
-export const safeNow = (): number => {
-  try {
-    const t = Date.now();
-    if (typeof t === 'number' && isFiniteNumber(t)) return t;
-  } catch {
-    // Guest replaced Date.now with a throwing function: use load-time primordial.
-  }
-  return VFS_P.DateNow();
-};
-
 function assertEntryName(name: unknown): asserts name is string {
   if (
     typeof name !== 'string' ||
@@ -71,19 +59,19 @@ function assertEntryName(name: unknown): asserts name is string {
 }
 
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
-  const now = safeNow();
+  const now = VFS_P.DateNow();
   return new DirNode(now, now, createStatMetadata(now), mode & PERMISSION_BITS);
 }
 
 function makeFile(data: Uint8Array, mode = DEFAULT_FILE_MODE): FileNode {
   if (!isRealUint8Array(data)) throw new VFS_P.TypeError('file data must be a Uint8Array');
-  const now = safeNow();
+  const now = VFS_P.DateNow();
   return new FileNode(data, now, now, createStatMetadata(now), mode & PERMISSION_BITS);
 }
 
 function makeLink(target: string): LinkNode {
   if (typeof target !== 'string') throw new VFS_P.TypeError('symlink target must be a string');
-  const now = safeNow();
+  const now = VFS_P.DateNow();
   return new LinkNode(target, now, now, createStatMetadata(now));
 }
 
@@ -303,10 +291,10 @@ export class MemoryBackend {
     if (existing?.kind === 'link') throw linkAt(normalized);
     if (existing && existing.kind === 'dir') throw new VfsError('EISDIR', path);
     // The same file, its mode kept (open(2) applies `mode` only on create): an open one sees the write.
-    if (existing) existing.replace(bytes, safeNow());
+    if (existing) existing.replace(bytes, VFS_P.DateNow());
     else {
       place(parentNode, name, makeFile(bytes, mode));
-      parentNode.mtime = safeNow();
+      parentNode.mtime = VFS_P.DateNow();
     }
   }
 
@@ -315,7 +303,7 @@ export class MemoryBackend {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     if (node.kind !== 'file') throw new VfsError('EISDIR', path);
-    return node.write(data, position, safeNow());
+    return node.write(data, position, VFS_P.DateNow());
   }
 
   /** {@link FileNode.range} of an existing file. */
@@ -387,7 +375,7 @@ export class MemoryBackend {
         }
         const newDir = makeDir(options.mode);
         place(node, part, newDir);
-        node.mtime = safeNow();
+        node.mtime = VFS_P.DateNow();
         node = newDir;
         at = join(at, part);
         continue;
@@ -446,7 +434,7 @@ export class MemoryBackend {
     VFS_P.mapDelete(parentNode.children, name);
     if (target.kind === 'dir' && VFS_P.mapSize(target.children) > 0) this.#letGo(target);
     parentNode.sortedDirents = null; // child removed — invalidate dirent cache
-    parentNode.mtime = safeNow();
+    parentNode.mtime = VFS_P.DateNow();
   }
 
   stat(path: string): MemoryStat {
@@ -484,7 +472,7 @@ export class MemoryBackend {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
     node.mode = mode & PERMISSION_BITS;
-    node.metadata.ctime = safeNow();
+    node.metadata.ctime = VFS_P.DateNow();
   }
 
   utimes(path: string, atimeMs: number, mtimeMs: number, follow = true): void {
@@ -492,7 +480,7 @@ export class MemoryBackend {
     if (!node) throw new VfsError('ENOENT', path);
     node.atime = atimeMs;
     node.mtime = mtimeMs;
-    node.metadata.ctime = safeNow();
+    node.metadata.ctime = VFS_P.DateNow();
   }
 
   /** A snapshot restore (ADR-0567 §6): the four times verbatim; `ino` stays. Not followed. */
@@ -601,7 +589,7 @@ export class MemoryBackend {
     VFS_P.mapDelete(srcParent.children, srcName);
     srcParent.sortedDirents = null;
     place(dstParent, dstName, srcNode);
-    const now = safeNow();
+    const now = VFS_P.DateNow();
     srcParent.mtime = now;
     dstParent.mtime = now;
   }

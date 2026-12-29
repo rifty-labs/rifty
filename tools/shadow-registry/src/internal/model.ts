@@ -32,7 +32,10 @@ export type ShadowRecipeAcquisition =
       kind: 'registry';
       name: string;
       version: string;
+      /** `null`: what the registry says of the version. */
       dependencyProjection: ShadowRegistryDependencyProjection | null;
+      /** With `null`: optional dependencies of the substitute the replaced package has no use for. */
+      leftOut?: readonly string[];
     }>;
 
 export interface BuiltinShadowSubstitutionRecipe {

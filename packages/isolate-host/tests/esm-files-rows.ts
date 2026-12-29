@@ -878,21 +878,10 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
   {
     name: 'data: URL import',
     files: {
-      'main.mjs': `try { const m = await import('data:text/javascript,export default 42'); console.log(m.default) } catch (e) { console.log(e.name, e.code, e.message) }`,
+      'main.mjs': `for (const url of ['data:text/javascript,export default 42', 'data:text/javascript;base64,ZXhwb3J0IGRlZmF1bHQgNDM=', 'data:text/javascript,import "./x.mjs"', 'data:text/plain,1']) try { const m = await import(url); console.log(m.default) } catch (e) { console.log(e.name, e.code, e.message) }`,
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner:
-        'backlog runtime-js/process-module-loader-surface; compat modules.md "`data:` URL imports"',
-      node: { stdout: '42\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout:
-          "ModuleLoadError UNSUPPORTED_PROTOCOL Protocol in 'data:text/javascript,export default 42' is not supported in M2.\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'import of a .wasm file (Node 24.16.0: a WebAssembly module, ExperimentalWarning)',

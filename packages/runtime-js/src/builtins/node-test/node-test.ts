@@ -45,6 +45,8 @@ export interface TestHost {
   readonly validatedPath: (value: unknown, name?: string) => void;
   readonly captureStackHook: () => () => boolean;
   readonly installStackProjection: () => boolean;
+  /** rifty's own: the program may have a fake one before it first asks for `node:test`. */
+  readonly queueMicrotask: (run: () => void) => void;
   /** Made in the runtime's own script. */
   readonly here: Error;
   /** Throws where a child process has no way to start. */
@@ -190,13 +192,6 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
     util: { getCallerLocation },
   };
 
-  /** Every `t.assert` is built with these two in it: the refusal is the call's. */
-  class SnapshotManager {
-    createAssert = (): AnyFunction => refused('node:test.assert.snapshot');
-    createFileAssert = (): AnyFunction => refused('node:test.assert.fileSnapshot');
-    writeSnapshotFiles(): void {}
-  }
-
   const cascadedLoader = {
     import: async (specifier: unknown, parentURL?: string) => {
       const pathOf = builtin('url').fileURLToPath as (url: string) => string;
@@ -207,7 +202,10 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
   };
   const bindings: Readonly<Record<string, () => unknown>> = {
     async_hooks: () => testScope,
-    vm: () => ({ runInNewContext: refused('node:test.mock.module') }),
+    vm: () => {
+      const { createContext, runInContext } = builtin('vm');
+      return { createContext, runInContext, runInNewContext: refused('node:test.mock.module') };
+    },
     'internal/abort_controller': () => ({ AbortController, AbortSignal }),
     'internal/assert': () => host.nodeInternals('internal/assert'),
     'internal/assert/utils': () => host.nodeAssertFile('internal/assert/utils'),
@@ -234,7 +232,7 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
     }),
     'internal/options': () => options,
     'internal/process/pre_execution': () => ({ loadPreloadModules: () => loadPreloadModules() }),
-    'internal/process/task_queues': () => ({ queueMicrotask }),
+    'internal/process/task_queues': () => ({ queueMicrotask: host.queueMicrotask }),
     'internal/process/warning': () => ({
       emitWarningSync: (...args: never[]) => (process.emitWarning as AnyFunction)(...args),
     }),
@@ -248,11 +246,6 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
     }),
     'internal/test_runner/reporter/rerun': () => ({
       reportReruns: refused('node --test-rerun-failures'),
-    }),
-    'internal/test_runner/snapshot': () => ({
-      SnapshotManager,
-      setDefaultSnapshotSerializers: refused('node:test.snapshot.setDefaultSnapshotSerializers'),
-      setResolveSnapshotPath: refused('node:test.snapshot.setResolveSnapshotPath'),
     }),
     'internal/timers': () => ({ TIMEOUT_MAX }),
     'internal/url': () => ({
