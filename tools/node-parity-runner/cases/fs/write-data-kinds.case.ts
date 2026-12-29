@@ -14,6 +14,7 @@ const c: ParityCase = {
       undefined: () => undefined,
       boolean: () => true,
       'plain object': () => ({}),
+      'array-like': () => ({ length: 2, 0: 65, 1: 66 }),
       'own toString': () => ({ toString: () => 'text' }),
       Date: () => new Date(0),
       function: () => () => 'x',
