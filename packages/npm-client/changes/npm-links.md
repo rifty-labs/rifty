@@ -1,0 +1,2 @@
+- A dependency on a directory (`"a": "file:libs/a"`, `npm install ./libs/a`) is installed as npm installs it: a link in `node_modules`, with what the directory needs, its commands and its `prepare`. A version cycle npm closes with a link installs too.
+- A tarball with zeros behind its end (`nopt` 1.0.10) is unpacked.

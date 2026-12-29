@@ -6,6 +6,7 @@
  * one; doing so would diverge from real Node.)
  */
 
+import { installDomException } from '../internal/dom-exception.ts';
 import { proxyIdentity } from '../internal/proxy-identity.ts';
 import { type FetchTarget, type NodeFetch, installFetchGlobals } from './fetch-globals.ts';
 import { installPerformance } from './perf_hooks.ts';
@@ -18,6 +19,7 @@ export function installWebGlobals(
   // Before any guest `Proxy`: `util.types.isProxy` answers from what this records.
   if (target === globalThis) proxyIdentity();
   if (target === globalThis) installPerformance();
+  if (target === globalThis) installDomException();
   target.global = target;
   if (typeof target.fetch === 'function') installFetchGlobals(fetch, target as FetchTarget);
 }

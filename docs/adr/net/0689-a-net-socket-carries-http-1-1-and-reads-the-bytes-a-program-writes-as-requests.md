@@ -49,6 +49,11 @@ package, copied its pool's rules, and was wrong where they differ between majors
 - `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
 - Raw TCP between two programs of the project: ADR-0707.
 
+## Decisions
+
+- 2026-12-27 — ADR-0709: a WebSocket handshake among the bytes opens the platform's WebSocket, and the socket becomes it; any other
+  upgrade still refuses. While the program's own `connect` is on the prototype the socket has Node's `_handle`.
+
 ## Corrections
 
 - 2026-12-27 (ADR-0704): §4, outside, a `Host` other than the address is no refusal: the request goes out, stderr says so.

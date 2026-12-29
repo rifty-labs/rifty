@@ -53,6 +53,12 @@ runs. The same-realm child kept exit 0 on main and PR #803.
 
 PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
 
+COI Workbench, a parent hears late that its child has ended (main `a72ba60ad5` and PR #2016 alike, 2026-12-29; no program of Node's side
+measured). jest 30.5.1 with `-w 3`, all on one core beside a busy loop, from jest-worker's `END` to the parent's `'exit'`: the children of the
+first scan of the files 2.5–3.1 s (4 of 4 runs), those that ran tests 41–264 ms (40 rounds). The child itself is out in 43 ms at most. On an
+idle machine that first scan took 1.05 s. jest force-exits a child after 500 ms and prints so when it ran tests: seen once in CI
+(`jest-30.spec.ts`, PR #2016), not reproduced. Not looked into: whether the parent's thread or the news of the end is late.
+
 COI Workbench, a fork child that sends 125 messages, calls `process.disconnect()` and exits 5 (PR #1441
 review, 2026-12-24, the base alike). A parent blocked meanwhile gets `125 messages, disconnect, exit`; Node
 24.16.0: `125 messages, exit, close, disconnect` (12 of 12). A parent that is not blocked gets `disconnect`

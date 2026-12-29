@@ -333,12 +333,9 @@ describe('ServerResponse — header introspection (backlog net/http-server-intro
     expect(codeOf(() => res.removeHeader('content-type'))).toBe('ERR_HTTP_HEADERS_SENT');
   });
 
-  it('interim/trailer methods loud-throw NotImplementedError', () => {
+  it('a 100 and trailers for a client with a fetch Response loud-throw NotImplementedError', () => {
     const { res } = exchange();
     expect(() => res.writeContinue()).toThrow(NotImplementedError);
-    expect(() => res.writeEarlyHints({ link: '</a.css>; rel=preload' })).toThrow(
-      NotImplementedError,
-    );
     expect(() => res.addTrailers({ 'x-trailer': '1' })).toThrow(NotImplementedError);
   });
 });

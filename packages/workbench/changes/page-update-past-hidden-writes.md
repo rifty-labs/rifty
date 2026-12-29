@@ -1,0 +1,1 @@
+- A program that writes outside the project between its writes inside it, as pnpm does with its store, no longer sends the page the whole project for each write under a nested `node_modules`; nor does a move or a removal inside the `node_modules` of the root (ADR-0741). A cold `pnpm install` of the Vue repository in a folder of the project spent four minutes on it.

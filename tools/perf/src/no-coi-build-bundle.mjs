@@ -130,6 +130,7 @@ const SCRIPTS = [
   'node-members.js',
   'node-sockets.js',
   'node-test.js',
+  'node-websocket.js',
   'vm-engine.js',
   'module-hooks.js',
   'parcel-watcher.js',

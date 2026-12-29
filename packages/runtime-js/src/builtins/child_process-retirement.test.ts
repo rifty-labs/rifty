@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { setTimeout as hostTurn } from 'node:timers/promises';
+import { keepTimers } from '@riftydev/io/internal';
 import { globalProcessManager } from '@riftydev/kernel';
 import { afterEach, expect, it, vi } from 'vitest';
 import './index.ts';
@@ -33,6 +34,7 @@ const original = {
 const previous = readActiveNodeProcessBootstrap();
 afterEach(() => {
   Object.assign(globalThis, original);
+  keepTimers(undefined);
   setActiveNodeProcessBootstrap(previous?.process ?? null, previous?.federated);
   Reflect.deleteProperty(globalThis, 'inspectLeaf');
   resetSyncMirror();

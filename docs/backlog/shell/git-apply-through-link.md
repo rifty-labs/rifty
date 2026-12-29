@@ -22,6 +22,14 @@ rm -r d; mkdir o; echo 'd/e base' > o/e; ln -s o d; git apply p
 - git: 1, `error: affected file 'd/e' is beyond a symbolic link` (a deletion: `error: reading from 'd/e' beyond a symbolic link`). `o/e` stays.
 - rifty: 0. `o/e` is rewritten or deleted.
 
+`git apply`, the file itself a link (the same with an empty file):
+
+| patch | worktree | git: 1, nothing written | rifty: 0 |
+| --- | --- | --- | --- |
+| new `f` | `f` a link to a missing `t` | `error: f: already exists in working directory` | writes `t` |
+| deletes `f` | `f` a link to `t` of the same text | `error: f: wrong type` | deletes the link |
+| edits `f` | `f` a link to `t` of the same text | `error: patch failed: f:1`, `error: f: patch does not apply` | rewrites `t` |
+
 `git rm -f a s/m`, with a submodule `s/m`, `a` edited, `s` a link to `o`, `o/m` not empty:
 
 - git: 128, `error: expected 's' in submodule path 's/m' not to be a symbolic link`. `a` stays. With an empty `o/m` it removes both.
@@ -32,5 +40,5 @@ rifty deletes the file behind the link. Not measured beside git; found by readin
 
 ## Acceptance
 
-- [ ] Rows beside the host's git for both patches and the `rm`: exit code, message, files, index.
+- [ ] Rows beside the host's git for each patch and the `rm`: exit code, message, files, index.
 - [ ] `apply` refuses before its first write, also when an earlier file of the patch is clean.

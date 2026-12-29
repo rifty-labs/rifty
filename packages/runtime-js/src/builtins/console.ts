@@ -148,7 +148,7 @@ interface ConsoleState {
   readonly groupIndentation: number;
   indent: string;
   readonly counts: Map<string, number>;
-  readonly times: Map<string, number>;
+  readonly times: Map<string, Hrtime>;
 }
 const kState = Symbol('kState');
 
@@ -208,7 +208,7 @@ function bindState(
     groupIndentation,
     indent: '',
     counts: new SafeMap<string, number>(),
-    times: new SafeMap<string, number>(),
+    times: new SafeMap<string, Hrtime>(),
   } satisfies ConsoleState);
   markConsole(target);
   hide(target, Symbol.toStringTag, 'console', false);
@@ -249,7 +249,8 @@ function logTime(console: Console, name: string, caller: string, data: readonly 
     warn(`No such label '${name}' for ${caller}`);
     return;
   }
-  const list: unknown[] = ['%s: %s', name, formatTime(performanceNow() - start)];
+  const passed = hrtime(start);
+  const list: unknown[] = ['%s: %s', name, formatTime(passed[0] * 1000 + passed[1] / 1e6)];
   for (let i = 0; i < data.length; i++) list[i + 3] = data[i];
   ReflectApply(console.log, console, list);
 }
@@ -317,7 +318,7 @@ const consoleMethods = {
   time(label: unknown = 'default') {
     const name = timerLabel(label);
     if (this[kState].times.has(name)) warn(`Label '${name}' already exists for console.time()`);
-    else this[kState].times.set(name, performanceNow());
+    else this[kState].times.set(name, hrtime());
   },
 
   timeEnd(label: unknown = 'default') {
@@ -552,11 +553,11 @@ const warn = (message: string): void => {
   (publicNodeProcess() as { emitWarning(message: string): void }).emitWarning(message);
 };
 
-/** Monotonic millisecond clock for `time`/`timeEnd`. */
-function performanceNow(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
+type Hrtime = [seconds: number, nanoseconds: number];
+/** For `time`/`timeEnd`: Node asks the program's `process.hrtime`, a fake one too. */
+function hrtime(start?: Hrtime): Hrtime {
+  const process = publicNodeProcess() as { hrtime(start?: Hrtime): Hrtime };
+  return start ? process.hrtime(start) : process.hrtime();
 }
 
 /** Node's `formatTime` (`lib/internal/util/debuglog.js`). */

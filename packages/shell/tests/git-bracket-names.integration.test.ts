@@ -84,16 +84,30 @@ describe('names with brackets, beside git', () => {
     });
   }
 
+  it('read commands take both the literal name and the matching one', async () => {
+    const pair = await session(
+      (r) => dirty(beside(r)),
+      [
+        ['diff', '--stat', '--', PAGE],
+        ['status', '--porcelain', PAGE],
+      ],
+    );
+    expect(pair.rifty).toEqual(pair.git);
+    const gone = await session(
+      (r) => beside(r).git('rm', '-q', 'app/s/page.tsx').write(PAGE, '2\n').git('add', PAGE),
+      [['diff', '--cached', '--name-only', '--', PAGE]],
+    );
+    expect(gone.rifty).toEqual(gone.git);
+  });
+
   it('a pattern that fits another name too is refused before anything is written', async () => {
     const lines: [setup: (r: Repo) => Repo, line: string[]][] = [
       [dirty, ['add', PAGE]],
       [clean, ['rm', PAGE]],
-      [dirty, ['diff', '--stat', '--', PAGE]],
       [dirty, ['checkout', '--', PAGE]],
       [dirty, ['checkout', PAGE]],
       [dirty, ['restore', PAGE]],
       [staged, ['restore', '--staged', PAGE]],
-      [dirty, ['status', '--porcelain', PAGE]],
       [dirty, ['commit', '-qm', 'c', PAGE]],
       [staged, ['reset', PAGE]],
     ];
@@ -140,11 +154,6 @@ describe('names with brackets, beside git', () => {
     [users('r'), ['commit', '-qm', 'c', USER], 'commit.glob-pathspec'],
     [users('r'), ['log', '--format=%s', '--', USER], 'log.glob-pathspec'],
     [(r) => ignoredBeside(r).write(PAGE, '2\n'), ['add', '-f', '--', PAGE], 'add.glob-pathspec'],
-    [
-      (r) => beside(r).git('rm', '-q', 'app/s/page.tsx').write(PAGE, '2\n').git('add', PAGE),
-      ['diff', '--cached', '--name-only', '--', PAGE],
-      'diff.glob-pathspec',
-    ],
   ];
   for (const [setup, line, named] of WIDER)
     it(`git ${line.join(' ')} takes more: refused by name`, async () => {

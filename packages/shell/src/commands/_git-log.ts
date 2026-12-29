@@ -14,7 +14,7 @@ import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
 import { dateFormatter } from './_git-date.ts';
 import { isNotFound } from './_git-errors.ts';
 import { GitUsageError } from './_git-options.ts';
-import { assertNoPattern, logPath } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed, logPath } from './_git-pathspec.ts';
 import {
   NAMED,
   type Pretty,
@@ -474,6 +474,44 @@ export async function doStashList(
     }
     const shown = entries.slice(skip, depth < 0 ? undefined : skip + depth);
     await writeEntries(shown, pretty, ctx);
+    return 0;
+  } catch (error) {
+    return renderCheckoutOrFatal(error, ctx);
+  }
+}
+
+/** `show` selects the commit before filtering its files. `log -1 -- path` can walk past it. */
+export async function showNames(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  map: PathspecMapper,
+): Promise<number> {
+  try {
+    const before = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined);
+    for (const flag of before)
+      if (flag.startsWith('-') && !/^(?:--name-only|-z|--(?:pretty|format)=.*)$/.test(flag))
+        throw new NotImplementedError(`git.show.${flag.replace(/^--?/, '').split('=')[0]}`);
+    const plan = parseLog(args, (await g.getConfig('format.pretty')) ?? 'medium');
+    if (plan.words.length > 1) throw new NotImplementedError('git.show.args');
+    for (const file of plan.files) assertNoPattern(file, 'show');
+    const [word = 'HEAD'] = plan.words;
+    if (word.includes('..')) throw new NotImplementedError('git.show.range');
+    // Of a tree or a file git shows the contents, of an annotated tag its text first.
+    if (word.includes(':')) throw new NotImplementedError('git.show.object');
+    const object = await g.resolveObjectRevision(word);
+    const [commit] = await g.log({ ref: word, depth: 1 });
+    if (!commit) throw new NotImplementedError('git.show.object');
+    if (commit.oid !== object) throw new NotImplementedError('git.show.tag');
+    if (commit.parents.length > 1) throw new NotImplementedError('git.show.combined');
+    await assertOnlyNamed(g, 'show', plan.files, map, {
+      revisions: [commit.oid, ...commit.parents],
+    });
+    const files = await g.changedFiles(commit.parents[0], commit.oid, plan.files.map(map), false);
+    if (plan.files.length > 0 && files.length === 0) return 0;
+    const names = changesText(files, plan.changes, await pageOf(g, ctx), plan.z);
+    if (plan.style === 'format:' || plan.style === '') ctx.stdout.write(names);
+    else await writeEntries([commit], await prettyFor(g, plan, ctx), ctx, () => names);
     return 0;
   } catch (error) {
     return renderCheckoutOrFatal(error, ctx);

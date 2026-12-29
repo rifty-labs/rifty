@@ -1,0 +1,2 @@
+- A file or directory written while the program has a fake `Date` in place gets the machine's time, as in Node: it got the fake one.
+- Where a program shares its thread with the project's storage (no-COI), one that had a fake `queueMicrotask` in place while it wrote a file does not stop the saving of later writes to disk.

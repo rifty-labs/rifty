@@ -22,8 +22,8 @@ const unknown = (word: string, first: boolean): GitUsageError =>
 /** `main`, `^main`, `a..b`, `a...b`. */
 async function isRevision(g: Git, word: string): Promise<boolean> {
   const [, left, right] = /^(.*?)\.{2,3}(.*)$/.exec(word) ?? [];
-  // Only dots: the directory above.
-  if (left === '' && right === '') return false;
+  // The directory above.
+  if (word === '..') return false;
   const sides = left === undefined ? [word.replace(/^\^/, '')] : [left || 'HEAD', right || 'HEAD'];
   for (const side of sides) {
     const known = await g.resolveObjectRevision(side).then(
@@ -40,10 +40,18 @@ async function isRevision(g: Git, word: string): Promise<boolean> {
   return true;
 }
 
-/** The two commits `git diff a..b` compares; of `a...b` the first is where the two parted. */
-export async function rangeOf(g: Git, word = ''): Promise<[string, string] | undefined> {
+/** The two commits `git diff a..b` compares; of `a...b` the first is where the two parted. `dashed`: it is no file. */
+export async function rangeOf(
+  g: Git,
+  dashed: boolean,
+  word = '',
+): Promise<[string, string] | undefined> {
   const [, left = '', dots, right = ''] = /^(.*?)(\.{2,3})(.*)$/.exec(word) ?? [];
-  if (dots === undefined || !(await isRevision(g, word))) return undefined;
+  if (dots === undefined) return undefined;
+  if (!(await isRevision(g, word))) {
+    if (dashed) throw new GitUsageError(`bad revision '${word}'`, 128);
+    return undefined;
+  }
   const [one, two] = [left || 'HEAD', right || 'HEAD'];
   return [dots === '...' ? await g.mergeBase(one, two) : one, two];
 }

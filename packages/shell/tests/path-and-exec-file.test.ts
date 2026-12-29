@@ -368,14 +368,14 @@ describe('child_process lookup (execvp)', () => {
   const kind = (lookup: ChildCommandLookup) =>
     lookup.kind === 'error' ? lookup.code : lookup.kind;
 
-  it("sh in /bin or /usr/bin is this shell; bash is absent; the shell's commands are named refusals", () => {
+  it("sh and bash in /bin or /usr/bin run as programs; the shell's commands are named refusals", () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({ '/mine/ls': NODE_BIN });
     const commands = createShellChildCommands({ fileSystem: () => fs });
     expect(kind(commands.lookup('sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('/bin/sh', ['-c', 'true'], at()))).toBe('program');
     expect(kind(commands.lookup('/usr/bin/sh', ['-c', 'true'], at()))).toBe('program');
-    expect(kind(commands.lookup('bash', ['-c', 'true'], at()))).toBe('ENOENT');
+    expect(kind(commands.lookup('bash', ['-c', 'true'], at()))).toBe('program');
     // The shell's own commands, started as programs (parity shell-command-program).
     expect(kind(commands.lookup('echo', ['x'], at()))).toBe('program');
     expect(kind(commands.lookup('git', ['status'], at({ PATH: '/usr/bin' })))).toBe('program');

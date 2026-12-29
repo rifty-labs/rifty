@@ -1,0 +1,10 @@
+{
+  "name": "fake-clocks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sinon": "22.1.0",
+    "supertest": "7.3.2",
+    "vitest": "5.1.2"
+  }
+}

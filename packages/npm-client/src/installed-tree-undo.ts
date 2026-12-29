@@ -1,12 +1,12 @@
 /** Puts `node_modules` back as it was when an install script fails (npm's rollback). */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import type { InstallScriptHost } from './install-scripts.ts';
 import {
   type PreparedInstallPackage,
   normalizePackageBinSource,
   packageBinPath,
 } from './linker.ts';
+import type { TreeRemover } from './tree-remover.ts';
 
 export interface TreeUndo {
   /** Moves a package, or an entry inside one, aside instead of removing it; as in npm, the commands
@@ -26,11 +26,11 @@ const PACKAGE = /^((?:.*\/)?node_modules)\/(?:@[^/]+\/)?[^/]+/;
 export async function treeUndo(
   vfs: Vfs,
   cwd: string,
-  host: Pick<InstallScriptHost, 'rename' | 'remove'>,
-  incoming: readonly PreparedInstallPackage[],
+  remover: TreeRemover,
+  incoming: readonly Pick<PreparedInstallPackage, 'relativePath'>[],
 ): Promise<TreeUndo> {
   const at = (path: string) => joinPath(cwd, path);
-  const remove = (path: string) => host.remove(at(path));
+  const { remove } = remover;
   const hadTree = await vfs.exists(at('node_modules'));
   const names = async (dir: string) => (await vfs.readdir(at(dir))).map(({ name }) => name);
   /** `exists` follows a link: one to nothing is there too. */
@@ -63,7 +63,7 @@ export async function treeUndo(
   /** What was in a directory some of whose entries went. */
   const emptied = new Map<string, ReadonlySet<string>>();
   const move = async (path: string, aside: string) => {
-    await host.rename(at(path), at(aside));
+    await remover.move(path, aside);
     moves.push([path, aside]);
   };
   const commandsOf = async (pkg: string, nodeModulesDir: string): Promise<readonly string[]> => {
@@ -100,10 +100,14 @@ export async function treeUndo(
       await move(path, aside);
     },
     async undo() {
-      if (!hadTree) return remove('node_modules');
-      for (const [path, aside] of moves.reverse()) {
-        await remove(path);
-        if (aside !== null) await host.rename(at(aside), at(path));
+      if (!hadTree) await remover.removeModules();
+      const back = moves.reverse().filter(([path]) => hadTree || !path.startsWith('node_modules/'));
+      // First what is new: once a link is back in its place, a path below it is the directory's.
+      for (const [path, aside] of back) if (aside === null) await remove(path);
+      for (const [path, aside] of back) {
+        if (aside === null) continue;
+        await (path === 'node_modules' ? remover.removeModules() : remove(path));
+        await remover.move(aside, path);
       }
       for (const [dir, before] of emptied)
         for (const name of await names(dir)) if (!before.has(name)) await remove(`${dir}/${name}`);

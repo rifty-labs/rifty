@@ -4,7 +4,7 @@ import { byBytes } from './branch.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { pathOf } from './history.ts';
 import { countLines, isBinary } from './line-count.ts';
-import type { BracketPath } from './types.ts';
+import type { BracketPath, PathPicker } from './types.ts';
 import type { BlobRef } from './worktree-entry.ts';
 
 type Repo = { fs: GitFs; dir: string; cache: object };
@@ -25,16 +25,23 @@ async function changedLeaves(
   repo: Repo,
   from: string | undefined,
   to: string,
-  paths: readonly (string | BracketPath)[],
+  paths: readonly (string | BracketPath)[] | PathPicker,
   visit: (path: string, old?: Leaf, now?: Leaf) => Promise<void> | void,
 ) {
-  const under = paths.map(pathOf);
-  const takes = (file: string): boolean =>
-    under.length === 0 ||
-    under.some(({ names, directory }) => {
-      const path = names.join('/');
-      return path === '' || (file === path && !directory) || file.startsWith(`${path}/`);
-    });
+  const under = typeof paths === 'function' ? [] : paths.map(pathOf);
+  const takes: PathPicker =
+    typeof paths === 'function'
+      ? paths
+      : (file, submodule) =>
+          under.length === 0 ||
+          under.some(({ names, directory }) => {
+            const path = names.join('/');
+            return (
+              path === '' ||
+              (file === path && (!directory || submodule)) ||
+              file.startsWith(`${path}/`)
+            );
+          });
   const tree = async (at: string): Promise<string> =>
     (await git.readCommit({ ...repo, oid: at })).commit.tree;
   const list = async (at: Leaf | undefined): Promise<Map<string, TreeEntry>> => {
@@ -49,9 +56,7 @@ async function changedLeaves(
         await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
     const [old, now] = [before, after].map((leaf) =>
-      leaf && leaf.type !== 'tree' && takes(leaf.type === 'commit' ? `${path}/` : path)
-        ? leaf
-        : undefined,
+      leaf && leaf.type !== 'tree' && takes(path, leaf.type === 'commit', true) ? leaf : undefined,
     );
     if (old || now) await visit(path, old, now);
   };
@@ -65,7 +70,7 @@ export async function changedPairs(
   repo: Repo,
   from: string | undefined,
   to: string,
-  paths: string[],
+  paths: string[] | PathPicker,
 ) {
   const pairs: { filepath: string; before: BlobRef | undefined; after: BlobRef | undefined }[] = [];
   await changedLeaves(repo, from, to, paths, (filepath, old, now) => {
@@ -81,7 +86,7 @@ export async function changedFiles(
   { fs, dir, cache }: Repo,
   from: string | undefined,
   to: string,
-  paths: readonly (string | BracketPath)[],
+  paths: readonly (string | BracketPath)[] | PathPicker,
   counted: boolean,
 ): Promise<FileStat[]> {
   // Wrapped once: isomorphic-git would do it for every object.

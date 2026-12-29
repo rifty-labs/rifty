@@ -4,6 +4,7 @@
  * posts to the page. One ear a page: from its first bridge until the last one and its exchanges are over.
  */
 import { openHostBroadcastChannel } from '@riftydev/io';
+import { clearInterval, setInterval } from '@riftydev/io/internal/timers';
 import { type FrameChannel, openFramesBy } from './port-knock.ts';
 
 /** The page's word: opens `name`, posts `frame`, has `echo` back, closes; without an `id` the ear may go. */

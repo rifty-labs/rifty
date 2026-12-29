@@ -1,0 +1,1 @@
+- Storage at the root of the origin (no `namespace`) does not take the reply files of child processes for an old layout.
