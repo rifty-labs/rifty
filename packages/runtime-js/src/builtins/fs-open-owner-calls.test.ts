@@ -95,7 +95,10 @@ it('every set of flags on a path with no link: the owner answers, never the sepa
   for (const access of [C.O_WRONLY, C.O_RDWR])
     for (let set = 0; set < 32; set++)
       for (const path of ['/p/f', '/p/d', '/p/new', '/p/none/x', '/p/f/x', '/p/a..b']) {
-        const flags = bits.reduce((all, bit, i) => (set & (1 << i) ? all | bit : all), access);
+        const flags = bits.reduce<number>(
+          (all, bit, i) => (set & (1 << i) ? all | bit : all),
+          access,
+        );
         fs.rmSync('/p/new', { force: true });
         fs.rmSync('/p/a..b', { force: true });
         log.length = 0;
