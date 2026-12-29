@@ -15,6 +15,7 @@ function outsideServer() {
     }
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     if (req.url === '/echo') return req.pipe(res);
+    if (req.url === '/moved') return res.writeHead(302, { location: '/closed' }).end();
     const { authorization } = req.headers;
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ path: req.url, authorization }));
@@ -27,6 +28,10 @@ undici post sent
 no CORS TypeError ORIGIN: Failed to fetch
 discord.js {"path":"/v10/users/@me","authorization":"Bot token"}
 bytes HTTP/1.1 200 OK, true, HTTP/1.1 200 OK, true
+`;
+const NO_CORS = `fetch /closed TypeError fetch failed | no answer from ORIGIN can be read
+fetch /moved TypeError fetch failed | no answer from ORIGIN can be read
+RIFTY_FETCH_FAILED fetch: no answer from ORIGIN
 `;
 
 // COI Workbench terminal; the no-COI twin: tests/no-coi/no-coi-byte-clients.spec.ts.
@@ -52,6 +57,7 @@ test('undici, discord.js and raw sockets speak HTTP/1.1 as in Node', async ({ pa
       // Without the table of ports nothing tells one holder from the next.
       'node rebound.mjs': 'no answer\n',
       [`node outside.mjs ${outsideOrigin(`http://localhost:${port}`)}`]: OUTSIDE,
+      [`node no-cors.mjs ${outsideOrigin(`http://localhost:${port}`)}`]: NO_CORS,
     };
     for (const [line, output] of Object.entries(commands)) {
       const run = await execLine(page, line);
