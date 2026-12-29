@@ -4,6 +4,62 @@ import { gotoHarness } from './fixtures.ts';
 // An unmounted xterm has no viewport. Its scrollLines is a no-op in Node.
 const update = '[dev] rebuilt /components/section/controls.tsx';
 
+test('an unmeasurable panel retains its terminal columns and the cursor inside an edit', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await page.addStyleTag({ path: 'apps/playground/node_modules/@xterm/xterm/css/xterm.css' });
+  const mount = await page.evaluateHandle(
+    async (root) => {
+      const { RiftyTerminal } = await import(`/@fs${root}/packages/terminal/src/index.ts`);
+      const el = document.createElement('div');
+      el.id = 'transient';
+      el.style.cssText = 'width:540px;height:120px';
+      document.body.append(el);
+      const sizes: number[][] = [];
+      const term = new RiftyTerminal({
+        onInput: () => {},
+        onResize: (cols: number, rows: number) => sizes.push([cols, rows]),
+        webgl: false,
+      });
+      term.mount(el);
+      term.replaceLine('echo value', 5);
+      await term.snapshotBufferSettled();
+      return { term, el, sizes };
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  try {
+    const line = page.locator('#transient .xterm-rows > div').filter({ hasText: /^> / });
+    await expect(line).toContainText('> echo value');
+    const first = await mount.evaluate(({ term }) => [term.cols, term.rows]);
+    for (const [width, height] of [
+      [0, 120],
+      [540, 0],
+      [620, 140],
+    ]) {
+      const result = await mount.evaluate(
+        async ({ el, term }, size) => {
+          el.style.width = `${size.width}px`;
+          el.style.height = `${size.height}px`;
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          );
+          return [term.cols, term.rows];
+        },
+        { width, height },
+      );
+      if (!width || !height) expect.soft(result).toEqual(first);
+      else expect.soft(result[0]).toBeGreaterThan(first[0]!);
+    }
+    expect.soft(await mount.evaluate(({ sizes }) => sizes)).not.toContainEqual([2, first[1]]);
+    await page.keyboard.insertText('new-');
+    await expect(line).toContainText('echo new-value', { timeout: 1500 });
+  } finally {
+    await mount.evaluate(({ term }) => term.dispose());
+  }
+});
+
 test('playground terminals use normal character widths again after a narrow split', async ({
   page,
 }) => {

@@ -629,13 +629,13 @@ body {
     gap: 0 10px;
     padding-inline: 12px;
   }
-  .rf-header[data-tools="true"] + .rf-shell {
-    --rf-tabbar-h: 40px;
-    --rf-consolehead-h: 36px;
-  }
-  .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
-    inset-block: 5px;
-  }
+}
+.rf-header[data-tools="true"] + .rf-shell {
+  --rf-tabbar-h: 40px;
+  --rf-consolehead-h: 36px;
+}
+.rf-header[data-tools="true"] + .rf-shell .rf-terminal {
+  inset-block: 5px;
 }
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
@@ -1639,9 +1639,6 @@ body {
 }
 .rf-terminal {
   position: absolute;
-  /* Before the shell's ResizeObserver runs, the old preview can use the whole
-     grid. A zero-width xterm viewport resets native scrollTop to the start. */
-  min-inline-size: 2ch;
   /* Inset (not padding) so xterm FitAddon sees the already-trimmed box:
      FitAddon reads parent height minus the .xterm element's own padding (0),
      ignoring padding on the mount container. */
@@ -1651,6 +1648,10 @@ body {
   font-size: 13px;
   line-height: 18px;
   overflow: hidden;
+}
+.rf-terminal .xterm {
+  /* Keep scrollTop while the outer mount reports its actual zero width to fit. */
+  min-inline-size: 2ch;
 }
 .rf-terminal .xterm,
 .rf-terminal .xterm-helper-textarea {

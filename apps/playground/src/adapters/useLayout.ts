@@ -74,7 +74,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
     const temporaryRail = splitWithRail && focus() === 'split';
     const side = temporaryRail ? RAIL_WIDTH : preferredSide;
-    const available = columns - side;
+    // Size all tracks from one measurement. A new window width with the old
+    // sidebar and preview can shrink xterm to just a few cells before resize.
+    const workspace = width - side - chat - (side ? 1 : 0);
+    const available = workspace - 1;
     // Below the side-by-side threshold Split shares a row between the two outputs.
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
     const outputRow = optionalSplit && focus() === 'split' && hasPreview();
@@ -92,6 +95,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     return {
       chat,
       side,
+      workspace,
       maxSidebar,
       maxPreview,
       maxConsole,

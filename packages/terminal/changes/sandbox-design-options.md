@@ -5,5 +5,6 @@
   cursor to keep newly wrapped output visible. Scrolled history stays put.
 - Characters keep their cell widths when the browser loads a new font
   subset after the first prompt.
+- Hiding a terminal during a layout change preserves the input cursor.
 - Hosts can vary `fontFamily`, `fontSize` and `letterSpacing` with viewport width and choose xterm's
   `cursorInactiveStyle` without changing the default appearance.

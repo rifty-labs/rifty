@@ -17,7 +17,7 @@
   isolation: isolate;
   flex: 1;
   display: grid;
-  grid-template-columns: var(--rf-sidebar-w) min(1px, var(--rf-sidebar-w)) minmax(0, 1fr) var(
+  grid-template-columns: var(--rf-sidebar-w) min(1px, var(--rf-sidebar-w)) var(--rf-workspace-w) var(
       --rf-chat-w
     );
   grid-template-rows: minmax(0, 1fr);

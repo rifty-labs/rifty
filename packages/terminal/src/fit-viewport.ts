@@ -58,8 +58,11 @@ export function fitViewport(
   fonts?.addEventListener('loadingdone', loaded);
   return {
     fit() {
+      // A hidden mount would fit to 2 × 1 and clamp the cursor inside an edit.
+      const mount = term.element?.parentElement;
+      if (!mount?.clientWidth || !mount.clientHeight) return;
       if (term.buffer.active.type === 'normal') release();
-      const width = term.element?.parentElement?.clientWidth ?? 0;
+      const width = mount.clientWidth;
       if (typeof metrics.fontFamily === 'function') {
         const family = metrics.fontFamily(width);
         if (term.options.fontFamily !== family) term.options.fontFamily = family;

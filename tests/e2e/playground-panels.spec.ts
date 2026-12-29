@@ -21,7 +21,7 @@ test('a late Cyrillic font preserves terminal cell widths and word selection', a
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await openShellTerminal(page);
   await runTerminalLineSettled(page, 'echo WWWWWWWWW');
-  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded');
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -41,7 +41,13 @@ test('a late Cyrillic font preserves terminal cell widths and word selection', a
   } finally {
     release();
   }
-  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded');
+  expect(
+    await word.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return document.fonts.check(`${style.fontSize} ${style.fontFamily}`, 'Кириллица');
+    }),
+  ).toBe(true);
   const bounds = (el: Element) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -54,6 +60,31 @@ test('a late Cyrillic font preserves terminal cell widths and word selection', a
   await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
   await page.keyboard.press('Control+c');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Кириллица');
+});
+
+test('a partially typed command survives the transition from desktop to a compact header', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await openShellTerminal(page);
+  const terminal = page.getByTestId('terminal');
+  await terminal.click();
+  await page.keyboard.insertText('echo before-after');
+  const rows = terminal.locator('.xterm-rows > div');
+  await expect(rows.filter({ hasText: 'echo before-after' })).toBeVisible();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+  for (const width of [799, 760, 800, 720, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(terminal).toBeInViewport();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('preview')).toBeVisible();
+  }
+  await page.keyboard.insertText('resize-');
+  await expect(rows.filter({ hasText: '> echo before-resize-after' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(rows.filter({ hasText: /^before-resize-after$/ })).toBeVisible();
 });
 
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {

@@ -164,6 +164,7 @@ export function PlaygroundWorkspace(props: {
       data-chat={props.hasChat ? 'open' : 'closed'}
       style={{
         '--rf-sidebar-w': `${sizes().side}px`,
+        '--rf-workspace-w': `${sizes().workspace}px`,
         '--rf-preview-w': `${sizes().preview}px`,
         '--rf-console-h': `${sizes().bottom}px`,
         '--rf-chat-w': `${sizes().chat}px`,
