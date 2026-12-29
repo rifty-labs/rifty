@@ -40,8 +40,16 @@ writes it saw done, reported `false`). A dev server's own case did not show it (
 rounds on each side, head 1290012fde and main ed695c133b: a program that forks a listening, `fs.watch`ing child, idle
 and with 1 or 50 files saved at the call; `vite`, which listens in the owner's realm; `npm run dev`): the same port
 every time, no `EADDRINUSE`, the first port free at most 10 ms after the call on both. How many rounds caught the
-child waiting was not read; `restart()` leaves it only ms. Ended ahead of the owner's own end they would
+child waiting was not read; `restart()` leaves it only ms. A `listen`
+elsewhere waits for a silent holder up to 30 s (`net/src/cross-realm/port-claim.ts`), so by the code such a hold makes
+the next start later, not refused; the second delta review's 6 restarts of 6, one polling files every 5 ms, came up in
+375–482 ms. Ended ahead of the owner's own end they would
 meet ADR-0548's retention: the same measurement as below.
+
+First step of PR 2 (manager, 2026-12-29), an idea not tried: at the last flush's answer, before the owner ends
+itself, #2018's "ended" mark goes into the waiting children's reply files, with no `terminate()`: a waiting child wakes
+and its Worker can go at once. To measure (ADR-0548): `page.workers()` back at its count from before the start after
+repeated stop and start, children waiting at each stop.
 
 What would close it: one state "past the stop no serving", the children's and the owner's. The owner ends
 its children at the stop, before the barrier, with ADR-0548's retention of nested Workers measured by a

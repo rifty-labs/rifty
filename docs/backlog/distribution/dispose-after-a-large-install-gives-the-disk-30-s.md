@@ -17,6 +17,11 @@ What should bound the final flush of `restart()`, `stopResident()` and `dispose(
   already counts its settled writes for an observer (`observeFlushProgress`, ADR-0359); the page asks for none.
 - **A bound the caller supplies,** the 30 s its default.
 
+Neither is enough alone. The store has a bound of its own: a batch is reported failed 30 s after its start
+(`PERSIST_OPERATION_REPORT_TIMEOUT_MS`, `opfs-drain-scheduler.ts`), and the flush then answers a failure, whatever the
+page would wait. And the progress counted is a whole batch, whose size behind a running commit has no limit: "30 s
+from the last progress" cannot tell a long batch from a disk that stands still.
+
 Either changes or adds to a number the README documents: the owner's decision. Whoever takes it re-takes the
 numbers below first: the branch `t3/replica-delete-rename-cost` (in flight 2026-12-29) removes two costs from
 the save itself that grow with the square of the tree, removal and rename.
@@ -32,8 +37,10 @@ CPU profile, on a loaded machine (load 21–55); the evidence is on the homeserv
 
 - Excalidraw, pnpm 11.28: of the owner thread's 473 s, 294 went to saving (digests 89, records 84, capture and
   commit 42, encoding 40, the native write 39).
-- In that install two twin deliveries (`twin.ensure`, which saves the twin and waits for it) took 60.9 s together,
-  the longer 33.5 s, so the other 27.4 s.
+- In that install two twin deliveries (`twin.ensure`) took 60.9 s together, the longer 33.5 s, so the other 27.4 s.
+  Not the save alone: it also downloads the twin (`npm-client/src/twin-delivery.ts`). Both failed, `twin cache
+  persistence failed`, and the install exited 1 (`pe.txt`): the flush they wait for reported a failure. Its cause is
+  not in the files; the store's own 30 s would explain it, a guess.
 
 Adjacent, not the same: `vfs/replica-writer-back-pressure.md` (how large one batch grows behind a commit),
 `distribution/restart-loses-writes-after-flush-answer.md` (writes made after the flush was asked).

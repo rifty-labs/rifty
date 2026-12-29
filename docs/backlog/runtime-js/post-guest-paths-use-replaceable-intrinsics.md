@@ -364,8 +364,13 @@ Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes
 (`client.ts` tests `'found' in` its walk result): `existsSync('<root>/missing')` `true`, the owner's and Node's `false`.
 
 **The replica's drain** (PR #1827 delta review, 2026-12-29, Node, the real store over native-handle stand-ins):
-the store of the no-COI owner shares the program's realm. What a dead program's scheduler could hold is
-captured at load (ADR-0697, corrections). Read at the call, synchronous, the program alive or dead alike, as before that PR: a
+the store of the no-COI owner shares the program's realm. The globals a dead program's scheduler could hold are
+captured at load (ADR-0697, corrections); two members of prototypes are not (the PR's second delta review, Chromium,
+one run each). `Promise.prototype.then` put on the program's `setImmediate`, 50 files unsaved, `stopResident()`:
+30 107 ms, `true`, none on disk (the same patch in Node with the program alive: 31 ms, 5 of 5 written). A
+`MessagePort.prototype.onmessage` that does nothing (`vfs/src/turns.ts`), 3000 files: 30 145 ms, `true`; by the code the
+same with the program alive. zone.js 176 ms and bluebird 242 ms, both `false`. Not closed by `await` alone:
+`Promise.all`/`race`/`allSettled` and a promise returned from an async function call the live `then`. Read at the call, synchronous, the program alive or dead alike, as before that PR: a
 throwing `JSON.stringify`, `Map` or `Uint8Array` fails the commit at once, `flush()` reports 1 failure; a throwing
 `Array.prototype.map` loses the write and `flush()` reports 0 failures (`admitBatch` settles the batch
 unrecorded, `opfs-drain-scheduler.ts`).

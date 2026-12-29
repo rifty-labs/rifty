@@ -382,7 +382,7 @@ require('node:http').createServer((q, s) => {
     cli,
     `
     const resident = await start();
-    ${hold(2500)}
+    ${hold(4500)}
     await (await fetch(resident.previewUrl)).text();
     const t0 = performance.now();
     let disposedMs = -1;

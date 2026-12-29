@@ -150,11 +150,15 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   above: no `ended`, the page terminates at the vfs's report or its own 30 s, and until the browser has ended
   the thread the next Worker hears `waiting-for-storage-writer`. It then opens the last committed HEAD: a
   batch cut before its HEAD is not there at all, never in part.
-- 2026-12-29 (delta review) — **past the death nothing on the way stop → seal → flush → answer waits on what
-  the dead program can hold.** Its scheduler ends with it, and a global it replaced may run on that scheduler:
+- 2026-12-29 (delta review) — **past the death the way stop → seal → flush → answer does not wait on the
+  globals a dead program replaced.** Its scheduler ends with it, and a global it replaced may run on that scheduler:
   bluebird as `Promise` hung the flush to the 30 s total. The drain, the codec, the replica store, `turns.ts`
   and the stop keep the realm's `Promise`, timers, `queueMicrotask`, `MessageChannel`, `performance.now` and
-  digest from their load; `await` is the engine's. What the path still reads at the call is synchronous
+  digest from their load; `await` is the engine's. Left: two members of prototypes, read at the call.
+  `Promise.prototype.then` (the combinators and an async function's returned promise call it too) put on the
+  program's own scheduler, and a `MessagePort.prototype.onmessage` that does nothing, hang the flush to the 30 s
+  total: `true`, the writes lost. No package known does either (backlog
+  `post-guest-paths-use-replaceable-intrinsics`). What the path still reads at the call is synchronous
   (`JSON`, `Map`, `Uint8Array`, …): replaced, it fails the flush at once, dead program or alive (backlog
   `post-guest-paths-use-replaceable-intrinsics`).
 - 2026-12-29 (delta review) — **beside a command the report is `true` by the page's count, read once at the
