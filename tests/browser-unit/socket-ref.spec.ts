@@ -9,7 +9,7 @@ const PROGRAM = fileURLToPath(new URL('../fixtures/socket-ref.cjs', import.meta.
 test("socket.unref() lets a program end before another process's server answers", async ({
   page,
 }) => {
-  const node = execFileSync(process.execPath, [PROGRAM], { encoding: 'utf8' });
+  const node = execFileSync(process.execPath, [PROGRAM], { encoding: 'utf8', env: {} });
   expect(node).toContain('\nunref: 0 true exit\n');
   await gotoHarness(page);
   await bootOwner(page, {

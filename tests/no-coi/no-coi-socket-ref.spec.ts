@@ -9,7 +9,7 @@ const PROGRAM = fileURLToPath(new URL('../fixtures/socket-ref.cjs', import.meta.
 test("no-COI: socket.unref() lets a program end before another process's server answers", async ({
   page,
 }) => {
-  const node = execFileSync(process.execPath, [PROGRAM], { encoding: 'utf8' });
+  const node = execFileSync(process.execPath, [PROGRAM], { encoding: 'utf8', env: {} });
   await page.goto('/no-coi-harness.html');
   const end = await page.evaluate(
     async ({ root, program }) => {
