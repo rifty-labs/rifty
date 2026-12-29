@@ -1,0 +1,1 @@
+- A WebSocket of a preview page or of its Worker that sends a Blob and calls `close()` before the Blob is read now delivers the Blob and every message after it before Close, as Chromium does; the server got only Close, and the page a clean `1005`. A Blob that cannot be read fails the socket at both ends (`error`, `1006`), as in Chromium, instead of closing it clean.

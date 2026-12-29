@@ -248,11 +248,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     socket.__sendQueue.push(data);
     drainSendQueue(socket);
   }
+  // close() enters CLOSING at once; its Close goes out behind the sends taken before it (Chromium).
   function drainSendQueue(socket) {
     if (socket.__sendPumping) return;
     socket.__sendPumping = true;
     while (socket.__sendQueue.length) {
-      if (socket.readyState !== RiftyBridgeWebSocket.OPEN || !socket.__activeChannel) {
+      if (!socket.__activeChannel) {
         socket.__sendPumping = false;
         return;
       }
@@ -262,15 +263,17 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
           socket.__sendQueue.shift();
           socket.bufferedAmount -= item.size;
           socket.__sendPumping = false;
-          if (socket.readyState === RiftyBridgeWebSocket.OPEN && socket.__activeChannel) {
+          if (socket.__activeChannel) {
             socket.__activeChannel.postMessage({ type: 'msg', cid: socket.__cid, data: buffer });
           }
           drainSendQueue(socket);
         }, function () {
           socket.__sendPumping = false;
-          if (socket.readyState !== RiftyBridgeWebSocket.OPEN) return;
-          emit(socket, new Event('error'));
+          if (!socket.__activeChannel) return;
+          // Failed as Chromium fails it: the server loses the connection, nothing behind the Blob goes.
+          socket.__activeChannel.postMessage({ type: 'close', cid: socket.__cid, code: 1006, from: 'client' });
           socket.readyState = RiftyBridgeWebSocket.CLOSED;
+          emit(socket, new Event('error'));
           emit(socket, makeCloseEvent(1006, 'failed to read Blob websocket payload', false));
           socket.__cleanup();
         });
@@ -281,6 +284,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       socket.__activeChannel.postMessage({ type: 'msg', cid: socket.__cid, data: item });
     }
     socket.__sendPumping = false;
+    if (socket.__closeFrame) socket.__sendClose();
   }
   function emit(socket, event) {
     var handler = socket['on' + event.type];
@@ -343,6 +347,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__closeTimer = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
+      this.__closeFrame = null;
       this.__onMessage = (e) => this.__handleMessage(e);
       this.__over = new AbortController();
       this.__opening = true;
@@ -481,18 +486,16 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       if (this.readyState > RiftyBridgeWebSocket.OPEN) return;
       this.readyState = RiftyBridgeWebSocket.CLOSING;
-      var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
-      for (var i = 0; i < targets.length; i++) {
-        targets[i].postMessage({
-          type: 'close',
-          cid: this.__cid,
-          code: code,
-          reason: reason,
-          from: 'client'
-        });
-      }
+      this.__closeFrame = { type: 'close', cid: this.__cid, code: code, reason: reason, from: 'client' };
+      if (!this.__opening) return void drainSendQueue(this);
+      this.__sendClose();
       // Its cleanup tells a server that ponders the upgrade.
-      if (this.__opening) return void setTimeout(() => this.__lost());
+      setTimeout(() => this.__lost());
+    }
+    __sendClose() {
+      var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
+      for (var i = 0; i < targets.length; i++) targets[i].postMessage(this.__closeFrame);
+      this.__closeFrame = null;
       // As long as Chromium waits. A peer that named no realm may be gone: 'close' has to come.
       this.__closeTimer = setTimeout(() => {
         if (this.readyState === RiftyBridgeWebSocket.CLOSING) this.__lost();
