@@ -454,8 +454,7 @@ function holdNetwork(
     : undefined;
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
-  const holdRead =
-    child && (() => child && holdWhileRefed(socket, () => holdHostIo(child, 'TCPSocketWrap')));
+  const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
   const headers = holdRead?.();
   let released = false;
   const release = (): void => {

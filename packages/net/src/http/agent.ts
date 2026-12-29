@@ -121,10 +121,10 @@ function maybeEnableKeylog(this: Keyed, eventName: unknown): void {
   for (const s of sockets) s.on('keylog', this[kOnKeylog] as never);
 }
 
-/** `_http_agent.js:609` */
 /** Waiting requests that in Node get the freed socket itself, `unref()`ed as it is. */
 const unrefed = new WeakSet<AgentRequest>();
 
+/** `_http_agent.js:609` */
 function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: AgentSocket): void {
   if (unrefed.delete(req)) socket.unref?.();
   req.onSocket(socket);
