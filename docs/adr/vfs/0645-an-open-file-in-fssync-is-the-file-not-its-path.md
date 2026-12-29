@@ -50,8 +50,13 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 - `cp` over a file still writes in place, so its fds stay `ENOENT` (`runtime-js/fs-cp-replaced-file-identity`). WASI's
   fds keep their own image (`runtime-wasi/wasi-fd-write-by-range`).
 - `FsSync` breaks: every implementation gains the method. `fs.open`/`fs.fdRead`/`fs.fdWrite`/`fs.fd` join the RPC.
-- `w` takes the file, then empties it by handle. Looking at the path, creating and taking are still
-  separate steps at the owner (`runtime-js/fs-open-create-in-one-step`).
+- `w` takes the file, then empties it by handle.
+- Correction 2026-12-29: a guest's open for writing is one exchange: `fs.open` with `write` looks at the path, creates or
+  empties, and takes the file in one turn of the owner, under the guard asked as for the separate calls. The owner does it for a
+  plain file or a free name; for the rest (a link, a directory, any refusal before a change) it answers `null`, having
+  changed nothing and asked no guard, and the guest's separate calls give today's answer: one walk of links, one order of
+  errors, for one exchange more. A refusal after that is the program's error, never retried. Through a link the steps stay
+  separate (`runtime-js/fs-open-create-in-one-step`). The request goes between Workers of one build, nothing keeps it.
 
 ## Alternatives rejected
 

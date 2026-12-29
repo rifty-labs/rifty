@@ -1,0 +1,1 @@
+- A program's open of a file for writing in the project, `/tmp`, its home or `/usr/local` is one round trip to the owner Worker instead of two to five: `npm install` and `npm ci` write their files faster.
