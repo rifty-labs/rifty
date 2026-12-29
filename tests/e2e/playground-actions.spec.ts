@@ -56,7 +56,7 @@ test('the compact port and isolation label remain legible alongside the same pre
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
     expect.soft(await open.innerText()).toMatch(/preview in new tab/i);
-    expect.soft(await page.locator('.rf-statusbar').innerText()).toContain('Isolated');
+    expect.soft(await page.locator('.rf-statusbar').innerText()).toMatch(/Cross-origin isolated/i);
   }
 });
 
@@ -122,7 +122,9 @@ test('the project name stays readable above file tabs on small screens', async (
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// narrow\n');
-  await expect(page.locator('.rf-status__unsaved')).toBeVisible();
+  await expect(
+    page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
+  ).toBeVisible();
   for (const width of [320, 390, 450, 480, 560, 581, 620, 720, 761, 780, 800, 851, 961]) {
     await page.setViewportSize({ width, height: 740 });
     const header = page.locator('header.rf-header');
@@ -178,4 +180,55 @@ test('arrow navigation from a focused command runs the highlighted action on Ent
   await page.keyboard.press('Enter');
   await expect(tabs).toHaveCount(count + 1, { timeout: 4000 });
   await expect(page.getByTestId('launcher')).toBeHidden();
+});
+
+test('compact overflow names the total tab count and Stop stays labeled', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' });
+  await expect(tabs.locator('[role=tab]')).toHaveCount(4);
+  const picker = page.getByRole('combobox', { name: 'Switch editor' }).locator('..');
+  for (const width of [800, 720, 620]) {
+    await page.setViewportSize({ width, height: 768 });
+    const stop = page.getByRole('button', { name: 'Stop server' });
+    expect.soft(await stop.innerText()).toContain('Stop');
+    await expect(picker).toBeInViewport();
+    expect.soft(await picker.locator('[aria-hidden=true]').first().innerText()).toContain('4 tabs');
+  }
+});
+
+test('footer hints fit when starting or searching on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/');
+  const footer = page.getByTestId('launcher').locator('footer');
+  await expect(footer).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const overflow = (section: typeof footer) =>
+    section.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect.soft(await overflow(footer)).toBeLessThanOrEqual(1);
+  await page.locator('[data-preset=project-files]').click();
+  await expect(page.getByTestId('editor')).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  const palette = page.getByTestId('command-palette');
+  await palette.getByRole('textbox').fill('Express');
+  expect.soft(await overflow(palette.locator('footer'))).toBeLessThanOrEqual(1);
+});
+
+test('the 620px file strip still has three named tabs and terminal Help fits without scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  await expect(page.getByRole('button', { name: 'Open preview in new tab' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' });
+  await expect
+    .soft(tabs.getByRole('tab', { name: /project\.json/ }))
+    .toBeInViewport({ ratio: 0.99, timeout: 2000 });
+  await page.getByTestId('terminal-mode-hint').locator('summary').click();
+  const help = page.locator('.rf-terminal-modehint__body');
+  await expect(help).toContainText('Ctrl+C');
+  expect(await help.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 });

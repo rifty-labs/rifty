@@ -498,7 +498,8 @@ export function TerminalPanel(props: {
           <span>
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <small>While running programs own stdin, they receive what you type.</small>
+          <span>Press Ctrl+C to interrupt a command.</span>
+          <small>Typing goes to the active command (running programs own stdin).</small>
         </div>
       </details>
       <Show when={findOpen()}>

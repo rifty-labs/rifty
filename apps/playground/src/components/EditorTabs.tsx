@@ -125,12 +125,8 @@ export function EditorTabs(props: {
               )}
             </For>
           </select>
-          <span aria-hidden="true">
-            {props.tabs.length}
-            <span> tabs</span>
-          </span>
+          <span aria-hidden="true">{props.tabs.length} tabs</span>
           <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
-          <Icon name="list" class="rf-switcher__short" size={16} />
         </span>
       </Show>
       {canOpenPreview() && (

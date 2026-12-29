@@ -618,7 +618,9 @@ test('the storage warning fits alongside an edited project on a phone-sized scre
   await line.click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// scratch\n');
-  await expect(page.locator('.rf-status__unsaved')).toBeVisible();
+  await expect(
+    page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
+  ).toBeVisible();
   for (const width of [390, 375, 320]) {
     await page.setViewportSize({ width, height: 750 });
     await expect

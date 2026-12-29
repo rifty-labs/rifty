@@ -28,8 +28,6 @@ export function StatusBar(props: {
   activeName?: string;
   activeStarter?: string;
   dirty?: boolean;
-  onSaveScratch?(): void;
-  saveDisabled?: boolean;
   /** Click handler for the Export button (downloads the workspace archive). */
   onExport?: () => void;
   /** Disable Export (e.g. while the dev server is running). */
@@ -100,35 +98,21 @@ export function StatusBar(props: {
       </Show>
       <span
         class="rf-status__item rf-status__coi"
-        title={props.coi ? 'Cross-origin isolated' : 'Not cross-origin isolated'}
+        title={
+          props.coi
+            ? 'Cross-origin isolation lets this tab use shared memory'
+            : 'Shared memory unavailable without cross-origin isolation'
+        }
       >
-        <Icon name={props.coi ? 'shield-check' : 'info'} size={15} />
+        <Icon name={props.coi ? 'browser' : 'info'} size={15} />
         <span>
-          <Show when={props.coi}>
-            <span class="rf-status__origin">Cross-origin </span>
-          </Show>
-          <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
+          Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
         </span>
       </span>
       <span class="rf-status__spacer" />
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
           <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
-          <Show when={props.onSaveScratch}>
-            <button
-              type="button"
-              aria-label="Save scratch project"
-              title={
-                memory()
-                  ? 'Save as a project for this session only'
-                  : 'Save as a project in this browser'
-              }
-              disabled={props.saveDisabled}
-              onClick={() => props.onSaveScratch?.()}
-            >
-              Save<span> project</span>
-            </button>
-          </Show>
         </span>
       </Show>
       <span

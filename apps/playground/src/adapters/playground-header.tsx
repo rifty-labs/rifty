@@ -7,6 +7,9 @@ import { Icon } from '../components/icons.tsx';
 export function PlaygroundHeader(props: {
   name: string;
   dirty: boolean;
+  onSaveScratch?: () => void;
+  saveDisabled: boolean;
+  sessionOnly: boolean;
   hasProject: boolean;
   views?: JSX.Element;
   launcherOpen: boolean;
@@ -34,7 +37,26 @@ export function PlaygroundHeader(props: {
       <span class="rf-header__slash" aria-hidden="true">
         /
       </span>
-      <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
+      <div class="rf-current-project">
+        <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
+        <Show when={props.dirty && props.onSaveScratch}>
+          <button
+            type="button"
+            class="rf-project-save"
+            aria-label="Save scratch project"
+            title={
+              props.sessionOnly
+                ? 'Save as a project for this session only'
+                : 'Save as a project in this browser'
+            }
+            disabled={props.saveDisabled}
+            onClick={() => props.onSaveScratch?.()}
+          >
+            Save project
+            <Icon name="chevron-right" size={13} />
+          </button>
+        </Show>
+      </div>
       <span class="rf-livepill" data-state={props.state} title={props.detail}>
         <Show
           when={props.status === 'COMPLETED'}

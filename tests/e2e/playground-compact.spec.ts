@@ -359,7 +359,9 @@ test('unsaved edits never push the browser warning behind the isolation indicato
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// unsaved\n');
-  await expect(page.locator('.rf-status__unsaved')).toBeVisible();
+  await expect(
+    page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
+  ).toBeVisible();
   const badge = page.locator('[data-storage-badge]');
   for (const width of [701, 720, 740, 768, 800, 620, 590, 516, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
@@ -469,38 +471,42 @@ test('the edited scratch has a direct save action and keeps the edited file afte
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);
   const status = page.locator('.rf-statusbar');
-  const save = status.getByRole('button', { name: 'Save scratch project', exact: true });
+  const header = page.locator('header.rf-header');
+  const save = header.getByRole('button', { name: 'Save scratch project', exact: true });
   const editor = page.getByTestId('editor');
   await expect(save).toBeHidden();
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
-  await page.keyboard.insertText('// saved-from-status\n');
+  await page.keyboard.insertText('// saved-from-header\n');
   await expect(save).toBeInViewport({ ratio: 0.99 });
-  const terminal = status.getByRole('button', { name: 'Toggle terminal' });
-  expect(
-    (await bounds(status.locator('.rf-status__unsaved'))).left - (await bounds(terminal)).right,
-  ).toBeGreaterThanOrEqual(12);
+  const project = header.locator('[data-action=open-launcher]');
+  await expect(project).toHaveAttribute('data-dirty', 'true');
   for (const width of [320, 390, 620, 720, 800]) {
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
+    const trigger = await bounds(project);
+    const button = await bounds(save);
+    expect(button.top).toBeGreaterThanOrEqual(trigger.bottom);
+    expect(Math.abs(button.left - trigger.left)).toBeLessThanOrEqual(12);
+    expect(button.bottom).toBeLessThanOrEqual((await bounds(header)).bottom);
     expect(await status.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await save.click();
   await expect(page.getByTestId('launcher')).toBeHidden();
-  await page.locator('.rf-dialog__input').fill('Status save');
+  await page.locator('.rf-dialog__input').fill('Header save');
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
-  await expect(page.locator('.rf-chip__name')).toHaveText('Status save', { timeout: 60000 });
+  await expect(page.locator('.rf-chip__name')).toHaveText('Header save', { timeout: 60000 });
   await expect(save).toBeHidden();
-  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-status');
+  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-header');
   await page.reload();
-  await expect(page.locator('.rf-chip__name')).toHaveText('Status save', { timeout: 60000 });
-  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-status', {
+  await expect(page.locator('.rf-chip__name')).toHaveText('Header save', { timeout: 60000 });
+  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-header', {
     timeout: 60000,
   });
   await page.keyboard.press('ControlOrMeta+KeyK');
   const palette = page.getByTestId('command-palette');
-  await palette.getByRole('textbox').fill('Status save');
-  const result = palette.getByRole('button', { name: /Status save/ });
+  await palette.getByRole('textbox').fill('Header save');
+  const result = palette.getByRole('button', { name: /Header save/ });
   await expect(result).toContainText('Project files');
   await expect(result.locator('.rf-starter-mark')).toHaveText('JS');
   await expect(result.getByText('ACTIVE', { exact: true })).toBeVisible();
@@ -715,7 +721,9 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// edit\n');
-  await expect(bar.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  await expect(
+    page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
+  ).toBeVisible();
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
     expect.soft(await locked.innerText()).toMatch(/stop/i);

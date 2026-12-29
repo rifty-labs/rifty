@@ -1547,6 +1547,9 @@ export function App(props: AppProps) {
       <PlaygroundHeader
         name={activeName()}
         dirty={workspaceAtRisk()}
+        onSaveScratch={bound()?.context.plan.id === 'scratch' ? openSaveDialog : undefined}
+        saveDisabled={projectAdmissionBlocked()}
+        sessionOnly={storageMode() === 'memory'}
         hasProject={!!bound()}
         views={hasPreview() && layout.mode() !== 'terminal' && <WorkspaceViews layout={layout} />}
         launcherOpen={store.launcherOpen()}
@@ -1761,9 +1764,7 @@ export function App(props: AppProps) {
           coi={isCrossOriginIsolated()}
           activeName={activeName()}
           activeStarter={activeGlyph().label}
-          dirty={workspaceAtRisk()}
-          onSaveScratch={bound()?.context.plan.id === 'scratch' ? openSaveDialog : undefined}
-          saveDisabled={projectAdmissionBlocked()}
+          dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
           onExport={() => void exportArchive()}
           exportDisabled={archiveBlocked()}
           exportTitle={

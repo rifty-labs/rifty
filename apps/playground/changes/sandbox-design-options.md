@@ -6,7 +6,7 @@
 - The project chooser searches saved projects, scratch projects and starters
   together. Use the arrow keys and Enter to open a result.
 - Search commands, files and projects with Ctrl+K or Cmd+K. Save an edited
-  scratch as a named project directly from the status bar. Saving before
+  scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,
   use the tab list or arrow keys.
 - Chat offers direct model setup. Agent edits reveal the running page beside
