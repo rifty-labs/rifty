@@ -33,7 +33,7 @@ import {
   kMaxLength,
   memoryAllocationFailed,
 } from './buffer-limits.ts';
-import { nameAsNode } from './buffer-names.ts';
+import { aliasAsNode, nameAsNode } from './buffer-names.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
 import { installRawCodecs } from './buffer-raw-codecs.ts';
 import { markAsUntransferable } from './untransferable.ts';
@@ -667,6 +667,7 @@ export const Buffer = /* @__PURE__ */ (() => {
     concat,
     byteLength,
   });
+  aliasAsNode(FastBuffer.prototype as unknown as Record<string, unknown>);
   // After the names: Node's own are anonymous.
   installRawCodecs(FastBuffer);
   installInspect(FastBuffer.prototype, getInspectMaxBytes);

@@ -1,0 +1,1 @@
+- `Buffer` has the lowercase names of Node: `readUint32BE`, `writeUint8`, `readBigUint64LE` and the rest are the same functions as `readUInt32BE` …, and `buf.toLocaleString()` is `toString()`. They were `undefined`: Yarn 4 reads the first bytes of every file it starts with `readUint32BE`, so each `yarn run` and each install script of a package failed.

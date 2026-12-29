@@ -5,6 +5,7 @@
 import { primordials, setProcessEndingProbe } from '@riftydev/io';
 import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
 import { endCoverage } from '../module-loader/coverage-edits.ts';
@@ -24,6 +25,7 @@ import {
   UnhandledPromiseRejection,
   isErrorLike,
   noSideEffectsToString,
+  warnOfRejection,
 } from './rejection-reason-text.ts';
 
 export { isRiftyProcessExit, type RiftyProcessExitSignal };
@@ -44,6 +46,7 @@ const HANDLED = { kind: 'handled' } as const;
 const NO_PROCESS = { kind: 'no-process' } as const;
 
 interface LifecycleEmitter {
+  exitCode?: unknown;
   emit(event: string, ...args: unknown[]): boolean;
 }
 
@@ -476,6 +479,7 @@ export function resetNodeProcessExit(process: unknown, idle?: boolean): void {
   if (exit === null)
     throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
   exit.reset(idle);
+  rejections = 0;
 }
 
 function lifecycleTarget(
@@ -529,7 +533,13 @@ export function dispatchUncaughtException(
   return { kind: 'unhandled', error };
 }
 
-/** Deliver unhandled rejection, else `uncaughtException` (wrapping stackless reasons). */
+/** `installProcessWarnings` gave it `emitWarning` before its program. */
+type WarnedProcess = LifecycleEmitter & Parameters<typeof warnOfRejection>[0];
+
+/** Rejections told in this run: Node numbers them in its warnings. */
+let rejections = 0;
+
+/** Deliver an unhandled rejection as `--unhandled-rejections` says (Node `internal/process/promises`). */
 export function dispatchUnhandledRejection(
   reason: unknown,
   promise: unknown,
@@ -539,18 +549,37 @@ export function dispatchUnhandledRejection(
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
   if (active.exit.alreadyDead) return HANDLED;
+  const id = ++rejections;
+  const mode = nodeStartupOptions().unhandledRejections;
+  // Wraps a reason without a stack.
+  const uncaught = () =>
+    dispatchUncaughtException(
+      isErrorLike(reason) ? reason : new UnhandledPromiseRejection(reason),
+      'unhandledRejection',
+      target,
+    );
+  if (mode === 'strict') {
+    const outcome = uncaught();
+    if (outcome.kind !== 'handled') return outcome;
+  }
   const restoreThrow = keepThrow();
+  let taken: boolean;
   try {
     if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
-    if (callNoting(() => active.process.emit('unhandledRejection', reason, promise)))
-      return HANDLED;
+    taken = callNoting(() => active.process.emit('unhandledRejection', reason, promise));
   } catch (thrown) {
     if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
     return dispatchUncaughtException(thrown, 'uncaughtException', target);
   }
-  restoreThrow();
-  const error = isErrorLike(reason) ? reason : new UnhandledPromiseRejection(reason);
-  return dispatchUncaughtException(error, 'unhandledRejection', target);
+  if (mode === 'throw') {
+    if (taken) return HANDLED;
+    restoreThrow();
+    return uncaught();
+  }
+  if (mode === 'warn' || (!taken && mode !== 'none'))
+    warnOfRejection(active.process as WarnedProcess, reason, id);
+  if (!taken && mode === 'warn-with-error-code') active.process.exitCode = 1;
+  return HANDLED;
 }
 
 function catchExitSignal(run: () => never): RiftyProcessExitSignal {

@@ -1,0 +1,1 @@
+- `console._stdout` and `console._stderr`, of the global console and of a `new Console`, are the streams it writes to, and one put in their place gets the lines, as in Node. They were `undefined`, and `consola` 2 failed at its first line (`Cannot read properties of undefined (reading 'columns')`).

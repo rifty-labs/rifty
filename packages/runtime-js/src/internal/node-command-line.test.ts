@@ -89,8 +89,8 @@ it('names what it cannot deliver, and only where it is asked for', () => {
   expect(gap('--no-inspect-brk')).toBeNull();
   expect(gap('--require-module')).toBeNull();
   expect(gap('--no-experimental-require-module')).toBe('--no-experimental-require-module');
-  expect(gap('--unhandled-rejections=throw')).toBeNull();
-  expect(gap('--unhandled-rejections', 'warn')).toBe('--unhandled-rejections=warn');
+  for (const mode of ['strict', 'warn', 'none', 'throw', 'warn-with-error-code'])
+    expect(gap(`--unhandled-rejections=${mode}`)).toBeNull();
   expect(gap('--dns-result-order=ipv4first')).toBeNull();
   expect(gap('--dns-result-order=ipv6first')).toBe('--dns-result-order=ipv6first');
   for (const option of [
