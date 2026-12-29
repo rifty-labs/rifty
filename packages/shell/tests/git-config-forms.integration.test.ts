@@ -231,6 +231,40 @@ it('local reads stay in one file, an unscoped list cannot silently omit an inclu
   }
 });
 
+it('an origin is not named when a later include can hold the value in force', async () => {
+  const { config, write, oracle } = await pair();
+  config('[a]\n key = Local\n[include]\n path = ../conf\n');
+  write('conf', '[a]\n key = Included\n');
+  expect(oracle('config', '--show-origin', '--get', 'a.key').stdout).toContain('../conf');
+  const shell = new Shell({ cwd: '/r' });
+  for (const args of ['--show-origin a.key', '--show-origin --get a.key']) {
+    const result = await shell.run(`git config ${args}`);
+    expect([result.exitCode, result.stdout], args).toEqual([128, '']);
+    expect(result.stderr).toContain('Not implemented: git.config.include');
+  }
+  const local = await shell.run('git config --local --show-origin a.key');
+  expect(local.stdout).toBe('file:.git/config\tLocal\n');
+});
+
+it('GIT_CONFIG names another file: nothing is read or written in its place', async () => {
+  const { config, write, disk } = await pair();
+  config('[user]\n name = Local\n');
+  write('other', '[user]\n name = Other\n');
+  const before = disk.readFileBytesSync('/r/.git/config');
+  const shell = new Shell({ cwd: '/r' });
+  for (const args of [
+    '--add user.name New',
+    '--local user.name New',
+    'user.name New',
+    'user.name',
+  ]) {
+    const result = await shell.run(`GIT_CONFIG=other git config ${args}`);
+    expect([result.exitCode, result.stdout], args).toEqual([128, '']);
+    expect(result.stderr, args).toContain('Not implemented: git.GIT_CONFIG');
+  }
+  expect(disk.readFileBytesSync('/r/.git/config')).toEqual(before);
+});
+
 it('conflicting actions, bad names and missing operands fail before a write', async () => {
   const { git, rifty } = await session(
     () => {},

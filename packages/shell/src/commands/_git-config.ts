@@ -100,6 +100,8 @@ export async function doConfig(
 ): Promise<number> {
   try {
     const { action, local, nul, origin, key, write, value } = parseConfig(args);
+    // Another file to read and write.
+    if (ctx.env.GIT_CONFIG !== undefined) throw new NotImplementedError('git.GIT_CONFIG');
     if (!repo && local)
       throw new GitUsageError('--local can only be used inside a git repository', 128);
     if (!repo && write) throw new GitUsageError('not in a git directory', 128);
@@ -128,7 +130,7 @@ export async function doConfig(
     // Unscoped queries follow includes in Git. Never report a partial list.
     if (
       !local &&
-      (action !== 'get' || !found.length) &&
+      (action !== 'get' || origin || !found.length) &&
       entries.some(({ key }) => /^(include\.path|includeif\..*\.path)$/.test(key))
     )
       throw new NotImplementedError('git.config.include');
