@@ -182,6 +182,41 @@ const natives = () =>
     ),
   );
 
+let uvBinding: object | undefined;
+/** Node's `process.binding('uv')`: `util`'s table of system errors. */
+const makeUv = () => {
+  const binding: Record<string, unknown> = {
+    errname: (...given: unknown[]) => systemError(given[0], 0),
+  };
+  for (const [value, [name]] of systemErrorNames())
+    Object.defineProperty(binding, `UV_${name}`, { value, enumerable: true });
+  return Object.assign(binding, {
+    getErrorMap: () => members.util.getSystemErrorMap(),
+    getErrorMessage: (...given: unknown[]) => systemError(given[0], 1),
+  });
+};
+
+let streamWrap: object | undefined;
+/** Node's `process.binding('stream_wrap')`: no native stream here reads its state or its requests. */
+const makeStreamWrap = () => {
+  const refused = (name: string) => new NotImplementedError(`process.binding.stream_wrap.${name}`);
+  return {
+    get ShutdownWrap(): never {
+      throw refused('ShutdownWrap');
+    },
+    get WriteWrap(): never {
+      throw refused('WriteWrap');
+    },
+    kReadBytesOrError: 0,
+    kArrayBufferOffset: 1,
+    kBytesWritten: 2,
+    kLastWriteWasAsync: 3,
+    get streamBaseState(): never {
+      throw refused('streamBaseState');
+    },
+  };
+};
+
 interface Utilization {
   idle: number;
   active: number;
@@ -335,6 +370,14 @@ export const members = {
         return constants;
       }
       if (name === 'natives') return natives();
+      if (name === 'uv') {
+        uvBinding ??= makeUv();
+        return uvBinding;
+      }
+      if (name === 'stream_wrap') {
+        streamWrap ??= makeStreamWrap();
+        return streamWrap;
+      }
       if (bindingNames().includes(name)) throw new NotImplementedError(`process.binding.${name}`);
       throw new Error(`No such module: ${name}`);
     },
