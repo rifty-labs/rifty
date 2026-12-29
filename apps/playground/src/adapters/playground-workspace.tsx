@@ -34,9 +34,10 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
   const splitLabel = () =>
     maximize() && mode() !== 'split' ? `Restore ${mode()} layout` : 'Split editor and preview';
 
-  function switchTo(next: 'editor' | 'split' | 'preview') {
+  function switchTo(next: 'editor' | 'split' | 'preview', event: MouseEvent) {
     if (view() !== next) props.layout.showView(next === 'editor' && !maximize() ? 'work' : next);
-    if (next !== 'preview') props.focusEditor();
+    // Keep keyboard navigation in the view switcher.
+    if (event.detail > 0 && next !== 'preview') props.focusEditor();
   }
 
   return (
@@ -46,7 +47,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
         aria-label={editorLabel()}
         title={editorLabel()}
         aria-pressed={view() === 'editor'}
-        onClick={() => switchTo('editor')}
+        onClick={(event) => switchTo('editor', event)}
       >
         <span>Editor</span>
       </button>
@@ -60,7 +61,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
               : splitLabel()
           }
           aria-pressed={view() === 'split'}
-          onClick={() => switchTo('split')}
+          onClick={(event) => switchTo('split', event)}
         >
           <span>Split</span>
         </button>
@@ -70,7 +71,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
         aria-label={previewLabel()}
         title={previewLabel()}
         aria-pressed={view() === 'preview'}
-        onClick={() => switchTo('preview')}
+        onClick={(event) => switchTo('preview', event)}
       >
         <span>Preview</span>
       </button>
