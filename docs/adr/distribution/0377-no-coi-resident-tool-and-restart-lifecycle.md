@@ -150,7 +150,7 @@ Candidates:
 - 2026-12-27 — ADR-0697: the probe of the three callers is a stop (same bounds; busy in a start-bin launch, beside a command only a liveness answer: the command is neither waited for nor killed): the owner's
   program dies in place, its store takes no new write, its ports end, only fs answers and the ports it has open reach the page. The
   after-flush window of the 2026-12-24 bullet is closed for the owner realm (backlog
-  `restart-loses-writes-after-flush-answer` gone); of the 2026-12-27 bullet's declared servers only a child
+  `restart-loses-writes-after-flush-answer`: left only beside a command, reported); of the 2026-12-27 bullet's declared servers only a child
   process's still answers until terminate (backlog `flush-wait-serves-sibling-realms`, narrowed).
 - 2026-12-28 — the flush of `restart()`, `stopResident()` and `dispose()` is asked as the last one (`flush`,
   `last`): landed or failed, with no native write or read under way, the Worker closes its writer guard

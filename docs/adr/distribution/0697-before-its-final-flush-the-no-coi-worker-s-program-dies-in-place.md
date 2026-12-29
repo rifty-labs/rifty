@@ -150,3 +150,20 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   above: no `ended`, the page terminates at the vfs's report or its own 30 s, and until the browser has ended
   the thread the next Worker hears `waiting-for-storage-writer`. It then opens the last committed HEAD: a
   batch cut before its HEAD is not there at all, never in part.
+- 2026-12-29 (delta review) — **past the death nothing on the way stop → seal → flush → answer waits on what
+  the dead program can hold.** Its scheduler ends with it, and a global it replaced may run on that scheduler:
+  bluebird as `Promise` hung the flush to the 30 s total. The drain, the codec, the replica store, `turns.ts`
+  and the stop keep the realm's `Promise`, timers, `queueMicrotask`, `MessageChannel`, `performance.now` and
+  digest from their load; `await` is the engine's. What the path still reads at the call is synchronous
+  (`JSON`, `Map`, `Uint8Array`, …): replaced, it fails the flush at once, dead program or alive (backlog
+  `post-guest-paths-use-replaceable-intrinsics`).
+- 2026-12-29 (delta review) — **beside a command the report is `true` by the page's count, read once at the
+  call.** §1's "the report is `true`" held only while the command still ran at the answer: over by then, an
+  `eval` beside it wrote on unsealed and the report was `false`. The page's count is the authority (from
+  `project.run` to its outcome); none starts past the call. Not prevented: backlog
+  `restart-loses-writes-after-flush-answer`, narrowed to this.
+- 2026-12-29 (delta review) — §2's "only `fs-result`" was too narrow: an answer to the page's own `project.fs`
+  call (`toolchain-result` of `project-fs`) passes too; without it a landed write rejected `WorkerTerminated`.
+  A run's, an install's, an eval's result still does not: the death can make it.
+- §2's "its timers stop" is of a program: in a realm that ran only evals they go on (the realm has no
+  program that exits), and what they do outward is refused all the same: the mirror, the net, the store.

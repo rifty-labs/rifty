@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
+code: [packages/vfs/src/opfs-drain-scheduler.ts, packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -362,6 +362,13 @@ throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call throu
 `Function.prototype.apply` live (replaced: its writes throw). Node reads none; the owner's answers are unaffected.
 Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes a miss under the covered root for a hit
 (`client.ts` tests `'found' in` its walk result): `existsSync('<root>/missing')` `true`, the owner's and Node's `false`.
+
+**The replica's drain** (PR #1827 delta review, 2026-12-29, Node, the real store over native-handle stand-ins):
+the store of the no-COI owner shares the program's realm. What a dead program's scheduler could hold is
+captured at load (ADR-0697, corrections). Read at the call, synchronous, the program alive or dead alike, as before that PR: a
+throwing `JSON.stringify`, `Map` or `Uint8Array` fails the commit at once, `flush()` reports 1 failure; a throwing
+`Array.prototype.map` loses the write and `flush()` reports 0 failures (`admitBatch` settles the batch
+unrecorded, `opfs-drain-scheduler.ts`). Files layout only: `armTimer` takes the live `setTimeout`.
 
 ## Challenge
 

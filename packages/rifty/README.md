@@ -742,7 +742,8 @@ Two bounds, both counted from the call: the Worker must answer within 1 s (one s
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program still writes 1 s
 after its stop (below), storage
-reports a failed write, a project command still runs, a `startBin` launch
+reports a failed write, a project command runs at the call (also one that ends cleanly meanwhile, everything
+on disk: what runs beside it is not stopped, backlog `restart-loses-writes-after-flush-answer`), a `startBin` launch
 owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
 `'exited'`, also when called from that listener): neither waits for the last two, both replace it at once (a
 project command whose program holds the Worker's thread, a synchronous loop, answers nothing: the

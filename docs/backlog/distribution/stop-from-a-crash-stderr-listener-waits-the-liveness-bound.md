@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/host.ts, packages/rifty/src/sandbox-restart.ts]
 
 ## Context
 
-Split from the removed `restart-loses-writes-after-flush-answer` (its window is closed by ADR-0697; this
+Split from `restart-loses-writes-after-flush-answer` (its window is ADR-0697's; this
 part predates #1399 and was not touched by it). `runtime.isReady()` answers `true` inside a `stderr` or
 `exit` (`reason: 'error'`) listener on a crashed Worker: the `host.ts` crash handler emits before it sets
 `ready = false`. The sandbox avoids it for `exit` (error) listeners only: it marks the crashed controller
