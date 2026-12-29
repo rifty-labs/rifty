@@ -50,7 +50,7 @@ const synced = ({ error, status, stdout, stderr }) => [error?.code ?? status, St
 
 /** What {@link REFUSED_SH_FILES}' program sees in `root`; `sync`: the host has synchronous children. */
 export function refusedShFile(root: string, sync: boolean) {
-  const why = `Not implemented: shell.builtin (${root}/refused.sh: line 4: \`umask\`: this shell builtin (alias, declare, …) is not implemented yet — use a node script)\n`;
+  const why = `Not implemented: shell.builtin (${root}/refused.sh: line 4: \`umask\`: this shell builtin (alias, shopt, …) is not implemented yet — use a node script)\n`;
   const told = `sh: ${why}`;
   // Found by a line's own sh, which tells it as it tells any command's failure: by the command.
   const inLine = `./refused.sh: ${why}`;
