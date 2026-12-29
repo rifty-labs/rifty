@@ -61,7 +61,9 @@ console.log('went on', typeof sharp);`,
   expect(install, install?.out).toMatchObject({ exitCode: 0 });
   // `cpu-features`, which ssh2 can do without, is not told of.
   expect(
-    install?.out.match(/^.*will not run.*$/gm)?.map((line) => line.replace(/@\d\S*/, '')),
+    install?.out
+      .match(/^npm warn .*will not run.*$/gm)
+      ?.map((line) => line.replace(/^npm warn |@\d\S*/g, '')),
   ).toEqual([
     'sharp will not run on this page: @img/sharp-wasm32 shares memory with its threads, and the page is not cross-origin isolated',
     'cypress has only native builds and will not run here',

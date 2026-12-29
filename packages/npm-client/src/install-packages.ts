@@ -196,12 +196,12 @@ export function warnThreaded(
   onWarning?: (line: string) => void,
 ): void {
   if (runtimeTier !== 'no-coi') return;
-  const names = placedPackages(root).flatMap(({ inert, packageName }) =>
-    inert ? [] : [packageName],
-  );
-  for (const name of new Set(names)) {
+  const placed = placedPackages(root).filter(({ inert }) => !inert);
+  const required = new Set(placed.filter((n) => !n.optional).map((n) => n.packageName));
+  for (const name of new Set(placed.map((node) => node.packageName))) {
     const user = runsOnThreads(name);
-    if (user) onWarning?.(`${user} will not run on this page: ${threadsRefused(name)}`);
+    if (user && required.has(user))
+      onWarning?.(`${user} will not run on this page: ${threadsRefused(name)}`);
   }
 }
 

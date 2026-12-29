@@ -404,6 +404,9 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         // Its script downloads the app; nothing in the manifest says so.
         entry('cypress', '16.7.0'),
         entry('better-sqlite3', '13.2.0'),
+        entry('sharp', '1.0.0', builds('@img/sharp-wasm32')),
+        entry('@img/sharp-wasm32', '1.0.0', { cpu: ['wasm32'] }),
+        entry('framework', '1.0.0', builds('sharp')),
         // macOS only, any processor.
         entry('watch', '1.0.0', builds('watch-events', 'watch-more')),
         entry('watch-events', '1.0.0', { os: ['darwin'] }),
@@ -445,6 +448,11 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     ] as const)('is better-sqlite3 too, %s: %o', async (tier, instead) => {
       const said = `better-sqlite3@13.2.0 has only native builds and will not run here${instead}`;
       expect(await warned({ 'better-sqlite3': '13.2.0' }, {}, tier)).toEqual([said]);
+    });
+
+    it('nor is sharp on a page without isolation, where nothing requires it', async () => {
+      expect(await warned({ sharp: '1.0.0' }, {}, 'no-coi')).toHaveLength(1);
+      expect(await warned({ framework: '1.0.0' }, {}, 'no-coi')).toEqual([]);
     });
 
     it('is not told of where nothing requires it', async () => {
