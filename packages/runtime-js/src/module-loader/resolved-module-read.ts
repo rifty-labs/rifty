@@ -2,6 +2,7 @@ import { primordials } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
+import type { EsmTransformStore } from './esm-transform-store.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { type ExportsField, readWhole } from './package-config.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -186,6 +187,7 @@ export function readResolvedModule(
   route: ModuleRoute = 'require',
   redirected = false,
   precomputed?: ModuleAnalysisLookup,
+  store?: Pick<EsmTransformStore, 'decoded'>,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
@@ -210,7 +212,7 @@ export function readResolvedModule(
     owner = findScope(owner.dir);
   }
   if (target !== undefined) {
-    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
+    return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed, store);
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
@@ -222,6 +224,9 @@ export function readResolvedModule(
   const source = scope
     ? (tscTwinSource(scope, filePath, twinHook) ?? twinEntrySource(scope, filePath, text, twinHook))
     : text;
+  // `raw` has lost a BOM, `cjs` a hashbang: the source equal to both is all of the file.
+  if (kind === 'esm' && !typescript && source === raw && source === cjs)
+    store?.decoded(filePath, source, bytes);
   return {
     id: filePath,
     twinCandidate,

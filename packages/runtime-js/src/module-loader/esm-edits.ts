@@ -144,6 +144,7 @@ export function applyEdits(
 }
 
 const { apply } = Reflect;
+const { min } = Math;
 const { stringify } = JSON;
 const { replaceAll, slice } = String.prototype;
 /** A line end JSON leaves in a string would end a line of the body. */
@@ -152,11 +153,28 @@ export function stringLiteral(value: string): string {
   return apply(replaceAll, text, ['\u2029', '\\u2029']) as string;
 }
 
-const LINE_END = /\r\n?|[\n\u2028\u2029]/g;
-const exec = primordials.RegExpPrototypeExec as (
-  at: RegExp,
+const LINE_END = /[\n\r\u2028\u2029]/;
+const { RegExpPrototypeExec: exec } = primordials;
+const indexOf = primordials.StringPrototypeIndexOf as (
   text: string,
-) => RegExpExecArray | null;
+  search: string,
+  from: number,
+) => number;
+
+/** The next place of one terminator, searched for again only once passed. */
+class Terminator {
+  private at = -1;
+  constructor(private readonly character: string) {}
+
+  /** The first one from `from` on (never less than before), or `Infinity`. */
+  from(text: string, from: number): number {
+    if (this.at < from) {
+      const at = indexOf(text, this.character, from);
+      this.at = at === -1 ? Number.POSITIVE_INFINITY : at;
+    }
+    return this.at;
+  }
+}
 
 /**
  * The rendered body: source copied up to an offset, or generated text appended. Every source line
@@ -174,11 +192,28 @@ class Output {
   private bodyLineStart = 0;
   private sourceLineStart = 0;
   private shift = 0;
-  /** The source's next one, found once: a bundle's line can be long and its edits many. */
-  private lineEnd: RegExpExecArray | null;
+  /**
+   * The source's next line end, `[endStart, endStop)`, `Infinity` past the last: found once, a
+   * bundle's line can be long and its edits many.
+   */
+  private endStart = 0;
+  private endStop = 0;
+  private readonly lf = new Terminator('\n');
+  private readonly cr = new Terminator('\r');
+  private readonly ls = new Terminator('\u2028');
+  private readonly ps = new Terminator('\u2029');
 
   constructor(private readonly text: string) {
-    this.lineEnd = lineEndFrom(text, 0);
+    this.findLineEnd();
+  }
+
+  /** From `endStop` on. */
+  private findLineEnd(): void {
+    const { text, endStop: from } = this;
+    const lf = this.lf.from(text, from);
+    const cr = this.cr.from(text, from);
+    this.endStart = min(lf, cr, this.ls.from(text, from), this.ps.from(text, from));
+    this.endStop = this.endStart + (cr === this.endStart && lf === cr + 1 ? 2 : 1);
   }
 
   /** Copies the source from the cursor up to `to`. */
@@ -189,7 +224,7 @@ class Output {
     const base = this.body.length - this.cursor;
     this.body += this.text.slice(this.cursor, to);
     this.afterCR = this.text[to - 1] === '\r';
-    this.advance(to, (end) => base + end.index + end[0].length);
+    this.advance(to, () => base + this.endStop);
   }
 
   /** A CR and an LF the source had apart stay two line ends. */
@@ -199,7 +234,7 @@ class Output {
 
   /** Text of the transform's own. */
   generated(text: string): void {
-    if (lineEndFrom(text, 0) !== null)
+    if (exec(LINE_END, text) !== null)
       throw new Error(`internal: ESM edit ${JSON.stringify(text)} moves lines`);
     this.put(text, '');
     if (text !== '') this.afterCR = false;
@@ -236,10 +271,11 @@ class Output {
       this.shiftTo(start, 0);
       this.generated(text.slice(call));
     }
-    this.advance(to, (end) => {
-      this.separate(end[0]);
-      this.put(end[0], '');
-      this.afterCR = end[0] === '\r';
+    this.advance(to, () => {
+      const end = this.text.slice(this.endStart, this.endStop);
+      this.separate(end);
+      this.put(end, '');
+      this.afterCR = end === '\r';
       return this.body.length;
     });
   }
@@ -258,19 +294,14 @@ class Output {
   }
 
   /** The cursor to `to`; `bodyLine`: where the body's line after a passed line end starts. */
-  private advance(to: number, bodyLine: (end: RegExpExecArray) => number): void {
-    while (this.lineEnd !== null && this.lineEnd.index < to) {
+  private advance(to: number, bodyLine: () => number): void {
+    while (this.endStart < to) {
       this.line++;
-      this.sourceLineStart = this.lineEnd.index + this.lineEnd[0].length;
-      this.bodyLineStart = bodyLine(this.lineEnd);
+      this.sourceLineStart = this.endStop;
+      this.bodyLineStart = bodyLine();
       this.shift = 0;
-      this.lineEnd = lineEndFrom(this.text, this.sourceLineStart);
+      this.findLineEnd();
     }
     this.cursor = to;
   }
-}
-
-function lineEndFrom(text: string, at: number): RegExpExecArray | null {
-  LINE_END.lastIndex = at;
-  return exec(LINE_END, text);
 }

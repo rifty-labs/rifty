@@ -1,0 +1,1 @@
+- A large ES module loads faster, `pnpm` first of all: the key of the session's transform store is made from the bytes the file was read as instead of encoding its text again, and the rewrite finds the source's line ends without a pattern. The code that runs, its stacks and errors are the same.

@@ -9,6 +9,7 @@
  * admits (a path the project's guests can write). Any refusal or failure of the transport turns
  * the client off for its realm: the loader transforms as without a store.
  */
+import { primordials } from '@riftydev/io';
 import { Sha512 } from '../builtins/crypto-sha512.ts';
 import { type EsmPlanRecord, decodeEsmPlanRecord, encodeEsmPlanRecord } from './esm-plan-record.ts';
 
@@ -19,8 +20,13 @@ export const ESM_STORE_MIN_SOURCE = 64 * 1024;
 /** A put is one ring frame: method header + key + record stay under the 1 MiB ring payload. */
 export const ESM_STORE_MAX_FRAME = 1024 * 1024 - 64 * 1024;
 
-/** The loader's seam (`ModuleLoaderOptions.esmTransformStore`). Neither method throws. */
+/** The loader's seam (`ModuleLoaderOptions.esmTransformStore`). No method throws. */
 export interface EsmTransformStore {
+  /**
+   * The module file `id` was read: `source` is what a replacing UTF-8 decoder gives for `bytes`, all
+   * of them. Its key may be made from them.
+   */
+  decoded(id: string, source: string, bytes: Uint8Array): void;
   /** The record stored for `source` loaded as `id`, or `undefined`. */
   get(id: string, source: string, markTopLevelAwaits: boolean): EsmPlanRecord | undefined;
   /** Offers the record this realm just made from `source`. */
@@ -42,6 +48,7 @@ export interface EsmTransformStoreClientOptions {
  * deployment. Dev: an edited module reloads the page, ending the owner and its store.
  */
 const CODE_ID = import.meta.url;
+const { SafeMap, StringPrototypeIncludes } = primordials;
 const reflectApply = Reflect.apply;
 const bytesIndexOf = Uint8Array.prototype.indexOf;
 const regExpTest = RegExp.prototype.test;
@@ -108,13 +115,25 @@ export function createEsmTransformStoreClient(
   let on = true;
   // The key of the last source asked: a miss's put follows its get for the same string.
   let last: { readonly source: string; readonly key: string } | undefined;
+  // The last file read and its bytes, the UTF-8 of `source`: until its key is made or another is read.
+  let file: { readonly source: string; readonly bytes: Uint8Array } | undefined;
+  // A module loaded once and read again needs no key.
+  const loaded = new SafeMap<string, true>();
 
   const keyOf = (id: string, source: string, tla: boolean): string | undefined => {
+    // By text, the same string at once. Taken: the bytes go with the module's own load.
+    const read = file?.source === source ? file : undefined;
+    if (read !== undefined) file = undefined;
     // `admits` first, every time: the last source's key is the bytes', never the path's.
-    if (!on || source.length < ESM_STORE_MIN_SOURCE || !admits(id)) return undefined;
+    if (source.length < ESM_STORE_MIN_SOURCE) return undefined;
+    loaded.set(id, true);
+    if (!on || !admits(id)) return undefined;
     if (last?.source === source) return `${tla ? 1 : 0}${last.key}`;
-    const bytes = encoder.encode(source);
-    if (!wellFormed(source, bytes)) return undefined;
+    let bytes = read?.bytes;
+    if (bytes === undefined) {
+      bytes = encoder.encode(source);
+      if (!wellFormed(source, bytes)) return undefined;
+    }
     const hash = new Sha512(64);
     hash.update(bytes);
     const key = `\n${source.length}\n${hex(hash.digest())}\n${codeId}`;
@@ -123,6 +142,12 @@ export function createEsmTransformStoreClient(
   };
 
   return {
+    decoded(id, source, bytes) {
+      if (source.length < ESM_STORE_MIN_SOURCE) return;
+      // No U+FFFD: the decoder replaced nothing, so `bytes` are what `source` encodes to.
+      const lossless = !StringPrototypeIncludes(source, '\ufffd');
+      file = lossless && !loaded.has(id) ? { source, bytes } : undefined;
+    },
     get(id, source, markTopLevelAwaits) {
       const key = keyOf(id, source, markTopLevelAwaits);
       if (key === undefined) return undefined;
