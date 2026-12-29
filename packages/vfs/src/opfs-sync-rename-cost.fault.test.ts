@@ -558,26 +558,32 @@ it('paths that collate alike move in the order the tree has them', async () => {
 const below = (frames: number, run: () => void): void =>
   frames === 0 ? run() : below(frames - 1, run);
 
-it('[fault: torn-state] after a removal too deep to finish a rename moves what is left', async () => {
-  const deep = Array.from({ length: 1000 }, (_, depth) => `/p${'/b'.repeat(depth + 1)}`);
-  let fs: FsSync | undefined;
-  // The first depth it fails at: inside the removal, which takes far more than a step of this loop.
-  for (let frames = 0; fs === undefined; frames += 200) {
-    const tried = await restored(['/p', '/z', ...deep].map((path) => image(path, 'dir')));
-    try {
-      below(frames, () => tried.rmSync('/p/b', { recursive: true }));
-    } catch (error) {
-      expect(error).toBeInstanceOf(RangeError);
-      fs = tried;
+it.each([
+  ['/p/b', []],
+  ['/', ['b']],
+])(
+  '[fault: torn-state] after a removal of %s too deep to finish a rename moves what is left',
+  async (gone, listed) => {
+    const deep = Array.from({ length: 1000 }, (_, depth) => `/p${'/b'.repeat(depth + 1)}`);
+    let fs: FsSync | undefined;
+    // The first depth it fails at: inside the removal, which takes far more than a step of this loop.
+    for (let frames = 0; fs === undefined; frames += 200) {
+      const tried = await restored(['/p', '/z', ...deep].map((path) => image(path, 'dir')));
+      try {
+        below(frames, () => tried.rmSync(gone, { recursive: true }));
+      } catch (error) {
+        expect(error).toBeInstanceOf(RangeError);
+        fs = tried;
+      }
     }
-  }
-  fs.rmSync('/z');
-  expect(fs.readdirSync('/p')).toEqual([]);
-  expect(fs.existsSync('/p/b/b')).toBe(true);
-  fs.renameSync('/p', '/q');
-  expect(fs.existsSync('/q/b/b')).toBe(true);
-  expect([...inner(fs).index.keys()].filter((path) => path.startsWith('/p'))).toEqual([]);
-});
+    fs.rmSync('/z');
+    expect(fs.readdirSync('/p').map(({ name }) => name)).toEqual(listed);
+    expect(fs.existsSync('/p/b/b')).toBe(true);
+    rename(fs, '/p', '/q');
+    expect(fs.existsSync('/q/b/b')).toBe(true);
+    expect([...inner(fs).index.keys()].filter((path) => path.startsWith('/p'))).toEqual([]);
+  },
+);
 
 it('[fault: torn-state] a creation out of stack by itself: the next rename moves what the walk finds', async () => {
   const creations = [
@@ -594,7 +600,12 @@ it('[fault: torn-state] a creation out of stack by itself: the next rename moves
       while (thrown(() => below(frames, () => {})) === null) frames += 50;
       for (let done = false; !done; frames--) {
         const fs = await restored([image('/d', 'dir')]);
+        // The queue of saves out of stack is not this row's: it would reject later, unheard.
+        const { scheduler } = inner(fs);
+        const { enqueue } = scheduler;
+        scheduler.enqueue = () => {};
         done = thrown(() => below(frames, () => create(fs))) === null;
+        scheduler.enqueue = enqueue;
         const listed = fs.readdirSync('/d').length > 0;
         if (listed || !inner(fs).index.has('/d/x')) continue;
         cut++;
@@ -665,8 +676,18 @@ it('a tree opened without a directory on the way moves what is below it', async 
   expect(fs.existsSync('/q/made/x')).toBe(true);
 });
 
-it('the per-file layout moves a file whose directory it does not index', async () => {
-  const { OpfsFsSync } = await codeAt(import.meta.dirname);
+it.each<[string, (code: Code, native: FileSystemDirectoryHandle) => Promise<FsSync>]>([
+  ['constructed', async ({ OpfsFsSync }, native) => new OpfsFsSync(native)],
+  ['read from the disk', ({ OpfsFsSync }, native) => OpfsFsSync.init(undefined, native)],
+  [
+    'read again',
+    async ({ OpfsFsSync }, native) => {
+      const fs = new OpfsFsSync(native);
+      await fs.refreshIndex();
+      return fs;
+    },
+  ],
+])('the per-file layout, %s, moves a file whose directory it does not index', async (_, open) => {
   let opened = 0;
   const file = {
     createSyncAccessHandle: async () => {
@@ -678,9 +699,13 @@ it('the per-file layout moves a file whose directory it does not index', async (
     getDirectoryHandle: async () => native,
     getFileHandle: async () => file,
     removeEntry: async () => {},
+    async *[Symbol.asyncIterator]() {},
   };
   new Disk().native(); // the realm has sync access handles
-  const fs = new OpfsFsSync(native as unknown as FileSystemDirectoryHandle);
+  const fs = await open(
+    await codeAt(import.meta.dirname),
+    native as unknown as FileSystemDirectoryHandle,
+  );
   fs.mkdirSync('/d');
   // `/d/made` is another realm's.
   await fs.openSync('/d/made/f', true);

@@ -315,7 +315,7 @@ export class OpfsFsSync implements FsSync {
     this.times.set(path, { atime: this.times.get(path)?.atime ?? now, mtime: now });
   }
 
-  /** The one way `index` and `children` change once opened. One that throws (out of stack) leaves {@link linked} false for good. */
+  /** The one way `index` and `children` change once a replica is open. One that throws (out of stack) leaves {@link linked} false for good. */
   private relink(change: () => void): void {
     const { linked } = this;
     this.linked = false;
