@@ -5,10 +5,12 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
+import { checkIndex } from '../index-lock.ts';
 import { reach } from '../program-dirs.ts';
 import { GitUsageError, type VerbOptions, parseOptions } from './_git-options.ts';
 import { commandSettings } from './_git-settings.ts';
 import { strerror } from './_shared.ts';
+import { alternate } from './_sync-vfs.ts';
 
 /** The git whose text and codes rifty's are compared with. */
 export const GIT_VERSION = '2.53.0';
@@ -80,12 +82,13 @@ export function version(args: readonly string[]): string {
 }
 
 /** The environment names another repository, worktree or index than the ones git finds from `cwd`. */
-export function refuseOtherRepository(
+export async function refuseOtherRepository(
   fs: LinkResolvingFsSync,
   env: Readonly<Record<string, string>>,
   cwd: string,
   root: string,
-): void {
+  writing: boolean,
+): Promise<void> {
   const refuse = (name: string, own: string, from: string): void => {
     const to = env[name];
     if (to === undefined) return;
@@ -98,5 +101,14 @@ export function refuseOtherRepository(
     throw new NotImplementedError('git.GIT_DIR');
   refuse('GIT_WORK_TREE', '', cwd);
   // From the root, as git tells it to a hook: `.git/index` holds in a subdirectory too.
+  const index = env.GIT_INDEX_FILE;
+  const name = index?.split('/').at(-1);
+  const repo = { fileSystem: fs, root };
+  if (name && alternate.test(name) && index === joinPath(root, '.git', name)) {
+    if (!(await checkIndex(repo, name, writing)))
+      throw new NotImplementedError('git.GIT_INDEX_FILE');
+    return;
+  }
   refuse('GIT_INDEX_FILE', '.git/index', root);
+  if (writing) await checkIndex(repo);
 }

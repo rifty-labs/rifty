@@ -1,15 +1,16 @@
 /**
- * A file this machine's sh reads (ADR-0618): whole-file preflight before its first effect, `sh
- * file`'s open, and the typed shell's run of a file by its `#!` line. Exec lookup itself
- * (executable-file.ts) needs none of it: what it starts as sh, sh checks here.
+ * What the shell itself runs from a file: a sh file checked whole before sh starts (ADR-0618), a
+ * typed file by its `#!` line. The parser comes with it, so only the Shell's own graph imports
+ * this: exec lookup opens a sh file (sh-open.ts), its sh reads it.
  */
 
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
-import { physicalCwd, reach } from './program-dirs.ts';
+import { type Admitted, envMissMessage, isBashLauncher, startFile } from './executable-file.ts';
+import { physicalCwd } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
+import { shText } from './sh-open.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 
@@ -18,63 +19,14 @@ function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
   return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 
-function textOf(path: string, bytes: Uint8Array): string {
-  let source: string;
-  try {
-    source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
-  } catch {
-    throw new NotImplementedError('shell.script.encoding', path);
-  }
-  if (source.includes('\0')) throw new NotImplementedError('shell.script.encoding', path);
-  return source;
-}
-
-/** A file sh will read: UTF-8 without NUL, nothing in it rifty lacks. What is no syntax sh itself tells. */
+/** Nothing in the file rifty lacks, or its named refusal. What is no syntax sh itself tells. */
 export function checkShFile(path: string, bytes: Uint8Array): void {
-  const text = textOf(path, bytes);
+  const text = shText(path, bytes);
   try {
     parseLine(text, { dialect: 'sh', background: false, file: path });
   } catch (error) {
     if (!(error instanceof ScriptSyntaxError)) throw error;
   }
-}
-
-type Failed = { readonly code: number; readonly message: string };
-
-/**
- * `sh file`: dash opens the file itself (no search, `#!` a comment). Nothing once it
- * passes preflight; else dash's status and message: absent is 2, a directory reads as empty.
- */
-export function openShFile(
-  fs: FsSync,
-  name: string,
-  file: string,
-  cwd: string,
-): Failed | undefined {
-  const opened = open(fs, name, file, cwd);
-  if (!('bytes' in opened)) return opened;
-  checkShFile(opened.path, opened.bytes);
-}
-
-/** The text of the file sh runs, or its end without one. */
-export function readShFile(fs: FsSync, file: string, cwd: string): string | Failed {
-  const opened = open(fs, file, file, cwd);
-  return 'bytes' in opened ? textOf(opened.path, opened.bytes) : opened;
-}
-
-function open(
-  fs: FsSync,
-  name: string,
-  file: string,
-  cwd: string,
-): Failed | { readonly path: string; readonly bytes: Uint8Array } {
-  const reached = reach(fs, cwd, file);
-  if (reached.kind === 'missing') {
-    const why = reached.code === 'ELOOP' ? 'Too many levels of symbolic links' : 'No such file';
-    return { code: 2, message: `${name}: 0: cannot open ${file}: ${why}\n` };
-  }
-  if (reached.kind !== 'file') return { code: 0, message: '' };
-  return { path: reached.path, bytes: fs.readFileBytesSync(reached.path) };
 }
 
 export type FileExecutor = (
@@ -92,9 +44,13 @@ export type FileExecutor = (
  */
 export async function runFile(
   fs: FsSync,
-  execBin: FileExecutor,
+  execBin: FileExecutor | undefined,
   execSh: FileExecutor,
-  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
+  own: {
+    readonly node: ShellCommand | undefined;
+    readonly sh: ShellCommand;
+    readonly bash: ShellCommand;
+  },
   cmd: string,
   file: Admitted,
   args: string[],
@@ -102,12 +58,19 @@ export async function runFile(
   externalNpx: boolean,
 ): Promise<ShellCommandResult> {
   const { path } = file;
+  // Without a Node executor only the machine's own bash runs.
+  if (!execBin && !isBashLauncher(fs.readFileBytesSync(path))) {
+    ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
+    return 126;
+  }
   const started = startFile(fs, file, args, ctx, externalNpx);
   switch (started.kind) {
+    case 'bash':
+      return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
     case 'node':
       if (started.options.length === 0) {
         const [spelled, ...rest] = started.argv;
-        return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
+        return execBin!(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
       }
       if (own.node === undefined) {
         throw new NotImplementedError(

@@ -3,6 +3,7 @@
  * without the installer, and a `npm` started by a program, need of it.
  */
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { matchesGlob } from '@riftydev/runtime-js/builtins/path';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
@@ -14,7 +15,7 @@ import {
   validateSettings,
 } from './npm-config.ts';
 import { NPM_VERSION } from './npm-entry.ts';
-import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
+import { lifecycleEnv, npmCommandEnv, npmError, scriptFailureReport } from './npm-lifecycle.ts';
 import { type NpmLog, isNpmFailure, npmLog, validateLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
 import { npmCommandName } from './npm-route.ts';
@@ -64,6 +65,7 @@ export async function readNpm(
     return deps.mapInvocationContext?.(context) ?? context;
   };
   let mapped = given;
+  let member: string | undefined;
   const config = await npmSettings(deps.vfs, {
     cwd: given.cwd,
     env: given.env,
@@ -79,13 +81,22 @@ export async function readNpm(
     },
     async findPrefix(named) {
       mapped = at(named ?? given.cwd);
-      if (named !== undefined) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-      else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+      if (named === undefined) {
+        const project = await npmProject(deps.vfs, mapped.cwd);
+        member = project.member;
+        mapped = { ...mapped, cwd: project.prefix };
+      }
       return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
     },
   });
   validateLogLevel(config);
-  return { words: npmWords(config), ctx: { ...mapped, env: { ...config.env }, config } };
+  const calledFrom = at(given.cwd).cwd;
+  const cwd = member ?? mapped.cwd;
+  const isMember = member !== undefined;
+  return {
+    words: npmWords(config),
+    ctx: { ...mapped, cwd, isMember, env: { ...config.env }, config, calledFrom },
+  };
 }
 
 /** What npm says of its settings, then its refusal of them. */
@@ -109,6 +120,8 @@ export async function untypedInstall(
   const stdout = { write: say };
   const shell = { cwd, env: { ...login, PWD: cwd }, stdout, stderr: stdout };
   const { ctx } = await readNpm(deps, ['install'], shell, registry);
+  refuseMember(ctx);
+  refuseOtherPackages(ctx, 'install');
   checkSettings(ctx, npmLog(ctx));
   return ctx;
 }
@@ -119,7 +132,10 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
     const { config } = ctx;
     // A program's npm has said it.
     const log = deps.relayed ? { ...npmLog(ctx), warn() {}, error() {} } : npmLog(ctx);
-    const asNpm = (command: string) => ({ ...ctx, env: npmCommandEnv(ctx.env, command) });
+    const asNpm = (command: string) => ({
+      ...ctx,
+      env: npmCommandEnv(ctx.env, command, ctx.isMember),
+    });
     if (config.get('version', 'cli')) {
       ctx.stdout.write(`${NPM_VERSION}\n`);
       return 0;
@@ -148,6 +164,8 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       return npmConfigGet(command, words.operands, ctx);
     }
     try {
+      if (ctx.isMember && (await deps.vfs.exists(`${ctx.cwd}/.npmrc`)))
+        log.warn(`npm warn config ignoring workspace config at ${guestPath(deps, ctx)}/.npmrc\n`);
       checkSettings(ctx, log);
     } catch (error) {
       if (log.silent) return 1;
@@ -205,8 +223,12 @@ function printNpmHelp(ctx: CommandContext): void {
 type Manifest = Readonly<Record<string, unknown>>;
 
 async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
-  const path = `${cwd}/package.json`;
-  if (!(await vfs.exists(path))) return {};
+  if (!(await vfs.exists(`${cwd}/package.json`))) return {};
+  return readManifestFile(vfs, cwd);
+}
+
+export async function readManifestFile(vfs: Vfs, cwd: string): Promise<Manifest> {
+  const path = `${cwd === '/' ? '' : cwd}/package.json`;
   const text = await vfs.readFileText(path);
   let parsed: unknown;
   try {
@@ -238,6 +260,8 @@ async function installProject(
   install: NpmInstallHandler,
   command: NpmInstallCommand,
 ): Promise<ShellCommandResult> {
+  refuseMember(ctx);
+  refuseOtherPackages(ctx, command);
   const installed = await install([...words.flags, ...words.operands], ctx, command);
   if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
     return installed;
@@ -300,13 +324,32 @@ async function startScript(
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<{ readonly result: ShellCommandResult; readonly path: string }> {
-  const path = deps.toGuestPath?.(ctx.cwd) ?? ctx.cwd;
+  const path = guestPath(deps, ctx);
   if (!deps.runScript) {
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return { result: 1, path };
   }
   const env = lifecycleEnv(ctx.env, { event, command, path, manifest });
   return { result: await deps.runScript(event, line, { ...ctx, env }), path };
+}
+
+/** Other packages than the one npm is asked in: rifty would run or install that one. */
+function refuseOtherPackages(ctx: NpmContext, command: string): void {
+  const chosen = otherPackages(ctx);
+  if (chosen)
+    throw new NotImplementedError(
+      `npm.${command}.${chosen}`,
+      'rifty takes the package it is asked in, and chooses no others by a setting',
+    );
+}
+
+/** npm `cmdExec`: the setting that chooses them. */
+function otherPackages({ config, isMember }: NpmContext): string | undefined {
+  if ((config.get('workspace') as readonly string[]).length > 0) return 'workspace';
+  const all = config.get('workspaces');
+  // Off, it is refused in a member by npm too.
+  if (all || (isMember && all === false)) return 'workspaces';
+  return isMember && config.get('include-workspace-root') ? 'include-workspace-root' : undefined;
 }
 
 async function runPackageScript(
@@ -335,10 +378,25 @@ async function runPackageScript(
     ctx.stderr.write("npm: flag '--workspace' not supported for run\n");
     return 1;
   }
+  refuseOtherPackages(ctx, 'run');
 
   const command = packageScripts[scriptName];
+  const { name, version } = manifest;
+  const workspace = name && version ? `${name}@${version}` : String(name);
   if (!command) {
-    log.error(`npm: missing script '${scriptName}'\n`);
+    log.error(
+      ctx.isMember
+        ? npmError(
+            `Lifecycle script \`${scriptName}\` failed with error:`,
+            `workspace ${workspace}`,
+            `location ${guestPath(deps, ctx)}`,
+            `Missing script: "${scriptName}"`,
+            '',
+            'To see a list of scripts, run:',
+            `  npm run --workspace=${workspace}`,
+          )
+        : `npm: missing script '${scriptName}'\n`,
+    );
     return 1;
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
@@ -355,53 +413,92 @@ async function runPackageScript(
     if (script === undefined) continue;
     print(scriptBanner(manifest, event, script, words));
     const line = appendScriptArguments(script, words);
-    ({ result } = await startScript(event, script, line, manifest, ctx, deps));
-    if (shellCommandExitCode(result) !== 0) return result;
+    let path: string;
+    ({ result, path } = await startScript(event, script, line, manifest, ctx, deps));
+    if (shellCommandExitCode(result) === 0) continue;
+    const exit = typeof result === 'number' ? { code: result, signal: null } : result;
+    // npm says so of a member alone; it ends by the script's signal before.
+    if (ctx.isMember && exit.signal === null) {
+      log.error(npmError(`Lifecycle script \`${scriptName}\` failed with error:`));
+      log.error(scriptFailureReport({ command: line, path, workspace }, exit));
+    }
+    return result;
   }
   return result;
 }
 
-async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
+const guestPath = (deps: Pick<NpmScriptCommandDeps, 'toGuestPath'>, { cwd }: CommandContext) =>
+  deps.toGuestPath?.(cwd) ?? cwd;
+
+export interface NpmProject {
+  /** npm's local prefix: the settings, the tree and the lock are there. */
+  readonly prefix: string;
+  /** The package npm was asked in, which the `workspaces` of the prefix name. */
+  readonly member?: string;
+  /** The prefix's, where it has a `member`. */
+  readonly manifest?: Manifest;
+}
+
+/** `@npmcli/config` `loadLocalPrefix`: the nearest package, or the root above it that names it a member. */
+export async function npmProject(vfs: Vfs, cwd: string): Promise<NpmProject> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
-    if (hasPackageJson) await rejectNpmWorkspacesAt(vfs, candidate);
-    if (
-      nearest === null &&
-      (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
-    ) {
-      nearest = candidate;
+    if (nearest === null) {
+      if (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
+        nearest = candidate;
+    } else if (hasPackageJson) {
+      const root = await workspaceAt(vfs, candidate);
+      if (root && includesWorkspace(nearest.slice(base.length + 1), root.patterns))
+        return { prefix: candidate, member: nearest, manifest: root.manifest };
     }
-    if (candidate === '/') return nearest ?? original;
+    if (candidate === '/') return { prefix: nearest ?? original };
     const separator = candidate.lastIndexOf('/');
     candidate = separator <= 0 ? '/' : candidate.slice(0, separator);
   }
 }
 
-async function rejectNpmWorkspacesAt(vfs: Vfs, root: string): Promise<void> {
-  const base = root === '/' ? '' : root;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await vfs.readFileText(`${base}/package.json`)) as unknown;
-  } catch {
-    // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
-    return;
+// A broad inclusion does not undo an exclusion. A later pattern named by the exclusion does.
+function includesWorkspace(relative: string, patterns: readonly string[]): boolean {
+  let member = false;
+  let excluded: string[] = [];
+  for (const raw of patterns) {
+    const pattern = raw.replace(/^!?(?:\.\/|\/)?/, '').replace(/\/$/, '');
+    if (raw.startsWith('!')) excluded.push(pattern);
+    else {
+      excluded = excluded.filter((negative) => !matchesGlob(pattern, negative));
+      // As npm's glob is asked, for directories: `dir/**` names `dir` itself too.
+      if (matchesGlob(`${relative}/`, `${pattern}/`)) member = true;
+    }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-  const workspaces = (parsed as Record<string, unknown>).workspaces;
-  if (!workspaces) return;
-
-  assertNpmWorkspaceDeclaration(workspaces);
-  throw new NotImplementedError(
-    'npm.workspaces',
-    'workspace-aware manifest, lockfile, and lifecycle routing is not implemented',
-  );
+  return member && !excluded.some((pattern) => matchesGlob(`${relative}/`, pattern));
 }
 
-function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
+interface WorkspaceRoot {
+  readonly manifest: Manifest;
+  readonly patterns: readonly string[];
+}
+
+async function workspaceAt(vfs: Vfs, root: string): Promise<WorkspaceRoot | undefined> {
+  // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
+  const manifest = await readManifestFile(vfs, root).catch(() => undefined);
+  if (!manifest?.workspaces) return;
+  return { manifest, patterns: npmWorkspaceDeclaration(manifest.workspaces) };
+}
+
+/** npm installs for the member alone, in the tree and the lock of the root. */
+function refuseMember({ isMember }: NpmContext): void {
+  if (isMember)
+    throw new NotImplementedError(
+      'npm.workspaces',
+      "rifty installs a project with workspaces from its root, not from a member's directory",
+    );
+}
+
+function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
   const declaration =
     workspaces !== null &&
     typeof workspaces === 'object' &&
@@ -412,8 +509,12 @@ function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
   if (!Array.isArray(declaration) || declaration.some((pattern) => typeof pattern !== 'string')) {
     throw Object.assign(new TypeError('EWORKSPACESCONFIG: workspaces config expects an Array'), {
       code: 'EWORKSPACESCONFIG' as const,
+      cause: Array.isArray(declaration)
+        ? 'pattern.match is not a function'
+        : 'workspaces config expects an Array',
     });
   }
+  return declaration;
 }
 
 async function npmPrefixMarker(

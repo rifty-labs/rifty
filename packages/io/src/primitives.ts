@@ -23,8 +23,10 @@ export {
   PREVIEW_OPENER_ASK,
   PREVIEW_CHILD_CLAIM,
   PREVIEW_DOWNLOAD_MARK,
+  PREVIEW_LOCALHOST_MARK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,
@@ -34,6 +36,7 @@ export {
   type PreviewOpenerQuestion,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
+export { loopbackHost } from './loopback-host.ts';
 export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export {
@@ -47,7 +50,9 @@ export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from 
 export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
+  isOwnTarget,
   openHostBroadcastChannel,
+  ownTarget,
 } from './host-broadcast-channel.ts';
 export {
   DEFAULT_GUEST_MAX_CPUS,

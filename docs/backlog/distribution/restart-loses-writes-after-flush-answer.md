@@ -48,6 +48,10 @@ review round 4). The chokepoint cannot tell at
 that moment: the controller still answers ready; moving `ready = false` ahead of the emits in
 `host.ts` would, but changes what every crash listener reads from `isReady()`.
 
+Since 2026-12-28 the Worker ends its own realm with the answer when no write is under way (ADR-0377 correction):
+what is left is a write between the flush request and the answer. One under way at the answer: the
+realm runs on until `terminate()`, as before.
+
 ## Challenge
 
 challenge: 2026-12-24 — not run (just-file capture of a declared gap; README §Challenge).

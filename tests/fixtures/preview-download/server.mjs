@@ -29,6 +29,7 @@ const codings = {
 };
 const port = Number(process.argv[2]);
 const asked = [];
+let release;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 createServer(async (req, res) => {
@@ -40,7 +41,12 @@ createServer(async (req, res) => {
     return res.end(readFileSync(new URL('./page.html', import.meta.url)));
   }
   if (name === 'asked') return res.end(JSON.stringify(asked));
+  if (name === 'release') return res.end(release());
   asked.push([`${req.method} ${req.url}`, req.headers]);
+  if (name === 'held')
+    await new Promise((resolve) => {
+      release = resolve;
+    });
   if (name === 'redirect') {
     const to = Buffer.from(searchParams.get('to')).toString('latin1');
     return res.writeHead(302, { location: to }).end();

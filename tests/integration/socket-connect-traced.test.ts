@@ -7,6 +7,7 @@ import '@riftydev/net/register-builtins';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { pemKeys } from '../../tools/node-parity-runner/cases/crypto/pem-keys.ts';
 
 const PROGRAM = `
   const http = require('node:http');
@@ -106,4 +107,49 @@ it('a traced request ends as one without the tracer', async () => {
   // One connection a request, seen once.
   expect(traced.seen).toBe(73);
   expect(after).toEqual({ answers: plain.answers, seen: 0 });
+});
+
+const OVER_ONE = `
+  const net = require('node:net');
+  const tls = require('node:tls');
+  const { connect } = net.Socket.prototype;
+  exports.run = async ({ key, cert, ca }) => {
+    const server = tls.createServer({ key, cert }, (peer) => peer.on('data', (data) => peer.end('heard ' + data)));
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    let asked = 0;
+    net.Socket.prototype.connect = function (...args) { asked++; return connect.apply(this, args); };
+    try {
+      const socket = new net.Socket();
+      const secure = tls.connect({ socket, ca, servername: 'agent1' });
+      const byTls = asked;
+      socket.connect(server.address().port, '127.0.0.1');
+      await new Promise((resolve, reject) => secure.once('secureConnect', resolve).once('error', reject));
+      const { authorized } = secure;
+      secure.write('hello');
+      let answer = '';
+      for await (const chunk of secure) answer += chunk;
+      return { byTls, asked, authorized, answer, overIt: socket.bytesWritten > 100 && socket.bytesRead > 100 };
+    } finally {
+      net.Socket.prototype.connect = connect;
+      server.close();
+    }
+  };
+`;
+
+it('does not ask it for TLS over a socket the program has, and speaks over that socket', async () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}', '/work/main.js': OVER_ONE });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const { run } = loader.require('./main.js', '/work/x.js') as {
+    run(pair: Record<string, string | undefined>): Promise<unknown>;
+  };
+  const [key, cert, ca] = Object.values(pemKeys('agent1-key', 'agent1-cert', 'ca1-cert'));
+  // As Node v24.16.0 answers. The one call is the program's own.
+  expect(await run({ key, cert, ca })).toEqual({
+    byTls: 0,
+    asked: 1,
+    authorized: true,
+    answer: 'heard hello',
+    overIt: true,
+  });
 });

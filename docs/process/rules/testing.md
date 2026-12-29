@@ -5,9 +5,11 @@ Binding rules: `AGENTS.md` §Fidelity. Here: tiers + why parity is the gold stan
 ## Gold standard — Node Parity Runner
 Same code in real Node and rifty, diff stdout. External reference — agent can't cheat. `tools/node-parity-runner/`; case = `setup` + `code` + `expected`. Any discrepancy = bug.
 
+Except a child in its parent's realm: in the runner only the case's own child under `kind: 'child-worker'` has a Worker; the child that one starts, and any child of another kind, shares its parent's realm, unlike the Workbench's and the SDK's. A throw in its `net`/`http` listener reaches the parent: red by the runner, not the product (`docs/backlog/runtime-js/same-realm-child-async-throw-ownership.md`). Start it from the case's `code`, and it matches.
+
 ## Pyramid
 - Unit — package-local logic (Vitest). Framework-free Workbench contracts prove state, ordering, failure, and close behavior; Playground adapter tests prove only product/presentation policy over public semantic handles (ADR-0292)
-- Browser-unit — worker-side playground modules against the REAL owner worker under COI, no App boot (ADR-0196): `pnpm test:browser-unit`, `tests/browser-unit/`, harness `apps/playground/unit-harness.html`. Belongs here: owner boot/bridge/worker-realm contracts. Does NOT belong: UI scenarios (e2e), pure logic (unit)
+- Browser-unit — worker-side playground modules against the REAL owner worker under COI, no App boot (ADR-0196): `pnpm test:browser-unit`, `tests/browser-unit/`, harness `apps/playground/unit-harness.html`. Its Workers are the published graph built from this tree; a test about separate modules takes `sourceWorkerAssets(page)`, with the reason in a comment: "no request for X" is green for nothing on a bundle. The no-COI lane (`tests/no-coi/`) the same: its toolchain Worker's URL plus `?source` runs it from sources. Belongs here: owner boot/bridge/worker-realm contracts. Does NOT belong: UI scenarios (e2e), pure logic (unit)
 - Parity — vs real Node API (parity-runner + Vitest)
 - Conformance — documented Node semantics out of parity reach (event-loop order, async timers, errors)
 - Integration — real npm tarballs, tiers `tier-0-utility`…`tier-4-tooling`; each green package pinned by regression test

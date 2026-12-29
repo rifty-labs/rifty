@@ -1,24 +1,80 @@
 /** Whom a program's own socket connects to, by the options of `net.connect` and `tls.connect`. */
-import { NotImplementedError, isLoopbackHost, loadBuiltin } from '@riftydev/io';
+import {
+  type AskLookup,
+  NO_OWN_TLS,
+  NotImplementedError,
+  isLoopbackHost,
+  loadBuiltin,
+} from '@riftydev/io';
+import { isIP, isIPv4 } from '@riftydev/io/internal';
 import { checkBlockList } from '../address-classes.ts';
+import { autoSelectFamilyDefaults } from '../auto-select-family.ts';
 import { type PathPeer, peerAt } from '../path-socket.ts';
+import type { ConnectionEnds } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
-import { invalidArgType } from './client-headers.ts';
-import { closedByPeer, systemCause } from './client-socket.ts';
-import { ConnectRefusal, type SocketPeer, connectRefusal } from './connect-options.ts';
-import { loopbackAddress } from './exchange.ts';
+import { invalidArgType, nodeError } from './client-headers.ts';
+import { closedByPeer, responseTick, systemCause } from './client-socket.ts';
+import { ConnectRefusal, type SocketPeer, connectRefusal, dnsFamily } from './connect-options.ts';
+import { askedAddress } from './exchange.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { isRegistryOrigin } from './registry-route.ts';
 
 type Options = Record<string, unknown>;
+/** `dns.ADDRCONFIG` */
+const ADDRCONFIG = 32;
 
 export interface Peer {
   readonly kind: SocketPeer;
   readonly tls: boolean;
   readonly url: URL;
   readonly port: number;
-  /** Of a loopback one. */
-  readonly address: string;
+  /** The address asked for, as the program or its `lookup` spelled it. */
+  readonly asked: string;
+  /** Asks the program's own `lookup` where the host is. */
+  readonly ask?: AskLookup | undefined;
+}
+
+/** The two ends of a TCP connection, as this side has them. */
+export interface SocketEnds {
+  readonly local: ConnectionEnds;
+  readonly remote: ConnectionEnds;
+}
+
+export const familyOf = (ends: ConnectionEnds | undefined): string | undefined =>
+  ends && (ends.address.includes(':') ? 'IPv6' : 'IPv4');
+
+/** Of `net.Socket`'s options: an OS socket to take over, a buffer to read into, a list of addresses. */
+export function refuseOptions(options: Options): void {
+  for (const key of ['fd', 'handle', 'onread'])
+    if (options[key] != null)
+      throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
+  if (options.blockList) {
+    checkBlockList(options.blockList);
+    throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
+  }
+}
+
+/** A connection to a loopback `asked`, as Linux tells its ends: the address of no machine is its loopback. */
+export function loopbackEnds(asked: string, port: number, from: number): SocketEnds {
+  const short = isIPv4(asked) ? asked : new URL(`http://[${asked}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:(\w+):(\w+)$/.exec(short)?.slice(1);
+  const bytes = mapped?.map((word) => Number.parseInt(word, 16)).flatMap((n) => [n >> 8, n & 255]);
+  const four = bytes?.join('.') ?? short;
+  const ends = (local: string, remote: string): SocketEnds => ({
+    local: { address: local, port: from },
+    remote: { address: remote, port },
+  });
+  if (four.includes(':')) return ends('::1', '::1');
+  const as = mapped ? '::ffff:' : '';
+  return ends(`${as}127.0.0.1`, as + (four === '0.0.0.0' ? '127.0.0.1' : four));
+}
+
+export interface SocketOptions {
+  readonly allowHalfOpen?: boolean;
+  readonly highWaterMark?: number;
+  readonly readable?: boolean;
+  readonly writable?: boolean;
+  readonly signal?: AbortSignal;
 }
 
 /** A program of the project at the other end of a path, or of a connection that this side let in. */
@@ -43,6 +99,10 @@ export function connectOptions(args: unknown[], tls: boolean): Options {
   return { ...base, ...(options as Options) };
 }
 
+/** `tls.connect` to a program of the project, or over a stream of this one's: not the page's TLS. */
+export const ownTls = ({ socket, path, host }: Options): boolean =>
+  Boolean(socket || path) || isLoopbackHost(String(host || 'localhost'));
+
 /** Whom the options name; what a browser cannot do for them refuses here, before anything opens. */
 export function peerOf(options: Options, tls: boolean, unread?: string): Peer | Program {
   const { path } = options;
@@ -56,6 +116,7 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
       throw new NotImplementedError('net.connect.onread', "read the socket's 'data'");
     return { kind: 'program', tls, path: peerAt(path) };
   }
+  if (tls && options.socket) throw new ConnectRefusal('tls.connect.socket', NO_OWN_TLS);
   const name = tls ? 'tls.connect' : 'net.connect';
   const scheme = tls ? 'https:' : 'http:';
   if ((options.protocol && options.protocol !== scheme) || (!tls && options.secureEndpoint))
@@ -95,10 +156,72 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   );
   if (refusal) throw refusal;
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
-  if (tls && kind === 'loopback')
-    throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
-  return { kind, tls, url, port, address: loopbackAddress(url.hostname, options.family) };
+  const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
+  const asked = askedAddress(host, options.family);
+  const ask = asks ? askLookup(host, options) : undefined;
+  return { kind, tls, url, port, asked, ask };
 }
+
+const isAddress = (address: unknown): address is string =>
+  typeof address === 'string' && isIP(address) !== 0;
+
+interface Found {
+  readonly address?: unknown;
+  readonly family?: number;
+}
+
+/**
+ * `net.js` `lookupAndConnect` and `lookupAndConnectMultiple`, to the connection. `any`: an address outside the
+ * project will do.
+ */
+export function askLookup(host: string, options: Options, any = false): AskLookup {
+  const { lookup, autoSelectFamily } = options;
+  const family = dnsFamily(options.family);
+  const one = family === 4 || family === 6;
+  const all = !one && (autoSelectFamily ?? autoSelectFamilyDefaults.getDefaultAutoSelectFamily());
+  const asked = { family, hints: one ? 0 : ADDRCONFIG, ...(all ? { all } : {}) };
+  return (socket, found, failed) => {
+    const answered = (error: Error | null, answer: unknown, type?: number): void => {
+      if (all && !socket.connecting) return;
+      const one = all ? {} : { address: answer, family: type };
+      const list = all && !error ? (answer as Found[]) : [one];
+      for (const { address, family } of list) {
+        socket.emit('lookup', error, address, family, host);
+        if (!socket.connecting) return;
+      }
+      const place = error || placeOf([...list], host, options.port, any);
+      if (typeof place === 'string') found(place);
+      else responseTick(() => failed(place));
+    };
+    (lookup as (...args: unknown[]) => void)(host, asked, answered);
+  };
+}
+
+/** Where the project is among the addresses, or what is wrong with them. */
+function placeOf(list: Found[], host: string, port: unknown, any: boolean): string | Error {
+  const valid = list.flatMap(({ address, family }) =>
+    isAddress(address) && (family === 4 || family === 6) ? address : [],
+  );
+  if (any && valid[0]) return valid[0];
+  const own = valid.filter(isLoopbackHost);
+  if (own.length > 0) return own.find(isIPv4) ?? (own[0] as string);
+  if (valid.length > 0)
+    return new ConnectRefusal('net.connect.lookup', `${host} is ${valid}, not the project`);
+  const { address, family } = list[0] as Found;
+  if (!isAddress(address))
+    return nodeError(new TypeError(`Invalid IP address: ${address}`), 'ERR_INVALID_IP_ADDRESS');
+  const error = new RangeError(`Invalid address family: ${family} ${host}:${port}`);
+  return Object.assign(nodeError(error, 'ERR_INVALID_ADDRESS_FAMILY'), { host, port });
+}
+
+export const connectError = (code: string, errno: number, address: string, port: number): Error =>
+  Object.assign(new Error(`connect ${code} ${address}:${port}`), {
+    errno,
+    code,
+    syscall: 'connect',
+    address,
+    port,
+  });
 
 /** The error the connection ended with; none where the server just closed it. */
 export function lost(kind: SocketPeer, error: unknown): Error | undefined {

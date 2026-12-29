@@ -21,24 +21,19 @@ describe('lightningcss public compatibility contract', () => {
         return '';
       }
     })();
-    expect(matrix).toContain('lightningcss@1.32.0');
-    expect(matrix).toContain('lightningcss-wasm@1.32.0');
-    expect(matrix).toContain('semver-admits');
-    expect(matrix).toContain('^1.30.0');
-    expect(matrix).toContain(`NotImplementedError('${recipe.admission.unsupportedFeature}')`);
     expect(matrix).toContain("NotImplementedError('lightningcss.acquisition')");
     expect(matrix).toContain('| CJS / ESM facade | ⚠️ |');
     expect(matrix).toContain('| Default browser entry initialization | ⚠️ |');
     expect(matrix).toContain('TypeError');
     expect(matrix).toContain('wasm-node');
     expect(matrix).toContain('rifty.shadow-substitution.lightningcss.wasm.v1');
-    expect(matrix).toContain('| COI range admission and replay | ✅ |');
+    expect(matrix).toContain('| Range admission and replay | ✅ |');
     expect(matrix).toContain(
       '| CSS-module class names with `projectRoot` (Vite lightningcss transformer) | ⚠️ |',
     );
     expect(matrix).toContain('`publicProjectRoot`');
     expect(matrix).toContain("NotImplementedError('lightningcss.node-entry')");
-    expect(matrix).toContain('| Twins outside `^1.32.0` | ❌ |');
+    expect(matrix).toContain('| Twins outside `^1.23.0` | ❌ |');
     expect(matrix).toContain("NotImplementedError('shadow-registry.lightningcss@<version>')");
     expect(matrix).toContain('| Locks traced by an older catalog | ⚠️ |');
     expect(matrix).toContain('`tests/browser-unit/lightningcss-twin-parity.spec.ts`');

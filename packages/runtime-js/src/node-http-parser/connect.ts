@@ -39,6 +39,7 @@ interface Handle {
 }
 interface Socket {
   connecting: boolean;
+  sought?: Promise<void>;
   secureConnecting?: boolean;
   readonly destroyed: boolean;
   readonly retired: boolean;
@@ -264,10 +265,10 @@ export function createConnect({
     });
   }
 
-  const connect: HttpParserFile['connect'] = (given, asks, tls, peerOf, dial) => {
+  const connect: HttpParserFile['connect'] = (given, asks, tls, peerOf, askLookup, dial) => {
     const socket = given as Socket;
     const options = asks as Options;
-    const { lookup } = options;
+    const { family, lookup } = options;
     try {
       peerOf(options, !!tls);
     } catch (error) {
@@ -276,7 +277,7 @@ export function createConnect({
     }
     let dialled = false;
     const own: Run = (_req, address) => {
-      if (dialled) return 0;
+      if (dialled) return -114; // EALREADY
       dialled = true;
       // The browser tells nothing of its TLS; "no session yet" is so.
       if (tls)
@@ -284,7 +285,10 @@ export function createConnect({
           if (name !== 'getSession') [, handle[name]] = refused(name);
       try {
         // To a server of the project; a browser takes no address for a name outside.
-        const found = typeof lookup === 'function' && isLoopbackHost(`${address}`);
+        const asked = typeof lookup === 'function';
+        const found = asked && isLoopbackHost(`${address}`);
+        if (asked && !found && isLoopbackHost(String(options.host || 'localhost')))
+          throw new NotImplementedError('net.connect.lookup', `${address} is not the project`);
         dial(peerOf(found ? { ...options, host: address, lookup: undefined } : options, !!tls));
       } catch (error) {
         socket.destroy(error);
@@ -363,7 +367,7 @@ export function createConnect({
       return socket;
     };
 
-    const { port, family } = options;
+    const { port } = options;
     const host = String(options.host || 'localhost');
     const go = (address: string, version: number): void => {
       if (socket.destroyed || !socket.connecting) return;
@@ -412,28 +416,37 @@ export function createConnect({
     if (version || typeof lookup !== 'function') {
       // The page resolves names.
       nextTick(() => {
-        const address = host === 'localhost' ? '127.0.0.1' : host;
-        if (host !== address && socket.connecting) socket.emit('lookup', null, address, 4, host);
-        go(address, version || 4);
+        const own = !version && isLoopbackHost(host);
+        const kind = version || (own && (family === 6 || family === 'IPv6') ? 6 : 4);
+        const address = own ? (kind === 6 ? '::1' : '127.0.0.1') : host;
+        if (own && socket.connecting) socket.emit('lookup', null, address, kind, host);
+        go(address, kind);
       });
       return;
     }
     let delegated = false;
-    const found: Run = (error, address, kind) => {
-      if (delegated || socket.destroyed || !socket.connecting) return;
-      const all = Array.isArray(address) ? address : [{ address, family: kind }];
-      for (const { address, family } of all) socket.emit('lookup', error, address, family, host);
-      if (error) return void nextTick(() => socket.destroy(error));
-      go(all[0].address, Number(all[0].family) || 4);
+    let told = (): void => {};
+    const asking = {
+      get connecting() {
+        return !delegated && socket.connecting;
+      },
+      emit: (...args: ['lookup', ...unknown[]]) => !delegated && socket.emit(...args),
     };
-    const { hints, localAddress, autoSelectFamily = true } = options;
-    const any = family !== 4 && family !== 6;
-    const how = { family, hints: hints || (any ? 32 : 0) };
-    const all = any && autoSelectFamily && !localAddress ? { ...how, all: true } : how;
-    delegated = delegatesDns(host, () => lookup(host, all, found));
-    if (delegated) nextTick(() => go(host, 4));
-    // Its request is heard of before the address.
-    else asked(true);
+    const found = (address: string): void => {
+      go(address, isIP(address));
+      told();
+    };
+    const ask = askLookup(host, options as Record<string, unknown>, !isLoopbackHost(host));
+    const run = (): void => ask(asking, found, (error) => socket.destroy(error));
+    if (isLoopbackHost(host)) run();
+    else delegated = delegatesDns(host, run);
+    if (delegated) return void nextTick(() => go(host, 4));
+    // Its request is heard of before the address, and goes out behind it.
+    asked(true);
+    if (dialled || socket.destroyed) return;
+    socket.sought = new Promise((resolve) => {
+      told = resolve;
+    });
   };
 
   /** Undici's part of `fetch` over such sockets, in its caller's async context. */

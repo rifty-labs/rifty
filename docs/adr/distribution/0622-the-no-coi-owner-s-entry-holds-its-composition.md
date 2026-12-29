@@ -118,7 +118,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   failed launch closes it). Without net: the host's registry is not installed (owner and child:
   `installNoCoiChildWorker` is handed `undefined`), a project command waits on no port, base's
   `tls.connect` (net's route) throws naming net (`netAbsent` installs it). Global `WebSocket` and
-  `EventSource` are the browser's, not net's: base, as Node's `fetch` (cut plan F3). The page's
+  `EventSource` are the browser's, not net's: base, as Node's `fetch` (cut plan F3); `WebSocket` to a loopback address
+  throws naming net, or `fetch` when only that is missing. The page's
   preview and `capabilityReport` are item 7's (map), the shipped child entry item 6's.
   `channelNameFor` moved to `@riftydev/io` (net re-exports it): the snapshot port no longer reaches
   net.
@@ -296,3 +297,171 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   / 11; without zlib 17 / 28 / 11), before ready ±0 min, until built and child +167 (without zlib
   +162: the starter +100, the list's field names and its two `undefined`s +74, the bundler −7 /
   −12), 50 emitted files as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, capability ids: the owner's composition states its capabilities once,
+  `capabilities` (`NoCoiCapability`: `child-process`, `worker-threads`, `readline`, `web-streams`,
+  `vm`, `wasi`, `zlib`, `net`, `fetch`, `shell`, `git`, `npm-install`, `native-twins`, `opfs`; stock
+  lists all 14). Every part carries its id: a builtin group `capability` (io `BuiltinGroup`, set on
+  each group and by `absentBuiltins`), an absence `absent: true` (`absentBuiltins`, `fetchAbsent`,
+  the set's shell and twins absences), every other part is its field's (`install` npm-install,
+  `projectCommand` and `installShell` shell, `twins` and `prepareTwins` native-twins, `opfs`, net's
+  `net` / `installRegistry` / `portsHoldLoop` / `watchPorts`). `undefined` is the absence of the
+  owner's `install`, `projectCommand`, `opfs` and of net's fields, whose refusal is somebody else's;
+  of `fetch`, `installShell`, `twins`, `prepareTwins` it is nothing listed, since their absence is
+  what refuses by name. Each field stated, so a part left out is a compile error where TypeScript
+  sees it; a JS host's part that disagrees with the list, or is not there, is a named `TypeError`
+  (but `program` must hand a program module: without the core's `check` every program fails unnamed).
+  Two moments, one implementation each, no new request, `import()` or await:
+  - before ready (`compositionError`, the owner's start graph): the requires table — `net` needs
+    `fetch` (net's http is built on Node's fetch classes), `fetch` needs `web-streams` (its bodies),
+    `git` needs `shell` (a shell command), and `shell` "in this build includes" `git` only until the
+    shell composes without git (goal Decisions, 2026-12-26: such a shell answers `git` by name), the
+    pair goes with it — then the owner's own parts against the list both ways (`npm-install`,
+    `shell`, `native-twins`, `opfs`). The owner posts the error as its terminal close, the path
+    `StorageCapabilityError` takes: `createSandbox` rejects with an error named `TypeError`
+    (`capability 'opfs' is in the composition, but the owner lists its absence: add its part`).
+  - at landing (the program core's `check`, in the `Promise.all` that already holds the program
+    module and the child's): the program's groups, `installShell`, `net`, `fetch`, and the child's
+    groups, `installShell`, `fetch`, net's three, `prepareTwins`, against the list, each group and
+    each field on its own (a field never answers for a missing group; net's are named, `the child
+    module's watchPorts`); an id the realm has no part for (`git`, `npm-install`, `opfs` in both,
+    `native-twins` in the program) is not checked there. A mismatch fails every program (`runBin`,
+    `startBin`, `project.run`, `eval`) with the same named `TypeError`; base file ops still work.
+    Checked is the module `childEntry` loads: one without a `composition` is named, one that did not
+    load is not checked (the child that needs it reports it), and a Worker entry that starts its child
+    realm with another module is not seen. The program module now exports its `list` beside the core's
+    `install` and `check` (the check's code is in the runner chunk, the owner only formats its result
+    with `mismatch`); the child module its `composition` beside `startNoCoiChild()`.
+  The declared list stays (manager, 2026-12-28): 10 of the 14 ids have no owner part to derive them
+  from. Fixtures: the set states its list (`['child-process', 'worker-threads']` + `zlib` or not, +
+  `shell`, `git` with the project command), its shell's and twins' absences tagged; the base
+  composition fixture (`no-coi-base-composition-*`), the without-zlib and without-net fixtures
+  (`no-coi-without-*-{program,child}.ts`, started by `no-coi-stock-without.ts`) are legal
+  compositions, the owner, program and child agreeing; the without-net fixture's owner, which had
+  net while its child had none, now has none either, so its owner line reads `http.STATUS_CODES` as
+  net's absence (the closed way in, "owner with net, child without", is a landing row). A stock
+  child's `twin.prepare` beside a set owner without twins is closed the same way (landing row).
+  Rows: `tests/no-coi/no-coi-composition-checks.spec.ts`, `no-coi-program-core.test.ts`. Not here:
+  the list in the ready message, `capabilityReport` / `checkSandboxSupport` following it, any public
+  name; an unknown id in a JS host's list is not refused.
+  Stock, bench `--runs 0` (c34cd53f16 → d04fe772c5, both routes, memory and OPFS): same files and
+  names at every stage (22 / 52, install 69 / child 21), npm requests 0 / 167, start set +1084 B min /
+  +418 gzip (the stock list +156, the rest the check before ready and the owner's call), until built
+  +2038 / +854 (the landing check +750 in the runner chunk, the ids on the groups, net and the child
+  entry +196), child +196 / +85; `dist` equal to Node's. Set (stand report's method, snapshot ·
+  memory, same pair): same files per stage (20 / 34 / 11; without zlib 20 / 33 / 11), before ready
+  +1058 / +427 (without zlib +1051 / +425), until built +2045 / +913 (+2020 / +904), 68 emitted files
+  as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, the Worker dispatch is one, `startNoCoiWorker({ owner, child })`
+  (`no-coi-worker.ts`: child name, `SharedArrayBuffer`, storage mark, the owner's stage): stock's entry
+  and the set's start module call it, each stage imports its realm's module and starts it. It awaits
+  nothing of its own (`no-coi-worker.test.ts`). The set gains the `SharedArrayBuffer` it lacked
+  (`no-coi-shared-memory.spec.ts`). This reverses the 2026-12-26 refusal of a shared helper: the copies
+  had drifted (the set and three more fixtures, which keep theirs, never got ADR-0694's
+  `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone, where the
+  Worker runs from sources (`?source`, the set's fixtures: #1946) (manager,
+  2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package
+  entries are the next PR.
+  Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
+  its runtime chunk wherever the graph has CommonJS, one request ahead of both graphs in every realm,
+  and stage totals do not show it. `dist/assets`: `tools/publishing/inline-worker-entry.mjs`, an esbuild
+  plugin, inlines the listed entries' static imports, which must import nothing (else a named throw),
+  and leaves their `import()`s to the outer build. `dist`: tsup needs no plugin, no other entry shares
+  the dispatch and no CommonJS is in that graph. Row: `check:no-coi-worker-entry` (build stage, both
+  files: no static import, no export). The child's `import()` first: the order base's bundler met the two
+  graphs in. Limit: a host bundling stock's entry from workspace sources, not a published form, with its
+  own esbuild gets 2 files (742 + 544 B; was one, 638).
+  Bare effect entries (worker and SW scripts, builtin registrations, runtime-js `install-process`) are in
+  `sideEffects` from sources as from `dist` (#1740's cause; `effect-entries.test.ts`; a package root is
+  not one: imported for its names).
+  ebf5556af9 → 37557d0c5e, closures read by names, bytes and the order of each chunk's static imports:
+  every package's `dist` and the playground byte-equal but stock's entry (`dist` 1,077 → 1,258 B, its
+  map, `dist/assets` 845 → 973 B). Packed `dist` through the bench consumer: entry 1 file, 656 → 732 B,
+  no import; page 8, owner 12, program 16, child 14, SW 1, order as base; under Vite 5 too
+  every closure and its order are base's. Bench `--runs 0`, both routes, memory and OPFS: same files and
+  names (content hashes aside) at every stage (22 / 52, install 69 /
+  child 21), npm 0 / 167, each stage +76 B min (+22…28 gzip); `dist` equal to Node's. Set from sources:
+  entry 2 files as base, 1,160 → 1,563 B, owner 10, program 11, child 10, order as base (without zlib
+  and with the command too); stand report's method, snapshot · memory: 20 / 34 / 11 files (without zlib
+  20 / 33 / 11), each stage +76 B min (+27…35 gzip), 68 emitted files as base.
+- 2026-12-28 — item 7, package homes: every no-COI part a composition imports, but net's owner value
+  and the stock child's inline parts (a later PR), has an entry, all internal (no public promise):
+  workbench `internal/no-coi/{worker,owner,program,shell,project-command,npm-install,
+  npm-install-claims,native-twins,native-twins-absent}`, shell `internal/exec-commands`
+  (`createExecChildCommands`), service-worker `internal/{sw-lifecycle,sw-sync-fs,sw-preview}`
+  (`installPreviewRouting`: what `./sw` composed inline). A part is an entry of its own: sharing one,
+  a host taking the one emits the other. `owner` is `no-coi-owner-part.ts` (the core and its types,
+  named: the d.ts bundler made values of `export type *`), `exec-commands` is `exec-commands-part.ts`
+  (`createExecChildCommands` alone, not the class `Replaced`: below). Twin preparation's absence is one product
+  module for both realms (`no-coi-twins-absent.ts`, was a test fixture). Fixtures import package
+  specifiers only, but stock's two stage modules and its Worker entry from sources (`?source`, where a
+  fixture patches a source class), and write no dispatch: the three that kept a copy
+  (no `SharedArrayBuffer`) call `startNoCoiWorker` (`no-coi-fixture-imports.test.ts`).
+  Two graphs. As entries of stock's tsup graph the nine moved esbuild's split of stock's `dist` (#1893
+  review: a Vite host requested runtime-js's `IP4D4YJM` after `LBYHC46O` and `FQTJ5Y35` at the program
+  stage, two sibling pairs swapped in `project.run` and `applySnapshot`; no order of the entry list gave
+  base's). User's rule (2026-12-28): stock's launch order is not touched. So a package's parts are a
+  tsup graph of their own (`sync-publish-config` `partsGraph`: `tsup.parts.config.ts` into
+  `dist/<prefix>`, after the first); shell and service-worker, measured with one graph, changed stock
+  files too (shell root and `child-commands`; `sw.js` into chunks), so both have one. Stock's `dist` is
+  base's byte for byte in every package, `dist/assets` and the playground, but `sw.js`, whose source
+  calls `installPreviewRouting` (`dist` +78 B, the same one chunk import; `dist/assets` +83, playground
+  +89; its listeners in base's order, the preview prefix and token computed after the sync-fs
+  listener, neither observable).
+  Cost: each graph has its own copy of what it uses (workbench 77 sources in both, shell 4, SW 14):
+  unpacked workbench +1.40 MB (js +367 KB, maps +969 KB, d.ts +62 KB), tarball +337 KB; shell +65 /
+  +14 KB; service-worker +215 / +56 KB. No check caps a package's size.
+  Proof they run: `tests/integration/packed/no-coi-parts.spec.ts` (packed lane), a host on the tarballs
+  composes a Worker and a service worker of all but `native-twins`, whose child part has no home yet.
+  A host's set is split otherwise than from sources (esbuild, owner / program / child files): 11 / 11 / 10
+  against 10 / 11 / 10, without zlib 11 / 11 / 10 against 9 / 10 / 9, with the command 13 / 15 / 13 against
+  12 / 16 / 14.
+  Two copies in one realm: a composition takes every workbench and SW value from the parts' graph;
+  stock's stage modules are no entries and stock's Worker entry exports nothing
+  (`check:no-coi-worker-entry`), so no host file mixes a stock stage with a part. A page has no use
+  for a part (they are Worker and SW modules): it loads stock's graph. A child takes one executor (one
+  slot per realm): `child-commands`' or `exec-commands`'. `Replaced`, which `runShFile`'s caller tells by
+  `instanceof`, would be a second class from the part's graph: the part does not export it
+  (`exec-commands-entry.contract.test.ts`). Open: a realm that runs stock's Worker entry beside a
+  part's dispatch starts two owners; one graph or two, no early refusal by name: the mark is redefined
+  silently, kernel handlers are replaced, then the second fails at runtime-js's `runtime Worker
+  filesystem composition already set` (its state is one for both graphs). Stateful
+  modules checked: `no-coi-owner-core.ts` (module state), `glue/shell-processes.ts` (`npmListeners`),
+  `glue/install-stamp-authority.ts` (`authoritySequence`), SW `owner-resolver.ts` (`fallbackWarned`);
+  classes: `workbench/errors.ts`, `package-acquisition-types.ts`, `dep-snapshot.ts`,
+  `install-stamp-authority.ts`, `sync-mirror-vfs.ts` / `install-mirror-vfs.ts`, shell `Replaced`.
+- 2026-12-28 — item 7, the list at the page (map item 7; user, 2026-12-28: "existing Node-feature rows
+  turn `throwing`, plus a row per absent capability that has none"): the owner's `capabilities` ride
+  the `toolchain-ready` it already posts (no new message, request, `import()` or await): the page has
+  them at ready, before the program lands (ADR-0620's order stands). `NoCoiCapability` moves to
+  runtime-js's protocol (the page and the owner both type it from there; one copy of the ids).
+  Mixed versions, by the protocol's own rule (ADR-0377 §5: a frame's shape is its version's): the
+  frame is `rifty.sandbox-toolchain/v10`; a peer of another version, so a Worker file older than the
+  page (v9, no list) or newer, is refused at the handshake, `NotImplementedError('sandbox.toolchain.worker')`
+  and the Worker terminated; the list is never assumed (unit `host.test.ts`, real Workers
+  `no-coi-capability-report.spec.ts`). `capabilityReport` reads one table, capability → row: an
+  existing row whose capability is absent turns `throwing` (`node:vm` whatever `vmEngine`,
+  `toolchain.dev-hmr` without `net`, `npm.install` without `npm-install`, `child_process.spawn` and
+  `.stdio` without `child-process`), a row stock has `throwing` anyway gains the capability its call
+  then names (`child_process.execSync`: `child-process`, else `shell`, whose command line it takes;
+  `worker_threads.Worker`, `toolchain.threaded-wasm`: `worker-threads`), each absent capability with no row gets one after stock's
+  (`node:worker_threads`, `node:net` — `toolchain.dev-hmr` may name the page's own refusal —, `fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` and `project.run` without `shell` —
+  `child_process.spawn` stays `working`, a file runs —, `git`, `npm.native-twins`, `storage.opfs`).
+  Each `error` is the call's: `name`, `feature` (a module's: what each member's starts with, ADR-0621
+  §3; `twin-catalogue` for a package's twin), `capability` the one that error names, read from the
+  real error of each way in (`git`'s names `shell`: without the shell `git` is a command of sh;
+  `sh`'s and `git`'s name `child-process` where that is absent too, `spawn` refuses first;
+  OPFS's is `StorageCapabilityError`, no feature). Order as the calls': a program's absent module
+  before the children's bridge; for `startBin`, the page's preview refusal before the owner's (the
+  SW-scope refusal stays as it was, it comes first). While a restart opens the next Worker, and after one that failed, the list
+  is the last opened Worker's, as `sandbox.vfs`; the children's and preview rows read the bridge as before. Stock lists all 14: its report is unchanged.
+  `checkSandboxSupport({ capabilities })` (workbench; before any Worker, so the host states it):
+  without `vm` `nonCoiVmEngine: 'quickjs'` adds no `wasm` (`wasm: true`, e.g. esbuild-wasm, still
+  does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` throws
+  the owner's refusal of that storage, `StorageCapabilityError` (same code and text); omitted: as before. Not done here: #1657's
+  seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
+  open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
+  `sandbox-capability-report.test.ts`, `check-sandbox-support.test.ts` (its refusal is the storage owner's).
+  Bytes (`main` + #1877 → this, clean trees): file names same in each entry's static closure, stock
+  and set; page +1,707 min / +500 gzip (all in `page.js`, most of it the report table), toolchain
+  Worker +29 / +2, the set's +6 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
+  +1,705 / +511 (25,276 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.

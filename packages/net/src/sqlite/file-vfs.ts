@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { dateNow } from '@riftydev/io/internal';
 import type { Database, SqlJsStatic } from 'sql.js';
 
 export type SqliteFileRequest = { path: string } & (
@@ -74,6 +75,16 @@ const ERRSTR: Record<number, string> = {
   25: 'column index out of range',
   26: 'file is not a database',
 };
+
+/** `xCurrentTimeInt64`, in ms of the Julian day: Emscripten's own reads the program's `Date.now`. */
+export function useMachineClock(engine: SqlJsStatic, exports: WebAssembly.Exports) {
+  const { memory, sqlite3_vfs_find } = exports as Api;
+  const now = (engine as Extension).addFunction((_, out) => {
+    new DataView(memory.buffer).setBigInt64(out!, BigInt(dateNow()) + 210866760000000n, true);
+    return 0;
+  }, 'iii');
+  new Uint32Array(memory.buffer)[sqlite3_vfs_find(0) / 4 + 18] = now;
+}
 
 // ADR-0615. Public wasm32 sqlite3_vfs v3 and sqlite3_io_methods v1 word slots.
 // Ours is the only VFS SQLite can find, so no URI or ATTACH spelling reaches Emscripten's private

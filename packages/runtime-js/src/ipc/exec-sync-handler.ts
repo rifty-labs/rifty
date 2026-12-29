@@ -33,7 +33,6 @@ import {
   activeChildProcessContext,
   withChildParent,
 } from '../builtins/child_process-worker.ts';
-import { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { NODE_REPL_GAP, classifyNodeInvocation } from '../node-cli-invocation.ts';
 import { FS_RPC_CHUNK } from './fs-rpc-protocol.ts';
@@ -162,11 +161,7 @@ async function start(
       ...(terminal ? { terminal: { ...terminal.bootstrap, startAtExec: true } } : {}),
     });
   }
-  if (
-    found.kind === 'machine' &&
-    found.name !== 'node' &&
-    found.name !== NODE_PROCESS_IDENTITY.execPath
-  )
+  if (found.kind === 'machine' && found.name !== 'node')
     return program(machineProgram(found.name, args));
 
   const argv = found.kind === 'node' ? found.argv : args;
@@ -304,15 +299,12 @@ class SyncChild {
     startNode: StartSyncNode,
   ): Promise<SyncChildEnd> {
     const { file, args, cwd, env, stdin, terminal, timeout } = this.#request;
-    const found =
-      file === NODE_PROCESS_IDENTITY.execPath
-        ? ({ kind: 'machine', name: 'node' } as const)
-        : lookupChildCommand(file, args, { cwd, env });
+    const found = lookupChildCommand(file, args, { cwd, env });
     if (found.kind === 'error') return { pid: 0, status: null, signal: null, error: found.code };
 
     const input = new SyncChildInput(chunks);
     const borrowed = stdin === 'inherit' ? borrowWorkerInput(caller) : null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
     try {
       const child = await start(
         startNode,

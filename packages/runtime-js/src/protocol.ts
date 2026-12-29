@@ -60,7 +60,8 @@ export type FsOperation =
       readonly options?: { readonly recursive?: boolean; readonly force?: boolean };
     }
   | { readonly op: 'rename'; readonly sourcePath: string; readonly targetPath: string }
-  | { readonly op: 'flush' };
+  /** `last`: with nothing left to save, the Worker frees its storage and ends with the answer. */
+  | { readonly op: 'flush'; readonly last?: true };
 
 export type FsRequest = FsOperation & { readonly id: number };
 
@@ -244,7 +245,25 @@ export type ToolchainResult =
       readonly requiresTermination?: true;
     };
 
-export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
+/** v10: the ready frame carries the owner's `capabilities` (ADR-0622 2026-12-28 row 2). */
+export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v10' as const;
+
+/** Every capability a no-COI composition names (user, 2026-12-28); stock lists them all. */
+export type NoCoiCapability =
+  | 'child-process'
+  | 'worker-threads'
+  | 'readline'
+  | 'web-streams'
+  | 'vm'
+  | 'wasi'
+  | 'zlib'
+  | 'net'
+  | 'fetch'
+  | 'shell'
+  | 'git'
+  | 'npm-install'
+  | 'native-twins'
+  | 'opfs';
 
 /** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
 export const PROGRAM_DIRS: readonly string[] = ['/workspace', '/tmp'];
@@ -291,7 +310,8 @@ export type WorkerMessage =
   | { readonly type: 'stdout'; readonly chunk: string }
   | { readonly type: 'stderr'; readonly chunk: string }
   | { readonly type: 'result'; readonly result: EvalResult }
-  | { readonly type: 'fs-result'; readonly result: FsResult }
+  /** `ended`: the Worker's last word, and all its program wrote is in it. */
+  | { readonly type: 'fs-result'; readonly result: FsResult; readonly ended?: true }
   | { readonly type: 'pong' }
   /** Divergence / NotImplemented telemetry snapshot (T15). Posted by the worker
    * when the snapshot changes; surfaced host-side for the playground panel (T16). */
@@ -312,6 +332,8 @@ export type ToolchainWorkerMessage =
       readonly protocol: typeof SANDBOX_TOOLCHAIN_PROTOCOL;
       readonly vfsBackend: 'opfs' | 'memory';
       readonly vfsReason?: string;
+      /** The owner's composition: the page's reports follow it. */
+      readonly capabilities: readonly NoCoiCapability[];
     }
   | {
       readonly type: 'toolchain-terminal';

@@ -3,6 +3,6 @@
 import { startFrontendBuildSet } from './no-coi-frontend-build-start.ts';
 
 await startFrontendBuildSet(
-  async () =>
-    (await import('../../../packages/runtime-js/src/builtins/groups/zlib.ts')).zlibBuiltins,
+  async () => (await import('@riftydev/runtime-js/internal/builtins/zlib')).zlibBuiltins,
+  ['zlib'],
 );

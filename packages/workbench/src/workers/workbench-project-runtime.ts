@@ -16,6 +16,7 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { npxContext } from '../glue/npm-commands.ts';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { routeNpm } from '../glue/npm-route.ts';
@@ -71,6 +72,7 @@ export interface WorkbenchProjectRuntimeOptions {
   /** Exact config already activated by the lifetime package authority. */
   readonly packageConfig: OwnerPackageConfig;
   readonly authority: OwnerVfsAuthority;
+  readonly terminalFs?: FsSync;
   readonly packageState: OwnerPackageState;
   readonly installOnRun?: boolean;
   readonly npm?: {
@@ -199,7 +201,7 @@ export function createWorkbenchProjectRuntime(
   });
   const namespace = createProjectTerminalNamespace({
     layout,
-    fileSystem: options.npm?.fs ?? options.authority,
+    fileSystem: options.terminalFs ?? options.npm?.fs ?? options.authority,
     mutationGuard: options.mutationGuard,
     assertPortablePaths: (paths) => options.authority.assertPortablePaths(paths),
   });
@@ -351,6 +353,7 @@ export function createWorkbenchProjectRuntime(
     const shell = new Shell({
       shName: shellOrigin === 'npm-script' ? 'sh' : undefined,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
+      npxContext,
       externalNpx: !!originalNpm,
       ...(options.npm && !originalNpm
         ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, 'npm exec', args, ctx) }

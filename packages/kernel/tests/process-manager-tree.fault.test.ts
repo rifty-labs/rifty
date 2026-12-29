@@ -34,6 +34,14 @@ import {
 } from '../src/worker-stdio-drain.ts';
 import { attestedExit } from './attested-exit.ts';
 
+/** The engine's queue, which rifty reads once on load: its tasks go to `capture` while a test has one. */
+const hostQueue = vi.hoisted(() => {
+  const { queueMicrotask } = globalThis;
+  const seam: { capture?: ((task: () => void) => void) | undefined } = {};
+  globalThis.queueMicrotask = (task) => (seam.capture ?? queueMicrotask)(task);
+  return seam;
+});
+
 function publishJsonKernelSyncApi(api: {
   readonly call: (method: string, payload: unknown) => unknown;
 }): void {
@@ -178,6 +186,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     clearKernelWorkerUrl();
     clearKernelDispatcher();
     vi.restoreAllMocks();
+    hostQueue.capture = undefined;
   });
 
   it('takes one coherent PID/PPID snapshot and physically terminates a killed subtree once', () => {
@@ -262,7 +271,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.on('exit', (code, signal) => events.push(`exit:${String(code)}/${String(signal)}`));
     owner.on('close', (code, signal) => events.push(`close:${String(code)}/${String(signal)}`));
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
 
     expect(sealWorkerOutput(initOf(worker).spec.outputState)).toBe(true);
     expect(() =>
@@ -280,7 +289,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
 
   it('settles a failed same-realm handler after its stderr listener throws', async () => {
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
     const manager = new ProcessManager();
     const child = manager.spawn('helper', async () => {
       throw new Error('injected handler failure');
@@ -936,6 +945,171 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.kill();
   });
 
+  it('takes the ports of a process that goes with its parent', async () => {
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('node', workerSpec('node'));
+    if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+    const controls: ProcessListeningControl[] = [];
+    owner.onListeningControl((control) => controls.push(control));
+    installProcessFederation(manager);
+    const init = initOf(worker);
+    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+    const spawn = async (ppid: number): Promise<number> => {
+      const payload = { command: 'node', ppid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      return pid;
+    };
+    const parent = await spawn(owner.pid);
+    const pid = await spawn(parent);
+    await callProcessRpc(caller, 'process.listening', { pid, ports: [3000], previewScope: 'run' });
+
+    await callProcessRpc(caller, 'process.peer-death', { pid: parent, message: 'closed' });
+    expect(manager.signal(pid, null)).toBe('ESRCH');
+    expect(controls).toEqual([
+      { pid, ports: [3000], previewScope: 'run' },
+      { pid, ports: [] },
+    ]);
+    owner.kill();
+  });
+
+  it.each(['ends', 'closes without an answer'] as const)(
+    'takes the ports of every process once, and reports no error, when their owner %s',
+    async (how) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('npm', workerSpec('npm'));
+      if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+      const controls: ProcessListeningControl[] = [];
+      owner.onListeningControl((control) => controls.push(control));
+      const closed = new Promise<void>((resolve) => owner.on('close', () => resolve()));
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const listen = async (ppid: number, port: number): Promise<number> => {
+        const payload = { command: 'node', ppid, cwd: '/workspace' };
+        const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+        await callProcessRpc(caller, 'process.commit', { pid });
+        await callProcessRpc(caller, 'process.listening', {
+          pid,
+          ports: [port],
+          previewScope: 'r',
+        });
+        return pid;
+      };
+      const api = await listen(owner.pid, 3001);
+      const page = await listen(api, 5173);
+      controls.length = 0;
+
+      if (how === 'ends') owner.kill('SIGKILL');
+      else init.spec.stdio.ipc.postMessage({ kind: 'control:peer-closing' });
+      await closed;
+      await new Promise((resolve) => setTimeout(resolve, 0)); // An error of the settlement is thrown here.
+      expect(controls.sort((a, b) => Number(a.pid) - Number(b.pid))).toEqual([
+        { pid: api, ports: [] },
+        { pid: page, ports: [] },
+      ]);
+      expect(manager.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]);
+    },
+  );
+
+  it('closes the ports of a process once when their listener settles it again', async () => {
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('node', workerSpec('node'));
+    if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+    const settle = vi.spyOn(manager, 'settleRemoteProcess');
+    let closed = 0;
+    owner.onListeningControl(({ ports }) => {
+      const [call] = settle.mock.calls;
+      if (ports.length > 0 || call === undefined) return;
+      closed += 1;
+      if (closed < 5) manager.settleRemoteProcess(...call);
+    });
+    installProcessFederation(manager);
+    const init = initOf(worker);
+    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+    const payload = { command: 'node', ppid: owner.pid, cwd: '/workspace' };
+    const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+    await callProcessRpc(caller, 'process.commit', { pid });
+    await callProcessRpc(caller, 'process.listening', { pid, ports: [3000], previewScope: 'r' });
+    const reply = await callProcessRpc(caller, 'process.settle', { pid, code: 0, signal: null });
+    expect(reply).toEqual({ ok: true, value: null });
+    expect(closed).toBe(1);
+    owner.kill();
+  });
+
+  it.each(['settle', 'peer-death'] as const)(
+    'has closed the ports of a process by the reply to its %s, before a successor takes one',
+    async (terminal) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('node', workerSpec('node'));
+      if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+      const controls: ProcessListeningControl[] = [];
+      owner.onListeningControl((control) => controls.push(control));
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const listen = async (): Promise<ProcessListeningControl> => {
+        const payload = { command: 'node', ppid: owner.pid, cwd: '/workspace' };
+        const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+        await callProcessRpc(caller, 'process.commit', { pid });
+        const listening = { pid, ports: [3000], previewScope: 'r' };
+        await callProcessRpc(caller, 'process.listening', listening);
+        return listening;
+      };
+      const first = await listen();
+      const { pid } = first;
+      await callProcessRpc(
+        caller,
+        `process.${terminal}`,
+        terminal === 'settle' ? { pid, code: 0, signal: null } : { pid, message: 'closed' },
+      );
+      expect(controls).toEqual([first, { pid, ports: [] }]);
+      const second = await listen();
+      expect(controls).toEqual([first, { pid, ports: [] }, second]);
+      owner.kill();
+    },
+  );
+
+  it.each(['settle', 'peer-death'] as const)(
+    'refuses the ports a process reports after its %s',
+    async (terminal) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('nodemon', workerSpec('nodemon'));
+      if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+      const controls: ProcessListeningControl[] = [];
+      owner.onListeningControl((control) => controls.push(control));
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const payload = { command: 'node', ppid: owner.pid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      const listening = { pid, ports: [3000], previewScope: 'first-run' };
+      await callProcessRpc(caller, 'process.listening', listening);
+      await callProcessRpc(
+        caller,
+        `process.${terminal}`,
+        terminal === 'settle' ? { pid, code: 0, signal: null } : { pid, message: 'closed' },
+      );
+
+      const late = await callProcessRpc(caller, 'process.listening', listening);
+      expect(late.ok).toBe(false);
+      expect(late.error?.message).toContain(`PID ${pid} has no matching remote owner`);
+      expect(controls).toEqual([listening, { pid, ports: [] }]);
+      owner.kill();
+    },
+  );
+
   it.each(['settle', 'peer-death'] as const)(
     'releases the owner barrier when a %s listening-removal listener throws',
     async (terminal) => {
@@ -1194,7 +1368,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.on('exit', (_code, signal) => events.push(`exit:${String(signal)}`));
     owner.on('close', (_code, signal) => events.push(`close:${String(signal)}`));
     const microtasks: (() => void)[] = [];
-    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => microtasks.push(task));
+    hostQueue.capture = (task) => microtasks.push(task);
     expect(owner.kill()).toBe(true);
     const failure = drainCapturedMicrotasks(microtasks);
 

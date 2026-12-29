@@ -1,6 +1,6 @@
 // The composition's `fetch` part (ADR-0622): Node's (`nodeFetch`) and its absence (`fetchAbsent`)
 // install the same globals, in Node's fetch installer's order; the realm part runs whichever.
-import { NotImplementedError, fetchAbsent } from '@riftydev/io';
+import { NotImplementedError, fetchAbsent, loopbackWebSocket } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { installFetchGlobals } from './fetch-globals.ts';
 import { nodeFetch } from './fetch/install.ts';
@@ -30,5 +30,12 @@ describe('fetch part', () => {
     const standIn = target.Response;
     installFetchGlobals(nodeFetch, target);
     expect(target.Response).toBe(standIn);
+  });
+
+  it('without it a `WebSocket` to the project names what to add', () => {
+    added(fetchAbsent);
+    expect(() => loopbackWebSocket?.(WebSocket, ['ws://localhost:3000'], WebSocket)).toThrow(
+      "Not implemented: WebSocket.loopback (Node's fetch is not in this sandbox: add the 'fetch' capability)",
+    );
   });
 });

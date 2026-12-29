@@ -39,7 +39,11 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
       return new File([files.get(this.name) ?? new Uint8Array()], this.name);
     }
     async createSyncAccessHandle() {
-      return { close() {} };
+      return {
+        close() {
+          disk.freed = (disk.freed ?? 0) + 1;
+        },
+      };
     }
     async createWritable() {
       let next = new Uint8Array();
@@ -88,6 +92,8 @@ interface Segment {
   bytes: Uint8Array;
 }
 interface Disk {
+  /** Times the writer's guard was closed. */
+  freed?: number;
   hold?: Promise<void>;
   activity: number;
   /** The supplied clock at the first native write since cleared, and at the last refusal. */
@@ -546,6 +552,29 @@ it('reports queued writes at batch timeout and each retry immediately, but fence
   fs.closeAll();
   const diskFs = await mount(files, disk);
   expect(walk(diskFs)).toEqual(live);
+});
+
+it('release() closes the guard of a store at rest, not of one whose write or HEAD is under way', async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const disk: Disk = { activity: 0, heads: [], inFlight: 0, refuse: () => false };
+  const fs = await mount(files, disk);
+  let open!: () => void;
+  disk.hold = new Promise((resolve) => {
+    open = resolve;
+  });
+  fs.writeFileSync('/a', Uint8Array.of(1));
+  const flushed = fs.flush();
+  await vi.waitFor(() => expect(disk.activity).toBeGreaterThan(1)); // its segment is being closed
+  expect(fs.release()).toBe(false);
+  expect(disk.freed).toBeUndefined();
+  open();
+  await flushed;
+  expect(fs.release()).toBe(true);
+  expect(disk.freed).toBe(1);
+  const next = await mount(files, disk);
+  expect(next.readFileBytesSync('/a')).toEqual(Uint8Array.of(1));
 });
 
 it('a scoped retry restores the live replacement including a child already healed, past the failure sample', async () => {

@@ -16,6 +16,7 @@ import {
   installUnhandledErrorTrap,
 } from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import {
   beginNodeProcessNaturalExit,
@@ -344,6 +345,75 @@ describe('process.exit re-entry (ADR-0445)', () => {
       await vi.waitFor(() => expect(isGuestDead()).toBe(true));
       send({ kind: 'ipc:tty-resize', cols: 119, rows: 42 });
       await expect(Promise.race([resized, tick().then(tick)])).resolves.toBe('resized');
+    } finally {
+      for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
+        Reflect.deleteProperty(realmRecord, key);
+    }
+  });
+
+  it('process.abort() takes back what the listeners catch, then ends the process', async () => {
+    const parked = vi.fn((): never => {
+      throw new Error('parked');
+    });
+    const { process, frames, flush } = processWithControl(parked);
+    const heard = vi.fn();
+    process.on('SIGABRT', heard);
+    process.on('SIGIOT', heard);
+    await flush();
+    frames.length = 0;
+    expect(() => process.abort()).toThrow('parked');
+    await flush();
+    expect(frames).toEqual([
+      { kind: 'control:caught-signals', mask: 0 },
+      { kind: 'control:self-signal', signal: 'SIGABRT' },
+    ]);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['abort', 'SIGABRT', 0],
+    ['kill', 'SIGTERM', 1],
+  ] as const)(
+    'process.%s() of itself, coverage measured: %s, files %i',
+    async (how, signal, files) => {
+      const { process, frames } = processWithControl(() => {
+        throw new Error('parked');
+      });
+      const write = vi.fn(() =>
+        expect(frames).not.toContainEqual({ kind: 'control:self-signal', signal }),
+      );
+      Object.assign(coverage, { of: process, process: { write, stop() {} } });
+      try {
+        expect(() =>
+          how === 'abort' ? process.abort() : process.kill(process.pid, signal),
+        ).toThrow('parked');
+        expect([write.mock.calls.length, coverage.process]).toEqual([files, undefined]);
+      } finally {
+        Object.assign(coverage, { of: undefined, process: undefined });
+      }
+    },
+  );
+
+  it('process.abort() of a program already dead neither returns nor parks the realm its children use', async () => {
+    const parked = vi.fn((): never => {
+      throw new Error('parked');
+    });
+    const { process, frames, flush, send } = processWithControl(parked);
+    Object.defineProperty(realmRecord, KERNEL_PROCESS_SPEC_KEY, {
+      value: { pid: process.pid },
+      configurable: true,
+    });
+    try {
+      send({ kind: 'control:signal', signal: 'SIGINT', pid: process.pid, dying: true });
+      await vi.waitFor(() => expect(isGuestDead()).toBe(true));
+      await flush();
+      frames.length = 0;
+      expect(() => process.abort()).toThrow(
+        expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT' }),
+      );
+      await flush();
+      expect(parked).not.toHaveBeenCalled();
+      expect(frames).toEqual([]);
     } finally {
       for (const key of [KERNEL_PROCESS_SPEC_KEY, '__riftyGuestDeath__'])
         Reflect.deleteProperty(realmRecord, key);

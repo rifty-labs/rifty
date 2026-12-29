@@ -45,7 +45,8 @@ export function startRequest(
 export function hasIntent(options?: Options): boolean {
   const req = options?.[kRequest];
   const target = req && transportExchange.get(req);
-  if (!req || !target) return false;
+  // At a path the connection is bytes.
+  if (!req || !target || options.path) return false;
   if (!isLoopbackHost(target.host)) return true;
   // Registered HTTP sockets can prove readiness. Upgrades need the bridge.
   return (
@@ -70,8 +71,6 @@ export function connectHttp(options: Options, tls: boolean, listener?: unknown):
   const checked: Options = lookup ? Object.create(opts, { lookup: { value: undefined } }) : opts;
   const invalid = connectRefusal(checked, target, tls, req.agent?.options);
   if (invalid) throw invalid;
-  if (tls && isLoopbackHost(target.host))
-    throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const { host, port, protocol } = target;
   // Fetch owns resolution. Callback results cannot select its peer.
   if (

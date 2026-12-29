@@ -1,10 +1,15 @@
 /// <reference lib="webworker" />
 /**
  * A no-COI toolchain whose owner composition lists no optional part (ADR-0622): no npm installer,
- * no project command, no OPFS storage, twin preparation's absence. The stock program (every builtin group and `sh` for child processes) and child entry; children run the stock child.
- * `?command` in the Worker URL composes the project command, still without the installer.
+ * no project command, no OPFS storage, twin preparation's absence; and so no shell (nor its git): the
+ * stock program and child with the shell's absence, the child with twin preparation's absence
+ * (`no-coi-base-composition-program.ts`, `-child.ts`). `?command` in the Worker URL composes the
+ * shell, its git and the project command, still without the installer; `?alone` leaves child processes
+ * and threads out too.
  */
-export {};
+import type { NoCoiCapability } from '@riftydev/workbench/internal/no-coi/owner';
+import { startNoCoiWorker } from '@riftydev/workbench/internal/no-coi/worker';
+
 declare const self: DedicatedWorkerGlobalScope;
 
 // A realm without OPFS storage never opens OPFS: each open is told to the page and refused.
@@ -16,28 +21,39 @@ StorageManager.prototype.getDirectory = () => {
   );
 };
 
-if (self.name === 'rifty-no-coi-node-child/v1')
-  (await import('../../../packages/workbench/src/workers/no-coi-child-entry.ts')).startNoCoiChild();
-else {
-  // As the stock entry: the runtime Worker picks its storage by this mark when it starts.
-  Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
-    value: true,
-    configurable: false,
-    enumerable: false,
-    writable: false,
-  });
-  const { startNoCoiOwner } = await import(
-    '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
-  );
-  startNoCoiOwner({
-    program: () => import('../../../packages/workbench/src/workers/no-coi-owner-program.ts'),
-    childEntry: () => import('../../../packages/workbench/src/workers/no-coi-child-entry.ts'),
-    twins: () => import('./no-coi-twins-absent.ts'),
-    ...(new URL(self.location.href).searchParams.has('command')
-      ? {
-          projectCommand: () =>
-            import('../../../packages/workbench/src/workers/no-coi-project-command.ts'),
-        }
-      : {}),
-  });
-}
+startNoCoiWorker({
+  child: async () =>
+    (await import('./no-coi-base-composition-child.ts')).startBaseCompositionChild(),
+  owner: async () => {
+    const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+    const { searchParams } = new URL(self.location.href);
+    const command = searchParams.has('command');
+    const capabilities: NoCoiCapability[] = [
+      ...(searchParams.has('alone') ? [] : (['child-process', 'worker-threads'] as const)),
+      'readline',
+      'web-streams',
+      'vm',
+      'wasi',
+      'zlib',
+      'net',
+      'fetch',
+      ...(command ? (['shell', 'git'] as const) : []),
+    ];
+    startNoCoiOwner({
+      capabilities,
+      program: () => import('./no-coi-base-composition-program.ts'),
+      childEntry: () => import('./no-coi-base-composition-child.ts'),
+      install: undefined,
+      projectCommand: command
+        ? () => import('@riftydev/workbench/internal/no-coi/project-command')
+        : undefined,
+      twins: Object.assign(
+        () => import('@riftydev/workbench/internal/no-coi/native-twins-absent'),
+        {
+          absent: true,
+        } as const,
+      ),
+      opfs: undefined,
+    });
+  },
+});

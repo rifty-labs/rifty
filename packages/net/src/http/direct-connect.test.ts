@@ -1,4 +1,5 @@
-import { Duplex } from '@riftydev/io';
+import { getEventListeners } from 'node:events';
+import { Duplex, NODE_NETWORK_FETCH, realmRecord } from '@riftydev/io';
 import { afterEach, expect, it, vi } from 'vitest';
 import { serveSiblingRealms } from '../cross-realm/loopback.ts';
 import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
@@ -685,12 +686,40 @@ it.each(['inherited', 'hidden'])('classifies %s direct connect options', (kind) 
         throw Error('unexpected lookup');
       }),
     ),
-  ).toThrow(/net.connect.lookup/);
+  ).toThrow('unexpected lookup');
   expect(() => net.connect(options('localAddress', 'bad'))).toThrow(
     expect.objectContaining({ code: 'ERR_INVALID_IP_ADDRESS' }),
   );
   expect(() => net.connect(options('noDelay', false))).toThrow(/net.connect.noDelay/);
   expect(hits).toEqual([]);
+});
+
+it('a lookup that names another machine is refused by name', async () => {
+  const lookup = (_host: string, _options: object, done: (...answer: unknown[]) => void) =>
+    done(null, [{ address: '10.0.0.1', family: 4 }]);
+  const socket = net.connect({ port, lookup });
+  expect(await new Promise((ok) => socket.on('error', ok))).toMatchObject({
+    feature: 'net.connect.lookup',
+    message: expect.stringContaining('localhost is 10.0.0.1, not the project'),
+  });
+});
+
+it('a socket whose lookup throws leaves nothing at its process', () => {
+  const { signal } = new AbortController();
+  let held = 0;
+  const loop = { ref: () => held++, unref: () => held--, processEnd: signal };
+  Object.assign(realmRecord, { [NODE_NETWORK_FETCH]: { loop } });
+  const left = () => [held, getEventListeners(signal, 'abort').length];
+  const lookup = () => {
+    throw Error('mine');
+  };
+  expect(() => net.connect({ port, lookup })).toThrow('mine');
+  expect(left()).toEqual([0, 0]);
+  const socket = net.connect(target);
+  expect(left()).toEqual([1, 1]);
+  socket.destroy();
+  expect(left()).toEqual([0, 0]);
+  Reflect.deleteProperty(realmRecord, NODE_NETWORK_FETCH);
 });
 
 it('an error handed over with a socket returns its slot to the queue', async () => {

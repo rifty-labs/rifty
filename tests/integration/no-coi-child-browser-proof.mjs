@@ -67,7 +67,9 @@ export async function provePackedNoCoiChildren(root, report, repoRoot) {
       ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
     );
     for (const { path, content } of substitute.materialization.files)
-      files[`node_modules/esbuild/${path}`] = Buffer.from(content).toString('base64');
+      files[`node_modules/esbuild/${path}`] = Buffer.from(
+        content.replaceAll('$version', '0.28.0'),
+      ).toString('base64');
     const entries = ['parent.cjs', 'esbuild.cjs', 'esbuild.cjs', 'sync.cjs esbuild'];
     const oracle = [];
     for (const entry of entries)

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { registryLockFile } from '../registry-locks/locks.ts';
+import { certificates } from './tls.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -16,13 +17,19 @@ export const rawTcp = {
     'main.mjs': read('./raw-tcp/main.mjs'),
     'processes.mjs': read('./raw-tcp/processes.mjs'),
     'busy.mjs': read('./raw-tcp/busy.mjs'),
+    'starttls.mjs': read('./raw-tcp/starttls.mjs'),
+    'pg-ssl.mjs': read('./raw-tcp/pg-ssl.mjs'),
+    ...certificates('agent1-key', 'agent1-cert', 'ca1-cert'),
   },
   commands: {
     // Errors, exits, kills between processes.
     'node processes.mjs': read('./raw-tcp/processes.txt'),
-    // pg, redis, ioredis and mysql2, the server in the process and in a child.
+    // pg, redis, ioredis, nodemailer and mysql2, the server in the process and in a child.
     'node main.mjs own': packages,
     'node main.mjs other': packages,
+    // nodemailer and smtp-server, TLS by STARTTLS and from the start.
+    'node starttls.mjs': read('./raw-tcp/starttls.txt'),
+    'node pg-ssl.mjs': read('./raw-tcp/pg-ssl.txt'),
   },
   /** Where the processes share a table of ports: without one a client waits for its server. */
   coi: { 'node busy.mjs': read('./raw-tcp/busy.txt') },

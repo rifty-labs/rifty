@@ -1,7 +1,14 @@
-import { type GitIdentity, configBoolean, type makeGit } from '@riftydev/git';
+import {
+  type GitIdentity,
+  type PushTarget,
+  type PushedRef,
+  configBoolean,
+  type makeGit,
+} from '@riftydev/git';
 import { NotImplementedError, SIGNALS, shellCommandExitCode } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import { lacksInterpreter } from '../executable-file.ts';
+import { textFd } from '../fds.ts';
 import { runFile } from '../sh-file.ts';
 import type { CommandContext } from '../types.ts';
 import { dateFormatter } from './_git-date.ts';
@@ -9,19 +16,10 @@ import { commandFileSystem, isWalkErrno } from './_shared.ts';
 import type { EnvPrograms } from './env.ts';
 
 type Git = ReturnType<typeof makeGit>;
-const RUN = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'];
-const COMMIT = [
-  'post-index-change',
-  'pre-commit',
-  'prepare-commit-msg',
-  'commit-msg',
-  'reference-transaction',
-  'post-commit',
-];
+const COMMIT = ['post-index-change', 'reference-transaction'];
 const HOOKS = {
   commit: COMMIT,
   amend: [...COMMIT, 'post-rewrite'],
-  push: ['pre-push'], // `reference-transaction` too when a remote-tracking ref moves: compat git.md
 } as const;
 
 /** Look up each executable at its turn. A hook can install the next one. */
@@ -29,14 +27,14 @@ async function hooks(g: Git, root: string, ctx: CommandContext) {
   const dir = (await g.getConfig('core.hooksPath')) ?? '.git/hooks';
   const base = dir.startsWith('~/') ? joinPath(ctx.env.HOME ?? '/', dir.slice(2)) : dir;
   const fs = commandFileSystem(ctx);
-  const find = (name: string, advise = false) => {
+  const find = (name: string, advise: boolean | 'probe' = false) => {
     if (!dir) return;
     const spelled = `${base.replace(/\/+$/, '')}/${name}`;
     const path = spelled.startsWith('/') ? spelled : joinPath(root, spelled);
     try {
       const { isFile, mode = 0 } = fs.statSync(path);
       if (!isFile) return;
-      if (mode & 0o111) return { path, spelled };
+      if (mode & 0o111 || advise === 'probe') return { path, spelled };
       if (advise)
         ctx.stderr.write(
           `hint: The '${spelled}' hook was ignored because it's not set as executable.\nhint: You can disable this warning with \`git config set advice.ignoredHook false\`.\n`,
@@ -54,22 +52,14 @@ export async function warnSkippedHooks(
   g: Git,
   root: string,
   ctx: CommandContext,
-  /** `ran`: the commit ran its own hooks. Without `verify` git runs neither of the two checks. */
-  { ran = false, verify = true } = {},
 ): Promise<void> {
   const { dir, find } = await hooks(g, root, ctx);
-  const skipped = HOOKS[verb]
-    .filter((name) => !(ran && RUN.includes(name)))
-    .filter((name) => verify || (name !== 'pre-commit' && name !== 'commit-msg'))
-    .filter((name) => find(name));
+  const skipped = HOOKS[verb].filter((name) => find(name));
   if (skipped.length === 0) return;
-  const what = ran
-    ? 'rifty does not run these git hooks:'
-    : 'git hooks do not run in rifty: skipped';
-  ctx.stderr.write(`warning: ${what} ${skipped.join(', ')} (${dir})\n`);
+  ctx.stderr.write(`warning: rifty does not run these git hooks: ${skipped.join(', ')} (${dir})\n`);
 }
 
-type Hook = () => Promise<boolean>;
+type Hook = (index?: string) => Promise<boolean>;
 export async function commitHooks(
   g: Git,
   root: string,
@@ -79,61 +69,104 @@ export async function commitHooks(
 ) {
   const { find } = await hooks(g, root, ctx);
   const advise = configBoolean((await g.getConfig('advice.ignoredHook')) ?? 'true') !== false;
-  const fs = commandFileSystem(ctx);
-  return (name: string, ...args: string[]): Hook | undefined => {
+  const hook = (name: string, ...args: string[]): Hook | undefined => {
     const file = find(name, advise);
     if (!file) return;
-    return async () => {
-      if (!programs) throw new NotImplementedError('git.commit.hook-executor');
-      const { spelled, path } = file;
-      if (lacksInterpreter(fs, path)) {
-        ctx.stderr.write(`fatal: cannot exec '${spelled}': No such file or directory\n`);
-        return false;
-      }
-      const env = {
-        ...ctx.env,
-        PWD: root,
-        GIT_INDEX_FILE: ctx.env.GIT_INDEX_FILE ?? '.git/index',
+    return (index) =>
+      runHook('commit', file, root, ctx, programs, args, '', {
+        GIT_INDEX_FILE: index ?? ctx.env.GIT_INDEX_FILE ?? '.git/index',
         GIT_EDITOR: ':',
-        GIT_PREFIX: ctx.cwd === root ? '' : `${ctx.cwd.slice(root === '/' ? 1 : root.length + 1)}/`,
         GIT_AUTHOR_NAME: author.name,
         GIT_AUTHOR_EMAIL: author.email,
         GIT_AUTHOR_DATE: `@${dateFormatter('raw')(author)}`,
-      };
-      const io: CommandContext = {
-        ...ctx,
-        cwd: root,
-        env,
-        argv0: spelled,
-        replaces: undefined,
-        stdin: { read: async () => null, ready: () => 'end' },
-        terminalInput: undefined,
-        stdout: ctx.stderr,
-        isTTY: ctx.stderrIsTTY,
-        outputs: ctx.outputs && [ctx.outputs[1], ctx.outputs[1]],
-      };
-      programs.assertCommand?.(spelled, args);
-      const node = programs.host('node') ?? programs.shell('node');
-      const sh = programs.shell('sh')!;
-      const execBin =
-        programs.execBin ??
-        (async () => {
-          throw new NotImplementedError('git.commit.node-hook');
-        });
-      const result = await runFile(
-        fs,
-        execBin,
-        programs.execSh,
-        { node, sh },
-        spelled,
-        file,
-        args,
-        io,
-        !programs.shell('npx'),
-      );
-      if (typeof result !== 'number' && result.signal)
-        ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[result.signal]}\n`);
-      return shellCommandExitCode(result) === 0;
-    };
+      });
   };
+  return { hook, has: (name: string) => !!find(name) };
+}
+
+export async function prePushHook(
+  g: Git,
+  root: string,
+  ctx: CommandContext,
+  programs?: EnvPrograms,
+) {
+  const { find } = await hooks(g, root, ctx);
+  // No hook file: keep the push in one owner turn. Give any hint only after discovery.
+  if (!find('pre-push', 'probe')) return;
+  const advise = configBoolean((await g.getConfig('advice.ignoredHook')) ?? 'true') !== false;
+  return (to: PushTarget, refs: readonly PushedRef[]) => {
+    const file = find('pre-push', advise);
+    if (!file) return;
+    const zero = '0'.repeat(40);
+    const input = refs
+      .filter((ref) => ref.status !== 'up-to-date' && ref.reason !== 'non-fast-forward')
+      .map(
+        ({ src, oid, dst, old }) => `${src ?? '(delete)'} ${oid ?? zero} ${dst} ${old ?? zero}\n`,
+      )
+      .join('');
+    return runHook('push', file, root, ctx, programs, [to.remote ?? to.url, to.url], input, {});
+  };
+}
+
+async function runHook(
+  verb: 'commit' | 'push',
+  file: { spelled: string; path: string },
+  root: string,
+  ctx: CommandContext,
+  programs: EnvPrograms | undefined,
+  args: string[],
+  input: string,
+  extra: Record<string, string>,
+) {
+  if (!programs) throw new NotImplementedError(`git.${verb}.hook-executor`);
+  const fs = commandFileSystem(ctx);
+  const { spelled, path } = file;
+  if (lacksInterpreter(fs, path)) {
+    ctx.stderr.write(`fatal: cannot exec '${spelled}': No such file or directory\n`);
+    return false;
+  }
+  const env = {
+    ...ctx.env,
+    PWD: root,
+    GIT_PREFIX: ctx.cwd === root ? '' : `${ctx.cwd.slice(root === '/' ? 1 : root.length + 1)}/`,
+    ...extra,
+  };
+  const io: CommandContext = {
+    ...ctx,
+    cwd: root,
+    env,
+    argv0: spelled,
+    replaces: undefined,
+    stdin: textFd(input).reader,
+    terminalInput: undefined,
+    ...(verb === 'commit'
+      ? {
+          stdout: ctx.stderr,
+          isTTY: ctx.stderrIsTTY,
+          outputs: ctx.outputs && ([ctx.outputs[1], ctx.outputs[1]] as const),
+        }
+      : {}),
+  };
+  programs.assertCommand?.(spelled, args);
+  const node = programs.host('node') ?? programs.shell('node');
+  const sh = programs.shell('sh')!;
+  const execBin =
+    programs.execBin ??
+    (async () => {
+      throw new NotImplementedError(`git.${verb}.node-hook`);
+    });
+  const result = await runFile(
+    fs,
+    execBin,
+    programs.execSh,
+    { node, sh, bash: programs.shell('bash')! },
+    spelled,
+    file,
+    args,
+    io,
+    !programs.shell('npx'),
+  );
+  if (typeof result !== 'number' && result.signal)
+    ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[result.signal]}\n`);
+  return shellCommandExitCode(result) === 0;
 }

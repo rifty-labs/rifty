@@ -258,9 +258,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       ...((await page.evaluate(() => crossOriginIsolated))
         ? {}
         : { worker: 'worker_threads.Worker' }),
-      https: 'node:https.loopback',
-      raw: 'node:https.loopback',
-      host: 'http.Agent.host',
+      // TLS to this machine is to a program of the project, and none is there.
+      host: 'connect ECONNREFUSED 127.0.0.1:443',
       port: 'http.Agent.port',
       write: 'http.socket.write',
       cors: `request to ${direct}/cors failed, reason: ${direct}: Failed to fetch`,

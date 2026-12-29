@@ -25,14 +25,20 @@ export * from './primitives.ts';
 export { captureHostStreams } from './host-fetch.ts';
 export {
   httpExchange,
+  ownRequest,
+  loopbackWebSocket,
+  registerLoopbackWebSocket,
   exchangeOver,
   isLoopbackHost,
   isLoopbackUrl,
+  kConnect,
   registerHttpExchange,
   type HttpExchange,
   type HttpExchangeAnswer,
   type HttpExchangeOver,
   type HttpExchangeRequest,
+  type LoopbackWebSocket,
+  type OwnRequest,
 } from './loopback.ts';
 export {
   type SocketFiles,
@@ -100,11 +106,15 @@ export {
   admitTask,
   admitTick,
   callProgram,
+  deferPending,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
+  loopTurns,
+  pollEnded,
   setCallbackRunner,
+  setPollEnd,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {
@@ -122,6 +132,8 @@ export {
   netAddresses,
   fileGetters,
   type NetAddresses,
+  checkSecureContext,
+  NO_OWN_TLS,
   registerReadLines,
   readLinesInterface,
   registerHttpParser,
@@ -139,6 +151,7 @@ export {
   type BuiltinGroup,
 } from './builtin-registry.ts';
 export type {
+  AskLookup,
   CarriedCall,
   CarriedRequest,
   HttpParserFile,
@@ -159,8 +172,8 @@ export {
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
-// ADR-0623: per builtin, the names Node 24.16 exports; each links, one rifty lacks as `undefined`.
-export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';
+// ADR-0623: per builtin, the names Node 24.16 exports. The tests' table: no runtime module imports it.
+export { dnsExports, nodeBuiltinExports } from './generated/node-builtin-exports.ts';
 export {
   Readable,
   Writable,

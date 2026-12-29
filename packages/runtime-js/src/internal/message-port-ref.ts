@@ -5,16 +5,40 @@ import { runtimeProxy } from './proxy-identity.ts';
  * in Node child realms, and the same hold by a `'message'` listener. A referenced
  * port holds one ADR-0152 keepalive ref until it is unref'd or closes, the other
  * end of its pair after its `'close'` event. Pairs are recorded by the
- * guest-visible `MessageChannel` Proxy. Chromium has no close/detach signal, so a
- * release beyond a transfer is unobservable: moving a referenced pair, or
- * referencing a port of a split pair, is a named throw, never a hang; there a
- * listener holds nothing.
+ * guest-visible `MessageChannel` Proxy. Chromium has no close/detach signal: a pair
+ * that `worker_threads` splits shares words that tell it (`message-port-link.ts`). One
+ * split another way is lost: moving an end whose other end is referenced, or
+ * referencing it, is a named throw, never a hang; a listener holds nothing.
  */
 
 import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
-import { type MessagePortSync, type PairEnd, installMessagePortSync } from './message-port-sync.ts';
+import {
+  type MovedPort,
+  type PortEnd,
+  PortEnds,
+  countPost,
+  endOver,
+  isLost,
+  isOver,
+  isSettled,
+  keyOf,
+  linkPair,
+  loseEnd,
+  onSettled,
+  otherOf,
+  postedBy,
+  stopWaiting,
+} from './message-port-link.ts';
+import { createPortLog } from './message-port-log.ts';
+import {
+  CLOSE_UNTOLD,
+  type MessagePortSync,
+  type PairEnd,
+  type PortMessageCodec,
+  installMessagePortSync,
+} from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
@@ -30,37 +54,51 @@ interface PortRecord {
   over: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
-  /** Its transfer runs (a getter of the value may ask for the other end's); how, if it leaves. */
-  leaving: Leaving | 'moved' | null;
-  /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
-  stays: boolean;
   /** What it posted here: its peer's messages did not all come from where it moved. */
   posted: number;
+  /** Since `worker_threads` moves an end of the pair. */
+  end: PortEnd | null;
   readonly port: MessagePort;
+  /** Itself: it came from another thread. */
   peer: PortRecord;
 }
 
-/** The other end of a pair made here, which stays here. */
-export interface KeptPeer {
-  readonly port: MessagePort;
-  /** All it hears will come from the thread the moved end goes to. */
-  readonly fresh: boolean;
+/** The pairs that `worker_threads` splits, in every thread the same way. */
+export interface PortLinks {
+  /** Runs `send`, which moves the listed ports with their ends. */
+  move<T>(
+    transfer: readonly unknown[],
+    codec: PortMessageCodec,
+    send: (ports: readonly MovedPort[]) => T,
+  ): T;
+  /** The ends went into the thread whose `ends` these are. */
+  sent(ends: ThreadEnds, ports: readonly PortEnd[]): void;
+  /** They came from it. */
+  received(ends: ThreadEnds, ports: readonly PortEnd[]): void;
+  /** Before the program gets the message they came in. */
+  adopt(ports: readonly MovedPort[], codec: PortMessageCodec): void;
+  /** Nobody takes that message: Node closes its ports. */
+  drop(ports: readonly MovedPort[]): void;
+  /** This thread ends, and with it every end here: its creator, which would tell, may be blocked. */
+  end(): void;
+  /** The thread ended: so did its ends. `then`, once each other end here was told that has its messages coming. */
+  over(ends: ThreadEnds, then?: () => void): void;
 }
+/** Ends that live in a thread this realm made, or in one below it. */
+export type ThreadEnds = PortEnds;
 
 interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
-  readonly clone: Record<Leaving, NativeMethod>;
+  readonly clone: NativeMethod;
+  readonly links: PortLinks;
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
-  readonly peer: (port: object) => KeptPeer | undefined;
   readonly sync: MessagePortSync;
   /** `captureHeldPorts`. */
   readonly capture: () => () => void;
 }
 
-/** How a listed port leaves this realm: in a message, or with `new Worker`. */
-export type Leaving = 'posted' | 'constructed';
 type NativeMethod = (this: unknown, ...args: unknown[]) => unknown;
 export type Forward = (list: readonly unknown[]) => unknown;
 
@@ -108,7 +146,6 @@ function sequenceOf(list: readonly unknown[]): object {
 }
 const TRANSFERRED_HINT =
   'rifty cannot observe the release of a MessagePort whose pair was split by a transfer (ADR-0447)';
-
 function isObject(value: unknown): value is object {
   return (typeof value === 'object' && value !== null) || typeof value === 'function';
 }
@@ -215,22 +252,23 @@ export function nodeMessageChannel(): typeof MessageChannel | undefined {
 
 const nativeStructuredClone = globalThis.structuredClone;
 
-/** The clone of what leaves this realm next; the listed ports leave now, by the rules of `how`. */
-export function cloneLeaving(value: unknown, transfer: readonly unknown[], how: Leaving): unknown {
+/** The clone of what leaves this realm next; the listed ports leave now. */
+export function cloneLeaving(value: unknown, transfer: readonly unknown[]): unknown {
   const state = (realmRecord as { [STATE]?: MessagePortRefState })[STATE];
   const options = { transfer: copyList(transfer) as Transferable[] };
   return state === undefined
     ? nativeStructuredClone(value, options)
-    : apply(state.clone[how], undefined, [value, options]);
+    : apply(state.clone, undefined, [value, options]);
+}
+
+/** Absent on a host with Node's own ports. */
+export function portLinks(): PortLinks | undefined {
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.links;
 }
 
 /** Delivery runs after the creating child's synchronous process scope. */
 export function messagePortOwner(port: object) {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
-}
-
-export function keptPeer(port: object): KeptPeer | undefined {
-  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
 }
 
 /** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
@@ -263,7 +301,6 @@ export function installMessagePortReference(
 
   const records = new WeakMap<object, PortRecord>();
   const portBrand = nativeGetter(Port.prototype, 'onmessage');
-  const startPort = Port.prototype.start as NativeMethod;
   const closePort = Port.prototype.close as NativeMethod;
   const port1 = nativeGetter(Channel.prototype, 'port1');
   const port2 = nativeGetter(Channel.prototype, 'port2');
@@ -284,9 +321,8 @@ export function installMessagePortReference(
     closed: false,
     over: false,
     moved: false,
-    leaving: null,
-    stays: false,
     posted: 0,
+    end: null,
   };
   const held = new Set<PortRecord>();
   const letGo = (record: PortRecord): void => {
@@ -298,6 +334,36 @@ export function installMessagePortReference(
   const release = (record: PortRecord): void => {
     record.over = true;
     letGo(record);
+    if (record.end === null || record.moved) return;
+    here.delete(keyOf(record.end));
+    known.delete(record.end.id);
+    endOver(record.end);
+    stopWaiting(otherOf(record.end));
+  };
+  /** Linked ends in this thread whose pair is split. */
+  const here = new Map<string, PortRecord>();
+  /** Pairs with an end that is, or was, in this thread or passed it: where the other one is, is known. */
+  const known = new PortEnds();
+  const know = (end: PortEnd): void => {
+    if (!known.has(end.id))
+      known.add(end.id, end, (one) => {
+        const other = otherOf(one);
+        return isOver(one) || isOver(other) || (isSettled(one) && isSettled(other));
+      });
+  };
+  /** Until its other end is over, which alone waits for it; one here may still wait for its `'close'`. */
+  const lives = (ends: ThreadEnds, end: PortEnd): void =>
+    ends.add(keyOf(end), end, (one) => {
+      const other = otherOf(one);
+      return isOver(other) || (isSettled(one) && !here.has(keyOf(other)));
+    });
+  const wholePair = (record: PortRecord): boolean =>
+    record.peer !== record && !record.moved && !record.peer.moved;
+  /** The other end, in another thread: it tells when it ends. */
+  const farEnd = (record: PortRecord): PortEnd | null => {
+    if (record.end === null || record.moved || wholePair(record)) return null;
+    const other = otherOf(record.end);
+    return isLost(other) ? null : other;
   };
 
   const channel = runtimeProxy(Channel, {
@@ -321,7 +387,8 @@ export function installMessagePortReference(
     ref(this: unknown): void {
       const record = recordOf(this);
       if (record?.over === true) return;
-      if (record === undefined || record.peer.moved) {
+      // One moved away holds the loop until the 'close' of the object left behind.
+      if (record === undefined || !(record.moved || wholePair(record) || farEnd(record))) {
         throw new NotImplementedError('MessagePort.ref.transferred', TRANSFERRED_HINT);
       }
       record.heard = false;
@@ -329,8 +396,6 @@ export function installMessagePortReference(
       record.referenced = true;
       held.add(record);
       keepaliveRef('MessagePort');
-      // One that came by `adopt` lets go when it hears its pair's end: a stopped port hears nothing.
-      if (record.peer.port === record.port) apply(startPort, record.port, []);
     },
     unref(this: unknown): void {
       const record = recordOf(this);
@@ -355,9 +420,7 @@ export function installMessagePortReference(
     closedEnds.has(port) || records.get(port)?.moved === true;
   const whole = (port: object): PairEnd | undefined => {
     const record = records.get(port);
-    // One that came by `adopt` is its own peer here.
-    if (record === undefined || record.moved || record.peer.moved) return undefined;
-    return record.peer.port === record.port ? undefined : record;
+    return record !== undefined && wholePair(record) ? record : undefined;
   };
   const sync = installMessagePortSync(Port, {
     detached,
@@ -366,24 +429,41 @@ export function installMessagePortReference(
       const record = records.get(port);
       return record ? record.frame : asyncContext.c;
     },
+    far(port) {
+      const record = records.get(port);
+      const other = record && farEnd(record);
+      return other ? { over: isOver(other), posted: postedBy(other) } : undefined;
+    },
     over(port) {
       const record = records.get(port);
-      if (record !== undefined) release(record);
+      if (record === undefined) return;
+      release(record);
+      closedEnds.add(port); // no transfer list takes it any more
+      // Node's is closed; and what a thread posts while it is stopped comes to nobody.
+      if (record.end !== null && !record.moved) apply(closePort, port, []);
     },
     hears(port, on) {
       const record = records.get(port);
-      if (record === undefined || record.over || record.peer.moved) return;
+      if (record === undefined || record.over || !(wholePair(record) || farEnd(record))) return;
       if (on) apply(methods.ref, port, []);
       else letGo(record);
       record.heard = on;
     },
-    own(port) {
-      const record = { ...unheld, posted: 1, port } as PortRecord;
-      record.peer = { ...unheld, posted: 1, port } as PortRecord;
-      records.set(port, record);
-      return () => release(record);
-    },
   });
+  /** `record`'s pair is split, and its other end will tell. */
+  const follow = (record: PortRecord): void => {
+    const end = record.end as PortEnd;
+    here.set(keyOf(end), record);
+    const other = otherOf(end);
+    onSettled(other, () => {
+      if (record.moved || record.over) return;
+      if (!isLost(other)) return sync.ended(record.port);
+      here.delete(keyOf(end));
+      const waits = (record.referenced && !record.heard) || sync.hearsClose(record.port);
+      letGo(record);
+      if (waits) sync.lost(record.port);
+    });
+  };
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
     if (isObject(receiver)) sync.closing(receiver, args[0]);
@@ -393,8 +473,8 @@ export function installMessagePortReference(
     if (record !== undefined && !record.moved) {
       record.closed = true;
       record.peer.closed = true;
-      // Of a whole pair each end lets go with its `'close'` event.
-      if (whole(record.port) === undefined) {
+      // Each end lets go with its `'close'` event, one of a lost pair now.
+      if (!wholePair(record) && farEnd(record) === null) {
         release(record);
         release(record.peer);
       }
@@ -414,70 +494,40 @@ export function installMessagePortReference(
       }
     };
 
+  /** Records whose end travels beside the port. */
+  const linking = new Set<PortRecord>();
   /**
-   * A thread a constructor gave a port hears the pair's end from the other end's `close()`: that one
-   * stays here (ADR-0653 §7). Asked where a port leaves, whatever the way.
-   */
-  const isPort = branded(portBrand);
-  const oneEndStays = (list: readonly unknown[], how: Leaving): void => {
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      if (!isObject(item) || detached(item)) continue;
-      const record = records.get(item);
-      if (how === 'posted' && (record?.stays || record?.peer.leaving === 'constructed'))
-        throw new NotImplementedError(
-          'MessagePort.transfer.kept',
-          "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",
-        );
-      if (how === 'posted' || !isPort(item)) continue;
-      let here = record !== undefined && !record.peer.moved && record.peer.leaving === null;
-      // One that came by `adopt` is its own peer here.
-      for (let j = 0; j < list.length; j++) if (list[j] === record?.peer.port) here = false;
-      if (!here)
-        throw new NotImplementedError(
-          'worker_threads.Worker.transferList.MessagePort',
-          "the pair's other end is not known to be in this thread (it moved, or came from another): neither thread would hear that the other ended",
-        );
-    }
-  };
-
-  /**
-   * One transfer check for every entry point that moves a port. A referenced
-   * pair is refused before anything detaches; recorded ports that really moved
-   * (a probe buffer rides along: Chromium drops a closed port's transfer) are
-   * released as closed. The native return value is kept.
+   * One transfer check for every entry point that moves a port. One whose other
+   * end waits for its close and would never hear it is refused before anything
+   * detaches; recorded ports that really moved (a probe buffer rides along:
+   * Chromium drops a closed port's transfer) are released as closed. The native
+   * return value is kept.
    */
   const transferring =
-    (receiverOk: (receiver: unknown) => boolean, sequenceOverload: boolean, how: Leaving | null) =>
+    (receiverOk: (receiver: unknown) => boolean, sequenceOverload: boolean) =>
     (native: NativeMethod, receiver: unknown, args: unknown[]): unknown => {
       if (args.length < 2 || !receiverOk(receiver)) return apply(native, receiver, args);
       const read = readTransfer(args[1], sequenceOverload);
       if (read === null) return apply(native, receiver, args);
-      if (how !== null) oneEndStays(read.list, how);
       const moving: PortRecord[] = [];
-      const synced: object[] = [];
       for (let i = 0; i < read.list.length; i++) {
         const item = read.list[i];
-        if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
-        const record = records.get(read.list[i] as object);
+        if (isObject(item)) sync.leaving(item);
+        const record = records.get(item as object);
         if (record === undefined) continue;
-        // One that came by `adopt` is its own peer here: it moves on, and lets go.
-        const kept = ({ referenced, heard }: PortRecord) => referenced && !heard;
-        if (record.peer.port !== record.port && (kept(record) || kept(record.peer))) {
-          throw new NotImplementedError(
-            'MessagePort.transfer.referenced',
-            'a referenced MessagePort pair cannot be transferred in rifty (ADR-0447)',
-          );
+        if (!record.closed && !linking.has(record) && wholePair(record)) {
+          if (record.peer.referenced && !record.peer.heard)
+            throw new NotImplementedError(
+              'MessagePort.transfer.referenced',
+              'a MessagePort whose other end is referenced moves to a thread only by worker_threads (ADR-0447)',
+            );
+          if (sync.hearsClose(record.peer.port))
+            throw new NotImplementedError('MessagePort.close-event', CLOSE_UNTOLD);
         }
-        if (!record.closed && sync.hearsClose(record.peer.port))
-          throw new NotImplementedError(
-            'MessagePort.close-event',
-            "the other end listens to 'close', and the browser does not tell it that an end in another thread closed",
-          );
         setOwn(moving, moving.length, record);
       }
       const forwarded = copyList(args);
-      if (moving.length === 0 && synced.length === 0) {
+      if (moving.length === 0) {
         setOwn(forwarded, 1, read.forward(read.list));
         return apply(native, receiver, forwarded);
       }
@@ -485,82 +535,178 @@ export function installMessagePortReference(
       const withProbe = copyList(read.list);
       setOwn(withProbe, withProbe.length, probe);
       setOwn(forwarded, 1, read.forward(withProbe));
-      // A getter may run a transfer of the same port inside this one: each puts back what it found.
-      const outer: PortRecord['leaving'][] = [];
-      for (let i = 0; i < moving.length; i++) {
-        const record = moving[i] as PortRecord;
-        setOwn(outer, i, record.leaving);
-        record.leaving = how === 'constructed' ? how : (record.leaving ?? how ?? 'moved');
-      }
       let gone = false;
       try {
         const result = apply(native, receiver, forwarded);
         gone = apply(byteLength, probe, []) === 0;
         return result;
       } finally {
-        for (let i = 0; i < moving.length; i++) {
-          const record = moving[i] as PortRecord;
-          record.leaving = outer[i] as PortRecord['leaving'];
-          if (!gone) continue;
-          record.moved = true;
-          if (how === 'constructed') record.peer.stays = true;
-          record.closed = true;
-          if (record.peer.heard) letGo(record.peer);
-          sync.left(record.port);
-        }
-        for (let i = 0; gone && i < synced.length; i++) sync.moved(synced[i] as object);
+        for (let i = 0; gone && i < moving.length; i++) moveAway(moving[i] as PortRecord);
       }
     };
+  const moveAway = (record: PortRecord): void => {
+    if (record.moved) return;
+    const { peer, end } = record;
+    const stays = wholePair(record);
+    record.moved = true;
+    record.closed = true;
+    if (end !== null) here.delete(keyOf(end));
+    const sent = linking.has(record);
+    if (sent) {
+      if (stays) follow(peer);
+    } else {
+      if (end !== null) loseEnd(end);
+      if (peer !== record && peer.heard) letGo(peer);
+    }
+    sync.left(record.port, sent);
+  };
 
-  wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true, 'posted'));
+  wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true));
   wrapMethod(Port.prototype, 'postMessage', (native, receiver, args) => {
     const record = records.get(receiver as object);
-    const outbox = sync.outbox(receiver as object);
-    if (outbox === undefined || args.length === 0) {
-      const result = apply(native, receiver, args);
-      if (record?.closed === false) record.posted += 1; // a refused post, or a closed pair's, sent nothing
+    // Its thread is being stopped, and the other end was told so.
+    if (record?.end && !record.closed && isOver(record.end)) return undefined;
+    const post = (list: unknown[]): unknown => {
+      const result = apply(native, receiver, list);
+      // A refused post, or a closed pair's, sent nothing.
+      if (record?.closed === false) {
+        record.posted += 1;
+        if (record.end !== null) countPost(record.end);
+      }
       return result;
-    }
+    };
+    const outbox = sync.outbox(receiver as object);
+    if (outbox === undefined || args.length === 0) return post(args);
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
     const list = outbox.transferList(args[1], receiver as object);
-    let sent: { value: unknown; transfer: unknown[] };
+    const postRecorded = (message: unknown[]): unknown => {
+      try {
+        return post(message);
+      } catch (error) {
+        outbox.undo();
+        throw outbox.refusal(error);
+      }
+    };
+    if (list.length === 0 && outbox.recordPlain(args[0])) return postRecorded([args[0]]);
+    let sent: { value: unknown; transfer: unknown[] } | null;
     try {
-      sent = cloneLeaving({ value: args[0], transfer: list }, list, 'posted') as typeof sent;
+      sent = cloneLeaving({ value: args[0], transfer: list }, list) as typeof sent;
     } catch (error) {
       throw outbox.refusal(error);
     }
+    // Chromium's answer to a value nested too deep.
+    sent ??= { value: null, transfer: [] };
+    if (sync.outbox(receiver as object) !== outbox) return undefined; // a getter closed or moved it
     outbox.record(sent.value);
-    return apply(native, receiver, [sent.value, sent.transfer]);
+    return postRecorded([sent.value, sent.transfer]);
   });
   const WorkerCtor = browserGlobals().Worker;
   if (typeof WorkerCtor === 'function') {
     const workerBrand = nativeGetter(WorkerCtor.prototype, 'onmessage');
-    wrapMethod(
-      WorkerCtor.prototype,
-      'postMessage',
-      transferring(branded(workerBrand), true, 'posted'),
-    );
+    wrapMethod(WorkerCtor.prototype, 'postMessage', transferring(branded(workerBrand), true));
   }
   // Realm operations (`postMessage` on the worker global, `structuredClone`).
   const isRealm = (receiver: unknown): boolean =>
     receiver === undefined || receiver === null || receiver === realm;
   const nativeClone = realm.structuredClone as unknown as NativeMethod;
-  const cloning = (how: Leaving): NativeMethod =>
-    function clone(...args) {
-      return transferring(isRealm, false, how)(nativeClone, realm, args);
-    };
-  for (const [key, sequenceOverload, how] of [
-    ['postMessage', true, 'posted'],
-    ['structuredClone', false, null], // what it moves stays here
+  for (const [key, sequenceOverload] of [
+    ['postMessage', true],
+    ['structuredClone', false],
   ] as const) {
     const owner = ownerOf(realm, key);
-    const operation = transferring(isRealm, sequenceOverload, how);
+    const operation = transferring(isRealm, sequenceOverload);
     if (owner !== null) {
       wrapMethod(owner, key, (native, receiver, args) =>
         operation(native, receiver ?? realm, args),
       );
     }
   }
+
+  /** What its ends share from now on; a way that carried messages before has no log (ADR-0653). */
+  const split = (record: PortRecord, codec: PortMessageCodec): void => {
+    const { peer } = record;
+    record.end = linkPair(record.posted, peer.posted);
+    peer.end = otherOf(record.end);
+    know(record.end);
+    if (peer.over) endOver(peer.end);
+    if (record.closed) return;
+    const writes = record.posted ? null : createPortLog();
+    const reads = peer.posted ? null : createPortLog();
+    sync.log(record.port, { writes, reads }, codec);
+    sync.log(peer.port, { writes: reads, reads: writes }, codec);
+  };
+  const links: PortLinks = {
+    move(transfer, codec, send) {
+      const ports: MovedPort[] = [];
+      const taken: { readonly record: PortRecord; readonly first: boolean }[] = [];
+      for (let i = 0; i < transfer.length; i++) {
+        const record = records.get(transfer[i] as object);
+        if (record === undefined || detached(record.port)) continue;
+        if (record.end === null && wholePair(record)) split(record, codec);
+        if (record.end === null || isLost(otherOf(record.end))) continue;
+        taken.push({ record, first: !linking.has(record) });
+        linking.add(record);
+        const { port } = record;
+        ports.push({ ...record.end, port, arrived: sync.arrived(port), ...sync.logs(port) });
+      }
+      let sent = false;
+      try {
+        const result = send(ports);
+        sent = true;
+        return result;
+      } finally {
+        // A getter of the value may have moved it: by a `move` within this one, or out of sight.
+        for (const [i, { record, first }] of taken.entries()) {
+          if (!((sent || first) && linking.delete(record)) || sent || !record.moved) continue;
+          loseEnd(record.end as PortEnd);
+          sync.dropLogs(ports[i] as MovedPort);
+        }
+      }
+    },
+    sent(ends, ports) {
+      for (const { id, side, cells } of ports) lives(ends, { id, side, cells });
+    },
+    received(ends, ports) {
+      for (const { id, side, cells } of ports) {
+        const end: PortEnd = { id, side, cells };
+        ends.delete(keyOf(end));
+        if (!known.has(id)) lives(ends, otherOf(end));
+        know(end);
+      }
+    },
+    adopt(ports, codec) {
+      for (const { port, arrived, id, side, cells, writes, reads } of ports) {
+        const record = { ...unheld, posted: 1, port, end: { id, side, cells } } as PortRecord;
+        record.peer = record;
+        know(record.end as PortEnd);
+        records.set(port, record);
+        sync.begin(port, arrived);
+        sync.log(port, { writes, reads }, codec);
+        follow(record);
+      }
+    },
+    drop(ports) {
+      for (const end of ports) {
+        endOver(end);
+        sync.dropLogs({ reads: end.reads }); // what it posted can still be read
+      }
+    },
+    end() {
+      for (const { end } of here.values()) endOver(end as PortEnd);
+    },
+    over(ends, then) {
+      const told: MessagePort[] = [];
+      for (const end of ends.values()) {
+        endOver(end);
+        const record = here.get(keyOf(otherOf(end)));
+        if (record === undefined) continue;
+        told.push(record.port);
+        sync.ended(record.port);
+      }
+      ends.clear();
+      if (then) sync.afterEnds(told, then);
+    },
+  };
 
   const prototypeConstructor = Object.getOwnPropertyDescriptor(Channel.prototype, 'constructor');
   Object.defineProperty(Channel.prototype, 'constructor', {
@@ -572,15 +718,10 @@ export function installMessagePortReference(
   Object.defineProperty(realmRecord, STATE, {
     value: {
       channel,
-      clone: { posted: cloning('posted'), constructed: cloning('constructed') },
+      clone: (...args) => transferring(isRealm, false)(nativeClone, realm, args),
+      links,
       detached,
       owner: (port) => records.get(port)?.owner,
-      peer: (port) => {
-        const record = records.get(port);
-        return record === undefined || record.peer.moved || record.peer.closed
-          ? undefined
-          : { port: record.peer.port, fresh: !record.posted };
-      },
       sync,
       capture() {
         const before = new Set(held);

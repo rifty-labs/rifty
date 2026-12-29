@@ -16,6 +16,7 @@ import {
   proveLateAddresses,
   proveLinkMenu,
   proveLoadingFrames,
+  proveLocalhostAddresses,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
@@ -25,6 +26,7 @@ import {
   proveReturn,
   proveRouters,
   proveSavedFileClaimsNothing,
+  proveSentOnWindows,
 } from '../browser-unit/fixtures/page-address.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, test } from './fixtures/test.ts';
@@ -125,6 +127,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('late addresses', () => proveLateAddresses(page, url));
     await test.step('evidence is spent', () => proveEvidenceIsSpent(page, url));
+    await test.step('windows sent on', () => proveSentOnWindows(page, url));
     await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
@@ -136,6 +139,16 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('first request', () => proveFirstRequest(page, url));
     await test.step('forgery', () => proveForgeryFails(page, url));
     await test.step('CSP', () => proveBlockedScript(page, url));
+  } finally {
+    await project.dispose();
+  }
+});
+
+test('a page names its server and a neighbour by http://localhost:<port>', async ({ page }) => {
+  test.setTimeout(120_000);
+  const project = await openProject(page, SERVER, false);
+  try {
+    await proveLocalhostAddresses(page, await project.serve('server', ['5173', '3000'], 5173));
   } finally {
     await project.dispose();
   }

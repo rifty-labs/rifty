@@ -52,7 +52,7 @@ import {
   zlibHidden,
   zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
-import { httpExchange, registerHttpExchange } from './loopback.ts';
+import { httpExchange, registerHttpExchange, registerLoopbackWebSocket } from './loopback.ts';
 import { refuseWebStreams } from './streams/host.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
@@ -287,7 +287,9 @@ function absentBuiltins(
       return outer;
     };
   }
-  return install ? { builtins, install, absent: true } : { builtins, absent: true };
+  return install
+    ? { builtins, install, absent: true, capability }
+    : { builtins, absent: true, capability };
 }
 
 // One per group a worker entry may leave out, named as the group's file (`groups/<name>.ts`).
@@ -313,11 +315,18 @@ export const netAbsent = /* @__PURE__ */ absentBuiltins(
   {},
   installNetAbsent,
 );
-/** `tls.connect` and a loopback `fetch` are net's: without net they name net, as net's modules. */
+/** `tls.connect`, a loopback `fetch` and `WebSocket` are net's: without net they name net, as net's modules. */
 function installNetAbsent(): void {
+  registerLoopbackWebSocket(
+    thrower('WebSocket.loopback', "node:net is not in this sandbox: add the 'net' capability"),
+  );
   if (connectHttpTls === undefined)
     registerHttpTls(
       thrower('tls.connect', "node:net is not in this sandbox: add the 'net' capability"),
+      thrower(
+        'tls.createSecureContext',
+        "node:net is not in this sandbox: add the 'net' capability",
+      ),
     );
   if (httpExchange === undefined)
     registerHttpExchange(
@@ -426,16 +435,21 @@ function refuseMember(owner: object, key: string, feature: string, fn: Fn): void
  * Node's fetch globals in a realm whose entry leaves the `fetch` capability out (ADR-0621 §2 applied
  * to globals): each a stand-in with Node's shape, its call and `new` failing by name (`fetch`'s in
  * its promise, as Node's). Handed in place of runtime-js `nodeFetch`, assigned as it assigns Node's,
- * over the host's: none of the host's shows through.
+ * over the host's: none of the host's shows through. `absent`: a composition's check reads it (ADR-0622).
  */
-export function fetchAbsent(target: object): void {
-  bind ??= Function.prototype.bind;
-  const names = fetchGlobals.split(' ');
-  const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
-  const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i] as string;
-    const made = standIn(plan(shapes[i] as Shape, name, name), name, why);
-    (target as Record<string, unknown>)[name] = made;
-  }
-}
+export const fetchAbsent = /* @__PURE__ */ Object.assign(
+  (target: object): void => {
+    bind ??= Function.prototype.bind;
+    const names = fetchGlobals.split(' ');
+    const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
+    const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i] as string;
+      const made = standIn(plan(shapes[i] as Shape, name, name), name, why);
+      (target as Record<string, unknown>)[name] = made;
+    }
+    // Its class is undici's too, over fetch's modules.
+    registerLoopbackWebSocket(thrower('WebSocket.loopback', why));
+  },
+  { absent: true } as const,
+);

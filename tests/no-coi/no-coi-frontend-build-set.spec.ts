@@ -34,8 +34,8 @@ import { expect, test } from './fixtures/test.ts';
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
  * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
  * the expected failure.
- * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
- * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
+ * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its substitutes of the
+ * same versions, esbuild-wasm and `@rollup/wasm-node`.
  * The same set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`: `zlibAbsent` in owner and child; user,
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
@@ -410,8 +410,9 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
  * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
  * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
  * (`runBin`), a child's launch, a project command's node (the set with it, `no-coi-frontend-build-command-worker.ts`), and, under an owner
- * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`
- * and the kernel's `twin.prepare` from a child whose own module asks the owner (the stock child).
+ * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`.
+ * A child with twin preparation under an owner without it, whose `twin.prepare` asked the owner, no
+ * longer composes: every program fails at landing (`no-coi-composition-checks.spec.ts`, ADR-0622).
  */
 const NO_TWINS = refusal('twin-catalogue.rollup@4.63.1', 'twin preparation', 'native-twins');
 const BASE_WORKER = 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts';
@@ -512,7 +513,7 @@ test('the frontend-build set without twin preparation: a native package that nee
   expect.soft(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
-test("an owner with net and without twin preparation refuses startBin and a stock child's twin.prepare naming the capability", async ({
+test("an owner with net and without twin preparation refuses startBin and a child's launch naming the capability", async ({
   page,
   browserName,
 }) => {

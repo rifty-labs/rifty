@@ -389,10 +389,19 @@ importers:
       '@riftydev/workbench':
         specifier: workspace:*
         version: link:../workbench
+      '@xterm/addon-fit':
+        specifier: ^0.10.0
+        version: 0.10.0(@xterm/xterm@5.5.0)
+      '@xterm/xterm':
+        specifier: ^5.5.0
+        version: 5.5.0
     devDependencies:
       '@types/react':
         specifier: 18.3.28
         version: 18.3.28
+      monaco-editor:
+        specifier: ^0.52.0
+        version: 0.52.2
       react:
         specifier: 18.3.1
         version: 18.3.1
@@ -646,6 +655,9 @@ importers:
       '@riftydev/agent':
         specifier: workspace:*
         version: link:../packages/agent
+      '@riftydev/io':
+        specifier: workspace:*
+        version: link:../packages/io
       '@riftydev/net':
         specifier: workspace:*
         version: link:../packages/net
@@ -661,6 +673,9 @@ importers:
       '@riftydev/sdk':
         specifier: workspace:*
         version: link:../packages/rifty
+      '@riftydev/service-worker':
+        specifier: workspace:*
+        version: link:../packages/service-worker
       '@riftydev/shadow-registry':
         specifier: workspace:*
         version: link:../tools/shadow-registry

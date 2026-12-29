@@ -9,10 +9,10 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { isGuestStream, isMarkedAsUntransferable } from '../internal/clone-marks.ts';
+import { DOMException } from '../internal/dom-exception.ts';
 import { isDetachedMessagePort } from '../internal/message-port-ref.ts';
 import { withCode } from '../internal/primordial-error.ts';
 
-const DOMExceptionClass = globalThis.DOMException;
 const ArrayBufferClass = globalThis.ArrayBuffer;
 const MessagePortClass = globalThis.MessagePort;
 const TypeErrorClass = TypeError;
@@ -32,7 +32,7 @@ const apply = Reflect.apply;
 const byteLength = Object.getOwnPropertyDescriptor(ArrayBufferClass.prototype, 'byteLength')
   ?.get as (this: ArrayBuffer) => number;
 
-const refusal = (message: string): DOMException => new DOMExceptionClass(message, 'DataCloneError');
+const refusal = (message: string): DOMException => new DOMException(message, 'DataCloneError');
 const notIterable = (what: string): TypeError =>
   withCode(
     new TypeErrorClass(`Optional ${what} argument must be an iterable`),

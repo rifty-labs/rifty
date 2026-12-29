@@ -48,13 +48,20 @@ interface Turns {
     readonly opensOwnTurn: WeakSet<object>;
     /** The browser's own object that `target`, a `Proxy` or an heir, stands for. */
     behind(target: unknown): unknown;
+    /** An event listener's error is the program's: true, it is thrown on from a tick. */
+    refused(error: unknown): boolean;
   };
 }
 
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
 const KEY = Symbol.for('rifty.io.turns.v1');
 const realm = realmRecord as { [KEY]?: Turns };
-const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
+const host = browserGlobals() as {
+  scheduler?: { postTask?: PostTask };
+  process?: { nextTick(run: Run): void };
+};
+/** A Node host's, read before a program's `process` is there: it runs once no microtask is left. */
+const hostTick = host.process?.nextTick;
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
@@ -65,7 +72,12 @@ const turns: Turns = realm[KEY] ?? {
   // None on a page, also where it runs programs (`createModuleLoader`): it keeps its listeners and microtasks.
   // Once per realm: a program may define a `document` later.
   postTask: 'document' in host ? undefined : host.scheduler?.postTask?.bind(host.scheduler),
-  events: { installed: false, opensOwnTurn: new WeakSet(), behind: (target) => target },
+  events: {
+    installed: false,
+    opensOwnTurn: new WeakSet(),
+    behind: (target) => target,
+    refused: () => false,
+  },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
 /** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack; or a listener. */
@@ -95,6 +107,16 @@ export function queueTick(run: Run): void {
 export function queueTurn(run: Run): void {
   if (!installed() || typeof run !== 'function') enqueueMicrotask(run);
   else enqueueMicrotask(() => enterTurn(run));
+}
+
+/**
+ * What libuv keeps for the end of its poll phase: behind every tick and promise job of the callback
+ * that runs, however deep, ahead of immediates and timers. A Node host: behind two rounds of ticks.
+ */
+export function queuePending(run: Run): void {
+  if (installed()) hop(() => enterTurn(run));
+  else if (hostTick) enqueueMicrotask(() => hostTick(() => enqueueMicrotask(() => hostTick(run))));
+  else enqueueMicrotask(run);
 }
 
 function hop(run: Run): void {

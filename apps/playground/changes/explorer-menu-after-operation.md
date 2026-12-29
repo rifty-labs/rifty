@@ -1,1 +1,0 @@
-- File explorer: a context menu opened while Duplicate, Paste, an upload, a drag or Copy Path was still running is no longer closed when it ends; each closes its own menu when it starts, also when it is then refused. A folder pasted into itself says why it is refused.

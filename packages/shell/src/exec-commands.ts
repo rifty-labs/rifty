@@ -73,7 +73,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -112,9 +112,15 @@ export type LookupAt = Parameters<ChildCommandExecutor['lookup']>[2];
 /** What the executor answers where it reaches the shell. */
 export interface ShellPart {
   /** `/bin/sh` or `/usr/bin/sh` with `args`; `name` is its `$0`. */
-  sh(name: string, fs: FsSync, args: readonly string[], at: LookupAt): ChildCommandLookup;
-  /** A file started as `sh <argv>` (`#!/bin/sh`, no `#!`, `#!/usr/bin/env sh`), read at `path`. */
-  shFile(path: string, bytes: Uint8Array, argv: readonly string[]): ChildCommandLookup;
+  sh(
+    name: string,
+    fs: FsSync,
+    args: readonly string[],
+    at: LookupAt,
+    bash?: string,
+  ): ChildCommandLookup;
+  /** A file started as `sh <argv>` (`#!/bin/sh`, no `#!`, `#!/usr/bin/env sh`). */
+  shFile(argv: readonly string[]): ChildCommandLookup;
   /** `ls`, `git`, `env` … in a program dir, or as env's program: a command of sh, no file. */
   command(name: string, args: readonly string[]): ChildCommandLookup;
 }
@@ -127,8 +133,6 @@ export interface ExecCommandOptions {
   /** Programs found by name that are `node <file>` with no file there: name → the file node is given. */
   readonly nodePrograms?: () => Readonly<Record<string, string>>;
 }
-
-const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
 
 /** An interpreter form rifty cannot run (`startFile`'s throw) as the lookup's refusal. */
 function refused<T>(start: () => T): T | Extract<ChildCommandLookup, { kind: 'refusal' }> {
@@ -145,6 +149,7 @@ function fileLookup(
   fs: FsSync,
   path: string,
   spelling: string,
+  argv0: string,
   args: readonly string[],
   at: LookupAt,
   externalNpx: boolean,
@@ -155,7 +160,9 @@ function fileLookup(
     case 'refusal':
       return started;
     case 'sh':
-      return shell.shFile(started.path, started.bytes, started.argv);
+      return shell.shFile(started.argv);
+    case 'bash':
+      return shell.sh(argv0, fs, started.argv, at, started.path);
     case 'sh-words':
       return shell.sh(started.name, fs, started.argv, at);
     case 'node':
@@ -221,11 +228,21 @@ export function execCommands(
         const reached = reach(fs, at.cwd, spelled);
         const path = 'path' in reached ? reached.path : undefined;
         if (reached.kind === 'file')
-          return fileLookup(fs, path!, at.argv0 ?? spelled, args, at, externalNpx, shell);
+          return fileLookup(
+            fs,
+            path!,
+            at.argv0 ?? spelled,
+            at.argv0 ?? file,
+            args,
+            at,
+            externalNpx,
+            shell,
+          );
         if (reached.kind !== 'missing') return 'EACCES';
         // sh's `$0` is its argv[0], the name the caller gave.
-        if (path && SH_PATHS.has(path)) return shell.sh(at.argv0 ?? file, fs, args, at);
         const program = path && programDirName(path);
+        if (program === 'sh' || program === 'bash')
+          return shell.sh(at.argv0 ?? file, fs, args, at, program === 'bash' ? path : undefined);
         return (program && programAt(program)) || null;
       };
       if (file.includes('/')) {
@@ -267,14 +284,17 @@ function shAbsent(): ChildCommandLookup {
   );
 }
 
+function commandAbsent(name: string): ChildCommandLookup {
+  return shellAbsent(
+    'child_process.spawn.shell-command',
+    `'${name}' is a command of rifty's sh, and ${ABSENT}`,
+  );
+}
+
 const NO_SHELL: ShellPart = {
-  sh: shAbsent,
+  sh: (_name, _fs, _args, _at, bash) => (bash ? commandAbsent('bash') : shAbsent()),
   shFile: shAbsent,
-  command: (name) =>
-    shellAbsent(
-      'child_process.spawn.shell-command',
-      `'${name}' is a command of rifty's sh, and ${ABSENT}`,
-    ),
+  command: commandAbsent,
 };
 
 /** The executor of a sandbox without the shell: exec of a file as with it; `sh` and its commands refused. */

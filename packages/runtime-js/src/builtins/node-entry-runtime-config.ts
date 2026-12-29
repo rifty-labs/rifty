@@ -4,7 +4,7 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import type { PortLink } from '../internal/message-port-sync.ts';
+import type { MovedPort } from '../internal/message-port-link.ts';
 import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
@@ -43,8 +43,7 @@ export interface NodeEntryProgramLaunch {
   readonly sh?: string;
   readonly bin: boolean;
   readonly remoteFs: boolean;
-  /** Public Node fork lane and its `serialization` (ADR-0448). Omitted and
-   * `none` are equivalent for non-fork launches. */
+  /** Public Node IPC and its `serialization` (ADR-0448). */
   readonly ipc?: 'none' | 'json' | 'advanced';
   /** Host-only physical root of the project mounted in the child's guest namespace. */
   readonly remoteFsRoot?: string;
@@ -60,6 +59,7 @@ export interface NodeEntryProgramLaunch {
 
 export interface NodeEntryEvalLaunch {
   readonly kind: 'eval';
+  readonly ipc?: NodeEntryProgramLaunch['ipc'];
   readonly source: string;
   /** The program is what the child's stdin delivers; `source` is ''. */
   readonly fromStdin?: true;
@@ -73,11 +73,6 @@ export interface NodeEntryEvalLaunch {
   readonly previewScope?: string;
   readonly terminal?: NodeEntryTerminalBootstrap;
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
-}
-
-/** A port of `workerData` or its `transferList` with the log its creator reads (ADR-0653). */
-export interface NodeEntryThreadPort extends PortLink {
-  readonly port: MessagePort;
 }
 
 export interface NodeEntryWorkerThreadLaunch {
@@ -96,7 +91,8 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly workerData?: unknown;
   /** The creator's `setEnvironmentData` entries, cloned as `workerData`. */
   readonly environmentData?: Map<unknown, unknown>;
-  readonly ports?: readonly NodeEntryThreadPort[];
+  /** Of the constructor's `transferList`. */
+  readonly ports?: readonly MovedPort[];
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
@@ -361,6 +357,14 @@ export function snapshotNodeEntryTerminalBootstrap(
   });
 }
 
+function launchIpc(record: Record<string, unknown>) {
+  const ipc = optionalOwnField(record, 'ipc');
+  if (ipc !== undefined && ipc !== 'none' && ipc !== 'json' && ipc !== 'advanced') {
+    throw new TypeError('node-entry bootstrap launch.ipc must be none, json or advanced');
+  }
+  return ipc;
+}
+
 function snapshotLaunch(value: unknown): NodeEntryLaunch {
   const record = objectRecord(value, 'node-entry bootstrap launch');
   const kind = requiredOwnField(record, 'kind', 'node-entry bootstrap launch');
@@ -387,10 +391,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const remoteFs = booleanOwnField(record, 'remoteFs', 'node-entry bootstrap launch');
     const remoteFsRoot = remoteFsRootValue(optionalOwnField(record, 'remoteFsRoot'), remoteFs);
     const publicRoot = publicRootValue(optionalOwnField(record, 'publicRoot'), remoteFsRoot);
-    const ipc = optionalOwnField(record, 'ipc');
-    if (ipc !== undefined && ipc !== 'none' && ipc !== 'json' && ipc !== 'advanced') {
-      throw new TypeError('node-entry bootstrap launch.ipc must be none, json or advanced');
-    }
+    const ipc = launchIpc(record);
     const nodeServe = booleanOwnField(record, 'nodeServe', 'node-entry bootstrap launch');
     const previewScope = previewScopeValue(optionalOwnField(record, 'previewScope'));
     const terminal = optionalOwnField(record, 'terminal');
@@ -426,6 +427,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'kind',
         'source',
         'fromStdin',
+        'ipc',
         'print',
         'execArgv',
         'remoteFs',
@@ -438,6 +440,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       'node-entry bootstrap eval launch',
     );
     const source = stringOwnField(record, 'source', 'node-entry bootstrap launch');
+    const ipc = launchIpc(record);
     const fromStdin = optionalOwnField(record, 'fromStdin');
     if (fromStdin !== undefined && (fromStdin !== true || source !== '')) {
       throw new TypeError("node-entry bootstrap launch.fromStdin must be true, with source ''");
@@ -452,6 +455,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     return Object.freeze({
       kind: 'eval',
+      ...(ipc === undefined ? {} : { ipc }),
       source,
       ...(fromStdin === undefined ? {} : { fromStdin }),
       print,
@@ -499,7 +503,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const environmentData = optionalOwnField(record, 'environmentData') as
       | Map<unknown, unknown>
       | undefined;
-    const ports = optionalOwnField(record, 'ports') as readonly NodeEntryThreadPort[] | undefined;
+    const ports = optionalOwnField(record, 'ports') as readonly MovedPort[] | undefined;
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = Object.hasOwn(record, 'execArgv')
       ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')

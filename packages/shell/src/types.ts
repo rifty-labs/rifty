@@ -73,6 +73,9 @@ export type Output = number | '/dev/null' | readonly [path: string, ino: number]
 export type Outputs = readonly [stdout: Output, stderr: Output];
 
 export interface CommandContext {
+  /** Physical program reached by PATH, distinct from argv[0]. */
+  readonly executable?: string;
+  readonly diagnosticPrefix?: string;
   cwd: string;
   /** The name the command was started by (its argv[0]: `./shlink` for sh through a link). */
   readonly argv0?: string;
@@ -175,6 +178,8 @@ export interface RunOptions {
   readonly foreground?: ForegroundSignals;
   /** The shell ends with this run, as `bash -c`'s: its EXIT action is part of the run. */
   readonly last?: boolean;
+  /** The file the text is of: a refusal of the text names it. */
+  readonly file?: string;
   /** Install or remove the shell process's SIGINT listener. */
   readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** The process this shell is, when it is not the terminal's own. */

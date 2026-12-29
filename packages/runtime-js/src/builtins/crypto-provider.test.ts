@@ -19,8 +19,7 @@ describe('node:crypto', () => {
   });
 
   it("pnpm 11.29.1's static import links and loads nothing; a name rifty lacks is undefined", async () => {
-    for (const name of ['X509Certificate', 'checkPrimeSync'])
-      expect(Object.hasOwn(crypto, name), name).toBe(false);
+    expect(Object.hasOwn(crypto, 'checkPrimeSync')).toBe(false);
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/package.json': '{}',

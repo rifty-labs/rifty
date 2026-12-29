@@ -90,10 +90,7 @@ describe('fork child inheriting stdin', () => {
       const terminal = new MessageChannel();
       const parent = installNodeProcessShim(spec(terminal.port1));
       const child = workerChild();
-      forwardWorkerStdio(
-        child.handle,
-        resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
-      );
+      forwardWorkerStdio(child.handle, resolveWorkerStdio(undefined, activeProcessStdio(), true));
 
       terminal.port2.postMessage('typed');
       await tick();
@@ -122,10 +119,7 @@ describe('fork child inheriting stdin', () => {
     const terminal = new MessageChannel();
     const parent = installNodeProcessShim(spec(terminal.port1));
     const child = workerChild();
-    forwardWorkerStdio(
-      child.handle,
-      resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
-    );
+    forwardWorkerStdio(child.handle, resolveWorkerStdio(undefined, activeProcessStdio(), true));
     expect(child.input.ready()).toBe('none');
     terminal.port2.postMessage('abcdef');
     await tick();
@@ -141,10 +135,7 @@ describe('fork child inheriting stdin', () => {
     const terminal = new MessageChannel();
     const parent = installNodeProcessShim(spec(terminal.port1));
     const child = workerChild();
-    forwardWorkerStdio(
-      child.handle,
-      resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
-    );
+    forwardWorkerStdio(child.handle, resolveWorkerStdio(undefined, activeProcessStdio(), true));
     expect(child.input.read(100, false)).toBeNull(); // a read in flight
     await tick();
     (Reflect.get(parent.stdin, STDIN_FD) as StdinFdSource).close();
@@ -395,12 +386,7 @@ it('a child on the terminal outputs takes the mode channel without reading proce
         throw new Error('guest stdin getter');
       },
     });
-    const plan = resolveWorkerStdio(
-      ['pipe', 'inherit', 'inherit'],
-      activeProcessStdio(),
-      false,
-      false,
-    );
+    const plan = resolveWorkerStdio(['pipe', 'inherit', 'inherit'], activeProcessStdio(), false);
     const child = childTerminalOf(plan);
     expect(child?.bootstrap).toMatchObject({
       stdinIsTTY: false,
@@ -440,7 +426,7 @@ it.each([
         });
       const stdio = shape.map((kind, fd) => (kind === 'own' ? own[fd] : kind));
       const child = childTerminalOf(
-        resolveWorkerStdio(stdio as never, activeProcessStdio(), false, false),
+        resolveWorkerStdio(stdio as never, activeProcessStdio(), false),
       );
       expect(child?.bootstrap).toMatchObject({
         stdinIsTTY: ttys[0],

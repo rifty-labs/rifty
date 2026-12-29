@@ -28,6 +28,7 @@ import {
   proveLateAddresses,
   proveLinkMenu,
   proveLoadingFrames,
+  proveLocalhostAddresses,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
@@ -37,6 +38,7 @@ import {
   proveReturn,
   proveRouters,
   proveSavedFileClaimsNothing,
+  proveSentOnWindows,
 } from './fixtures/page-address.ts';
 
 /** Runs `line` in a terminal until the test ends; its preview URL once `port` listens. */
@@ -98,7 +100,9 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('late addresses', () => proveLateAddresses(page, url));
     await test.step('evidence is spent', () => proveEvidenceIsSpent(page, url));
+    await test.step('windows sent on', () => proveSentOnWindows(page, url));
     await test.step('redirects', () => proveRedirects(page, url, otherUrl));
+    await test.step('localhost', () => proveLocalhostAddresses(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));

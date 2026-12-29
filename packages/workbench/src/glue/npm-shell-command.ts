@@ -9,10 +9,12 @@ import { npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
+  parseDirectory,
   parseSpec,
   readPackageJson,
   serializeProjectPackageJson,
   sortedDependencies,
+  typedDirectory,
   withAdditions,
   withoutOurChanges,
   writePackageJson,
@@ -44,6 +46,7 @@ import {
 } from '@riftydev/npm-client';
 import {
   type ShadowSubstitutionPlan,
+  isDirectorySpec,
   planAppliedShadowSubstitutions,
   writeLockfileIfChanged,
 } from '@riftydev/npm-client/internal';
@@ -399,7 +402,11 @@ export async function executeNpmInstallOperation(
       readonly packageJsonText: string | null;
     }
 > {
-  const { target, prefer, packageSpecs: pkgSpecs } = request;
+  const { target, prefer } = request;
+  // npm: `npm install .` is `npm install`.
+  const pkgSpecs = request.packageSpecs.filter(
+    (spec) => !isDirectorySpec(spec) || typedDirectory(spec, ctx.calledFrom) !== ctx.cwd,
+  );
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   const { config } = ctx;
@@ -445,7 +452,7 @@ export async function executeNpmInstallOperation(
     for (const name of Object.keys(optionalDependencies)) delete dependencies[name];
   }
   for (const spec of request.uninstall ? [] : pkgSpecs) {
-    const parsed = parseSpec(spec);
+    const parsed = (await parseDirectory(deps.vfs, spec, ctx)) ?? parseSpec(spec);
     const { name } = parsed;
     if (!name) throw new Error(`malformed package spec '${spec}'`);
     const section =
@@ -594,11 +601,17 @@ export async function executeNpmInstallOperation(
     if (additions.length > 0 && packageJsonTextNow !== null && edited !== null) {
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
+        const isDirectory = isDirectorySpec(range);
+        const { packages } = result.lockfile;
+        const placed = packages[`node_modules/${name}`];
+        // A member is a link; its version, if it has one, is where the link leads.
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
-        if (!version && skipped !== null)
+          (placed?.link ? packages[placed.resolved!] : placed)?.version ?? skipped?.version;
+        if (!version && skipped !== null && !isDirectory && !placed?.link)
           throw new Error(`Installed package ${name} has no top-level lock version`);
-        const savedRange = installedSaveRange(range, version, request.saveExact);
+        const savedRange = isDirectory
+          ? range
+          : installedSaveRange(range, version, request.saveExact);
         const saved = skipped === null ? `npm:null@${savedRange}` : savedRange;
         maps[section][name] = saved;
         if (

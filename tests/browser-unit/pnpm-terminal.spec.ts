@@ -4,12 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -17,13 +18,12 @@ import {
   prefetchLockTarballs,
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
-import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { registryUpstream, tarballCacheDir } from '../../tools/registry/src/registry-mode.ts';
 import { terminalLineRaw } from '../fixtures/terminal-oracle.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
-import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
 const files = {
@@ -49,20 +49,26 @@ const files = {
   ),
 };
 
-// A pnpm tarball from the lane cache, verified against its lock (`tests/registry-locks/<scenario>`).
-async function pnpmTarball(entries: Map<string, Buffer>, scenario: string, version: string) {
+// A tarball from the lane cache, verified against its lock (`tests/registry-locks/<scenario>`).
+async function laneTarball(
+  entries: Map<string, Buffer>,
+  scenario: string,
+  name: string,
+  version: string,
+) {
   const upstream = registryUpstream({});
   const locks = collectLockTarballs([`tests/registry-locks/${scenario}`], upstream);
-  await prefetchLockTarballs(locks, upstream, TARBALL_CACHE_DIR);
-  const pnpm = locks.get(`/pnpm/-/pnpm-${version}.tgz`);
-  if (!pnpm) throw Error('Missing pnpm fixture lock');
-  const bytes = readCached(TARBALL_CACHE_DIR, pnpm);
-  if (!bytes) throw Error('Missing verified pnpm tarball');
-  entries.set(`GET ${pnpm.path}`, Buffer.from(bytes));
+  await prefetchLockTarballs(locks, upstream, tarballCacheDir(process.env));
+  const tarball = locks.get(`/${name}/-/${name}-${version}.tgz`);
+  if (!tarball) throw Error(`Missing ${name} fixture lock`);
+  const bytes = readCached(tarballCacheDir(process.env), tarball);
+  if (!bytes) throw Error(`Missing verified ${name} tarball`);
+  entries.set(`GET ${tarball.path}`, Buffer.from(bytes));
+  return tarball;
 }
 
 async function terminalRegistry(entries: Map<string, Buffer>) {
-  await pnpmTarball(entries, 'bu-pnpm', '11.5.2');
+  await laneTarball(entries, 'bu-pnpm', 'pnpm', '11.5.2');
   const dist = { tarball: semver.dist.upstreamTarball, integrity: semver.dist.upstreamIntegrity };
   entries.set(
     'GET /semver',
@@ -230,7 +236,6 @@ function nativeTerminal(
 async function workbenchTerminal(
   page: Page,
   registry: Registry,
-  outdir: string,
   id: string,
   app: Record<string, string>,
 ) {
@@ -248,7 +253,6 @@ async function workbenchTerminal(
     npmImageUrl: '/assets/npm.bin',
     registryOrigin: registry.origin,
     registryUrl: registry.registryUrl,
-    workerAssets: await assets(outdir),
   } as const;
   await bootOwner(page, options);
   const open = (initial: boolean) =>
@@ -325,7 +329,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
   // ≥2× projected queue time: 156 s local alone × 1.06 CI/local for pnpm-express (PR #917).
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-terminal-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   try {
@@ -375,7 +378,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     });
     expect(expected.globalRequests).toEqual(['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz']);
     expect([before.stdout, after.stdout]).toEqual([NODE_CONSOLE_200, NODE_CONSOLE_200]);
-    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-terminal', files);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-terminal', files);
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
       await workbench.dispose();
@@ -387,7 +390,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -417,7 +419,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
 }) => {
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-session-env-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   const steps = async (run: Run, reopen?: () => Promise<void>) => {
@@ -492,13 +493,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     expect(unstyled(expected.listPiped.stdout)).toBe(unstyled(expected.list.stdout));
     expect(expected.style.stdout).toMatch(/^styled plain ⟦0:\S+ 6:⟧\n█$/u);
     expect(expected.styleForced).toEqual(expected.style);
-    const workbench = await workbenchTerminal(
-      page,
-      registry,
-      outdir,
-      'pnpm-session-env',
-      sessionFiles,
-    );
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-session-env', sessionFiles);
     try {
       const actual = await test.step('Workbench', () => steps(workbench.run, workbench.reopen));
       await workbench.dispose();
@@ -510,7 +505,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -520,7 +514,6 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
 test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async ({ page }) => {
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-latest-11-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const home = `/dev/shm/rifty-pnpm-latest-11-${randomUUID()}`;
   const mask = process.umask(0o022);
   const registry = await replay(dir);
@@ -548,7 +541,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     return { install, globalRequests, version, add, requests, read };
   };
   try {
-    await pnpmTarball(registry.entries, 'bu-pnpm-latest-11', '11.29.1');
+    await laneTarball(registry.entries, 'bu-pnpm-latest-11', 'pnpm', '11.29.1');
     mkdirSync(home);
     // The store on another device, as rifty's: its project is the root of its own mount (pnpm keeps
     // the store in HOME); native needs the explicit dir to stay on `/dev/shm` (backlog/runtime-js/fs-hard-links).
@@ -567,7 +560,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     expect(expected.add.stdout).toContain('+ express 5.3.0');
     expect(expected.add.stdout).toContain('Done in <time> using pnpm v11.29.1');
     expect(expected.add.stdout).toContain('Packages are copied from the content-addressable store');
-    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-latest-11', app);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-latest-11', app);
     try {
       const actual = await test.step('Workbench', () => steps(workbench.run));
       await workbench.dispose();
@@ -579,8 +572,57 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Excalidraw's lock pins esbuild 0.19.10: its postinstall ended the install by `Unsupported platform`.
+test('pnpm installs esbuild 0.19.10 and 0.18.20, and both compile as in Node', async ({ page }) => {
+  test.setTimeout(240_000);
+  const dir = mkdtempSync(join(tmpdir(), 'pnpm-esbuild-'));
+  const registry = await replay(dir);
+  try {
+    const { entries } = registry;
+    await laneTarball(entries, 'bu-pnpm', 'pnpm', '11.5.2');
+    const versions: Record<string, object> = {};
+    for (const version of ['0.19.10', '0.18.20']) {
+      const wrapper = `esbuild-${version}.tgz`;
+      entries.set(
+        `GET /esbuild/-/${wrapper}`,
+        readFileSync(`tests/integration/fixtures/registry/twin-wrappers/${wrapper}`),
+      );
+      const twin = await laneTarball(entries, 'bu-pnpm-esbuild', 'esbuild-wasm', version);
+      const dist = { tarball: `${registry.origin}${twin.path}`, integrity: twin.integrity };
+      versions[version] = { name: 'esbuild-wasm', version, dist };
+    }
+    entries.set(
+      'GET /esbuild-wasm',
+      Buffer.from(JSON.stringify({ name: 'esbuild-wasm', versions })),
+    );
+    const app: Record<string, string> = {};
+    const fixtures = new URL('./fixtures/pnpm-esbuild/', import.meta.url);
+    for (const name of readdirSync(fixtures))
+      app[name] = readFileSync(new URL(name, fixtures), 'utf8');
+    await gotoHarness(page);
+    const workbench = await workbenchTerminal(page, registry, 'pnpm-esbuild', app);
+    try {
+      await workbench.run('npm install -g pnpm@11.5.2');
+      await workbench.run('pnpm install --frozen-lockfile');
+      const { stdout } = await workbench.run('node use.cjs');
+      // Node 24.16.0 with the native releases.
+      const code = 'var n=(e=>(e[e.x=1]="x",e))(n||{});export const a=1;\n';
+      const bundle =
+        '(() => {\n  // b.ts\n  var b = 2;\n\n  // <stdin>\n  console.log(b);\n})();\n';
+      expect(stdout.trim().split(/\r?\n/)).toEqual(
+        ['0.19.10', '0.18.20'].map((version) => JSON.stringify([version, code, bundle])),
+      );
+      await workbench.dispose();
+    } finally {
+      await closeOwner(page);
+    }
+  } finally {
+    registry.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

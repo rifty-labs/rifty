@@ -1,4 +1,5 @@
 import { NotImplementedError, type SignalName } from '@riftydev/io';
+import { guestDied, isGuestDead } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -21,7 +22,7 @@ import {
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
-  onNodeProcessFatal,
+  onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -37,6 +38,7 @@ import {
   shellCommandExitCode,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import { npxContext } from '../glue/npm-commands.ts';
 import type { NpmContext } from '../glue/npm-config.ts';
 import { NPM_CLI, NPM_ROOT, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
@@ -54,6 +56,7 @@ import type { NoCoiNet } from './no-coi-net.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { npmRefusal } from './npm-process.ts';
 
+export { bashMount } from './readonly-mount.ts';
 export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {
@@ -67,7 +70,7 @@ interface CommandHooks {
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
-  flush(): Promise<'memory' | 'flushed'>;
+  flush(terminalGap: boolean): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
   install?(
     args: readonly string[],
@@ -103,7 +106,7 @@ function terminalExit(
   evaluating: boolean,
 ): { readonly exitCode: number; readonly live: boolean } | null {
   const exitCode = processExitCode(settlement);
-  if (exitCode === null || declaredGapCause(settlement) !== null) return null;
+  if (exitCode === null) return null;
   invocation.killChildren();
   invocation.clearWork();
   takeUnhandledRejection();
@@ -135,6 +138,7 @@ export async function runNoCoiProjectCommand(
   const retirement = hooks.retirement ?? { afterFlush: false };
   let lostSlot: string | null = null;
   let liveAfterExit = false;
+  let terminalGap: NotImplementedError | null = null;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -142,6 +146,13 @@ export async function runNoCoiProjectCommand(
   const { npmAnalysis } = hooks;
   const analyses = npmAnalysis && {
     precomputedAnalysis: analysisTableLookup(NPM_ROOT, npmAnalysis),
+  };
+  /** A gap ended the program: cut the line, but keep its files before replacing the realm. */
+  const cutLineAtGap = (end: unknown): void => {
+    terminalGap = declaredGapCause(end);
+    if (terminalGap === null) return;
+    liveAfterExit = true;
+    throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
   };
   const runInPlace = async (
     entry: RunNodeEntryOptions,
@@ -162,10 +173,11 @@ export async function runNoCoiProjectCommand(
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
     };
-    const restoreConsole = installConsole({
-      stdout: (chunk) => ctx.stdout.write(chunk),
-      stderr: (chunk) => ctx.stderr.write(chunk),
-    });
+    // The program may have kept its `console.log`.
+    const print = (to: 'stdout' | 'stderr') => (chunk: string) => {
+      if (!isGuestDead()) ctx[to].write(chunk);
+    };
+    const restoreConsole = installConsole({ stdout: print('stdout'), stderr: print('stderr') });
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
@@ -173,19 +185,17 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     let evaluating = true;
-    // Killed while suspended there: what is left of it may run before the drain looks.
+    // Ended while suspended there.
     let cutShort = false;
-    // Ends the wait for an entry that never settles; the drain then settles with the terminal.
-    let killed = (): void => {};
     const take = (sent: SignalName): void => {
       // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
       if (isNodeProcessExiting(riftyProcess)) return;
       try {
         kill(riftyProcess.pid, sent);
       } catch {
-        // No listener: the process ended there, as Node's, without `'exit'`.
+        // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
+        // entry suspended there may run before `onNodeProcessEnd` looks.
         cutShort = evaluating;
-        killed();
       }
     };
     const abort = (): void => take('SIGINT');
@@ -206,8 +216,8 @@ export async function runNoCoiProjectCommand(
         // first): ended at its drain, the evaluation could resume in a later run.
         // No `Promise.race` or `.finally`: the program may have replaced them.
         await new HostPromise<void>((resolve, reject) => {
-          killed = resolve;
-          onNodeProcessFatal(riftyProcess, () => {
+          // Ends the wait for an entry that never settles; the drain then settles with the terminal.
+          onNodeProcessEnd(riftyProcess, () => {
             cutShort ||= evaluating;
             resolve();
           });
@@ -242,6 +252,7 @@ export async function runNoCoiProjectCommand(
             cause: error,
           });
         }
+        cutLineAtGap(error);
       }
       if (terminal !== null) {
         if (terminal.live) liveAfterExit = true;
@@ -265,6 +276,7 @@ export async function runNoCoiProjectCommand(
       }
       const exitCode = processExitCode(naturalExit);
       if (exitCode === null) throw naturalExit;
+      cutLineAtGap(naturalExit);
       return exitCode;
     } finally {
       endHttp?.();
@@ -278,9 +290,14 @@ export async function runNoCoiProjectCommand(
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        resetNodeProcessExit(riftyProcess);
+        resetNodeProcessExit(riftyProcess, true);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        // Its code may still be resumed: from here on it reaches nothing (ADR-0651's border).
+        if (liveAfterExit) {
+          guestDied();
+          net?.die();
+        }
         await hooks.cancelTwins?.();
       }
     }
@@ -300,7 +317,7 @@ export async function runNoCoiProjectCommand(
     if (liveAfterExit)
       throw new NotImplementedError(
         'no-coi.nodeAfterLiveExit',
-        'an earlier node process in this command exited with a request or an import still pending, which this realm cannot end; run this node as its own command',
+        'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one call exit() once its awaits have settled, those of a finally block too, or use cross-origin isolation, where each process has its own realm',
       );
     if (lostSlot !== null)
       throw new NotImplementedError(
@@ -330,7 +347,7 @@ export async function runNoCoiProjectCommand(
     if (restored?.retire === 'after-flush') retirement.afterFlush = true;
     lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
-    if (unrestored !== null) {
+    if (unrestored !== null && terminalGap === null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
       requiresTermination = true;
       failure = new Error(
@@ -365,6 +382,7 @@ export async function runNoCoiProjectCommand(
       allowBackground: false,
       processes: shellProcesses,
       oneProcess: true,
+      npxContext,
       externalNpx: hooks.externalNpm,
       ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),
       assertCommand(name) {
@@ -489,11 +507,16 @@ export async function runNoCoiProjectCommand(
   }
   let persistence: ToolchainCommandResult['effects']['persistence'];
   try {
-    persistence = await hooks.flush();
+    persistence = await hooks.flush(terminalGap !== null);
   } catch (error) {
     persistence = 'failed';
     failed = true;
     failure = error;
+  }
+  if (terminalGap !== null) {
+    failed = true;
+    exitCode = null;
+    failure = terminalGap;
   }
   return {
     status: failed ? 'failed' : signal.aborted ? 'cancelled' : 'exited',

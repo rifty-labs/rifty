@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
@@ -5,6 +6,11 @@ import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 
 const root = process.cwd();
+/** The class of `FileHandle` is this file's (ADR-0640); a classic Worker has no URL of its own to find it by. */
+const nodeMembers = readFileSync(
+  resolve(root, 'packages/runtime-js/src/builtins/node-members/generated/node-members.js'),
+);
+const ASSETS = "self.__RIFTY_ASSETS_URL = '/';";
 
 async function buildWorkerBundle(): Promise<string> {
   const entry = `
@@ -14,7 +20,8 @@ async function buildWorkerBundle(): Promise<string> {
     import { MemoryFsSync, setSyncMirror } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
     import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/index.ts'))};
     import fs from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs.ts'))};
-    import { FileHandle } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-filehandle.ts'))};
+    import { installAbortSignalTimeout } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/abort-signal-timeout.ts'))};
+    import { installDomException } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/internal/dom-exception.ts'))};
 
     self.onmessage = async () => {
       try {
@@ -51,7 +58,7 @@ async function buildWorkerBundle(): Promise<string> {
         const asyncRemoved = !fs.existsSync(asyncPath);
 
         const fh = await fs.promises.open('/tmp/f.txt', 'r');
-        const fhHasUndef = Object.hasOwn(FileHandle.prototype, 'undefined');
+        const fhHasUndef = Object.hasOwn(fh.constructor.prototype, 'undefined');
         const fhFnType = typeof fh[kAsyncDispose];
         await fh[kAsyncDispose]();
         const fhClosed = fh.fd === -1;
@@ -94,6 +101,16 @@ async function buildWorkerBundle(): Promise<string> {
         const wAsyncType = typeof writable[kAsyncDispose];
         await readable[kAsyncDispose]();
         await writable[kAsyncDispose]();
+
+        installDomException();
+        const makesOne = () => new DOMException('m', 'X');
+        const [header, frame] = makesOne().stack.split('\\n');
+        const domException = [header, frame.trim().split(' ')[1], makesOne().constructor === DOMException];
+
+        installAbortSignalTimeout();
+        const signal = AbortSignal.timeout(20);
+        await new Promise((due) => { signal.onabort = due; });
+        const timeout = [signal.aborted, signal.reason.name, signal.reason.message];
 
         // Replace globalThis.Promise after load to prove PromiseWithResolvers captured the
         // load-time intrinsic (and does not call the replaced global during core operations).
@@ -138,6 +155,8 @@ async function buildWorkerBundle(): Promise<string> {
         self.postMessage({
           ok: true,
           engineFacts,
+          domException,
+          timeout,
           globals,
           primordials: {
             dispose: String(primordials.SymbolDispose),
@@ -239,10 +258,15 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
     const workerCode = await buildWorkerBundle();
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/node-members.js') {
+        res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
+        res.end(nodeMembers);
+        return;
+      }
       if (url.pathname === '/worker.js') {
         const preload = PRELOADS[url.searchParams.get('preload') ?? 'none'] ?? '';
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
-        res.end(`${preload}\n${workerCode}`);
+        res.end(`${preload}\n${ASSETS}\n${workerCode}`);
         return;
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -294,6 +318,8 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         stopPropagationDoesNotStopSameTarget: true,
         reportErrorRoutesRescuedThrow: true,
       },
+      domException: ['X: m', 'makesOne', true],
+      timeout: [true, 'TimeoutError', 'The operation was aborted due to timeout'],
       globals: {
         dispose: 'undefined',
         asyncDispose: 'undefined',

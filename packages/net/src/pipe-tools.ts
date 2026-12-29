@@ -1,16 +1,25 @@
 /** What `pipe.ts`, which imports nothing, is given of this realm. */
 import {
   Buffer,
+  deferPending,
   deferTask,
   hasPortTable,
   openHostBroadcastChannel,
+  ownTarget,
   portBind,
   registerSocketEnd,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  bindFrame,
+  clearInterval,
+  runInFrame,
+  setInterval,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
-import { exchangeName, knockAtPort } from './cross-realm/loopback.ts';
+import { exchangeName } from './cross-realm/loopback.ts';
+import { knockAtPort } from './cross-realm/port-knock.ts';
 import {
   LAST_FRAMES_MS,
   REALM,
@@ -38,13 +47,14 @@ function order(): number {
 export const PIPE_TOOLS: PipeTools = {
   realm: REALM,
   AbortController,
-  open: (connection) => openHostBroadcastChannel(exchangeName(connection)),
+  open: (connection) => ownTarget(openHostBroadcastChannel(exchangeName(connection))),
   onRealmDeath,
   onProgramEnd: registerSocketEnd,
   holdLoop,
   inFrame: runInFrame as PipeTools['inFrame'],
   bindFrame,
   turn: deferTask,
+  pending: deferPending,
   completion: handleCompletion,
   systemError,
   order,

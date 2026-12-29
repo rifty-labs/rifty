@@ -7,8 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * item 6): stock `@riftydev/service-worker/sw` composes the lifecycle and ping, preview routing
  * (net's) and the sync-fs bridge; the frontend-build set's (`no-coi-frontend-build-sw.ts`) leaves
  * preview routing out. Each built from sources as a host's bundler would, from its entry (as the
- * lane's `sw-plugin.ts`: from sources, a bare `import '@riftydev/service-worker/sw'` is dropped, the
- * package's `sideEffects` naming only `dist/sw.js`); a source counts when it emits bytes.
+ * lane's `sw-plugin.ts`); a source counts when it emits bytes.
  */
 const SET_SW = 'tests/no-coi/fixtures/no-coi-frontend-build-sw.ts';
 const sw = (file: string) => `packages/service-worker/src/${file}.ts`;
@@ -16,6 +15,7 @@ const LIFECYCLE = [sw('control-ping'), sw('protocol'), sw('sw-lifecycle')];
 const SYNC_FS = [sw('sync-fs-bridge')];
 /** What only preview routing reaches: the stock graph less the set's (`preview-owner-binding.ts` is types). */
 const PREVIEW_ROUTING = [
+  'packages/io/src/loopback-host.ts',
   'packages/io/src/loopback.ts',
   'packages/io/src/preview-protocol.ts',
   sw('owner-binding-window'),
@@ -27,6 +27,7 @@ const PREVIEW_ROUTING = [
   sw('preview-redirect'),
   sw('ready-clients'),
   sw('route-preview'),
+  sw('sw-preview'),
 ];
 
 async function emitted(entry: string): Promise<string[]> {

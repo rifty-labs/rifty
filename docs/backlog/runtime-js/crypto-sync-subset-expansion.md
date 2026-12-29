@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: node:crypto's rest (the isolate host; X509Certificate, primes, argon2)
+title: node:crypto's rest (the isolate host; primes, argon2)
 created: 2026-06-11
 why: node:crypto is Node's own on the browser hosts (ADR-0630); the isolate host has hashes, HMAC and random only, and some names have no C++ compiled in
 user_story: As a dev running a backend in the isolate host, I want `crypto.sign`/`scrypt`/`createCipheriv`; there they are absent.
@@ -21,7 +21,7 @@ What remains:
    `TypeError: … is not a function`, not loud: ADR-0623): keys, signatures, ciphers, password hashing,
    key generation, ECDH/DH, `publicEncrypt` and its family. Loud `NotImplementedError` there: every hash
    name but the five, `outputLength`, `crypto.hash`'s options object.
-2. Absent on every host, no C++ compiled in: `X509Certificate`, `Certificate`, argon2,
+2. On no host, no C++ compiled in: absent: `Certificate`, argon2,
    `encapsulate`/`decapsulate`, primes, `secureHeapUsed`, `setEngine`.
 3. A `CryptoKey` as a key (loud); a `KeyObject` through structured clone arrives as `{}`.
 

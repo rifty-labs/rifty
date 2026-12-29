@@ -8,7 +8,15 @@
  */
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { type Server, createServer, get, request } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -21,7 +29,7 @@ import { UNSET_NATIVE_REGISTRY, registryLaneEnv, registryNightlyGrepInvert } fro
 import RegistryLaneReporter from './lane-reporter.ts';
 import { LaneStartError, cacheFile } from './lock-tarballs.ts';
 import type { PrepareOverrides } from './prepare-route.ts';
-import { readAllowlist, registryMode } from './registry-mode.ts';
+import { REPO_ROOT, readAllowlist, registryMode } from './registry-mode.ts';
 import { startRegistryServer } from './registry-server.ts';
 
 const tarball = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3, 4]);
@@ -143,9 +151,15 @@ describe('mode', () => {
     expect(registryMode({ CI: 'true', RIFTY_REGISTRY: 'lock' })).toBe('lock');
   });
 
-  it('the committed allowlist is the five measured packuments (3 substitutes, 1 optional dep, 1 refused by name), nothing wider', () => {
+  it('the committed allowlist is the eleven measured packuments (3 substitutes, 1 optional dep, 1 refused by name, 3 unlisted builds and what they need), nothing wider', () => {
     expect([...readAllowlist()].sort()).toEqual([
+      '@emnapi/core',
+      '@emnapi/runtime',
+      '@emnapi/wasi-threads',
       '@napi-rs/lzma-linux-x64-gnu',
+      '@node-rs/argon2-wasm32-wasi',
+      '@oxc-parser/binding-wasm32-wasi',
+      '@oxc-parser/binding-wasm32-wasip1',
       '@rollup/wasm-node',
       'esbuild',
       'esbuild-wasm',
@@ -247,6 +261,48 @@ describe('lane start: tarballs of the committed locks', () => {
         'started',
       ]);
     }
+  }, 60_000);
+
+  it('two checkouts share one cache: the second fetches nothing, neither holds a copy', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', tarball);
+    lockedPkg();
+    const lane = async (checkout: string, env: Record<string, string>) => {
+      const root = join(dir, checkout);
+      // The shipped lane start under another root; its own locks, no override.
+      for (const path of [
+        'tools/registry/src',
+        'tools/registry/metadata-allowlist.json',
+        'packages/npm-client/src/native-gate.ts',
+      ]) {
+        cpSync(join(REPO_ROOT, path), join(root, path), { recursive: true });
+      }
+      cpSync(join(dir, 'locks'), join(root, 'tests/e2e/fixtures'), { recursive: true });
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const { startRegistryServer } = await import(${JSON.stringify(join(root, 'tools/registry/src/registry-server.ts'))});
+           const registry = await startRegistryServer();
+           const res = await fetch(registry.url + '@scope/pkg/-/pkg-1.0.0.tgz');
+           process.stdout.write(Buffer.from(await res.arrayBuffer()).toString('hex'));
+           await registry.close();`,
+        ],
+        { cwd: root, env: { ...lockEnv(), PATH: process.env.PATH, ...env } },
+      );
+      expect(stdout).toBe(Buffer.from(tarball).toString('hex'));
+      expect(existsSync(join(root, 'node_modules'))).toBe(false);
+    };
+    const home = { HOME: join(dir, 'home') };
+    await lane('one', home);
+    await lane('two', home);
+    await lane('relative-xdg', { ...home, XDG_CACHE_HOME: '.cache' });
+    expect(hits).toHaveLength(1);
+    expect(existsSync(join(home.HOME, '.cache/rifty/registry-tarballs'))).toBe(true);
+    // XDG_CACHE_HOME moves it.
+    await lane('three', { ...home, XDG_CACHE_HOME: join(dir, 'xdg') });
+    expect(hits).toHaveLength(2);
+    expect(existsSync(join(dir, 'xdg/rifty/registry-tarballs'))).toBe(true);
   }, 60_000);
 
   it('two locks naming one tarball with different integrity cannot both hold', async () => {

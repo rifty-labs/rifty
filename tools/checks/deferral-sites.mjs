@@ -88,12 +88,15 @@ export const SITES = [
   {
     file: 'packages/runtime-js/src/builtins/fs-watch.ts',
     site: "FSWatcher 'close'",
-    node: 'process.nextTick(emitCloseNT)',
-    gates: 1,
+    node: 'process.nextTick(emitCloseNT); recursive: inside close(), or a tick after a call with an aborted signal',
+    gates: 2,
     cells: {
       watchClose: `${FS}.watch('.').on('close', cb).close()`,
       watchCloseTwice: `{ const w = ${FS}.watch('.').on('close', cb); w.close(); w.close(); }`,
       watchMissing: `attempt(() => ${FS}.watch('/nope').close())`,
+      watchCloseRecursive: `${FS}.watch('.', { recursive: true }).on('close', cb).close()`,
+      watchAborted: `${FS}.watch('.', { signal: AbortSignal.abort() }).on('close', cb)`,
+      watchAbortedRecursive: `${FS}.watch('.', { recursive: true, signal: AbortSignal.abort() }).on('close', cb)`,
       watchOptionsGetter: `attempt(() => ${FS}.watch('.', { get persistent() { console.log('get'); return false } }).close())`,
     },
   },
@@ -101,7 +104,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
     site: 'dns.lookup, dns.promises.lookup',
     node: 'an address answers on a tick (callback) or at once (promise); a name asks the pool',
-    gates: 2,
+    gates: 1,
     cells: {
       lookupName: `${DNS}.lookup('localhost', cb)`,
       lookupAddress4: `${DNS}.lookup('127.0.0.1', cb)`,
@@ -118,8 +121,8 @@ export const SITES = [
     },
   },
   {
-    file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
-    site: 'dns.lookupService, dns.reverse and their promises',
+    file: 'packages/runtime-js/src/builtins/pool-request.ts',
+    site: 'dns.lookupService, dns.reverse and their promises (dns.lookup of a name asks here too)',
     node: 'the pool, the resolver’s sockets; arguments and a bad address are refused in the call',
     gates: 1,
     cells: {
@@ -144,6 +147,25 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/builtins/pool-request.ts',
+    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost (the gate of lookupService)',
+    node: 'c-ares, a request of the loop',
+    gates: 0,
+    cells: {
+      resolve4: `${DNS}.resolve4('localhost', cb)`,
+      resolve6Options: `${DNS}.resolve6('localhost', { ttl: true }, cb)`,
+      resolveBadCallback: `attempt(() => ${DNS}.resolve4('localhost', {}, 5))`,
+      promiseResolve4: `settled(${DNS}.promises.resolve4('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-members/tls-classes.ts',
+    site: "a server's TLSSocket: the refusal of its handshake",
+    node: 'the handshake, an event of the loop',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
+  },
+  {
     file: 'packages/runtime-js/src/builtins/readline.ts',
     site: 'readline cursor callbacks (Node’s lib: the stream write, or `process.nextTick`)',
     node: 'the write callback’s tick; the callback is validated in the call',
@@ -163,11 +185,11 @@ export const SITES = [
     ),
   },
   {
-    file: 'packages/runtime-js/src/builtins/process-stdio-writer.ts',
-    site: 'tty cursor callbacks',
-    node: 'as readline’s',
+    file: 'packages/runtime-js/src/builtins/tty-classes.ts',
+    site: 'tty.WriteStream close',
+    node: 'the socket closes after destroy',
     gates: 1,
-    unreachable: 'stdout is no TTY on the isolate host: the methods are absent, as in Node',
+    unreachable: 'the isolate host has no terminal fd',
   },
   {
     file: 'packages/runtime-js/src/builtins/fs-streams.ts',
@@ -227,9 +249,16 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
-    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio; a bare host's IPC tick",
-    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(emit) and nextTick(finish) of setupChannel',
-    gates: 5,
+    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; a bare host's IPC tick",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); nextTick(emit) and nextTick(finish) of setupChannel',
+    gates: 4,
+    unreachable: OTHER_HOSTS,
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/child_process-child.ts',
+    site: 'failed launch pipe closure and fork disconnect',
+    node: 'pipe handles close after the error tick and promise jobs, IPC disconnect follows the error',
+    gates: 3,
     unreachable: OTHER_HOSTS,
   },
   {

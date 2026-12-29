@@ -12,11 +12,20 @@ import {
   Duplex,
   type EventEmitter,
   NotImplementedError,
+  deferPending,
   deferTask,
   loadBuiltin,
+  pollEnded,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  clearTimeout,
+  keptSetImmediate,
+  runInFrame,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
@@ -105,16 +114,17 @@ export const connected = new WeakSet<object>();
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  loopTurn(() => deferTask(run));
+  loopTurn(() => deferTask(run), setTimeout);
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
 export function handleCompletion(run: () => void): void {
-  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
-    | ((fn: () => void) => unknown)
-    | undefined;
+  const setImmediate = (keptSetImmediate() ??
+    loadBuiltin('timers')?.setImmediate ??
+    globalThis.setImmediate) as ((fn: () => void) => unknown) | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
+  pollEnded();
 }
 
 export const kFamily = Symbol('family');
@@ -170,6 +180,8 @@ export class ClientSocket extends HttpSocketStream {
 
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
+  /** The program's own `lookup` has answered: the connection goes out. */
+  sought?: Promise<void>;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -232,7 +244,7 @@ export class ClientSocket extends HttpSocketStream {
     this.#error = err;
     cb(err);
     if (this.retired) return;
-    const closed = () => responseTick(() => this.retired || this.emit('close', !!err));
+    const closed = () => responseTick(() => this.retired || this.tellClose(!!err));
     const over = () => {
       // As one whose callback throws: it closes all the same.
       let cancelled = true;
@@ -246,6 +258,11 @@ export class ClientSocket extends HttpSocketStream {
     runInFrame(this.#frame, handleCompletion, undefined, [over]);
   }
 
+  /** The handle has closed. A parser that is amid a chunk of its bytes waits with it. */
+  tellClose(failed: boolean): void {
+    this.emit('close', failed);
+  }
+
   /** Tells a write under way that the handle is closed; `false`: there is none. */
   protected cancel(): boolean {
     return false;
@@ -256,9 +273,10 @@ export class ClientSocket extends HttpSocketStream {
     return false;
   }
 
-  // The socket shutdown completes after the response's close tick.
+  // The shutdown completes in this turn of the loop: with a turn of its own, a due timer runs before
+  // the socket's 'close' (#1735). Behind its jobs: they still find the connection open.
   override _final(cb: (err?: Error) => void): void {
-    runInFrame(this.#frame, handleCompletion, undefined, [cb]);
+    runInFrame(this.#frame, deferPending, undefined, [cb]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
@@ -384,6 +402,27 @@ export function refusesTls(socket: object): void {
       writable: true,
       configurable: true,
     });
+}
+
+/** A `net.Socket` that will be secured, as Node makes it. */
+export function startsTls(socket: object): void {
+  Object.assign(socket, { authorized: false, authorizationError: null, secureConnecting: true });
+  refusesTls(socket);
+}
+/** Its handshake as the program sees it: over on a later turn. */
+export function securesLater(
+  socket: ClientSocket & { secureConnecting?: boolean },
+  over: () => void,
+): void {
+  const secured = (): void => {
+    if (socket.destroyed) return;
+    socket.secureConnecting = false;
+    certificateAsked(socket);
+    socket.emit('secure');
+    socket.emit('secureConnect');
+    over();
+  };
+  loopTask(bindFrame(secured));
 }
 
 /** The browser verifies TLS at fetch: `'secureConnect'` tells that it may ask, as on `tls.connect`'s own socket. */

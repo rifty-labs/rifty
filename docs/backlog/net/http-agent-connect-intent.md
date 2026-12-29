@@ -36,6 +36,22 @@ Match live Node in `tools/node-parity-runner/cases/http/agent-lookup.test.ts`:
 - Exercise all four owners across cancellation, timeout, address, failure
   and delayed delegation. Verify the chosen peer and address filtering.
 
+## A `lookup` of the program's own, to a server of the project
+
+Measured 2026-12-29 (`ba0157c528`, live Node v24.16.0): `localhost`, a `lookup` that answers `127.0.0.1` after 40 ms, a port
+that is open and one that is closed.
+
+| Request | Node | rifty |
+|---|---|---|
+| `http.request({ lookup })`, `agent: false` or the global one | `lookup` is asked, then 200 or `ECONNREFUSED` | `http.request.lookup` refused by name |
+| `new http.Agent({ lookup })` | the same | `http.Agent.lookup` |
+| `createConnection: (o) => net.connect(o)` with `lookup` | the same | `http.Agent.lookup` |
+
+`net.connect({ lookup })` alone does as Node: `askLookup` (`socket-peer.ts`) asks, and the answer picks the address. The request could
+take that way: first the `lookup` (`sought`), then who has the port. Users: got's `dnsCache`,
+`cacheable-lookup`, guards against SSRF (`request-filtering-agent`, `ssrf-req-filter`); none of them was run. Outside the project
+the browser resolves, so a filter there stays without effect. Trigger: after the refusal at once (ADR-0180 D2) is on `main`.
+
 ## A PAC list falls to `DIRECT`
 
 `pac-proxy-agent` tries the proxies of a list in turn. With `PROXY p; DIRECT` rifty refuses

@@ -1,0 +1,4 @@
+ESOCKET unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca
+250 over TLS_AES_256_GCM_SHA384
+ESOCKET unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca
+250 over TLS_AES_256_GCM_SHA384

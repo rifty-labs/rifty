@@ -50,7 +50,8 @@ as a mutant: all names matched Node on Chromium.
   `DatabaseSync` and `TimersList` in inspect output, and in MaxListeners warnings.
 
 **Not covered by any lane:** the parity runner bundles with `keepNames` + `minifyWhitespace`
-(`kernel-worker-bundle.ts:151`), browser-unit runs Vite dev, and e2e-prod's names row
+(`kernel-worker-bundle.ts:151`), browser-unit and no-COI run the published graph
+(`minifyWhitespace` only), and e2e-prod's names row
 (`node-events-names.spec.ts`) covers `events` only.
 - Named explicitly in source: `Buffer`, `stream.*`, `events`, `process` (`process.ts:842`),
   `http.Server`/`net.Server` (`net/src/builtins.ts:33`).
@@ -66,10 +67,30 @@ identifier minifier's renames, a wrong value and frame type names. Fault class `
 name). Owner: runtime-js. Trigger: a playground or consumer-bundler user reports a renamed name, or
 a production-build lane for the Workbench bundles.
 
+**The published `dist/assets` rename too, with `minifyWhitespace` only** (2026-12-28, COI graph,
+source and published Workers against Node v24.16.0: every builtin export, the objects `http`, `net`
+and `fs` make). esbuild gives a class that names itself in its body an inner name
+(`var Socket = class _Socket {`), and a second binding of one name a digit.
+- Closed, row `published-assets-names`: no exported class has a bundler's name (`net.Socket` was
+  `_Socket`, in stack frames too; `http.ClientRequest` `ClientRequest2`), nor has a server's side of a
+  connection (`_ServerSocket`; Node `Socket`).
+- Left, a frame in a listener on that socket: `_ServerSocket.<anonymous>` (Node `Socket.<anonymous>`).
+  For a class with `extends` Chromium 148 takes a frame's type from the class's own name, not from the
+  `name` property, `static {}` or not. Its body names it in many places; `net.Socket`'s no
+  longer does.
+- Left, functions with a digit Node's do not have: `fs.promises.open`, `fs.{fstat,ftruncate,futimes,open,read,readFile,write,writeFile}`,
+  `stream.{addAbortSignal,compose,getDefaultHighWaterMark,setDefaultHighWaterMark,isDisturbed,isErrored,isReadable,isWritable,pipeline}`,
+  `stream.promises.{finished,pipeline}`, `http.createServer`, `crypto.randomFill`,
+  `diagnostics_channel.channel`, `url.pathToFileURL`, `process.setSourceMapsEnabled`,
+  `path.{basename,dirname,format,isAbsolute,parse}`, `os.{uptime,version}`. The digits move with any
+  new binding, in stack frames too.
+- `keepNames` for this graph adds an import to the kernel's start file, which
+  `buildPublishedWorkerGraphs` refuses ("The kernel Worker starts with more than its start file").
+
 ## Question
 
 Where should the name come from? One option: the source carries it on every public builtin, as
-`Buffer`, `stream.*` and `fsyncOp` do, and `fsCall` takes the syscall as a string. Frame type names then follow on Chromium, but not on Node
+`Buffer`, `stream.*` and `fsyncOp` do, and `fsCall` takes the syscall as a string. Frame type names then follow on Chromium (not for a class with `extends`), but not on Node
 24's V8. A second option: the builds rifty controls add `keepNames`, which keeps names (frames on
 Chromium only) but still renames parameters in `String(fn)`. A third: they keep identifiers (`minifyWhitespace` only;
 `minifySyntax` also drops names: `toolchain-build/node-source-generators-one-pipeline`). That changes

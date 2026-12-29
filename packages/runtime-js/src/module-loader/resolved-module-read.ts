@@ -114,9 +114,7 @@ export interface ModuleAnalysis {
 export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
 const withoutShebang = (text: string): string =>
-  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
-    ? text.replace(/^#![^\n\r\u2028\u2029]*/, '')
-    : text;
+  text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? `//${text.slice(2)}` : text;
 
 /** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
 export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {
@@ -129,6 +127,10 @@ export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string;
 export function moduleKey({ id, suffix }: ResolvedModule): string {
   return suffix === undefined ? id : `${id}\0${suffix}`;
 }
+
+/** JSON of a URL with a query or hash, or of no file: Node's JSON translator leaves `require.cache` out. */
+export const isJsonOfUrl = ({ id, kind, suffix, url }: ResolvedModule): boolean =>
+  kind === 'json' && (suffix !== undefined || url === id);
 
 /** Drops `id`'s entries, those of its URLs with a query or hash included. */
 export function deleteInstances(
@@ -220,7 +222,9 @@ export function readResolvedModule(
   const typescript = isTypeScriptFile(filePath);
   const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
   const source = scope
-    ? (tscTwinSource(scope, filePath, twinHook) ?? twinEntrySource(scope, filePath, text, twinHook))
+    ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope, text) : undefined) ??
+      tscTwinSource(scope, filePath, twinHook) ??
+      twinEntrySource(scope, filePath, text, twinHook))
     : text;
   return {
     id: filePath,

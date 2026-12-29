@@ -21,7 +21,6 @@ import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { host, lateMembers } from './node-members/index.ts';
-import { createParseArgs } from './perf/parse-args.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
 import { publicNodeProcess } from './process-public.ts';
@@ -404,6 +403,22 @@ const utilTextEncoder = globalThis.TextEncoder;
 const utilTextDecoder = globalThis.TextDecoder;
 export { utilTextEncoder as TextEncoder, utilTextDecoder as TextDecoder };
 
+type ParseArgs = (config?: object) => {
+  values: Record<string, unknown>;
+  positionals: string[];
+  tokens?: object[];
+};
+/** Over `argv()` of one process and the `-e` source it runs (`''`: a file). */
+function createParseArgs(argv: () => unknown, evalSource: () => string): ParseArgs {
+  const process = {
+    get argv() {
+      return argv();
+    },
+  };
+  return lateMembers((all) => all.parseArgs(process, evalSource), 'parseArgs', true)
+    .parseArgs as ParseArgs;
+}
+
 const parseArgs = createParseArgs(
   () => (publicNodeProcess() as { argv: unknown }).argv,
   runningEvalSource,
@@ -431,8 +446,8 @@ const util = {
   TextEncoder: utilTextEncoder,
   TextDecoder: utilTextDecoder,
   ...lateMembers(
-    'util',
-    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage diff MIMEType MIMEParams',
+    (all) => all.util,
+    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage getCallSites diff MIMEType MIMEParams transferableAbortController transferableAbortSignal',
   ),
 };
 /** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */

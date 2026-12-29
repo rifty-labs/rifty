@@ -7,6 +7,7 @@ import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
+import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { formatFatalReport } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -87,8 +88,13 @@ export class NodeProcessExit {
   #exitThrew: { readonly error: unknown } | null = null;
   #reallyExits = 0;
   readonly uncaught: UncaughtHooks = { capture: null, domains: null };
-  /** Told once an error has ended the process; one invocation's (`reset`). */
-  onFatal: (() => void) | null = null;
+  /** Told once the process has ended: an error, an `exit()`, a signal; one invocation's (`reset`). */
+  onEnd: (() => void) | null = null;
+  /**
+   * No program runs, so nothing is ending: what the page or an ended program left behind ends nothing,
+   * as in Node's REPL, and the realm's own work (the shell's) has its timers, immediates and ticks.
+   */
+  #idle = false;
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -96,7 +102,7 @@ export class NodeProcessExit {
 
   get exiting(): boolean {
     // A signal's default action ends in `reallyExit` alone: a terminal without `exit()`.
-    return this.#exiting || this.#terminal !== null || isGuestDead();
+    return !this.#idle && (this.#exiting || this.#terminal !== null || isGuestDead());
   }
 
   get fatalStatus(): number | null {
@@ -280,15 +286,16 @@ export class NodeProcessExit {
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });
   }
 
-  /** A fresh in-process invocation on a reused process (no-COI, test harness). */
-  reset(): void {
+  /** A fresh in-process invocation on a reused process (no-COI, test harness); `idle`: none runs. */
+  reset(idle = false): void {
+    this.#idle = idle;
     this.#host.writeExitCode(undefined);
     this.#exiting = false;
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
     this.#exitThrew = null;
-    this.onFatal = null;
+    this.onEnd = null;
     this.uncaught.capture = null;
     this.uncaught.domains?.reset();
   }
@@ -322,9 +329,11 @@ export class NodeProcessExit {
     )
       throw signal;
 
+    endCoverage(this.#host.process);
     this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;
-    if (died !== undefined) this.onFatal?.();
+    this.onEnd?.();
+    if (this.#idle) this.reset(true);
     throw signal;
   }
 }
@@ -434,9 +443,9 @@ export function forgetNodeProcessFatal(): void {
   lifecycleTarget(undefined)?.exit.forgetFatal();
 }
 
-/** `ended` is called as an error ends `process`. */
-export function hearNodeProcessFatal(process: unknown, ended: () => void): void {
-  naturalExitState(process).onFatal = ended;
+/** `ended` is called as `process` ends. */
+export function hearNodeProcessEnd(process: unknown, ended: () => void): void {
+  naturalExitState(process).onEnd = ended;
 }
 
 /** `signal` ends `process` by an error no listener took: that error is its `cause`. */
@@ -458,12 +467,15 @@ export function fatalStatusAfterReport(report: () => void): number {
   return 1;
 }
 
-/** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
-export function resetNodeProcessExit(process: unknown): void {
+/**
+ * Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation; `idle`: to no
+ * invocation, where an error is reported and an `exit()` unwinds, and the realm runs on.
+ */
+export function resetNodeProcessExit(process: unknown, idle?: boolean): void {
   const exit = exitStateOf(process);
   if (exit === null)
     throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
-  exit.reset();
+  exit.reset(idle);
 }
 
 function lifecycleTarget(

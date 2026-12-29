@@ -26,10 +26,11 @@ const VALUES: Record<string, string[]> = {
   'pull.rebase': ['false'],
   // rifty's own: the order of the proxies is in `git-proxy-order.integration.test.ts`.
   'http.corsproxy': ['http://127.0.0.1:9/p'],
+  'apply.whitespace': ['nowarn', 'warn'],
   'color.ui': ['never', 'auto'],
   'branch.autosetupmerge': ['false', 'true', 'simple'],
   'core.autocrlf': ['false'],
-  'core.filemode': ['true'],
+  'core.filemode': ['true', 'false'],
   'core.fsmonitor': ['false'],
   'core.ignorecase': ['false'],
   'core.longpaths': ['true'],

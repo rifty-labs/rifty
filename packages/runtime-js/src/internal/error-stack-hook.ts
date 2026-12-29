@@ -70,6 +70,7 @@ interface StackHookOwner {
   readonly modules: ModuleFiles;
   readonly texts: Map<string, ScriptText>;
   readonly placeOf: (error: object) => ScriptPlace | undefined;
+  readonly sitesOf: (error: object) => readonly NodeJS.CallSite[] | undefined;
   readonly thrownPlaceOf: (error: object) => ScriptPlace | undefined;
   /** Whether the engine calls `Error.prepareStackTrace`: no other place gives a script's own name back. */
   readonly hooked: boolean;
@@ -310,6 +311,14 @@ export function errorPlace(error: object): ErrorPlace | undefined {
 }
 
 /**
+ * The frames of `error`, whose stack nothing has read, by their own files and positions; none where the
+ * engine or a frozen `Error` tells none.
+ */
+export function errorSites(error: object): readonly NodeJS.CallSite[] | undefined {
+  return owner.sitesOf(error);
+}
+
+/**
  * As V8 names it, the first frame of a program's `error`, which keeps its `stack`; none where that was
  * read before or is a hook's of the program's.
  */
@@ -380,6 +389,11 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
+  const { isArray } = Array;
+  const StringPrototypeEndsWith = String.prototype.endsWith;
+  const StringPrototypeSlice = String.prototype.slice;
+  /** V8's accessor, one for all errors; an older V8 (Chromium 108) shows a value. */
+  const nativeStack = getOwnPropertyDescriptor(new Error(), 'stack');
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
@@ -436,12 +450,15 @@ function createOwner(): StackHookOwner {
   } as PropertyDescriptor;
 
   /** `write`: what the error keeps as its `stack`; without it, nothing. */
-  function siteOf(error: object, write?: StackHookOwner['format']): NodeJS.CallSite | undefined {
+  function sitesOf(
+    error: object,
+    write?: StackHookOwner['format'],
+  ): readonly NodeJS.CallSite[] | undefined {
     const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
-    let site: NodeJS.CallSite | undefined;
+    let sites: readonly NodeJS.CallSite[] | undefined;
     // V8's own CallSite: the text is the running one's, line for line the source's.
     const take: StackHook = (read, trace) => {
-      site = (trace as readonly NodeJS.CallSite[])[0];
+      sites = trace as readonly NodeJS.CallSite[];
       return write?.(read as object, trace as readonly unknown[]);
     };
     if (!defineProperty(ErrorCtor, 'prepareStackTrace', { ...defaultSlot, value: take }))
@@ -452,11 +469,11 @@ function createOwner(): StackHookOwner {
       if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
     }
-    return site;
+    return sites;
   }
 
   function placeOf(error: object, write?: StackHookOwner['format']): ScriptPlace | undefined {
-    const site = siteOf(error, write);
+    const site = sitesOf(error, write)?.[0];
     const url = site?.getScriptNameOrSourceURL();
     const line = site?.getLineNumber();
     const column = site?.getColumnNumber();
@@ -504,6 +521,69 @@ function createOwner(): StackHookOwner {
     return value;
   }
 
+  /**
+   * While its hook runs V8 answers `error.stack` with the default text, over frames of its own: they
+   * become the projected ones. V8 writes the header at the first read, so the text is taken there: till
+   * then a getter stands in for V8's. An error that takes none (frozen, or an engine that shows
+   * `stack` as a value) is read before the hook.
+   */
+  function callHook(hook: StackHook, self: unknown, error: object, trace: readonly unknown[]) {
+    let raw = '';
+    try {
+      // Before `projectTrace`, which gives a module's CallSites other methods.
+      for (let i = 0; i < trace.length; i++) raw += `\n    at ${trace[i]}`;
+    } catch {
+      // A trace the program made up.
+      raw = '';
+    }
+    const sites = projectTrace(trace, shifted, modules) as readonly unknown[];
+    const frames = raw && traceText(sites, shifted, modules);
+    if (frames === raw) return apply(hook, self, [error, sites]);
+
+    const own = getOwnPropertyDescriptor(error, 'stack');
+    const { get = nativeStack?.get, set = nativeStack?.set } = own ?? {};
+    const read = (from: unknown): unknown =>
+      get ? apply(get, from, []) : Reflect.get(error, 'stack');
+    const write = (to: unknown, value: unknown): unknown =>
+      set ? apply(set, to, [value]) : Reflect.set(error, 'stack', value);
+    const project = (from: unknown): unknown => {
+      const text = read(from);
+      if (typeof text !== 'string' || !apply(StringPrototypeEndsWith, text, [raw])) return text;
+      write(error, apply(StringPrototypeSlice, text, [0, text.length - raw.length]) + frames);
+      return read(from);
+    };
+    const lent = {
+      __proto__: null,
+      get(this: unknown) {
+        giveBack();
+        return project(this);
+      },
+      set(this: unknown, value: unknown) {
+        giveBack();
+        write(this, value);
+      },
+      enumerable: own?.enumerable === true,
+      configurable: true,
+    } as PropertyDescriptor;
+    const giveBack = (): void => {
+      if (getOwnPropertyDescriptor(error, 'stack')?.get === lent.get)
+        defineProperty(error, 'stack', {
+          __proto__: null,
+          get: own?.get,
+          set: own?.set,
+        } as PropertyDescriptor);
+    };
+    if (!own?.get || !defineProperty(error, 'stack', lent)) {
+      project(error);
+      return apply(hook, self, [error, sites]);
+    }
+    try {
+      return apply(hook, self, [error, sites]);
+    } finally {
+      giveBack();
+    }
+  }
+
   function wrapperFor(hook: StackHook): StackHook {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
@@ -512,7 +592,9 @@ function createOwner(): StackHookOwner {
           return defaultPrepareStackTrace(error as object, trace as readonly unknown[]);
         restoreMessage(error);
         // The modules' files, the source's positions.
-        return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
+        return isArray(trace)
+          ? callHook(hook, this, error as object, trace)
+          : apply(hook, this, [error, trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -525,11 +607,13 @@ function createOwner(): StackHookOwner {
     modules,
     texts,
     placeOf: (error) => placeOf(error),
+    sitesOf: (error) =>
+      projectTrace(sitesOf(error), shifted, modules) as readonly NodeJS.CallSite[] | undefined,
     thrownPlaceOf: (error) =>
       (isAccessorInstalled() ? assigned : unwrap(ErrorCtor.prepareStackTrace)) === undefined
         ? placeOf(error, defaultPrepareStackTrace)
         : undefined,
-    hooked: siteOf(new Error()) !== undefined,
+    hooked: sitesOf(new Error()) !== undefined,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

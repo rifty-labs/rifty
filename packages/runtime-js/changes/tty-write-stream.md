@@ -1,0 +1,2 @@
+- Workbench programs can open a separate `tty.WriteStream` on terminal fd 0, 1 or 2. Nuxt's telemetry prompt uses fd 0 for readline.
+- A terminal `process.stdout`/`stderr` inherits `cursorTo`, `moveCursor`, `clearLine`, `clearScreenDown` and `getWindowSize` from `tty.WriteStream.prototype`, as in Node: `Object.keys` no longer lists them, and they call `node:readline`, a program's replacement included.

@@ -4,7 +4,6 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configBoolean } from './config-text.ts';
 import {
   BrokenBranchError,
   NoCommitCheckedOutError,
@@ -13,10 +12,11 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
+import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
+import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
-import { parentsOf } from './worktree-entry.ts';
+import { parentsOf, worktreeMode } from './worktree-entry.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -35,6 +35,8 @@ export interface NextCommitInput {
   /** Everything but `take` stays as HEAD has it, whatever is staged. */
   readonly only: boolean;
   readonly amend: boolean;
+  /** Give hooks a complete index, even on an unborn branch. */
+  readonly forHook?: boolean;
 }
 
 /** A commit put together; only objects are written, no ref and no index. */
@@ -45,6 +47,7 @@ export interface NextCommit {
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
   readonly index?: Uint8Array;
+  readonly hookIndex?: Uint8Array;
 }
 
 export interface CommitWords {
@@ -53,7 +56,8 @@ export interface CommitWords {
   readonly committer: GitIdentity;
 }
 
-type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
+/** A file without a mode keeps the one `base` has, 100644 of a new one. */
+type Leaf = Pick<TreeEntry, 'oid' | 'type'> & { readonly mode?: string };
 
 /** `base` with `leaves` put in, or out where one is undefined; undefined for an empty tree. */
 async function treeWith(
@@ -71,7 +75,8 @@ async function treeWith(
   for (const [path, leaf] of leaves) {
     const slash = path.indexOf('/');
     if (slash < 0) {
-      if (leaf !== undefined) entries.set(path, { path, ...leaf });
+      const mode = entries.get(path)?.mode === '100755' ? '100755' : '100644';
+      if (leaf !== undefined) entries.set(path, { path, mode, ...leaf });
       else if (entries.get(path)?.type !== 'tree') entries.delete(path);
       continue;
     }
@@ -147,15 +152,11 @@ async function assertUnborn(repo: { fs: GitFs; dir: string }, gitdir: string): P
     throw new BrokenBranchError(branch);
 }
 
-const LINK = 0o120000;
-const FILE = 0o100644;
-const EXEC = 0o100755;
-
 /** Puts a commit together: the index it leaves, its tree and its parents. */
 export async function nextCommit(
   fs: GitFs,
   dir: string,
-  { take, only, amend }: NextCommitInput,
+  { take, only, amend, forHook }: NextCommitInput,
 ): Promise<NextCommit> {
   const repo = { fs, dir };
   const io = fs.promises;
@@ -177,11 +178,13 @@ export async function nextCommit(
   if (before) assertWholeIndex(before);
   const { fs: apart, held } = holding(fs, file);
   const reader = new FileSystem(fs);
-  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const track = await tracksFileMode(fs, dir);
   const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
+  let initial: Uint8Array | undefined;
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
   await GitIndexManager.acquire(indexed, async (index) => {
+    if (forHook && !before) initial = await index.toObject();
     const conflicts = new Set(index.unmergedPaths);
     for (const { filepath, there, changed, by = '' } of take) {
       const old = index.entriesMap.get(filepath);
@@ -195,9 +198,8 @@ export async function nextCommit(
         continue;
       }
       if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
-      const kept = old?.mode === FILE || old?.mode === EXEC ? old.mode : FILE;
-      const told = stat.mode & 0o100 ? EXEC : FILE;
-      const mode = stat.isSymbolicLink() ? LINK : modesCount ? told : kept;
+      const ours = old?.stages[2] ?? old; // Its mode counts in a conflict.
+      const mode = stat.isSymbolicLink() ? 0o120000 : worktreeMode(stat.mode, ours?.mode, track);
       if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
       const blob = stat.isSymbolicLink()
         ? new TextEncoder().encode(await io.readlink(path))
@@ -223,12 +225,15 @@ export async function nextCommit(
         type: mode === 0o160000 ? 'commit' : 'blob',
       });
   });
+  // With core.fileMode off a commit by path has no mode to go by: a staged one stays staged.
+  const own = (leaf?: Leaf): Leaf | undefined =>
+    track || !leaf?.mode?.startsWith('100') ? leaf : { oid: leaf.oid, type: leaf.type };
   const tree =
     (only
       ? await treeWith(
           repo,
           head?.commit.tree,
-          new Map(take.map(({ filepath }) => [filepath, staged.get(filepath)])),
+          new Map(take.map(({ filepath }) => [filepath, own(staged.get(filepath))])),
         )
       : await treeWith(repo, undefined, staged)) ?? (await git.writeTree({ ...repo, tree: [] }));
   // git reads a commit whose parents were not fetched as having none.
@@ -241,17 +246,33 @@ export async function nextCommit(
       ? EMPTY_TREE
       : (await git.readCommit({ ...repo, oid: parent })).commit.tree;
   const after = held();
+  // A partial commit leaves unrelated entries staged. Its hooks see only HEAD + take.
+  if (only && forHook) await resetIndex({ fs: apart, dir }, tree);
   return {
     tree,
     parents,
     empty: others.length === 0 && tree === from,
     ...(after ? { index: after } : {}),
+    ...(forHook ? { hookIndex: held() ?? (before || initial) } : {}),
   };
 }
 
 /** The branch has moved: the caller must not take the failure for one of the commit. */
 export const madeBut = (oid: string, error: unknown): Error =>
   new Error(`the commit ${oid} is made, what follows it failed: ${error}`, { cause: error });
+
+export class IndexPublicationError extends Error {
+  constructor(oid: string, file: string, cause: unknown) {
+    super(
+      `repository has been updated, but unable to write
+new index file. Check that disk is not full and quota is
+not exceeded, and then "git restore --staged :/" to recover.
+In rifty use "git restore --staged ." from the repository root to reset to HEAD.
+To keep staged changes outside commit ${oid}, recover the prepared index from '${file}'.`,
+      { cause },
+    );
+  }
+}
 
 /** What git takes away after a commit: the state of a revert or a merge that ended with it. */
 const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
@@ -263,14 +284,15 @@ const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MER
 export async function makeCommit(
   fs: GitFs,
   dir: string,
-  { tree, parents, index }: NextCommit,
+  { tree, parents, index, hookIndex }: NextCommit,
   words: CommitWords,
 ): Promise<string> {
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  // `index.rifty` is rifty's own name: whatever is there is overwritten.
-  const [file, beside] = [joinPath(gitdir, 'index'), joinPath(gitdir, 'index.rifty')];
+  // An index prepared by hooks may contain work not in the commit. Keep it recoverable on rename failure.
+  const file = joinPath(gitdir, 'index');
+  const beside = joinPath(gitdir, hookIndex ? `index.rifty-${crypto.randomUUID()}` : 'index.rifty');
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
   try {
@@ -282,6 +304,11 @@ export async function makeCommit(
   }
   try {
     if (index) await io.rename(beside, file);
+  } catch (error) {
+    if (hookIndex) throw new IndexPublicationError(oid, beside, error);
+    throw madeBut(oid, error);
+  }
+  try {
     for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
   } catch (error) {
     throw madeBut(oid, error);

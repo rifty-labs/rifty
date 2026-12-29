@@ -6,6 +6,7 @@ import { installRootStreams } from '../builtins/process-streams.ts';
 import { applyNodeProcessTerminalBootstrap } from '../builtins/process.ts';
 import { SOCKET_METHODS, SOCKET_PROPERTIES } from '../builtins/tty-classes.ts';
 import { installNodeProcessShim } from './install-process.ts';
+import { read } from './test-fixtures/process-channel.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
@@ -38,8 +39,6 @@ afterEach(() => {
     configurable: true,
   });
 });
-
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
 type ResizableWriter = ReturnType<typeof installNodeProcessShim>['stdout'] & {
   columns: number;
@@ -209,15 +208,35 @@ describe('late Node process terminal bootstrap', () => {
     process.on('SIGWINCH', () => events.push('SIGWINCH'));
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
 
     expect(stdout.getWindowSize()).toEqual([120, 40]);
     expect(stderr.getWindowSize()).toEqual([120, 40]);
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
+  });
+
+  // Node 24.16.0 under a PTY: a child with stdio ['inherit', 'pipe', 'pipe'] hears SIGWINCH too.
+  it('tells a process whose fd 0 alone is the terminal of a resize, once', async () => {
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: false,
+      stderrIsTTY: false,
+      cols: 80,
+      rows: 24,
+    });
+    const events: string[] = [];
+    process.on('SIGWINCH', () => events.push('SIGWINCH'));
+    for (let i = 0; i < 2; i++) {
+      ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
+      await read(ipc);
+    }
+    expect(events).toEqual(['SIGWINCH']);
   });
 
   it('retains a validated resize that arrives before the late bootstrap', async () => {
@@ -228,7 +247,7 @@ describe('late Node process terminal bootstrap', () => {
     const process = installNodeProcessShim(spec(ipc.port1));
 
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 111, rows: 33 });
-    await tick();
+    await read(ipc);
     applyNodeProcessTerminalBootstrap(process, {
       stdinIsTTY: false,
       stdoutIsTTY: true,
@@ -247,7 +266,7 @@ describe('late Node process terminal bootstrap', () => {
     stderr.on('resize', () => events.push(`stderr:${stderr.columns}x${stderr.rows}`));
     process.on('SIGWINCH', () => events.push('SIGWINCH'));
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 120, rows: 40 });
-    await tick();
+    await read(ipc);
     expect(events).toEqual(['stdout:120x40', 'stderr:120x40', 'SIGWINCH']);
   });
 
@@ -258,7 +277,7 @@ describe('late Node process terminal bootstrap', () => {
     const ipc = new MessageChannel();
     const process = installNodeProcessShim(spec(ipc.port1));
     ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 111, rows: 33 });
-    await tick();
+    await read(ipc);
 
     vi.resetModules();
     const foreignRuntime = await import('../builtins/process.ts');

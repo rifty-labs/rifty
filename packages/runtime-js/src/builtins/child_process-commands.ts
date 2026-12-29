@@ -69,7 +69,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 
@@ -169,10 +169,14 @@ export function commandErrno(code: keyof typeof ERRNO): number {
   return ERRNO[code];
 }
 
+export const commandErrorCode = (errno: number): keyof typeof ERRNO =>
+  (Object.keys(ERRNO) as (keyof typeof ERRNO)[]).find((code) => ERRNO[code] === errno) ??
+  (`Unknown system error ${errno}` as keyof typeof ERRNO);
+
 /**
  * Resolve `file` on this machine; a form the executor cannot run throws its
  * refusal. With no executor only runtime-js's programs exist, by name or in
- * `/bin`, `/usr/bin` (no `PATH` search).
+ * `/bin`, `/usr/bin`, node at its own path too (no `PATH` search).
  */
 export function lookupChildCommand(
   file: string,
@@ -185,7 +189,8 @@ export function lookupChildCommand(
 ): ChildCommandFound {
   const executor = childCommandExecutor();
   if (executor === null) {
-    const name = file.replace(/^\/(?:usr\/)?bin\//u, '');
+    const name =
+      file === NODE_PROCESS_IDENTITY.execPath ? 'node' : file.replace(/^\/(?:usr\/)?bin\//u, '');
     return RUNTIME_PROGRAMS.includes(name)
       ? { kind: 'machine', name }
       : { kind: 'error', code: 'ENOENT' };
@@ -343,7 +348,7 @@ export function startHostProcess(
           replaced ||= stdio.replaces === true;
           return spawnChild(own.pid, child, argv, found, stdio, host.childTerminal(stdio));
         },
-        programs: [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+        programs: MACHINE_PROGRAMS,
         ...host.stdio,
       }).finally(() => host.close());
       if (replaced && exit.signal !== null) {

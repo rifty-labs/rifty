@@ -287,10 +287,10 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
     'TLS option %s is the request error naming it',
     async (option) => {
       const err = await errorOf(
-        https.request({ hostname: 'api.example.com', [option]: 'value' } as Record<
-          string,
-          unknown
-        >),
+        https.request({
+          hostname: 'api.example.com',
+          [option]: option === 'secureProtocol' ? 'TLS_method' : 'value',
+        } as Record<string, unknown>),
       );
       expect(err.message).toMatch(new RegExp(`node:https\\.${option}`));
     },
@@ -340,20 +340,6 @@ describe('node:https TLS/socket controls throw, never silently honored (ADR-0181
   });
 });
 
-describe('node:https server stays a loud throw (ADR-0010 ceiling)', () => {
-  it('createServer throws NotImplementedError naming createServer + TLS termination', () => {
-    let caught: Error | undefined;
-    try {
-      https.createServer();
-    } catch (err) {
-      caught = err as Error;
-    }
-    expect(caught?.name).toBe('NotImplementedError');
-    expect(caught?.message).toContain('node:https.createServer');
-    expect(caught?.message).toContain('TLS termination');
-  });
-});
-
 describe('node:https.globalAgent is an https.Agent (Node `https.js:634`)', () => {
   it("is an Agent with Node's default options", () => {
     expect(https.globalAgent).toBeInstanceOf(https.Agent);
@@ -363,54 +349,6 @@ describe('node:https.globalAgent is an https.Agent (Node `https.js:634`)', () =>
     expect(() => https.globalAgent.maxSockets).not.toThrow();
     expect(https.globalAgent.maxSockets).toBe(Number.POSITIVE_INFINITY);
     expect(https.globalAgent.protocol).toBe('https:');
-  });
-});
-
-describe('loopback https has no in-browser TLS server (pairs with ADR-0180 D4)', () => {
-  const LOOPBACK = /node:https\.loopback/;
-
-  it('is the request error naming the loopback gap instead of leaking to the real loopback', async () => {
-    expect((await errorOf(https.get('https://localhost:8443/x'))).message).toMatch(LOOPBACK);
-    expect(
-      (await errorOf(https.request({ hostname: '127.0.0.1', port: 8443, path: '/' }))).message,
-    ).toMatch(LOOPBACK);
-  });
-
-  it.each(['2130706433', '0177.0.0.1', '127.1'])(
-    'refuses a non-canonical IPv4 loopback encoding (%s → 127.0.0.1)',
-    async (hostname) => {
-      const req = https.request({ hostname, port: 8443, path: '/' });
-      req.end();
-      expect((await errorOf(req)).message).toMatch(LOOPBACK);
-    },
-  );
-
-  it('refuses an unbracketed IPv6 loopback host option', async () => {
-    const req = https.request({ host: '::1', port: 8443, path: '/' } as Record<string, unknown>);
-    req.end();
-    expect((await errorOf(req)).message).toMatch(LOOPBACK);
-  });
-
-  it('refuses IPv4-mapped IPv6 loopback hosts after WHATWG canonicalization', async () => {
-    const req = https.request({ hostname: '::ffff:127.0.0.1', port: 8443, path: '/' });
-    req.end();
-    expect((await errorOf(req)).message).toMatch(LOOPBACK);
-    expect((await errorOf(https.get('https://[::ffff:7f00:1]:8443/x'))).message).toMatch(LOOPBACK);
-  });
-
-  it('does NOT refuse an external hostname when a host override is loopback (dispatch precedence)', () => {
-    // `buildRequestUrl` gives `hostname` precedence over `host`, so this request
-    // dispatches to api.example.com — the loopback guard must agree, not refuse.
-    expect(() =>
-      https.request('https://api.example.com/x', { host: 'localhost' } as Record<string, unknown>),
-    ).not.toThrow();
-  });
-
-  it('does not call fetch for a loopback https target', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('leak'));
-    await errorOf(https.get('https://localhost:8443/x'));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 

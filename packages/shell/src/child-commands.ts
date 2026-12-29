@@ -1,12 +1,11 @@
 /**
  * This machine's programs for `child_process` (ADR-0595), with the shell: exec lookup
- * (exec-commands.ts) whose sh is this shell, a sh file run once it passes preflight, a command of
- * sh (`git`, `ls`) run as a program. A host installs the result into runtime-js
- * (`installChildCommandExecutor`). `Shell` itself loads on the first `sh` run: a guest that never
- * starts a shell never loads its commands.
+ * (exec-commands.ts) whose sh is this shell, a command of sh (`git`, `ls`) run as a program. A host
+ * installs the result into runtime-js (`installChildCommandExecutor`). `Shell` itself, the parser
+ * with it, loads on the first `sh` run: a guest that never starts a shell never loads it.
  */
 
-import { NotImplementedError, SIGNALS, isSignalName } from '@riftydev/io';
+import { NotImplementedError, SIGNALS } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
@@ -16,7 +15,6 @@ import {
   type ChildCommandIo,
   type ChildCommandLookup,
   type ChildCommandProgram,
-  type ChildCommandStdio,
   type ExecCommandOptions,
   type LookupAt,
   Replaced,
@@ -25,17 +23,17 @@ import {
 } from './exec-commands.ts';
 import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
-import { checkShFile, openShFile, readShFile } from './sh-file.ts';
 import { type ShInvocation, type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
+import { openShFile, readShFile } from './sh-open.ts';
 import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
-  freeRepositoryTurn,
-  queuedRepositoryTurn,
-  setRepositoryLockScope,
-} from './repository-lock.ts';
+  freeOwnerTurn as freeRepositoryTurn,
+  queuedOwnerTurn as queuedRepositoryTurn,
+} from './index-lock.ts';
+export { setRepositoryLockScope } from './repository-lock.ts';
 export type { CommandContext } from './types.ts';
 export type {
   ChildCommandExecutor,
@@ -48,7 +46,9 @@ export type {
   ChildCommandStdio,
 } from './exec-commands.ts';
 
-export interface ShellChildCommandOptions extends ExecCommandOptions {
+export interface ShellChildCommandOptions
+  extends ExecCommandOptions,
+    Pick<ShellOptions, 'npxContext' | 'uid'> {
   readonly assertCommand?: (name: string) => void;
   /** The processes of the machine this process is on. */
   readonly processes?: Pick<ShellProcesses, 'list' | 'signal'>;
@@ -56,65 +56,43 @@ export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
-/** A child's exit as the shell sees it. */
-function shellExit(exit: ChildCommandExit): ProcessExit {
-  if (exit.signal !== null && !isSignalName(exit.signal))
-    throw new Error(`unknown child signal ${exit.signal}`);
-  return exit as ProcessExit;
-}
-
-function stdioOf(ctx: CommandContext): ChildCommandStdio {
-  return {
-    cwd: ctx.cwd,
-    env: ctx.env,
-    ...(ctx.stdin === undefined ? {} : { stdin: ctx.stdin }),
-    stdout: ctx.stdout,
-    stderr: ctx.stderr,
-    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-    ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
-    ...(ctx.replaces ? { replaces: true } : {}),
-    ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
-    stderrIsTTY: ctx.stderrIsTTY === true,
-    outputs: ctx.outputs,
-    ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
-  };
-}
-
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-/** A child of `io`'s process, as this sh found it; with `exec` in the process itself, that process. */
-async function start(
-  io: ChildCommandIo,
-  name: string,
-  argv: readonly string[],
-  found: ChildCommandFound,
-  ctx: CommandContext,
-  becomes?: (argv: readonly string[]) => boolean,
-): Promise<ProcessExit> {
-  const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
-  if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
-    throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
-  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
-}
 
 /** What a fresh Shell runs with this process's cwd, env and stdio: a program sh reads, by `-c` or from a file. */
 interface ShProgram extends Partial<ShLine> {
   readonly text: string;
+  /** The file the text is of. */
+  readonly file?: string;
   /** Not sh: one command of the machine. */
   readonly command?: true;
   /** The process is this sh's own: `exec` gives it to a sh file, or to a node this allows (`Replaced`). */
   readonly becomes?: (argv: readonly string[]) => boolean;
 }
 
+/** As the terminal reports a line it cannot run: loud, status 1. */
+function refusedRun(io: ChildCommandIo, error: unknown, prefix = 'sh: '): ProcessExit {
+  io.stderr.write(`${prefix}${message(error)}\n`);
+  return { code: 1, signal: null };
+}
+
 async function runSh(
-  { text, command, becomes, zero = 'sh', params = [], options: flags = new Set() }: ShProgram,
+  {
+    text,
+    file,
+    command,
+    becomes,
+    bash,
+    zero = 'sh',
+    params = [],
+    options: flags = new Set(),
+  }: ShProgram,
   options: ShellChildCommandOptions,
   io: ChildCommandIo,
 ): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
-  const { Shell, ownProcesses } = await import('./shell.ts');
+  const { Shell, ownProcesses, start } = await import('./child-shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
   const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
     const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
@@ -129,6 +107,7 @@ async function runSh(
   const shell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },
+    uid: options.uid,
     // Always named: git has no filesystem in a child's realm otherwise.
     fileSystem: fs,
     mutationGuard: admission?.mutationGuard,
@@ -142,10 +121,11 @@ async function runSh(
       : {
           binSh: true,
           shName: zero,
-          sh: { params, options: flags, deaf: io.deaf === true },
+          sh: { params, options: flags, bash, deaf: io.deaf === true },
           process: !!becomes,
         }),
     externalNpx: externalNpx?.(),
+    npxContext: options.npxContext,
     ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
     assertCommand,
     execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
@@ -181,6 +161,7 @@ async function runSh(
   }
   try {
     const result = await shell.run(text, {
+      ...(file === undefined ? {} : { file }),
       ...(io.listenInt && { listenInt: io.listenInt }),
       ...(io.pid === undefined ? {} : { process: io.pid }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
@@ -195,9 +176,7 @@ async function runSh(
     return result.exit;
   } catch (error) {
     if (error instanceof Replaced) throw error;
-    // As the terminal reports a line it cannot run: loud, status 1.
-    io.stderr.write(`${command ? '' : 'sh: '}${message(error)}\n`);
-    return { code: 1, signal: null };
+    return refusedRun(io, error, command ? '' : bash ? 'bash: ' : 'sh: ');
   } finally {
     await shell.dispose();
   }
@@ -212,7 +191,9 @@ function shellProgram(
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line !== undefined)
       return runSh({ ...sh, text: line, zero: sh.zero ?? argv0 }, options, io);
-    io.stderr.write('sh: 0: -c requires an argument\n');
+    io.stderr.write(
+      sh.bash ? `${argv0}: -c: option requires an argument\n` : 'sh: 0: -c requires an argument\n',
+    );
     return { code: 2, signal: null };
   };
 }
@@ -233,26 +214,19 @@ function shellLookup(
   at: LookupAt,
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  return checked((): ChildCommandLookup => {
+  try {
     const invocation = parseShInvocation(args);
     if (invocation.kind === 'line')
       return { kind: 'program', run: shellProgram(invocation, name, options) };
-    const failed = openShFile(fs, name, invocation.file, at.cwd);
-    if (failed === undefined) return shFile(fileArgv(invocation, args), options);
+    const opened = openShFile(fs, name, invocation.file, at.cwd);
+    if ('path' in opened) return shFile(fileArgv(invocation, args), options);
     return {
       kind: 'program',
       run: async (io) => {
-        io.stderr.write(failed.message);
-        return { code: failed.code, signal: null };
+        io.stderr.write(opened.message);
+        return { code: opened.code, signal: null };
       },
     };
-  });
-}
-
-/** A preflight refusal (what rifty lacks in the sh) as the lookup's refusal. */
-function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'refusal' }> {
-  try {
-    return lookup();
   } catch (error) {
     if (error instanceof NotImplementedError) return { kind: 'refusal', error };
     throw error;
@@ -288,12 +262,26 @@ export async function runShFile(
   if (invocation.kind !== 'file') throw new Error(`runShFile: ${argv.join(' ')}`);
   const { file, args, options: flags } = invocation;
   const fs = options.fileSystem?.() ?? syncMirror();
-  const text = readShFile(fs, file, io.cwd);
-  if (typeof text !== 'string') {
-    io.stderr.write(text.message);
-    return { code: text.code, signal: null };
+  let read: ReturnType<typeof readShFile>;
+  try {
+    read = readShFile(fs, file, io.cwd);
+  } catch (error) {
+    if (error instanceof NotImplementedError) return refusedRun(io, error);
+    throw error;
   }
-  const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
+  if (!('text' in read)) {
+    io.stderr.write(read.message);
+    return { code: read.code, signal: null };
+  }
+  const { text, path } = read;
+  const program = {
+    text,
+    file: path,
+    zero: file,
+    params: args,
+    options: flags,
+    ...(becomes && { becomes }),
+  };
   try {
     const end = await runSh(program, options, io);
     if (end.signal === null || io.signal?.aborted || !becomes) return end;
@@ -313,12 +301,23 @@ export function createShellChildCommands(
 ): ChildCommandExecutor {
   return execCommands(
     {
-      sh: (name, fs, args, at) => shellLookup(name, fs, args, at, options),
-      shFile: (path, bytes, argv) =>
-        checked(() => {
-          checkShFile(path, bytes);
-          return shFile(argv, options);
-        }),
+      sh: (name, fs, args, at, path) =>
+        path
+          ? {
+              kind: 'program',
+              async run(io) {
+                const { bashInvocation } = await import('./child-shell.ts');
+                try {
+                  const invocation = bashInvocation(args, path, name, at.env);
+                  return await shellProgram({ kind: 'line', ...invocation }, name, options)(io);
+                } catch (error) {
+                  if (!(error instanceof NotImplementedError)) throw error;
+                  return refusedRun(io, error, 'bash: ');
+                }
+              },
+            }
+          : shellLookup(name, fs, args, at, options),
+      shFile: (argv) => shFile(argv, options),
       command: (name, args) => commandProgram(name, args, options),
     },
     options,

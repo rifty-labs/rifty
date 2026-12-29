@@ -17,7 +17,7 @@ import {
   beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   emitProcessBeforeExit,
-  hearNodeProcessFatal,
+  hearNodeProcessEnd,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   readNodeProcessTerminal,
@@ -27,6 +27,8 @@ import {
 import { DrainedLoop } from './drained-loop.ts';
 import { callNoting } from './throw-place.ts';
 
+/** The machine's: a program may put a clock of its own over `performance`'s later. */
+const hostNow = performance.now.bind(performance);
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
@@ -34,6 +36,8 @@ const reflectApplyPrimordial = Reflect.apply;
 
 interface KeepaliveState {
   refCount: number;
+  /** Times it came down to 0: no hold taken before that stands now. */
+  emptied: number;
   /** The same, by Node's name for what holds. */
   holds: Record<string, number>;
   /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
@@ -88,6 +92,7 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        emptied: 0,
         holds: {},
         tickHops: 0,
         onHopsDone: [],
@@ -138,7 +143,7 @@ export function name(kind: string, by: 1 | -1): void {
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(kind?: string): void {
   const state = keepaliveState();
-  if (state.refCount > 0) state.refCount -= 1;
+  if (state.refCount > 0 && --state.refCount === 0) state.emptied += 1;
   if (kind !== undefined) name(kind, -1);
 }
 
@@ -416,13 +421,16 @@ export function releaseNodeEvalDrainOwnership(): void {
 }
 
 export interface DrainOptions {
-  /** Rejects a loop that lives longer. Absent: none, as in Node. */
+  /**
+   * Rejects a loop held this long without a moment it was held by nothing: a hang or a leaked
+   * handle, not a program whose awaits follow each other. Absent: none, as in Node.
+   */
   capMs?: number;
   /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
   hasRef?: () => boolean;
   /** Schedule a check on the MACROTASK queue (seam for tests; defaults to setTimeout 0). */
   scheduleMacrotask?: (cb: () => void) => void;
-  /** Monotonic clock (seam for tests; defaults to performance.now). */
+  /** Monotonic clock (seam for tests; defaults to the machine's). */
   now?: () => number;
   /** The program's entry still evaluates: the cap counts from its end (`drainProgramEntry`). */
   entryPending?: () => boolean;
@@ -469,8 +477,7 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
 
 /**
  * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
- * rejection, with the active process's exit terminal, or once a given `capMs`
- * elapses without draining.
+ * rejection, with the active process's exit terminal, or at a given `capMs`.
  *
  * The first check runs on the MACROTASK queue so all pending microtasks (e.g. a
  * detached `import(...).then(run)` chain whose loader reads are microtask-driven)
@@ -492,8 +499,9 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     ((cb: () => void) => {
       keepaliveState().hostSetTimeout(cb, 0);
     });
-  const now = opts.now ?? (() => performance.now());
+  const now = opts.now ?? hostNow;
   let start = now();
+  let { emptied } = initialState;
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
@@ -603,7 +611,10 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         beforeExitDue = true;
         loop.goOn();
       }
-      if (opts.entryPending?.()) start = now();
+      if (state.emptied !== emptied || opts.entryPending?.()) {
+        emptied = state.emptied;
+        start = now();
+      }
       if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
           state.nodeEvalDrainOwner = null;
@@ -647,12 +658,12 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
 }
 
 /**
- * `ended`: an error has ended `process`; its entry's evaluation, still unsettled, may never settle.
- * A host task after it: an entry the error came from has settled.
+ * `ended`: `process` has ended; its entry's evaluation, still unsettled, may never settle.
+ * A host task after it: an entry the end came from has settled.
  */
-export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+export function onNodeProcessEnd(process: unknown, ended: () => void): void {
   const { hostSetTimeout } = keepaliveState();
-  hearNodeProcessFatal(process, () => void hostSetTimeout(ended, 0));
+  hearNodeProcessEnd(process, () => void hostSetTimeout(ended, 0));
 }
 
 /**

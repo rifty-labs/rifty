@@ -14,13 +14,15 @@ import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-cla
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { clientRequestClass } from './http/client-request-class.ts';
-import { requestWithAgent } from './http/client.ts';
+import { request, requestWithAgent } from './http/client.ts';
+import { checkSecureContext } from './http/connect-options.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
-import { connectOptions } from './http/socket-peer.ts';
-import { Socket, replaced, theirSocket } from './http/socket.ts';
-import https from './https.ts';
+import { connectOptions, ownTls } from './http/socket-peer.ts';
+import { Socket, replaced } from './http/socket.ts';
+import { theirSocket } from './http/their-socket.ts';
+import https, { exchangeHttps } from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
@@ -28,39 +30,42 @@ import {
   bindPortRegistrationOwner,
   openHandles,
   portsHoldLoop,
+  refusePorts,
   unregisterPort,
 } from './registry.ts';
 
 /**
  * Peers can tell that this realm lives. A host waits for it before every program, not `listen` for
  * itself: Chromium sends a worker's first request for a lock once its thread is free, and a client
- * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead.
+ * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead. So does
+ * one told of a port (`portHolder`): the port's lock must not be its realm's first (ADR-0180).
  */
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
+  capability: 'net',
   builtins: {
     net: () => net,
     http: () => http,
-    // `https` client `request`/`get` route over the page fetch (ADR-0181); the
-    // TLS server/socket surface (`createServer`/TLS opts) still throws —
-    // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
     _http_common: () => httpParser().common,
   },
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
-    registerHttpExchange(exchangeHttp, (url) =>
-      replaced() ? httpParser().over(url, theirSocket) : undefined,
+    registerHttpExchange(
+      (request) => (request.url.startsWith('https:') ? exchangeHttps : exchangeHttp)(request),
+      (url) => (replaced() ? httpParser().over(url, theirSocket) : undefined),
+      request,
     );
     registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
-      return hasIntent(options)
-        ? (theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true, args.at(-1)))
-        : Socket.open(options, true, args.at(-1));
-    });
+      if (ownTls(options)) return;
+      if (hasIntent(options))
+        return theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true, args.at(-1));
+      return Socket.open(options, true, args.at(-1));
+    }, checkSecureContext);
   },
 };
 
@@ -182,7 +187,7 @@ export function createNetBuiltinOverrides(
  * The servers and connections one program opens in a realm that runs several, one after another.
  * What the realm had open or was binding before it is not the program's.
  */
-export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
   startProgram(before);
   return {
@@ -198,5 +203,6 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
       }
       return asked || openHandles().some((handle) => !before.has(handle));
     },
+    die: refusePorts,
   };
 }

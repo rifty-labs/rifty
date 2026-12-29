@@ -14,6 +14,8 @@ interface FunctionArguments {
   readonly code: string;
   readonly params: readonly string[];
   readonly context: object | undefined;
+  /** What Node tells on the function; V8's code cache is out of JS's reach. */
+  readonly cache: { readonly cachedDataProduced?: false; readonly cachedDataRejected?: true };
   readonly script: { -readonly [K in keyof CompiledScript]: CompiledScript[K] };
 }
 
@@ -68,12 +70,8 @@ export function readArguments(
     importModule !== mainLoader
   )
     throw new ERR_INVALID_ARG_TYPE('options.importModuleDynamically', 'function', importModule);
-  for (const [name, used] of Object.entries({
-    cachedData,
-    produceCachedData,
-    contextExtensions: contextExtensions.length > 0,
-  }))
-    if (used) throw new NotImplementedError(`vm.compileFunction.${name}`);
+  if (contextExtensions.length > 0)
+    throw new NotImplementedError('vm.compileFunction.contextExtensions');
   const names = (params ?? []) as readonly string[];
   if (!names.every((name) => NAME.test(name))) throw new SyntaxError('Invalid or unexpected token');
   return {
@@ -81,6 +79,10 @@ export function readArguments(
     code: (code as string).replace(/^#!/, HASHBANG),
     params: names,
     context: parsingContext as object | undefined,
+    cache: {
+      ...(produceCachedData ? { cachedDataProduced: false } : undefined),
+      ...(cachedData !== undefined ? { cachedDataRejected: true } : undefined),
+    },
     script: {
       code: code as string,
       filename: filename as string,

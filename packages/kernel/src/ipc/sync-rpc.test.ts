@@ -362,3 +362,16 @@ function encodeReqJson(method: string): Uint8Array {
   out.set(body, 1);
   return out;
 }
+
+it('a program that replaced `JSON` still has its files', () => {
+  const { parse, stringify } = JSON;
+  const request = { method: 'fs.readFile', payload: { path: '/a' } };
+  try {
+    JSON.stringify = () => 'stubbed';
+    JSON.parse = () => 'stubbed';
+    expect(decodeRequest(encodeRequest(request))).toEqual(request);
+    expect(decodeReply(encodeReply({ ok: true, value: [1] }))).toEqual({ ok: true, value: [1] });
+  } finally {
+    Object.assign(JSON, { parse, stringify });
+  }
+});

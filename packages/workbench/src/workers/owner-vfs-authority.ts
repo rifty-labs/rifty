@@ -84,10 +84,10 @@ export interface OwnerVfsAuthority extends FsSync {
     publishSnapshot: () => void,
   ): Promise<OwnerVfsCommitTerminal>;
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
+  readonly withRevokedClaimsNow: InstallClaimGuard['withRevokedNow'];
   /** Preflight actual absolute ingress targets before any batch mutation. */
   assertPortablePaths(paths: readonly string[]): void;
-  /** `options.onProgress` (ADR-0359) forwards to the drain owner when the
-   * backend supports it; the memory backend simply never emits. */
+  /** `options.onProgress` (ADR-0359) reaches the drain owner of a backend that has one. */
   flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
   /** Until the returned call writes are saved only for a flush or a fence. */
   holdSaving(): () => void;
@@ -145,6 +145,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly retryReplica?: ReplicaRetry;
   readonly #claimGuard: InstallClaimGuard;
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
+  readonly withRevokedClaimsNow: InstallClaimGuard['withRevokedNow'];
+  readonly #claims: InstallStampClaimIo;
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
   readonly #appliedJournal: OwnerVfsAppliedJournal;
@@ -161,6 +163,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.retryReplica = replicaRetry(fs);
     this.#claimGuard = new InstallClaimGuard(fs);
     this.withPathPreflight = this.#claimGuard.withPreflight.bind(this.#claimGuard);
+    this.withRevokedClaimsNow = this.#claimGuard.withRevokedNow.bind(this.#claimGuard);
     this.ownerEpoch = options.ownerEpoch ?? createOwnerEpoch();
     if (this.ownerEpoch.length === 0) throw new Error('owner VFS epoch must be non-empty');
     this.#appliedJournal = createOwnerVfsAppliedJournal(this.ownerEpoch);
@@ -175,7 +178,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         this.#assignSubtree(root, this.#treeRevision, assigned);
       }
     }
-    const installStampClaims = claimsKeepingTreeTime(this.#fs, {
+    this.#claims = claimsKeepingTreeTime(this.#fs, {
       read: (root: string) => this.#readInstallStampClaim(root),
       write: (root: string, data: Uint8Array, claimOptions: { readonly mkdirTree: boolean }) =>
         this.#writeInstallStampClaim(root, data, claimOptions),
@@ -183,7 +186,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     });
     receiveCompositionCapabilities?.(
       Object.freeze({
-        installStampClaims,
+        installStampClaims: this.#claims,
         appliedMutations: this.#appliedJournal.appliedMutations,
       }),
     );
@@ -303,9 +306,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     const normalized = normalizeOwnerPath(path);
-    this.#claimGuard.assertWrites([normalized]);
-    const nestedClaim = this.#claimGuard.firstInSubtree(normalized);
-    if (nestedClaim) throw reservedInstallClaimError(nestedClaim);
+    if (this.#claimGuard.takeRevoked(normalized, options.recursive === true, this.#claims)) return;
+    this.#claimGuard.assertRemoval(normalized, options.recursive === true);
     const tracked = this.#trackedSubtree(normalized);
     if (tracked.length > 0) this.#assertRevisionAvailable();
     this.#fs.rmSync(normalized, options);
@@ -764,10 +766,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     return version;
   }
 
-  /**
-   * A commit is versioned by the path it names: one a link would carry elsewhere (a link on the
-   * way; a write onto a final link, write(2) follows it) is a named gap (ADR-0596).
-   */
+  /** A commit is versioned by the path it names: one a link would carry elsewhere (a link on the
+   * way; a write onto a final link, write(2) follows it) is a named gap (ADR-0596). */
   #assertUnlinked(kind: HostCommitRequest['kind'], path: string, followsFinal: boolean): void {
     let stat: FsStat | null;
     try {

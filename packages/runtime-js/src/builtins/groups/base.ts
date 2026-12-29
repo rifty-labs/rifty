@@ -8,6 +8,7 @@ import {
   setReceivedInspect,
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
+import { groupHooks } from '../../internal/group-hooks.ts';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
 import { loadHttpParser } from '../../node-http-parser/load.ts';
 import bufferModule from '../buffer.ts';
@@ -32,7 +33,7 @@ import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
 import { nodeSockets } from '../node-sockets/index.ts';
-import { dns, createHttp2, createTls } from '../null-net-stubs.ts';
+import { dns, createHttp2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import { parcelWatcher } from '../parcel-watcher/index.ts';
 import pathModule from '../path.ts';
@@ -44,6 +45,7 @@ import querystringModule from '../querystring.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
+import { createTls } from '../tls.ts';
 import ttyModule from '../tty.ts';
 import { installUrlInspect } from '../url-inspect.ts';
 import urlModule from '../url.ts';
@@ -52,9 +54,12 @@ import utilModule, { format as utilFormat } from '../util.ts';
 
 let installed = false;
 
-/** Rebind `node:process` to the active realm and evict its cached namespace. */
+/** Rebind `node:process` and `node:test` to the program that starts: their cached namespaces go. */
 export function refreshRuntimeJsProcessBuiltin(): void {
   registerBuiltin('process', publicNodeProcess);
+  const { nodeTest } = groupHooks;
+  for (const name in nodeTest?.builtins)
+    registerBuiltin(name, nodeTest.builtins[name] as () => unknown);
   bindFileStdoutFactory(publicNodeProcess(), fsModule);
   if (installed) installRootStreams(publicNodeProcess());
 }

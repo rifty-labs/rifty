@@ -29,10 +29,17 @@ Still not Node's:
   since 2026-12-24; the realm is replaced after the command, and a second `node` in the same line
   throws `no-coi.nodeAfterLiveExit`.
 
-A declared gap (`NotImplementedError`) thrown at the top level or from a callback: the report is on stderr, the
-run is `failed`, `exitCode` null, `error` the structured gap (Node, which has no gap there, runs on).
-Decided 2026-12-27: it stays so, not status 1: the embedder must tell a gap of rifty from the program's own
-failure (`tests/no-coi/no-coi-agent-sdk.spec.ts`, `no-coi-project-command.ts` `terminalExitCode`).
+A declared gap that ends a program (`no-coi-project-command.ts` `cutLineAtGap`; 2026-12-29, #2010 review):
+
+- In an install script of an optional package it undoes the whole `npm install`: no `node_modules`, no lock (npm drops
+  that package and keeps the rest). The command says `failed`; the next install starts clean.
+- By reading, no trigger known: a throw of `activationSnapshot` after the command (memory, a huge project) answers with
+  an error but neither replaces nor frees the Worker, so later operations are refused as busy. Every retired command.
+
+A callback `runtime.eval` left behind that throws while a command's shell waits hangs the command (2026-12-28, 6 of
+6, memory and OPFS; main a80d05aca0 too, before #1726 the command failed loudly). In the eval: `const fs =
+require('fs'); const t = setInterval(() => { if (!fs.existsSync('/p/trigger')) return; clearInterval(t);
+process.nextTick(() => { throw Error('left') }) }, 0)`; then `project.run('echo a > trigger; sleep 0.4; echo done')`.
 
 Not loud: runBin keeps such a handle (ADR-0423 retains live refcounts), so its
 callbacks run after runBin returned, in the reused realm; Node's process is

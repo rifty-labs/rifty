@@ -77,7 +77,15 @@ export function assertRegistryShadowProjection(
     throw new TypeError(`shadow recipe ${recipe.id} has no registry acquisition`);
   }
   const projection = recipe.acquisition.dependencyProjection;
-  if (projection === null) return registryMetadataProjection(manifest);
+  if (projection === null) {
+    const its = registryMetadataProjection(manifest);
+    const out = new Set(recipe.acquisition.leftOut);
+    const split = (isOut: boolean) =>
+      Object.fromEntries(
+        Object.entries(its.optionalDependencies).filter(([name]) => out.has(name) === isOut),
+      );
+    return { ...its, optionalDependencies: split(false), omittedOptionalDependencies: split(true) };
+  }
   const bundleAliases = [manifest.bundleDependencies, manifest.bundledDependencies].filter(
     (value) => value !== undefined,
   );

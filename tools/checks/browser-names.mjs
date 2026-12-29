@@ -5,7 +5,7 @@
  * Limits: `globalThis[name]`, `name in globalThis`, a global handed on under another name.
  */
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import {
@@ -13,6 +13,7 @@ import {
   WORKBENCH_WORKER_ENTRIES,
   buildWorkbenchWorkerGraph,
 } from '../publishing/build-workbench-assets.mjs';
+import { ONE_FILE_WORKER_ENTRIES, inlinedEntry } from '../publishing/inline-worker-entry.mjs';
 
 const BOOT = 'the Worker starts: the names go later';
 const PAGE = 'runs in a page';
@@ -25,16 +26,17 @@ export const ON_PURPOSE = {
   'packages/runtime-js/src/runtime-program.ts __riftyImport': PROGRAMS,
   'packages/runtime-js/src/runtime-program.ts require': PROGRAMS,
   'packages/runtime-js/src/runtime-worker-boot.ts addEventListener': BOOT,
+  'packages/runtime-js/src/runtime-worker-boot.ts close': BOOT,
   'packages/runtime-js/src/runtime-worker-boot.ts name': BOOT,
   'packages/runtime-js/src/runtime-worker-boot.ts postMessage': BOOT,
   'packages/vfs/src/boot.ts FileSystemFileHandle': BOOT,
   'packages/vfs/src/opfs-sync.ts FileSystemFileHandle': BOOT,
   'packages/vfs/src/opfs-sync.ts importScripts': BOOT,
+  'packages/workbench/src/workers/no-coi-owner-close.ts close': BOOT,
   'packages/workbench/src/workers/no-coi-owner-core.ts addEventListener': BOOT,
-  'packages/workbench/src/workers/no-coi-owner-core.ts close': BOOT,
   'packages/workbench/src/workers/no-coi-owner-core.ts postMessage': BOOT,
-  'packages/workbench/src/workers/no-coi-toolchain-worker.ts name': BOOT,
-  'packages/workbench/src/workers/no-coi-toolchain-worker.ts reportError': BOOT,
+  'packages/workbench/src/workers/no-coi-worker.ts name': BOOT,
+  'packages/workbench/src/workers/no-coi-worker.ts reportError': BOOT,
 };
 
 /** `file name` → its lines; `sources` replaces files' text (repo-relative path → text), for the rows. */
@@ -50,6 +52,10 @@ export async function browserNames({ sources = {} } = {}) {
     ),
   );
   const inputs = graphs.flatMap(({ workerResult }) => Object.keys(workerResult.metafile.inputs));
+  // What a Worker entry built as one file inlines is read by the plugin's own build, not the graph's.
+  for (const entry of ONE_FILE_WORKER_ENTRIES)
+    for (const file of (await inlinedEntry(resolve(entry))).watchFiles)
+      inputs.push(relative(resolve('.'), file));
   const files = [...new Set(inputs)].filter((file) => /^packages\/.*\/src\/.*\.ts$/u.test(file));
 
   const { config } = ts.readConfigFile('tsconfig.json', ts.sys.readFile);

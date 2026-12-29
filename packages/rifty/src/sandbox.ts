@@ -1,4 +1,5 @@
 import {
+  type NoCoiCapability,
   type RuntimeController,
   type RuntimeFs,
   type RuntimeOptions,
@@ -32,7 +33,12 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
-import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
+import {
+  flushBeforeRestart,
+  markAccounted,
+  markCrashed,
+  restartBusyError,
+} from './sandbox-restart.ts';
 import {
   bootServiceWorker,
   connectChildBridge,
@@ -394,6 +400,8 @@ async function bootToolchainSandbox(
     }
   };
   let vfs: VfsBootInfo;
+  // As `vfs`: the last opened Worker's, while a replacement still starts.
+  let composed: readonly NoCoiCapability[];
   let sw: Awaited<typeof options.serviceWorker>;
   const detachStartup = logToolchainStartup(current, logger);
   const detachOpening = current.on(events.emit);
@@ -403,6 +411,7 @@ async function bootToolchainSandbox(
     if (sw.active) await connectChildren();
     if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
+    composed = current.toolchainCapabilities;
     current.installProgram();
   } catch (error) {
     current.dispose();
@@ -557,7 +566,8 @@ async function bootToolchainSandbox(
     const target = current;
     if (pendingWrites > 0) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
-    const flushed = flushBeforeRestart(target, target.close());
+    target.close();
+    const flushed = flushBeforeRestart(target);
     const end = (landed: boolean): SandboxDisposeReport => {
       target.dispose();
       return { unflushedWrites: unflushedMarker || !landed };
@@ -611,15 +621,19 @@ async function bootToolchainSandbox(
       if ('stop' in operation && (operation.forget !== false || !residentEnded))
         residentRequest = null;
 
-      const currentActivation = current.snapshotToolchainState();
-      if (currentActivation !== null) activation = currentActivation;
-      if (pendingWrites > 0) unflushedMarker = true;
-      previews.clear();
-      detachCurrent();
-      events.emit({ type: 'exit', reason: 'reset' });
-      if (pendingWrites > 0) unflushedMarker = true;
-      live(); // an exit listener may have disposed
-      current.dispose();
+      try {
+        if (pendingWrites > 0) unflushedMarker = true;
+        const currentActivation = current.snapshotToolchainState();
+        if (currentActivation !== null) activation = currentActivation;
+        previews.clear();
+        detachCurrent();
+        events.emit({ type: 'exit', reason: 'reset' });
+        if (pendingWrites > 0) unflushedMarker = true;
+        live(); // an exit listener may have disposed
+      } finally {
+        letGo(current); // the Worker may have ended with its flush: nothing answers any more
+        markAccounted(current);
+      }
       closeChildBridge();
 
       current = spawn();
@@ -630,6 +644,7 @@ async function bootToolchainSandbox(
         live();
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
+        composed = current.toolchainCapabilities;
         current.installProgram();
       } finally {
         detachStartup();
@@ -709,7 +724,7 @@ async function bootToolchainSandbox(
     capabilities: options.capabilities,
     toolchain,
     get capabilityReport() {
-      return toolchainCapabilityReport(sw, childBridge, options.vmEngine);
+      return toolchainCapabilityReport(sw, childBridge, options.vmEngine, composed);
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart: (restart) => replaceWorker({ restart, flush: true }),

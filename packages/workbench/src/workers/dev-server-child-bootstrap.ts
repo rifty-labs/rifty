@@ -21,6 +21,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  RIFTY_ACCOUNT,
   installChildCommandExecutor,
   installConsole,
   installRemoteSyncFs,
@@ -29,7 +30,7 @@ import { refreshRuntimeJsProcessBuiltin } from '@riftydev/runtime-js/internal/bu
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
-import { npmCommands } from '../glue/npm-entry.ts';
+import { npmCommands } from '../glue/npm-commands.ts';
 import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
@@ -101,6 +102,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({
       ...npmCommands(() => c.nodeWorkerRuntime),
+      uid: RIFTY_ACCOUNT.uid,
       processes: processTable,
     }),
   );

@@ -3,7 +3,7 @@
 The shell language and what a line of it runs (ADR-0618).
 
 - **Reading**: `script-syntax.ts` (commands), `word-syntax.ts` (words), `script-tree.ts` (the tree both
-  make). One parser for typed lines (bash), `sh -c` lines and sh files (dash).
+  make). One parser for typed lines and bash processes (`bash-program.ts`, `ansi-c.ts`), `sh -c` lines and sh files (dash).
 - **Running**: `runner.ts` (the tree), `expansion.ts` (words) with `arithmetic.ts`, `pattern.ts`,
   `brace-expand.ts`, `glob-expand.ts`; `fds.ts` (descriptors), `redirects.ts`, `shell-state.ts` (what a subshell copies).
 - **Commands that change the shell**: `builtin.ts` (what they share), `line-builtins.ts`,
@@ -11,9 +11,9 @@ The shell language and what a line of it runs (ADR-0618).
   `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
 - **Jobs**: `jobs.ts` (a shell's list), `job-builtins.ts` (`kill`, `wait`, `jobs`), `processes.ts` (what a
   host's process table gives them).
-- **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
-  `program-dirs.ts`, `child-commands.ts`.
-- **sh files** (the same parser and runner): `sh-file.ts` (which files), `child-commands.ts` (their process).
+- **Finding a program**: `command-resolver.ts`, `exec-commands.ts` (its package entry: `exec-commands-part.ts`), `executable-file.ts`,
+  `program-dirs.ts`, `child-commands.ts` (lookup), `child-shell.ts` (lazy process handoff).
+- **sh files** (the same parser and runner): `sh-open.ts` (opening and reading them; in every program's start, so no parser here), `sh-file.ts` (checking one, running a file by its `#!` line), `child-commands.ts` (their process).
 - **The session**: `shell.ts`, `terminal-line-discipline.ts` (`cooked-input.ts`: what keys do), `language-service.ts`.
 
 Not here: `node`, `npm` and other programs a host registers; the terminal's screen (terminal);

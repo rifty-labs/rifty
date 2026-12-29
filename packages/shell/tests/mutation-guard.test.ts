@@ -687,8 +687,14 @@ describe('Shell VFS mutation guard', () => {
     }
 
     batches.length = 0;
-    expect((await shell.run('git config user.email rifty@example.test')).exitCode).toBe(1);
-    expect(batches).toEqual(config);
+    for (const command of [
+      'git config user.email rifty@example.test',
+      'git config --local user.name Jo',
+      'git config --local --add user.name Bo',
+    ]) {
+      expect((await shell.run(command)).exitCode, command).toBe(1);
+      expect(batches.splice(0), command).toEqual(config);
+    }
 
     batches.length = 0;
     for (const command of [
@@ -701,6 +707,8 @@ describe('Shell VFS mutation guard', () => {
       'git tag',
       'git remote',
       'git config user.name',
+      'git config --local --list',
+      'git config --get-all user.name',
       'git stash list',
       'git tag --list',
       'git tag -a missing-message',

@@ -1,11 +1,11 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
+ * One realm, one core. Nine modules, and the readers of `node-crypto.wasm` (ADR-0630),
  * `http-parser.wasm` (ADR-0705), `node-glob.js`, `node-members.js`, `node-assert.js` and `node-comparisons.js`
  * (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `parcel-watcher.js` (ADR-0730), `node-source-map.js`
- * (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an anchor
- * it did not find exactly once fails the build.
+ * (ADR-0670), `fs-cp.js`, `node-options.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
+ * build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,10 +18,12 @@ const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const WEB_STREAMS = `${ROOT}packages/runtime-js/src/builtins/groups/web-streams.ts`;
+const NODE_TEST = `${ROOT}packages/runtime-js/src/builtins/groups/node-test.ts`;
 const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const OPENSSL = `${ROOT}packages/runtime-js/src/node-crypto/generated/openssl-version.ts`;
 const HTTP_PARSER = `${ROOT}packages/runtime-js/src/node-http-parser/load.ts`;
 const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts`;
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
@@ -41,8 +43,12 @@ const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loadin
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
 const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/from-file.ts`;
 const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
+const FILE_HANDLE = `${ROOT}packages/runtime-js/src/builtins/fs-filehandle-from-file.ts`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
+const NODE_OPTIONS = `${ROOT}packages/runtime-js/src/internal/node-options/from-file.ts`;
+const NODE_OPTIONS_TEXT = `${ROOT}packages/runtime-js/src/internal/node-options/generated/node-options.js`;
+const WATCH_MODE = `${ROOT}packages/runtime-js/src/builtins/watch-mode/from-file.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -96,12 +102,18 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
+  [OPENSSL]: () => ({ contents: 'export const OPENSSL_VERSION = undefined;\n', loader: 'ts' }),
   // Nor `http-parser.wasm`: a request over a program's own socket is refused by name.
   [HTTP_PARSER]: () => ({
     contents: `import { NotImplementedError } from '@riftydev/io';
       export const loadHttpParser = () => {
         throw new NotImplementedError('http.HTTPParser', 'this host has no http-parser.wasm');
       };\n`,
+    loader: 'ts',
+  }),
+  // Nor `node-test.js`: `node:test` is absent here (ADR-0700).
+  [NODE_TEST]: () => ({
+    contents: 'export const nodeTestBuiltins = { builtins: {} };\n',
     loader: 'ts',
   }),
   // Nor `amaro.wasm`: TypeScript is refused by name (ADR-0680).
@@ -111,6 +123,20 @@ const LOADS = {
       export const amaro = () => {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
       };\n`,
+    loader: 'ts',
+  }),
+  // Nor a process to watch, or to tell of its modules: `--watch` is refused before this.
+  [WATCH_MODE]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const watchModeFromFile = () => {
+        throw new NotImplementedError('node.option.--watch', 'this host starts no process');
+      };\n`,
+    loader: 'ts',
+  }),
+  // Its `structuredClone` knows the class from the start: in the bundle, not behind `node-members.js`.
+  [FILE_HANDLE]: () => ({
+    contents:
+      "export { createFileHandles as fileHandlesOver } from './node-members/file-handle.ts';\n",
     loader: 'ts',
   }),
   [ASSERT]: heldScript('nodeAssertOver', ASSERT_TEXT),
@@ -123,6 +149,7 @@ const LOADS = {
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),
   [PARCEL_WATCHER]: heldScript('parcelWatcherOver', PARCEL_WATCHER_TEXT),
   [FS_CP]: heldScript('copyPathsOver', FS_CP_TEXT),
+  [NODE_OPTIONS]: heldScript('nodeOptionsOver', NODE_OPTIONS_TEXT),
   [SOURCE_MAP]: heldScript('nodeSourceMapOver', SOURCE_MAP_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({

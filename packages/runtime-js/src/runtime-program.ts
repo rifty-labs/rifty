@@ -6,11 +6,19 @@
  */
 import { browserGlobals, installAbortSignalPatch } from '@riftydev/io';
 import { asyncContext, startCpuTime } from '@riftydev/io/internal';
+import { isGuestDead } from '@riftydev/kernel/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { installAbortSignalTimeout } from './builtins/abort-signal-timeout.ts';
 import { Buffer } from './builtins/buffer.ts';
 import type { NodeFetch } from './builtins/fetch-globals.ts';
 import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
-import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
+import {
+  installProcessGlobals,
+  resetNodeProcessExit,
+  riftyProcess,
+  setProcessCwd,
+  writeProcessStdin,
+} from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
@@ -46,6 +54,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
   installTimerGlobals();
   installWebGlobals(fetch);
   installAbortSignalPatch();
+  installAbortSignalTimeout();
   // Record closed/moved ports before web stream transfer admission, as in Node workers.
   installMessagePortReference(sameRealmCallbacks);
   installCloneAdmission();
@@ -54,6 +63,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
 
 /** The loader over the realm's composed tree (ADR-0014, ADR-0037, ADR-0072); after storage. */
 export function createRuntimeProgram(): RuntimeProgram {
+  resetNodeProcessExit(riftyProcess, true);
   // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
   // the one OPFS (or memory) tree for this realm.
   // The names stay here (ADR-0675 §6); the no-COI owner has taken them (ADR-0703).
@@ -75,10 +85,10 @@ export function createRuntimeProgram(): RuntimeProgram {
   const { postMessage: post } = browserGlobals() as unknown as {
     postMessage(message: WorkerMessage): void;
   };
-  installConsole({
-    stdout: (chunk) => post({ type: 'stdout', chunk }),
-    stderr: (chunk) => post({ type: 'stderr', chunk }),
-  });
+  const print = (type: 'stdout' | 'stderr') => (chunk: string) => {
+    if (!isGuestDead()) post({ type, chunk });
+  };
+  installConsole({ stdout: print('stdout'), stderr: print('stderr') });
 
   return {
     invalidate: () => loader.invalidate(),
@@ -89,6 +99,16 @@ export function createRuntimeProgram(): RuntimeProgram {
     writeStdin: writeProcessStdin,
     telemetry: snapshotTelemetry,
   };
+}
+
+/** No-COI: this realm goes with the command that runs now (`no-coi-project-command.ts`, `live`). */
+function realmEnds(): Error {
+  return Object.assign(
+    new Error(
+      'runtime.eval: a program of the running command ended (an uncaught error or an exit) with code this Worker cannot stop, so the Worker is being replaced. Evaluate again once the command has settled',
+    ),
+    { name: 'SandboxWorkerReplacedError' },
+  );
 }
 
 async function evaluate(
@@ -111,7 +131,9 @@ async function evaluate(
       post({ type: 'stdout', chunk: `${text}\n` });
     }
     return { id: req.id, ok: true, value: undefined };
-  } catch (err) {
+  } catch (thrown) {
+    // One begun before the death meets it at its next effect.
+    const err = isGuestDead() ? realmEnds() : thrown;
     // Boundary telemetry (T15): a NotImplementedError surfacing here is a real
     // capability gap — record it (matched by name; io + vfs both define the class).
     captureNotImplemented(err);

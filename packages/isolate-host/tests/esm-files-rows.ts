@@ -14,7 +14,9 @@ import {
   TLA_DECLARATION_END_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import {
+  MODULE_INTERCEPTION_FILES,
   MODULE_REGISTER_FILES,
+  MODULE_WRAPPER_FILES,
   REGISTER_HOOKS_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
@@ -103,6 +105,18 @@ export const ESM_ROWS: readonly EsmRow[] = [
     name: 'module.registerHooks()',
     files: REGISTER_HOOKS_FILES,
     entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'replaced members of Module',
+    files: MODULE_INTERCEPTION_FILES,
+    entry: 'app.js',
+    compare: 'all',
+  },
+  {
+    name: 'text added to Module.wrapper',
+    files: MODULE_WRAPPER_FILES,
+    entry: 'main.js',
     compare: 'all',
   },
   {
@@ -899,21 +913,10 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
   {
     name: 'data: URL import',
     files: {
-      'main.mjs': `try { const m = await import('data:text/javascript,export default 42'); console.log(m.default) } catch (e) { console.log(e.name, e.code, e.message) }`,
+      'main.mjs': `for (const url of ['data:text/javascript,export default 42', 'data:text/javascript;base64,ZXhwb3J0IGRlZmF1bHQgNDM=', 'data:text/javascript,import "./x.mjs"', 'data:text/plain,1']) try { const m = await import(url); console.log(m.default) } catch (e) { console.log(e.name, e.code, e.message) }`,
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner:
-        'backlog runtime-js/process-module-loader-surface; compat modules.md "`data:` URL imports"',
-      node: { stdout: '42\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout:
-          "ModuleLoadError UNSUPPORTED_PROTOCOL Protocol in 'data:text/javascript,export default 42' is not supported in M2.\n",
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'import of a .wasm file (Node 24.16.0: a WebAssembly module, ExperimentalWarning)',

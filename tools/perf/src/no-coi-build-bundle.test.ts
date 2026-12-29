@@ -21,8 +21,12 @@ const SCRIPTS = [
   'node-members',
   'node-sockets',
   'node-source-map',
+  'node-test',
+  'node-websocket',
   'parcel-watcher',
   'vm-engine',
+  'watch-mode',
+  'node-options',
 ];
 for (const name of SCRIPTS) writeFileSync(join(dist, `${name}.js`), 'export {};');
 writeFileSync(join(dist, 'index.js'), 'export {};');
@@ -39,10 +43,14 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-domain.js',
       '/worker/node-glob.js',
       '/worker/node-members.js',
+      '/worker/node-options.js',
       '/worker/node-sockets.js',
       '/worker/node-source-map.js',
+      '/worker/node-test.js',
+      '/worker/node-websocket.js',
       '/worker/parcel-watcher.js',
       '/worker/vm-engine.js',
+      '/worker/watch-mode.js',
       '/worker/zlib.wasm',
     ]);
     expect(files.get('/worker/node-glob.js')).toMatchObject({ type: 'text/javascript' });

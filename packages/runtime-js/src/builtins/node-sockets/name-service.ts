@@ -1,12 +1,11 @@
 /**
- * `dns.lookupService` and `dns.reverse` where no one can be asked: Node v24.16.0's checks
+ * `dns.lookupService`, `dns.reverse` and `dns.resolve*` where no one can be asked: Node v24.16.0's checks
  * (`lib/dns.js`, `lib/internal/dns/{callback_resolver,promises}.js`), this machine's own name, and a
  * refusal by name for the rest.
  */
-import { NotImplementedError, admitPool, nodeInternals, primordials } from '@riftydev/io';
-import { bindFrame, isIP } from '@riftydev/io/internal';
-import { forItsProcess } from '../process-bootstrap-identity.ts';
-import { queueRequestTurn } from '../timers.ts';
+import { NotImplementedError, nodeInternals, primordials } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
+import { askPool } from '../pool-request.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import { EINVAL, ErrnoException } from './system-error.ts';
 
@@ -44,22 +43,15 @@ function addressOf(text: unknown): AddressHandle | undefined {
   return undefined;
 }
 
-/** `kind`: as `process.getActiveResourcesInfo()` names the request; it names none of c-ares'. */
-const askPool = (answer: () => void, kind?: string): unknown =>
-  queueRequestTurn(
-    bindFrame(() => admitPool(answer)),
-    kind,
-  );
-
 type Answer = (error: Error | null, ...values: string[]) => void;
 
 function askService(address: unknown, port: unknown, answer: Answer): void {
   const bits = (addressOf(address) as AddressHandle).bits;
   const service = `${+(port as string)}`;
-  const tell = forItsProcess(() => {
+  const tell = () => {
     if (bits === 1n || bits === 0xffff7f000001n) answer(null, 'localhost', service);
     else answer(new NotImplementedError(`dns.lookupService('${address}')`));
-  });
+  };
   askPool(tell, 'GetNameInfoReqWrap');
 }
 function checkService(address: unknown, port: unknown): void {
@@ -89,10 +81,63 @@ export function reverse(name: string, callback: Answer): void {
   validateFunction(callback, 'callback');
   const error = badName(name);
   if (error) throw error;
-  askPool(forItsProcess(() => callback(unanswered(name))));
+  askPool(() => callback(unanswered(name)));
+}
+
+/** What `dns.resolve` takes as `rrtype`. */
+const RECORDS = /^(?:A|AAAA|ANY|CAA|CNAME|MX|NAPTR|NS|PTR|SOA|SRV|TLSA|TXT)$/;
+function checkRecord(type: unknown): void {
+  validateString(type, 'rrtype');
+  if (!RECORDS.test(type as string)) throw new codes.ERR_INVALID_ARG_VALUE('rrtype', type);
+}
+/** `localhost`, which c-ares knows with no name server; any other name needs one. */
+function records(of: string, name: unknown, given: unknown): unknown[] {
+  const type = of || (typeof given === 'string' ? given : 'A');
+  const address = /^(?:4|A)$/.test(type) ? '127.0.0.1' : /^(?:6|AAAA)$/.test(type) ? '::1' : '';
+  if (name !== 'localhost' || !address)
+    throw new NotImplementedError(`dns.resolve${of}('${name}')`, 'no DNS server can be asked');
+  return [of && (given as { ttl?: unknown } | null)?.ttl ? { address, ttl: 0 } : address];
+}
+/** `dns.resolve` and `dns.resolve<of>`. */
+export function resolveRecords(of: string, args: readonly unknown[]): void {
+  const [name, given] = args;
+  let callback = args.length > 2 ? args[2] : given;
+  if (of === '') {
+    if (typeof given === 'function') callback = given;
+    else {
+      checkRecord(given);
+      callback = args[2];
+    }
+  }
+  validateString(name, 'name');
+  validateFunction(callback, 'callback');
+  const tell = callback as (error: unknown, found?: unknown[]) => void;
+  askPool(() => {
+    let found: unknown[];
+    try {
+      found = records(of, name, given);
+    } catch (error) {
+      tell(error);
+      return;
+    }
+    tell(null, found);
+  }, 'QueryReqWrap');
 }
 
 export const promises = {
+  resolveRecords(of: string, [name, given]: readonly unknown[]): Promise<unknown[]> {
+    if (of === '' && given !== undefined) checkRecord(given);
+    validateString(name, 'name');
+    return new HostPromise((resolve, reject) =>
+      askPool(() => {
+        try {
+          resolve(records(of, name, given));
+        } catch (error) {
+          reject(error);
+        }
+      }, 'QueryReqWrap'),
+    );
+  },
   lookupService(...args: unknown[]): Promise<unknown> {
     if (args.length !== 2) throw new codes.ERR_MISSING_ARGS('address', 'port');
     const [address, port] = args;

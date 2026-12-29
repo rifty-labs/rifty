@@ -16,7 +16,6 @@ type VmScript = {
 };
 
 type VmRunOptions = {
-  cachedData?: Uint8Array;
   displayErrors?: boolean;
   timeout?: number;
   contextExtensions?: object[];
@@ -534,9 +533,6 @@ describe.each([undefined, 'quickjs'] as const)('node:vm subset, engine selected:
 
   it('throws loudly for unsupported execution controls', () => {
     expect(() => vm.runInThisContext('1 + 1', { timeout: 1 })).toThrow(NotImplementedError);
-    expect(() => vm.runInThisContext('1 + 1', { cachedData: new Uint8Array() })).toThrow(
-      NotImplementedError,
-    );
     expect(() => vm.createContext({}, { origin: 'https://sandbox.test' })).toThrow(
       NotImplementedError,
     );
@@ -546,6 +542,19 @@ describe.each([undefined, 'quickjs'] as const)('node:vm subset, engine selected:
     expect(() => vm.compileFunction('return 1;', [], { contextExtensions: [{}] })).toThrow(
       NotImplementedError,
     );
+  });
+
+  it('makes no code cache and refuses a given one', () => {
+    const script = new vm.Script('6 * 7', {
+      cachedData: new Uint8Array(3),
+      produceCachedData: true,
+    });
+    expect(Object.entries(script)).toEqual([
+      ['cachedDataRejected', true],
+      ['cachedDataProduced', false],
+    ]);
+    expect(script.runInNewContext()).toBe(42);
+    expect(() => script.createCachedData()).toThrow(NotImplementedError);
   });
 
   it('rejects null contexts', () => {

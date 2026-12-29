@@ -1,8 +1,10 @@
 import {
   EventEmitter,
+  NotImplementedError,
   type Readable,
   type Writable,
   inheritedPageMemory,
+  ownTarget,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
@@ -26,13 +28,15 @@ export function spawnNoCoiChild(
   command: string,
   args: readonly string[],
   options: SpawnWorkerChildOptions,
-): {
-  handle: ProcessHandle;
-  stdin: Writable;
-  stdout: Readable;
-  stderr: Readable;
-  inbound: EventEmitter;
-} {
+):
+  | NotImplementedError
+  | {
+      handle: ProcessHandle;
+      stdin: Writable;
+      stdout: Readable;
+      stderr: Readable;
+      inbound: EventEmitter;
+    } {
   const parent = activeChildProcessContext();
   const evaluation = options.eval;
   const plan = buildChildExecutionPlan(
@@ -47,9 +51,19 @@ export function spawnNoCoiChild(
     evaluation === undefined || plan.entryPath !== undefined
       ? [NODE_PROCESS_IDENTITY.execPath, plan.entryPath as string, ...args.slice(1)]
       : [NODE_PROCESS_IDENTITY.execPath, ...args];
-  const env = snapshotChildEnvironment(options.env, parent.env, true);
+  const env = snapshotChildEnvironment(options.env, parent.env);
   const vmEngine = selectedVmEngineName();
-  const route = openNoCoiChildRoute(parent.federated);
+  let route: ReturnType<typeof openNoCoiChildRoute>;
+  try {
+    route = openNoCoiChildRoute(parent.federated);
+  } catch (error) {
+    if (
+      error instanceof NotImplementedError &&
+      error.feature === 'child_process.spawn.service-worker'
+    )
+      return error;
+    throw error;
+  }
   const transport = route.transport;
   const control = new HostChannel();
   const input = new HostChannel();
@@ -117,12 +131,12 @@ export function spawnNoCoiChild(
               cleanup();
               return;
             }
-            events.port1.onmessage = (event: MessageEvent) => {
+            ownTarget(events.port1).onmessage = (event: MessageEvent) => {
               if (settled || event.data?.type !== 'error') return;
               stderr.push(`${event.data.message}\n`);
               finish(1);
             };
-            control.port1.onmessage = (event: MessageEvent) => {
+            ownTarget(control.port1).onmessage = (event: MessageEvent) => {
               if (settled) return;
               const frame = event.data;
               if (frame?.kind === 'stdout' || frame?.kind === 'stderr') {

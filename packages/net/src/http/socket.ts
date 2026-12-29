@@ -12,13 +12,13 @@ import {
   bindReadsBytes,
   deferTask,
   hasPortTable,
+  kConnect,
   nodeNetwork,
   portBind,
   unpooledConcat,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
-import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes } from '../pipe-tools.ts';
@@ -37,15 +37,14 @@ import { connResetException, type socketErrorListener } from './client-connectio
 import { invalidArgType, nodeError } from './client-headers.ts';
 import {
   ClientSocket,
-  certificateAsked,
   certificateTaken,
-  kFamily,
   loopTask,
   peerEOF,
-  refusesTls,
   responseTick,
+  securesLater,
   socketClosedBeforeConnectionError,
   socketClosedError,
+  startsTls,
   systemError,
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
@@ -54,43 +53,27 @@ import { askPort, portAnswers } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
-import { type Peer, type Program, connectOptions, lost, peerOf, refusal } from './socket-peer.ts';
+import {
+  type Peer,
+  type Program,
+  type SocketEnds,
+  type SocketOptions,
+  askLookup,
+  connectError,
+  connectOptions,
+  familyOf,
+  loopbackEnds,
+  lost,
+  peerOf,
+  refusal,
+  refuseOptions,
+} from './socket-peer.ts';
 import { type Part, bytesOf, onServerClose, wireTools } from './wire-line.ts';
 import type { Wire, WireRequest } from './wire.ts';
 
 type Options = Record<string, unknown>;
 type Done = (error?: Error | null) => void;
-
 type PipeClass = typeof Pipe;
-
-/** The two ends of a TCP connection, as this side has them. */
-export interface SocketEnds {
-  readonly local: ConnectionEnds;
-  readonly remote: ConnectionEnds;
-}
-
-const connectError = (code: string, errno: number, address: string, port: number): Error =>
-  Object.assign(new Error(`connect ${code} ${address}:${port}`), {
-    errno,
-    code,
-    syscall: 'connect',
-    address,
-    port,
-  });
-
-const familyOf = (ends: ConnectionEnds | undefined): string | undefined =>
-  ends && (ends.address.includes(':') ? 'IPv6' : 'IPv4');
-
-export interface SocketOptions {
-  readonly allowHalfOpen?: boolean;
-  readonly highWaterMark?: number;
-  readonly readable?: boolean;
-  readonly writable?: boolean;
-  readonly signal?: AbortSignal;
-}
-
-/** Of `net.Socket`'s options: an OS socket to take over, a buffer to read into. */
-const NO_HANDLE = ['fd', 'handle', 'onread'];
 
 export class Socket extends ClientSocket {
   #peer: Peer | Program | undefined;
@@ -119,6 +102,8 @@ export class Socket extends ClientSocket {
   #over = false;
   #refed = true;
   #held = false;
+  /** The program looks the name up: what that waits for holds the process, not this. */
+  #asks = false;
   #preAborted = false;
   #processEnd: AbortSignal | undefined;
   readonly #retire = (): void => void this.destroy();
@@ -138,14 +123,7 @@ export class Socket extends ClientSocket {
   #tls: Options | undefined;
 
   constructor(options: SocketOptions = {}) {
-    for (const key of NO_HANDLE)
-      if ((options as Options | null)?.[key] != null)
-        throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
-    const { blockList } = (options as Options | null) ?? {};
-    if (blockList) {
-      checkBlockList(blockList);
-      throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
-    }
+    refuseOptions((options as Options | null) ?? {});
     const { allowHalfOpen = false, highWaterMark, readable, writable, signal } = options ?? {};
     super(undefined, { allowHalfOpen, highWaterMark, readable, writable });
     if (signal) this.#listen(signal);
@@ -189,6 +167,11 @@ export class Socket extends ClientSocket {
 
   override push(chunk: Uint8Array | null): boolean {
     this.#received += chunk?.length ?? 0;
+    return this.tap ? this.tap(chunk) : super.push(chunk);
+  }
+  /** Has what comes ahead of the stream, as Node's C++ that reads the handle; `pass` gives it on. */
+  declare tap?: (chunk: Uint8Array | null) => boolean;
+  pass(chunk: Uint8Array | null): boolean {
     return super.push(chunk);
   }
 
@@ -261,7 +244,14 @@ export class Socket extends ClientSocket {
     return hasPortTable() ? bindReadsBytes(this.#holder || portBind(this.#peer.port)) : undefined;
   }
 
+  [kConnect](options: Options): this {
+    return this.#dial(peerOf(options, false));
+  }
+
   connect(...given: unknown[]): this {
+    // Node's own TLS socket, by the program's `connect` in place of this one.
+    if (!(#peer in this))
+      return (this as { [kConnect](...args: unknown[]): never })[kConnect](...given);
     const args = Array.isArray(given[0]) ? given[0] : given;
     const options = connectOptions(args, false);
     const listener = args.at(-1);
@@ -270,17 +260,20 @@ export class Socket extends ClientSocket {
       return this.#dial(peerOf(options, false, 'blockList'), listener);
     if (typeof listener === 'function')
       this.once(this.#tls ? 'secureConnect' : 'connect', listener as never);
-    httpParser().connect(this, options, this.#tls, peerOf, (peer) => this.#dial(peer as Peer));
+    httpParser().connect(this, options, this.#tls, peerOf, askLookup, (peer) =>
+      this.#dial(peer as Peer),
+    );
     return this;
   }
 
   /** `net.connect` and `tls.connect`. */
   static open(options: Options, tls: boolean, listener: unknown): Socket {
-    const peer = replaced() ? undefined : peerOf(options, tls);
+    const peer = replaced() && !(tls && options.socket) ? undefined : peerOf(options, tls);
     const { allowHalfOpen, highWaterMark, signal } = options as SocketOptions;
     if (signal && !('aborted' in Object(signal)))
       throw invalidArgType('signal', 'an instance of AbortSignal', signal);
-    const socket = new Socket({ allowHalfOpen, highWaterMark });
+    // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
+    const socket = new this({ allowHalfOpen, highWaterMark });
     if (options.timeout) socket.setTimeout(options.timeout);
     // At a path: it has no address, so Node keeps the list and never asks it.
     if (options.blockList) Object.assign(socket, { blockList: options.blockList });
@@ -312,7 +305,8 @@ export class Socket extends ClientSocket {
     return runInFrame(
       null,
       () => {
-        const socket = new Socket({ allowHalfOpen, highWaterMark });
+        // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
+        const socket = new this({ allowHalfOpen, highWaterMark });
         socket.#peer = { kind: 'program', tls: false };
         socket.#ends = ends;
         socket.#closed = closed;
@@ -361,7 +355,7 @@ export class Socket extends ClientSocket {
     this.#hold();
   }
 
-  #dialPath(path: PathPeer): this {
+  #dialPath(path: PathPeer): void {
     if (path.id === undefined) loopTask(bindFrame(() => void this.destroy(path.error)));
     else
       import('../pipe.ts').then(
@@ -373,13 +367,12 @@ export class Socket extends ClientSocket {
         }),
         this.#fail,
       );
-    return this;
   }
 
   /** The connection's addresses; `false`: no port is left to connect from. */
-  #place({ address, port }: Peer): boolean {
+  #place(asked: string, port: number): boolean {
     const { port: local, leave } = takeClientPort();
-    this.#ends = { local: { address, port: local }, remote: { address, port } };
+    this.#ends = loopbackEnds(asked, port, local);
     this.#closed = leave;
     return local !== 0;
   }
@@ -389,19 +382,17 @@ export class Socket extends ClientSocket {
       throw new NotImplementedError('net.Socket.connect', 'a socket connects once; open another');
     this.#peer = peer;
     this.connecting = true;
-    if (peer.tls) {
-      Object.assign(this, { authorized: false, authorizationError: null, secureConnecting: true });
-      refusesTls(this);
-    }
+    if (peer.tls) startsTls(this);
     if (typeof listener === 'function')
       this.once(peer.tls ? 'secureConnect' : 'connect', listener as never);
-    this.#processEnd = this.#loop?.processEnd;
-    this.#processEnd?.addEventListener('abort', this.#retire, { once: true });
     this.#hold();
     this.carries();
-    if (peer.kind === 'program') return this.#dialPath(peer.path as PathPeer);
-    if (peer.kind === 'loopback') this.#dialPort(peer);
+    if (peer.kind === 'program') this.#dialPath(peer.path as PathPeer);
+    else if (peer.kind === 'loopback') this.#dialPort(peer);
     else loopTask(bindFrame(() => void (this.destroyed || this.#connected())));
+    // Its `lookup` may have thrown: nobody has that socket.
+    this.#processEnd = this.#loop?.processEnd;
+    if (!this.destroyed) this.#processEnd?.addEventListener('abort', this.#retire, { once: true });
     return this;
   }
 
@@ -410,19 +401,21 @@ export class Socket extends ClientSocket {
    * that moment, whatever comes until this side hears: a destroyed one's server hears of it too.
    */
   #dialPort(peer: Peer): void {
-    const { address, port, url } = peer;
+    const { port, url } = peer;
+    let { asked } = peer;
     const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
-      const reset = connectError('ECONNRESET', -104, address, port);
+      const reset = connectError('ECONNRESET', -104, asked, port);
       const bytes = pipe && !this.used && this.#readsBytes !== false;
       const same = this.#server
         ? localServer(port) === this.#server
         : !hasPortTable() || portBind(port) === this.#holder;
-      if (!this.#server && !this.#holder) this.destroy(connRefusedError(address, port));
+      if (!this.#server && !this.#holder) this.destroy(connRefusedError(asked, port));
       else if (!same) this.destroy(reset);
       else if (this.destroyed && !bytes) return;
-      else if (!this.#place(peer)) this.destroy(connectError('EADDRNOTAVAIL', -99, address, port));
+      else if (!this.#place(asked, port))
+        this.destroy(connectError('EADDRNOTAVAIL', -99, asked, port));
       else {
         const { local } = this.#ends as SocketEnds;
         const connection = connectionName();
@@ -439,6 +432,8 @@ export class Socket extends ClientSocket {
         } else if (early || !this.#pipe) this.#connected();
       }
     });
+    // TLS over it gives it a handle later, which tells it nothing.
+    const told = Boolean(this._handle);
     let submitted = false;
     const submit = (): void => {
       submitted = !this.destroyed;
@@ -446,7 +441,7 @@ export class Socket extends ClientSocket {
       this.#holder = portBind(port);
     };
     const go = bindFrame(() => {
-      if (!literal) submit();
+      if (!literal && !peer.ask && !told) submit();
       if (!submitted) return;
       const asks = !this.#server && !hasPortTable();
       if (!asks && this.#readsBytes === false) return void connected();
@@ -462,8 +457,30 @@ export class Socket extends ClientSocket {
         this.#fail,
       );
     });
-    if (literal) responseTick(submit);
-    loopTask(go);
+    // A handle is told to connect at that moment itself.
+    if (told) submit();
+    else if (literal) responseTick(submit);
+    if (!peer.ask) {
+      loopTask(go);
+      return;
+    }
+    this.#asks = true;
+    this.#hold();
+    let resolve!: () => void;
+    this.sought = new Promise((done) => {
+      resolve = done;
+    });
+    const found = (at: string): void => {
+      if (submitted) return void this.destroy(connectError('EALREADY', -114, at, port));
+      this.#asks = false;
+      this.#hold();
+      asked = at;
+      this.#peer = { ...peer, asked };
+      submit();
+      loopTask(go);
+      resolve();
+    };
+    peer.ask(this, found, this.#fail);
   }
 
   #connected(): void {
@@ -475,22 +492,21 @@ export class Socket extends ClientSocket {
     // `afterConnect`: read from the start, unless paused.
     if (this.#pipe && this._readableState.flowing !== false) this.#pipe.read();
     if (this.#reads) this._read();
-    if (this.secureConnecting) loopTask(bindFrame(() => this.#handshaken()));
+    if (this.secureConnecting)
+      securesLater(this, () => {
+        if (this.#secured) responseTick(this.#secured);
+        this.#secured = undefined;
+      });
   }
 
-  #handshaken(): void {
-    if (this.destroyed) return;
-    this.secureConnecting = false;
-    certificateAsked(this);
-    this.emit('secure');
-    this.emit('secureConnect');
-    if (this.#secured) responseTick(this.#secured);
-    this.#secured = undefined;
+  /** The address its program or its `lookup` asked for, once that is known. */
+  get dialled(): string | undefined {
+    return (this.#peer as Peer | undefined)?.asked;
   }
 
   /** Where the `ClientRequest` that took it goes. */
   route() {
-    const { address, port } = this.#peer as Peer;
+    const { asked: address, port } = this.#peer as Peer;
     if (!this.#server) return { kind: 'refused' as const, address, port };
     if (registrations.get(port) !== this.#server) return;
     return { kind: 'local' as const, port };
@@ -509,6 +525,7 @@ export class Socket extends ClientSocket {
     const holds =
       (this.#refed || this.connecting) &&
       this.#peer !== undefined &&
+      !this.#asks &&
       !this.#pipe &&
       !this.used &&
       !this.destroyed;
@@ -635,10 +652,8 @@ export class Socket extends ClientSocket {
     }
     // A write accepted on TCP readiness still waits for TLS readiness.
     if (this.secureConnecting) {
-      this.#secured = () => {
-        if (this.destroyed) cb(systemError('write', 'ECANCELED', -125));
-        else again();
-      };
+      this.#secured = () =>
+        this.destroyed ? cb(systemError('write', 'ECANCELED', -125)) : again();
       return;
     }
     this.activity();
@@ -725,9 +740,9 @@ export class Socket extends ClientSocket {
           authority: url,
           send: (request) => this.#send(peer, request),
           upgrade: async (asked) => {
-            const { address, port } = peer;
-            if (kind === 'loopback') await this.#still(port);
-            return openUpgrade(kind === 'loopback' ? port : undefined, { ...asked, address });
+            if (kind === 'loopback') await this.#still(peer.port);
+            const port = kind === 'loopback' ? peer.port : undefined;
+            return openUpgrade(port, { ...asked, address: peer.asked });
           },
           lost: (error) => lost(kind, error),
           refusal: (feature) => refusal(peer, feature),
@@ -755,20 +770,20 @@ export class Socket extends ClientSocket {
     if (!same) throw connResetException('socket hang up');
   }
 
-  async #send({ address, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
+  async #send({ asked, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
     const { method, path, signal } = request;
     if (kind === 'loopback') {
-      const asked = {
+      const sent = {
         ...request,
         url: path.startsWith('/') ? url.origin + path : url.href,
         target: path,
       };
       if (this.#server) {
-        this.#asked = asked;
-        return askHandler(this.#server.handler, asked);
+        this.#asked = sent;
+        return askHandler(this.#server.handler, sent);
       }
       await this.#still(port);
-      return askPort(port, address, asked, () => this.#refed);
+      return askPort(port, asked, sent, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
     const init = { method, headers: request.headers as [string, string][], body, signal };
@@ -781,18 +796,3 @@ export class Socket extends ClientSocket {
 const { connect: ownConnect } = Socket.prototype;
 /** The program put its own `connect` in place of the platform's. */
 export const replaced = (): boolean => Socket.prototype.connect !== ownConnect;
-
-/** For a request or `fetch`, while the program's own `connect` is in place. */
-export function theirSocket(options: Options, tls: boolean, listener?: unknown) {
-  if (!replaced()) return;
-  const socket = Socket.open(options, tls, listener);
-  socket.minted = true;
-  socket[kFamily] = options.family;
-  return socket;
-}
-
-/** Not the platform's exchange of one request: bytes go in and come out. */
-export const carriesBytes = (socket: unknown): boolean =>
-  socket instanceof ClientSocket
-    ? socket instanceof Socket && !socket.used
-    : typeof (socket as { write?: unknown } | null | undefined)?.write === 'function';

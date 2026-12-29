@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, ownTarget, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -7,6 +7,7 @@ import {
   closeTurn,
   inspect,
   installedProxyIdentity,
+  keepTimers,
   openTurn,
   runInFrame,
   turnEvents,
@@ -18,6 +19,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
+import { type Arming, immediatesFirst } from './timers-poll.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -64,6 +66,7 @@ interface HostTimerRefHooks {
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const now = performance.now.bind(performance);
+const dateNow = Date.now;
 const max = Math.max;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
@@ -184,6 +187,7 @@ export function onTimerScopeDispose(handle: unknown, dispose: () => void): () =>
 }
 
 let timeoutOf: (value: unknown) => Timeout | undefined;
+let arming: (timer: Timeout) => Arming;
 let fire: (timer: Timeout) => void;
 let destroy: (timer: Timeout, cleared?: boolean) => void;
 let disposeSince: (timer: Timeout, boundary: number) => void;
@@ -208,6 +212,7 @@ class Timeout {
   readonly #scope: Scope;
   #owner?: TimerBoundary;
   #raw: HostTimeout | undefined | null;
+  #arming: Arming | undefined;
   #held: boolean;
   #id: number;
   #coerced = false;
@@ -274,6 +279,7 @@ class Timeout {
     const delay = zero ? 0 : max(1, ms + stamp - time);
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
+    this.#arming = phases?.arm(stamp + ms, this._onTimeout);
     scope.armed.add(this);
     if (this.#held) this.#count(1);
     else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
@@ -299,6 +305,7 @@ class Timeout {
       }
       return current;
     };
+    arming = (timer) => timer.#arming!;
     nameTimer = (handle, kind) => {
       const timer = timeoutOf(handle);
       if (!timer) return;
@@ -357,13 +364,20 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
-        if (turnMustWait(() => scope.dispatch(timer))) return;
+        const raw = timer.#raw;
+        // Behind the ticks: unless it ran, was cleared or refreshed by then.
+        if (turnMustWait(() => timer.#raw === raw && scope.dispatch(timer))) return;
         dueReads.enter();
+        phases?.fires(timer);
+        // An interval holds on through its callback: one hold, not a new one each time (`awaitDrain`'s cap).
+        const holdsOn = timer._repeat !== null && timer.#held && !scope.child;
+        if (holdsOn) keepaliveRef();
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
         if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
+          if (holdsOn) keepaliveUnref();
           dueReads.ran();
           return;
         }
@@ -387,6 +401,7 @@ class Timeout {
               timer.#arm(trunc(repeat), start);
             } else if (timer.#raw === undefined) destroy(timer);
           } finally {
+            if (holdsOn) keepaliveUnref();
             // Whatever a program made of `_repeat`: the realm runs on.
             closeTurn(turn, returned);
             dueReads.ran();
@@ -467,7 +482,8 @@ Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
-const dueReads = createDueReads(root.armed, () => trunc(now()));
+const loopNow = () => trunc(now());
+const dueReads = createDueReads(root.armed, loopNow);
 /** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
 export const afterDueTimers = dueReads.after;
 
@@ -566,9 +582,11 @@ function runImmediateTurn(id: number): void {
 
 if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
-  channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
+  channel.port1.onmessage = ({ data }) => runImmediateTurn(data);
   unrefImmediateHost?.();
 }
+const timersNow = () => sameRealmCallbacks()?.timers ?? root;
+const phases = channel && immediatesFirst(immediates, runImmediateTurn, timersNow, arming, loopNow);
 
 function queueImmediate(
   fn: Callback,
@@ -610,15 +628,17 @@ const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
-  ioPort.onmessage = (event: MessageEvent<number>) => {
-    const completion = ioCompletions.get(event.data);
-    if (completion === undefined) return;
-    ioCompletions.delete(event.data);
-    keepaliveUnref(completion.kind);
-    if (ioCompletions.size === 0) ioPort.unref?.();
-    completion.run();
-  };
+  ownTarget(ioPort).onmessage = ({ data }) => takeIoCompletion(data)?.run();
   ioPort.unref?.();
+}
+
+function takeIoCompletion(id: number) {
+  const completion = ioCompletions.get(id);
+  if (completion === undefined) return undefined;
+  ioCompletions.delete(id);
+  keepaliveUnref(completion.kind);
+  if (ioCompletions.size === 0) ioPort?.unref?.();
+  return completion;
 }
 
 /** @internal Queue `run` in an I/O completion turn; returns its cancel. */
@@ -632,11 +652,7 @@ export function queueIoCompletion(run: () => void, kind?: string): () => void {
   if (ioCompletions.size === 1) ioPort.ref?.();
   keepaliveRef(kind);
   ioChannel.port2.postMessage(id);
-  return () => {
-    if (!ioCompletions.delete(id)) return;
-    keepaliveUnref(kind);
-    if (ioCompletions.size === 0) ioPort.unref?.();
-  };
+  return () => void takeIoCompletion(id);
 }
 
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
@@ -646,6 +662,12 @@ export function clearImmediate(handle: ImmediateHandle | undefined): void {
   immediates.delete(item.handle[asyncId]);
   item.handle._onImmediate = null;
   holdLoop(item, false);
+}
+
+/** Test-only: a parity case ends, and with it its immediates and its pools' completions. */
+export function clearQueuedTurns(): void {
+  for (const { handle } of immediates.values()) clearImmediate(handle);
+  for (const id of ioCompletions.keys()) takeIoCompletion(id);
 }
 
 export const timers = {
@@ -771,6 +793,7 @@ export function installTimerGlobals(): void {
   g.clearTimeout = clearTimeout;
   g.setInterval = setInterval;
   g.clearInterval = clearInterval;
+  keepTimers({ ...timers, now, dateNow } as unknown as typeof globalThis);
 }
 
 export default timers;

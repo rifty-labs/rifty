@@ -25,6 +25,12 @@ export interface UnsupportedStatusEntry {
 /** One ordered `status()` path: classified, or an explicit path-local gap. */
 export type StatusEntry = SupportedStatusEntry | UnsupportedStatusEntry;
 
+export interface ChangedName {
+  filepath: string;
+  status: string;
+  oldPath?: string;
+}
+
 /** One commit from `log()` (newest-first). */
 export interface LogEntry {
   oid: string;
@@ -33,6 +39,8 @@ export interface LogEntry {
   committer: GitIdentity;
   tree: string;
   parents: string[];
+  /** Matching names when log selected by change. */
+  changes?: ChangedName[];
   /** Those the commit names, where the fetch ended: `parents` is empty there. */
   unfetched?: string[];
   /** Listed for the left of `a...b`. */
@@ -62,6 +70,14 @@ export interface LogOptions {
   firstParent?: boolean;
   /** Merges only, or none. */
   merges?: boolean;
+  /** Select commits by their diff after skip, before depth. */
+  changes?: {
+    follow: boolean;
+    renames: number | false;
+    renameEmpty: boolean;
+    mergeDiff: boolean;
+    select: (files: ChangedName[], skipped: number) => ChangedName[];
+  };
 }
 
 /** A ref, and the commit it leads to if there is one. */
@@ -119,6 +135,8 @@ export interface FetchArgs {
   remoteRef?: string;
   singleBranch?: boolean;
   depth?: number;
+  /** Add depth to the existing shallow boundary. */
+  relative?: boolean;
   tags?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
@@ -168,6 +186,11 @@ export interface PushArgs extends PushTarget {
   force?: boolean;
   /** Ask the remote, send nothing. */
   dryRun?: boolean;
+  /** Run once after discovery, before any write. Call send inside the owner's write guard. */
+  withPrePush?: (
+    refs: readonly Readonly<PushedRef>[],
+    send: () => Promise<PushedRef[]>,
+  ) => Promise<PushedRef[]>;
   onMessage?: (line: string) => void;
 }
 
@@ -261,6 +284,10 @@ export interface DiffHunk {
 export interface DiffEntry {
   filepath: string;
   change: DiffChange;
+  /** The sole blob of an addition or deletion. */
+  file?: { oid: string; noFinalLF: boolean };
+  /** A file that became a link, or a link a file: the deletion and the addition git shows for it. */
+  split?: readonly [DiffEntry, DiffEntry];
   /** Six digits; none on a side the file is not on. */
   oldMode?: string;
   newMode?: string;
@@ -273,13 +300,18 @@ export interface DiffEntry {
   sizes?: [before: number, after: number];
 }
 
+/** `tree`: as git picks from a commit, not from the index. */
+export type PathPicker = (path: string, submodule?: boolean, tree?: boolean) => boolean;
+export type DiffPaths = string[] | PathPicker;
+
 /** Which trees `diff()` compares. */
-export type DiffInput =
-  | { kind: 'unstaged'; pathspecs?: string[] }
-  | { kind: 'staged'; ref?: string; pathspecs?: string[] }
-  | { kind: 'head-workdir'; pathspecs?: string[] }
-  | { kind: 'ref-workdir'; ref: string; pathspecs?: string[] }
-  | { kind: 'refs'; oldRef: string; newRef: string; pathspecs?: string[] };
+export type DiffInput = (
+  | { kind: 'unstaged' }
+  | { kind: 'staged'; ref?: string }
+  | { kind: 'head-workdir' }
+  | { kind: 'ref-workdir'; ref: string }
+  | { kind: 'refs'; oldRef: string; newRef: string }
+) & { pathspecs?: DiffPaths };
 
 /** Reset modes with real git's index/worktree semantics. */
 export type ResetMode = 'soft' | 'mixed' | 'hard';
@@ -349,7 +381,7 @@ export interface CherryPickInput {
   cwd?: string;
 }
 
-export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';
+export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create' | 'store';
 
 export interface StashEntry {
   index: number;

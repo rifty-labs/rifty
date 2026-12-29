@@ -18,9 +18,9 @@ import {
   browserProof,
   candidateHead,
   changedPathsBetween,
+  headProof,
   isDocumentationOnlyPath,
   isProcessPath,
-  probeProof,
   processOnly,
   queueProof,
   requiresHeavyCi,
@@ -366,8 +366,10 @@ describe('CI change scope', () => {
       expect(packageJson.scripts['test:docs-contract'], contract).toContain(contract);
     }
 
-    // No ready_for_review: the ready mark would repeat the head's run, same lanes (ADR-0588).
-    expect(workflow).toContain('pull_request:\n    types: [opened, synchronize, reopened]\n');
+    // the ready mark is the one PR event that runs every lane (ADR-0588 correction 2026-12-28b)
+    expect(workflow).toContain(
+      'pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n',
+    );
     expect(workflow).toContain('merge_group:\n    types: [checks_requested]');
     expect(workflow).toContain('push:\n    branches: [main]');
     // the browser probe: no inputs, the ref is the head it runs on
@@ -385,8 +387,8 @@ describe('CI change scope', () => {
     // change-scope dies; !cancelled() + != 'false' fails open to the full gate (ADR-0323 §2,
     // fault class false-fallback); a dead change-scope's empty `proof` runs them too. A
     // non-green static stage withholds them (correction 2026-12-06): the gate reads red.
-    // Lanes by event (ADR-0588): node on every PR run and candidate; browser never on a PR;
-    // both skip on a push the queue proved.
+    // Lanes by event (ADR-0588): node on every PR run and candidate; browser and packed on a PR's
+    // ready mark, never on a draft's push; both skip on a push the queue proved.
     // merge_group: the static stage runs beside them, the skipped PR job is a go (2026-12-07).
     // A probe (`workflow_dispatch`, correction 2026-12-19) runs no static stage: its skipped
     // job is a go for the browser lanes only, so the node lane stays off there.
@@ -396,15 +398,16 @@ describe('CI change scope', () => {
       "(needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped')";
     const common = `if: \${{ !cancelled() && ${waited} && needs.change-scope.outputs.code != 'false'`;
     const commonBrowser = `if: \${{ !cancelled() && ${waitedOrProbe} && needs.change-scope.outputs.code != 'false'`;
-    const browser =
-      "github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}";
+    const notDraft =
+      "(github.event_name != 'pull_request' || github.event.action == 'ready_for_review')";
+    const browser = `${notDraft} && needs.change-scope.outputs.browser_proof == '' }}`;
     // the packed size and consumer proofs: as the browser lanes, but a probe never stands in for
     // them — a queue candidate always runs them (size is what two green PRs break together)
     expect(jobBlock(workflow, 'packed-consumer')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
     );
     expect(jobBlock(workflow, 'packed-consumer')).toContain(
-      `${commonBrowser} && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}`,
+      `${commonBrowser} && ${notDraft} && needs.change-scope.outputs.proof == '' }}`,
     );
     expect(jobBlock(workflow, 'packed-consumer')).toContain(
       'run: node tests/integration/workbench-packed-consumer.mjs --with-budgets',
@@ -434,7 +437,8 @@ describe('CI change scope', () => {
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
     );
-    expect(workflow).not.toMatch(/pull_request\.draft|bounce/u); // the draft state decides no lane
+    // the event decides, not the draft state: a push to a ready PR reads ready until its bounce
+    expect(workflow).not.toMatch(/pull_request\.draft|bounce/u);
     // ready-push.yml: a push after the ready mark returns the PR to draft, so an unreviewed
     // head cannot be enqueued (a draft cannot be).
     const readyPush = readFileSync('.github/workflows/ready-push.yml', 'utf8');
@@ -451,14 +455,22 @@ describe('CI change scope', () => {
       `if: \${{ !cancelled() && ${waitedOrProbe} && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && ${browser}`,
     );
     expect(jobBlock(workflow, 'build')).toContain(
-      "- if: ${{ github.event_name != 'pull_request' }}\n        uses: actions/upload-artifact@v4",
+      `- if: \${{ ${notDraft} }}\n        uses: actions/upload-artifact@v4`,
     );
 
     const gate = jobBlock(workflow, 'ci-gate');
-    // a probe's verdict is another check: no second `CI gate` on a PR's head
-    expect(gate).toContain(
-      "name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}",
-    );
+    // The required check's name is held by the run of every lane alone: a draft's gate and a
+    // probe's carry others, so neither admits a PR to the queue.
+    const name = /^ {4}name: \$\{\{ (.+) \}\}$/mu.exec(gate)?.[1] ?? '';
+    const named = (event_name: string, action?: string) =>
+      new Function('github', `return ${name}`)({ event_name, event: { action } });
+    for (const action of ['opened', 'synchronize', 'reopened'])
+      expect(named('pull_request', action), action).toBe('CI draft gate');
+    expect(named('pull_request', 'ready_for_review')).toBe('CI gate');
+    expect(named('merge_group', 'checks_requested')).toBe('CI gate');
+    expect(named('push')).toBe('CI gate');
+    expect(named('workflow_dispatch')).toBe('CI probe gate');
+    expect(gate).toContain('ACTION: ${{ github.event.action }}');
     expect(gate).toContain('if: ${{ !cancelled() }}');
     // A PR's newer push and a branch's newer probe cancel the older run; a candidate has its own
     // group; pushes to main share one, never cancelled mid-run: one runs, the newest waits.
@@ -757,12 +769,39 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
         : j,
   );
   const probing = (runs: unknown[], jobsOf: Record<number, Job[]> = { 5: probeJobs }) =>
-    probeProof(runs, async (id: number) => jobsOf[id] ?? [], SHA, PATH) as Promise<{
+    headProof(runs, async (id: number) => jobsOf[id] ?? [], SHA, PATH) as Promise<{
       run: number | null;
       why: string[];
     }>;
   const but = (jobs: Job[], name: string, conclusion: string | null) =>
     jobs.map((j) => (j.name === name ? { ...j, conclusion } : j));
+
+  // The ready mark's run is the check the queue admitted the PR on: whatever attempt, whatever a
+  // probe says. A run from before 2026-12-28b has a green `CI gate` over skipped browser lanes.
+  const readyRun = { ...probe, id: 9, event: 'pull_request', run_attempt: 2 };
+  const readyJobs = green.map((j) =>
+    j.name === 'lint-and-typecheck'
+      ? { ...j, conclusion: 'success' }
+      : j.name === 'static-queue'
+        ? { ...j, conclusion: 'skipped' }
+        : j,
+  );
+  it("takes the head's green full PR run; a light one with a green `CI gate`, or a red one, never", async () => {
+    expect((await probing([readyRun], { 9: readyJobs })).run).toBe(9);
+    const red = but(probeJobs, 'CI probe gate', 'failure');
+    expect((await probing([probe, readyRun], { 5: red, 9: readyJobs })).run).toBe(9);
+    const light = readyJobs.map((j) => (isBrowser(j) ? { ...j, conclusion: 'skipped' } : j));
+    expect((await probing([readyRun], { 9: light })).run).toBeNull();
+    for (const j of readyJobs)
+      if (isBrowser(j) || j.name === 'CI gate')
+        for (const conclusion of ['failure', 'cancelled', 'skipped', null])
+          expect(
+            (await probing([readyRun], { 9: but(readyJobs, j.name, conclusion) })).run,
+            `${j.name} ${conclusion}`,
+          ).toBeNull();
+    // the light run beside a green probe: the probe stands, as before
+    expect((await probing([readyRun, probe], { 5: probeJobs, 9: light })).run).toBe(5);
+  });
 
   it("takes a green probe of the PR's own head", async () => {
     expect(await probing([probe])).toEqual({ run: 5, why: [] });
@@ -774,15 +813,14 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
   });
 
   it('takes no probe of another head, workflow or event, no red, cancelled, unfinished or re-run one', async () => {
-    expect((await probing([])).why).toEqual([`no browser probe of ${SHA}`]);
+    expect((await probing([])).why).toEqual([`no browser run of ${SHA}`]);
     for (const other of [
       { ...probe, head_sha: 'd'.repeat(40) },
       { ...probe, path: '.github/workflows/nightly.yml' },
-      { ...probe, event: 'pull_request' },
       { ...probe, event: 'push' },
     ])
       expect((await probing([other])).why, JSON.stringify(other)).toEqual([
-        `no browser probe of ${SHA}`,
+        `no browser run of ${SHA}`,
       ]);
     // the verdict, and every browser job: not a success → no proof
     for (const j of probeJobs) {

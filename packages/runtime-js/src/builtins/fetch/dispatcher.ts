@@ -34,17 +34,22 @@ export type FetchTransport = (caller: FetchCaller, request: Request) => Promise<
 
 type Landed = (url: string | undefined) => void;
 
-/** `outsideHeaders`: what a browser request can carry of undici's. */
+/** `outside`: a redirect's request, through the browser. */
 export function createTransport(
   algorithm: FetchAlgorithm,
   classes: Pick<FetchClasses, 'getResponseState'>,
-  outsideHeaders: (request: HttpExchangeRequest) => [string, string][],
+  outside: (
+    exchange: HttpExchange,
+    request: HttpExchangeRequest,
+    caller: FetchCaller,
+  ) => Promise<HttpExchangeAnswer>,
 ): FetchTransport {
-  const send: HttpExchange = (request) => {
+  const send = (request: HttpExchangeRequest, caller: FetchCaller) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
-    if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
-    return httpExchange({ ...request, headers: outsideHeaders(request) });
+    return isLoopbackUrl(new URL(request.url))
+      ? httpExchange(request)
+      : outside(httpExchange, request, caller);
   };
   return async (caller, asked) => {
     let last: string | undefined;
@@ -60,9 +65,10 @@ export function createTransport(
           handler.onError(error);
           return false;
         }
+        const untaken: HttpExchange = (it) => send(it, caller);
         void new Exchange(algorithm.errors, request, caller).run((sent) => {
           const over = caller.over ?? exchangeOver?.(new URL(sent.url));
-          return over ? over(sent, send) : send(sent);
+          return over ? over(sent, untaken) : untaken(sent);
         }, landed);
         return true;
       },
@@ -91,7 +97,7 @@ class Exchange {
   readonly #owner: FetchCaller['owner'];
   readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  #timer: ReturnType<typeof globalThis.setTimeout> | undefined;
   #answered = false;
 
   constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
@@ -135,17 +141,17 @@ class Exchange {
       const closed = code === 'ECONNRESET' && syscall === undefined;
       this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       release();
       inFlight.delete(this);
       this.#processEnd?.removeEventListener('abort', close);
     }
   }
 
-  /** In place of the one before; the request holds the process, not its clock. */
+  /** In place of the one before; the request holds the process, not its clock. The program's timers, as undici's. */
   #limit(Expired: new () => Error): void {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
+    globalThis.clearTimeout(this.#timer);
+    this.#timer = globalThis.setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
     (this.#timer as { unref?(): void }).unref?.();
   }
 
@@ -193,7 +199,7 @@ class Exchange {
         pull: async (controller) => {
           try {
             // No answer is late while the upload waits for its own program.
-            if (!this.#answered) clearTimeout(this.#timer);
+            if (!this.#answered) globalThis.clearTimeout(this.#timer);
             const chunk = first ?? (await next());
             first = undefined;
             if (chunk !== undefined) controller.enqueue(chunk);
@@ -242,7 +248,7 @@ class Exchange {
       });
       if (run(() => resume()) === false && !signal.aborted) await resumed;
     };
-    clearTimeout(this.#timer);
+    globalThis.clearTimeout(this.#timer);
     if (signal.aborted) return void reader?.cancel().catch(() => {});
     request.onResponseStarted();
     const headers = [...answer.headers].flat().map((text) => Buffer.from(text, 'latin1'));
@@ -265,7 +271,7 @@ class Exchange {
           throw error;
         })
         .finally(release);
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       if (done || signal.aborted) break;
       await deliver(() =>
         request.onData(Buffer.from(value.buffer, value.byteOffset, value.byteLength)),

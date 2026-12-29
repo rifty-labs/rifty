@@ -3,7 +3,6 @@ import {
   Buffer,
   type NetAddresses,
   NotImplementedError,
-  admitPool,
   loadBuiltin,
   markTransferMode,
   nodeEventsShared,
@@ -16,21 +15,28 @@ import { readByLoop } from '../../internal/event-loop-keepalive.ts';
 import { nodeError } from '../../internal/node-validators.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { holdHostIo } from '../host-async-hold.ts';
-import { forItsProcess, sameRealmCallbacks } from '../process-bootstrap-identity.ts';
+import { askPool } from '../pool-request.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { pollCallbackQueue } from '../timers-poll.ts';
-import { queueRequestTurn, setImmediate } from '../timers.ts';
+import { setImmediate } from '../timers.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
 type Call = (...args: unknown[]) => unknown;
+type Records = (of: string, args: readonly unknown[]) => unknown;
 export interface NodeSockets extends NetAddresses {
   dgram(): Record<string, unknown>;
   openSockets(): ReadonlySet<object>;
   closeSockets(before?: ReadonlySet<object>): void;
   readonly lookupService: Call;
   readonly reverse: Call;
-  readonly promises: { readonly lookupService: Call; readonly reverse: Call };
+  readonly resolveRecords: Records;
+  readonly promises: {
+    readonly lookupService: Call;
+    readonly reverse: Call;
+    readonly resolveRecords: Records;
+  };
 }
 
 let loaded: NodeSockets | undefined;
@@ -39,7 +45,7 @@ export function nodeSockets(): NodeSockets {
   loaded ??= nodeSocketsOver({
     Buffer,
     NotImplementedError,
-    admitPool,
+    askPool,
     bindFrame,
     deprecate,
     holdHostIo,
@@ -55,9 +61,7 @@ export function nodeSockets(): NodeSockets {
     primordials,
     promisify,
     publicNodeProcess,
-    queueRequestTurn,
     readByLoop,
-    forItsProcess,
     sameRealmCallbacks,
     setImmediate,
     URLConstructor,

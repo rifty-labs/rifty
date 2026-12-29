@@ -6,7 +6,7 @@
  * direct between the two.
  */
 
-import { type PortTable, type SignalName, endRun } from '@riftydev/io';
+import { type PortTable, type SignalName, endRun, ownTarget } from '@riftydev/io';
 import { type InputToCreator, type InputToHost, hostInput } from './hosted-input.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelDispatcher, getKernelHandlers } from './ipc/kernel-dispatcher.ts';
@@ -127,7 +127,7 @@ export function requestHostedWorker(child: boolean): HostedWorker | null {
       listeners.get(type)?.delete(listener);
     },
   };
-  port1.onmessage = (ev) => {
+  ownTarget(port1).onmessage = (ev) => {
     const frame = ev.data as ToCreator;
     if (frame.type !== 'message' && frame.type !== 'error' && frame.type !== 'messageerror') {
       hosted.onframe(frame);
@@ -185,7 +185,7 @@ export function hostWorker(
   const { place } = creator;
   let process = place?.record;
   let pipe: ReturnType<typeof hostInput> | null = null;
-  events.onmessage = (ev) => {
+  ownTarget(events).onmessage = (ev) => {
     const frame = ev.data as ToHost;
     if (frame.type !== 'resize') pipe?.accept(frame);
     else if (child && process !== undefined) {
@@ -392,7 +392,6 @@ function admitThread(
     published: false,
     upstreamAuthority,
     physicalRoute: context,
-    remoteListening: false,
     command,
     hostOwned: false,
     cwd,

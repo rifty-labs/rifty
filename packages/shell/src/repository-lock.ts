@@ -6,6 +6,7 @@
  * the owner would publish it as a change of the project. A Web Lock spans the realms of a page and
  * goes with its realm. The next writer waits, where git refuses it at once.
  */
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 
@@ -34,6 +35,8 @@ function gitDirOf({ fileSystem, root }: Repository): string {
   const gitDir = joinPath(root, '.git');
   return fs.existsSync(gitDir) ? fs.realpathSync(gitDir) : gitDir;
 }
+
+export const repositoryName = (repo: Repository) => lockName(gitDirOf(repo));
 
 export class RepositoryBusyError extends Error {
   constructor(gitDir: string) {
@@ -80,7 +83,7 @@ export async function freeRepositoryTurn<T, R>(
   write: () => Promise<T>,
   otherwise: R,
 ): Promise<T | R> {
-  const name = lockName(gitDirOf(repository));
+  const name = repositoryName(repository);
   return await navigator.locks.request(name, { ifAvailable: true }, async (lock) =>
     lock === null ? otherwise : await write(),
   );

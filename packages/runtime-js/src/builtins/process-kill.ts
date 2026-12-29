@@ -13,6 +13,7 @@ import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
+import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { inspect } from '../repl/inspect.ts';
 import { afterDueTimers, setTimeout } from './timers.ts';
 
@@ -150,6 +151,17 @@ export class ProcessSignals {
   /** Node's signal handle calls back in the store its first listener was added in. */
   readonly #frames = new Map<SignalName, object | null>();
   readonly kill: ReturnType<typeof createKill>;
+  /** Node's `process.abort`: no listener hears it, `SIGIOT`'s neither. */
+  readonly abort = (): void => {
+    assertGuestAlive();
+    if (this.#host.isThread())
+      throw Object.assign(new TypeError('process.abort() is not supported in workers'), {
+        code: 'ERR_WORKER_UNSUPPORTED_OPERATION',
+      });
+    endCoverage(this.#host.process, false);
+    this.#host.caught(0); // Else the kernel hands the signal back, to a realm that is parked.
+    this.#defaultAction('SIGABRT');
+  };
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
@@ -197,6 +209,8 @@ export class ProcessSignals {
 
   #raise(signal: SignalName): void {
     if (!catches(this.#host.process, signal)) {
+      // Node writes at its own `kill` of itself, and not at `abort`.
+      if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
       this.#defaultAction(signal);
       return;
     }

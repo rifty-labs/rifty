@@ -20,7 +20,6 @@ import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
   SocketWrites,
-  connResetException,
   failWithoutExchange,
   kAgentTimeout,
   kError,
@@ -75,11 +74,10 @@ import {
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
 import { httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
+import { RequestBody } from './request-body.ts';
 import { IncomingMessageFromFetch } from './request.ts';
-import { Socket, carriesBytes } from './socket.ts';
-
-/** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
-const HIGH_WATER_MARK = 64 * 1024;
+import { Socket } from './socket.ts';
+import { carriesBytes } from './their-socket.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -90,6 +88,7 @@ export class ClientRequest extends EventEmitter {
   path: string;
   readonly host: string;
   readonly protocol: string;
+  readonly socketPath: unknown;
   /** Each request gets a fresh transport view; none is reused. */
   reusedSocket = false;
   /** Own only when a constructed Agent carries the request. */
@@ -142,17 +141,12 @@ export class ClientRequest extends EventEmitter {
   /** `#own` goes over the platform's socket to a host outside: fetch owns that connection. */
   #outside = false;
   #sent = false;
-  #dispatchStarted = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   #frame = asyncContext.c;
   readonly #writes = new SocketWrites();
   /** Node `outputSize`: what `outputData` held until `_flush`; the close's drop leaves it. */
   #outputHeld = false;
-  #body: ReadableStream<Uint8Array> | null = null;
-  #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
-  #bodyClosed = false;
-  #written = 0;
-  #needDrain = false;
+  readonly #body = new RequestBody(this);
   /** Written while corked. */
   readonly #held = new HeldWrites();
 
@@ -175,6 +169,7 @@ export class ClientRequest extends EventEmitter {
         this.#removed.add(name);
     this.host = init.host;
     this.protocol = init.protocol;
+    this.socketPath = this.#options.socketPath;
     this.#url = init.url;
     this.#transport = transport;
     const agent = init.agent.agent;
@@ -231,7 +226,7 @@ export class ClientRequest extends EventEmitter {
     tls: boolean,
     supplied?: ClientSocket,
   ) {
-    let refusal = given ?? this.#refusal;
+    const refusal = given ?? this.#refusal;
     if (this.#minted !== null) {
       throw new NotImplementedError(
         'http.Agent.createConnection',
@@ -239,20 +234,14 @@ export class ClientRequest extends EventEmitter {
       );
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
-    socket.onWritableEnd(() => (this.#whole() ? this.#closeBody() : this.#failBody()));
+    socket.onWritableEnd(() => this.#endBody());
     const gone = () => {
-      this.#failBody();
+      this.#body.fail();
       if (this.socket) this.#held.fail(this[kError] ?? streamDestroyedError('write'));
     };
     socket.signal.addEventListener('abort', gone, { once: true });
     this.#minted = socket;
     this.#tls = tls;
-    if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
-      refusal = new NotImplementedError(
-        'node:https.loopback',
-        'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
-      );
-    }
     if (!supplied && !refusal && socket instanceof TlsExchange) socket.secures();
     // A refused exchange returned unused before assignment cannot be kept alive.
     if (refusal) socket.once('free', () => socket.destroy());
@@ -323,7 +312,8 @@ export class ClientRequest extends EventEmitter {
       this.onSocket(undefined, error);
     }
     // The parser has its context.
-    this.#calls = this.#body = this.#bodyController = this.#frame = null;
+    this.#calls = this.#frame = null;
+    this.#body.drop();
   }
 
   /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
@@ -343,6 +333,7 @@ export class ClientRequest extends EventEmitter {
     this.#wire = this.#withConnection(wire);
     this.#framing = framing(wire, this.method, this.#removed, this.#length);
     this.#held.chunked = sendsChunks(wire, this.method);
+    this.#body.length = Number(wire.find(([name]) => /^content-length$/i.test(name))?.[1]);
     this.#head = [
       `${this.#line[0]} ${this.#line[1]} HTTP/1.1\r\n`,
       snapshot(given),
@@ -419,7 +410,7 @@ export class ClientRequest extends EventEmitter {
 
   #sendHead(): void {
     this.#renderHeaders();
-    if (hasBody(this.#wire, this.method)) this.#ensureBody();
+    if (hasBody(this.#wire, this.method)) this.#body.open();
     this.#sent = true;
     this.#startDispatch();
   }
@@ -451,8 +442,8 @@ export class ClientRequest extends EventEmitter {
   #pass = (bytes: Uint8Array, told: Told, full = false): boolean => {
     if (this.destroyed) return false;
     this.#held.release(this.#pass);
-    this.#needDrain ||= full;
-    const ok = this.#enqueue(bytes);
+    this.#body.needDrain ||= full;
+    const ok = this.#body.write(bytes);
     this.#send(told);
     this.#startDispatch();
     return ok;
@@ -460,13 +451,12 @@ export class ClientRequest extends EventEmitter {
 
   /** What the members of `client-request-class.ts` stand on. */
   _output(): RequestOutput {
-    const needDrain = this.#needDrain && !this.finished;
+    const needDrain = this.#body.needDrain && !this.finished;
     const waits = this.#outputHeld || this.#writes.held > 0 || needDrain;
-    const room = this.#bodyController?.desiredSize ?? HIGH_WATER_MARK;
     return {
       own: this.#own,
       held: this.#held,
-      queued: waits ? HIGH_WATER_MARK - room : 0,
+      queued: waits ? this.#body.queued : 0,
       needDrain,
       record: (method) => this.#calls?.push([method]),
       pass: this.#pass,
@@ -508,16 +498,21 @@ export class ClientRequest extends EventEmitter {
     }
     // Without the listener: it is on the request.
     this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
+    const idle =
+      this.socket?.destroyed && this.#sent && !this.#held.chunked && !bytes && !this.#held.length;
     if (this.#wire === null) this.#length = bytes?.byteLength ?? 0;
     this.#renderHeaders();
     const left = this.#held.end(this.#pass, bytes);
-    if (!left && bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
+    if (!left && bytes !== undefined && !this.destroyed) this.#body.write(bytes);
     if (finishCb) this.once('finish', finishCb as () => void);
-    this.#closeBody();
+    this.#body.close();
     // `onFinish`: 'finish' with the socket's write completion, unless the socket errored.
-    this.#send(() => {
+    const finish = (): void => {
       if (!this.socket?._hadError) this.emit('finish');
-    });
+    };
+    // `_http_outgoing.js:1117`: nothing is left to write, so the socket's end does not matter.
+    if (idle) deferTick(finish);
+    else this.#send(finish);
     this.finished = true;
     this.#startDispatch();
     return this;
@@ -657,89 +652,17 @@ export class ClientRequest extends EventEmitter {
     return wire;
   }
 
-  #ensureBody(): ReadableStream<Uint8Array> {
-    if (this.#body !== null) return this.#body;
-    this.#body = new ReadableStream<Uint8Array>(
-      {
-        start: (controller) => {
-          this.#bodyController = controller;
-        },
-        pull: () => {
-          if (!this.#needDrain) return;
-          deferTask(() => {
-            if (!this.#needDrain || this.finished || !this.socket?.writable) return;
-            this.#needDrain = false;
-            this.emit('drain');
-          });
-        },
-        cancel: () => {
-          this.#bodyClosed = true;
-        },
-      },
-      new ByteLengthQueuingStrategy({ highWaterMark: HIGH_WATER_MARK }),
-    );
-    return this.#body;
-  }
-
-  #enqueue(buf: Uint8Array): boolean {
-    if (this.#dispatchStarted && this.#body === null) {
-      deferTick(() =>
-        this.emit(
-          'error',
-          socketRefusal(
-            'write',
-            'flushHeaders() sent this request without a body; fetch cannot add one afterwards',
-          ),
-        ),
-      );
-      return false;
-    }
-    if (this.socket?.destroyed) return false;
-    this.#ensureBody();
-    const ctrl = this.#bodyController;
-    if (ctrl === null || this.#bodyClosed) return false;
-    if (buf.byteLength > 0) {
-      this.#written += buf.byteLength;
-      this.socket?.activity();
-      ctrl.enqueue(buf);
-    }
-    // `_writeRaw`: `outputSize < kHighWaterMark` with this chunk (an empty one too) queued.
-    if ((ctrl.desiredSize ?? 1) <= 0) {
-      this.#needDrain = true;
-      return false;
-    }
-    return true;
-  }
-
-  /** The body has all its `Content-Length` says; without one only `end()` ends it. */
-  #whole(): boolean {
+  #endBody(): void {
     this.#held.close(this.#pass);
-    return this.#written >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
-  }
-
-  #closeBody(): void {
-    if (this.#bodyClosed) return;
-    this.#bodyClosed = true;
-    this.socket?.activity();
-    this.#bodyController?.close();
-  }
-
-  /** The socket ended or was destroyed before the request did: the body the transport reads breaks off. */
-  #failBody(): void {
-    if (this.#bodyClosed) return;
-    this.#bodyClosed = true;
-    try {
-      this.#bodyController?.error(this[kError] ?? connResetException('socket hang up'));
-    } catch {
-      /* controller already closed */
-    }
+    if (this.#body.whole) this.#body.close();
+    else this.#body.fail();
   }
 
   /** The exchange starts once the socket is assigned and the program sends: a rendered head waits. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || !this.#sent) return;
-    this.#dispatchStarted = true;
+    if (this.#body.started || socket === null || !this.#sent) return;
+    this.#body.started = true;
     // First: an answer must find the socket connected, also to a write of a `'socket'` listener.
     runInFrame(this.#frame, () => this.#writes.connect(socket), undefined, []);
     void this.#dispatch(socket);
@@ -747,6 +670,7 @@ export class ClientRequest extends EventEmitter {
 
   async #dispatch(socket: ClientSocket): Promise<void> {
     // The exchange goes out once the socket has connected (`#connect`).
+    if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     const [method, target] = this.#line;
@@ -759,9 +683,9 @@ export class ClientRequest extends EventEmitter {
         target,
         headers: this.#wire ?? [],
         framing: this.#framing,
-        body: this.#body,
+        body: this.#body.stream,
         signal: socket.signal,
-        begun: () => this.#written > 0 || this.finished,
+        begun: () => this.#body.written > 0 || this.finished,
         interim: (head) =>
           runInFrame(this.#frame, deferTask, undefined, [
             () => onInformation(socket, head, this.#options.joinDuplicateHeaders as boolean),
@@ -789,7 +713,7 @@ export class ClientRequest extends EventEmitter {
       headers: result.headers,
       joinDuplicateHeaders: this.#options.joinDuplicateHeaders as boolean,
       activity: () => socket.activity(),
-      complete: () => responseComplete(socket),
+      complete: () => responseComplete(socket, this.#body.cut),
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();

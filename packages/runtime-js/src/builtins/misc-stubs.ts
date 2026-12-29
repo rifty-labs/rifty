@@ -6,7 +6,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { getHeapSpaceStatistics, setFlagsFromString } from './loud-members.ts';
+import { lateMembers } from './node-members/index.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
 import { createSerdes } from './v8-serdes/index.ts';
 
@@ -26,15 +28,31 @@ function loudProxy(name: string): Record<string, unknown> {
   );
 }
 
+/** Without `NODE_V8_COVERAGE` they do nothing, as Node's. */
+function takeCoverage(): void {
+  coverage.process?.write();
+}
+function stopCoverage(): void {
+  coverage.process?.stop();
+}
+
 let v8: Record<string, unknown> | undefined;
 export function v8Module(): Record<string, unknown> {
-  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, setFlagsFromString, ...createSerdes() };
+  v8 ??= {
+    getHeapStatistics,
+    getHeapSpaceStatistics,
+    setFlagsFromString,
+    takeCoverage,
+    stopCoverage,
+    ...createSerdes(),
+  };
   return v8;
 }
 
 export const async_hooks = {
-  createHook(_handlers: unknown): { enable(): void; disable(): void } {
-    return { enable() {}, disable() {} };
+  createHook(_handlers: unknown): object {
+    const hook = { enable: () => hook, disable: () => hook };
+    return hook;
   },
   executionAsyncId(): number {
     return 0;
@@ -69,15 +87,16 @@ function refusedModule(
 }
 
 /** Node's module, with Node's `url()` answer when no inspector listens: rifty has none to open. */
-const refusedInspector = (id: string) =>
+const refusedInspector = (id: string, members: Parameters<typeof lateMembers>[0]) =>
   Object.assign(
-    refusedModule(
-      id,
-      ['open', 'close', 'url', 'waitForDebugger', 'Session'],
-      ['console', 'Network', 'NetworkResources', 'DOMStorage'],
-    ),
+    refusedModule(id, ['open', 'close', 'url', 'waitForDebugger'], ['console']),
     { url },
+    lateMembers(members, 'Session'),
+    refusedModule(id, [], ['Network', 'NetworkResources', 'DOMStorage']),
   );
 function url(): undefined {}
-export const inspector = refusedInspector('inspector');
-export const inspectorPromises = refusedInspector('inspector/promises');
+export const inspector = refusedInspector('inspector', (all) => all.inspector);
+export const inspectorPromises = refusedInspector(
+  'inspector/promises',
+  (all) => all.inspectorPromises,
+);

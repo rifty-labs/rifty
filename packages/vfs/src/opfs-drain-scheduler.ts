@@ -103,8 +103,8 @@ const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 /** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
-  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
+  readonly clearTimeout: (id: ReturnType<typeof globalThis.setTimeout>) => void;
 }
 
 /**
@@ -118,6 +118,7 @@ const REALM_TIMERS: DrainTimers = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
   clearTimeout: globalThis.clearTimeout.bind(globalThis),
 };
+const queueMicrotask = globalThis.queueMicrotask.bind(globalThis);
 
 /** Measured saturation of the per-origin OPFS backend (ADR-0358 Context). */
 const MAX_ACTIVE_PERSIST_LANES = 16;
@@ -249,16 +250,6 @@ export class DrainDirHandleCache {
     }
     return fresh;
   }
-}
-
-/**
- * A timer cleared by the `clearTimeout` that was current when it was armed: a runtime may install
- * Node's timers between the two (the no-COI owner, after opening), whose `clearTimeout` ignores it.
- */
-function armTimer(run: () => void, ms: number): { clear(): void } {
-  const clear = globalThis.clearTimeout;
-  const id = globalThis.setTimeout(run, ms);
-  return { clear: () => clear(id) };
 }
 
 export class OpfsDrainScheduler {
@@ -484,6 +475,11 @@ export class OpfsDrainScheduler {
     });
   }
 
+  /** Every op enqueued so far has really settled. */
+  get idle(): boolean {
+    return this.pending.size === 0;
+  }
+
   /** REAL-settle barrier over every op enqueued so far (ADR-0358 stamp full
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
@@ -658,7 +654,7 @@ export class OpfsDrainScheduler {
     // Active now: later flushes get a fresh active-I/O barrier; earlier
     // flushes keep their bounded dirty result.
     if (op.reportingSettled) resetReporting(op);
-    const timer = armTimer(() => {
+    const timer = this.armRealmTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
       this.reportTimedOut(op.operation);

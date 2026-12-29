@@ -167,7 +167,7 @@ export interface Primordials {
   readonly ArrayBufferIsView: (value: unknown) => boolean;
   readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
-  readonly ArrayPrototypeSort: <T>(self: T[]) => T[];
+  readonly ArrayPrototypeSort: <T>(self: T[], order?: (a: T, b: T) => number) => T[];
   readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
   readonly FunctionPrototype: object;
@@ -213,8 +213,9 @@ export interface Primordials {
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly RegExpPrototypeExec: (pattern: RegExp, text: string) => RegExpExecArray | null;
-  readonly SafeMap: new <K, V>() => SafeMapLike<K, V> &
-    Iterable<[K, V]> & { readonly size: number; clear(): void };
+  readonly SafeMap: new <K, V>(
+    entries?: readonly (readonly [K, V])[],
+  ) => SafeMapLike<K, V> & Iterable<[K, V]> & { readonly size: number; clear(): void };
   readonly SafeFinalizationRegistry: new <T>(
     cleanup: (held: T) => void,
   ) => SafeFinalizationRegistryLike<T>;

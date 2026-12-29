@@ -205,9 +205,9 @@ export function onInformation(
  * leaves the socket. A connection not kept alive is the server's to close: its
  * FIN is a later read than the body (`net.Socket` then ends and closes).
  */
-export function responseComplete(socket: ClientSocket): void {
+export function responseComplete(socket: ClientSocket, ended: boolean): void {
   socket.removeListener('end', socketOnEnd);
-  if (!requestOf(socket).shouldKeepAlive) loopTask(() => socket.peerEnded());
+  if (ended || !requestOf(socket).shouldKeepAlive) loopTask(() => socket.peerEnded());
 }
 
 /** `_http_client.js:813` */
@@ -401,13 +401,16 @@ export class SocketWrites {
     };
     socket.prependOnceListener('close', lost);
     socket.once('close', onClose);
-    loopTask(() => {
-      connected.delete(socket);
-      if (socket.destroyed) return;
-      socket.off('close', lost);
-      socket.off('close', onClose);
-      for (const callback of take()) callback();
-    });
+    const go = (): void =>
+      loopTask(() => {
+        connected.delete(socket);
+        if (socket.destroyed) return;
+        socket.off('close', lost);
+        socket.off('close', onClose);
+        for (const callback of take()) callback();
+      });
+    if (socket.sought) void socket.sought.then(go);
+    else go();
   }
 }
 

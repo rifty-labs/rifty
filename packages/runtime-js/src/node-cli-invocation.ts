@@ -4,6 +4,7 @@
  * start. The options themselves are the child's: it reads its `execArgv`, `NODE_OPTIONS` and
  * env files as it starts (`builtins/node-entry-options.ts`).
  */
+import { NotImplementedError } from '@riftydev/io';
 import { NODE_PROCESS_IDENTITY } from './builtins/machine-identity.ts';
 import type { RunNodeEvalEntryOptions } from './builtins/node-entry.ts';
 import { nodeOptionGap, parseNodeCommandLine } from './internal/node-command-line.ts';
@@ -56,8 +57,11 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
   if (values.get('--v8-options') === true) return { kind: 'v8Options' };
   if (gap !== null) throw nodeOptionGap(gap);
-  // Printed by a started process, after its preloads (`node-entry.ts`).
-  if (values.get('--help') === true)
+  // Node's runner asks its watcher which test file loaded what: `watch-mode.js` keeps no such record.
+  if (values.get('--test') === true && values.get('--watch') === true)
+    throw new NotImplementedError('node.option.--watch', 'node --test --watch');
+  // Of a started process (`node-entry.ts`): help after its preloads, the runner of `--test`.
+  if (values.get('--help') === true || values.get('--test') === true)
     return { kind: 'eval', source: '', print: false, execArgv, scriptArgs: positionals };
   const source = values.get('--eval') as string | undefined;
   const print = values.get('--print') === true;
@@ -66,8 +70,17 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
     source === undefined && (program === undefined || program === '' || program === '-');
   if (source === undefined && !stdin) {
     const entry = { kind: 'entry', arg: program as string, scriptArgs: rest } as const;
+    // The watcher starts and names its program as typed; its `argv[1]` is the resolved path.
+    if (values.get('--watch') === true)
+      return { ...entry, execArgv: [...execArgv, '--', entry.arg] };
     return execArgv.length === 0 ? entry : { ...entry, execArgv };
   }
+  // TODO(backlog: runtime-js/node-watch-program-on-stdin)
+  if (values.get('--watch') === true)
+    throw new NotImplementedError(
+      'node.option.--watch',
+      'node --watch without a program file: a program on stdin is not watched',
+    );
   return {
     kind: 'eval',
     source: source ?? '',

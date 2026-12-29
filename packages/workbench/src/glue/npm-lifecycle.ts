@@ -12,13 +12,17 @@ type Env = Readonly<Record<string, string>>;
 const NODE_GYP_BIN = `${NPM_ROOT}/node_modules/@npmcli/run-script/lib/node-gyp-bin`;
 
 /** npm's own environment for one command, before any script; `env`: with that of its settings. */
-export function npmCommandEnv(env: Env, command: string): Record<string, string> {
+export function npmCommandEnv(
+  env: Env,
+  command: string,
+  workspace = false,
+): Record<string, string> {
   const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
     ...env,
     COLOR: '0',
     npm_command: command,
-    npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/false`,
+    npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/${workspace}`,
   };
 }
 
@@ -26,6 +30,7 @@ export function npmCommandEnv(env: Env, command: string): Record<string, string>
 export function lifecycleEnv(
   env: Env,
   script: {
+    readonly binDir?: string;
     readonly event: string;
     readonly command: string;
     readonly path: string;
@@ -43,11 +48,14 @@ export function lifecycleEnv(
   };
   // npm sets no PATH where the caller has none: `sh` takes its default.
   if (env.PATH !== undefined)
-    result.PATH = [...binDirectories(path), NODE_GYP_BIN, ...unique(env.PATH.split(':'))].join(':');
+    result.PATH = [
+      ...(script.binDir ? [script.binDir] : []),
+      ...binDirectories(path),
+      NODE_GYP_BIN,
+      env.PATH,
+    ].join(':');
   return result;
 }
-
-const unique = (paths: readonly string[]) => [...new Set(paths)];
 
 function binDirectories(path: string): string[] {
   const parts = path.split('/').filter(Boolean);
@@ -99,7 +107,11 @@ function packageEnv(
 
 /** npm's report of a failed script, without its last line: rifty keeps no debug log. */
 export function scriptFailureReport(
-  { command, path }: { readonly command: string; readonly path: string },
+  {
+    command,
+    path,
+    workspace,
+  }: { readonly command: string; readonly path: string; readonly workspace?: string },
   exit: {
     readonly code: number | null;
     readonly signal: string | null;
@@ -110,10 +122,14 @@ export function scriptFailureReport(
   const lines = [
     ...(exit.signal === null ? [`code ${exit.code}`] : []),
     `path ${path}`,
+    ...(workspace === undefined ? [] : [`workspace ${workspace}`, `location ${path}`]),
     'command failed',
     ...(exit.signal === null ? [] : [`signal ${exit.signal}`]),
     `command sh -c ${command}`,
     ...[exit.stdout, exit.stderr].flatMap((text) => (text?.trim() ? text.trim().split('\n') : [])),
   ];
-  return lines.map((line) => `npm error ${line}\n`).join('');
+  return npmError(...lines);
 }
+
+export const npmError = (...lines: readonly string[]): string =>
+  lines.map((line) => `npm error${line && ` ${line}`}\n`).join('');

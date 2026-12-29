@@ -21,6 +21,10 @@ const bin = (name: string) =>
 const PACKAGES: Readonly<
   Record<string, { readonly fields: object; readonly files: Readonly<Record<string, string>> }>
 > = {
+  'optional-build@1.0.0': {
+    fields: { scripts: { install: 'node ../../a.js' } },
+    files: {},
+  },
   'plain@1.0.0': {
     fields: { bin: { plain: 'bin/plain.js' } },
     files: { 'bin/plain.js': bin('plain 1') },
@@ -187,6 +191,8 @@ export const SCENARIOS = {
     'npx scoped',
   ],
   'npm install over rifty changes nothing': ['rifty install', 'npm install'],
+  // npm ci removes each entry of rifty's tree, its record too, then installs.
+  'npm ci over rifty': ['rifty install', 'npm ci', 'npm run go', 'npm ls'],
   'rifty over npm': [
     'npm install',
     'rifty install later',

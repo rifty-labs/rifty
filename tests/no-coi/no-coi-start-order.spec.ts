@@ -78,6 +78,7 @@ test('a blob: wrapper Worker runs child processes on a first visit', async ({ pa
   expect(observed).toEqual({ controlled: false, stdout: 'child ran\n' });
 });
 
+// `?source` below: from sources a part of the owner is a file a test can watch or withhold.
 test('the owner fetches the child module itself, before any child starts', async ({
   page,
   browserName,
@@ -91,7 +92,7 @@ test('the owner fetches the child module itself, before any child starts', async
       requireCrossOriginIsolation: false,
       skipServiceWorker: true,
       toolchain: {
-        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
       },
     });
     Object.assign(globalThis, { openSandbox: sandbox });
@@ -120,7 +121,7 @@ for (const fault of ['is not served', 'throws'] as const) {
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         },
       }).then(
         () => 'opened',
@@ -145,7 +146,7 @@ test('a child whose module is not served fails its own process and leaves the ow
       requireCrossOriginIsolation: false,
       serviceWorkerUrl: '/sw.js',
       toolchain: {
-        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
       },
     });
     try {

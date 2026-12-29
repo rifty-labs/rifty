@@ -10,19 +10,24 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
-import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
+import { clearTimeout, isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { checkTarget } from '../port-exchange.ts';
 import { getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
-import { connResetException, handoffUpgrade } from './client-connection.ts';
+import {
+  type TransportExchange,
+  connResetException,
+  handoffUpgrade,
+  transportExchange,
+} from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest } from './client-request.ts';
 import { kFamily, socketRefusal } from './client-socket.ts';
 import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
 import { connRefusedError, isWebSocketUpgradeHeaders } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { askPort, loopbackAddress } from './exchange.ts';
+import { askPort, askedAddress } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -92,7 +97,7 @@ type ClientRoute =
  * instead of leaking to the host machine's real loopback. Anything else
  * (external hosts, `https:`) keeps real `fetch` egress.
  */
-function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
+function routeClientRequest(host: string, { url, socket }: OutgoingRequest): ClientRoute {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -103,7 +108,8 @@ function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  return { kind: 'refused', address: loopbackAddress(parsed.hostname, socket[kFamily]), port };
+  const dialled = socket instanceof Socket ? socket.dialled : undefined;
+  return { kind: 'refused', address: dialled ?? askedAddress(host, socket[kFamily]), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -117,9 +123,11 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
   const given = out.socket instanceof Socket && !out.socket.minted ? out.socket : undefined;
-  let route = given ? given.route() : routeClientRequest(out);
+  const { host } = transportExchange.get(req) as TransportExchange;
+  let route = given ? given.route() : routeClientRequest(host, out);
   if (!route) throw connResetException('socket hang up');
-  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out);
+  if (route.kind === 'refused' && (await claimWon(route.port)))
+    route = routeClientRequest(host, out);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);

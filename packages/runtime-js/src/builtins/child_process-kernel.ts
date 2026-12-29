@@ -28,6 +28,7 @@ export function spawnWorkerChild(
     const entry = buildConfiguredNodeEntryWorkerEntry({
       kind: 'eval',
       ...options.eval,
+      ipc: options.ipc,
       remoteFs: true,
       ...(options.terminal ? { terminal: options.terminal } : {}),
     });
@@ -37,7 +38,7 @@ export function spawnWorkerChild(
         stdinMode: 'pull',
         entry,
         argv: [NODE_PROCESS_IDENTITY.execPath, ...args],
-        env: snapshotChildEnvironment(options.env, parent.env, !options.sh),
+        env: snapshotChildEnvironment(options.env, parent.env),
         cwd,
         serve: true,
       },
@@ -64,7 +65,7 @@ export function spawnWorkerChild(
     stdinMode: 'pull',
     entry,
     argv: ['rifty', entryPath, ...args.slice(1)],
-    env: snapshotChildEnvironment(options.env, parent.env, !options.sh),
+    env: snapshotChildEnvironment(options.env, parent.env),
     cwd: plan.cwd,
     serve: true,
   };

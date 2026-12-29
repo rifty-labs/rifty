@@ -32,14 +32,15 @@ import { nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
+import { throwFromTick } from '../internal/realm-error-traps.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
-import { letsOut } from '../internal/throw-place.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
   referenceWorker,
 } from '../internal/worker-reference.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { isTypeScriptFile } from '../module-loader/resolved-module-read.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -101,6 +102,15 @@ const kEnd = Symbol('kEnd');
 const DEP0132 =
   'Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.';
 
+/** Node `lib/internal/worker.js`: what a thread tells of its modules goes on to the process's parent. */
+function relayModuleReport(msg: unknown): void {
+  const { send } = publicNodeProcess() as { send?: (message: object) => void };
+  for (const kind of ['watch:require', 'watch:import']) {
+    const files: unknown = (msg as Record<string, unknown> | null)?.[kind];
+    if (Array.isArray(files)) send?.({ [kind]: files });
+  }
+}
+
 export class Worker extends EventEmitter {
   static isMainThread = true;
   threadId: number;
@@ -158,12 +168,7 @@ export class Worker extends EventEmitter {
     try {
       // Node's workerData getter observes installed stdio and an allocated thread id.
       this.workerData = opts.workerData;
-      this.kernelThread?.takeWorkerData(
-        this.workerData,
-        opts.transferList,
-        environment(),
-        entry.kind === 'eval' ? entry.source : undefined,
-      );
+      this.kernelThread?.takeWorkerData(this.workerData, opts.transferList, environment());
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -228,7 +233,7 @@ export class Worker extends EventEmitter {
         },
         {
           online: () => deferTask(() => this.emitToOwner('online', []), this.ownerProcess),
-          message: (msg) => this.emitWorkerMessage(msg),
+          message: (msg, adopt) => this.emitWorkerMessage(msg, adopt),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
@@ -249,6 +254,12 @@ export class Worker extends EventEmitter {
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
       const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
+      // Not run unmeasured, as a child is not (`spawnViaSameRealm`).
+      if (coverage.process !== undefined)
+        throw new NotImplementedError(
+          'NODE_V8_COVERAGE',
+          'a same-realm thread runs in its parent realm and is not measured',
+        );
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);
@@ -365,8 +376,12 @@ export class Worker extends EventEmitter {
     referenceWorker(this, 'unref');
   }
 
-  private emitWorkerMessage(msg: unknown): void {
-    admitTask(() => this.emitToOwner('message', [msg]), this.ownerProcess);
+  private emitWorkerMessage(msg: unknown, adopt?: () => void): void {
+    if (nodeStartupOptions().reportsModules === 'process') relayModuleReport(msg);
+    admitTask(() => {
+      adopt?.();
+      this.emitToOwner('message', [msg]);
+    }, this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {
@@ -422,6 +437,7 @@ export class Worker extends EventEmitter {
     this.exited = true;
     this.references.dispose();
     this.kernelThread?.stdio.end();
+    this.kernelThread?.endPorts();
     this.emitToOwner('exit', [code], called);
   }
 
@@ -435,14 +451,18 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.process ?? null,
       this.ownerBootstrap?.federated ?? false,
     );
-    let returned = false;
+    const emit = (): boolean => {
+      try {
+        return this.emit(event, ...args);
+      } catch (error) {
+        // All but `'exit'` come by Node's port, whose listener throws on from a tick.
+        if (event === 'exit' || !throwFromTick(error)) throw error;
+        return true;
+      }
+    };
     try {
-      const heard = runInFrame(this.#frame, this.emit, this, [event, ...args], called) as boolean;
-      returned = true;
-      return heard;
+      return runInFrame(this.#frame, emit, undefined, [], called) as boolean;
     } finally {
-      // Node's port hands the others on: thrown on from its own source.
-      if (!returned && event !== 'exit') letsOut('listener');
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
         previousBootstrap?.federated ?? false,

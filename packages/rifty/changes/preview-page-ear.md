@@ -1,0 +1,1 @@
+- **Fixed:** what a preview's server answers while a debugger pauses the page is not lost any more. Under a CSP this wants `worker-src blob:`; without it previews work as before, with one `console.warn`.

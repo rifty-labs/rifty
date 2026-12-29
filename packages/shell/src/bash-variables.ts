@@ -1,4 +1,5 @@
 /** The numbers bash keeps itself and gives when asked: `RANDOM`, `SECONDS`, `EPOCHSECONDS`. */
+import { dateNow } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Those this shell does not keep, a value given to them or not. */
@@ -6,9 +7,9 @@ const KEPT = /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRA
 /** Those bash starts with, a line's own from then on; `UID` where the host names no account. */
 const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
 
-/** Asked for in an expression: they would count as 0, or stand still. */
-export function refuseKept(name: string, value: string | undefined): void {
-  if (KEPT.test(name) || (value === undefined && GIVEN.test(name)))
+/** Asked for in an expression: they would count as 0, or stand still. `program`: a bash that is no terminal's has no `COLUMNS`. */
+export function refuseKept(name: string, value: string | undefined, program = false): void {
+  if (KEPT.test(name) || (!program && value === undefined && GIVEN.test(name)))
     throw new NotImplementedError(
       'shell.special-parameter',
       `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
@@ -27,7 +28,7 @@ export function bashNumber(word: string): bigint | undefined {
 }
 
 /** Whole seconds of the clock: `SECONDS` counts their changes. */
-const now = (): number => Math.floor(Date.now() / 1000);
+const now = (): number => Math.floor(dateNow() / 1000);
 
 export class BashNumbers {
   /** Of the generator, 32 bits: a seed gives the numbers live bash gives. */

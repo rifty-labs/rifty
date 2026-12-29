@@ -112,7 +112,8 @@ const program = `
       };
       await trace('get', () => ask());
       await trace('the same socket', () => ask({}, (req) => req.on('socket', (socket) => log.push(socket === traced)).end()));
-      await trace('localhost', () => ask({ host: 'localhost' }));
+      // By family: a machine whose hosts file has ::1 too tells of two addresses.
+      await trace('localhost', () => ask({ host: 'localhost', family: 4 }));
       await trace('post', () => ask({ method: 'POST' }, (req) => req.end('body')));
       await trace('refused', () => ask({ port: closed }));
       await trace('refused, raw', () => new Promise((resolve) => net.connect(closed, host).on('error', (error) => resolve(error.code))));

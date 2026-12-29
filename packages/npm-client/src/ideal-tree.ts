@@ -51,9 +51,13 @@ export interface LockTexts {
 
 export interface IdealTreeRequest {
   readonly add?: readonly string[];
-  readonly rm?: readonly string[];
+  readonly uninstall?: readonly string[];
   /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
   readonly held?: readonly string[];
+  /** Paths whose entries are not npm's own any more: a twin was added, or what one needs is gone. */
+  readonly changed?: readonly string[];
+  /** Of packages rifty adds: their conflicts are not the user's, neither told nor fatal. */
+  readonly isOwn?: boolean;
 }
 
 export interface Npm {
@@ -108,14 +112,20 @@ export function createNpm(host: NpmHost): Npm {
   const npm: ArboristModules = createNpmArborist(
     (id: string) => {
       if (id === 'fs/promises') return files;
+      if (id === 'fs') return { readdir: withCallback(files.readdir), realpathSync: {} };
       if (id === 'pacote') return { manifest: picked };
       const found = HOST[id];
       if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
       return found;
     },
-    hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
+    hostProcess(
+      { ...host, warn: (heading, text) => isMuted || host.warn?.(heading, text) },
+      (conflict) => npm.eresolve.explain(conflict, PLAIN, 2),
+    ),
   ) as ArboristModules;
-  const arboristOver = (lock: string | null) => {
+  let isMuted = false;
+  const arboristOver = (lock: string | null, isOwn = false) => {
+    isMuted = isOwn;
     overlay.set(joinPath(cwd, 'package-lock.json'), lock);
     return new npm.Arborist({
       path: cwd,
@@ -125,27 +135,29 @@ export function createNpm(host: NpmHost): Npm {
       ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
+      ...(isOwn && { strictPeerDeps: false }),
       packumentCache: new Map(), // pacote's; the registry client has its own
     });
   };
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, rm, held = [] } = {}) {
+    async idealTree({ lock, record }, { add, uninstall, held = [], changed = [], isOwn } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
-      const arborist = arboristOver(lock);
+      const arborist = arboristOver(lock, isOwn);
       const load = arborist.loadVirtual.bind(arborist);
       arborist.loadVirtual = async (options) => {
         const tree = await load(options);
         for (const node of held.map((path) => tree.inventory.get(path)))
           if (node) node.canReplaceWith = () => false;
+        showChanged(tree, changed);
         return tree;
       };
       try {
         return await arborist.buildIdealTree({
           ...(add && { add: [...add] }),
-          ...(rm && { rm: [...rm] }),
+          ...(uninstall && { rm: [...uninstall] }),
         });
       } catch (error) {
         throw explained(npm, error);
@@ -163,8 +175,30 @@ export function createNpm(host: NpmHost): Npm {
   };
 }
 
+/**
+ * From a lock npm looks for what is missing along the edges, and a link has none: it would not see
+ * that a package below its target has got a twin. Until npm starts to place, the project has an edge to
+ * each. To those alone: what a member's packages lack else, npm leaves alone, and so does `npm ci`.
+ */
+function showChanged(tree: ArboristNode, changed: readonly string[]): void {
+  const edges = tree.edgesOut as Map<string, object>;
+  const { assertRootOverrides } = tree;
+  const shown = changed.flatMap((path) => {
+    const to = tree.inventory.get(path);
+    if (!to) return [];
+    // npm detaches the edges of a project whose request it changes.
+    const detach = () => void edges.delete(`\0${path}`);
+    edges.set(`\0${path}`, { name: '', to, valid: true, detach });
+    return [detach];
+  });
+  tree.assertRootOverrides = () => {
+    for (const detach of shown) detach();
+    tree.assertRootOverrides = assertRootOverrides;
+    tree.assertRootOverrides();
+  };
+}
+
 const HOST: Readonly<Record<string, unknown>> = {
-  fs: {},
   // The number of cpus sets how many metadata requests are ahead; the registry client has its own limit.
   os: { homedir: () => '/', cpus: () => new Array(8) },
   url: { URL },
@@ -212,6 +246,8 @@ function explained(npm: ArboristModules, error: unknown): unknown {
   return error;
 }
 
+const no = () => false;
+
 /** `node:fs/promises` as Arborist uses it. */
 function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, string | null>) {
   const statOf = async (path: string) => {
@@ -231,6 +267,7 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
     isFile: () => stat.isFile,
     isDirectory: () => stat.isDirectory,
     isSymbolicLink: () => stat.isSymbolicLink === true,
+    ...{ isBlockDevice: no, isCharacterDevice: no, isFIFO: no, isSocket: no },
   });
   return {
     readFile: async (path: string) => {
@@ -263,11 +300,17 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
       const kept = await Promise.all(names.map(isKept));
       return names.filter((_, index) => kept[index]);
     },
-    readlink: async (path: string) => {
-      throw new NotImplementedError('npm-client.linked-package', path);
-    },
+    readlink: (path: string) => vfs.readlink(path),
   };
 }
+
+/** `fs.readdir` as npm's glob calls it, which finds the members of `workspaces`. */
+const withCallback =
+  <A extends readonly unknown[], R>(read: (...args: A) => Promise<R>) =>
+  (...args: [...A, (error: unknown, result?: R) => void]) => {
+    const done = args.pop() as (error: unknown, result?: R) => void;
+    read(...(args as unknown as A)).then((result) => done(null, result), done);
+  };
 
 /** pacote's registry fetcher: the version npm takes, its manifest normalized as npm does. */
 async function registryManifest(

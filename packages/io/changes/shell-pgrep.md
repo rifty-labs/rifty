@@ -1,1 +1,0 @@
-- `processName(command)`: Linux's name of the process with this command line.

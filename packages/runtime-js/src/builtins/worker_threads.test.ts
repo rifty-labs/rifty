@@ -25,6 +25,7 @@ import {
   closeKernelWorkerPeer,
   installKernelWorkerBoundary,
 } from '../internal/kernel-worker-boundary.test-helper.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { EventEmitter } from './events.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
@@ -223,7 +224,7 @@ globalThis.onmessage = ({ data }) => {
       worker.on('message', (data) => browserExpando.onmessage?.({ data }));
 
       await online;
-      fakeHandle.emit('message', { type: 'spawn-thread', startArg: 41 });
+      fakeHandle.emit('message', [{ type: 'spawn-thread', startArg: 41 }]);
 
       expect(received).toEqual([{ type: 'spawn-thread', startArg: 41 }]);
       await worker.terminate();
@@ -701,7 +702,7 @@ globalThis.onmessage = ({ data }) => {
           },
         ),
       );
-      expect(sent).toEqual([{ __emnapi__: { type: 'load' } }]);
+      expect(sent).toEqual([[{ __emnapi__: { type: 'load' } }]]);
 
       const child = seededWorkerProcess(capturedSpec?.env ?? {});
       const childStdin = child.stdin as NodeProcess['stdin'] & {
@@ -920,10 +921,10 @@ globalThis.onmessage = ({ data }) => {
       expect(typeof proc.connected).toBe('undefined');
       expect(typeof proc.channel).toBe('undefined');
       wt.parentPort.postMessage({ from: 'child' });
-      ipc.port2.postMessage({ kind: 'ipc:message', payload: { from: 'parent' } });
+      ipc.port2.postMessage({ kind: 'ipc:message', payload: [{ from: 'parent' }] });
 
       await vi.waitFor(() =>
-        expect(sent).toEqual([{ kind: 'ipc:message', payload: { from: 'child' } }]),
+        expect(sent).toEqual([{ kind: 'ipc:message', payload: [{ from: 'child' }] }]),
       );
       await vi.waitFor(() => expect(received).toEqual([{ from: 'parent' }]));
       _resetFallbackWarnState();
@@ -1143,3 +1144,18 @@ async function withProcessGlobal<T>(
     }
   }
 }
+
+it('a thread in the realm of a measured program is refused by name, not run unmeasured', async () => {
+  writeFileSync('/w-measured.js', "parentPort.postMessage('ran')");
+  coverage.process = { write() {}, stop() {} };
+  try {
+    const worker = new Worker('/w-measured.js');
+    const told = await new Promise((resolve) => {
+      worker.on('message', resolve);
+      worker.on('error', resolve);
+    });
+    expect(told).toMatchObject({ feature: 'NODE_V8_COVERAGE' });
+  } finally {
+    coverage.process = undefined;
+  }
+});

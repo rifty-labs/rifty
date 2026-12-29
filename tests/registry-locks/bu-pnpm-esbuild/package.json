@@ -1,0 +1,5 @@
+{
+  "name": "pnpm-esbuild",
+  "private": true,
+  "dependencies": { "esbuild-wasm": "0.19.10", "esbuild-wasm-18": "npm:esbuild-wasm@0.18.20" }
+}

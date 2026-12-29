@@ -46,6 +46,16 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   Node the first's (`require.cache` still has it).
 - `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
 - a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
+- `import.meta.resolve('./x')` gives `./x.js` or `./x/index.js` where that file is, Node `./x` (a path is never looked up);
+  `pkg/x` and `pkg/` of a package without `exports` too, `pkg/` its `main`. The URL of a missing path is
+  made of the path: `./a%2Bb.js` gives `a+b.js`, `./a//b.js` `a/b.js`, `./a.js?` `a.js` (2026-12-28, review of PR #1962).
+- `import.meta.resolve('./x.js')` of a file resolved before and deleted since: `ENOENT`; Node its URL (PR #1962 review).
+- `import 'p/x.js'` where the nearest `node_modules/p` lacks the file and an outer one has it: the outer one; Node stops at
+  the nearest, `ERR_MODULE_NOT_FOUND` (the same review; `main` too).
+- `"#dep": "p/private"` that `p` does not export, or a `p` whose `main` is missing: the text says `imported from` the asking
+  file; Node names the `package.json` (the same review).
+- `module.findPackageJSON`: `file:./x` goes by the base, Node by the root; `%2F` in a path is `ERR_INVALID_FILE_URL_PATH`, Node
+  `ERR_INVALID_MODULE_SPECIFIER` (the same review).
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
@@ -84,12 +94,19 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
 - `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
 - a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
+- `Object.keys(ns)` while an export of `ns` has not run: its names; Node `ReferenceError: Cannot access 'b' before
+  initialization` (2026-12-28, live Node v24.16.0; `main` too).
+- `y.mjs`: `import { x } from './bar.mjs'; export { x }`, where `bar.mjs` has `export *` of `x.mjs` and of `y.mjs`: loads; Node
+  `SyntaxError: Detected cycle while resolving name 'x' in './bar.mjs'` (random module graphs against live Node v24.16.0, review of
+  `linked-exports.ts`, 2026-12-28; `main` too). In a circle of `export *` a disputed name may be in a namespace that has it not in
+  Node, or the reverse: V8 fills a table only where a namespace is asked for, here each module's is filled. Of 4 900 random
+  graphs with circles 16 differ from Node in names, values or whether the load is refused, 70 more in the name or file the error
+  tells; of 4 900 without, none.
+- `await using r = …; export { r }`: disposed when the module ends; V8 leaves an exported one undisposed (same day).
 - under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- a module whose only top-level wait is `await using`: `await is only valid in async functions…`
-  (`programHasTopLevelAwait`; review of ADR-0683).
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).
@@ -124,8 +141,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require` of an ES module `.ts` that imports a name from a CommonJS `.ts` with an `import type`: works; Node `SyntaxError`, the
   lexer refuses that text (PR #1208 review).
 - `import` of a dotfile named exactly `.ts`/`.mts`: stripped; Node: no extension, JavaScript (PR #1208 review).
-- `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
-  valid in async functions and the top level bodies of modules`; Node runs it.
 - a query, hash or `%` behind a package's name (`pkg/m.mjs?q`, `pkg/%6d.mjs`, `#own/m.mjs?q`) or in a target of `exports` or
   `imports` (`"#x": "./m.mjs?q"`): not found; Node loads it, one instance per URL (2026-12-26; left out of ADR-0686 for the
   loader's size, 500 bytes gzip).
@@ -134,10 +149,12 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
+- `format: 'commonjs'` a load hook gives a `data:` URL: the text runs; Node `MODULE_NOT_FOUND` (PR #2027 review).
+- Under load hooks a module whose link failed keeps its text: the next `import()` of the URL fails again; Node asks the
+  hooks once more and takes a mended source (same review; a file too).
+- `require.resolve(x, { paths })` and `require(x)` keep their answers apart: with a relative `NODE_PATH` and a `chdir`
+  between them the second looks anew; Node gives the first answer (same review).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
-- `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
-- `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
-- `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name

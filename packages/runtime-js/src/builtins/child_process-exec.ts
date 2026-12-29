@@ -1,4 +1,4 @@
-import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -47,6 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -54,6 +55,7 @@ import {
   sameRealmCallbacks,
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
@@ -81,8 +83,7 @@ export interface ExecScriptArgs {
   opts: {
     cwd: string;
     env?: Record<string, string>;
-    __fork?: boolean;
-    serialization?: NodeIpcSerialization;
+    ipc: NodeIpcSerialization | null;
   };
   io: ProcessIO;
   ownHandle: ProcessHandle;
@@ -414,8 +415,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       memoryUsage,
       cpuUsage,
+      hrtime: ownHrtime(),
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
+      title: NODE_PROCESS_IDENTITY.title,
       execPath: NODE_PROCESS_IDENTITY.execPath,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
@@ -467,7 +470,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
     let ipcHeld = false;
-    if (a.opts.__fork) {
+    const serialization = a.opts.ipc;
+    if (serialization !== null) {
       const holdIpc = (held: boolean) => () => {
         ipcHeld = held;
         lifecycleWake();
@@ -477,7 +481,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ref: holdIpc(true),
         unref: holdIpc(false),
       });
-      const serialization = a.opts.serialization ?? 'json';
       const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
         childProcess.emit('message', message, undefined),
       );
@@ -561,14 +564,20 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     const bindChildProcessBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
       const bound = { ...builtin };
-      for (const name of ['spawn', 'exec', 'fork', 'execSync'] as const) {
+      const forms = ['spawn', 'exec', 'execFile', 'fork', 'execSync', 'execFileSync', 'spawnSync'];
+      for (const name of forms) {
         const value = builtin[name];
         if (typeof value !== 'function') continue;
-        bound[name] = (...args: unknown[]) => {
+        // biome-ignore lint/complexity/useArrowFunction: Node's have a `prototype` and `new`.
+        const form = function (...args: unknown[]) {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
-          return name === 'execSync' ? result : trackOwnedChild(result, 'close');
+          return name.endsWith('Sync') ? result : trackOwnedChild(result, 'close');
         };
-        if (name === 'exec') definePromisified(name, bound.exec);
+        bound[name] = Object.defineProperties(form, {
+          name: { value: name },
+          length: { value: value.length },
+        });
+        if (name === 'exec' || name === 'execFile') definePromisified(name, bound[name]);
       }
       return bound;
     };
@@ -583,6 +592,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return zlib;
     };
     const childWeb = childWebStreams(getZlib);
+    // Its `constants` take a key of the program's.
+    let http2: Record<string, unknown> | undefined;
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:perf_hooks', perf.builtin],
@@ -595,6 +606,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('dns') === dns) {
+        const childDns = childDnsModule(withChildProcess);
+        overrides.set('node:dns', childDns);
+        overrides.set('node:dns/promises', childDns.promises);
+      }
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
       if (loadBuiltin('util') === utilModule)
         overrides.set('node:util', childUtilModule(childProcess));
@@ -628,6 +644,13 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
+          if (
+            id === 'node:http2' &&
+            loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
+          ) {
+            http2 ??= createHttp2();
+            return http2;
+          }
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };
@@ -640,9 +663,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           throw new TypeError('require specifier must be a string');
         const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
         const local = builtins.get(id);
-        if (local) return local;
-        if (isBuiltinSpecifier(specifier))
-          return loader ? loader.require(specifier) : loadBuiltin(specifier);
+        if (local || isBuiltinSpecifier(specifier))
+          return loader ? loader.require(specifier) : (local ?? loadBuiltin(specifier));
         throw new NotImplementedError(
           'child_process.same-realm.require',
           `same-realm child cannot require non-builtin ${specifier}`,

@@ -107,6 +107,36 @@ const ASSERT_REPORT = [
   ['❯ src/assert.test.ts:13:10'],
 ].map((lines) => lines.join('\n'));
 
+// Mocks of the project's own files: `vi.mock` finds the calling file by its stack.
+const TWICE = ["import { sum } from './sum';", 'export const twice = () => sum(1, 2) + sum(1, 2);'];
+const MOCKS = {
+  factory: [
+    "import { expect, test, vi } from 'vitest';",
+    "import { twice } from './twice';",
+    "vi.mock('./sum', () => ({ sum: () => 7 }));",
+    "test('factory', () => { expect(twice()).toBe(14); });",
+    "test('actual', async () => {",
+    "  const { sum } = await vi.importActual<typeof import('./sum')>('./sum');",
+    '  expect(sum(1, 2)).toBe(3);',
+    '});',
+  ],
+  automock: [
+    "import { expect, test, vi } from 'vitest';",
+    "import { sum } from './sum';",
+    "import { twice } from './twice';",
+    "vi.mock('./sum');",
+    "test('automock', () => {",
+    '  vi.mocked(sum).mockReturnValue(5);',
+    '  expect(twice()).toBe(10);',
+    '});',
+    "test('doMock', async () => {",
+    '  vi.resetModules();',
+    "  vi.doMock('./sum', () => ({ sum: () => 1 }));",
+    "  expect((await import('./twice')).twice()).toBe(2);",
+    '});',
+  ],
+};
+
 // Every `vite` dir anywhere under node_modules + the lock's vite entries.
 const TREE_PROBE = `node -e '${[
   'const fs=require("fs"),path=require("path");const found=[];',
@@ -262,6 +292,21 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
     expect(shown).toMatch(/Tests\s+3 failed \| 1 passed \(4\)/u);
     expect(await exitOf(page, 'rm src/assert.test.ts', 30_000)).toBe(0);
 
+    for (const [name, lines] of Object.entries({
+      'twice.ts': TWICE,
+      'factory.test.ts': MOCKS.factory,
+      'automock.test.ts': MOCKS.automock,
+    }))
+      expect(await exitOf(page, writeFile(`src/${name}`, lines), 30_000)).toBe(0);
+    for (const pool of ['forks', 'threads']) {
+      const mocks = await run(page, `vitest run --pool=${pool} mock factory`, 180_000);
+      expect(mocks.exitCode, mocks.output).toBe(0);
+      expect(mocks.output).toMatch(/Tests\s+4 passed \(4\)/u);
+    }
+    expect(
+      await exitOf(page, 'rm src/twice.ts src/factory.test.ts src/automock.test.ts', 30_000),
+    ).toBe(0);
+
     // Watch-mode ⚠️ boundary: with a non-TTY stdin bare `vitest` runs once (Node
     // `vitest < /dev/null`, evidence §Oracle — outside the claim). The terminal is a
     // TTY (ADR-0619), where vitest watches, so stdin is an empty file (no /dev/null).
@@ -360,7 +405,10 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       expect(dom.exitCode, dom.output).toBe(0);
       expect(dom.output).toMatch(/Tests\s+2 passed/u);
     }
-    await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
+    const covered = await run(page, 'vitest run --coverage', 180_000);
+    expect(covered.exitCode, covered.output).toBe(0);
+    expect(covered.output).toContain('Coverage report from v8');
+    expect(covered.output).toMatch(/Tests\s+2 passed/u);
     await expectCeiling(
       'vitest run --pool=vmThreads',
       'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',

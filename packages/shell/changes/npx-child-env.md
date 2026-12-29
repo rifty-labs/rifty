@@ -1,0 +1,1 @@
+- Local `npx` accepts the host's `npxContext` for the working directory and environment of an installed bin, including in `sh -c`. It looks for the program from the directory itself, not from the link that names it, and starts it there.

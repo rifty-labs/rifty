@@ -18,7 +18,7 @@
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import { downloadUrl } from './preview-download.ts';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
-import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
+import { type PreviewAddressOf, askedRedirect, redirectIntoPreview } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -87,6 +87,7 @@ export async function routePreview(
   transportErrorToken: string,
   addressOf: PreviewAddressOf,
   from: number | undefined,
+  credentials: RequestCredentials,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -121,12 +122,45 @@ export async function routePreview(
     );
   }
 
+  const ownUrl = new URL(request.url);
+  const post = (request: SerializedRequest, reply: MessagePort): void =>
+    client.postMessage(
+      {
+        type: SW_PREVIEW_REQUEST,
+        requestId: readiness.nextRequestId(),
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+        request,
+      },
+      [reply],
+    );
+  /** The server of a port answers it for its program: 204, or 502. */
+  const hasTls = (port: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) => resolve(data.status === 204);
+      const url = `https://localhost:${port}/`;
+      post({ port, url, method: 'HEAD', headers: {}, body: null }, port2);
+    });
+  const asked = askedRedirect(ownUrl, match.path);
+  const intoPreview = (response: Response, url: string): Promise<Response> =>
+    redirectIntoPreview(
+      response,
+      url,
+      async (port, tls) =>
+        (port === match.port ||
+          ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false)) &&
+        // What a page of a site with TLS asks for may have the site's scheme.
+        (!tls || (asked !== null && ownUrl.protocol === 'https:') || hasTls(port)),
+      addressOf,
+    );
+  if (asked) return intoPreview(asked, synthesizePreviewUrl('/', match.port));
+
   const channel = new MessageChannel();
   const bodyBytes =
     request.method === 'GET' || request.method === 'HEAD'
       ? null
       : new Uint8Array(await request.arrayBuffer());
-  const requestId = readiness.nextRequestId();
   const file = downloadUrl(request);
   const sent = new Headers(request.headers);
   // The frame that asks for a file sends a document's.
@@ -143,7 +177,7 @@ export async function routePreview(
   // scheme on both peers in lockstep.
   const serialised: SerializedRequest = {
     port: match.port,
-    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? new URL(request.url)).search}`,
+    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? ownUrl).search}`,
     method: request.method,
     headers,
     body: bodyBytes,
@@ -153,6 +187,7 @@ export async function routePreview(
       from,
       referrer: request.referrer,
       policy: request.referrerPolicy,
+      credentials,
     },
   };
 
@@ -214,23 +249,7 @@ export async function routePreview(
       }
       resolve(new Response(body, { status: data.status, statusText: data.statusText, headers }));
     };
-    client.postMessage(
-      {
-        type: SW_PREVIEW_REQUEST,
-        requestId,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        request: serialised,
-      },
-      [channel.port2],
-    );
+    post(serialised, channel.port2);
   });
-  return redirectIntoPreview(
-    response,
-    serialised.url,
-    async (port) =>
-      port === match.port ||
-      ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
-    addressOf,
-  );
+  return intoPreview(response, serialised.url);
 }

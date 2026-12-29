@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { childProgramEntries, childProgramFiles } from '../browser-unit/fixtures/child-programs.ts';
-import { servePublishedAssets } from '../browser-unit/fixtures/published-assets.ts';
 import { childProcessFiles } from './fixtures/child-process-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -26,6 +25,8 @@ const upstreamFiles = [
   'esbuild.wasm',
 ];
 
+/** They start no child. */
+const CHILDLESS = new Set(['auto-select-family.cjs', 'tls-classes.cjs', 'dns-resolve-failure.cjs']);
 const cases: {
   entry: string;
   persistence: 'preferred' | 'ephemeral';
@@ -35,6 +36,7 @@ const cases: {
   narrow?: boolean;
   guarded?: boolean;
   published?: boolean;
+  serviceWorker?: boolean;
 }[] = [
   ...[
     'parent.cjs',
@@ -67,10 +69,6 @@ const cases: {
   ...['parent.cjs', 'esbuild.cjs', ...childProgramEntries].map((entry) => ({
     entry,
     persistence: 'ephemeral' as const,
-    // Six children at once: from source each asks for some 550 modules, and Chromium refuses a
-    // page's requests past some 1350 outstanding (#1546). A host serves the published Worker. Not in
-    // the title: the row keeps its id, so a red again is #1546's.
-    published: entry === 'channel-ref.cjs',
   })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
@@ -82,6 +80,18 @@ const cases: {
     persistence: 'ephemeral' as const,
     narrow: true,
   })),
+  // Without `readwrite-unsafe` handles: the answers come through the Service Worker (ADR-0737 §6).
+  ...[
+    'parent.cjs',
+    'esbuild.cjs',
+    'errors.cjs',
+    'fs-signal.cjs',
+    'kill.cjs',
+    'nested.cjs',
+    'ended-parent.cjs',
+    'killed-writer.cjs',
+    'open-file.cjs',
+  ].map((entry) => ({ entry, persistence: 'ephemeral' as const, serviceWorker: true })),
 ];
 for (const {
   entry,
@@ -91,10 +101,11 @@ for (const {
   wrapper = false,
   narrow = false,
   guarded = false,
-  published = false,
+  serviceWorker = false,
 } of cases) {
-  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
+  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''}${serviceWorker ? ', answers by the Service Worker' : ''})`, async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(120_000);
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
@@ -124,9 +135,6 @@ for (const {
         body: JSON.stringify({ version: process.version, entry, ...oracle }),
         contentType: 'application/json',
       });
-      const publishedWorker = published
-        ? (await servePublishedAssets(page, undefined, false)).workers.noCoiToolchain
-        : null;
       await page.goto(
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
@@ -140,7 +148,7 @@ for (const {
           wrapper,
           narrow,
           guarded,
-          publishedWorker,
+          serviceWorker,
         }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
@@ -151,13 +159,13 @@ for (const {
               : {}),
             storage: { persistence },
             toolchain: {
-              workerUrl:
-                publishedWorker ??
-                (wrapper
-                  ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
-                  : guarded
-                    ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
-                    : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`),
+              workerUrl: wrapper
+                ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
+                : guarded
+                  ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
+                  : serviceWorker
+                    ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts`
+                    : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
             },
           });
           Reflect.set(globalThis, 'noCoiChildSandbox', sandbox);
@@ -195,7 +203,7 @@ for (const {
           wrapper,
           narrow,
           guarded,
-          publishedWorker,
+          serviceWorker,
         },
       );
       if (narrow) expect(observed.controlled).toBe(false);
@@ -208,6 +216,17 @@ for (const {
         stdout: oracle.stdout,
         stderr: oracle.stderr,
       });
+      // The way the answers came (ADR-0737): `wrapper` refuses the storage to the owner.
+      const byFile = await page.evaluate(async () => {
+        const top = (await navigator.storage.getDirectory()) as unknown as {
+          keys(): AsyncIterable<string>;
+        };
+        for await (const name of top.keys()) if (name === '.rifty-child-replies') return true;
+        return false;
+      });
+      expect(byFile).toBe(
+        browserName === 'chromium' && !serviceWorker && !wrapper && !CHILDLESS.has(entry),
+      );
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',
@@ -243,7 +262,7 @@ for (const coi of [false, true]) {
         await sandbox.fs.writeFile(
           '/children/child.cjs',
           `const { execSync, spawnSync } = require('node:child_process');
-for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' })])
+for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' }), () => spawnSync(process.execPath, ['x.cjs'])])
   try { call(); } catch (error) { console.log(error.name, error.feature, error.message.includes('kernelWorkers')); }`,
         );
         const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
@@ -253,8 +272,9 @@ for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cj
       }
     }, root);
     expect(stdout).toBe(
-      'NotImplementedError child_process.execSync false\n' +
-        'NotImplementedError child_process.spawnSync false\n',
+      ['execSync', 'spawnSync', 'spawnSync']
+        .map((form) => `NotImplementedError child_process.${form} false\n`)
+        .join(''),
     );
   });
 }
@@ -312,8 +332,8 @@ test('no SW refuses children while ordinary SDK functions remain usable', async 
       await sandbox.fs.writeFile(
         '/without-sw/probe.cjs',
         `
-try { require('node:child_process').spawn('node', ['child.cjs']); }
-catch(error) { console.log(error.name, error.feature); }
+require('node:child_process').spawn('node', ['child.cjs'])
+  .on('error', error => console.log(error.name, error.feature));
 `,
       );
       const project = sandbox.project({ root: '/without-sw' });

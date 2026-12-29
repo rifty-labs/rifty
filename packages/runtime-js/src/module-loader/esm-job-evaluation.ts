@@ -1,6 +1,7 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
+import { urlOfNoFile } from './data-url.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
@@ -324,20 +325,27 @@ function factoryArguments(
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
-  const metaResolve = (specifier: string, ...parent: unknown[]): string => {
-    if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
+  const metaResolve = (given: string, ...parent: unknown[]): string => {
+    const specifier = `${given}`;
+    if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
-    const dependency = locate(request.specifier, request.from);
-    return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
+    try {
+      const dependency = locate(request.specifier, request.from);
+      return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
+    } catch (error) {
+      // What is not there has one (`not-found-errors.ts`), and Node answers it.
+      const { url = urlOfNoFile(specifier) } = error as { url?: string };
+      if (url) return url;
+      throw error;
+    }
   };
   return [
     dynamicImport,
     importStatic,
     job.record.slots,
     importStatic,
-    () => rebuildExports(job.record),
     moduleUrl(resolved),
     dirname(resolved.id),
     resolved.id,

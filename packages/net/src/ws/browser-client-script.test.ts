@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PreviewCookies } from '../cross-realm/preview-cookies.ts';
+import { passSockets } from '../cross-realm/preview-socket-cookies.ts';
 import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import type { IncomingMessageFromFetch } from '../http/request.ts';
 import { createServer } from '../http/server.ts';
@@ -263,6 +265,25 @@ describe('webSocketBridgeClientScript', () => {
       expect(closeEvent.code).toBe(1006);
       expect(closeEvent.reason).toBe('');
     } finally {
+      restore();
+    }
+  });
+
+  it("connects by the browser's timers when the page's program has a fake clock", async () => {
+    const { win, restore } = installWindow();
+    const { setTimeout, clearTimeout } = globalThis;
+    try {
+      new Function(webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] }))();
+      Object.assign(globalThis, { setTimeout: () => 0, clearTimeout: () => {} });
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9022/missing');
+      const code = await new Promise((resolve) => {
+        ws.addEventListener('close', (e) => resolve((e as CloseEvent).code), { once: true });
+        setTimeout(resolve, 5_000, 'no answer');
+      });
+      expect(code).toBe(1006);
+    } finally {
+      Object.assign(globalThis, { setTimeout, clearTimeout });
       restore();
     }
   });
@@ -532,6 +553,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly url?: string;
     readonly protocols?: readonly string[];
     readonly headers?: readonly string[];
+    readonly tls?: boolean;
   }
 
   function ackingPeer(guestPort: number): {
@@ -692,6 +714,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       (peer as WebSocketUpgradeSocket).write(`${head}\r\n\r\n`);
     });
     await new Promise<void>((resolve) => server.listen(port, resolve));
+    const stopHost = passSockets(port, new PreviewCookies());
     // The script names its realm by it: a name of its own for each page, which keeps the lock.
     const random = vi.spyOn(Math, 'random').mockReturnValue(port / 65_536);
     const lock = REALM_LOCK_PREFIX + Math.random().toString(36).slice(2);
@@ -712,6 +735,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       grant,
       close(): void {
         grant();
+        stopHost();
         server.close();
         restore();
       },
@@ -735,6 +759,48 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       page.close();
     }
   });
+
+  it.each([0, 1_500])(
+    'lets a socket in, with the cookies, once the host has mounted its port: %d ms after the page asked',
+    async (late) => {
+      const port = 9052 + Number(late > 0);
+      const { win, restore } = installWindow({
+        hostname: 'localhost',
+        pathname: `/preview/${port}/`,
+      });
+      const upgrades: unknown[] = [];
+      const server = createServer();
+      server.on('upgrade', (request, peer) => {
+        const { headers } = request as IncomingMessageFromFetch;
+        upgrades.push(headers.cookie);
+        const head = switchingHead(String(headers['sec-websocket-key']), undefined);
+        (peer as WebSocketUpgradeSocket).write(`${head}\r\n\r\n`);
+      });
+      await new Promise<void>((resolve) => server.listen(port, resolve));
+      const frames = new BroadcastChannel(portChannelNameForPort(port));
+      const asked = new Promise((resolve) => {
+        const last = late ? 'probe' : 'open';
+        frames.onmessage = ({ data }) => data.type === last && resolve(undefined);
+      });
+      const cookies = new PreviewCookies();
+      cookies.set('a=1; HttpOnly', '/');
+      let stopHost = (): void => {};
+      try {
+        new Function(webSocketBridgeClientScript({ previewPort: port }))();
+        const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+        const came = openOrClose(new BrowserWebSocket(`ws://localhost:${port}/`));
+        await asked;
+        stopHost = passSockets(port, cookies);
+        await expect(came).resolves.toBe('open');
+        expect(upgrades).toEqual(['a=1']);
+      } finally {
+        stopHost();
+        frames.close();
+        server.close();
+        restore();
+      }
+    },
+  );
 
   it('tells no server of a socket closed before the lock came', async () => {
     const page = await pageWithoutLock(9047);
@@ -860,8 +926,9 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         ws.close();
       }
       const headers = ['Origin', 'http://localhost:9042'];
+      // The scheme of the site: it tells nothing of the server.
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers, tls: false }),
       ]);
       expect(other.opens).toEqual([
         expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
@@ -873,52 +940,55 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('refuses `wss:` on a site without TLS: no server of a project has it', async () => {
+  // webpack-dev-server writes it into its client with `--server-type https`.
+  it('tells the server of `wss:` on a site without TLS', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9046/' });
-    const peer = ackingPeer(9046);
+    const [own, other] = [ackingPeer(9046), ackingPeer(9056)];
 
     try {
       new Function(webSocketBridgeClientScript({ previewPort: 9046 }))();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
-      for (const url of ['wss://localhost:9046/', 'wss://localhost:5174/']) {
+      for (const url of ['wss://localhost:9046/ws', 'wss://localhost:9056/ws']) {
         const ws = new BrowserWebSocket(url);
-        const told: string[] = [];
-        ws.addEventListener('error', () => told.push('error'));
-        const closed = new Promise<number>((resolve) =>
-          ws.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
-        );
-        expect(await closed).toBe(1006);
-        expect(told).toEqual(['error']);
+        await expect(openOrClose(ws), url).resolves.toBe('open');
+        ws.close();
       }
-      expect(peer.opens).toEqual([]);
+      expect(own.opens).toMatchObject([{ url: 'ws://localhost:9046/ws', tls: true }]);
+      expect(other.opens).toMatchObject([{ url: 'ws://localhost:9056/ws', tls: true }]);
     } finally {
-      peer.close();
+      own.close();
+      other.close();
       restore();
     }
   });
 
-  it('bridges the full loopback family like the http server predicate (127/8, [::1], 0.0.0.0)', async () => {
+  it('bridges every host that is the project itself, by the rule of a request (loopbackHost)', async () => {
     const { win, restore } = installWindow({
       hostname: 'rifty.example',
       pathname: '/preview/9044/',
     });
     const peer = ackingPeer(9054);
+    const urls = [
+      'localhost',
+      'localhost.',
+      '127.0.0.5',
+      '0.0.0.0',
+      '[::1]',
+      '[::]',
+      '[::ffff:0:0]',
+    ].map((host) => `ws://${host}:9054/a`);
 
     try {
       const script = webSocketBridgeClientScript({ previewPort: 9044 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
-      for (const url of ['ws://127.0.0.5:9054/a', 'ws://[::1]:9054/b', 'ws://0.0.0.0:9054/c']) {
+      for (const url of urls) {
         const ws = new BrowserWebSocket(url);
         await expect(openOrClose(ws), url).resolves.toBe('open');
         ws.close();
       }
-      expect(peer.opens.map((f) => f.url)).toEqual([
-        'ws://127.0.0.5:9054/a',
-        'ws://[::1]:9054/b',
-        'ws://0.0.0.0:9054/c',
-      ]);
+      expect(peer.opens.map((f) => f.url)).toEqual(urls);
     } finally {
       peer.close();
       restore();

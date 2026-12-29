@@ -4,8 +4,10 @@
  * `-c <line>` runs the line in a fresh shell with this command's cwd, env and stdio.
  */
 import type { FsSync } from '@riftydev/vfs';
-import { openShFile, readShFile } from '../sh-file.ts';
+import { bashInvocation } from '../bash-program.ts';
+import { checkShFile } from '../sh-file.ts';
 import { type ShLine, fileArgv, parseShInvocation } from '../sh-invocation.ts';
+import { openShFile, readShFile } from '../sh-open.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 type Run = (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;
@@ -17,10 +19,20 @@ export function shFileHere(fileSystem: () => FsSync, runLine: RunLine): Run {
     const invocation = parseShInvocation([first, ...rest]);
     if (invocation.kind !== 'file') throw new Error(`sh file: ${first}`);
     const { file, args, options } = invocation;
-    const text = readShFile(ctx.fileSystem ?? fileSystem(), file, ctx.cwd);
-    if (typeof text === 'string') return runLine(text, { zero: file, params: args, options }, ctx);
-    ctx.stderr.write(text.message);
-    return text.code;
+    const read = readShFile(ctx.fileSystem ?? fileSystem(), file, ctx.cwd);
+    if ('text' in read) return runLine(read.text, { zero: file, params: args, options }, ctx);
+    ctx.stderr.write(read.message);
+    return read.code;
+  };
+}
+
+export function bashCmd(runLine: RunLine): ShellCommand {
+  return async (args, ctx) => {
+    const name = ctx.argv0 ?? 'bash';
+    const invocation = bashInvocation(args, ctx.executable!, name, ctx.env);
+    if (invocation.line !== undefined) return runLine(invocation.line, invocation, ctx);
+    ctx.stderr.write(`${name}: -c: option requires an argument\n`);
+    return 2;
   };
 }
 
@@ -35,12 +47,14 @@ export function shCmd(execSh: Run, fileSystem: () => FsSync, runLine: RunLine): 
     const { file } = invocation;
     // dash names its diagnostics by its argv[0].
     const name = ctx.argv0 ?? 'sh';
-    const failed = openShFile(ctx.fileSystem ?? fileSystem(), name, file, ctx.cwd);
-    if (failed === undefined) {
+    const fs = ctx.fileSystem ?? fileSystem();
+    const opened = openShFile(fs, name, file, ctx.cwd);
+    if ('path' in opened) {
+      checkShFile(opened.path, fs.readFileBytesSync(opened.path));
       const [zero, ...rest] = fileArgv(invocation, args);
       return execSh(zero!, rest, ctx);
     }
-    ctx.stderr.write(failed.message);
-    return failed.code;
+    ctx.stderr.write(opened.message);
+    return opened.code;
   };
 }

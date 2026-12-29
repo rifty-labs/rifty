@@ -50,7 +50,7 @@ function inherited(env: Record<string, string>): Entry[] {
  * stays out until stash recovery works. core.abbrev acts in `log`, `rev-parse` and `commit`: simple-git commits with it.
  */
 const READ = new Set(
-  `user.name user.email core.abbrev core.hookspath core.quotepath init.defaultbranch
+  `user.name user.email core.abbrev core.filemode core.hookspath core.quotepath init.defaultbranch
   advice.detachedhead advice.ignoredhook advice.nestedtag
   log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit
   checkout.guess push.default push.autosetupremote merge.ff pull.ff pull.rebase http.corsproxy`.split(
@@ -59,10 +59,10 @@ const READ = new Set(
 );
 /** The value that asks for what rifty does anyway. */
 const ONLY: Readonly<Record<string, boolean | RegExp>> = {
+  'apply.whitespace': /^(?:warn|nowarn)$/,
   'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
   'branch.autosetupmerge': /^(?:simple|true|yes|on|1|false|no|off|0|)$/i,
   'core.autocrlf': false,
-  'core.filemode': true,
   'core.fsmonitor': false,
   'core.ignorecase': false,
   // No Windows paths here, and no other owner of files.
