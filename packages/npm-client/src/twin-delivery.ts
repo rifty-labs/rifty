@@ -209,7 +209,8 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         await flush(dir);
         throw refused;
       }
-      if (said === 'unsettled') void follow(key, dir);
+      // A store that is gone by then has nothing to take away, and its own writes tell of it.
+      if (said === 'unsettled') follow(key, dir).catch(() => {});
     }
     session.signal.throwIfAborted();
     return root;

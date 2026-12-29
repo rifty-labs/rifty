@@ -107,7 +107,7 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
   const dispatcher = new SyncRpcDispatcher();
   const hits: string[] = [];
   let serving = () => {};
-  installProjectTwins(
+  const closeTwins = installProjectTwins(
     dispatcher,
     project.projectRoot,
     authority,
@@ -129,6 +129,7 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
     catalog,
     main,
     hits,
+    closeTwins,
     load: () =>
       dispatcher.dispatch({
         method: 'twin.ensure',
@@ -287,3 +288,39 @@ it('downloads again after the page ended in the middle of the write', async () =
   expect(await failed(two.fsSync)).toBe(0);
   await two.leave();
 });
+
+it.each(['the project closes', 'the store is taken away'] as const)(
+  'leaves no unhandled rejection when %s before the late refusal',
+  async (event) => {
+    const unhandled: unknown[] = [];
+    const heard = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', heard);
+    try {
+      const files = disk();
+      const one = await page(files, 30);
+      one.onTarball(files.pause);
+      const path = await one.load();
+      const removals = vi.spyOn(one.fsSync, 'rmSync');
+      if (event === 'the project closes') await one.closeTwins();
+      else
+        removals.mockImplementation(() => {
+          throw new DOMException('the store was closed', 'InvalidStateError');
+        });
+      files.limit(1024 * 1024);
+      files.resume();
+      await one.fsSync.fence();
+      if (event === 'the store is taken away')
+        await vi.waitFor(() => expect(removals).toHaveBeenCalled());
+      // Unhandled rejections are told after the microtasks of a turn.
+      for (let turn = 0; turn < 5; turn++) await new Promise((next) => setImmediate(next));
+      expect(unhandled).toEqual([]);
+      // A closed session touches nothing: the project's storage may be another's by now.
+      if (event === 'the project closes') expect(removals).not.toHaveBeenCalled();
+      expect(one.fsSync.existsSync(path)).toBe(true);
+      removals.mockRestore();
+      one.fsSync.closeAll();
+    } finally {
+      process.off('unhandledRejection', heard);
+    }
+  },
+);
