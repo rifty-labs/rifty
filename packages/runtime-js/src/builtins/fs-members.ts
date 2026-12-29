@@ -132,20 +132,22 @@ export function glob(pattern: unknown, options: unknown, callback?: unknown): vo
   const all = allOf(newGlob(pattern, o).glob());
   (owner ? hold(all, false, owner) : all).then((found) => call(null, found), call);
 }
-/** `fs.promises.glob` of the process `ownerOf` names: a same-realm child's loop waits for each step. */
+/**
+ * `fs.promises.glob` of the process `ownerOf` names: a same-realm child's loop waits for each step.
+ * A method: a bundler renames a function called as this module's `glob` is, and its `name` shows.
+ */
 export const globOf = (ownerOf?: () => SameRealmCallbacks | undefined) =>
-  async function* glob(
-    pattern: unknown,
-    options?: unknown,
-  ): AsyncGenerator<unknown, void, unknown> {
-    const found = newGlob(pattern, options).glob() as AsyncGenerator<unknown, void, unknown>;
-    const owner = ownerOf?.();
-    if (owner) {
-      const next = found.next.bind(found);
-      found.next = () => hold(next(), false, owner);
-    }
-    yield* found;
-  };
+  ({
+    async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
+      const found = newGlob(pattern, options).glob() as AsyncGenerator<unknown, void, unknown>;
+      const owner = ownerOf?.();
+      if (owner) {
+        const next = found.next.bind(found);
+        found.next = () => hold(next(), false, owner);
+      }
+      yield* found;
+    },
+  }).glob;
 /** `ArrayFromAsync`, which Chromium 108 lacks. */
 async function allOf(found: AsyncIterable<unknown>): Promise<unknown[]> {
   const all: unknown[] = [];
