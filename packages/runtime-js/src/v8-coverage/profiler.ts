@@ -40,6 +40,8 @@ const FIRST: EsmEdit[] = [{ start: 0, end: 1, open: 'ª', close: '' }];
 const scripts = new Map<string, Script>();
 let used = 0;
 let ids = 0;
+/** At a start of what is started: V8 counts the calls anew, and goes on with the blocks. */
+let before: Float64Array | undefined;
 
 function edits(text: string, file: string, module: boolean, head = 0): CoverageEdits | undefined {
   const source = head ? text.slice(head, -3) : text;
@@ -80,7 +82,7 @@ function edits(text: string, file: string, module: boolean, head = 0): CoverageE
       cell.k = grown;
     }
     scripts.set(key, script);
-    // Imports or comments alone: no statement of it could count.
+    // Of imports alone, say. A function's body of nothing V8 leaves out.
     if (plan.silent && !head) cell.k[script.base] = 1;
   }
   if (source.length > 0) installMark(text, FIRST);
@@ -92,9 +94,12 @@ function edits(text: string, file: string, module: boolean, head = 0): CoverageE
 
 /** `of`: the process it measures. */
 export function startPreciseCoverage(of?: object): void {
-  // As V8's: counted anew from here.
+  if (coverage.edits) {
+    before = cell.k.slice();
+    return;
+  }
+  before = undefined;
   if (scripts.size > 0) for (const { ran } of scripts.values()) ran.clear();
-  if (coverage.edits) return void cell.k.fill(0);
   coverage.of = of;
   coverage.counted = true;
   // A script of an earlier measurement may still run, with the places it was compiled with.
@@ -129,10 +134,11 @@ export function startPreciseCoverage(of?: object): void {
 export function takePreciseCoverage(): ScriptCoverage[] {
   const result: ScriptCoverage[] = [];
   for (const { id, url, base, functions, ran } of scripts.values()) {
-    const covered = collectCoverage(functions, cell.k, base, ran);
+    const covered = collectCoverage(functions, cell.k, base, ran, before);
     if (covered.length > 0) result.push({ scriptId: `${id}`, url, functions: covered });
   }
   cell.k.fill(0);
+  before = undefined;
   return result;
 }
 

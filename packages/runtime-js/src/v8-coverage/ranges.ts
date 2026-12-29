@@ -38,7 +38,7 @@ export interface CoveragePlan {
   readonly edits: CoverageEdits;
   readonly functions: readonly CoveredFunction[];
   readonly counters: number;
-  /** No statement stands in it. */
+  /** Nothing in it could count. */
   readonly silent: boolean;
 }
 
@@ -83,9 +83,11 @@ export function planCoverage(
   };
   /** What a `break` here may leave, and whether one does. */
   const targets: { readonly label?: string; left: boolean }[] = [];
-  /** A `continue` in the innermost loop; one for a label, whose loop is not looked for. */
+  /** A `continue` in the innermost loop, and those for a label. */
   let again = false;
-  let named = false;
+  const named = new Set<string>();
+  /** The labels right before the statement being read. */
+  let labels: readonly string[] = [];
   const leaving = (label: string | undefined, read: () => void): boolean => {
     const target = { ...(label !== undefined && { label }), left: false };
     targets.push(target);
@@ -156,11 +158,18 @@ export function planCoverage(
   const edge = source.includes(EDGE) ? '' : EDGE;
   const inserted = (text: string): string => text && `${edge}${text}${edge}`;
   const wrap = (start: number, end: number, open: string, close: string, to = outer): void => {
-    to.push({ start, end, open: inserted(open), close: inserted(close) });
+    // The rewriting of an async generator gives a bare `yield` its operand.
+    const list = source.slice(start, end) === 'yield' ? outer : to;
+    list.push({ start, end, open: inserted(open), close: inserted(close) });
   };
   const slot = (start: number, end: number): number => {
     if (dead === 0) own.slots.push({ start, end, at: counters });
     return counters++;
+  };
+  const drop = (at: number): void => {
+    const { slots } = own;
+    const place = slots.findIndex((slot) => slot.at === at);
+    if (place >= 0) slots.splice(place, 1);
   };
   const claim = (position: number): boolean => {
     if (claimed.has(position)) return false;
@@ -224,6 +233,8 @@ export function planCoverage(
 
   /** Whether what follows it is never reached, as V8 sees it. */
   function statement(node: Node, last: boolean): boolean {
+    const mine = labels;
+    labels = [];
     if (/^(?:Expression|Return|Throw)Statement$|^VariableDeclaration$/.test(node.type)) ends(node);
     switch (node.type) {
       case 'EmptyStatement':
@@ -268,7 +279,7 @@ export function planCoverage(
             : undefined;
         const never = known === false && node.type !== 'DoWhileStatement';
         expression(node.test);
-        unreached(never, () => expression(node.update));
+        unreached(never && !blocked, () => expression(node.update));
         const held = again;
         again = false;
         let ended = false;
@@ -280,9 +291,15 @@ export function planCoverage(
           !left &&
           // V8 leaves a loop with a binding for each round by a jump of its own.
           ((known === true && !rounds) ||
-            (node.type === 'DoWhileStatement' && ended && !again && !named));
+            (node.type === 'DoWhileStatement' &&
+              ended &&
+              !again &&
+              !mine.some((label) => named.has(label))));
         again = held;
-        if (!continues) return over;
+        for (const label of mine) named.delete(label);
+        // Of one never entered V8 compiles no round to count.
+        if (rounds && never) drop(round);
+        if (!continues || (rounds && never)) return over;
         const less = `${mark}.k[${base + rest}]--`;
         // V8 goes past the count of what follows.
         if (node.type === 'ForInStatement')
@@ -316,7 +333,7 @@ export function planCoverage(
           if (target) target.left = true;
         }
         if (node.type === 'ContinueStatement' && dead === 0) {
-          if (node.label) named = true;
+          if (node.label) named.add(node.label.name);
           else again = true;
         }
         expression(node.argument);
@@ -373,6 +390,7 @@ export function planCoverage(
       }
       case 'LabeledStatement': {
         let over = false;
+        labels = [...mine, node.label.name];
         const left = leaving(node.label.name, () => {
           over = statement(node.body, last);
         });
@@ -385,7 +403,10 @@ export function planCoverage(
         statement(node.body, false);
         return false;
       case 'ExpressionStatement':
-        expression(node.expression);
+        // The operand the rewriting gives it ends in a `;` of its own.
+        if (node.expression.type === 'YieldExpression' && node.end === node.start + 5) {
+          if (claim(node.end)) wrap(node.start, node.end, '', `;${count(slot(node.end, -1))};`);
+        } else expression(node.expression);
         return false;
       default:
         visit(node);
@@ -450,8 +471,7 @@ export function planCoverage(
             node.end,
             `${called.has(node) ? '(0,' : ''}new(${mark}.j)(${base + slot(position, -1)},`,
             `)?.${'ª'}${called.has(node) ? ')' : ''}`,
-            // The rewriting of an async generator gives a bare `yield` its operand.
-            node.argument ? inner : outer,
+            inner,
           );
         visit(node.argument);
         return;
@@ -710,6 +730,11 @@ export function planCoverage(
   const first = program.body.find(({ type }: Node) => type !== 'ImportDeclaration');
   if (directive) wrap(directive.start, directive.end, '', `;${counts(own.at)}`);
   else if (first) wrap(first.start, first.end, counts(own.at), '');
-  list(program.body, true);
-  return { edits: [outer, inner], functions, counters, silent: !directive && !first };
+  // Comments alone.
+  const start = source.startsWith('#!') ? source.search(/[\n\r\u2028\u2029]|$/) + 1 : 0;
+  const silent =
+    !directive && !first && (options.sourceType === 'module' || start >= source.length);
+  if (silent || first || directive) list(program.body, true);
+  else wrap(start, source.length, counts(own.at), '');
+  return { edits: [outer, inner], functions, counters, silent };
 }

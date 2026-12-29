@@ -91,12 +91,16 @@ function rangesOf(root: Block, slots: Block[]): Block[] {
   return blocks;
 }
 
-/** `ran`: the functions that ever ran, kept from one take to the next. */
+/**
+ * `ran`: the functions that ever ran, kept from one take to the next. `before`: the counters whose
+ * calls are not told for themselves.
+ */
 export function collectCoverage(
   functions: readonly CoveredFunction[],
   counters: ArrayLike<number>,
   base: number,
   ran: Set<CoveredFunction>,
+  before?: ArrayLike<number>,
 ): FunctionCoverage[] {
   const nesting: Block[] = [];
   const result: FunctionCoverage[] = [];
@@ -122,7 +126,8 @@ export function collectCoverage(
       : [];
     while (nesting.length > 0 && (nesting[nesting.length - 1] as Block).end <= root.start)
       nesting.pop();
-    if (root.count === 0 && !nesting[nesting.length - 1]?.count && blocks.length === 0) continue;
+    const called = root.count > (before?.[base + covered.at] ?? 0);
+    if (!called && !nesting[nesting.length - 1]?.count && blocks.length === 0) continue;
     nesting.push(root);
     result.push({
       functionName: covered.name,
