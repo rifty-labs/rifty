@@ -72,6 +72,8 @@ interface CjsLoadState {
   source?: string | undefined;
   /** Node keeps the source with the module: `load` hooks gave it, or it was read ahead. */
   kept?: boolean;
+  /** The source is what `import` read, before the file was known to run as the process's main. */
+  imported?: boolean;
 }
 
 export interface HookedLoadingSeams {
@@ -352,7 +354,7 @@ export function createHookedLoading(
       if (format != null && !(FORMAT_KIND[format] || isTypeScriptFormat(format)))
         throw new ERR_UNKNOWN_MODULE_FORMAT(format, filenameToUrl(path));
       const twin = resolver.hasTwins ? resolver.readResolved(path) : undefined;
-      const own = twin?.twinCandidate ? twin.source : seams.mainSource(path);
+      const own = seams.mainSource(path) ?? (twin?.twinCandidate ? twin.source : undefined);
       const source = own ?? new TextDecoder('utf-8', { ignoreBOM: true }).decode(readBytes(path));
       return { source, format };
     };
@@ -593,7 +595,7 @@ export function createHookedLoading(
       });
       if (at.protocol === 'node:') return result(context.format ?? 'builtin', null);
       if (at.protocol === 'data:') {
-        const { bytes, format } = readDataUrl(from);
+        const { bytes, format } = readDataUrl(at.href);
         return result(context.format ?? format ?? null, Buffer.from(bytes));
       }
       const path = urlToPath(from);
@@ -636,7 +638,7 @@ export function createHookedLoading(
 
   const importedText = (kind: ModuleKind, text: string): string => {
     if (kind === 'json') return withoutBom(text);
-    return kind === 'esm' ? withoutBom(text).replace(/^#![^\n]*/, '') : text;
+    return kind === 'esm' ? withoutBom(text).replace(/^#![^\n\r\u2028\u2029]*/, '') : text;
   };
 
   const readText = (path: string): string => new TextDecoder().decode(readBytes(path));
@@ -682,7 +684,7 @@ export function createHookedLoading(
         state.format = json ? 'json' : requireFormatByName(filename, type);
       }
       const { source, format } = readState(state, filename);
-      const text = source as string;
+      const text = (state.imported && seams.mainSource(filename)) || (source as string);
       return { source: format === 'json' ? withoutBom(text) : text, format: format ?? undefined };
     },
     importedExtensions(resolved) {
@@ -696,7 +698,7 @@ export function createHookedLoading(
           const script = source.replace(/^\uFEFF?#!.*/, '');
           compileCjsSource(module, script, filename, deps);
         } else {
-          states.set(module, { source, format: 'commonjs' });
+          states.set(module, { source, format: 'commonjs', imported: true });
           const key = registeredExtension(filename, deps);
           (deps.extensions[key] as CjsExtensionHook).call(deps.extensions, module, filename);
         }
@@ -704,7 +706,7 @@ export function createHookedLoading(
       return Object.assign(Object.create(null), { '.js': run });
     },
     importedOptions({ id, source }) {
-      readAhead.set(id, { source });
+      readAhead.set(id, { source, imported: true });
       return { __proto__: null, shouldSkipModuleHooks: true };
     },
     reexport(specifier, from) {

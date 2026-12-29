@@ -1,7 +1,7 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
-import { dataUrlHref, isDataUrl } from './data-url.ts';
+import { urlOfNoFile } from './data-url.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
@@ -328,8 +328,8 @@ function factoryArguments(
   const metaResolve = (given: string, ...parent: unknown[]): string => {
     const specifier = `${given}`;
     if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
-    if (hasURLScheme(specifier, 'node')) return specifier;
-    if (isDataUrl(specifier)) return dataUrlHref(specifier);
+    const url = hasURLScheme(specifier, 'node') ? specifier : urlOfNoFile(specifier);
+    if (url !== undefined) return url;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
     try {

@@ -40,7 +40,7 @@ await generateHostScript({
   entry: 'module-loader/hooked-loading.ts',
   exported: 'createHookedLoading',
   host: HOST,
-  globals: ['Error', 'Map', 'RangeError', 'Set', 'TypeError', 'WeakMap'],
+  globals: ['Error', 'Map', 'Set', 'TypeError', 'WeakMap'],
   assetUrl: 'moduleHooksAssetUrl',
   sourceURL: 'node:internal/modules/customization_hooks',
   generator: 'generate-module-hooks.mjs',

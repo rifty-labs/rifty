@@ -1,13 +1,16 @@
 /** The directories a package is looked for in. */
 import { basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 
 /** Node 24.16.0 `Module._initPaths`: where `require` looks for a package behind every `node_modules`. */
 export function readGlobalPaths(): string[] {
-  const { env, execPath } = globalThis.process;
-  const paths = [joinPath(execPath, '../../lib/node')];
-  if (env.HOME) paths.unshift(`${env.HOME}/.node_modules`, `${env.HOME}/.node_libraries`);
-  if (env.NODE_PATH) paths.unshift(...env.NODE_PATH.split(':').filter(Boolean));
+  // A host's own page runs the loader without a `process`.
+  const { env, execPath } = (globalThis.process as Partial<NodeJS.Process> | undefined) ?? {};
+  const paths = execPath ? [resolve(execPath, '../../lib/node')] : [];
+  const { HOME, NODE_PATH } = env ?? {};
+  if (HOME) paths.unshift(resolve(HOME, '.node_modules'), resolve(HOME, '.node_libraries'));
+  if (NODE_PATH) paths.unshift(...NODE_PATH.split(':').filter(Boolean));
   return paths;
 }
 

@@ -22,13 +22,14 @@ Module.globalPaths.push(process.cwd() + '/late');
 tell('pushed', () => require('late'));
 process.chdir('sub');
 tell('after chdir', () => require('relative'));
+tell('home after chdir', () => require('home2'));
 import('file').catch((error) => console.log('import', error.code));
 `;
 
 export default {
   kind: 'child-worker',
   cwd: '/project',
-  expectedPhysicalWorkers: 3,
+  expectedPhysicalWorkers: 5,
   setup: {
     files: {
       'project/main.cjs': PRINT,
@@ -47,6 +48,8 @@ export default {
       'project/other/relative.js': "module.exports = 'from the first directory';",
       'project/sub/other/relative.js': "module.exports = 'from the present one';",
       'project/home/.node_modules/home.js': "module.exports = 'of the home';",
+      'project/home/.node_modules/home2.js': "module.exports = 'of the home as it was';",
+      'project/sub/home/.node_modules/home2.js': "module.exports = 'of another home';",
       'project/home/.node_libraries/libraries.js': "module.exports = 'libraries';",
     },
   },
@@ -54,7 +57,7 @@ export default {
     const { spawn } = require('node:child_process');
     (async () => {
       const cwd = process.cwd();
-      for (const env of [{}, { NODE_PATH: '' }, { NODE_PATH: ':' + cwd + '/extra::./other', HOME: cwd + '/home' }]) {
+      for (const env of [{}, { NODE_PATH: '' }, { NODE_PATH: ':' + cwd + '/extra::./other', HOME: cwd + '/home' }, { HOME: 'home' }, { HOME: cwd + '/sub/../home/' }]) {
         const { NODE_PATH, HOME, ...rest } = process.env;
         const child = spawn('node', ['main.cjs'], { env: { ...rest, ...env } });
         let out = '';

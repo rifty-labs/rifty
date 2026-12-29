@@ -1,5 +1,5 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModuleLoader } from './loader.ts';
 import { preloadTsconfigPaths } from './tsconfig-preload.ts';
 
@@ -100,6 +100,21 @@ describe('resolver file: URL imports', () => {
       plain: 'plainbase',
       fileUrl: 'MODULE_NOT_FOUND',
     });
+  });
+
+  it('works in a host page, which has no `process`', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/app/a.cjs': "try { require('b'); } catch (e) { module.exports = e.code; }",
+    });
+    vi.stubGlobal('process', undefined);
+    try {
+      expect(createModuleLoader(vfs, { cwd: '/app' }).require('/app/a.cjs')).toBe(
+        'MODULE_NOT_FOUND',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(['data:', 'DaTa:'])(

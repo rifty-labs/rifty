@@ -6,7 +6,9 @@ import { isBuiltinSpecifier, primordials } from '@riftydev/io';
 import { URLConstructor } from '../internal/posix-file-url.ts';
 import {
   ERR_INVALID_URL,
+  ERR_UNKNOWN_BUILTIN_MODULE,
   ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
   ERR_UNSUPPORTED_RESOLVE_REQUEST,
 } from './module-url-errors.ts';
 import { type ModuleKind, type ResolvedModule, moduleTexts } from './resolved-module-read.ts';
@@ -18,9 +20,17 @@ const decodeBase64 = globalThis.atob;
 export type DataFormat = 'module' | 'json' | 'wasm';
 const KINDS: Record<DataFormat, ModuleKind> = { module: 'esm', json: 'json', wasm: 'wasm' };
 
-export const isDataUrl = (specifier: string): boolean => exec(/^[\0- ]*data:/i, specifier) !== null;
+/** As the URL parser reads it: with blanks before, line ends inside. */
+const isDataUrl = (specifier: string): boolean =>
+  exec(/^[\0- ]*d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:/i, specifier) !== null;
 
-export const dataUrlHref = (specifier: string): string => new URLConstructor(specifier).href;
+/** The URL a module's own `resolve` answers without a look: one of no file, a builtin's as it is written. */
+export function urlOfNoFile(specifier: string): string | undefined {
+  if (isBuiltinSpecifier(specifier) || !URLConstructor.canParse(specifier)) return undefined;
+  const { protocol, href } = new URLConstructor(specifier);
+  if (protocol === 'node:') return specifier;
+  return protocol === 'file:' ? undefined : href;
+}
 
 /** The bytes and the format of `url`; a type no loader reads is refused by {@link dataUrlModule}. */
 export function readDataUrl(url: string): {
@@ -43,15 +53,12 @@ export function readDataUrl(url: string): {
     bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
   }
   const mime = exec(/^([^/]+\/[^;,]+)/, head)?.[1] ?? null;
-  const type = mime?.trim().toLowerCase();
-  const format =
-    type === 'text/javascript' || type === 'application/javascript'
-      ? 'module'
-      : type === 'application/json'
-        ? 'json'
-        : type === 'application/wasm'
-          ? 'wasm'
-          : undefined;
+  // Node takes the type from the path: behind a `?` there is none.
+  const type = exec(/\?/, head) ? null : mime;
+  let format: DataFormat | undefined;
+  if (type === 'application/json') format = 'json';
+  else if (type === 'application/wasm') format = 'wasm';
+  else if (type && exec(/^\s*(?:text|application)\/javascript\s*$/i, type)) format = 'module';
   return { bytes, format, mime };
 }
 
@@ -75,14 +82,19 @@ function percentDecoded(text: string): Uint8Array<ArrayBuffer> {
  */
 export function dataUrlImport(specifier: string, importer: string): ResolvedModule | undefined {
   if (isDataUrl(specifier)) {
-    const url = dataUrlHref(specifier);
+    const url = new URLConstructor(specifier).href;
     const { bytes, format, mime } = readDataUrl(url);
     if (format === undefined) throw new ERR_UNKNOWN_MODULE_FORMAT(mime, url);
     const { raw, compiled } = moduleTexts(bytes);
     const kind = KINDS[format];
     return { id: url, url, kind, source: kind === 'esm' ? compiled : raw, packageRoot: null };
   }
-  if (!isDataUrl(importer) || isBuiltinSpecifier(specifier) || URLConstructor.canParse(specifier))
+  if (!isDataUrl(importer) || isBuiltinSpecifier(specifier) || exec(/^node:/, specifier))
     return undefined;
-  throw new ERR_UNSUPPORTED_RESOLVE_REQUEST(specifier, importer);
+  if (!URLConstructor.canParse(specifier))
+    throw new ERR_UNSUPPORTED_RESOLVE_REQUEST(specifier, importer);
+  const { protocol } = new URLConstructor(specifier);
+  if (protocol === 'file:') return undefined;
+  if (protocol === 'node:') throw new ERR_UNKNOWN_BUILTIN_MODULE(specifier);
+  throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(protocol);
 }

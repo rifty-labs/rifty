@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { importNodeMain } from '../builtins/node-entry-main.ts';
+import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
 import { createModuleLoader } from './loader.ts';
 import {
   type TwinRedirectEvent,
@@ -550,6 +551,42 @@ it('replaces only the CommonJS main through the standard hook factory', async ()
   });
   expect(main?.exports).toBe('replaced:original');
   expect(seen).toEqual(['/app/install.js /app']);
+});
+
+it.each([
+  ['a preload', []],
+  ['an `--import`ed module', ['./hooks.js']],
+])('has the main override under the load hooks of %s', async (_, imports) => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original";',
+      'hooks.js': `require('node:module').registerHooks({ resolve: (name, context, next) => next(name, context) });`,
+    },
+  );
+  const loader = createModuleLoader(vfs, {
+    cwd: '/app',
+    twinSubstitution: twins({
+      catalogue: [],
+      ensureTwin: () => null,
+      mainSource: (_fs, id) =>
+        id.endsWith('/install.js') ? 'module.exports = "replaced";' : undefined,
+    }),
+  });
+  loader.require('/app/hooks.js', '/app');
+  let main: { exports: unknown } | undefined;
+  installNodeStartupOptions(new Map([['--import', imports]]));
+  try {
+    await importNodeMain(loader, '/app/install.js', '/app/install.js', (module) => {
+      main = module;
+    });
+  } finally {
+    installNodeStartupOptions(new Map());
+  }
+  expect(main?.exports).toBe('replaced');
 });
 
 it('keeps the provider receiver and leaves a main that compiles another file alone', async () => {

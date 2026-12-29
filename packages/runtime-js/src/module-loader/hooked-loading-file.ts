@@ -46,7 +46,7 @@ const { SafeMap } = primordials;
 /** The file's `sourceURL`. */
 const NODE_FILE = 'node:internal/modules/customization_hooks';
 // Before a program can replace them.
-const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
+const globals = { Error, Map, Set, TypeError, WeakMap };
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = () => ({
   ...globals,
