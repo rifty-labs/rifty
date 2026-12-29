@@ -117,9 +117,7 @@ const FIXED: Strings = { bcryptjs: '3.0.3' };
 const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
   name === 'sass-embedded'
     ? spec !== VERSIONS[name]![0]
-    : tier === 'no-coi' &&
-      /^(esbuild|lightningcss)$/.test(name) &&
-      !spec.endsWith(VERSIONS[name]![0]);
+    : tier === 'no-coi' && name === 'lightningcss' && !spec.endsWith(VERSIONS[name]![0]);
 
 interface Row {
   readonly title: string;
