@@ -11,16 +11,6 @@ const triggers = /* @__PURE__ */ new Map([
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
   ['typescript', ['lib/tsc.js']],
 ]);
-// Their threads start inside the wasm, which waits for ever where `Worker` is refused.
-const threaded = /* @__PURE__ */ new Map([
-  ['@rolldown/binding-wasm32-wasi', ['rolldown-binding.wasi.cjs']],
-]);
-/** Loaded without cross-origin isolation, it never ends. */
-export const needsThreads = (name: string, subpath: string) =>
-  threaded.get(name)?.includes(subpath) === true;
-export const isThreadedPackage = (name: string) => threaded.has(name);
-export const threadsRefused = (what: string) =>
-  `${what} shares memory with its threads, and the page is not cross-origin isolated`;
 
 /** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}. */
 export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && triggers.has(name);
@@ -29,14 +19,12 @@ export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && t
 export const browserTwinLauncher = (fs: FsSync, path: string) =>
   esbuildLauncher(fs, path) ?? typescriptLauncher(fs, path);
 
-const matcher = (of: ReadonlyMap<string, readonly string[]>) => (path: string, name?: string) => {
-  for (const [key, paths] of of)
+export function matchesBrowserTwin(path: string, name?: string) {
+  for (const [key, paths] of triggers)
     if ((name === undefined || key === name) && paths.some((p) => path.endsWith(`/${p}`)))
       return true;
   return false;
-};
-export const matchesBrowserTwin = /* @__PURE__ */ matcher(triggers);
-export const matchesThreaded = /* @__PURE__ */ matcher(threaded);
+}
 
 export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Array) {
   return (

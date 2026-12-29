@@ -443,6 +443,7 @@ const SPEC = {
     addExports: {
       './runtime': './src/runtime/index.ts',
       './runtime/common': './src/runtime/common.ts',
+      './runtime/threaded-bindings': './src/runtime/threaded-bindings.ts',
       './runtime/twin-triggers': './src/runtime/twin-triggers.ts',
       './internal': './src/internal/index.ts',
     },

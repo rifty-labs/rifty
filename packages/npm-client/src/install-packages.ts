@@ -1,5 +1,8 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
-import { isThreadedPackage, threadsRefused } from '@riftydev/shadow-registry/runtime/twin-triggers';
+import {
+  isThreadedPackage,
+  threadsRefused,
+} from '@riftydev/shadow-registry/runtime/threaded-bindings';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
