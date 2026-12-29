@@ -1,6 +1,7 @@
 /** Dates as git prints them; the zone here is UTC. */
 import type { GitIdentity } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { dateNow } from '@riftydev/io/internal';
 import { GitUsageError } from './_git-options.ts';
 import { relativeDate } from './_git-text.ts';
 
@@ -49,7 +50,7 @@ const FORMS: Record<string, (when: When, local: boolean) => string> = {
   short: (when) => partsOf(when).iso,
   raw: (when) => `${when.timestamp} ${partsOf(when).zone.join('')}`,
   unix: ({ timestamp }) => String(timestamp),
-  relative: ({ timestamp }) => relativeDate(timestamp, Math.floor(Date.now() / 1000)),
+  relative: ({ timestamp }) => relativeDate(timestamp, Math.floor(dateNow() / 1000)),
 };
 const OTHER_NAMES: Record<string, string> = {
   iso8601: 'iso',

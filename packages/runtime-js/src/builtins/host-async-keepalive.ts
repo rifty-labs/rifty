@@ -2,10 +2,16 @@
  * Fetch classes/bodies are JS-owned (ADR-0541); only actual host requests hold refs.
  */
 
-import { HOST_BROADCAST_CHANNEL, realmRecord } from '@riftydev/io';
+import {
+  HOST_BROADCAST_CHANNEL,
+  isLoopbackUrl,
+  loopbackWebSocket,
+  realmRecord,
+} from '@riftydev/io';
 import { captureHostWebSocket } from '@riftydev/io/internal';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { URLConstructor } from '../internal/posix-file-url.ts';
 import {
   type AnyFunction,
   type WebAssemblyHoldTarget,
@@ -23,6 +29,7 @@ type Construct = new (...args: unknown[]) => object;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const reflectConstruct = Reflect.construct;
+const { get: weakMapGet, set: weakMapSet } = WeakMap.prototype;
 // Realm primordials for host Blob reads (guest patches cannot reach them).
 const streamPrototype = typeof ReadableStream === 'function' ? ReadableStream.prototype : undefined;
 const readerPrototype =
@@ -156,13 +163,61 @@ function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   };
 }
 
+/** By `fetch`'s rule; what is no URL is the class's to refuse. */
+function namesProject(url: string): boolean {
+  try {
+    const asked = new URLConstructor(url);
+    if (asked.protocol === 'ws:') asked.protocol = 'http:';
+    return isLoopbackUrl(asked);
+  } catch {
+    return false;
+  }
+}
+
+/** Sockets of Node's class, with its prototype: the global stays the browser's, its prototype serves both. */
+const nodeSockets = new WeakMap<object, object>();
+
+/** Each member goes by whose object it is called on; at start, so what a program took or froze goes so too. */
+function serveNodeSockets(prototype: object): void {
+  for (const name of Reflect.ownKeys(prototype)) {
+    const members = Object.getOwnPropertyDescriptor(prototype, name) as PropertyDescriptor;
+    for (const part of ['value', 'get', 'set'] as const) {
+      if (name === 'constructor' || typeof members[part] !== 'function') continue;
+      members[part] = wrapFunction(members[part] as AnyFunction, {
+        apply(browsers, self, args) {
+          const own = reflectApply(weakMapGet, nodeSockets, [self]) as object | undefined;
+          const member = own && Object.getOwnPropertyDescriptor(own, name)?.[part];
+          return reflectApply(member ?? browsers, self, args);
+        },
+      });
+    }
+    Object.defineProperty(prototype, name, members);
+  }
+}
+
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
   // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
   if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
+  serveNodeSockets(target.WebSocket.prototype);
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
     assertGuestAlive();
+    if (args.length) {
+      // Undici's order: the options first, whose getter may still change the address, each asked once.
+      const init = args[1];
+      if (isObject(init) && !(Symbol.iterator in init)) {
+        const { protocols, dispatcher, headers } = init as Record<string, unknown>;
+        args[1] = { protocols, dispatcher, headers };
+      }
+      args[0] = `${args[0]}`;
+      if (loopbackWebSocket !== undefined && namesProject(args[0] as string)) {
+        const native = original as unknown as typeof WebSocket;
+        const [socket, members] = loopbackWebSocket(native, args, newTarget as typeof native);
+        reflectApply(weakMapSet, nodeSockets, [socket, members]);
+        return socket;
+      }
+    }
     const socket = reflectConstruct(original, args, newTarget) as WebSocket;
     const closed = closeAtDeath(socket);
     // Native listener API: a subclass override must not run before its constructor.

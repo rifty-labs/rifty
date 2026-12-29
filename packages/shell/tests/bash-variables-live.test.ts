@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { keepTimers } from '@riftydev/io/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -253,6 +254,20 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
     }).run('echo "[$RANDOM$SECONDS$UID$EPOCHSECONDS]" $((RANDOM)); UID=3; echo $UID');
     expect(stdout).toBe('[] 0\n3\n');
   });
+});
+
+it("SECONDS and EPOCHSECONDS are the machine's under a program's fake clock", async () => {
+  const { now } = Date;
+  const { setTimeout, clearTimeout, setInterval, clearInterval } = globalThis;
+  keepTimers({ setTimeout, clearTimeout, setInterval, clearInterval, dateNow: now });
+  Date.now = () => 0;
+  try {
+    const line = 'echo $((EPOCHSECONDS > 1700000000)) $((SECONDS < 50))';
+    expect(await typed(line)).toEqual({ stdout: '1 1\n', stderr: '', status: 0 });
+  } finally {
+    Date.now = now;
+    keepTimers(undefined);
+  }
 });
 
 describe('an inherited PWD and OLDPWD: as live bash', () => {

@@ -31,6 +31,18 @@ A pure timeout cannot distinguish "no realm owns this port" (must be `ECONNREFUS
 >
 > Limits. A Web Lock is freed in a microtask: a server that calls `close()` and keeps its thread in the same turn counts as busy until that turn ends, then the client gets `ECONNRESET` (Node: `ECONNREFUSED` at once). Lock and channel are one origin's, not one tab's (`net/ports-shared-by-tabs`).
 
+> Amended 2026-12-28. The window is gone: there is nothing to wait for, the lock names the holder. Not held → `ECONNREFUSED` at once (it took 503–529 ms, so mongoose with `serverSelectionTimeoutMS: 500` told of a timeout). Not held is asked **twice**: a client told of the port in the turn of its `listen(port)` or `listen(0)` can have its question at the browser before the server's request, which goes by another pipe. Measured, a server that tells of its port in the turn it asks for the lock, 0–48 other Workers computing:
+>
+> | Server | First question too early, Chromium 148 | Chromium 108 | Second |
+> |---|---|---|---|
+> | a process that had locks before | 49 691 | 44 357 | 0 |
+> | a new process, its realm's lock granted before | 8 218 | 3 688 | 0 |
+> | a new process, the port its first lock | 5 527 | 4 991 | 18–45 % too early, up to the 29th |
+>
+> An observation, not a promise of the specification. It stops being true where a port is the first lock of its process: Chromium sends a worker's first request once the thread is free. So every host waits for `realmHeld` before a program runs. `'listening'` of `listen(port)` comes after the grant: there the specification does promise it.
+>
+> Rejected: `'listening'` of `listen(0)` after the grant too (closes that case by the specification, not the one of the same turn; nothing measured asks for it); holding back what a process sends until its locks are granted. Proof: `no-coi-port-refused.spec.ts`, `port-holder.fault.test.ts`.
+
 ### D3 — Streaming reuses ADR-0048 v2
 
 Cross-realm replies stream via `reply-stream-*` (SSE/NDJSON/chunked service-to-service); null/finite bodies take the buffered `reply` fast path. (User boundary: streaming in-scope.) No new streaming mechanism.
@@ -46,7 +58,7 @@ Two realms can still bind the same port (separate registries) — a pre-existing
 ## Consequences
 
 - Service-to-service `http.request`/`get` across realms works, streaming included — closes the loopback gap for multi-process node apps.
-- One extra round-trip (`accept`) on the FIRST cross-realm hop; the no-listener case costs the probe window vs Node's instant refuse — acceptable (loopback-only, in-browser; production perf is a non-goal per AGENTS.md).
+- One extra round-trip (`accept`) on the FIRST cross-realm hop; the no-listener case costs two questions for a lock (D2, amended).
 - The double-bind ambiguity (D5) survives until the `EADDRINUSE` follow-up; documented, not hidden.
 - `accept` is additive under `PREVIEW_PORT_FRAME_VERSION`; a pre-0180 peer never emits it, so an old server is simply unreachable cross-realm (→ `ECONNREFUSED`) rather than mis-answered — degrade-per-peer (ADR-0031).
 

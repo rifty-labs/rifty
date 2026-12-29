@@ -12,6 +12,7 @@ import { unknownEncodingError } from '../buffer-codec.ts';
 import { Buffer, type Encoding, bufferView } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { EventEmitter } from '../event-emitter.ts';
+import { queueMicrotask } from '../util/realm-timers.ts';
 import {
   type CallableStreamConstructor,
   initializeWritable,

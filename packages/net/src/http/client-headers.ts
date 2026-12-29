@@ -283,3 +283,10 @@ export function streamAlreadyFinishedError(method: string): Error {
     code: 'ERR_STREAM_ALREADY_FINISHED',
   });
 }
+
+/** Whether a head has `name`: rendered already, or as it is to be. */
+export const sends = (
+  wire: readonly [string, string][] | null,
+  headers: OutgoingHeaders,
+  name: string,
+): boolean => (wire ? wire.some(([key]) => key.toLowerCase() === name) : !!headers.get(name));

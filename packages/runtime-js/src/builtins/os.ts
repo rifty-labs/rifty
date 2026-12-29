@@ -28,6 +28,9 @@ export function tmpdir(): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
+/** The machine's: a program may put a clock of its own over `performance`'s later. */
+const now = performance.now.bind(performance);
+
 /** The guest account's home (passwd entry; project-owned, ADR-0531). */
 const ACCOUNT_HOME = RIFTY_ACCOUNT.homedir;
 
@@ -99,7 +102,7 @@ export function freemem(): number {
 }
 
 export function uptime(): number {
-  return performance.now() / 1000;
+  return now() / 1000;
 }
 
 export function loadavg(): [number, number, number] {

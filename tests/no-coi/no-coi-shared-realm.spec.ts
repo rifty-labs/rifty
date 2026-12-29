@@ -163,11 +163,19 @@ import('./late-dep.mjs').then(() => { fs.writeFileSync('late.out', 'x'); console
     "import('./f1-a.mjs').then(() => {}, (e) => console.log('L|caught ' + e.message));\n",
   'f1-a.mjs': "import './f1-b.mjs';\nimport './f1-c.mjs';\n",
   'f1-b.mjs': `import fs from 'node:fs';
-await new Promise((r) => { AbortSignal.timeout(200).onabort = r; });
+await Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200).value;
 fs.writeFileSync('late.out', 'x');
 console.log('L|late');
 `,
   'f1-c.mjs': "throw new Error('c');\n",
+  'timeout-writes.cjs': `AbortSignal.timeout(200).onabort = () => {
+  require('fs').writeFileSync('late.out', 'x');
+  console.log('L|late');
+};
+`,
+  'timeout-throws.cjs': "AbortSignal.timeout(200).onabort = () => { throw new Error('late'); };\n",
+  'timeout-rejects.cjs':
+    "AbortSignal.timeout(200).onabort = () => { Promise.reject(new Error('late')); };\n",
   'exit-late.mjs': `import fs from 'node:fs';
 setTimeout(() => process.exit(7), 50);
 await new Promise((r) => { AbortSignal.timeout(300).onabort = r; });
@@ -785,6 +793,21 @@ for (const first of ['late-entry.mjs', 'late-import.mjs']) {
     expect(rifty[0]!.worker, label).toBe('retained');
     expect(rows(rifty[0]!.stdout), label).toEqual(['L|late']);
     expect(rows(rifty[1]!.stdout), label).toEqual(['L|next-start', 'L|late.out true']);
+  });
+}
+
+// Its timer is the program's, as in Node: nothing of it is left for the next one.
+for (const first of ['timeout-writes.cjs', 'timeout-throws.cjs', 'timeout-rejects.cjs']) {
+  test(`${first}: a program that ended aborts no signal in the next one`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const steps = [file(first), file('slow-next.mjs')];
+    const native = await nativeOracle(steps);
+    const rifty = await runRifty(page, steps);
+    const label = JSON.stringify({ native, rifty }, null, 2);
+    for (const [index, run] of rifty.entries()) {
+      expectSameStatus(run, native[index]!, steps[index]!, label);
+      expect(rows(run.stdout), label).toEqual(rows(native[index]!.stdout));
+    }
   });
 }
 

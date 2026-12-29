@@ -7,7 +7,7 @@
  * The head is written last. `readwrite-unsafe` promises no order between two handles, so a reader
  * takes an answer only whole: of its own number and with its hash. A head of `ENDED`: the child is.
  */
-import { browserGlobals, realmRecord } from '@riftydev/io/internal/primitives';
+import { browserGlobals, ownTarget, realmRecord } from '@riftydev/io/internal/primitives';
 
 /** Before a guest's: these are rifty's, and a child asks through nothing else a program can replace. */
 const HostChannel = globalThis.MessageChannel;
@@ -225,7 +225,7 @@ export function offerReplyFile(
         return { refused: 'the child ended' };
       }
       const channel = new HostChannel();
-      channel.port1.onmessage = async (
+      ownTarget(channel.port1).onmessage = async (
         event: MessageEvent<{ number: number; bytes: Uint8Array }>,
       ) => {
         if (!live) return;

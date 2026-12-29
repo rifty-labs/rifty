@@ -114,11 +114,7 @@ export class SnapshotFs {
     if (frame.ownerEpoch !== this.#ownerEpoch) return;
     if (frame.root !== this.#root) return;
     if (frame.type !== 'snapshot') {
-      if (
-        this.#treeRevision === null ||
-        frame.treeRevision <= this.#treeRevision ||
-        (frame.type === 'file-update' && frame.treeRevision !== this.#treeRevision + 1)
-      ) {
+      if (this.#treeRevision === null || frame.treeRevision <= this.#treeRevision) {
         throw new Error(`${frame.type} does not follow the bound snapshot`);
       }
       // The decoder proved the complete path. Check against the old view before changing it.
@@ -127,7 +123,9 @@ export class SnapshotFs {
         if (
           (frame.type === 'dir-versions' && entry.kind !== 'dir') ||
           prior?.version === entry.version ||
-          (prior === undefined ? entry.kind !== 'file' : prior.kind !== entry.kind)
+          (prior === undefined
+            ? frame.type === 'dir-versions' || entry !== frame.entries.at(-1)
+            : prior.kind !== entry.kind)
         ) {
           throw new Error(`${frame.type} conflicts with snapshot at ${entry.path}`);
         }
