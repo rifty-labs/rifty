@@ -55,6 +55,7 @@ import {
   runNodeEntry,
   startTtyMode,
 } from '@riftydev/runtime-js/internal';
+import { refreshRuntimeJsProcessBuiltin } from '@riftydev/runtime-js/internal/builtins/base';
 import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
@@ -124,6 +125,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     stdout: (chunk) => proc.stdout.write(chunk),
     stderr: (chunk) => proc.stderr.write(chunk),
   });
+  // Before npm and `sh`, which run here ahead of `runNodeEntry`: a stdout that is a file is written by `node:fs`.
+  refreshRuntimeJsProcessBuiltin();
 
   // ADR-0150: a supervised child that reads the owner fs over sync-RPC makes the
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
