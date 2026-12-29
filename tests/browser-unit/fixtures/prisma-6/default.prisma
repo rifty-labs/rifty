@@ -1,0 +1,14 @@
+generator client {
+  provider   = "prisma-client-js"
+  output     = "./default"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = "postgresql://postgres:postgres@127.0.0.1:5542/postgres"
+}
+
+model User {
+  id    Int    @id @default(autoincrement())
+  email String @unique
+}

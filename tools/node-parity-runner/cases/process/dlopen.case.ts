@@ -10,6 +10,8 @@ const c: ParityCase = {
     said({ exports: {} });
     said({ exports: {} }, '/nope.node');
     said({ exports: {} }, '/nope.node', 1);
+    said({ exports: {} }, '/tmp');
+    for (const module of [null, undefined, 5, {}]) said(module, '/nope.node');
   `,
 };
 export default c;

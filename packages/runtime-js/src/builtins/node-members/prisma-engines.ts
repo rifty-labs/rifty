@@ -30,7 +30,7 @@ if (args.includes('--version')) {
 }
 `;
 /** Shown by the client: `addonRefusal`. */
-const QUERY_ENGINE = `rifty: the default engine of Prisma Client 6 is a native library. In schema.prisma set engineType = "client" in the generator, and give PrismaClient a driver adapter (https://pris.ly/d/driver-adapters)
+const QUERY_ENGINE = `rifty: the default engine of Prisma Client 6 is a native library. In schema.prisma set engineType = "client" in the generator (Prisma 6.16 and later), and give PrismaClient a driver adapter (https://pris.ly/d/driver-adapters)
 `;
 
 const engines = [
@@ -51,18 +51,24 @@ const engines = [
   },
 ] as const;
 
-/** As the program of `prisma` starts, in its process (`twin-triggers.ts` of shadow-registry finds it). */
+/**
+ * As the program of `prisma` starts, in its process (`twin-triggers.ts` of shadow-registry finds it). On the
+ * prototype of its `env`: what the program sets later wins, as dotenv from `prisma.config.ts`, which leaves
+ * alone a variable that is there; and no child gets it.
+ */
 export function namePrismaEngines(
   fs: FsSync,
   version: string,
   env: Record<string, string | undefined>,
 ): void {
+  const named: Record<string, unknown> = { __proto__: Object.getPrototypeOf(env) };
   for (const { name, text, mode, of, settings } of engines) {
     // A setting there is: the program's own engine.
     if (!of.test(version) || settings.some((setting) => env[setting])) continue;
     const path = `${ENGINES}/${name}`;
     fs.mkdirSync(ENGINES, { recursive: true });
     fs.writeFileSync(path, new TextEncoder().encode(text), mode);
-    env[settings[0]] = path;
+    named[settings[0]] = path;
   }
+  Object.setPrototypeOf(env, named);
 }

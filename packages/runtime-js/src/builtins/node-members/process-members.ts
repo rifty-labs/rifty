@@ -30,14 +30,21 @@ export const processMembers = {
   // biome-ignore lint/complexity/useArrowFunction: Node's takes any number, and `length` is 0.
   dlopen: function (...args: unknown[]): never {
     if (args.length < 2) throw new MissingArgs();
+    const [module] = args as [{ exports?: unknown } | null | undefined];
+    if ((module?.exports ?? null) === null)
+      throw new TypeError('Cannot convert undefined or null to object');
     const filename = String(args[1]);
     let content: Uint8Array;
     try {
       content = (loadBuiltin('fs') as { readFileSync(path: string): Uint8Array }).readFileSync(
         filename,
       );
-    } catch {
-      const text = `${filename}: cannot open shared object file: No such file or directory`;
+    } catch (error) {
+      const text = `${filename}: ${
+        (error as { code?: string }).code === 'EISDIR'
+          ? 'cannot read file data: Is a directory'
+          : 'cannot open shared object file: No such file or directory'
+      }`;
       throw Object.assign(new Error(text), { code: 'ERR_DLOPEN_FAILED' });
     }
     throw addonRefusal(filename, () => content);

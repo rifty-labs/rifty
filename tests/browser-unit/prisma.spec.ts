@@ -10,21 +10,18 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
 }) => {
   test.setTimeout(180_000);
   const files = await projectFiles('prisma');
-  const [validate, format, script, settings, own, version, main, push] = await runsInWorkbench(
-    page,
-    'prisma',
-    files,
-    [
+  const [validate, format, script, settings, own, dotenv, version, main, push] =
+    await runsInWorkbench(page, 'prisma', files, [
       'npx prisma validate',
       'node node_modules/prisma/build/index.js format',
       'npm run generate',
       'node settings.cjs',
       'PRISMA_SCHEMA_ENGINE_BINARY=/nowhere npx prisma validate',
+      `sh -c 'echo PRISMA_SCHEMA_ENGINE_BINARY=/from-dotenv > .env; npx prisma validate; code=$?; rm .env; exit $code'`,
       'npx prisma -v',
       'node main.ts',
       'npx prisma db push',
-    ],
-  );
+    ]);
   expect(validate).toMatchObject({ exit: 0, out: expect.stringContaining('is valid') });
   expect(format).toMatchObject({ exit: 0, out: expect.stringContaining('Formatted') });
   expect(script).toMatchObject({
@@ -35,6 +32,8 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
   // The program's own engine is asked for.
   expect(own?.exit).toBe(1);
   expect(own?.err.join('\n')).toContain('/nowhere');
+  expect(dotenv?.exit).toBe(1);
+  expect(dotenv?.err.join('\n')).toContain('/from-dotenv');
   expect(version).toMatchObject({ exit: 0, out: expect.stringContaining('rifty-refuses') });
   expect(main).toMatchObject({
     exit: 0,
@@ -44,4 +43,25 @@ test('prisma generates a client, which reads and writes Postgres; a migration is
   expect(push?.err.join('\n')).toContain(
     'Not implemented: prisma.schema-engine.can-connect-to-database',
   );
+});
+
+test('Prisma 6: its client with an adapter works, the default one tells what to set', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const files = await projectFiles('prisma-6');
+  const [client, native, main, push] = await runsInWorkbench(page, 'prisma-6', files, [
+    'npx prisma generate --schema client.prisma',
+    'npx prisma generate --schema default.prisma',
+    'node main.cjs',
+    'npx prisma db push --schema client.prisma',
+  ]);
+  for (const run of [client, native])
+    expect(run).toMatchObject({ exit: 0, out: expect.stringContaining('Generated Prisma Client') });
+  expect(main).toMatchObject({
+    exit: 0,
+    out: "{ id: 1, email: 'a@b.c' }\nP2002\n[ { id: 1, email: 'a@b.c' } ]\nengineType = \"client\"\n",
+  });
+  expect(push?.exit).toBe(1);
+  expect(push?.err.join('\n')).toContain('Not implemented: prisma.schema-engine.');
 });
