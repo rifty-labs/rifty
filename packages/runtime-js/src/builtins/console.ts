@@ -141,6 +141,8 @@ const MAX_GROUP_INDENTATION = 1000;
 /** What Node keeps in the `_stdout`, `_times`, `kCounts`, … properties of a console. */
 interface ConsoleState {
   readonly streams: ConsoleStreams;
+  /** What a program put in place of `_stdout` or `_stderr`. */
+  readonly replaced: Partial<Record<StreamName, WritableLike>>;
   readonly colorMode: unknown;
   readonly inspectOptions: Map<unknown, InspectOptions> | undefined;
   readonly groupIndentation: number;
@@ -170,6 +172,23 @@ function consoleStreams(stdout: WritableLike, stderr: WritableLike): ConsoleStre
   return { stream: (name) => streams[name], write: (name, text) => streams[name].write(text) };
 }
 
+/** Node's `kBindStreamsLazy`: `_stdout` or `_stderr`. */
+function bindStream(
+  target: object,
+  name: StreamName,
+  streams: ConsoleStreams,
+  replaced: ConsoleState['replaced'],
+): void {
+  ObjectDefineProperty(target, `_${name}`, {
+    __proto__: null,
+    configurable: true,
+    get: () => replaced[name] ?? streams.stream(name),
+    set: (stream: WritableLike) => {
+      replaced[name] = stream;
+    },
+  } as object);
+}
+
 /** Node's `kBindProperties`. */
 function bindState(
   target: object,
@@ -178,8 +197,12 @@ function bindState(
   inspectOptions?: Map<unknown, InspectOptions>,
   groupIndentation = 2,
 ): void {
+  const replaced = { __proto__: null } as ConsoleState['replaced'];
+  bindStream(target, 'stdout', streams, replaced);
+  bindStream(target, 'stderr', streams, replaced);
   hide(target, kState, {
     streams,
+    replaced,
     colorMode,
     inspectOptions,
     groupIndentation,
@@ -198,8 +221,8 @@ function bindMethod(target: object, key: string, method: unknown): void {
 }
 
 function optionsOf(console: Console, name: StreamName): InspectOptions {
-  const { colorMode, inspectOptions, streams } = console[kState];
-  return inspectOptionsFor(colorMode, inspectOptions, streams.stream(name));
+  const { colorMode, inspectOptions, streams, replaced } = console[kState];
+  return inspectOptionsFor(colorMode, inspectOptions, replaced[name] ?? streams.stream(name));
 }
 
 /** Node's `kFormatForStdout` / `kFormatForStderr`: one string as is, else formatted. */
@@ -213,8 +236,11 @@ function format(console: Console, name: StreamName, args: readonly unknown[]): s
 
 /** Node's `kWriteToConsole`: the group indent on every line, then a newline. */
 function write(console: Console, name: StreamName, text: string): void {
-  const { indent, streams } = console[kState];
-  streams.write(name, `${indent ? indent + text.replaceAll('\n', `\n${indent}`) : text}\n`);
+  const { indent, streams, replaced } = console[kState];
+  const line = `${indent ? indent + text.replaceAll('\n', `\n${indent}`) : text}\n`;
+  const own = replaced[name];
+  if (own === undefined) streams.write(name, line);
+  else writeToConsole(own, line);
 }
 
 function logTime(console: Console, name: string, caller: string, data: readonly unknown[]): void {

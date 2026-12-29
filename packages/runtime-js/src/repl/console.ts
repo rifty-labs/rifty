@@ -31,6 +31,8 @@ const METHODS = [
   'timeLog',
 ] as const;
 
+const STREAMS = ['_stdout', '_stderr'] as const;
+
 /**
  * Replace the global `console`'s methods with Node's global console writing through `sink`
  * (`globalConsole`), with Node's `console.Console`. Returns a `restore` function to put it back.
@@ -38,7 +40,7 @@ const METHODS = [
 export function installConsole(sink: ConsoleSink): () => void {
   const target = console as unknown as Record<string, unknown>;
   const node = globalConsole(sink) as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const keys = [...METHODS, 'Console', kIsConsole];
+  const keys = [...METHODS, ...STREAMS, 'Console', kIsConsole];
   const original = keys.map((key) => Object.getOwnPropertyDescriptor(target, key));
   for (const key of METHODS) {
     target[key] = node[key];
@@ -46,6 +48,12 @@ export function installConsole(sink: ConsoleSink): () => void {
     node[key] = (...args) =>
       primordials.ReflectApply(target[key] as (...a: unknown[]) => unknown, target, args);
   }
+  for (const key of STREAMS)
+    Object.defineProperty(
+      target,
+      key,
+      Object.getOwnPropertyDescriptor(node, key) as PropertyDescriptor,
+    );
   target.Console = Console;
   markConsole(target);
   return () => {
