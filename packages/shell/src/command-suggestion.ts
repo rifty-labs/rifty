@@ -7,7 +7,6 @@ const DENYLIST = new Set([
   'bun',
   'sed',
   'awk',
-  'cut',
   'tree',
   'code',
   'vim',
