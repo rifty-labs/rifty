@@ -1,6 +1,7 @@
 /** `spawn`'s `timeout`, `signal`, `killSignal` (Node 24.16.0 `lib/child_process.js` `spawn`). */
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import { AbortError } from '../internal/abort-error.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { type ChildProcess, retiredParentCleanup, sameRealmChild } from './child_process-child.ts';

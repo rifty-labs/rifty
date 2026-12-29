@@ -6,6 +6,11 @@ import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
 import { SyncMirrorVfs } from './sync-mirror-vfs.ts';
 
+const loaded = await vi.hoisted(async () =>
+  (await import('./faked-realm-timers.test-fixture.ts')).followFakedTimers(),
+);
+loaded();
+
 const ROOT = '/project';
 const PACKAGE_JSON = '{"name":"app","dependencies":{"vite":"5.4.21"}}\n';
 const WATCHDOG_MS = 30_000;

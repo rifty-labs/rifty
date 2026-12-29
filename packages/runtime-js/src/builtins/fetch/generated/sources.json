@@ -1,7 +1,7 @@
 {
   "version": "7.25.0",
   "esbuild": "0.28.0",
-  "sha256": "c91c21f82b048a27f4763a91ea3d8f8ade9f431c91a42db9a1b993dcbb796292",
+  "sha256": "a7577475455bf0f0de1ca19151bfd1c73b39a0c8040377ceff6734ed183fbc5c",
   "sources": {
     "lib/core/constants.js": "feeb46180cfa4623da75627c9c3a5d5f38945644c30b7afe37415437ed71bca2",
     "lib/core/diagnostics.js": "907ce2d66cede91b860a1c1318ebdf0d9577c0f747a3b35510162c63489f28bc",
@@ -10,6 +10,7 @@
     "lib/core/symbols.js": "4b839c2a59097740289c27d80548eaba8e6b557ed3204402c050b9a42cd5a0cc",
     "lib/core/tree.js": "c9fc9938718f33d77a6ed1abac5e564531ac9f9436cde2867243d50cd6c0b4e8",
     "lib/core/util.js": "a53177756a60479215b577b895867e92e3ce0d61ab479fb642cd4420e84cc165",
+    "lib/dispatcher/fixed-queue.js": "5d72c9de20e74d2437afc97f9f9e8e202d79983a77d2a598ac9ab1e0a8d0052d",
     "lib/encoding/index.js": "7ea8fe81ff3c9d054f3ef8bb67bfe260b2e930c51d5d5563ca2ef19a218a5909",
     "lib/util/promise.js": "123edb8cf7eb03156beb04a3482c5cb86bddf3f8348b857edb263cae38bc482b",
     "lib/util/runtime-features.js": "eda04942c74b6c80341e3df2112968bcd1810271aab9215261306811c3ee60a4",
@@ -27,6 +28,15 @@
     "lib/web/fetch/util.js": "765b5cfb803401dbb591b1e28d22fd6a9fd6db4c0bf2ec5f86dc89e39429e016",
     "lib/web/infra/index.js": "06cf4d0fe3220e2309f389d40d6e403e2c765ccb7552f68fce60cc2d25ee13bc",
     "lib/web/subresource-integrity/subresource-integrity.js": "65997037f348e22746f0852037998ba64fb83e6428485c6e200d42da8a154a75",
-    "lib/web/webidl/index.js": "b77b27e5de8632a1e8d9fd4be8f06981fc162327ab7b3c3c424bb067dcdeb992"
+    "lib/web/webidl/index.js": "b77b27e5de8632a1e8d9fd4be8f06981fc162327ab7b3c3c424bb067dcdeb992",
+    "lib/web/websocket/connection.js": "02638ae58cbc702b6feed269d46976385de2ef8ae69da7d6289aaa8ae77e38dc",
+    "lib/web/websocket/constants.js": "e7b6d0550a367ba9edfb68b14bd3fbe44fd3042faf76901567b8c3ffc2ccfa84",
+    "lib/web/websocket/events.js": "d88278a61f86bf66e3be1722d13a469e4af7bb8f767241f7f0aab104b92bc38b",
+    "lib/web/websocket/frame.js": "d848070d5865bcec4e85d8b5785b6dd3ab4fbc388b28e3cfcad9805c1a83a789",
+    "lib/web/websocket/permessage-deflate.js": "680f6f3693d042186001b0f486bf9e3311d55851015c07dd25688751d56dbc80",
+    "lib/web/websocket/receiver.js": "98e5d7bf5f9c8772fcf72c59f731c498f028298735b9cd7751c17339271d1508",
+    "lib/web/websocket/sender.js": "5c5e162f1252d9c91d5cd30ae59c722f1e1cd7df86f03bf45fe085915c2d72e9",
+    "lib/web/websocket/util.js": "bb4a7bd7f2bf57e45245e41e05cc8d0bdb55feabfd16bbaff7a381863ba5907f",
+    "lib/web/websocket/websocket.js": "c67c205c5b41d827dcdb7ec3e078aa20d04891c7459d083f7759e31d8646a003"
   }
 }

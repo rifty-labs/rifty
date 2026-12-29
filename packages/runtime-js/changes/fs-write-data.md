@@ -1,0 +1,2 @@
+- **`fs` no longer empties a file when it is given no data to write.** `writeFile`, `appendFile`, `write` and their sync, `fs.promises` and `FileHandle` forms refuse a number, `null`, a plain object, a promise … with Node's `ERR_INVALID_ARG_TYPE` before the file is opened; they wrote an empty file, zero bytes or an array's numbers.
+- `fs.promises.writeFile` and `appendFile` write what can be iterated: an array of strings, a generator, a stream. They wrote an empty file.

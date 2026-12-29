@@ -8,6 +8,7 @@ import { browserGlobals, installAbortSignalPatch } from '@riftydev/io';
 import { asyncContext, startCpuTime } from '@riftydev/io/internal';
 import { isGuestDead } from '@riftydev/kernel/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { installAbortSignalTimeout } from './builtins/abort-signal-timeout.ts';
 import { Buffer } from './builtins/buffer.ts';
 import type { NodeFetch } from './builtins/fetch-globals.ts';
 import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
@@ -53,6 +54,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
   installTimerGlobals();
   installWebGlobals(fetch);
   installAbortSignalPatch();
+  installAbortSignalTimeout();
   // Record closed/moved ports before web stream transfer admission, as in Node workers.
   installMessagePortReference(sameRealmCallbacks);
   installCloneAdmission();

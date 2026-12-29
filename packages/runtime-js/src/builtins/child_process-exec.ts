@@ -1,4 +1,4 @@
-import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -55,6 +55,7 @@ import {
   sameRealmCallbacks,
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
@@ -414,6 +415,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       memoryUsage,
       cpuUsage,
+      hrtime: ownHrtime(),
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       title: NODE_PROCESS_IDENTITY.title,

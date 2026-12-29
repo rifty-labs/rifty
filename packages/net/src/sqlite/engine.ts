@@ -22,7 +22,7 @@ import { hostBuiltinModule } from '@riftydev/io/internal';
 import initSqlJs from 'sql.js';
 import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
 import { CustomFunctions } from './custom-functions.ts';
-import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
+import { type SqliteFileHost, registerFileVfs, useMachineClock } from './file-vfs.ts';
 export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
 let wasm: WebAssembly.Exports | undefined;
@@ -174,6 +174,7 @@ export function initSqliteEngineSync(
     );
   }
   engine = moduleConfig as SqlJsStatic;
+  if (wasm) useMachineClock(engine, wasm);
   enginePromise = Promise.resolve(engine);
   return engine;
 }

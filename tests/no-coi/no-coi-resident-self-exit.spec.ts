@@ -142,6 +142,8 @@ async function inRifty(page: Page, how: string, stall = '') {
           while (exits.length === 0) await new Promise((resolve) => setTimeout(resolve, 100));
           return { exits, ...out, report: await sandbox.stopResident() };
         }
+        // As `inNode`: a closed port refuses before the process that had it has ended.
+        while (exits.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
         const ended = { seen, exits: exits.slice(0, 1), ...out };
         const read = (name: string) =>
           sandbox.fs.readFile(`/app/${name}`, 'utf8').catch(() => 'none');

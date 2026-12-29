@@ -69,6 +69,7 @@ let armDeadline!: (withinMs: number) => void;
 // The host's: Node's globals replace this realm's timers when it installs.
 const hostSetTimeout = globalThis.setTimeout;
 const hostClearTimeout = globalThis.clearTimeout;
+const hostQueueMicrotask = globalThis.queueMicrotask.bind(globalThis);
 /** The startup deadline binds it still, as on main where ready waited for all of it. */
 const deadline = new Promise<number>((resolve) => {
   armDeadline = resolve;
@@ -419,7 +420,7 @@ async function startInstalledBin(
     started.exited.then(
       (exitCode) => closeToolchainWorker({ exitCode }),
       (error: unknown) =>
-        queueMicrotask(() => {
+        hostQueueMicrotask(() => {
           throw error;
         }),
     );
