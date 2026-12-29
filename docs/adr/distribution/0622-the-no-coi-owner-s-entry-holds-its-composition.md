@@ -21,7 +21,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
    (`no-coi-owner-composition.ts`) holds:
    - `program`: one `import()` of a module that lists the builtin groups and the shell installer
      and installs the program core with them;
-   - `childEntry`: base;
+   - `childEntry`: base (2026-12-29: gone, the dispatch hands the owner its child stage, below);
    - optional `install` (`installer`, `claims`: capability `npm-install`) and `projectCommand`
      (`shell`).
    Only a part some set leaves out is a field, added by the row that cuts it. The rest stay the
@@ -464,3 +464,39 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   and set; page +1,707 min / +500 gzip (all in `page.js`, most of it the report table), toolchain
   Worker +29 / +2, the set's +6 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
   +1,705 / +511 (25,276 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
+- 2026-12-29 — the child module stated once (user, 2026-12-29: one entity, stated once; goal I4, I5).
+  `childEntry` named it to the owner, the dispatch's child stage to the realm, and nothing compared the
+  two: a Worker entry that started its child realm with another module was not seen. Now the child
+  stage is the one statement: `startNoCoiWorker({ child, owner })`, `child` loads the child module,
+  whose `composition` the dispatch starts with the `installNoCoiChildWorker` it re-exports (one
+  `import()` gives both, as the program module's `list` beside `install`, ADR-0620); `owner(child)`
+  hands that loader on, `startNoCoiOwner(composition, child)`, which caches and checks it where it
+  called `childEntry`. `childEntry` is gone. The owner's parameter is `NoCoiChild`, a type only the
+  dispatch produces (a `declare`d brand, 0 bytes): without it the owner module could still write its own
+  `() => import('./child.ts')` there, `childEntry` moved into the argument. A JS host has no second
+  place. Smallest: the dispatch is the only code both realms run and imports no value, so the
+  statement is its input and the starter rides in the module. Rejected: a loader or starter in a realm
+  global (a channel the types do not show), a child module's own `start()` (the types cannot tie it
+  to the checked `composition`).
+  Launch order (user, 2026-12-29: the owner may start a few microtasks later; nothing else). Stock's
+  owner module exports `startStockOwner(child)`, called when its `import()` settles. Chromium, each
+  tree's sources bundled with probes at the stage module's end and the starter's first line
+  (`no-coi-worker.test.ts` for the turns; evidence `named-once-evidence/probe-shift.mjs`, `shift.txt`):
+  base starts the owner inside its module's evaluation; head after the engine's microtask drain that
+  follows evaluation, then the `import()`'s resolution and the stage's `await`. Nothing in that window:
+  no promise or `queueMicrotask` callback, no request, no task; the owner closure's top-level code
+  queues none (its only promises, `afterOpening` and `deadline`, are pending). Stock's child starts in
+  the import's reaction job as before (the `.then` where the stage awaited). A loader that composes its
+  module after an `await` (the set's, the packed host's) pays one promise hop: the set's child starts 2
+  microtasks after `Promise.all`'s last reaction, base 1; nothing in the window, and a child realm
+  waits for `no-coi-child-init`, a task (manager, 2026-12-29: accepted as named). Requests, `import()`s,
+  awaits and order otherwise as base.
+  72ba3c72a0 → this: every `dist` and the playground byte-equal but the edited (stock's entry, owner,
+  child chunks in `dist` and `dist/assets`, `internal/no-coi/{worker,owner}` and their `.d.ts`), each
+  chunk's static imports base's in order; closures (packed `dist` through the bench consumer, the set
+  from sources and over `dist`, the set as the bench builds it, with and without zlib): every other file
+  equal with hashes normalised. Bench `--runs 0`, both routes, memory and OPFS: same files and names per
+  realm and stage, start set +12 B min (+26 gzip), until built +6, child +33, npm 0 / 167, `dist` equal
+  to Node's. Set (stand report's method, snapshot · memory): same files per stage, before ready +12,
+  until built +2, child +29; without zlib the same. Packed: `main`, `sw`, `generic` equal, toolchain +12 /
+  +27, runner +6 / +20.
