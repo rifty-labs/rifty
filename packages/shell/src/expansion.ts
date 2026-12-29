@@ -130,11 +130,13 @@ export class Expansion {
     const { state } = from;
     const name = /^\w+/u.exec(word.raw)![0];
     const append = word.raw.startsWith(`${name}+=`);
-    const values = new Map(!word.elements || append ? state.elements(name) : []);
+    // Stage only the writes. Expansions on the right still see the previous array.
+    const previous = !word.elements || append ? state.elements(name) : undefined;
+    const values = new Map<bigint, string>();
     const put = (sub: string, plus: string, text: string) => {
       const i = state.index(name, this.integer(sub, from));
       if (i < 0n) this.host.fail(`${name}[${sub}]: bad array subscript`, 1, from);
-      values.set(i, (plus ? (values.get(i) ?? '') : '') + text);
+      values.set(i, (plus ? (values.get(i) ?? previous?.get(i) ?? '') : '') + text);
       return i + 1n;
     };
     if (!word.elements) {

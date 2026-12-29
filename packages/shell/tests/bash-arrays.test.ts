@@ -4,6 +4,11 @@ import { expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 
 const cases = [
+  'a=(outer a); (a[0]=inner; a+=(child); unset "a[1]"; echo "${a[*]}"); echo "${a[*]}"',
+  'a=([9]=last [2]=first); unset "a[9]"; a+=(tail); echo "${!a[*]}|${a[-1]}"',
+  'a=(before); a+=(after "${#a[@]}" "${a[-1]}"); echo "${a[*]}"',
+  'a=(before); f(){ local a=(local); ((a[1]++)); a+=(extra); echo "${a[*]}"; }; f; echo "${a[*]}"',
+  'a=(0 1); ((a[1]++)); a[1]+=end; a+=([4]=four [1]+=more); echo "${a[*]}"',
   'echo ${#a[@]} ${#a[0]}; echo $((a[1] + 1)); echo $((a[1]=2))',
   'for ((i=a[0]; i<1; i++)); do :; done; for ((i=0; i<0; a[0]++)); do :; done',
   'echo ${x:a[0]:1} ${x:0:a[0]}',

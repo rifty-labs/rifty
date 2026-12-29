@@ -115,10 +115,8 @@ const unset: Builtin = (call, { bash }) => {
       const key = element[1]!;
       const sub = element[2]!;
       try {
-        const array = new Map(state.elements(key));
-        if (sub === '*' || sub === '@') array.clear();
-        else array.delete(state.index(key, arithmetic(sub, true, state)));
-        state.setArray(key, array);
+        if (sub === '*' || sub === '@') state.setArray(key, new Map());
+        else state.unsetElement(key, state.index(key, arithmetic(sub, true, state)));
       } catch (error) {
         if (!(error instanceof ArithmeticError || error instanceof Unassignable)) throw error;
         call.report(`unset: ${error.message}`);
@@ -283,7 +281,7 @@ const local: Builtin = (call, { bash }) => {
     // bash starts it unset, dash with the outer value.
     if (state.inFunction && state.local(name!) && bash) state.vars.delete(name!);
     const array = call.arrays?.get(call.args.length - parsed.rest.length + i);
-    if (array) state.setArray(name!, array);
+    if (array) state.setArray(name!, array, !!append);
     else {
       if (parsed.flags?.has('a')) state.setArray(name!, state.elements(name!));
       if (value !== undefined) state.assign(name!, append ? state.appended(name!, value) : value);

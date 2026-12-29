@@ -383,14 +383,9 @@ export class Runner {
       if (wrong) state.status = 1;
     } else if (command.kind === 'condition') {
       const { at, test } = command;
-      state.status = await condition(
-        test,
-        this.expansion,
-        { state, fds: own, at },
-        this.host,
-        (message) => this.report(own, at, message),
-        this.xtrace,
-      );
+      const from = { state, fds: own, at };
+      const report = (message: string) => this.report(own, at, message);
+      state.status = await condition(test, this.expansion, from, this.host, report, this.xtrace);
     } else if (command.kind === 'arithmetic') {
       const { expression } = command;
       const value = await this.arithmetic(expression, { state, fds: own, at: expression.at });
@@ -533,7 +528,7 @@ export class Runner {
 
     // Each assignment sees the ones before it, a program in it too; a command's stay with it.
     const names = new Set<string>();
-    const scope = name === undefined ? state : state.clone(true);
+    const scope = name === undefined || !command.assignments.length ? state : state.clone(true);
     if (scope !== state) {
       scope.inner = state.inner;
       // In dash the names assigned are the command's from then on.
@@ -548,7 +543,8 @@ export class Runner {
             fds: redirected,
           });
           const array = values instanceof Promise ? await values : values;
-          scope.setArray(/^\w+/u.exec(word.raw)![0], array);
+          const key = /^\w+/u.exec(word.raw)![0];
+          scope.setArray(key, array, !word.elements || word.raw.startsWith(`${key}+=`));
           if (state.xtrace) await this.xtrace.line(word.raw, from);
           continue;
         }

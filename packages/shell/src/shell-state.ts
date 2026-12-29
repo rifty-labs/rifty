@@ -75,8 +75,13 @@ export interface ShellFunction {
 }
 /** Variables as they were outside. */
 type Saved = ReadonlyMap<string, Variable>;
+interface Indexed {
+  readonly values: Map<bigint, string>;
+  next: bigint;
+  shared: boolean;
+}
 interface Variable {
-  readonly array?: ReadonlyMap<bigint, string>;
+  readonly array?: Indexed;
   readonly value: string | undefined;
   readonly exported: boolean;
   /** One of `numbers`. */
@@ -289,24 +294,43 @@ export class State {
     return this;
   }
 
-  // Each mutation replaces the map. Subshells and saved locals share untouched arrays.
-  private arrays = new Map<string, ReadonlyMap<bigint, string>>();
+  private arrays = new Map<string, Indexed>();
+  /** A subshell or a saved local keeps the old elements until the first write. */
+  private writable(name: string, keep: boolean): Indexed {
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
+    const old = keep ? this.arrays.get(name) : undefined;
+    if (old && !old.shared) return old;
+    const values = keep ? new Map(this.elements(name)) : new Map<bigint, string>();
+    const array = { values, next: old?.next ?? BigInt(values.size), shared: false };
+    this.arrays.set(name, array);
+    return array;
+  }
   elements(name: string): ReadonlyMap<bigint, string> {
     const array = this.arrays.get(name);
-    if (array) return array;
+    if (array) return array.values;
     const scalar = this.get(name);
     return scalar === undefined ? new Map() : new Map([[0n, scalar]]);
   }
   index(name: string, n: bigint): bigint {
     if (n >= 0n) return n;
-    let end = 0n;
-    for (const i of this.elements(name).keys()) if (i >= end) end = i + 1n;
-    return end + n;
+    return (this.arrays.get(name)?.next ?? BigInt(this.vars.has(name))) + n;
   }
-  setArray(name: string, values: ReadonlyMap<bigint, string>): void {
-    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
-    this.arrays.set(name, values);
-    const first = values.get(0n);
+  unsetElement(name: string, index: bigint): void {
+    const array = this.writable(name, true);
+    if (!array.values.delete(index)) return;
+    if (index === 0n) this.vars.delete(name);
+    if (array.next === index + 1n) {
+      array.next = 0n;
+      for (const i of array.values.keys()) if (i >= array.next) array.next = i + 1n;
+    }
+  }
+  setArray(name: string, values: ReadonlyMap<bigint, string>, keep = false): void {
+    const array = this.writable(name, keep);
+    for (const [i, text] of values) {
+      array.values.set(i, text);
+      if (i >= array.next) array.next = i + 1n;
+    }
+    const first = array.values.get(0n);
     if (first === undefined) this.vars.delete(name);
     else this.vars.set(name, first);
   }
@@ -366,7 +390,7 @@ export class State {
     if (index !== undefined || this.arrays.has(name)) {
       const i = this.index(name, index ?? 0n);
       if (i < 0n) throw new Unassignable(`${name}: bad array subscript`);
-      this.setArray(name, new Map(this.elements(name)).set(i, value));
+      this.setArray(name, new Map([[i, value]]), true);
     } else if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
@@ -428,7 +452,9 @@ export class State {
 
   private variable(name: string): Variable {
     const [exported, computed] = [this.exported.has(name), this.computed.has(name)];
-    return { value: this.vars.get(name), exported, computed, array: this.arrays.get(name) };
+    const array = this.arrays.get(name);
+    if (array) array.shared = true;
+    return { value: this.vars.get(name), exported, computed, array };
   }
 
   /** `local name`; true: a new one, which bash starts unset. */
@@ -589,6 +615,7 @@ export class State {
       own.inheritedTraps = { onExit: this.onExit, onInt: this.onInt };
     if (this.exitTrap) own.exitTrap = here ? this.exitTrap : { ...this.exitTrap, active: false };
     own.arrays = new Map(this.arrays);
+    for (const array of own.arrays.values()) array.shared = true;
     own.computed = this.computed;
     own.numbers = here ? this.numbers : this.numbers?.fork();
     own.readonly = this.readonly;
