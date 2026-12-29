@@ -6,7 +6,7 @@ import { installMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
-import { ENV, Repo, native, root, save, state } from './_host-git.ts';
+import { ENV, Repo, native, older, root, save, state } from './_host-git.ts';
 
 /**
  * Before: a clone of `main`, `side` and `branches`, then `setup`; the server's `main` and `side` go on;
@@ -113,7 +113,11 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
         const run = await shell.run(`git ${line}`);
         expect(run.exitCode, `${line}: ${run.stderr}`).toBe(git.code);
         // rifty tells no ref it brings: of git's lines, the refusals.
-        const told = git.err.split('\n').filter((said) => /^fatal|^ ! /.test(said));
+        const told = git.err
+          .split('\n')
+          .filter((said) => /^fatal|^ ! /.test(said))
+          // Before 2.56 git pads the summary of a fetch with a rejected ref too.
+          .map((said) => (older ? said.replace(/^( ! \[rejected\]) +/, '$1 ') : said));
         expect(run.stderr, line).toBe(told.map((said) => `${said.replace(host, '/r')}\n`).join(''));
       }
       save('/r', back);

@@ -64,7 +64,10 @@ export async function fetchRules(
 /** A ref as git names it in a fetch's lines. */
 const short = (ref: string): string => ref.replace(/^refs\/(heads|tags|remotes)\//, '');
 
-/** git's lines of refs it would not move; `brought` holds every ref a line maps, for the column. */
+/**
+ * git's lines of refs it would not move; `brought` holds every ref a line maps, for the column. Since
+ * git 2.56 a fetch with one of them pads no summary.
+ */
 export function rejectedLines(
   rejected: readonly (readonly [source: string, ref: string])[],
   brought: readonly (readonly [source: string, ref: string])[],
@@ -77,6 +80,6 @@ export function rejectedLines(
   }
   return rejected.map(
     ([source, ref]) =>
-      ` ! ${'[rejected]'.padEnd(17)} ${short(source).padEnd(width)} -> ${short(ref)}  (non-fast-forward)`,
+      ` ! [rejected] ${short(source).padEnd(width)} -> ${short(ref)}  (non-fast-forward)`,
   );
 }
