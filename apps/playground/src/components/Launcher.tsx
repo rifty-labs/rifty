@@ -2,10 +2,10 @@
 import { Show, createEffect, createMemo, onCleanup } from 'solid-js';
 import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
-import { type StarterGroup, groupForPreset } from '../glue/starter.ts';
+import type { StarterGroup } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
-import { StartersTab } from './StartersTab.tsx';
+import { StartersTab, matchesStarter } from './StartersTab.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 import { trackListScroll } from './list-scroll.ts';
@@ -40,11 +40,11 @@ export function Launcher(props: {
   onResetSandbox(): void;
 }) {
   const count = (): number => props.projects.length + (props.scratch ? 1 : 0);
-  const starterCount = () =>
-    props.presets.filter(
-      (p) => !p.hidden && (props.cat === 'all' || groupForPreset(p) === props.cat),
-    ).length;
   const query = () => props.q.trim().toLowerCase();
+  const category = () => (query() ? 'all' : props.cat);
+  const starterCount = createMemo(
+    () => props.presets.filter((p) => matchesStarter(p, query(), category())).length,
+  );
   const projects = createMemo(() =>
     !query()
       ? props.projects
@@ -58,6 +58,7 @@ export function Launcher(props: {
       ? props.scratch
       : null;
   const matchesProject = () => projects().length > 0 || !!scratch();
+  const resultCount = () => starterCount() + projects().length + (scratch() ? 1 : 0);
   let search: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
   function clearSearch() {
@@ -137,6 +138,9 @@ export function Launcher(props: {
               onInput={(e) => props.onSearch(e.currentTarget.value)}
             />
             <Show when={props.q}>
+              <span class="rf-palette__count" aria-live="polite">
+                {resultCount()} {resultCount() === 1 ? 'result' : 'results'}
+              </span>
               <button
                 type="button"
                 class="rf-launcher__clear"
@@ -237,7 +241,7 @@ export function Launcher(props: {
                 <StartersTab
                   presets={props.presets}
                   q={props.q}
-                  cat={query() ? 'all' : props.cat}
+                  cat={category()}
                   hasProjectMatches={matchesProject()}
                   ownerBlocked={props.ownerBlocked}
                   onPick={props.onPickStarter}
@@ -256,6 +260,11 @@ export function Launcher(props: {
               <span>
                 <kbd>Enter</kbd> Open
               </span>
+              <Show when={props.q || !props.firstRun}>
+                <span>
+                  <kbd>Esc</kbd> {props.q ? 'Clear' : 'Close'}
+                </span>
+              </Show>
               <Show when={!query()}>
                 <span class="rf-launcher__total">
                   {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}

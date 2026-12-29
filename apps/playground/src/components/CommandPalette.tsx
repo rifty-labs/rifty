@@ -61,6 +61,8 @@ export function CommandPalette(props: PaletteProps) {
   );
 }
 
+export const COMMAND_SEARCH = 'Search commands, projects, files and starters';
+
 function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   const [query, setQuery] = createSignal('');
   const [cursor, setCursor] = createSignal(0);
@@ -94,6 +96,13 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   });
   const active = () => matches().items[cursor()];
   const isActive = createSelector(active);
+
+  function search(value: string) {
+    batch(() => {
+      setQuery(value);
+      setCursor(0);
+    });
+  }
 
   onMount(() => {
     const previous = document.activeElement;
@@ -178,19 +187,27 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             ref={inputEl}
             class="rf-palette__input"
             type="text"
-            placeholder="Search commands, projects, files and starters"
-            aria-label="Search commands, projects, files and starters"
+            placeholder={COMMAND_SEARCH}
+            aria-label={COMMAND_SEARCH}
             value={query()}
-            onInput={(e) => {
-              batch(() => {
-                setQuery(e.currentTarget.value);
-                setCursor(0);
-              });
-            }}
+            onInput={(e) => search(e.currentTarget.value)}
           />
           <span class="rf-palette__count" aria-live="polite">
             {matches().items.length} {matches().items.length === 1 ? 'result' : 'results'}
           </span>
+          <Show when={query()}>
+            <button
+              type="button"
+              class="rf-launcher__clear"
+              aria-label="Clear search"
+              onClick={() => {
+                search('');
+                inputEl?.focus();
+              }}
+            >
+              Clear
+            </button>
+          </Show>
         </div>
         <div
           ref={(el) => {

@@ -668,3 +668,81 @@ test('a dev server clearing the terminal leaves its update at the top and input 
   await expect(rows.first()).toContainText('hmr update');
   await expect(rows.nth(1)).toContainText('> echo retained');
 });
+
+test('compact file glyphs stay separate from labels and the new tab action names the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  const tabs = page.getByRole('tablist', { name: 'Open editors' });
+  const entry = tabs.getByRole('tab', { name: /main\.js/ });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1280, 800, 720, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    const glyph = await bounds(entry.locator('.rf-file-glyph'));
+    const label = await bounds(entry.locator('.rf-tab__label'));
+    expect.soft(label.left - glyph.right).toBeGreaterThanOrEqual(5);
+    if (width < 800) {
+      const action = page.getByRole('button', { name: 'Open preview in new tab' });
+      expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);
+    }
+  }
+});
+
+test('the compact footer explains locked export and never shows an unlabeled isolation check', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const bar = page.locator('.rf-statusbar');
+  const locked = bar.getByRole('button', { name: /Stop to export/ });
+  await expect(locked).toBeDisabled({ timeout: 60_000 });
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// edit\n');
+  await expect(bar.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  for (const width of [800, 720, 620]) {
+    await page.setViewportSize({ width, height: 768 });
+    expect.soft(await locked.innerText()).toMatch(/stop/i);
+    const check = bar.locator('.rf-status__coi');
+    if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
+test('project and command searches count matches and clear back to the focused input', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  for (const [opener, panel] of [
+    ['open-launcher', 'launcher'],
+    ['open-palette', 'command-palette'],
+  ]) {
+    await page.locator(`[data-action="${opener}"]`).click();
+    const dialog = page.getByTestId(panel);
+    const field = dialog.locator('input').first();
+    await field.fill('Express');
+    await expect.soft(dialog.getByText('1 result', { exact: true })).toBeVisible({ timeout: 1500 });
+    await dialog.getByRole('button', { name: 'Clear search' }).click({ timeout: 2500 });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    await field.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+});
+
+test('narrow editor and page keep the view controls in the same position', async ({ page }) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  const group = page.getByRole('group', { name: 'Workspace view' });
+  const preview = group.getByRole('button', { name: 'Show preview' });
+  await expect(preview).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const initial = await bounds(preview);
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  expect(await bounds(preview)).toEqual(initial);
+});

@@ -1,4 +1,5 @@
 import { Show } from 'solid-js';
+import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
@@ -52,11 +53,11 @@ export function PlaygroundHeader(props: {
         class="rf-cmdbar"
         data-action="open-palette"
         onClick={props.onSearch}
-        aria-label="Search projects, files or commands"
-        title="Search projects, files or commands"
+        aria-label={COMMAND_SEARCH}
+        title={COMMAND_SEARCH}
       >
         <Icon name="search" size={16} />
-        <span class="rf-cmdbar__hint">Search projects, files or commands</span>
+        <span class="rf-cmdbar__hint">Search workspace and starters</span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">

@@ -19,7 +19,13 @@ const CATS: ReadonlyArray<{ id: 'all' | StarterGroup; label: string }> = [
   { id: 'wasm', label: 'Wasm' },
 ];
 
-const groupOf = (p: Preset): StarterGroup => groupForPreset(p);
+export function matchesStarter(p: Preset, query: string, cat: 'all' | StarterGroup) {
+  return (
+    !p.hidden &&
+    (cat === 'all' || groupForPreset(p) === cat) &&
+    (!query || `${p.label} ${p.id} ${p.blurb}`.toLowerCase().includes(query))
+  );
+}
 
 export function StartersTab(props: {
   presets: readonly Preset[];
@@ -32,14 +38,13 @@ export function StartersTab(props: {
   onCat(cat: 'all' | StarterGroup): void;
 }) {
   const lq = (): string => props.q.trim().toLowerCase();
-  const matches = (p: Preset): boolean =>
-    (props.cat === 'all' || groupOf(p) === props.cat) &&
-    (!lq() || `${p.label} ${p.id} ${p.blurb}`.toLowerCase().includes(lq()));
   const groups = (): ReadonlyArray<{ label: string; note: string; items: Preset[] }> =>
     GROUPS.map((g) => ({
       label: g.label,
       note: g.note,
-      items: props.presets.filter((p) => p.hidden !== true && groupOf(p) === g.id && matches(p)),
+      items: props.presets.filter(
+        (p) => groupForPreset(p) === g.id && matchesStarter(p, lq(), props.cat),
+      ),
     })).filter((g) => g.items.length > 0);
   const glyphText = (p: Preset): string => p.glyph?.text ?? p.label.slice(0, 1).toUpperCase();
   const glyphColor = (p: Preset): string => p.glyph?.color ?? FALLBACK_GLYPH_COLOR;
@@ -50,7 +55,7 @@ export function StartersTab(props: {
         <div class="rf-starters__cats">
           <For
             each={CATS.filter(
-              (c) => c.id === 'all' || props.presets.some((p) => !p.hidden && groupOf(p) === c.id),
+              (c) => c.id === 'all' || props.presets.some((p) => matchesStarter(p, '', c.id)),
             )}
           >
             {(c) => (
