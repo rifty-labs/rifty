@@ -41,6 +41,8 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
    - a form just sent, GET or POST, whatever the query of the host's address: the browser writes a GET form's, so the
      path alone counts: ten seconds.
+   - a `srcdoc` frame that has fetched something goes to an address: the Service Worker knows it and asks nobody, so the
+     address is kept for the host's next frame there, once, until that frame goes on or is removed (review of PR 1988).
    - after a blank window of the program went to `mailto:` or to a file by `blob:`, or the user chose to stay in it (a
      `beforeunload` prompt looks the same either way), at any address: ten seconds, while the window is open.
    Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
