@@ -106,8 +106,11 @@ answer lists its parts without `'preview'` makes `startBin` reject on the page b
 and `capabilityReport` states `toolchain.dev-hmr` `throwing` (ADR-0622 2026-12-26). No Firefox support claim. They use separate
 Workers, their own module loaders/globals, and the owner's live VFS; ephemeral
 memory storage works too. `skipServiceWorker: true` preserves files, eval and
-ordinary commands, but child creation throws
-`NotImplementedError('child_process.spawn.service-worker')`. The SDK capability
+ordinary commands. A Node child that needs the missing Service Worker returns without a pid.
+Listen for `error` (`NotImplementedError('child_process.spawn.service-worker')`), then `close`
+(−38, null). There is no `spawn` or `exit` event. Without an error listener the SDK reports the
+unsupported feature and replaces the Worker: files from before the command stay, what the program
+itself wrote can be lost. The SDK capability
 report names that prerequisite, and says `toolchain.dev-hmr: degraded` on a page the rifty Service Worker does
 not control: a dev server runs there, its preview does not load. The report is as of the read. If the registration
 succeeded and its Service Worker takes the page only later, children come with the next `restart()` or

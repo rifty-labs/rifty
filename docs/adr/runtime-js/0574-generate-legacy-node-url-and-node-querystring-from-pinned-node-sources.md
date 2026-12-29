@@ -96,3 +96,5 @@ points, 1 mapped `%`, 4 Unicode labels whose ASCII part starts with `xn--`), Chr
   `'warning'` event, `--throw-deprecation` does not exit. Declared: compat buffer.md `new Buffer(…)`;
   pinned row in `packages/isolate-host/tests/buffer-legacy.test.ts`; owner
   `backlog/runtime-js/node-modules-caller-detection`.
+- 2026-12-27: §5, `domainToASCII` and `domainToUnicode` are no named gaps any more: the load-time `URL`
+  parses the host, `toASCII` checks its labels. `nodemailer` maps the host of an `smtp://` URL so.

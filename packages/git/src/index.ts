@@ -1,5 +1,12 @@
 export { abbrevOf } from './short-ids.ts';
-export { configBoolean, configNumber, headerText, keyName, settingText } from './config-text.ts';
+export {
+  configBoolean,
+  configNumber,
+  integer as configInteger,
+  headerText,
+  keyName,
+  settingText,
+} from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
@@ -74,6 +81,7 @@ export type {
   BranchResult,
   BranchUpstream,
   CheckoutResult,
+  ChangedName,
   CherryPickInput,
   CloneArgs,
   DiffChange,

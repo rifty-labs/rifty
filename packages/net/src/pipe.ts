@@ -22,6 +22,8 @@ export type PipeFrame =
   /** Who listens answers requests, and reads no bytes. */
   | { readonly http: true }
   | { readonly type: 'unseen'; readonly sent: number }
+  /** Heard before, and what it said is lost: it is not let in twice. */
+  | { readonly type: 'answered' }
   | { readonly type: 'again' }
   | { readonly data: Uint8Array }
   | { readonly read: number }
@@ -238,7 +240,14 @@ export class Pipe {
     const { pass, refused, unseen, again, stop } = this.#knock as PipeKnock;
     if ('type' in frame) {
       if (frame.type === 'again') again();
-      else unseen(frame.sent);
+      else if (frame.type === 'unseen') unseen(frame.sent);
+      else {
+        // The server has the connection: its client leaves.
+        const gone = { gone: true, reset: false, at: this.#tools.order() } as const;
+        if (pass) pass(gone);
+        else this.#channel?.postMessage(gone);
+        this.#answer({ refuse: true });
+      }
       return;
     }
     const accepted = 'accept' in frame;

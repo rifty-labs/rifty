@@ -1,4 +1,5 @@
-import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
+import { NotImplementedError, isNodeBuiltinSpecifier } from '@riftydev/io';
+import { addBuiltinNames } from './builtin-names.ts';
 import { visibleModule } from './cjs-cache.ts';
 import { lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
@@ -14,12 +15,6 @@ import {
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
 import { isBrokenEsModule } from './resolver-profile.ts';
 import type { ResolvedModule, ResolvedPath, Resolver } from './resolver.ts';
-
-// Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
-const NODE_NAMES: Record<string, readonly string[] | undefined> = Object.create(null);
-for (const [name, names] of Object.entries(nodeBuiltinExports)) {
-  NODE_NAMES[`node:${name}`] = names.split(' ');
-}
 
 type CjsImportJob =
   | { readonly kind: 'module'; readonly promise: Promise<NamespaceBox> }
@@ -67,9 +62,6 @@ export interface CjsInteropAuthority {
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
 }
-
-/** Node 24.16.0's builtins requirable only as `node:<name>`. */
-const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
 
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
@@ -154,11 +146,9 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'esm') return names;
     names.add('default');
     if (resolved.kind === 'builtin') {
-      for (const name of Object.keys(loadBuiltin(resolved.id))) names.add(name);
       // ADR-0623: every name Node exports links; one the object lacks reads what its property
       // reads (`undefined`), so presence checks on the object see what they saw before.
-      const node24 = NODE_NAMES[resolved.id];
-      for (let i = 0; node24 && i < node24.length; i++) names.add(node24[i] as string);
+      addBuiltinNames(names, resolved.id, loadBuiltin(resolved.id));
       return names;
     }
     if (resolved.kind === 'json') {
@@ -376,7 +366,7 @@ export function createCjsInteropAuthority(options: {
     syncBuiltinExports() {
       for (const id of builtinIds) {
         // Node: only builtins requirable without `node:` (never an embedder's own module).
-        if (SCHEME_ONLY.has(id) || id.slice(5).includes(':')) continue;
+        if (!isNodeBuiltinSpecifier(id.slice(5))) continue;
         const namespace = registry.get(id)?.cjsNamespace;
         if (namespace !== undefined) syncBuiltinNamespace(namespace);
       }

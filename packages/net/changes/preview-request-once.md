@@ -1,0 +1,1 @@
+- **Fixed:** a request whose answer a page lost, because a debugger had it paused, was sent again to the server that had run it, so a `POST` could run two or three times. Now a server does not run a request it has heard again: the page's `GET` or `HEAD` is asked once more, anything else gets `502 socket hang up`. A page that lost the head of an answer waited for ever.

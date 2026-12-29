@@ -22,15 +22,17 @@ const reads = vi.hoisted(() => {
 
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
-/** The module itself is the file, or data of it is (`http2.constants`, a plain property in Node). */
+/** The module itself is the file. */
 const WHOLE: Record<string, string> = {
   _http_common: 'http-parser.wasm',
   assert: 'node-assert.js',
+  cluster: 'node-members.js',
   domain: 'node-domain.js',
-  http2: 'node-members.js',
+  // Behind `assert`, whose file it reads too.
+  'node:test': 'node-test.js',
 };
 /** A file is read once a realm: whoever else reads one of these must come before those that are in it. */
-const LAST = [...Object.keys(WHOLE), 'assert/strict', 'cluster'];
+const LAST = [...Object.keys(WHOLE), 'assert/strict', 'node:test/reporters'];
 
 it('an import of a builtin reads no file of its members; the use of the name does', async () => {
   const vfs = new MemoryFsSync();
@@ -49,7 +51,8 @@ export const use = () => [new BlockList().rules, all.BlockList === BlockList];
   const others = [...listBuiltins()].filter((name) => !LAST.includes(name) && name !== 'dgram');
   for (const name of [...others, ...LAST]) {
     const before = reads.length;
-    await loader.import(`node:${name}`, '/work/entry.mjs');
+    // Some are registered with the prefix: `node:test`, `node:sqlite`.
+    await loader.import(`node:${name.replace(/^node:/, '')}`, '/work/entry.mjs');
     if (reads.length > before) read[name] = reads.slice(before).join();
   }
   expect(read).toEqual(WHOLE);

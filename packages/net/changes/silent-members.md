@@ -1,0 +1,1 @@
+- `node:sqlite` `run()` gives `{ changes, lastInsertRowid }` in Node's key order.

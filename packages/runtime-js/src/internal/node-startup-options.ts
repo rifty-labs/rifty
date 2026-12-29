@@ -8,6 +8,8 @@ import { forgetBuiltin, realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
+  /** The given options by Node's full name. */
+  readonly values: NodeCommandLine['values'];
   /** `--require` operands in order, resolved from the program's cwd. */
   readonly preloads: readonly string[];
   /** `--import` operands in order, imported from the program's cwd after `preloads`. */
@@ -25,6 +27,11 @@ export interface NodeStartupOptions {
   /** `--help`: printed instead of a program, over every option given. */
   readonly help: NodeCommandLine['values'] | undefined;
   readonly inputType: string | undefined;
+  /**
+   * `WATCH_REPORT_DEPENDENCIES` in its environment (Node sets it for the child of `--watch`, whose own
+   * children have it too): it tells its parent, or a thread its owner, of the modules it loads.
+   */
+  readonly reportsModules: 'process' | 'thread' | undefined;
   /** `--[no-]strip-types`: a `.ts` is TypeScript. */
   readonly stripTypes: boolean;
   /** `--experimental-transform-types`: how it is compiled. */
@@ -37,12 +44,16 @@ export interface NodeStartupOptions {
   readonly toldUndelivered: Set<string>;
 }
 
-const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v3');
+const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v4');
 
-function compile(values: NodeCommandLine['values']): NodeStartupOptions {
+function compile(
+  values: NodeCommandLine['values'],
+  reportsModules?: NodeStartupOptions['reportsModules'],
+): NodeStartupOptions {
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
   return Object.freeze({
+    values,
     preloads: list('--require'),
     imports: list('--import'),
     conditions: list('--conditions'),
@@ -52,6 +63,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     check: values.get('--check') === true,
     help: values.get('--help') === true ? values : undefined,
     inputType: values.get('--input-type') as string | undefined,
+    reportsModules,
     stripTypes: values.get('--strip-types') !== false,
     transformTypes: values.get('--experimental-transform-types') === true,
     disabledWarnings: list('--disable-warning'),
@@ -62,9 +74,15 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
 
 const NONE = compile(new Map());
 
-export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
-  Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
+export function installNodeStartupOptions(
+  values: NodeCommandLine['values'],
+  reportsModules?: NodeStartupOptions['reportsModules'],
+): void {
+  const value = compile(values, reportsModules);
+  Object.defineProperty(realmRecord, RECORD, { value, configurable: true });
   forgetBuiltin('cluster');
+  // A key the last program added to its `constants` is not this one's.
+  forgetBuiltin('http2');
 }
 
 /** This realm's startup options; none outside a started Node program. */

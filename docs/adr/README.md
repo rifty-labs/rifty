@@ -166,9 +166,11 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0686 | An ES module is one instance per URL; its path stays its file |
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
+| 0700 | node:test and node --test are Node's own files, read when a program first asks |
 | 0701 | A poll of fs.watch asks how often the store was written |
 | 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0734 | node --watch is two processes, as in Node; its code is a file |
 
 ### runtime-wasi
 
@@ -212,6 +214,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
+| 0732 | The preview keeps its project's cookies in the host page |
+| 0736 | A program's request to a server of the project crosses as plain data |
+| 0739 | TLS between a project's programs, and to its pages, is Node's own over OpenSSL |
+| 0740 | A page hears its previews' servers through a small Worker |
 
 ### service-worker
 
@@ -638,6 +644,7 @@ superseded.
 | 0572 §9 capture outside the guest realm open | 0626 / note 2026-12-21 (§Corrections) | template-layer capture runs solely through load-time primordials over private closure state (`primordials-only.mjs`) |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Decision 1 «`merge_group`: every lane on the candidate», push skips node + browser | note 2026-12-28 (§Corrections) | a green probe of the PR head stands for the candidate's browser lanes; `main` runs them after the merge, one run at a time; packed stays in the queue as `packed-consumer` (user) |
+| 0588 §Decision 1 PR runs static + build + node, no `ready_for_review`; corrections 2026-12-20, 2026-12-28 a probe verdict before the ready mark | note 2026-12-28b (§Corrections) | the ready mark runs every lane and alone carries the required `CI gate`; a draft's gate is `CI draft gate`; the probe is optional (user) |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
@@ -694,7 +701,7 @@ superseded.
 | 0326 advanced-IPC-serialization loud-gap + launch-plan `ipc: 'none' \| 'json'` clauses | 0448 / notes 2026-09-23, 2026-09-25 | fork `serialization: 'advanced'` rides the public lane as a native structured clone with Node's view/refusal rules; handles, callbacks/options, channel `ref()`/`unref()` stay gaps; launch plan `ipc` gains `'advanced'` |
 | 0416 active node-entry v4 version | 0448 / note 2026-09-23 | v5 carries program launch `ipc: 'advanced'`; SQLite absence semantics unchanged |
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
-| 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; a named throw elsewhere |
+| 0443 `process.memoryUsage` (+ `rss`) as a named-loud member; its rejected `performance.memory` row | 0639 / note 2026-12-23 | measured memory: the tab on a cross-origin isolated page, the isolate in the isolate host; `NaN` elsewhere |
 | 0443 `process.cpuUsage` as a named-loud member | 0681 | the program's running time in a browser Worker; a named throw elsewhere |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |

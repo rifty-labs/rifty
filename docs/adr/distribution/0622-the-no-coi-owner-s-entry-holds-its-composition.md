@@ -350,6 +350,84 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   memory, same pair): same files per stage (20 / 34 / 11; without zlib 20 / 33 / 11), before ready
   +1058 / +427 (without zlib +1051 / +425), until built +2045 / +913 (+2020 / +904), 68 emitted files
   as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, the Worker dispatch is one, `startNoCoiWorker({ owner, child })`
+  (`no-coi-worker.ts`: child name, `SharedArrayBuffer`, storage mark, the owner's stage): stock's entry
+  and the set's start module call it, each stage imports its realm's module and starts it. It awaits
+  nothing of its own (`no-coi-worker.test.ts`). The set gains the `SharedArrayBuffer` it lacked
+  (`no-coi-shared-memory.spec.ts`). This reverses the 2026-12-26 refusal of a shared helper: the copies
+  had drifted (the set and three more fixtures, which keep theirs, never got ADR-0694's
+  `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone, where the
+  Worker runs from sources (`?source`, the set's fixtures: #1946) (manager,
+  2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package
+  entries are the next PR.
+  Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
+  its runtime chunk wherever the graph has CommonJS, one request ahead of both graphs in every realm,
+  and stage totals do not show it. `dist/assets`: `tools/publishing/inline-worker-entry.mjs`, an esbuild
+  plugin, inlines the listed entries' static imports, which must import nothing (else a named throw),
+  and leaves their `import()`s to the outer build. `dist`: tsup needs no plugin, no other entry shares
+  the dispatch and no CommonJS is in that graph. Row: `check:no-coi-worker-entry` (build stage, both
+  files: no static import, no export). The child's `import()` first: the order base's bundler met the two
+  graphs in. Limit: a host bundling stock's entry from workspace sources, not a published form, with its
+  own esbuild gets 2 files (742 + 544 B; was one, 638).
+  Bare effect entries (worker and SW scripts, builtin registrations, runtime-js `install-process`) are in
+  `sideEffects` from sources as from `dist` (#1740's cause; `effect-entries.test.ts`; a package root is
+  not one: imported for its names).
+  ebf5556af9 → 37557d0c5e, closures read by names, bytes and the order of each chunk's static imports:
+  every package's `dist` and the playground byte-equal but stock's entry (`dist` 1,077 → 1,258 B, its
+  map, `dist/assets` 845 → 973 B). Packed `dist` through the bench consumer: entry 1 file, 656 → 732 B,
+  no import; page 8, owner 12, program 16, child 14, SW 1, order as base; under Vite 5 too
+  every closure and its order are base's. Bench `--runs 0`, both routes, memory and OPFS: same files and
+  names (content hashes aside) at every stage (22 / 52, install 69 /
+  child 21), npm 0 / 167, each stage +76 B min (+22…28 gzip); `dist` equal to Node's. Set from sources:
+  entry 2 files as base, 1,160 → 1,563 B, owner 10, program 11, child 10, order as base (without zlib
+  and with the command too); stand report's method, snapshot · memory: 20 / 34 / 11 files (without zlib
+  20 / 33 / 11), each stage +76 B min (+27…35 gzip), 68 emitted files as base.
+- 2026-12-28 — item 7, package homes: every no-COI part a composition imports, but net's owner value
+  and the stock child's inline parts (a later PR), has an entry, all internal (no public promise):
+  workbench `internal/no-coi/{worker,owner,program,shell,project-command,npm-install,
+  npm-install-claims,native-twins,native-twins-absent}`, shell `internal/exec-commands`
+  (`createExecChildCommands`), service-worker `internal/{sw-lifecycle,sw-sync-fs,sw-preview}`
+  (`installPreviewRouting`: what `./sw` composed inline). A part is an entry of its own: sharing one,
+  a host taking the one emits the other. `owner` is `no-coi-owner-part.ts` (the core and its types,
+  named: the d.ts bundler made values of `export type *`), `exec-commands` is `exec-commands-part.ts`
+  (`createExecChildCommands` alone, not the class `Replaced`: below). Twin preparation's absence is one product
+  module for both realms (`no-coi-twins-absent.ts`, was a test fixture). Fixtures import package
+  specifiers only, but stock's two stage modules and its Worker entry from sources (`?source`, where a
+  fixture patches a source class), and write no dispatch: the three that kept a copy
+  (no `SharedArrayBuffer`) call `startNoCoiWorker` (`no-coi-fixture-imports.test.ts`).
+  Two graphs. As entries of stock's tsup graph the nine moved esbuild's split of stock's `dist` (#1893
+  review: a Vite host requested runtime-js's `IP4D4YJM` after `LBYHC46O` and `FQTJ5Y35` at the program
+  stage, two sibling pairs swapped in `project.run` and `applySnapshot`; no order of the entry list gave
+  base's). User's rule (2026-12-28): stock's launch order is not touched. So a package's parts are a
+  tsup graph of their own (`sync-publish-config` `partsGraph`: `tsup.parts.config.ts` into
+  `dist/<prefix>`, after the first); shell and service-worker, measured with one graph, changed stock
+  files too (shell root and `child-commands`; `sw.js` into chunks), so both have one. Stock's `dist` is
+  base's byte for byte in every package, `dist/assets` and the playground, but `sw.js`, whose source
+  calls `installPreviewRouting` (`dist` +78 B, the same one chunk import; `dist/assets` +83, playground
+  +89; its listeners in base's order, the preview prefix and token computed after the sync-fs
+  listener, neither observable).
+  Cost: each graph has its own copy of what it uses (workbench 77 sources in both, shell 4, SW 14):
+  unpacked workbench +1.40 MB (js +367 KB, maps +969 KB, d.ts +62 KB), tarball +337 KB; shell +65 /
+  +14 KB; service-worker +215 / +56 KB. No check caps a package's size.
+  Proof they run: `tests/integration/packed/no-coi-parts.spec.ts` (packed lane), a host on the tarballs
+  composes a Worker and a service worker of all but `native-twins`, whose child part has no home yet.
+  A host's set is split otherwise than from sources (esbuild, owner / program / child files): 11 / 11 / 10
+  against 10 / 11 / 10, without zlib 11 / 11 / 10 against 9 / 10 / 9, with the command 13 / 15 / 13 against
+  12 / 16 / 14.
+  Two copies in one realm: a composition takes every workbench and SW value from the parts' graph;
+  stock's stage modules are no entries and stock's Worker entry exports nothing
+  (`check:no-coi-worker-entry`), so no host file mixes a stock stage with a part. A page has no use
+  for a part (they are Worker and SW modules): it loads stock's graph. A child takes one executor (one
+  slot per realm): `child-commands`' or `exec-commands`'. `Replaced`, which `runShFile`'s caller tells by
+  `instanceof`, would be a second class from the part's graph: the part does not export it
+  (`exec-commands-entry.contract.test.ts`). Open: a realm that runs stock's Worker entry beside a
+  part's dispatch starts two owners; one graph or two, no early refusal by name: the mark is redefined
+  silently, kernel handlers are replaced, then the second fails at runtime-js's `runtime Worker
+  filesystem composition already set` (its state is one for both graphs). Stateful
+  modules checked: `no-coi-owner-core.ts` (module state), `glue/shell-processes.ts` (`npmListeners`),
+  `glue/install-stamp-authority.ts` (`authoritySequence`), SW `owner-resolver.ts` (`fallbackWarned`);
+  classes: `workbench/errors.ts`, `package-acquisition-types.ts`, `dep-snapshot.ts`,
+  `install-stamp-authority.ts`, `sync-mirror-vfs.ts` / `install-mirror-vfs.ts`, shell `Replaced`.
 - 2026-12-28 — item 7, the list at the page (map item 7; user, 2026-12-28: "existing Node-feature rows
   turn `throwing`, plus a row per absent capability that has none"): the owner's `capabilities` ride
   the `toolchain-ready` it already posts (no new message, request, `import()` or await): the page has

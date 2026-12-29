@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildSupportAssets, supportAssets } from './build-support-assets.mjs';
+import { inlineWorkerEntry } from './inline-worker-entry.mjs';
 import { minifyPageScript } from './minify-page-script.mjs';
 import { buildNpmImage, npmAsset, npmSource } from './npm-image.mjs';
 import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.mjs';
@@ -55,10 +56,12 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-members.js': requireRuntime.resolve('@riftydev/runtime-js/node-members.js'),
   'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'node-test.js': requireRuntime.resolve('@riftydev/runtime-js/node-test.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
   'parcel-watcher.js': requireRuntime.resolve('@riftydev/runtime-js/parcel-watcher.js'),
   'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
+  'watch-mode.js': requireRuntime.resolve('@riftydev/runtime-js/watch-mode.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
@@ -137,7 +140,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
-    plugins: [minifyPageScript, ...plugins],
+    plugins: [minifyPageScript, inlineWorkerEntry(), ...plugins],
     metafile: true,
     write: false,
   });
@@ -180,6 +183,16 @@ export async function buildWorkbenchWorkerGraph({
       { inputs: Object.keys(output.inputs), imports: output.imports.map(({ kind }) => kind) },
       { inputs: [start], imports: ['dynamic-import'] },
       'The kernel Worker starts with more than its start file',
+    );
+  }
+  // Stock's no-COI entry starts its realms with nothing but its own file (inline-worker-entry.mjs).
+  if (rawEntries['no-coi-toolchain-worker']) {
+    const start = relative(root, entryPoints['no-coi-toolchain-worker']).replaceAll('\\', '/');
+    const output = Object.values(workerResult.metafile.outputs).find((o) => o.entryPoint === start);
+    assert.deepEqual(
+      output.imports.filter(({ kind }) => kind !== 'dynamic-import'),
+      [],
+      'The no-COI Worker entry imports a file before its owner or child',
     );
   }
   for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {

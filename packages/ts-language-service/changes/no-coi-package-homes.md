@@ -1,0 +1,1 @@
+- A bare import of `./worker/entry` is kept by a bundler from the package's sources too: `sideEffects` lists `./src/worker/entry.ts` beside its `dist` file.

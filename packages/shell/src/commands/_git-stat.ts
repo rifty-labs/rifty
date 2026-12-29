@@ -4,6 +4,7 @@
  */
 
 import {
+  type ChangedName,
   type DiffInput,
   type DiffPaths,
   configBoolean,
@@ -304,6 +305,14 @@ export async function renderDiffEntries(
   }
 }
 
+export function diffFilter(spec: string | undefined): string {
+  if (spec === undefined) throw new GitUsageError("option `diff-filter' requires a value");
+  const invalid = /[^ACDMRTUXB*]/i.exec(spec)?.[0];
+  if (invalid)
+    throw new GitUsageError(`unknown change class '${invalid}' in --diff-filter=${spec}`);
+  return spec;
+}
+
 export function diffOptions(beforeDash: string[]) {
   const positionals: string[] = [];
   let staged = false;
@@ -315,14 +324,8 @@ export function diffOptions(beforeDash: string[]) {
     const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
     if (t === '--cached' || t === '--staged') staged = true;
     else if (t === '-z') z = true;
-    else if (name === 'diff-filter') {
-      const spec = value ?? beforeDash.shift();
-      if (spec === undefined) throw new GitUsageError("option `diff-filter' requires a value");
-      const invalid = /[^ACDMRTUXB*]/i.exec(spec)?.[0];
-      if (invalid)
-        throw new GitUsageError(`unknown change class '${invalid}' in --diff-filter=${spec}`);
-      filter += spec;
-    } else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
+    else if (name === 'diff-filter') filter += diffFilter(value ?? beforeDash.shift());
+    else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
     else if (t.startsWith('-')) throw new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`);
     else positionals.push(t);
   }
@@ -340,14 +343,8 @@ export async function stagedText(
 ) {
   const page = await pageOf(g, ctx);
   await assertMergedPaths(g, input.pathspecs ?? []);
-  const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
-  const copies = /^cop(y|ies)$/i.test(renames);
-  const detect = copies || configBoolean(renames);
-  if (detect === undefined)
-    throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
-  const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
-  const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
-  let { files, skipped } = await g.stagedNames(input.ref, input.pathspecs, detect ? limit : false);
+  const { copies, limit } = await renameOptions(g);
+  const { files, skipped } = await g.stagedNames(input.ref, input.pathspecs, limit);
   // An added file may be a copy of another changed one: git names that, and leaves the copy out of a filter.
   const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
   if (
@@ -357,10 +354,30 @@ export async function stagedText(
     files.some((f) => f.status !== 'A')
   )
     throw new NotImplementedError('git.diff.copies');
+  warnSkipped(ctx, skipped);
+  return namesText(filterNames(filter)?.(files) ?? files, names, page, z);
+}
+
+export async function renameOptions(g: Git) {
+  const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
+  const copies = /^cop(y|ies)$/i.test(renames);
+  const detect = copies || configBoolean(renames);
+  if (detect === undefined)
+    throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
+  const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
+  const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
+  return { copies, limit: detect ? limit : (false as const) };
+}
+
+export function warnSkipped(ctx: CommandContext, skipped: number) {
   if (skipped)
     ctx.stderr.write(
       `warning: exhaustive rename detection was skipped due to too many files.\nwarning: you may want to set your diff.renameLimit variable to at least ${skipped} and retry the command.\n`,
     );
+}
+
+export function filterNames(filter: string) {
+  if (!filter) return;
   const positive = filter.replace(/[a-z]/g, '');
   const negative = filter.replace(/[A-Z*]/g, '').toUpperCase();
   const accepted = positive || 'ACDMRTUXB';
@@ -368,10 +385,14 @@ export async function stagedText(
     .split('')
     .filter((c) => !negative.includes(c))
     .join('');
-  if (selected || !positive) {
+  if (!selected && positive) return;
+  return (files: ChangedName[]) => {
     const matches = files.filter((f) => selected.includes(f.status[0]!));
-    files = positive.includes('*') && matches.length ? files : matches;
-  }
+    return positive.includes('*') && matches.length ? files : matches;
+  };
+}
+
+export function namesText(files: ChangedName[], names: 'only' | 'status', page: Page, z = false) {
   const name = (s: string) => (z ? s : page.quote(s));
   const sep = z ? '\0' : '\t';
   return files

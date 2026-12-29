@@ -52,6 +52,9 @@ const DELIVERED: Readonly<Record<string, readonly string[]>> = {
 };
 const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
 
+/** A child has its parent's NODE_OPTIONS: from there `--watch` would start watchers without end (Node 24 does). */
+const WATCHES = new Set(['--watch', '--watch-path']);
+
 function read(
   args: readonly string[],
   source: Source,
@@ -73,6 +76,9 @@ function read(
   };
   const fail = (message: string): void => {
     into.error = message;
+  };
+  const imply = (name: string): void => {
+    for (const implied of NODE_OPTION_IMPLIES.get(name) ?? []) into.values.set(implied, true);
   };
 
   while (into.error === null) {
@@ -135,7 +141,8 @@ function read(
       const told = type === 'bool+' ? `--no-${name.slice(2)}` : name;
       if (asked) into.undelivered.set(told, option.missing);
       else into.undelivered.delete(told);
-    } else if (option.support === 'gap' && asked) into.gap ??= token;
+    } else if ((option.support === 'gap' || (source.environment && WATCHES.has(name))) && asked)
+      into.gap ??= token;
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
@@ -143,8 +150,7 @@ function read(
     }
     if (boolean) {
       into.values.set(name, !negated);
-      if (!negated)
-        for (const implied of NODE_OPTION_IMPLIES.get(name) ?? []) into.values.set(implied, true);
+      if (!negated) imply(name);
       continue;
     }
     if (type === 'noop') continue;
@@ -165,6 +171,7 @@ function read(
       const list = into.values.get(name) as readonly string[] | undefined;
       into.values.set(name, [...(list ?? []), value]);
     } else into.values.set(name, value);
+    imply(name);
   }
   return { options, positionals: args.slice(index) };
 }
@@ -181,9 +188,29 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
   if (traced !== undefined && traced !== 'all' && traced !== 'no-node-modules')
     return 'invalid value for --trace-require-module';
   if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
-  if (values.get('--check') === true && values.has('--eval'))
-    return 'either --check or --eval can be used, not both';
-  return null;
+  // Node names each at once.
+  const found: string[] = [];
+  const either = (one: string, other: string) => {
+    if ((values.get(one) ?? false) !== false && (values.get(other) ?? false) !== false)
+      found.push(`either ${one} or ${other} can be used, not both`);
+  };
+  either('--check', '--eval');
+  if (values.get('--test') === true) {
+    if (!['process', 'none', undefined].includes(values.get('--test-isolation') as string))
+      found.push('invalid value for --test-isolation');
+    either('--test', '--check');
+    either('--test', '--eval');
+    either('--test', '--interactive');
+    if (values.has('--watch-path'))
+      found.push('--watch-path cannot be used in combination with --test');
+  }
+  if (values.get('--watch') === true) {
+    const beside = ['--check', '--eval', '--interactive', '--test-force-exit'].find(
+      (name) => (values.get(name) ?? false) !== false,
+    );
+    if (beside !== undefined) either('--watch', beside);
+  }
+  return found.length === 0 ? null : found.join('\nnode: ');
 }
 
 /** V8's own report, and Node's of what V8 left: whole lines. */

@@ -40,10 +40,12 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-members.js'
       | 'node-sockets.js'
       | 'node-glob.js'
+      | 'node-test.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
       | 'parcel-watcher.js'
       | 'fs-cp.js'
+      | 'watch-mode.js'
       | 'node-source-map.js',
       string
     >

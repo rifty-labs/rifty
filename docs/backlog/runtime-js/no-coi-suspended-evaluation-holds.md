@@ -26,6 +26,9 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   (2026-12-28, ADR-0594 §7: `tests/no-coi/no-coi-fatal-end.spec.ts`).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
+- `for await (const event of run({ files, isolation: 'none' }))` of `node:test` at a module's top level: Node's
+  runner ends its stream in `'beforeExit'`, which comes after the evaluation here: Node ends, no-COI does not
+  (2026-12-27; with COI as Node).
 - an `import()` that settles while a module of its graph stays suspended (it rejects: a sibling
   threw): the run ends with the promise, and the suspended module resumes inside a later run.
   Repro (review round 3, Opus): `main.mjs` `import('./a.mjs').then(() => {}, (e) =>
@@ -49,6 +52,12 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
 - `runBin` that ended by an error or an `exit(n)` while suspended: the realm goes after the flush, so a
   continuation due during the flush still writes, and after a flush that fails (the realm stays, for
   the files) it can write into the next run.
+
+A fatal error at a top-level await ends the run at once and the evaluation resumes later: it writes over the next
+command's file (2026-12-28, Chromium, memory and OPFS; main a80d05aca0 too, before #1726 nothing landed late).
+`main.mjs` = `process.nextTick(() => { throw Error('x') }); await new Promise((r) => {
+AbortSignal.timeout(300).onabort = r }); fs.writeFileSync('/p/late', 'program')`, line `node main.mjs; echo next >
+late; sleep 0.8; cat late` prints `program`. A timer's throw and a rejection do the same.
 
 Why not end it as Node on no-COI (PR #735 review round 2, 2026-12-09): ending the run with the
 evaluation suspended lets it resume after the run's end. Same-line repro, `main.mjs` =

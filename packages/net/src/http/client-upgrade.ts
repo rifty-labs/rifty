@@ -11,6 +11,7 @@ import {
 import { hostWebSocket, runTurn } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
+import type { PortAnswer } from '../port-exchange.ts';
 import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
@@ -68,10 +69,11 @@ export function openWebSocketClientUpgrade(
     readonly port: number;
     readonly probeTimeoutMs: number;
     readonly method: string;
+    readonly target: string;
     /** As the program gave them. */
     readonly sent: readonly (readonly [string, string])[];
     /** The server refused with a response; without one it serves the request as any other. */
-    readonly onResponse: (response?: Response) => void;
+    readonly onResponse: (response?: PortAnswer) => void;
   },
 ): {
   readonly socket: WebSocketClientSocket;
@@ -102,7 +104,7 @@ export function openWebSocketClientUpgrade(
       const held = (await listened) && (await channelHeld(server));
       if (accepted || closed) return;
       if (held) {
-        post({ type: 'probe', cid });
+        post({ type: 'probe', cid, passed: true });
         ask();
       } else {
         cleanup();
@@ -232,12 +234,14 @@ export function openWebSocketClientUpgrade(
       cid,
       url: wsUrl,
       method: opts.method,
+      target: opts.target,
       // The bridge has no compression: its server gets no offer of it (`net/ws-permessage-deflate`).
       headers: opts.sent
         .filter(([name]) => !/^sec-websocket-extensions$/i.test(name))
         .flatMap(([name, value]) => [name, headerValueOf(value)]),
       protocols,
       realm: REALM,
+      passed: true,
     });
     ask();
   });

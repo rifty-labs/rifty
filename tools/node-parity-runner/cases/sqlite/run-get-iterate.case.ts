@@ -18,8 +18,7 @@ import type { ParityCase } from '../../src/types.ts';
  *   - `prepare('INSERT ...').run('id', 5)` returns plain-number
  *     `lastInsertRowid` and `changes` fields equal to Node (here
  *     `lastInsertRowid: 1`, `changes: 1` for the first row), and the same on a
- *     second insert (`lastInsertRowid: 2`). The case prints fields explicitly
- *     because Node patch versions have differed in object insertion order.
+ *     second insert (`lastInsertRowid: 2`), in Node's key order (`changes` first).
  *   - `get(...)` returns the FIRST result row (object-keyed) like Node, and
  *     `undefined` (serialised by `JSON.stringify` to the literal absence — we
  *     print `String(row)` for the no-row case so `undefined` is visible) when no
@@ -52,6 +51,7 @@ const c: ParityCase = {
     const r1 = ins.run('a', 5);
     console.log('run1:' + r1.lastInsertRowid + ',' + r1.changes);
     const r2 = ins.run('b', 2);
+    console.log('run1:' + JSON.stringify(r1));
     console.log('run2:' + r2.lastInsertRowid + ',' + r2.changes);
     ins.run('c', 9);
 

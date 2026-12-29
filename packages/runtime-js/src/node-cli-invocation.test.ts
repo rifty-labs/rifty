@@ -364,11 +364,51 @@ describe('classifyNodeInvocation', () => {
 
   it('an option Node does not know is its usage error; one rifty cannot deliver is named', () => {
     expect(classifyNodeInvocation(['--frobnicate', 'main.js'])).toEqual(badOption('--frobnicate'));
-    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--watch', '--test']) {
+    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs']) {
       expect(() => classifyNodeInvocation([option, 'main.js'])).toThrow(
         `node.option.${option === '-i' ? '-i' : option.split('=')[0]}`,
       );
     }
+  });
+
+  it('gives a watcher its program as typed; refuses what is not watched, and Node’s conflicts', () => {
+    expect(classifyNodeInvocation(['--watch', './a.js', 'x'])).toEqual({
+      kind: 'entry',
+      arg: './a.js',
+      scriptArgs: ['x'],
+      execArgv: ['--watch', '--', './a.js'],
+    });
+    for (const line of [['--watch-path=src'], ['--watch-path', 'src']])
+      expect(classifyNodeInvocation([...line, 'a.js'])).toEqual({
+        kind: 'entry',
+        arg: 'a.js',
+        scriptArgs: [],
+        execArgv: [...line, '--', 'a.js'],
+      });
+    for (const line of [['--watch'], ['--watch', 'a.test.js']])
+      expect(() => classifyNodeInvocation(['--test', ...line])).toThrow(
+        'Not implemented: node.option.--watch (node --test --watch)',
+      );
+    // Node names each conflict at once, of `--watch` the first.
+    expect(classifyNodeInvocation(['--watch', '--check', '-i', 'a.js'])).toEqual({
+      kind: 'usageError',
+      message: 'node: either --watch or --check can be used, not both\n',
+    });
+    expect(classifyNodeInvocation(['--test', '--watch-path=.', '-i'])).toEqual({
+      kind: 'usageError',
+      message:
+        'node: either --test or --interactive can be used, not both\n' +
+        'node: --watch-path cannot be used in combination with --test\n' +
+        'node: either --watch or --interactive can be used, not both\n',
+    });
+    expect(() => classifyNodeInvocation(['--watch'])).toThrow(
+      'node --watch without a program file',
+    );
+    for (const beside of ['--check', '--interactive'])
+      expect(classifyNodeInvocation(['--watch', beside, 'a.js'])).toEqual({
+        kind: 'usageError',
+        message: `node: either --watch or ${beside} can be used, not both\n`,
+      });
   });
 
   it.each([

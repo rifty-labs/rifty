@@ -1190,3 +1190,78 @@ it.each([
   expect(git.files).toContain('x ');
   expect(rifty).toEqual(git);
 });
+
+it.each(['true', 'false'])(
+  'a change of mode alone by patterns, core.fileMode %s',
+  async (track) => {
+    const { git, rifty } = await session(
+      (r) =>
+        r
+          .git('config', 'core.fileMode', track)
+          .chmod('root.js', 0o755)
+          .chmod('pkg/other.js', 0o755)
+          .chmod('tool', 0o755)
+          .write('pkg/src/a.js', 'edited\n')
+          .chmod('pkg/src/a.js', 0o755),
+      [['*.js'], [':!*.js'], ['pkg/'], ['root.js', 'tool']].flatMap((specs) => [
+        ['diff', '--', ...specs],
+        ['diff', '--name-status', 'HEAD', '--', ...specs],
+        ['diff', '--stat', '--', ...specs],
+        ['status', '--porcelain', '--', ...specs],
+        ['ls-files', '-m', '--', ...specs],
+      ]),
+    );
+    // An edit has no `index` line in rifty.
+    const said = (all: unknown[]) =>
+      all.map((s) =>
+        JSON.stringify(s)
+          .replace(/index \w+\.\.\w+( \d+)?\\n/g, '')
+          .replace(/@@ [^@]* @@/g, '@@'),
+      );
+    expect(said(rifty.said)).toEqual(said(git.said));
+  },
+);
+
+it.each(['true', 'false'])('a file in place of a link, core.symlinks %s', async (links) => {
+  for (const text of ['root.js', 'another']) {
+    const { git, rifty } = await session(
+      (r) => r.git('config', 'core.symlinks', links).rm('link').write('link', text),
+      [
+        ['diff', '--name-only', '--', 'l*'],
+        ['diff', '--name-only', 'HEAD', '--', 'l*'],
+        ['ls-files', '-m', '--', 'l*'],
+      ],
+    );
+    expect(rifty.said).toEqual(git.said);
+  }
+});
+
+it('log picks commits by a filter and a submodule, and refuses a pattern by name', async () => {
+  const link = (r: Repo, id: string) =>
+    r.git('update-index', '--add', '--cacheinfo', `160000,${id.repeat(40)},sub`);
+  const { git, rifty } = await session(
+    (r) => {
+      link(r, '1').git('commit', '-qm', 'one');
+      link(r, '2').git('commit', '-qm', 'two');
+      r.git('rm', '-q', '--cached', 'sub')
+        .write('sub', 'a')
+        .git('add', 'sub')
+        .git('commit', '-qm', 'file');
+    },
+    ['A', 'M', 'D', 'T', 'ACM'].flatMap((filter) =>
+      ['sub/', 'sub', 'pkg'].map((spec) => [
+        'log',
+        '--format=%s',
+        '--name-status',
+        `--diff-filter=${filter}`,
+        '--',
+        spec,
+      ]),
+    ),
+  );
+  expect(rifty.said).toEqual(git.said);
+  const pattern = await session((r) => r, [['log', '--diff-filter=A', '--', '*.js']]);
+  expect(pattern.rifty.said).toMatchObject([
+    { code: 128, out: '', err: expect.stringContaining('git.log.glob-pathspec') },
+  ]);
+});

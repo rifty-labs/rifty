@@ -34,6 +34,8 @@ code: [packages/shell/src/commands/_git-status.ts]
 - A repository git has just staged (`git add sub`): git `A  sub`, rifty nothing.
 - A merge or rebase git has begun is not named in the long text.
 - Names past U+FFFF sort before U+E000–U+FFFF: rifty compares UTF-16 units, git bytes.
+- `git update-index --assume-unchanged a` by another git, then an edit or `chmod +x a`: git reports nothing and `add -A`
+  leaves `a`, rifty reports ` M a` and stages it (`commit -a` passes over it).
 - `git init`: `link/../new` goes to `new`, git follows the link first. A repository without
   `.git/config` gets a new HEAD; one without HEAD does not get it back. `-b HEAD`, `-b @` are refused,
   git takes them. Onto a file: status 1 and other words.

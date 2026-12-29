@@ -43,7 +43,7 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
-import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
+import { cloneDestination, deepenBy, doClone, parseClone } from './_git-clone.ts';
 import { doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
@@ -863,11 +863,6 @@ async function writeRepoFile(
   await vfs.writeFile(abs, bytes);
 }
 
-async function assertCleanForRevert(g: Git): Promise<void> {
-  const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
-  if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
-}
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
@@ -881,8 +876,16 @@ async function planCleanRevert(
     throw new NotImplementedError('git.revert.submodule');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
-  // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
-  // it left it, mode included, or the revert would merge.
+  const paths = commit.diff.map((entry) => entry.filepath);
+  // The commit takes the entire index. Unstaged edits outside these paths stay on disk.
+  for (const { filepath, status } of await strictStatus(g)) {
+    if (status === '111') continue;
+    const overlaps = (p: string) => pathspecMatch(p, filepath) || pathspecMatch(filepath, p);
+    if ((status !== '121' && status !== '101') || paths.some(overlaps))
+      throw new NotImplementedError('git.revert.dirty-worktree');
+  }
+
+  // HEAD must still have the commit's post-image, mode included.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
   const others = new Set(await g.listFiles());
@@ -897,7 +900,7 @@ async function planCleanRevert(
     if (covered || !sameEntry(current, postImage))
       throw new NotImplementedError('git.revert.conflict');
   }
-  return commit.diff.map((entry) => entry.filepath);
+  return paths;
 }
 
 async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<number> {
@@ -910,7 +913,6 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
 
   try {
     const { author, committer } = await bothFrom(g, ctx.env);
-    await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
     if (object.type !== 'commit') {
@@ -1146,14 +1148,6 @@ async function doLsRemote(client: Git, args: string[], ctx: CommandContext): Pro
   }
 }
 
-/**
- * Run a NETWORK verb (`fetch`/`pull`/`push`) over smart-HTTP on an existing repo.
- * Any failure — an unsupported-transport / cross-origin NotImplementedError, or a
- * real network/protocol error from isomorphic-git — surfaces as a loud exit-128
- * with its message on stderr (never a fake success). The `<url>` positional is
- * optional (else the remote config is used). `pull` commits the merge under the
- * shell-env identity. (`clone` is separate — see {@link doClone}.)
- */
 /** True if a token is a clone/remote URL (has a scheme, is scp-like, or a path) vs a remote NAME. */
 function isUrlLike(s: string): boolean {
   return (
@@ -1193,6 +1187,7 @@ async function doNetwork(
   const positionals: string[] = [];
   let force = false;
   let depth: number | undefined;
+  let deepen = 0;
   let singleBranch = false;
   let tags = false;
   let prune = false;
@@ -1213,6 +1208,12 @@ async function doNetwork(
       if (verb === 'pull')
         return renderCheckoutError(new GitUsageError(`unknown option \`prune-tags'\n${PULL}`), ctx);
       pruneTags = true;
+    } else if (verb === 'fetch' && (t === '--deepen' || t.startsWith('--deepen='))) {
+      try {
+        deepen = deepenBy(t === '--deepen' ? rest[++i] : t.slice(9));
+      } catch (error) {
+        return renderCheckoutError(error, ctx);
+      }
     } else if (t === '--depth') {
       const raw = rest[++i];
       if (raw === undefined)
@@ -1231,6 +1232,11 @@ async function doNetwork(
     }
   }
   if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (deepen && depth !== undefined)
+    return renderCheckoutError(
+      new GitUsageError("options '--deepen' and '--depth' cannot be used together", 128),
+      ctx,
+    );
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -1261,6 +1267,7 @@ async function doNetwork(
     ...(refspec.ref !== undefined ? { ref: refspec.ref } : {}),
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
+    ...(deepen ? { depth: deepen, relative: true } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),

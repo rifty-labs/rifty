@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyNodeProcessTerminalBootstrap } from '../builtins/process.ts';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from './install-process.ts';
+import { read } from './test-fixtures/process-channel.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 const originalGlobalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'global');
@@ -50,8 +51,6 @@ function onceData(process: ReturnType<typeof installNodeProcessShim>): Promise<u
     process.stdin.once('data', resolve);
   });
 }
-
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
 interface UnsupportedStdinSurface {
   readonly readable?: boolean;
@@ -202,11 +201,12 @@ describe('installNodeProcessShim stdin', () => {
     stdin.port2.postMessage(new Uint8Array([0xe2, 0x82]));
     stdin.port2.postMessage(new Uint8Array([0xac]));
 
-    await tick();
+    await read(stdin, 2);
     expect(events).toEqual([]);
 
+    const data = onceData(process);
     process.stdin.resume();
-    await tick();
+    await data;
     expect(events).toEqual(['data:€']);
   });
 
@@ -227,7 +227,7 @@ describe('installNodeProcessShim stdin', () => {
     stdin.port2.postMessage({ kind: 'stdin:eof' });
     stdin.port2.postMessage(new Uint8Array([0x78]));
 
-    await tick();
+    await read(stdin, 5);
     expect(events).toEqual(['data:€', 'end']);
   });
 
@@ -252,7 +252,7 @@ describe('installNodeProcessShim stdin', () => {
     stdin.port2.postMessage(new Uint8Array([0x78]));
     stdin.port2.postMessage({ kind: 'stdin:eof' });
 
-    await tick();
+    await read(stdin, 2);
     expect(events).toEqual(['data:x', 'end']);
     expect(activeRefs()).toBe(0);
   });
@@ -271,7 +271,7 @@ describe('installNodeProcessShim stdin', () => {
     stdin.port2.postMessage(new Uint8Array([0x78]));
     stdin.port2.postMessage({ kind: 'stdin:eof' });
 
-    await tick();
+    await read(stdin, 2);
     expect(events).toEqual([Buffer.from([0x78]), 'end']);
   });
 });

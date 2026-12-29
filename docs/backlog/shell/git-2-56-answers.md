@@ -29,5 +29,7 @@ The same commands in the same repositories, only what differed. rifty was not ru
 | `apply bad.patch`, corrupt | `corrupt patch at line 6` | `corrupt patch at bad.patch:6`, both 128 |
 | `checkout far`, `switch far`, two remotes have it | a hint with `origin/<name>` | the hint names the remotes, and `switch` says `git switch --track` |
 
+Both git 2.53 and 2.56 print the full status for `commit -m x` with nothing to commit, with or without paths (`On branch …` or `HEAD detached at …`, untracked files and hints when applicable). rifty prints only the last line.
+
 `git maintenance` packs by another strategy since 2.54 and goes on in the background after a command: a test that reads the host's `.git` right after
 one can meet files that vanish (`branch -M mine is refused aloud` in `git-switch-tree.integration.test.ts`, once, on `objects/maintenance.lock`).

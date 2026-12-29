@@ -3,12 +3,11 @@ import git from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { byBytes } from './branch.ts';
-import { configBoolean } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
-import { GITLINK, entryAt } from './worktree-entry.ts';
+import { getSwitch, gitdirOf, tracksFileMode, tracksLinks } from './repo-config.ts';
+import { GITLINK, diskMode, entryAt, executableChanged } from './worktree-entry.ts';
 
 export interface ListInput {
   readonly cached: boolean;
@@ -117,8 +116,8 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
     await walk('');
     rows.sort((a, b) => byBytes(a.path, b.path));
   }
-  const modes =
-    ask.modified && configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const track = ask.modified && (await tracksFileMode(fs, dir));
+  const links = !ask.modified || (await tracksLinks(fs, dir));
   const index = ask.modified && (await io.lstat(joinPath(gitdir, 'index')).catch(absentOnProbe));
   const written = index ? index.mtimeMs : 0;
   const autocrlf = ask.modified ? await getSwitch(fs, dir, 'core.autocrlf') : undefined;
@@ -130,16 +129,13 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
     const { stat } = await entryAt(io, abs, path);
     if (ask.deleted && !stat) rows.push({ tag: 'R', path });
     if (!ask.modified || (stat && flags.assumeValid)) continue;
-    if (
-      stat &&
-      (mode === GITLINK
-        ? stat.isDirectory()
-        : stat.isSymbolicLink() === (mode === 0o120000) && !stat.isDirectory())
-    ) {
-      if (mode === GITLINK) continue;
-      const changedMode =
-        modes && !stat.isSymbolicLink() && !!(mode & 0o100) !== !!(stat.mode & 0o100);
-      if (!changedMode) {
+    const now =
+      stat && !stat.isDirectory()
+        ? diskMode(stat.isSymbolicLink() ? 0o120000 : 0o100000 | stat.mode, mode, track, links)
+        : 0;
+    if (mode === GITLINK && stat && stat.isDirectory()) continue;
+    if (stat && now >> 12 === mode >> 12) {
+      if (!executableChanged(mode, now)) {
         if (unchanged(entry, stat, written)) continue;
         const object = stat.isSymbolicLink()
           ? new TextEncoder().encode(await io.readlink(abs(path)))

@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 const failure = (reason: string) =>
-  `rifty: node:dgram / net.BlockList / net.SocketAddress / dns.lookupService / dns.reverse could not load node-sockets.js (${directory}/node-sockets.js): ${reason}`;
+  `rifty: node:dgram / net.BlockList / net.SocketAddress / dns.lookupService / dns.resolve / dns.reverse could not load node-sockets.js (${directory}/node-sockets.js): ${reason}`;
 
 describe('node-sockets.js', () => {
   it('is read once', () => {

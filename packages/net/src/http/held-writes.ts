@@ -24,8 +24,26 @@ export function sendsChunks(wire: [string, string][], method: string): boolean {
   return has('transfer-encoding') || (!BODYLESS_BY_DEFAULT.has(method) && !has('content-length'));
 }
 
+/** `_storeHeader`: what it adds to a head that does not tell where its body ends. */
+export function framing(
+  wire: [string, string][],
+  method: string,
+  removed: ReadonlySet<string>,
+  length: number | undefined,
+): [string, string][] {
+  const told = wire.some(([name]) => /^(content-length|transfer-encoding)$/i.test(name));
+  if (told || BODYLESS_BY_DEFAULT.has(method)) return [];
+  const trailer = wire.some(([name]) => /^trailer$/i.test(name));
+  if (length !== undefined && !trailer && !removed.has('content-length'))
+    return [['Content-Length', String(length)]];
+  return removed.has('transfer-encoding') ? [] : [['Transfer-Encoding', 'chunked']];
+}
+
 /** Whether a request with this head has a body. */
-export function hasBody(wire: [string, string][] | null, method: string): boolean {
+export function hasBody(
+  wire: readonly (readonly [string, string])[] | null,
+  method: string,
+): boolean {
   if (!BODYLESS_BY_DEFAULT.has(method)) return true;
   return (wire ?? []).some(
     ([name, value]) =>

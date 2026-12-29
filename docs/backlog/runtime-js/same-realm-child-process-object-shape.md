@@ -40,6 +40,8 @@ identity fields were absent (`version`, `platform`, `arch`, `release`, …).
 
 ADR-0601 adds `platform` and `arch` with Node’s descriptors (parity
 `process/platform-arch-descriptors`). `version` and `release` remain absent.
+So do `abort`, `availableMemory`, `ref`, `unref`, `threadCpuUsage` and `resourceUsage` (2026-12-28). On this
+route `util.getCallSites()` does not name the child's script, and `process.abort()` in a Worker ends its owner.
 Only builtins load via the entry’s direct require: `require('./dep.js')` →
 `NotImplementedError: child_process.same-realm.require` (Node: the module).
 
@@ -109,8 +111,8 @@ siblings and a competing parent too. In Workbench and SDK Workers on main
 and #814, one reader gets three bytes, competing readers get six in total.
 Keep release on exit with an open writer.
 
-2026-12-23: `memoryUsage` (ADR-0639) and `cpuUsage` (ADR-0681: the realm's) are there; without a reading they throw by name
-(`loud-members.test.ts`).
+2026-12-23: `memoryUsage` (ADR-0639) and `cpuUsage` (ADR-0681: the realm's) are there; without a reading the first gives `NaN`,
+the second throws by name (`loud-members.test.ts`).
 
 ## Next
 
