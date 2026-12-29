@@ -23,4 +23,4 @@ files.createWritable = async function (...args) {
   await ready;
   return Reflect.apply(nativeWritable, this, args);
 };
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');
