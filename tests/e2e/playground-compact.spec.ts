@@ -13,6 +13,28 @@ function bounds(locator: Locator) {
   });
 }
 
+test('the last editor stays visible when the tab font arrives after layout', async ({ page }) => {
+  let release = () => {};
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/fonts/inter.woff2', async (route) => {
+    await ready;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 800, height: 768 });
+  try {
+    await page.goto('/?preset=project-files', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+      timeout: 60000,
+    });
+  } finally {
+    release();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByRole('tab', { name: /^workspace\.css/ })).toBeInViewport({ ratio: 0.99 });
+});
+
 test('compact chooser aligns the title and shows the first server starter above the footer', async ({
   page,
 }) => {

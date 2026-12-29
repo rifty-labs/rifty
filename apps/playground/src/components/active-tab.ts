@@ -27,9 +27,12 @@ export function followActiveTab(strip: HTMLElement, selection: () => string, cou
   });
   const resize = new ResizeObserver(reveal);
   resize.observe(strip);
+  // Font swaps change the row count without changing the strip's box.
+  document.fonts.addEventListener('loadingdone', reveal);
   strip.addEventListener('scroll', edges);
   onCleanup(() => {
     resize.disconnect();
+    document.fonts.removeEventListener('loadingdone', reveal);
     strip.removeEventListener('scroll', edges);
   });
 }

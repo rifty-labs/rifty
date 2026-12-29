@@ -230,6 +230,9 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
   expect(await picker.locator('[aria-hidden="true"]').first().innerText()).toContain('4 tabs');
   expect.soft(await picker.locator('[aria-hidden="true"]').first().innerText()).toBe('All 4 tabs');
   await expect(picker.locator('svg')).toBeVisible();
+  const second = tabs.getByRole('tab', { name: /^project-summary/ });
+  const text = await second.locator('.rf-tab__label').boundingBox();
+  expect.soft(text!.x - (await second.boundingBox())!.x).toBeGreaterThanOrEqual(7);
   for (const name of [/^main\.js/, /^project-summary\.js/, /^project\.json/]) {
     const tab = tabs.getByRole('tab', { name });
     await expect(tab).toBeInViewport({ ratio: 0.99 });
@@ -584,6 +587,11 @@ test('small split keeps file paths and member names together when wrapping sourc
     ),
   ).toBe(true);
   const rows = (await lines.allTextContents()).map((line) => line.replaceAll('\u00a0', ' '));
+  const map = rows.findIndex((row) => row.includes('.map('));
+  const join = rows.findIndex((row) => row.includes('.join('));
+  expect(map).toBeGreaterThan(0);
+  expect(join - map).toBeGreaterThan(0);
+  expect.soft(join - map).toBeLessThanOrEqual(2);
   expect.soft(rows.some((line) => line.includes('describeProject(project)'))).toBe(true);
   expect.soft(rows.some((line) => line.includes('<main class="workspace-shell">'))).toBe(true);
 });

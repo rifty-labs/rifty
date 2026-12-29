@@ -682,7 +682,7 @@ body.rf-resizing iframe {
   width: 30px;
   height: 30px;
 }
-/* Prefer complete names to secondary glyphs when the row would wrap. */
+/* Tighten the spacing only when natural tab widths wrap. */
 .rf-tabs[data-packed] .rf-tab {
   min-width: min(64px, 100%);
 }
@@ -702,6 +702,15 @@ body.rf-resizing iframe {
   mask-image: linear-gradient(to left, transparent 12px, black 18px);
 }
 @container (max-width: 399px) {
+  .rf-tabsbar .rf-switcher {
+    padding-inline: 4px;
+    gap: 0;
+    margin-left: 0;
+    letter-spacing: -.01em;
+  }
+  .rf-tabsbar .rf-switcher__arrow {
+    width: 12px;
+  }
   .rf-tabs[data-packed] .rf-file-glyph {
     width: 14px;
     font-size: 11px;
@@ -712,11 +721,11 @@ body.rf-resizing iframe {
   .rf-tabs[data-packed] .rf-tab {
     min-width: min(44px, 100%);
     gap: 5px;
-    letter-spacing: -.012em;
+    letter-spacing: -.016em;
     padding-inline: 6px 2px;
   }
   .rf-tabs[data-packed] .rf-tab:not([data-active="true"]) {
-    padding-inline: 4px;
+    padding-inline: 7px;
   }
   .rf-tabs[data-packed] .rf-tab__close {
     width: 17px;

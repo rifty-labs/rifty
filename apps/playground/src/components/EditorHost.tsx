@@ -150,9 +150,10 @@ export function EditorHost(props: EditorHostProps) {
     // Condense glyphs only for the opt-in split below the normal two-pane width.
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: props.narrowSplit ? 13 : 14,
-      lineHeight: props.narrowSplit ? 20 : props.compact ? 21 : 23,
-      letterSpacing: props.narrowSplit ? -1.05 : 0,
-      lineDecorationsWidth: props.compact ? 4 : 10,
+      lineHeight: props.compact ? 21 : 23,
+      letterSpacing: props.narrowSplit ? -1.15 : 0,
+      lineDecorationsWidth: props.narrowSplit ? 2 : props.compact ? 4 : 10,
+      wrappingIndent: props.narrowSplit ? 'same' : 'indent',
       scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: props.compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
@@ -171,7 +172,6 @@ export function EditorHost(props: EditorHostProps) {
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
       wordWrapBreakBeforeCharacters:
         monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', ''),
-      wrappingIndent: 'indent',
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',
