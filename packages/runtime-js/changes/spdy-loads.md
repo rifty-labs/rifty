@@ -1,1 +1,2 @@
 - `process.binding('uv')` answers as in Node, and `process.binding('stream_wrap')` gives the numbers' names: `spdy` and `handle-thing` load, so an HTTP server that only requires them starts (shields). Use of `streamBaseState`, `WriteWrap` or `ShutdownWrap` throws `NotImplementedError('process.binding.stream_wrap.<name>')`.
+- `process.versions.modules` is `137`, as in Node 24.16.0. Without it `spdy` took Node for an old one and replaced `Object.assign`, which broke `joi` and others in the same program.

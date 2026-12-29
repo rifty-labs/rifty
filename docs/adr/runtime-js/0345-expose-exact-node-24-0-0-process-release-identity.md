@@ -94,3 +94,8 @@ Sass facade would leave every other Node consumer with the same runtime gap.
   OpenSSL (ADR-0630); no key in the isolate guest, which has no such file. So the constant is one for each host.
   The number is read from the built wasm (`generate-node-crypto.mjs`), so it moves with it. Consumer: `ssh2`
   `install.js`, which takes its first digit for `node-gyp` and died of a TypeError without it.
+- 2026-12-29 — `versions.modules` is `137`, Node 24.16.0's (undoes its part of 2026-12-23). Programs read it as Node's age,
+  not as leave to load addons, and an absent one as an ancient Node, silently: `spdy` 4.0.2 then puts `util._extend`
+  in `Object.assign`'s place for the whole program (shields: `joi` fails in another place each run), webpack
+  (`FileSystemInfo.js`) holds that Node has no ES modules. An addon's loader asks for a build of `rifty-wasm32` and finds
+  none, as before. `napi` stays absent: only such loaders read it.

@@ -172,5 +172,5 @@ describe('core-js loads in a sandbox (acceptance 2)', () => {
 
 it('process.versions names no OpenSSL: the guest carries none', async () => {
   const { stdout } = await runCode('console.log(Object.keys(process.versions).join())');
-  expect(stdout).toBe('node,v8,zlib,rifty\n');
+  expect(stdout).toBe('node,modules,v8,zlib,rifty\n');
 });

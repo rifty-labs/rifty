@@ -54,7 +54,14 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(proc.versions.zlib).toBe(originalProcess.versions.zlib);
     // Read from the built wasm: the oracle's own OpenSSL.
     expect(proc.versions.openssl).toBe(originalProcess.versions.openssl);
-    expect(Object.keys(proc.versions)).toStrictEqual(['node', 'v8', 'zlib', 'openssl', 'rifty']);
+    expect(Object.keys(proc.versions)).toStrictEqual([
+      'node',
+      'modules',
+      'v8',
+      'zlib',
+      'openssl',
+      'rifty',
+    ]);
     expect(proc.versions.electron).toBeUndefined();
   });
 

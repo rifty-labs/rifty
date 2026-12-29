@@ -59,8 +59,10 @@ export const NODE_PROCESS_IDENTITY = Object.freeze({
   version: `v${NODE_VERSION}`,
   // Only what is true here: `v8` is that Node's V8 line without its build (the engine is the
   // host's), `zlib` and `openssl` are its own sources built to wasm; a library rifty does not carry has no key.
+  // `modules` is that Node's too: programs tell Node's age by it and, without it, take it for an old one.
   versions: Object.freeze({
     node: NODE_VERSION,
+    modules: '137',
     v8: '13.6.0',
     zlib: '1.3.1-e00f703',
     ...(OPENSSL_VERSION && { openssl: OPENSSL_VERSION }),
