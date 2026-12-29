@@ -21,7 +21,7 @@ import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
-const { DOMException, Headers } = globalThis;
+const { DOMException, Headers, TypeError: HostTypeError } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
@@ -256,15 +256,33 @@ function browserSignal(signal: AbortSignal): AbortSignal {
   return own.signal;
 }
 
+/** Node's words for a URL that names no site. */
+const NO_SITE: Readonly<Record<string, string>> = {
+  'about:': 'about scheme is not supported',
+  'blob:': 'invalid method',
+  'data:': 'failed to fetch the data URL',
+  'file:': 'not implemented... yet...',
+};
+
 /** Node's error. A browser names no reason, so the `cause` has no code; a program may print neither. */
-function noAnswer(url: URL, asked: { redirect: string; integrity: string }): TypeError {
+function noAnswer(
+  url: URL,
+  asked: { redirect: string; integrity: string },
+  owner: (run: () => void) => void,
+): TypeError {
+  const failed = (why: string) => new HostTypeError('fetch failed', { cause: new Error(why) });
+  if (!/^https?:$/.test(url.protocol)) return failed(NO_SITE[url.protocol] ?? 'unknown scheme');
+  const mixed =
+    url.protocol === 'http:' && browserGlobals().location?.protocol === 'https:'
+      ? ', or is http: under an https: page'
+      : '';
   const own =
     asked.redirect === 'error' || asked.integrity
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
-  const why = `no answer from ${url.origin} can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached${own}; the browser does not say which`;
-  warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED');
-  return new TypeError('fetch failed', { cause: new Error(why) });
+  const why = `no answer from ${url.origin} can be read here: it, or where it redirects, does not allow other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
+  owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
+  return failed(why);
 }
 
 /** One network body, owned by the JS Response; consumers never get a second view. */
@@ -304,7 +322,7 @@ export function createGuestFetch(
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(request.headersList.entriesList);
     const referrer = transportReferrer(request);
-    return holdNetwork(async (release, holdRead, end) => {
+    return holdNetwork(async (release, holdRead, end, owner) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
       // Consume the real JS multipart/body bytes; native never re-encodes them.
@@ -328,7 +346,9 @@ export function createGuestFetch(
         referrer,
         referrerPolicy: request.referrerPolicy,
       }).catch((error: unknown) => {
-        throw browser && error instanceof TypeError ? noAnswer(url, request) : error;
+        // An abort rejects with the caller's reason, whatever it is.
+        const refused = browser && !signal.aborted && error instanceof HostTypeError;
+        throw refused ? noAnswer(url, request, owner) : error;
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
     }, requestObject);
@@ -345,7 +365,13 @@ const activeRequests = new (primordials.SafeSet as SetConstructor)<Request>();
 
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
 function holdNetwork(
-  run: (release: () => void, holdRead?: HoldRead, end?: AbortSignal) => Promise<Response>,
+  run: (
+    release: () => void,
+    holdRead: HoldRead | undefined,
+    end: AbortSignal | undefined,
+    /** Runs as the process that asked; not at all once it has ended. */
+    owner: (run: () => void) => void,
+  ) => Promise<Response>,
   request?: Request,
   lifetime?: 'socket',
 ): Promise<Response> {
@@ -371,7 +397,11 @@ function holdNetwork(
   };
   end?.addEventListener('abort', release, { once: true });
   if (end?.aborted) release();
-  return run(release, holdRead, end).then(
+  const owner = (task: () => void): void => {
+    if (child) child.run(task);
+    else if (root) task();
+  };
+  return run(release, holdRead, end, owner).then(
     (response) => {
       cpuResumes();
       headers?.();

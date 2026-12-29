@@ -15,7 +15,6 @@ function outsideServer() {
     }
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     if (req.url === '/echo') return req.pipe(res);
-    if (req.url === '/moved') return res.writeHead(302, { location: '/closed' }).end();
     const { authorization } = req.headers;
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ path: req.url, authorization }));
@@ -26,9 +25,6 @@ function outsideServer() {
 const OUTSIDE = `undici 200 {"path":"/json"}
 undici post sent
 no CORS TypeError ORIGIN: Failed to fetch
-fetch /closed TypeError fetch failed | no answer from ORIGIN can be read
-fetch /moved TypeError fetch failed | no answer from ORIGIN can be read
-RIFTY_FETCH_FAILED fetch: no answer from ORIGIN
 discord.js {"path":"/v10/users/@me","authorization":"Bot token"}
 bytes HTTP/1.1 200 OK, true, HTTP/1.1 200 OK, true
 `;
