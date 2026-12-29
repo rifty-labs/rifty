@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
+import { installEngineMemoryUsage } from './memory-usage.ts';
 import {
   CHROMIUM_HEAP_FIELDS,
   HEAP_STATISTICS_FIELDS,
@@ -30,6 +31,7 @@ function readable(statistics: Record<string, number>): string[] {
 afterEach(() => {
   Reflect.deleteProperty(performance, 'memory');
   installEngineHeapStatistics(null);
+  installEngineMemoryUsage(null);
 });
 
 describe('v8.getHeapStatistics', () => {
@@ -53,7 +55,17 @@ describe('v8.getHeapStatistics', () => {
     expect(readable(statistics)).toEqual(['heap_size_limit', 'malloced_memory']);
   });
 
-  it('no reading at all: every field throws when read, none is invented', () => {
+  it('nothing measures: the heap is NaN as in process.memoryUsage(), every other field throws', () => {
+    const statistics = getHeapStatistics();
+    expect(readable(statistics)).toEqual(['total_heap_size', 'used_heap_size']);
+    expect([statistics.total_heap_size, statistics.used_heap_size]).toEqual([
+      Number.NaN,
+      Number.NaN,
+    ]);
+  });
+
+  it('a host that reads its guest’s memory, and none of these: every field throws', () => {
+    installEngineMemoryUsage(() => undefined);
     expect(readable(getHeapStatistics())).toEqual([]);
   });
 

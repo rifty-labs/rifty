@@ -54,6 +54,8 @@ of `SharedArrayBuffer`, 120 of wasm memory:
    (`next build` makes both calls). Every field without a reading stays a named throw: the object is lazy
    per field, so a program meets a gap only on the field it reads. `external_memory` throws, not `NaN`.
    A call asks for a measurement as `memoryUsage()` does, also when only `heap_size_limit` is read.
+   Without a measurement both are `NaN`, as §4 has it for `memoryUsage()`: decided by the manager, 2026-12-29, as it follows
+   from the user's decision. It is the same reading, and `next build` makes both calls. `heap_size_limit` stays real.
 
 ## Consequences
 
@@ -68,7 +70,7 @@ of `SharedArrayBuffer`, 120 of wasm memory:
 - Where the browser refuses, nothing in the result tells the page's heap from a measurement; compat says so.
 
 - Without a measurement programs print `NaN MB` (`(rss / 1024 / 1024).toFixed(2)`: `NaN`), JSON has `null`, and every comparison
-  with a limit is false: a watchdog that restarts at a limit never does.
+  with a limit is false: a guard at a memory limit never acts (`next dev` restarts its server at 80 % of the heap limit).
 
 ## Rejected
 

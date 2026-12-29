@@ -29,7 +29,7 @@ for (const absent of [false, true]) {
       },
       { root: process.cwd().replaceAll('\\', '/'), source: HEAP_FIELDS },
     );
-    expect(inPage).toEqual(expectedFields(limit, true));
+    expect(inPage).toEqual(expectedFields(limit, true, Number.NaN));
     await bootOwner(page, {
       workspaceId: 'worker-heap-limit',
       template: 'hidden-empty',

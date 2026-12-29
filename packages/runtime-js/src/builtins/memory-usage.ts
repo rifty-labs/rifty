@@ -23,6 +23,17 @@ export function installEngineMemoryUsage(read: EngineMemoryReading | null): void
   engine = read;
 }
 
+/** Whether the host reads its guest's memory for itself. */
+export const hasEngineMemoryUsage = (): boolean => engine !== null;
+
+/** The tab's, or `NaN` in each field. */
+export function tabMemoryUsage(): MemoryUsage {
+  const tab = readTabMemory(pageMemoryForWorker()?.tab);
+  const none = Number.NaN;
+  const measured = typeof tab === 'string' ? { rss: none, heapTotal: none, heapUsed: none } : tab;
+  return { ...measured, external: none, arrayBuffers: none };
+}
+
 function read(feature: string): MemoryUsage {
   if (engine !== null) {
     const usage = engine();
@@ -31,10 +42,7 @@ function read(feature: string): MemoryUsage {
     const { rss, heapTotal, heapUsed, external, arrayBuffers } = usage;
     return { rss, heapTotal, heapUsed, external, arrayBuffers };
   }
-  const tab = readTabMemory(pageMemoryForWorker()?.tab);
-  const none = Number.NaN;
-  const measured = typeof tab === 'string' ? { rss: none, heapTotal: none, heapUsed: none } : tab;
-  return { ...measured, external: none, arrayBuffers: none };
+  return tabMemoryUsage();
 }
 
 export function memoryUsage(): MemoryUsage {

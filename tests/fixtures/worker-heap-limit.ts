@@ -43,14 +43,19 @@ export async function pageLimit(
   return limit;
 }
 
-/** `heap`: the realm reads heap sizes too (a page its own, a cross-origin isolated page's Worker the tab's). */
-export function expectedFields(limit: number | undefined, heap: boolean) {
+/**
+ * `heap`: the realm reads heap sizes too (a page its own, a cross-origin isolated page's Worker the tab's); else they
+ * are `none`: `NaN`, which JSON has as `null`.
+ */
+export function expectedFields(
+  limit: number | undefined,
+  heap: boolean,
+  none: number | null = null,
+) {
   return Object.keys(getHeapStatistics()).map((key) => {
-    if (limit !== undefined) {
-      if (key === 'heap_size_limit') return [key, limit];
-      if (heap && (key === 'total_heap_size' || key === 'used_heap_size'))
-        return [key, expect.any(Number)];
-    }
+    if (key === 'heap_size_limit' && limit !== undefined) return [key, limit];
+    if (key === 'total_heap_size' || key === 'used_heap_size')
+      return [key, heap && limit !== undefined ? expect.any(Number) : none];
     return [key, 'NotImplementedError', `v8.getHeapStatistics.${key}`];
   });
 }
