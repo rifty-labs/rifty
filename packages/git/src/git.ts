@@ -213,12 +213,7 @@ export interface Git {
     paths: DiffPaths | undefined,
     limit: number | false,
   ): Promise<StagedNames>;
-  /** Files on disk against `ref`, or the index without one. */
-  worktreeNames(
-    ref: string | undefined,
-    paths: DiffPaths,
-    limit: number | false,
-  ): Promise<StagedNames>;
+  worktreeNames(paths: DiffPaths, limit: number | false, ref?: string): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
@@ -668,7 +663,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       );
       return stagedNames(pairs, readBlob, limit);
     },
-    async worktreeNames(ref, paths, limit) {
+    async worktreeNames(paths, limit, ref) {
       const { pairs, read } = await worktreePairs(paths, ref && (await resolveRevision(ref)));
       return stagedNames(pairs, read, limit);
     },

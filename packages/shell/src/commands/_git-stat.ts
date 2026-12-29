@@ -350,13 +350,13 @@ export async function diffNamesText(
     input.kind === 'staged'
       ? await g.stagedNames(input.ref, input.pathspecs, limit)
       : await g.worktreeNames(
-          input.kind === 'head-workdir'
-            ? 'HEAD'
-            : input.kind === 'ref-workdir'
-              ? input.ref
-              : undefined,
           input.pathspecs ?? [],
           limit,
+          input.kind === 'unstaged'
+            ? undefined
+            : input.kind === 'head-workdir'
+              ? 'HEAD'
+              : input.ref,
         );
   // An added file may be a copy of another changed one: git names that, and leaves the copy out of a filter.
   const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
