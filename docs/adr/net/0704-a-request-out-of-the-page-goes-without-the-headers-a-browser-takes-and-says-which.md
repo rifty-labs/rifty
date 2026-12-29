@@ -8,7 +8,7 @@ Date: 2026-12
 ## Context
 
 Over the page's `fetch` the browser drops or replaces some twenty request headers without an error, `cookie` among them.
-`http.request` said nothing: a login was lost in silence. `fetch` (ADR-0541 §4, the user's choice) rejects instead. For
+`http.request` said nothing: a login was lost in silence. `fetch` (ADR-0541 §4, the user's choice) rejected instead. For
 `http.request` that would break what works: Vite `server.proxy` and http-proxy-middleware pass on all a page sent
 (`cookie`, `origin`, `referer`, a `Host` of the dev server), and jsdom, the AWS SDK, axios set some themselves.
 
@@ -42,4 +42,5 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 - `'continue'` never comes and is not invented: the head goes out at once, as Node's, the AWS SDK waits its 6 s before a
   large upload, and a client that waits without a limit has read on stderr why.
 - On a `net.Socket` `Expect` stays refused (`net.Socket.write.expect`): its programs read the `100` as bytes.
-- `fetch` still rejects `cookie`, `origin`, `referer`: a proxy over it (h3 `proxyRequest`) answers 502.
+- `fetch` drops `cookie`, `origin`, `referer`, `sec-fetch-site` with one warning a site (since 2026-12-29, ADR-0541; it rejected them, and
+  h3's `proxyRequest` answered 502).

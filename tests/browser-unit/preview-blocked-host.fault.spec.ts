@@ -9,7 +9,7 @@
  * Solid `PreviewPanel` UI shell.
  *
  * Test 1 compares live real-Node Vite 7.3.6 against Chromium + rifty preview:
- *  1. Disallowed Host (`blocked.example:<port>`, injected on BroadcastChannel
+ *  1. Disallowed Host (`blocked.example:<port>`, injected on the page's word to its ear
  *     before `project.run().ready` because `synthesizePreviewUrl` always uses
  *     `localhost:<port>` and Browser Fetch forbids custom `Host`) -> `run.ready`
  *     resolves; the SW fetch's raw bytes and the real iframe navigation's 403
@@ -22,7 +22,7 @@
  *     per-SW-instance nonce, so warmup keeps polling (`probes > 1`) and stays
  *     `unreachable` without navigating to the 503.
  *
- * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
+ * Test 2 (zero patching): a guest Node HTTP server answering
  * 404, 500, and unmarked/guest-spoofed 503 on `/` resolves `project.run().ready`,
  * transitions warmup to `live`, and the iframe navigation carries the guest's
  * status, `x-rifty-preview-error` and body text.
@@ -320,7 +320,8 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
         storage: { persistence: 'ephemeral' },
       });
 
-      const origPostMessage = BroadcastChannel.prototype.postMessage;
+      // The page's word to the Worker that keeps its channels (ADR-0740): `{ id, frame }`.
+      const origPostMessage = Worker.prototype.postMessage;
       try {
         const project = await workbench.openProject(
           projects.vite({
@@ -340,14 +341,11 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
         // (`synthesizePreviewUrl` always uses `localhost:<port>`, which Vite allows
         // naturally; Browser Fetch forbids setting `Host` from page JS.)
         let injectBlockedHost = true;
-        BroadcastChannel.prototype.postMessage = function (message: unknown) {
-          if (
-            injectBlockedHost &&
-            typeof message === 'object' &&
-            message !== null &&
-            'requestId' in message
-          ) {
-            const req = message as {
+        Worker.prototype.postMessage = function (this: Worker, ...args: [unknown, Transferable[]]) {
+          const word = Object(args[0]) as { readonly id: number; readonly frame?: unknown };
+          const frame = Object(word.frame) as { requestId?: string };
+          if (injectBlockedHost && frame.requestId !== undefined) {
+            const req = frame as {
               url?: string;
               headers?: [string, string][];
             };
@@ -356,15 +354,13 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
               if (m) {
                 const portStr = m[1]!;
                 const disallowedAuthority = `${blockedHost}:${portStr}`;
-                return origPostMessage.call(this, {
-                  ...req,
-                  url: req.url.replace(`localhost:${portStr}`, disallowedAuthority),
-                  headers: [...(req.headers ?? []), ['host', disallowedAuthority]],
-                });
+                const url = req.url.replace(`localhost:${portStr}`, disallowedAuthority);
+                const headers = [...(req.headers ?? []), ['host', disallowedAuthority]];
+                return origPostMessage.call(this, { ...word, frame: { ...req, url, headers } });
               }
             }
           }
-          return origPostMessage.call(this, message);
+          return origPostMessage.apply(this, args);
         };
 
         const preview = await project.run().ready;
@@ -470,7 +466,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
 
         // 2. Allowed Host (localhost:<port>, zero injection) through SW fetch + iframe.
         injectBlockedHost = false;
-        BroadcastChannel.prototype.postMessage = origPostMessage;
+        Worker.prototype.postMessage = origPostMessage;
         const allowedUrl = `${preview.url}?__rifty_allowed_host=1`;
         const allowedFetch = await fetchTimed(allowedUrl);
         const allowedIframe = await runWarmupIntoIframe(allowedUrl, 5_000);
@@ -521,7 +517,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
           revokedWarmup,
         };
       } finally {
-        BroadcastChannel.prototype.postMessage = origPostMessage;
+        Worker.prototype.postMessage = origPostMessage;
         await workbench.close();
       }
     },
