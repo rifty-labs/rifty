@@ -189,6 +189,19 @@
     cut.ws.close(1000.9);
     return [...seen, (await cut.closed).at(-1)];
   }
+  // Sent, then closed in that turn: Close goes behind a Blob still being read, in the page and in a Worker.
+  async function tail(url) {
+    const send = `new Promise((resolve) => {
+      const ws = new WebSocket(${JSON.stringify(url)});
+      ws.onopen = () => { ws.send(new Blob(['piece'])); ws.send('finish'); ws.close(); };
+      ws.onclose = ({ code, wasClean }) => resolve([code, wasClean, ws.bufferedAmount].join(' '));
+    })`;
+    const seen = { page: await (0, eval)(send) };
+    const worker = new Worker(URL.createObjectURL(new Blob([`${send}.then((m) => postMessage(m));`])));
+    seen.worker = await new Promise((resolve) => { worker.onmessage = ({ data }) => resolve(data); });
+    seen.server = await (await fetch('/tails')).json();
+    return seen;
+  }
   // Which server a socket reaches and the Host and Origin it is told: the page's port, another, nobody's.
   async function whom() {
     const [other, nobody] = await (await fetch('/other')).json();
@@ -250,6 +263,7 @@
     const slow = socket(`${url}slow-close`);
     slow.said.then(() => slow.ws.close(4003, 'slow'));
     result['slow close'] = await slow.closed;
+    result.tail = await tail(`${url}tail`);
     result.whom = await whom();
     result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
     result.policies = await policies();

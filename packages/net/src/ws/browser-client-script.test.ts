@@ -424,6 +424,50 @@ describe('webSocketBridgeClientScript', () => {
     }
   });
 
+  // Chromium queues Close behind the sends it took: a Blob still being read, and what follows, go first.
+  it('sends a Blob and what follows it before the Close of a close() in the same turn', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9030, path: '/tail' });
+    const serverSeen: string[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: unknown) => void): void;
+        on(event: 'close', listener: (code: number) => void): void;
+      };
+      socket.on('message', (data: unknown) => {
+        if (typeof data === 'string') serverSeen.push(`text:${data}`);
+        else serverSeen.push(`bin:${new TextDecoder().decode(data as ArrayBuffer)}`);
+      });
+      socket.on('close', (code) => serverSeen.push(`close:${code}`));
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9030/tail');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<CloseEvent>((resolve) =>
+        ws.addEventListener('close', (e) => resolve(e as CloseEvent), { once: true }),
+      );
+
+      ws.send(new Blob(['piece']));
+      ws.send('finish');
+      ws.close();
+      expect(ws.readyState).toBe(2); // CLOSING at once
+      ws.send('late');
+      const event = await closed;
+
+      expect(serverSeen).toEqual(['bin:piece', 'text:finish', 'close:1005']);
+      expect([event.code, event.wasClean]).toEqual([1005, true]);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
   it('validates protocols and close parameters like a browser WebSocket', () => {
     const { win, restore } = installWindow();
 
@@ -539,6 +583,60 @@ describe('webSocketBridgeClientScript', () => {
       expect(closeEvent.code).toBe(1006);
       expect(closeEvent.reason).toBe('');
       expect(closeEvent.wasClean).toBe(false);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+});
+
+// Fault: the read of a Blob fails (a File whose disk file is gone: NotReadableError) while Close waits behind it.
+describe('webSocketBridgeClientScript faults: a Blob that cannot be read', () => {
+  class UnreadableBlob extends Blob {
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      return Promise.reject(new DOMException('gone', 'NotReadableError'));
+    }
+  }
+
+  it('fails the socket as Chromium does: error, 1006 to both ends, nothing behind the Blob, no clean close', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9031, path: '/tail' });
+    const serverSeen: string[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: unknown) => void): void;
+        on(event: 'close', listener: (code: number) => void): void;
+      };
+      socket.on('message', (data: unknown) => serverSeen.push(`msg:${String(data)}`));
+      socket.on('close', (code) => serverSeen.push(`close:${code}`));
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9031/tail');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const told: string[] = [];
+      ws.addEventListener('error', () => told.push(`error ${ws.readyState}`));
+      const closed = new Promise<void>((resolve) =>
+        ws.addEventListener('close', (e) => {
+          const { code, wasClean } = e as CloseEvent;
+          told.push(`close ${code} ${wasClean}`);
+          resolve();
+        }),
+      );
+
+      ws.send(new UnreadableBlob(['piece']));
+      ws.send('finish');
+      ws.close();
+      await closed;
+      await waitFor(() => serverSeen.length > 0);
+
+      expect(told).toEqual(['error 3', 'close 1006 false']);
+      expect(serverSeen).toEqual(['close:1006']);
     } finally {
       server.close();
       restore();
