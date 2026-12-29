@@ -1754,6 +1754,8 @@ export function App(props: AppProps) {
           activeName={activeName()}
           activeStarter={activeGlyph().label}
           dirty={workspaceAtRisk()}
+          onSaveScratch={bound()?.context.plan.id === 'scratch' ? openSaveDialog : undefined}
+          saveDisabled={projectAdmissionBlocked()}
           onExport={() => void exportArchive()}
           exportDisabled={archiveBlocked()}
           exportTitle={

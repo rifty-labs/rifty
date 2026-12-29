@@ -420,3 +420,127 @@ test('a compact preview keeps Reload visible and offers both link actions from t
   await expect(copy).toBeInViewport();
   await expect(open).toBeInViewport();
 });
+
+test('shrinking from Split keeps the last HMR result and a deliberately scrolled position', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const terminal = page.getByTestId('terminal');
+  const rows = terminal.locator('.xterm-rows > div');
+  const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
+  await expect.poll(output, { timeout: 60_000 }).toContain('localhost:5174');
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// local edit\n');
+  await expect.poll(output, { timeout: 30_000 }).toContain('hmr update');
+  await page.setViewportSize({ width: 720, height: 760 });
+  await expect(page.getByTestId('preview')).toBeHidden();
+  await expect.poll(output).toContain('hmr update');
+  expect((await output()).trimEnd()).toMatch(/>$/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByTestId('preview')).toBeVisible();
+  const scroll = terminal.locator('.xterm-viewport');
+  await scroll.evaluate((el) => {
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+  });
+  await expect.poll(output).toContain('localhost:5174');
+  const history = await output();
+  await page.setViewportSize({ width: 620, height: 720 });
+  await expect(page.getByTestId('preview')).toBeHidden();
+  await expect.poll(output).toEqual(history);
+});
+
+test('the edited scratch has a direct save action and keeps the edited file after reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const status = page.locator('.rf-statusbar');
+  const save = status.getByRole('button', { name: 'Save scratch project', exact: true });
+  const editor = page.getByTestId('editor');
+  await expect(save).toBeHidden();
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// saved-from-status\n');
+  await expect(save).toBeInViewport({ ratio: 0.99 });
+  const terminal = status.getByRole('button', { name: 'Toggle terminal' });
+  expect(
+    (await bounds(status.locator('.rf-status__unsaved'))).left - (await bounds(terminal)).right,
+  ).toBeGreaterThanOrEqual(12);
+  for (const width of [320, 390, 620, 720, 800]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(save).toBeInViewport({ ratio: 0.99 });
+    expect(await status.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await save.click();
+  await expect(page.getByTestId('launcher')).toBeHidden();
+  await page.locator('.rf-dialog__input').fill('Status save');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  await expect(page.locator('.rf-chip__name')).toHaveText('Status save', { timeout: 60000 });
+  await expect(save).toBeHidden();
+  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-status');
+  await page.reload();
+  await expect(page.locator('.rf-chip__name')).toHaveText('Status save', { timeout: 60000 });
+  await expect(editor.locator('.view-lines').first()).toContainText('saved-from-status', {
+    timeout: 60000,
+  });
+  await page.keyboard.press('ControlOrMeta+KeyK');
+  const palette = page.getByTestId('command-palette');
+  await palette.getByRole('textbox').fill('Status save');
+  const result = palette.getByRole('button', { name: /Status save/ });
+  await expect(result).toContainText('Project files');
+  await expect(result.locator('.rf-starter-mark')).toHaveText('JS');
+});
+
+test('wrapped code keeps a continuation indent and room for two-digit line numbers', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  const lines = editor.locator('.view-line');
+  await expect(lines.first()).toBeVisible({ timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(async () => {
+      const text = (await lines.allTextContents()).map((line) => line.replaceAll('\u00a0', ' '));
+      const continuation = text.find((line) => line.includes('project-summary.js'));
+      return continuation && /^ {2}/.test(continuation);
+    })
+    .toBe(true);
+  const left = await editor.evaluate((el) => {
+    const ten = Array.from(el.querySelectorAll('.line-numbers')).find(
+      (n) => n.textContent === '10',
+    );
+    if (!ten) throw new Error('Line 10 not shown');
+    const range = document.createRange();
+    range.selectNodeContents(ten);
+    return range.getBoundingClientRect().left - el.getBoundingClientRect().left;
+  });
+  expect(left).toBeGreaterThanOrEqual(6);
+});
+
+test('a maximized editor names the page the external action opens', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60000,
+  });
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  const action = page.getByRole('button', { name: 'Open preview in new tab', exact: true });
+  await expect(action).toBeInViewport({ ratio: 0.99 });
+  await expect(action.getByText(/Preview/i)).toBeVisible();
+  const popup = page.waitForEvent('popup');
+  await action.click();
+  const tab = await popup;
+  try {
+    await expect(
+      tab.frameLocator('iframe').getByRole('heading', { name: 'Workspace anatomy' }),
+    ).toBeVisible({ timeout: 30000 });
+  } finally {
+    await tab.close();
+  }
+  await page.getByRole('button', { name: 'Restore editor layout' }).click();
+  await expect(page.getByTestId('terminal')).toBeVisible();
+});

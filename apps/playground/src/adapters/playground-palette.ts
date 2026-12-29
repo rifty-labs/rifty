@@ -72,29 +72,34 @@ export function projectChooserItem(open: () => void): PaletteItem {
 export function projectItems(
   projects: readonly Project[],
   scratch: Scratch | null,
-  glyphFor: (id: string) => { label: string },
+  glyphFor: (id: string) => { label: string; text: string; color: string },
   disabled: () => boolean,
   select: (id: ActiveId) => void,
 ): PaletteItem[] {
-  const saved: PaletteItem[] = projects.map((project) => ({
-    id: `project:${project.id}`,
-    section: 'Projects',
-    label: project.name,
-    hint: 'Saved project',
-    icon: 'folder',
-    disabled,
-    run: () => select(project.id),
-  }));
-  if (scratch)
+  const saved: PaletteItem[] = projects.map((project) => {
+    const glyph = glyphFor(project.starter);
+    return {
+      id: `project:${project.id}`,
+      section: 'Projects',
+      label: project.name,
+      hint: `Saved project · ${glyph.label}`,
+      glyph,
+      disabled,
+      run: () => select(project.id),
+    };
+  });
+  if (scratch) {
+    const glyph = glyphFor(scratch.starter);
     saved.unshift({
       id: 'project:scratch',
       section: 'Projects',
-      label: scratchDisplayName(glyphFor(scratch.starter).label),
+      label: scratchDisplayName(glyph.label),
       hint: 'Scratch',
-      icon: 'code',
+      glyph,
       disabled,
       run: () => select('scratch'),
     });
+  }
   return saved;
 }
 

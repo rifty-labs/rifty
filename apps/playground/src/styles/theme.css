@@ -1199,6 +1199,9 @@ body {
 }
 .rf-terminal {
   position: absolute;
+  /* Before the shell's ResizeObserver runs, the old preview can use the whole
+     grid. A zero-width xterm viewport resets native scrollTop to the start. */
+  min-inline-size: 2ch;
   /* Inset (not padding) so xterm FitAddon sees the already-trimmed box:
      FitAddon reads parent height minus the .xterm element's own padding (0),
      ignoring padding on the mount container. */
@@ -1855,6 +1858,9 @@ button.rf-status__item:disabled {
 .rf-status__spacer {
   flex: 1;
 }
+.rf-status__terminal[aria-pressed="true"] svg {
+  color: var(--rf-accent);
+}
 .rf-pcard__store[data-tone="warn"] svg,
 .rf-status__badge[data-tone="warn"] svg {
   color: var(--rf-warn);
@@ -1863,12 +1869,30 @@ button.rf-status__item:disabled {
   background: var(--rf-ok-text);
 }
 .rf-status__unsaved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
   font: 600 10px / 16px var(--rf-font-sans);
   letter-spacing: .04em;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding-inline: 7px;
+  color: var(--rf-warn-text);
+}
+.rf-status__unsaved button {
+  padding: 1px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--rf-line-strong);
   background: var(--rf-warn-wash);
   color: var(--rf-warn-text);
+  font: 550 12px / 18px var(--rf-font-sans);
+  cursor: pointer;
+}
+.rf-status__unsaved button:enabled:hover {
+  background: var(--rf-warn-text);
+  color: var(--rf-bg-0);
+}
+.rf-status__unsaved button:disabled {
+  cursor: progress;
 }
 @media (max-width: 850px) {
   .rf-status__item {
@@ -1888,12 +1912,14 @@ button.rf-status__item:disabled {
     display: none;
   }
 }
+@media (max-width: 650px) {
+  .rf-status__coi {
+    display: none;
+  }
+}
 @media (max-width: 590px) {
   .rf-status__item {
     font-size: 11px;
-  }
-  .rf-status__coi {
-    display: none;
   }
 }
 @media (max-width: 515px) {
@@ -1904,8 +1930,12 @@ button.rf-status__item:disabled {
     max-width: 14%;
   }
   .rf-status__unsaved {
-    font-size: 9px;
-    padding: 1px 3px;
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 440px) {
+  .rf-status__unsaved:has(button) span {
+    display: none;
   }
 }
 @media (max-width: 360px) {
@@ -2216,7 +2246,9 @@ button.rf-status__item:disabled {
   color: var(--rf-text);
 }
 .rf-launcher__head:has(.rf-launcher__search:focus-visible) {
-  box-shadow: inset 0 -1px var(--rf-accent-border);
+  background: var(--rf-inset);
+  box-shadow: inset 0 0 0 1px var(--rf-accent-border);
+  border-radius: 13px 13px 0 0;
 }
 .rf-launcher__tabs,
 .rf-starters__cats {
@@ -2298,7 +2330,7 @@ button.rf-status__item:disabled {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 13px 8px;
+  padding: 16px 13px 8px;
   color: var(--rf-text-faint);
   letter-spacing: .095em;
   font: 630 11px / 16px var(--rf-font-sans);

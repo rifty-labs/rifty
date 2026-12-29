@@ -147,13 +147,11 @@ export function EditorHost(props: EditorHostProps) {
     ensureTheme();
     retireBuiltinTsIntelligence();
     let compact = container.clientWidth < 520;
-    const metrics = () => ({
+    const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: compact ? 13 : 14,
       lineHeight: compact ? 20 : 23,
-      letterSpacing: compact ? -0.25 : 0,
-      lineNumbersMinChars: compact ? 2 : 3,
+      letterSpacing: compact ? -0.55 : 0,
       lineDecorationsWidth: compact ? 6 : 10,
-      wrappingIndent: compact ? ('same' as const) : ('indent' as const),
       padding: compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
     });
     editor = monaco.editor.create(container, {
@@ -164,7 +162,9 @@ export function EditorHost(props: EditorHostProps) {
       ...metrics(),
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
+      lineNumbersMinChars: 3,
       wordWrap: 'on',
+      wrappingIndent: 'indent',
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',

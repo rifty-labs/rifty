@@ -564,12 +564,16 @@ body.rf-resizing iframe {
   color: var(--rf-accent);
   cursor: default;
 }
-.rf-views svg,
-.rf-tabsbar:has(.rf-views) .rf-tab-action span {
+.rf-views svg {
   display: none;
 }
 .rf-views[data-split] button {
-  padding-inline: 5px;
+  padding-inline: 7px;
+}
+@container (max-width: 380px) {
+  .rf-views[data-split] button {
+    padding-inline: 6px;
+  }
 }
 @container (max-width: 315px) {
   .rf-views:not([data-split]) svg {

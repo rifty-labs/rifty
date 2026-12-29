@@ -28,6 +28,8 @@ export function StatusBar(props: {
   activeName?: string;
   activeStarter?: string;
   dirty?: boolean;
+  onSaveScratch?(): void;
+  saveDisabled?: boolean;
   /** Click handler for the Export button (downloads the workspace archive). */
   onExport?: () => void;
   /** Disable Export (e.g. while the dev server is running). */
@@ -95,11 +97,6 @@ export function StatusBar(props: {
           <span>Terminal</span>
         </button>
       </Show>
-      <Show when={props.dirty}>
-        <span class="rf-status__unsaved" data-ephemeral={!props.isOpfs}>
-          {props.isOpfs ? 'UNSAVED' : 'EPHEMERAL'}
-        </span>
-      </Show>
       <span class="rf-status__spacer" />
       <span
         class="rf-status__item rf-status__language"
@@ -120,6 +117,26 @@ export function StatusBar(props: {
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
         {props.exportDisabled ? 'Stop to export' : 'Export'}
       </button>
+      <Show when={props.dirty}>
+        <span class="rf-status__unsaved" data-ephemeral={memory()}>
+          <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
+          <Show when={props.onSaveScratch}>
+            <button
+              type="button"
+              aria-label="Save scratch project"
+              title={
+                memory()
+                  ? 'Save as a project for this session only'
+                  : 'Save as a project in this browser'
+              }
+              disabled={props.saveDisabled}
+              onClick={() => props.onSaveScratch?.()}
+            >
+              Save
+            </button>
+          </Show>
+        </span>
+      </Show>
       <span
         class="rf-status__item rf-status__badge"
         data-storage-badge
