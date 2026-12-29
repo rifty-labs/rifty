@@ -35,8 +35,16 @@ What Next needs of them, taking one out at a time:
 
 ## Left after the merges
 
-- False `uncached data in generateViewport()` / `generateMetadata()`: `next-tick-order-as-node`.
 - `next.config.ts` that imports a neighbour `./cfg.ts`: rifty runs no `.ts` file yet.
+
+## Measured again, 2026-12-29
+
+main 971c9bb2b9, COI, 16.5.3, against Node 24.16.0. A project with API routes, server actions, `proxy.ts`, `next/image`, `next/font/google` and
+Tailwind by PostCSS: `dev --webpack` with hot updates (an edit at once after the page opened: 3 of 3, 2 s), `build --webpack` and `start`
+as in Node. The false `uncached data` errors are gone.
+
+- `--experimental-https`: refused, `https.createServer` (compat `http.md`).
+- `build` takes 31 to 64 s, Node 10 to 12, on a loaded machine: not analysed (`perf/next-build-worker-start`).
 
 ## Without COI
 

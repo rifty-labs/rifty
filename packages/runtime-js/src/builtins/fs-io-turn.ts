@@ -125,10 +125,10 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
  * no loop: ADR-0643), called in that operation. As a request still in Node's pool it holds its
  * process's loop, and the process end drops it: nothing settles after.
  */
-export function stillInFlight(later: Promise<void>): Promise<void> {
+export function stillInFlight<T>(later: Promise<T>): Promise<T> {
   const owner = sameRealmCallbacks();
   const inFlight = inFlightIo(owner);
-  const rest = new PromisePrimordial<void>((resolve, reject) => {
+  const rest = new PromisePrimordial<T>((resolve, reject) => {
     const release = (): boolean => {
       if (!apply(setDelete, inFlight, [release])) return false;
       if (owner) owner.wake();
@@ -138,7 +138,7 @@ export function stillInFlight(later: Promise<void>): Promise<void> {
     apply(setAdd, inFlight, [release]); // a child's loop counts this set
     if (!owner) ref(FS_REQUEST);
     later.then(
-      () => release() && resolve(),
+      (value) => release() && resolve(value),
       (error: unknown) => release() && reject(error),
     );
   });
