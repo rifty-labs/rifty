@@ -86,18 +86,26 @@ export class PersistLedger {
     operationSequence: number,
     provisional = false,
   ): void {
+    const message = err instanceof Error ? err.message : String(err);
+    const failure: PersistFailure = provisional
+      ? { path, op, message, unsettled: true }
+      : { path, op, message };
     const current = this.failures.get(path);
-    const subtreeSequence =
-      !provisional && (op === 'rm' || op === 'rename')
-        ? Math.max(operationSequence, current?.subtreeSequence ?? 0)
-        : current?.subtreeSequence;
+    const structural = !provisional && (op === 'rm' || op === 'rename');
+    const subtreeSequence = structural
+      ? Math.max(operationSequence, current?.subtreeSequence ?? 0)
+      : current?.subtreeSequence;
     if (current && current.operationSequence > operationSequence) {
       current.subtreeSequence = subtreeSequence;
+      // The newer write waits and would not heal the subtree: what is known of it is this refusal.
+      if (structural && current.failure.unsettled) current.failure = failure;
       return;
     }
-    const message = err instanceof Error ? err.message : String(err);
+    // A refused removal stands under a newer write of its path, that waits or lands (`heal`).
+    const standing =
+      provisional && op !== 'rm' && op !== 'rename' && current?.subtreeSequence !== undefined;
     this.failures.set(path, {
-      failure: { path, op, message },
+      failure: standing ? current.failure : failure,
       operationSequence,
       subtreeSequence,
       carried: current?.carried,

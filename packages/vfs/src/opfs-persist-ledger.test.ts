@@ -49,3 +49,62 @@ it('20 000 deleted roots heal in one pass: well under a second', () => {
   expect(performance.now() - start).toBeLessThan(1000);
   expect(ledger.failures.size).toBe(0);
 });
+
+// ADR-0358 correction 2026-12-29: a reader tells a write past its report time from a refused one.
+it('marks a provisional failure unsettled until the real one, and hands it to a full-ledger question', () => {
+  const ledger = new PersistLedger();
+  const seen = () => {
+    const said: [string, boolean][] = [];
+    ledger.report().anyFailure?.((path, failure) => {
+      said.push([path, failure?.unsettled === true]);
+      return false;
+    });
+    return said;
+  };
+  ledger.record('/slow', 'write', lost, 1, true);
+  ledger.record('/refused', 'write', lost, 2);
+  expect(seen()).toEqual([
+    ['/slow', true],
+    ['/refused', false],
+  ]);
+  ledger.record('/slow', 'write', lost, 1);
+  expect(seen()).toEqual([
+    ['/slow', false],
+    ['/refused', false],
+  ]);
+});
+
+it('a refused removal shows through a newer write of its path that only waits, and outlives its landing', () => {
+  const ledger = new PersistLedger();
+  const refusedOnly = () =>
+    ledger.report().anyFailure?.((_path, failure) => failure?.unsettled !== true);
+  ledger.record('/dir', 'mkdir', lost, 2, true);
+  expect(refusedOnly()).toBe(false);
+  ledger.record('/dir', 'rm', lost, 1);
+  expect(refusedOnly()).toBe(true);
+  // The directory is made again; what the refused removal left under it is still on the disk.
+  ledger.heal('/dir', 2, true);
+  expect(refusedOnly()).toBe(true);
+  // An older write of a file says nothing of the newer one that still waits.
+  ledger.record('/f', 'write', lost, 4, true);
+  ledger.record('/f', 'write', lost, 3);
+  expect(ledger.failures.get('/f')?.failure.unsettled).toBe(true);
+});
+
+it('a refused removal stands when the path is made again after it and that write only waits', () => {
+  const ledger = new PersistLedger();
+  const refusedOnly = () =>
+    ledger.report().anyFailure?.((_path, failure) => failure?.unsettled !== true);
+  ledger.record('/dir', 'rm', lost, 1);
+  ledger.record('/dir', 'mkdir', lost, 2, true);
+  expect(refusedOnly()).toBe(true);
+  ledger.record('/dir', 'mkdir', lost, 2, true);
+  ledger.heal('/dir', 2, true);
+  expect(refusedOnly()).toBe(true);
+  // A newer removal takes the subtree with it: until it answers it only waits.
+  ledger.record('/dir', 'rm', lost, 3, true);
+  expect(refusedOnly()).toBe(false);
+  // The subtree is gone from the disk: nothing stands.
+  ledger.clearUnder('/dir', 3);
+  expect(ledger.failures.size).toBe(0);
+});

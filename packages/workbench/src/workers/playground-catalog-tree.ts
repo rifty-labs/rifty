@@ -1,6 +1,7 @@
 /** Catalog-owned tree copies, claims and durability; no catalog state. */
 import { dirname } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
+import { reportHasFailure } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import { applyTreeLinksAndModes, keepMode, sameLinksAndModes } from './tree-image-links.ts';
@@ -282,11 +283,29 @@ export function imageMatches(
   );
 }
 
+/** No write is saved yet and none is refused: past the report time they go on (ADR-0358). */
+export class UnsettledPersistenceError extends Error {}
+
+/** The page ends an owner that is silent for 60 s, and with it the writes it still holds; 30 s of those
+ * went to the report. */
+export const DISK_ANSWER_TIMEOUT_MS = 20_000;
+
+/** The real end of the writes so far, refused or not, or the bound. */
+export async function diskAnswer(authority: Pick<OwnerVfsAuthority, 'fence'>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, DISK_ANSWER_TIMEOUT_MS);
+  });
+  await Promise.race([authority.fence?.(), late]);
+  clearTimeout(timer);
+}
+
 export async function flushRequired(authority: OwnerVfsAuthority): Promise<void> {
   const report = await authority.flush();
   if (report !== undefined && report.total > 0) {
     const sample = report.failures[0]?.message;
-    throw new Error(
+    const refused = reportHasFailure(report, (_path, failure) => failure?.unsettled !== true);
+    throw new (refused ? Error : UnsettledPersistenceError)(
       `${String(report.total)} unhealed persistence failure(s)${sample ? `: ${sample}` : ''}`,
     );
   }

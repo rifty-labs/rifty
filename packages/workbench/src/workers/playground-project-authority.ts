@@ -61,6 +61,7 @@ import {
 import {
   type TreeImage,
   type TreeImageFile,
+  UnsettledPersistenceError,
   applyTree,
   applyTreeDurably,
   bytesEqual,
@@ -68,6 +69,7 @@ import {
   compareCodeUnits,
   copyManagedTree,
   copyManagedTreeDurably,
+  diskAnswer,
   durableRemove,
   durableWriteJson,
   flushRequired,
@@ -1564,7 +1566,11 @@ export async function createPlaygroundProjectAuthority(
   let closed = false;
   let closing = false;
   let closePromise: Promise<void> | null = null;
-  let pendingCatalogCleanup: StagedCatalogMutationTransaction | null = null;
+  /** A transaction whose end the disk has not taken: every operation finishes it first. */
+  let pendingCatalog: {
+    readonly transaction: StagedCatalogMutationTransaction;
+    readonly to: 'before' | 'after';
+  } | null = null;
   let live: {
     readonly id: string;
     readonly opened: OpenedPlaygroundProject;
@@ -1602,7 +1608,11 @@ export async function createPlaygroundProjectAuthority(
     return always(runNow, () => void later(() => loop(nextOperation)));
   };
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> =>
-    later(() => enqueueNow(operation));
+    later(() =>
+      enqueueNow(() =>
+        pendingCatalog?.to === 'before' ? finishPendingCatalog().then(operation) : operation(),
+      ),
+    );
 
   const assertNoLiveProject = (): void => {
     if (live !== null) throw new ProjectBusyError('Playground project');
@@ -1636,7 +1646,7 @@ export async function createPlaygroundProjectAuthority(
         authority.writeFileSync(MIGRATION_JOURNAL_FILE, before);
         await flushRequired(authority);
       } catch (rollbackError) {
-        closing = true;
+        closeUnlessUnsettled(rollbackError);
         throw new AggregateError(
           [error, rollbackError],
           'Legacy receipt retirement persistence failed',
@@ -1647,16 +1657,20 @@ export async function createPlaygroundProjectAuthority(
     migration = next;
   };
 
-  const finishPendingCatalogCleanup = async (): Promise<void> => {
-    if (pendingCatalogCleanup !== null) {
-      await recoverStagedCatalogTransaction(
-        authority,
-        installStampClaims,
-        pendingCatalogCleanup,
-        'after',
-      );
-      pendingCatalogCleanup = null;
+  const finishPendingCatalog = async (): Promise<void> => {
+    if (pendingCatalog === null) return;
+    const { transaction, to } = pendingCatalog;
+    try {
+      await recoverStagedCatalogTransaction(authority, installStampClaims, transaction, to);
+      pendingCatalog = null;
+    } catch (error) {
+      if (to === 'before') closeUnlessUnsettled(error);
+      throw error;
     }
+  };
+  /** A rollback the disk refuses leaves the tree unproved. One it has not answered yet is finished later. */
+  const closeUnlessUnsettled = (error: unknown): void => {
+    if (!(error instanceof UnsettledPersistenceError)) closing = true;
   };
 
   const runCatalogMutation = async (
@@ -1665,7 +1679,7 @@ export async function createPlaygroundProjectAuthority(
     beforeCatalogCommit?: () => Promise<void>,
     afterRollback?: () => Promise<void>,
   ): Promise<PlaygroundCatalogSnapshot> => {
-    await finishPendingCatalogCleanup();
+    await finishPendingCatalog();
     assertCatalogMutationPreconditions(authority, plans);
     await retireCompletedMigrationRefs();
     const before = stored;
@@ -1710,10 +1724,10 @@ export async function createPlaygroundProjectAuthority(
         } catch {
           // Catalog durability is the commit point; the compact journal retains
           // enough proof for startup to finish post-commit garbage collection.
-          pendingCatalogCleanup = committedTransaction;
+          pendingCatalog = { transaction: committedTransaction, to: 'after' };
         }
       } else {
-        try {
+        const rollback = async () => {
           await recoverStagedCatalogTransaction(
             authority,
             installStampClaims,
@@ -1721,8 +1735,19 @@ export async function createPlaygroundProjectAuthority(
             'before',
           );
           await afterRollback?.();
+        };
+        try {
+          // `afterRollback` holds only inside its operation: that one waits for the disk here.
+          await rollback().catch(async (unsettled: unknown) => {
+            if (!afterRollback || !(unsettled instanceof UnsettledPersistenceError))
+              throw unsettled;
+            await diskAnswer(authority);
+            await rollback();
+          });
         } catch (rollbackError) {
-          closing = true;
+          pendingCatalog = { transaction, to: 'before' };
+          if (afterRollback) closing = true;
+          else closeUnlessUnsettled(rollbackError);
           throw new AggregateError(
             [error, rollbackError],
             error instanceof Error ? error.message : 'Playground catalog persistence failed',
@@ -1900,7 +1925,7 @@ export async function createPlaygroundProjectAuthority(
         assertNoLiveProject();
         const definition = inspectDefinition(input.definition);
         if (definition.id !== 'scratch') throw projectDefinitionMismatch('scratch');
-        await finishPendingCatalogCleanup();
+        await finishPendingCatalog();
         if (
           stored.scratch === null &&
           authority.statSyncOrNull(projectContainer('scratch')) !== null
