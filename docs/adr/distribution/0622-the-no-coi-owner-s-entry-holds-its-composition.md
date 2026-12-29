@@ -407,8 +407,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   +89; its listeners in base's order, the preview prefix and token computed after the sync-fs
   listener, neither observable).
   Cost: each graph has its own copy of what it uses (workbench 77 sources in both, shell 4, SW 14):
-  unpacked workbench +1.40 MB (js +367 KB, maps +969 KB, d.ts +62 KB), tarball +337 KB; shell +67 /
-  +15 KB; service-worker +204 / +53 KB. No check caps a package's size.
+  unpacked workbench +1.40 MB (js +367 KB, maps +969 KB, d.ts +62 KB), tarball +337 KB; shell +65 /
+  +14 KB; service-worker +215 / +56 KB. No check caps a package's size.
   Proof they run: `tests/integration/packed/no-coi-parts.spec.ts` (packed lane), a host on the tarballs
   composes a Worker and a service worker of all but `native-twins`, whose child part has no home yet.
   A host's set is split otherwise than from sources (esbuild, owner / program / child files): 11 / 11 / 10
@@ -418,8 +418,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   stock's stage modules are no entries and stock's Worker entry exports nothing
   (`check:no-coi-worker-entry`), so no host file mixes a stock stage with a part. A page has no use
   for a part (they are Worker and SW modules): it loads stock's graph. A child takes one executor (one
-  slot per realm): `child-commands`' or `exec-commands`', each with its own `Replaced`, which
-  `runShFile`'s caller tells by `instanceof`: the part does not export its copy
+  slot per realm): `child-commands`' or `exec-commands`'. `Replaced`, which `runShFile`'s caller tells by
+  `instanceof`, would be a second class from the part's graph: the part does not export it
   (`exec-commands-entry.contract.test.ts`). Open: a realm that runs stock's Worker entry beside a
   part's dispatch starts two owners; one graph or two, no early refusal by name: the mark is redefined
   silently, kernel handlers are replaced, then the second fails at runtime-js's `runtime Worker

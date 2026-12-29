@@ -72,15 +72,21 @@ test('a Worker and a service worker composed from the packed parts install a pac
       crossOriginIsolated: false,
       exitCode: 0,
       seen: { own: 1000, child: '2000', code: 0 },
+      preview: [503, true],
     };
     expect(await run('')).toEqual({
       ...ran,
-      command:
-        "Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)",
+      command: {
+        status: 'failed',
+        exitCode: null,
+        stdout: '',
+        error:
+          "Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)",
+      },
     });
     expect(await run('?shell')).toEqual({
       ...ran,
-      command: '3000\n',
+      command: { status: 'exited', exitCode: 0, stdout: '3000\n', error: undefined },
     });
     expect(errors).toEqual([]);
   } finally {

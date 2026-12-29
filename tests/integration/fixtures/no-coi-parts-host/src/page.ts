@@ -32,14 +32,18 @@ Object.assign(globalThis, {
         args: [],
       });
       const seen = JSON.parse(await sandbox.fs.readFile(`${cwd}/seen.json`, 'utf8'));
-      const command = await sandbox
+      const { status, stdout, error, ...run } = await sandbox
         .project({ root: cwd })
         .run("node -p \"require('ms')('3s')\" | cat").completion;
+      const command = { status, exitCode: run.exitCode, stdout, error: error?.message };
+      // Nobody serves this port: with preview routing the service worker answers, without it the host.
+      const preview = await fetch('/preview/5999/');
       return {
         crossOriginIsolated,
         exitCode,
         seen,
-        command: command.error?.message ?? command.stdout,
+        command,
+        preview: [preview.status, preview.headers.has('x-rifty-preview-error')],
       };
     } finally {
       await sandbox.dispose();
