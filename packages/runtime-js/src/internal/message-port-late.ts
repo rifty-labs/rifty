@@ -44,26 +44,30 @@ const standIns = new WeakMap<object, StandIn>();
 
 /** Posts kept in stand-ins: whoever waits for their answer would wait for ever. */
 let unsent = 0;
-let wait: typeof Atomics.wait | null = null;
-const guard: typeof Atomics.wait = {
-  wait(cells: Int32Array, index: number, value: number, timeout?: number) {
-    if (timeout === undefined || !(timeout < Number.POSITIVE_INFINITY))
-      throw new NotImplementedError(
-        `${RECEIVE}.post`,
-        'a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end',
-      );
-    return (wait as typeof Atomics.wait)(cells, index, value, timeout);
-  },
-}.wait as typeof Atomics.wait;
+let guard: typeof Atomics.wait | null = null;
+/** Each keeps what it stands before: the program may have kept or wrapped one. */
+const guarded = (native: typeof Atomics.wait): typeof Atomics.wait =>
+  ({
+    wait(cells: Int32Array, index: number, value: number, timeout?: number) {
+      if (unsent > 0 && (timeout === undefined || !(timeout < Number.POSITIVE_INFINITY)))
+        throw new NotImplementedError(
+          `${RECEIVE}.post`,
+          'a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end',
+        );
+      return native(cells, index, value, timeout);
+    },
+  }).wait as typeof Atomics.wait;
+let wait = Atomics.wait;
 function keepPosts(count: number): void {
   if (unsent === 0 && count > 0) {
     wait = Atomics.wait;
+    guard = guarded(wait);
     Atomics.wait = guard;
   }
   unsent += count;
-  if (unsent === 0 && wait !== null) {
+  if (unsent === 0 && guard !== null) {
     if (Atomics.wait === guard) Atomics.wait = wait;
-    wait = null;
+    guard = null;
   }
 }
 
@@ -85,7 +89,9 @@ function ask(self: object, late: StandIn, key: string, native: Method, args: unk
     return undefined;
   }
   if (key === 'hasRef') throw new NotImplementedError(`${RECEIVE}.hasRef`);
-  if (!KEPT.has(key)) return apply(native, self, args);
+  // Refused at once, as in Node: a listener that is none.
+  if (!KEPT.has(key) || !['undefined', 'object', 'function'].includes(typeof args[1]))
+    return apply(native, self, args);
   late.asked.push(call(args));
   return CHAINS.has(key) ? self : undefined;
 }
@@ -200,7 +206,6 @@ export class LateValues implements LateMessage {
     return this.#waiting.size > 0;
   }
 
-  /** The loop goes on until they came. */
   hold(): void {
     keepaliveRef('MessagePort');
   }
@@ -216,8 +221,8 @@ export class LateValues implements LateMessage {
       const { asked, posts } = late;
       late.asked = [];
       late.posts = 0;
-      for (const run of asked) run();
       keepPosts(-posts);
+      for (const run of asked) run();
     });
     return port;
   }

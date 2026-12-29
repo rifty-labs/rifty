@@ -102,6 +102,7 @@ tasks.postMessage({ port: port2 }, [port2]);
 wake();
 `,
     `const own = new Int32Array(new SharedArrayBuffer(4));
+  attempt('no listener', () => message.port.on('message', 42) === message.port);
   message.port.postMessage('question');
   attempt('a while', () => Atomics.wait(own, 0, 0, 5));
   attempt('for ever', () => Atomics.wait(own, 0, 1));
@@ -110,6 +111,39 @@ wake();
   await turn();
   attempt('for ever, later', () => Atomics.wait(own, 0, 1));
   message.port.close();
+  port.close();
+  end();`,
+  ),
+  // A program that keeps or wraps `Atomics.wait` in between has a working one later.
+  row(
+    'wrapped-wait',
+    `const first = new MessageChannel(), second = new MessageChannel();
+first.port1.on('message', (m) => {
+  log('main heard', m);
+  if (m === 'now') { tasks.postMessage({ port: second.port2 }, [second.port2]); wake(); }
+});
+second.port1.on('message', (m) => log('main heard', m));
+tasks.postMessage({ port: first.port2 }, [first.port2]);
+wake();
+`,
+    `const own = new Int32Array(new SharedArrayBuffer(4));
+  message.port.postMessage('one');
+  const kept = Atomics.wait;
+  let calls = 0;
+  const mine = (...args) => { calls += 1; return kept(...args); };
+  Atomics.wait = mine;
+  log('a while', Atomics.wait(own, 0, 0, 5));
+  await turn();
+  log('for ever', kept(own, 0, 1), Atomics.wait(own, 0, 1), calls, Atomics.wait === mine);
+  message.port.postMessage('now');
+  Atomics.wait(cell, 0, 1);
+  const next = receiveMessageOnPort(port).message.port;
+  next.postMessage('two');
+  log('a while', Atomics.wait(own, 0, 0, 5));
+  await turn();
+  log('for ever', Atomics.wait(own, 0, 1), calls, Atomics.wait === mine);
+  message.port.close();
+  next.close();
   port.close();
   end();`,
   ),
@@ -136,6 +170,41 @@ wake();
   a.close();
   end();`,
   ),
+  // Each event is told from the next one's: only the second brings memory.
+  row(
+    'after-plain',
+    `const { port2 } = new MessageChannel();
+tasks.postMessage('plain', [port2]);
+tasks.postMessage({ cells: new Int32Array(new SharedArrayBuffer(8)) });
+wake();
+`,
+    `const next = receiveMessageOnPort(port).message;
+  await turn();
+  log(message, next.cells.length);
+  port.close();
+  end();`,
+  ),
+  // Declared: what a message waits for comes by its own port, so that one stays, open.
+  row(
+    'carrier',
+    `const a = new MessageChannel(), b = new MessageChannel(), second = new MessageChannel();
+a.port1.on('message', (m) => log('a', m));
+tasks.postMessage({ a: a.port2 }, [a.port2]);
+worker.postMessage({ second: second.port2 }, [second.port2]);
+second.port1.postMessage({ b: b.port2 }, [b.port2]);
+wake();
+`,
+    `const other = new Promise((done) => parentPort.once('message', done));
+  message.a.postMessage('kept');
+  attempt('moves', () => parentPort.postMessage(port, [port]));
+  const { second } = await other;
+  second.close();
+  attempt('read once closed', () => receiveMessageOnPort(second).message.b instanceof MessagePort);
+  await turn();
+  message.a.close();
+  port.close();
+  end();`,
+  ),
   // The same message by an event: its ports tell their end, and answer a synchronous read.
   {
     name: 'worker-threads-late-event',
@@ -144,16 +213,23 @@ wake();
 const signal = new Int32Array(new SharedArrayBuffer(4));
 port1.on('message', (m) => { port1.postMessage(m * 2); Atomics.store(signal, 0, 1); Atomics.notify(signal, 0); });
 port1.on('close', () => ends.push('closed'));
-tasks.postMessage({ port: port2, signal }, [port2]);
+const { port1: from, port2: other } = new MessageChannel();
+tasks.postMessage({ port: port2, other, signal }, [port2, other]);
+from.postMessage({ cells: new Int32Array(new SharedArrayBuffer(8)) });
 `),
       'thread.cjs': `const { parentPort, receiveMessageOnPort } = require('node:worker_threads');
-parentPort.once('message', ({ port }) => port.once('message', ({ port: inner, signal }) => {
+parentPort.once('message', ({ port }) => port.once('message', ({ port: inner, other, signal }) => {
   inner.postMessage(21);
   Atomics.wait(signal, 0, 0);
   console.log(receiveMessageOnPort(inner).message, receiveMessageOnPort(inner));
   inner.close();
   port.close();
-  parentPort.close();
+  const moved = structuredClone(other, { transfer: [other] });
+  moved.on('message', (m) => {
+    console.log(Object.keys(m), m.cells.length);
+    moved.close();
+    parentPort.close();
+  });
 }));
 `,
     },

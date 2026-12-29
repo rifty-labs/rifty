@@ -100,9 +100,7 @@ export function receiveMessageOnPort(
   const read = sync.receive(realPort(port), (bytes) => {
     const late = new LateValues(portMessageCodec);
     const value = decodeMessage(bytes, late);
-    if (!late.any) return { value, late: null };
-    late.hold();
-    return { value, late };
+    return { value, late: late.any ? late : null };
   });
   return read === null ? undefined : { message: read.value };
 }

@@ -69,6 +69,8 @@ export interface Laden {
 }
 /** One read synchronously: its event brings the rest. */
 export interface LateMessage {
+  /** The loop goes on until then. */
+  hold(): void;
   arrive(late: readonly unknown[]): void;
 }
 /** Ports that `message-port-late.ts` gives in place of ones on their way. */
@@ -107,8 +109,8 @@ export interface PortRealm {
   frame(port: object): typeof asyncContext.c;
   /** Its `'close'` event was: `ref` holds nothing any more. */
   over(port: object): void;
-  /** The id of its pair, split between threads. */
-  pair(port: object): string | undefined;
+  /** A pair split between threads that this one had an end of. */
+  knows(pair: string): boolean;
   /** Before the program gets the message they came in. */
   adopt(ports: readonly MovedPort[]): void;
   /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
@@ -143,8 +145,8 @@ interface PortState {
   /** `start()` with no listener: what arrives is lost, as in Node. */
   flowing: boolean;
   inbox: PortLogReader | null;
-  /** Read synchronously, the rest of them on its way. */
-  readonly late: LateMessage[];
+  /** One for each message read synchronously whose event is on its way: what that brings, if anything. */
+  readonly late: (LateMessage | null)[];
   /** `close()` came before it: the port would lose it. */
   closing: (() => void) | null;
 }
@@ -216,11 +218,10 @@ export function installMessagePortSync(
     set(this: MessagePort, value: unknown): void;
   };
 
-  const ladenOf = (port: MessagePort, { data }: MessageEvent): Laden | undefined => {
-    const pair = realm.pair(port);
-    return pair !== undefined && (data as Laden | null)?.pair === pair && 'late' in data
-      ? data
-      : undefined;
+  // On a port of no pair too: `structuredClone` moved it, its messages on their way.
+  const ladenOf = ({ data }: MessageEvent): Laden | undefined => {
+    const pair = (data as Laden | null)?.pair;
+    return typeof pair === 'string' && realm.knows(pair) ? data : undefined;
   };
   const listeners = (port: MessagePort, state: PortState): number =>
     state.added.filter(({ type }) => type === 'message').length +
@@ -248,13 +249,14 @@ export function installMessagePortSync(
       const { inbox } = created;
       if (!event.isTrusted) return; // the program's own, or a held one's turn
       created.arrived += 1;
-      const laden = inbox && ladenOf(port, event as MessageEvent);
+      const laden = ladenOf(event as MessageEvent);
       if (laden) realm.adopt(laden.ports);
       if (inbox?.delivered() === false) {
         event.stopImmediatePropagation(); // read synchronously already
-        if (laden) created.late.shift()?.arrive(laden.late);
+        const late = created.late.shift();
+        if (laden) late?.arrive(laden.late);
         const { closing } = created;
-        if (closing && created.late.length === 0) {
+        if (closing && !created.late.some(Boolean)) {
           created.closing = null;
           closing();
         }
@@ -605,6 +607,13 @@ export function installMessagePortSync(
       let message: ReturnType<typeof decode> | undefined;
       const read = state.inbox.take((bytes) => {
         message = decode(bytes);
+        if (!message.late) return;
+        if (realm.detached(port))
+          throw new NotImplementedError(
+            `${RECEIVE}.message`,
+            'the port was closed, and what the message holds (a port, shared memory) comes only by its event',
+          );
+        message.late.hold();
       });
       if (read === 'none') return null;
       if (read === 'opaque')
@@ -617,8 +626,9 @@ export function installMessagePortSync(
           `${RECEIVE}.unread`,
           'over 64 MiB of messages unread, or the other end went elsewhere than into a thread by worker_threads; a "message" listener gets them',
         );
-      if (message?.late) state.late.push(message.late);
-      return message as { readonly value: unknown };
+      const { late, value } = message as ReturnType<typeof decode>;
+      state.late.push(late);
+      return { value };
     },
     leaving(port) {
       if (latePorts.has(port))
@@ -626,10 +636,11 @@ export function installMessagePortSync(
           'MessagePort.transfer.late',
           'a port that receiveMessageOnPort read before its message came does not move on',
         );
-      if (states.get(port)?.held.length)
+      const state = states.get(port);
+      if (state?.held.length || state?.late.some(Boolean))
         throw new NotImplementedError(
           'MessagePort.transfer.read',
-          'messages that came while the port had no listener (it had one before, or was read synchronously) cannot move with it',
+          'messages that came while the port had no listener (it had one before, or was read synchronously), or are on their way, cannot move with it',
         );
     },
     left(port, sent) {
@@ -645,9 +656,10 @@ export function installMessagePortSync(
     hearsClose: (port) => hearsClose(port, false),
     closesLater(port, close) {
       const state = states.get(port);
-      if (state === undefined || state.late.length === 0) return false;
-      if (close) state.closing ??= close;
-      return state.closing !== null;
+      // Every post asks, however many messages were read.
+      if (!close || !state?.late.some(Boolean)) return Boolean(state?.closing);
+      state.closing ??= close;
+      return true;
     },
     closing(port, callback) {
       if (typeof callback === 'function')

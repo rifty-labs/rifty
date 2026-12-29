@@ -1727,12 +1727,19 @@
       "exitCode": 0
     },
     "worker-threads-late-wait": {
-      "stdout": "a while timed-out\nfor ever NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.post (a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end)\na file true\nsleep object\nfor ever, later not-equal\nmain heard question\nexit 0\n",
+      "stdout": "no listener TypeError The \"listener\" argument must be an instance of EventListener. Received type number (42)\na while timed-out\nfor ever NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.post (a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end)\na file true\nsleep object\nfor ever, later not-equal\nmain heard question\nexit 0\n",
       "stderr": "",
       "exitCode": 0
     },
+    "worker-threads-late-wrapped-wait": "node",
     "worker-threads-late-moves": {
       "stdout": "null undefined undefined\nnot cloneable DataCloneError () => {} could not be cloned.\nmoved on NotImplementedError Not implemented: MessagePort.transfer.late (a port that receiveMessageOnPort read before its message came does not move on)\na Map(1) { 1 => Uint8Array(1) [ 1 ] }\na after\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-after-plain": "node",
+    "worker-threads-late-carrier": {
+      "stdout": "moves NotImplementedError Not implemented: MessagePort.transfer.read (messages that came while the port had no listener (it had one before, or was read synchronously), or are on their way, cannot move with it)\nread once closed NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.message (the port was closed, and what the message holds (a port, shared memory) comes only by its event)\na kept\nexit 0\n",
       "stderr": "",
       "exitCode": 0
     },

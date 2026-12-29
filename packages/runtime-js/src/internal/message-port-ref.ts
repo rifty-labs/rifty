@@ -447,7 +447,7 @@ export function installMessagePortReference(
       // Node's is closed; and what a thread posts while it is stopped comes to nobody.
       if (record.end !== null && !record.moved) apply(closePort, port, []);
     },
-    pair: (port) => records.get(port)?.end?.id,
+    knows: (pair) => known.has(pair),
     adopt: (ports) => codec && links.adopt(ports, codec),
     hears(port, on) {
       const record = records.get(port);

@@ -47,7 +47,8 @@ since ADR-0647; the answer sat in a port no one could read.
    value by the pair's id. Read synchronously, a port is a stand-in that keeps its calls until the event comes, then passes
    each to the real one; a member with shared memory is an accessor that throws until then. Nothing hands a blocked thread
    either one, so what would wait for them for ever throws: `Atomics.wait` is replaced only while a stand-in has a post to
-   send. `close()` of the port they came by waits for the event, or the browser would drop it.
+   send. `close()` of the port they came by waits for the event, or the browser would drop it; until then it does not move on,
+   and closed first it gives no such message. A clone of that port, of no pair, still takes the envelope off by the pair's id.
 10. A port posted through a linked port to a thread its poster made keeps its link and its logs (before: lost), so it tells
    its `'close'` and answers `receiveMessageOnPort` there.
 
