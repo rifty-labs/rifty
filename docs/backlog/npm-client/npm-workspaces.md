@@ -30,6 +30,7 @@ Rare differences of `npm run`, none seen in a project: `workspace`, `workspaces`
 inside `node_modules` count as members under a wide pattern (`packages/**`); two members of one name, a sibling's broken
 `package.json` and the root's `devEngines` stop npm and do not stop rifty.
 
-A member's script that fails at `npm ci`: npm leaves the members' links in `node_modules`, rifty nothing.
+`workspaces=false` in `.npmrc` leaves the members out in npm, rifty installs them too; `npm install ./packages/a` saves `^1.0.0` in npm,
+`file:packages/a` in rifty. A member's script that fails at `npm ci`: npm leaves the members' links in `node_modules`, rifty nothing.
 
-Dedup: compat ❌ row "npm workspaces", no item. No match in traps or §Declined concepts.
+Dedup: compat ⚠️ row "npm workspaces", no item. No match in traps or §Declined concepts.

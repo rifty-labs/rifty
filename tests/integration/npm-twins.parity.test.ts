@@ -111,6 +111,12 @@ const versions = (lock: string): Strings =>
     ),
   );
 
+/** What only development needs. */
+const devOnly = (lock: string): readonly string[] =>
+  Object.entries(JSON.parse(lock).packages as Record<string, { dev?: true }>).flatMap(
+    ([path, { dev }]) => (dev ? [path] : []),
+  );
+
 /** The others run at the version of their package. */
 const FIXED: Strings = { bcryptjs: '3.0.3' };
 /** The versions of the package rifty has no twin for (compat ⚠️): refused by name. */
@@ -130,6 +136,8 @@ interface Row {
   }>[];
   /** rifty starts from npm's lock. */
   readonly isLocked?: true;
+  /** The directory asks for it in `devDependencies`. */
+  readonly isDev?: true;
   /** What the directory `libs/a`, which the project depends on, asks for. */
   readonly linked?: Strings;
   /** The version asked for, where that is the replaced package's. */
@@ -201,12 +209,15 @@ function rowsOf(name: string, twin: string): readonly Row[] {
     linked: { [name]: own },
     wanted: Object.values(beside)[0] ?? own,
   }));
-  const member = [asker(name), name].map((of) => ({
-    title: `${of} of a member, over npm's lock`,
-    steps: [{ workspaces: ['libs/*'] }],
-    linked: { [of]: of === name ? own : '1.0.0' },
-    isLocked: true as const,
-  }));
+  const member = [{}, { isDev: true as const }].flatMap((dev) =>
+    [asker(name), name].map((of) => ({
+      title: `${of} of a member, over npm's lock, ${JSON.stringify(dev)}`,
+      steps: [{ workspaces: ['libs/*'] }],
+      linked: { [of]: of === name ? own : '1.0.0' },
+      isLocked: true as const,
+      ...dev,
+    })),
+  );
   return [...overridden, ...levels, ...locked, ...fresh, ...linked, ...member];
 }
 
@@ -223,10 +234,13 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
     },
     async (dir, address, node) => {
       origin = address;
-      const one = async ({ title, steps, wanted, linked, isLocked }: Row, index: number) => {
+      const one = async ({ title, steps, wanted, linked, isLocked, isDev }: Row, index: number) => {
         const manifests = steps.map((step) => JSON.stringify({ name: 'app', ...step }));
         const cwd = join(dir, `${index}`);
-        const directory = JSON.stringify({ name: 'a', version: '1.0.0', dependencies: linked });
+        const directory = JSON.stringify({
+          ...{ name: 'a', version: '1.0.0' },
+          [isDev ? 'devDependencies' : 'dependencies']: linked,
+        });
         await mkdir(join(cwd, 'libs/a'), { recursive: true });
         if (linked) await writeFile(join(cwd, 'libs/a/package.json'), directory);
         for (const manifest of manifests) {
@@ -260,6 +274,7 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           const lock = await vfs.readFileText('/app/package-lock.json');
           const rifty = versions(lock);
           expect(rifty, row).toMatchObject(npm);
+          expect(devOnly(lock), row).toEqual(expect.arrayContaining(devOnly(npmLock)));
           const version = rifty[`node_modules/${name}`]!;
           const own = rifty[`node_modules/${name}/node_modules/${twin}`];
           expect(own ?? rifty[`node_modules/${twin}`], row).toBe(FIXED[twin] ?? version);
@@ -285,6 +300,55 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
       expect(settled.flatMap((it) => (it.status === 'rejected' ? [`${it.reason}`] : []))).toEqual(
         [],
       );
+    },
+  );
+});
+
+// no-COI has no twin for the version npm's lock pins, and the range allows the one it has.
+it('a package of a member whose pin is out of reach is picked again', async () => {
+  const manifest = (name: string, fields: object) =>
+    JSON.stringify({ name, version: '1.0.0', ...fields });
+  const metadata = (origin: string, path: string) =>
+    path === 'asks-any'
+      ? packument(origin, path, ['1.0.0'], { dependencies: { esbuild: '>=0.20' } })
+      : published(origin, path);
+  let origin = '';
+  await withRegistry(
+    async (request, response) => {
+      const path = decodeURIComponent(request.url ?? '/').slice(1);
+      const [, of, version] = /^(.+)\/-\/(.+)\.tgz$/.exec(path) ?? [];
+      if (of && version) return response.end(await tarballOf(of, version));
+      if (!VERSIONS[path] && !OTHERS[path] && path !== 'asks-any')
+        return response.writeHead(404).end();
+      return response.end(JSON.stringify(metadata(origin, path)));
+    },
+    async (dir, address, node) => {
+      origin = address;
+      const cwd = join(dir, 'pinned');
+      const member = manifest('a', { dependencies: { 'asks-any': '1.0.0' } });
+      await mkdir(join(cwd, 'libs/a'), { recursive: true });
+      await writeFile(join(cwd, 'libs/a/package.json'), member);
+      const root = { workspaces: ['libs/*'] };
+      for (const fields of [{ ...root, dependencies: { esbuild: '0.25.12' } }, root]) {
+        await writeFile(join(cwd, 'package.json'), manifest('app', fields));
+        await node([cli, 'install', '--package-lock-only', '--no-audit', '--prefix', cwd]);
+      }
+      const lock = await readFile(join(cwd, 'package-lock.json'), 'utf8');
+      expect(versions(lock)['node_modules/esbuild']).toBe('0.25.12');
+      const { vfs } = createMemoryFs();
+      await vfs.mkdir('/app/libs/a', { recursive: true });
+      await vfs.writeFile('/app/libs/a/package.json', member);
+      await vfs.writeFile('/app/package.json', manifest('app', root));
+      await vfs.writeFile('/app/package-lock.json', lock);
+      const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+      await install({
+        ...{ vfs, cwd: '/app', registry, runtimeTier: 'no-coi', onSubstitution: () => {} },
+      });
+      expect(versions(await vfs.readFileText('/app/package-lock.json'))).toMatchObject({
+        'node_modules/esbuild': '0.28.0',
+        'node_modules/esbuild-wasm': '0.28.0',
+      });
+      expect(await vfs.exists('/app/node_modules/esbuild/package.json')).toBe(true);
     },
   );
 });

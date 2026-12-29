@@ -130,7 +130,8 @@ export function openProject({
           if (isAdmitted(name, spec)) void load(name);
         }
       };
-      readAhead(requests);
+      // One of them may be a member's name, which no registry is asked for.
+      if (!manifest.workspaces) readAhead(requests);
       const unread = new Map<string, unknown>();
       const npm = npmOver(
         (name) => {

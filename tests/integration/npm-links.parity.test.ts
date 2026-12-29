@@ -513,6 +513,64 @@ describe('the members of `workspaces`', () => {
     ],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
 
+  it("`ci` takes a link of the user's from a member's `node_modules`", ROW, async () => {
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { leaf: '2.0.0' } }),
+      ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+      'app/own/index.js': 'mine',
+    };
+    const disks: Disk[] = [];
+    for (const host of [await onNode(), onRifty()]) {
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+      expect(await host.npm('install')).toBeNull();
+      await host.remove('app/packages/a/node_modules/leaf');
+      await host.write('app/packages/a/node_modules/leaf', '-> ../../../own');
+      expect(await host.npm('ci')).toBeNull();
+      disks.push(await host.disk());
+    }
+    expect(disks[1]).toEqual(disks[0]);
+    expect(disks[1]).toHaveProperty(['app/own/index.js'], 'mine');
+  });
+
+  it('a `node_modules` that is a link stops `ci` before anything is written', ROW, async () => {
+    const host = onRifty();
+    const files = {
+      ...app({ workspaces: ['apps/*'] }),
+      ...member('apps/web', 'web', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+    expect(await host.npm('install')).toBeNull();
+    await host.write('app/own/index.js', 'mine');
+    await host.write('app/apps/web/node_modules', '-> ../../own');
+    const before = await host.disk();
+    expect(await host.npm('ci')).toContain('take apps/web/node_modules away and install again');
+    expect(await host.disk()).toEqual(before);
+  });
+
+  it('no registry is asked for their names', ROW, async () => {
+    const { vfs } = createMemoryFs();
+    const asked: string[] = [];
+    const files = {
+      ...app({ workspaces: ['packages/*'], dependencies: { mine: '*' } }),
+      ...member('packages/a', 'mine', { dependencies: { leaf: '1.0.0' } }),
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/${path}`), { recursive: true });
+      await vfs.writeFile(`/${path}`, textOf(content));
+    }
+    const { fetch } = globalThis;
+    const registry = new RegistryClient({
+      baseUrl: origin,
+      maxRetries: 0,
+      fetch: (url, init) => {
+        asked.push(new URL(String(url)).pathname);
+        return fetch(url, init);
+      },
+    });
+    await install({ vfs, cwd: '/app', runtimeTier: 'coi', ignoreScripts: true, registry });
+    expect(asked).toEqual(['/leaf', '/leaf/-/1.0.0.tgz']);
+  });
+
   it('are not told to Eddy: it sees no directory', ROW, async () => {
     const { vfs } = createMemoryFs();
     const asked: string[] = [];
@@ -723,6 +781,22 @@ describe('the npm command', () => {
         ...workspace('a', { bin: 'cli.js', scripts: { prepare: step('prepare') } }),
       },
       ['npm install', 'npm install', 'npm ci', 'npm install tool@1.0.0', 'npm uninstall tool'],
+    ],
+    [
+      'a monorepo: its members as dependencies, by name',
+      {
+        ...monorepo({ devDependencies: { leaf: '1.0.0' } }),
+        ...workspace('a', {}),
+        ...workspace('b', { name: '@s/b', version: '2.1.0' }),
+        ...workspace('c', { version: undefined }),
+      },
+      [
+        'npm install a',
+        'npm install -D @s/b@^2.0.0 tool',
+        'npm install c',
+        'npm install a',
+        'npm ci',
+      ],
     ],
     [
       'a monorepo whose member fails to prepare',

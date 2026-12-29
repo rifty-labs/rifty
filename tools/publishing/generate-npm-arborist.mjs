@@ -66,8 +66,8 @@ const CONSTANT = {
   diagnostics_channel:
     'const none = { hasSubscribers: false }; exports.channel = exports.tracingChannel = () => none;',
 };
-/** Left out: reaching one throws. Reify, audit and queries are not trees; a git directory, a
- * `directories.bin` glob and a license check are asked for by name when a project needs them. */
+/** Left out: reaching one throws. Reify, audit and queries are not trees; a git
+ * directory and a license check are asked for by name when a project needs them. */
 const ABSENT = new Set([
   '@npmcli/git',
   '@npmcli/metavuln-calculator',
