@@ -24,13 +24,19 @@ import { deprecate, inspect, promisify } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
 type Call = (...args: unknown[]) => unknown;
+type Records = (of: string, args: readonly unknown[]) => unknown;
 export interface NodeSockets extends NetAddresses {
   dgram(): Record<string, unknown>;
   openSockets(): ReadonlySet<object>;
   closeSockets(before?: ReadonlySet<object>): void;
   readonly lookupService: Call;
   readonly reverse: Call;
-  readonly promises: { readonly lookupService: Call; readonly reverse: Call };
+  readonly resolveRecords: Records;
+  readonly promises: {
+    readonly lookupService: Call;
+    readonly reverse: Call;
+    readonly resolveRecords: Records;
+  };
 }
 
 let loaded: NodeSockets | undefined;

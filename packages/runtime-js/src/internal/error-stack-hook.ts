@@ -70,6 +70,7 @@ interface StackHookOwner {
   readonly modules: ModuleFiles;
   readonly texts: Map<string, ScriptText>;
   readonly placeOf: (error: object) => ScriptPlace | undefined;
+  readonly sitesOf: (error: object) => readonly NodeJS.CallSite[] | undefined;
   readonly thrownPlaceOf: (error: object) => ScriptPlace | undefined;
   /** Whether the engine calls `Error.prepareStackTrace`: no other place gives a script's own name back. */
   readonly hooked: boolean;
@@ -310,6 +311,14 @@ export function errorPlace(error: object): ErrorPlace | undefined {
 }
 
 /**
+ * The frames of `error`, whose stack nothing has read, by their own files and positions; none where the
+ * engine or a frozen `Error` tells none.
+ */
+export function errorSites(error: object): readonly NodeJS.CallSite[] | undefined {
+  return owner.sitesOf(error);
+}
+
+/**
  * As V8 names it, the first frame of a program's `error`, which keeps its `stack`; none where that was
  * read before or is a hook's of the program's.
  */
@@ -441,12 +450,15 @@ function createOwner(): StackHookOwner {
   } as PropertyDescriptor;
 
   /** `write`: what the error keeps as its `stack`; without it, nothing. */
-  function siteOf(error: object, write?: StackHookOwner['format']): NodeJS.CallSite | undefined {
+  function sitesOf(
+    error: object,
+    write?: StackHookOwner['format'],
+  ): readonly NodeJS.CallSite[] | undefined {
     const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
-    let site: NodeJS.CallSite | undefined;
+    let sites: readonly NodeJS.CallSite[] | undefined;
     // V8's own CallSite: the text is the running one's, line for line the source's.
     const take: StackHook = (read, trace) => {
-      site = (trace as readonly NodeJS.CallSite[])[0];
+      sites = trace as readonly NodeJS.CallSite[];
       return write?.(read as object, trace as readonly unknown[]);
     };
     if (!defineProperty(ErrorCtor, 'prepareStackTrace', { ...defaultSlot, value: take }))
@@ -457,11 +469,11 @@ function createOwner(): StackHookOwner {
       if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
     }
-    return site;
+    return sites;
   }
 
   function placeOf(error: object, write?: StackHookOwner['format']): ScriptPlace | undefined {
-    const site = siteOf(error, write);
+    const site = sitesOf(error, write)?.[0];
     const url = site?.getScriptNameOrSourceURL();
     const line = site?.getLineNumber();
     const column = site?.getColumnNumber();
@@ -595,11 +607,13 @@ function createOwner(): StackHookOwner {
     modules,
     texts,
     placeOf: (error) => placeOf(error),
+    sitesOf: (error) =>
+      projectTrace(sitesOf(error), shifted, modules) as readonly NodeJS.CallSite[] | undefined,
     thrownPlaceOf: (error) =>
       (isAccessorInstalled() ? assigned : unwrap(ErrorCtor.prepareStackTrace)) === undefined
         ? placeOf(error, defaultPrepareStackTrace)
         : undefined,
-    hooked: siteOf(new Error()) !== undefined,
+    hooked: sitesOf(new Error()) !== undefined,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

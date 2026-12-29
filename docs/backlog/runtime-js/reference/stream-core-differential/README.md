@@ -58,7 +58,7 @@ Each says in its head what it runs; here, what it found.
 ## Pins by owner
 
 46 rows and one race outcome, 2026-12-01 (`p3`'s 2 went with ADR-0663); 44 since `fs.writev`/`fsync` landed (2026-12-09); 43 since
-the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10).
+the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10); 41 since `process.argv0` is `node` (2026-12-28).
 
 | owner | rows |
 |---|---|
@@ -66,7 +66,6 @@ the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10).
 | `runtime-js/next-tick-order-as-node` | 4 (`t1`) |
 | `runtime-js/isolate-fatal-report-header` | 4 (`e1`, `e2`, `p1` shift, splice) |
 | `runtime-js/stream-core-abort-listeners-host-event-target` | 5 (`m9`, `m10`) |
-| `runtime-js/process-argv0-in-warning-hint` | 2 (`p4`, `e3`) |
 | `runtime-js/file-url-host-error-platform` | 1 (`f1`) |
 | `runtime-js/process-stdio-writable-end-surface` | 1 (`g-process-stderr-pipeline`) |
 | `runtime-js/loop-phase-of-current-turn` | the race outcome (`b1` fs.read vs timer) |

@@ -213,8 +213,9 @@ export interface Primordials {
   ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly RegExpPrototypeExec: (pattern: RegExp, text: string) => RegExpExecArray | null;
-  readonly SafeMap: new <K, V>() => SafeMapLike<K, V> &
-    Iterable<[K, V]> & { readonly size: number; clear(): void };
+  readonly SafeMap: new <K, V>(
+    entries?: readonly (readonly [K, V])[],
+  ) => SafeMapLike<K, V> & Iterable<[K, V]> & { readonly size: number; clear(): void };
   readonly SafeFinalizationRegistry: new <T>(
     cleanup: (held: T) => void,
   ) => SafeFinalizationRegistryLike<T>;
