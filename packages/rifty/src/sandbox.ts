@@ -408,12 +408,6 @@ async function bootToolchainSandbox(
   try {
     await current.toolchainReady;
     sw = await options.serviceWorker;
-    sw.silent?.late.then(
-      (late) => {
-        sw = late;
-      },
-      () => {},
-    );
     if (sw.active) await connectChildren();
     if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;

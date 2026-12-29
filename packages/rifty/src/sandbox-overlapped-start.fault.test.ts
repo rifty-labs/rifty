@@ -8,6 +8,7 @@ import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
+import { ServiceWorkerRegistrationTimeoutError } from '@riftydev/service-worker';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type SandboxDeps, createSandbox } from './index.ts';
 
@@ -231,5 +232,31 @@ it('[fault: observable-order] a registration slower than the whole startup deadl
     sandbox.dispose();
   } finally {
     clock.mockRestore();
+  }
+});
+
+it('[fault: silent-peer] a registration that did not answer in time and then fails: nothing is left unhandled, the reason stays', async () => {
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    let fail!: (error: Error) => void;
+    const late = new Promise<ServiceWorkerRegistration>((_, reject) => {
+      fail = reject;
+    });
+    const { opening, registration } = open();
+    worker().ready();
+    registration.reject(new ServiceWorkerRegistrationTimeoutError('/sw.js did not answer', late));
+    const sandbox = await opening;
+    const swError =
+      '/sw.js did not answer: no preview and no child processes until it does; children then need a restart()';
+    expect(sandbox.swError).toBe(swError);
+    fail(new Error('503'));
+    await idle();
+    await idle();
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(sandbox.swError).toBe(swError);
+    sandbox.dispose();
+  } finally {
+    process.off('unhandledRejection', unhandled);
   }
 });

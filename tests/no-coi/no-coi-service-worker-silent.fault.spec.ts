@@ -146,12 +146,9 @@ for (const protocol of ['this', 'another'] as const)
       });
       const opened = await open(page);
       if (protocol === 'another') {
-        const reason = `${SILENT}; the active one of that script speaks another protocol version`;
+        const reason = `${SILENT}; the active one of that script does not answer this version's protocol`;
         expect(opened.swError).toBe(swError(reason));
-        expect(await page.evaluate(() => (globalThis as Opened).report())).toMatchObject([
-          { status: 'throwing' },
-          {},
-        ]);
+        expect(await page.evaluate(() => (globalThis as Opened).report())).toEqual(without(reason));
         return;
       }
       expect(opened.swError).toBeNull();

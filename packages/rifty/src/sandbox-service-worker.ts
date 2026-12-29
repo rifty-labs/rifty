@@ -23,8 +23,8 @@ export interface SandboxServiceWorker {
   readonly active: boolean;
   readonly swError?: string;
   readonly registration?: ServiceWorkerRegistration;
-  /** `register()` did not answer in time. `late`, when it does: preview works once it controls the page, children with the next Worker. */
-  readonly silent?: { readonly reason: string; readonly late: Promise<SandboxServiceWorker> };
+  /** Why there is none: `register()` has not answered yet. */
+  readonly silent?: string | undefined;
   /** `serviceWorkerScope` was given (#914): the page need not be controlled. */
   readonly hasOwnScope?: boolean;
 }
@@ -45,7 +45,10 @@ export function isHardReloaded(options: { readonly skipServiceWorker?: boolean }
   );
 }
 
-/** Never rejects: a failed registration leaves the sandbox without preview and child processes. */
+/**
+ * Never rejects: a failed registration leaves the sandbox without preview and child processes. One that did not
+ * answer in time and does so later changes the object given here: it, not the sandbox, is what the wait holds.
+ */
 export async function bootServiceWorker(
   options: {
     readonly skipServiceWorker?: boolean;
@@ -58,7 +61,7 @@ export async function bootServiceWorker(
   if (options.skipServiceWorker) return { active: false };
   const url = options.serviceWorkerUrl ?? '/sw.js';
   const scope = options.serviceWorkerScope;
-  try {
+  const boot = async (): Promise<SandboxServiceWorker> => {
     const register =
       registerSw ??
       ((u: string, s?: string) => registerServiceWorker(u, s === undefined ? {} : { scope: s }));
@@ -71,6 +74,9 @@ export async function bootServiceWorker(
     if (navigator.serviceWorker.controller === null && location.href.startsWith(registration.scope))
       await awaitServiceWorkerReplacement(navigator.serviceWorker, registration, window);
     return { active: true, registration, hasOwnScope: scope !== undefined };
+  };
+  try {
+    return await boot();
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     const silent = err instanceof ServiceWorkerRegistrationTimeoutError;
@@ -79,12 +85,13 @@ export async function bootServiceWorker(
       : reason;
     logger.warn(`[rifty] service worker registration failed: ${swError}`);
     if (!silent) return { active: false, swError };
-    const late = err.late.then((registration) => ({
-      active: true,
-      registration,
-      hasOwnScope: scope !== undefined,
-    }));
-    return { active: false, swError, silent: { reason, late } };
+    const state: SandboxServiceWorker = { active: false, swError, silent: reason };
+    // Answered: asked again it answers at once, and is waited for until it is active, as any.
+    err.late.then(boot).then(
+      (next) => Object.assign(state, next, { silent: undefined }),
+      () => {},
+    );
+    return state;
   }
 }
 
@@ -154,12 +161,12 @@ export function previewCapability<T extends { readonly feature: string }>(
   const refusal = previewRefusal(sw, routesPreview);
   if (refusal === null) {
     const controller = globalThis.navigator?.serviceWorker?.controller;
-    if (controller && (sw.registration === undefined || controller === sw.registration.active))
-      return row;
+    const ours = sw.registration === undefined || controller === sw.registration.active;
+    if (controller && ours && sw.silent === undefined) return row;
     return {
       feature: row.feature,
       status: 'degraded',
-      warning: `${sw.silent?.reason ?? 'the rifty service worker does not control this page'}: a dev server runs, its preview does not load`,
+      warning: `${sw.silent ?? 'the rifty service worker does not control this page'}: a dev server runs, its preview does not load`,
     };
   }
   return {

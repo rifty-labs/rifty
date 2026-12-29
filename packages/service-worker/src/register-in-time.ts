@@ -65,19 +65,27 @@ export async function registerInTime(
   options: RegistrationOptions,
   timeoutMs: number = REGISTRATION_TIMEOUT_MS,
 ): Promise<ServiceWorkerRegistration> {
+  // As it is now, for the addresses the browser reads against it: the page may change it.
+  const base = globalThis.document?.baseURI ?? globalThis.location?.href;
   const registering = container.register(scriptUrl, options);
   registering.catch(() => {}); // may come after the wait
   const total = after(timeoutMs, null);
   try {
     const soon = await within(registering, Math.min(EARLIER_AFTER_MS, timeoutMs));
     if (soon !== null) return soon;
-    let foreign = '';
+    let mute = '';
     const useEarlier = async (): Promise<ServiceWorkerRegistration | null> => {
-      const earlier = await container.getRegistration(options.scope);
+      const script = new URL(scriptUrl, base);
+      script.hash = '';
+      const scope = (
+        options.scope === undefined ? new URL('./', script) : new URL(options.scope, base)
+      ).href;
+      const earlier = await container.getRegistration(scope);
       const active = earlier?.active;
-      if (!earlier || active?.scriptURL !== new URL(scriptUrl, document.baseURI).href) return null;
+      // It gives the one that covers `scope`: a wider one is another registration.
+      if (earlier?.scope !== scope || active?.scriptURL !== script.href) return null;
       if (await speaksOurProtocol(active)) return earlier;
-      foreign = '; the active one of that script speaks another protocol version';
+      mute = "; the active one of that script does not answer this version's protocol";
       return null;
     };
     const registration = await Promise.race([
@@ -87,7 +95,7 @@ export async function registerInTime(
     ]);
     if (registration !== null) return registration;
     throw new ServiceWorkerRegistrationTimeoutError(
-      `${scriptUrl} did not answer its registration as a service worker within ${String(timeoutMs)}ms${foreign}`,
+      `${scriptUrl} did not answer its registration as a service worker within ${String(timeoutMs)}ms${mute}`,
       registering,
     );
   } finally {
