@@ -491,6 +491,7 @@ test('the edited scratch has a direct save action and keeps the edited file afte
   const result = palette.getByRole('button', { name: /Status save/ });
   await expect(result).toContainText('Project files');
   await expect(result.locator('.rf-starter-mark')).toHaveText('JS');
+  await expect(result.getByText('ACTIVE', { exact: true })).toBeVisible();
 });
 
 test('wrapped code keeps a continuation indent and room for two-digit line numbers', async ({
@@ -543,4 +544,65 @@ test('a maximized editor names the page the external action opens', async ({ pag
   }
   await page.getByRole('button', { name: 'Restore editor layout' }).click();
   await expect(page.getByTestId('terminal')).toBeVisible();
+});
+
+test('a compact workbench keeps three complete file targets and the same type across views', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const lines = page.getByTestId('editor').locator('.view-lines').first();
+  await expect(lines).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const metrics = () =>
+    lines.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]);
+  const split = await metrics();
+  const tabs = page.getByRole('tablist', { name: 'Open editors' });
+  const complete = () =>
+    tabs.evaluate((list) => {
+      const strip = list.getBoundingClientRect();
+      return Array.from(list.querySelectorAll('[role=tab]')).filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        const label = tab.querySelector('.rf-tab__label');
+        return (
+          box.top >= strip.top &&
+          box.bottom <= strip.bottom &&
+          label &&
+          label.scrollWidth <= label.clientWidth + 1
+        );
+      }).length;
+    });
+  await expect.configure({ soft: true }).poll(complete).toBeGreaterThanOrEqual(3);
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  await expect(page.getByTestId('preview')).toBeHidden();
+  await expect.configure({ soft: true }).poll(complete).toBeGreaterThanOrEqual(3);
+  expect.soft(await metrics()).toEqual(split);
+  await page.setViewportSize({ width: 720, height: 768 });
+  await expect.poll(complete).toBeGreaterThanOrEqual(3);
+});
+
+test('a live preview can open in its own tab while chat and code stay visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await expect(page.getByTestId('preview')).toBeHidden();
+  const external = page.getByRole('button', { name: 'Open preview in new tab', exact: true });
+  await expect(external).toBeInViewport({ ratio: 0.99 });
+  const opened = page.waitForEvent('popup');
+  await external.click();
+  const preview = await opened;
+  try {
+    await expect(
+      preview.frameLocator('iframe').getByRole('heading', { name: 'Workspace anatomy' }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await preview.close();
+  }
+  await expect(page.getByTestId('editor')).toBeInViewport();
+  await expect(page.getByTestId('ai-panel')).toBeInViewport();
 });

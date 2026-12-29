@@ -114,7 +114,7 @@
   font: 12px / 1.5 var(--rf-font-mono);
 }
 .rf-ai__settings input::placeholder {
-  color: #b9bdc7;
+  color: var(--rf-placeholder);
 }
 .rf-ai__field-heading:has(+ input:required) small {
   color: var(--rf-text-dim);
@@ -138,7 +138,7 @@
   opacity: 1;
   background: var(--rf-hover);
   border-color: transparent;
-  color: var(--rf-text-muted);
+  color: var(--rf-disabled);
 }
 .rf-ai fieldset {
   border: 0;
@@ -160,11 +160,11 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid #ffffff24;
+  border: 1px solid var(--rf-control-line);
   border-radius: 6px;
-  background: #00000020;
-  color: inherit;
-  padding: 8px;
+  background: var(--rf-inset);
+  color: var(--rf-text);
+  padding: 8px 10px;
   font: inherit;
 }
 .rf-ai input:focus,
@@ -220,6 +220,7 @@
 .rf-ai__empty button {
   font-size: 13px;
   height: 34px;
+  word-spacing: .08em;
 }
 .rf-ai__message {
   margin: 10px 0;
@@ -297,7 +298,7 @@
   outline: none;
 }
 .rf-ai__compose textarea::placeholder {
-  color: var(--rf-text-faint);
+  color: var(--rf-placeholder);
 }
 .rf-ai__sendbar {
   padding: 5px 9px 9px;
@@ -327,8 +328,8 @@
 }
 .rf-ai__sendbar .rf-btn:disabled {
   opacity: 1;
-  background: var(--rf-hover-2);
-  color: var(--rf-text-faint);
+  background: var(--rf-hover);
+  color: var(--rf-disabled);
 }
 .rf-ai .rf-ai__keys {
   position: absolute;

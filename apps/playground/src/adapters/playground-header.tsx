@@ -9,6 +9,7 @@ export function PlaygroundHeader(props: {
   hasProject: boolean;
   launcherOpen: boolean;
   status: string;
+  port?: number;
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
@@ -39,7 +40,12 @@ export function PlaygroundHeader(props: {
         >
           <Icon name="circle-check" size={15} />
         </Show>
-        {props.status}
+        <span>
+          {props.status}
+          <Show when={props.status === 'LIVE' && props.port !== undefined}>
+            <span class="rf-livepill__port"> :{props.port}</span>
+          </Show>
+        </span>
       </span>
       <button
         type="button"

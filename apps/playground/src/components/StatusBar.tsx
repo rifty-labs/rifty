@@ -77,6 +77,7 @@ export function StatusBar(props: {
             type="button"
             class="rf-status__item rf-status__branch"
             title={`rifty-git branch · ${branch()}`}
+            aria-label={branch()}
             onClick={props.onGit}
           >
             <Icon name="branch" size={15} />
@@ -98,25 +99,6 @@ export function StatusBar(props: {
         </button>
       </Show>
       <span class="rf-status__spacer" />
-      <span
-        class="rf-status__item rf-status__language"
-        data-mode={props.mode}
-        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
-          .filter(Boolean)
-          .join(' · ')}
-      >
-        {languageNames[props.language] ?? props.language}
-      </span>
-      <button
-        type="button"
-        class="rf-status__item rf-status__export"
-        onClick={() => props.onExport?.()}
-        disabled={props.exportDisabled}
-        title={props.exportTitle}
-      >
-        <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        {props.exportDisabled ? 'Stop to export' : 'Export'}
-      </button>
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
           <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
@@ -137,6 +119,25 @@ export function StatusBar(props: {
           </Show>
         </span>
       </Show>
+      <span
+        class="rf-status__item rf-status__language"
+        data-mode={props.mode}
+        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {languageNames[props.language] ?? props.language}
+      </span>
+      <button
+        type="button"
+        class="rf-status__item rf-status__export"
+        onClick={() => props.onExport?.()}
+        disabled={props.exportDisabled}
+        title={props.exportTitle}
+      >
+        <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
+        {props.exportDisabled ? 'Stop to export' : 'Export'}
+      </button>
       <span
         class="rf-status__item rf-status__badge"
         data-storage-badge
@@ -163,8 +164,8 @@ export function StatusBar(props: {
         data-coi={props.coi}
         title={props.coi ? 'Cross-origin isolated' : 'Not cross-origin isolated'}
       >
-        <span class="rf-status__dot" />
-        {props.coi ? 'Isolated' : 'Not isolated'}
+        <Icon name={props.coi ? 'circle-check' : 'info'} size={14} />
+        <span>{props.coi ? 'Isolated' : 'Not isolated'}</span>
       </span>
     </footer>
   );

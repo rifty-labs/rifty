@@ -169,6 +169,13 @@ export function ProjectsTab(props: {
                     <span
                       class="rf-pcard__store"
                       data-tone={props.storage === 'opfs' && props.storagePersisted ? 'ok' : 'warn'}
+                      title={
+                        props.storage !== 'opfs'
+                          ? 'Files are kept in this session only'
+                          : props.storagePersisted
+                            ? 'Persistent storage in this browser'
+                            : 'Browser storage may be cleared when disk space runs low'
+                      }
                     >
                       <Icon name="database" size={13} /> {storeLabel()}
                     </span>

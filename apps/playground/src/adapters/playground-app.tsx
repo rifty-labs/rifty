@@ -1256,7 +1256,8 @@ export function App(props: AppProps) {
   }
 
   function previewUrl(): string | undefined {
-    return previewPorts()[0]?.url;
+    const ports = previewPorts();
+    return ports.length === 1 ? ports[0]?.url : agentPreview()?.url;
   }
 
   function hasPreview(): boolean {
@@ -1264,7 +1265,7 @@ export function App(props: AppProps) {
     return previewPorts().length > 0 || (plan?.kind !== 'node-cli' && runState() === 'starting');
   }
 
-  function openPreviewTab(url = previewPorts()[0]?.url): void {
+  function openPreviewTab(url: string | undefined): void {
     if (url === undefined) {
       flashError('Preview is still starting');
       return;
@@ -1353,6 +1354,7 @@ export function App(props: AppProps) {
     for (const item of projectItems(
       store.projects(),
       store.scratch(),
+      store.activeId(),
       glyphFor,
       projectAdmissionBlocked,
       onLauncherSwitch,
@@ -1373,7 +1375,7 @@ export function App(props: AppProps) {
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
-    if (previewPorts()[0] !== undefined) return `LIVE :${String(previewPorts()[0]?.port)}`;
+    if (previewPorts()[0] !== undefined) return 'LIVE';
     if (runState() === 'starting') return 'STARTING';
     if (runState() === 'running') return 'RUNNING';
     if (isCli() && lastProjectExit() !== undefined) {
@@ -1540,6 +1542,7 @@ export function App(props: AppProps) {
         hasProject={!!bound()}
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
+        port={previewPorts()[0]?.port}
         state={livePillState()}
         detail={modeLabel()}
         chatOpen={chatOpen()}
@@ -1619,6 +1622,7 @@ export function App(props: AppProps) {
               {(project) => (
                 <EditorPane
                   tabState={project.editorTabs}
+                  compact={layout.compact()}
                   initialEditorFiles={() => project.editorTabs.initialFiles}
                   root={() => '/'}
                   vfs={project.mirror}
@@ -1640,7 +1644,7 @@ export function App(props: AppProps) {
                   }
                   gitStatus={gitStatus}
                   previewUrl={() =>
-                    layout.mode() === 'editor' && layout.geometry().canSplit
+                    layout.mode() === 'editor' || layout.mode() === 'work'
                       ? previewUrl()
                       : undefined
                   }
@@ -1649,7 +1653,7 @@ export function App(props: AppProps) {
                       <PaneToggle pane="editor" layout={layout} />
                     </Show>
                   }
-                  onOpenPreviewTab={() => openPreviewTab()}
+                  onOpenPreviewTab={() => openPreviewTab(previewUrl())}
                   onError={flashError}
                 />
               )}

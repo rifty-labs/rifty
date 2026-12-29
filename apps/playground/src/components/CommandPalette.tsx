@@ -34,6 +34,7 @@ export interface PaletteItem {
   readonly setup?: 'instant' | 'from-scratch';
   readonly icon?: IconName;
   readonly glyph?: { text: string; color: string };
+  readonly currentProject?: boolean;
   /** Live admission predicate; checked again for keyboard activation. */
   readonly disabled?: () => boolean;
   run(): void;
@@ -229,6 +230,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           )}
                         </span>
                         <span class="rf-palette__item-label">{item.label}</span>
+                        <Show when={item.currentProject}>
+                          <span class="rf-badge rf-badge--active">ACTIVE</span>
+                        </Show>
                         <Show when={item.setup}>
                           <span class="rf-palette__setup" data-instant={item.setup === 'instant'}>
                             <Show when={item.setup === 'from-scratch'}>

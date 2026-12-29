@@ -72,6 +72,7 @@ export function projectChooserItem(open: () => void): PaletteItem {
 export function projectItems(
   projects: readonly Project[],
   scratch: Scratch | null,
+  activeId: ActiveId,
   glyphFor: (id: string) => { label: string; text: string; color: string },
   disabled: () => boolean,
   select: (id: ActiveId) => void,
@@ -82,6 +83,7 @@ export function projectItems(
       id: `project:${project.id}`,
       section: 'Projects',
       label: project.name,
+      currentProject: activeId === project.id,
       hint: `Saved project · ${glyph.label}`,
       glyph,
       disabled,
@@ -94,6 +96,7 @@ export function projectItems(
       id: 'project:scratch',
       section: 'Projects',
       label: scratchDisplayName(glyph.label),
+      currentProject: activeId === 'scratch',
       hint: 'Scratch',
       glyph,
       disabled,

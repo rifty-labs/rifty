@@ -126,7 +126,10 @@ export function EditorTabs(props: {
               )}
             </For>
           </select>
-          <span aria-hidden="true">{props.tabs.length} tabs</span>
+          <span aria-hidden="true">
+            {props.tabs.length}
+            <span> tabs</span>
+          </span>
           <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
           <Icon name="list" class="rf-switcher__short" size={16} />
         </span>
@@ -140,7 +143,9 @@ export function EditorTabs(props: {
             title="Open preview in new tab"
             onClick={() => props.onOpenPreviewTab?.()}
           >
-            <span>Preview in new tab</span>
+            <span>
+              Preview<span> in new tab</span>
+            </span>
             <Icon name="external-link" size={14} />
           </button>
         </div>

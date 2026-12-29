@@ -202,13 +202,35 @@ body.rf-resizing iframe {
 .rf-tabsbar .rf-switcher__short {
   display: none;
 }
-@container (max-width: 360px) {
-  .rf-tabsbar .rf-switcher span,
+@container (max-width: 780px) {
+  .rf-tabsbar .rf-switcher span span,
   .rf-tabsbar .rf-switcher__arrow {
     display: none;
   }
   .rf-tabsbar .rf-switcher__short {
     display: block;
+    order: -1;
+  }
+  .rf-tabsbar .rf-switcher {
+    gap: 3px;
+    margin: 0;
+    padding-inline: 4px;
+  }
+}
+@container (max-width: 726px) {
+  .rf-tab-action span span {
+    display: none;
+  }
+}
+@container (max-width: 652px) {
+  .rf-tab-action > span {
+    display: none;
+  }
+}
+@container (max-width: 360px) {
+  .rf-tabsbar .rf-switcher span,
+  .rf-tabsbar .rf-tabs__actions {
+    display: none;
   }
 }
 .rf-tabsbar .rf-switcher:hover {
@@ -266,12 +288,14 @@ body.rf-resizing iframe {
   gap: 6px;
   min-width: min(96px, 100%);
   max-width: min(210px, 100%);
-  font: 450 12.5px / 18px var(--rf-font-mono);
-  letter-spacing: -.025em;
+  font: 490 13px / 18px var(--rf-font-sans);
   border-right: 1px solid var(--rf-divider);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
+}
+.rf-tabs[data-rows] .rf-tab {
+  flex-grow: 1;
 }
 .rf-tab[data-active="true"] {
   background: var(--rf-bg-0);
@@ -340,12 +364,14 @@ body.rf-resizing iframe {
 }
 .rf-tabs__actions {
   display: flex;
+  box-shadow: -1px 0 var(--rf-divider);
 }
 .rf-tab-action {
   width: auto;
-  gap: 6px;
-  font-size: 12px;
-  padding: 0 6px;
+  gap: 5px;
+  font: 500 12px / 18px var(--rf-font-sans);
+  white-space: nowrap;
+  padding: 0 5px;
 }
 .rf-file-glyph {
   display: inline-flex;
@@ -668,11 +694,24 @@ body.rf-resizing iframe {
 }
 @container (max-width: 560px) {
   .rf-tab {
-    padding: 0 4px 0 8px;
-    gap: 4px;
-    font-size: 12px;
-    letter-spacing: normal;
-    min-width: min(94px, 100%);
+    padding: 0 2px 0 6px;
+    gap: 3px;
+    font-size: 12.5px;
+    min-width: min(90px, 100%);
+  }
+  .rf-tab__close {
+    width: 18px;
+  }
+  .rf-tab .rf-file-glyph {
+    width: 15px;
+  }
+}
+@container (max-width: 375px) {
+  .rf-tab {
+    gap: 2px;
+    letter-spacing: -.012em;
+    min-width: min(82px, 100%);
+    padding-inline: 5px 1px;
   }
 }
 @media (max-width: 560px) {
