@@ -58,6 +58,7 @@ const { test } = require('node:test');
 const given = { promise: async (v) => v, object: (v) => ({ v }), array: () => [65], none: () => undefined };
 for (const [name, serializer] of Object.entries(given))
   test(name, (t) => t.assert.fileSnapshot('x', 'made-before.txt', { serializers: [serializer] }));
+process.on('exit', () => console.log('left', JSON.stringify(require('node:fs').readFileSync('made-before.txt', 'utf8'))));
 `,
   'made-before.txt': 'mine',
   'getter.js': `
