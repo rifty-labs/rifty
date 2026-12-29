@@ -430,6 +430,100 @@ describe('a directory as a dependency', () => {
   );
 });
 
+const member = (dir: string, name: string, fields: object = {}) => ({
+  [`app/${dir}/package.json`]: { name, version: '1.0.0', ...fields },
+  [`app/${dir}/index.js`]: '',
+});
+describe('the members of `workspaces`', () => {
+  it.each<[string, readonly Step[]]>([
+    [
+      'who need each other and packages of two versions',
+      [
+        {
+          ...app({ workspaces: ['packages/*'], devDependencies: { tool: '1.0.0' } }),
+          ...member('packages/a', '@s/a', { dependencies: { b: '^1.0.0', leaf: '1.0.0' } }),
+          ...member('packages/b', 'b', { bin: 'index.js', dependencies: { leaf: '2.0.0' } }),
+        },
+        member('packages/c', 'c', { dependencies: { '@s/a': '*', leaf: '2.0.0' } }),
+        { 'app/packages/a': null, ...member('packages/c', 'c', { dependencies: { b: '*' } }) },
+      ],
+    ],
+    [
+      'by an object, a deep pattern and one that takes away',
+      [
+        {
+          ...app({ workspaces: { packages: ['./apps/**', 'packages/*/', '!packages/no'] } }),
+          ...member('apps/deep/web', 'web', { dependencies: { leaf: '1.0.0', a: '1.0.0' } }),
+          ...member('packages/a', 'a', { devDependencies: { leaf: '2.0.0' } }),
+          ...member('packages/no', 'no', { dependencies: { none: '1.0.0' } }),
+          'app/apps/deep/web/node_modules/x/package.json': { name: 'x', version: '1.0.0' },
+          'app/packages/empty/note.txt': 'no package here',
+        },
+      ],
+    ],
+    [
+      "the user's files in their `node_modules`: `ci` takes them",
+      [
+        {
+          ...app({ workspaces: ['packages/*'], dependencies: { leaf: '2.0.0' } }),
+          ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+          ...member('packages/b', 'b'),
+          'app/packages/a/node_modules/.cache/x': 'x',
+          'app/packages/a/node_modules/.vite/deps/x.js': 'x',
+          'app/packages/b/node_modules/.vite/deps/x.js': 'x',
+        },
+      ],
+    ],
+    [
+      'a dependency too, and one of another version from the registry',
+      [
+        {
+          ...app({ workspaces: ['packages/*'], dependencies: { a: '*' } }),
+          ...member('packages/a', 'a', { dependencies: { tool: '1.0.0', leaf: '1.0.0' } }),
+          'app/packages/a/node_modules/.cache/x': 'x',
+          ...member('packages/leaf', 'leaf', { version: '3.0.0' }),
+        },
+      ],
+    ],
+    [
+      'a link of the user leads to one',
+      [
+        {
+          ...app({ workspaces: ['packages/*'] }),
+          'real/a/package.json': { name: 'a', version: '1.0.0', dependencies: { leaf: '1.0.0' } },
+          'app/packages/a': '-> ../../real/a',
+          ...member('packages/b', 'b', { dependencies: { a: '*' } }),
+        },
+      ],
+    ],
+    [
+      'no more: the project is one package again',
+      [
+        {
+          ...app({ workspaces: ['packages/*'] }),
+          ...member('packages/a', 'a', { dependencies: { leaf: '1.0.0' } }),
+        },
+        app({ dependencies: { leaf: '2.0.0' } }),
+      ],
+    ],
+  ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
+
+  it("two of one name are refused in npm's words", ROW, async () => {
+    for (const host of [await onNode(), onRifty()]) {
+      const files = {
+        ...app({ workspaces: ['packages/*'] }),
+        ...member('packages/a', 'a'),
+        ...member('packages/b', 'a'),
+      };
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+      expect(await host.npm('install')).toContain(
+        'must not have multiple workspaces with the same name',
+      );
+      expect(await host.disk()).not.toHaveProperty('app/package-lock.json');
+    }
+  });
+});
+
 describe('the npm command', () => {
   let both: NpmBesideRifty;
   beforeAll(async () => {

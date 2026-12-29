@@ -65,6 +65,12 @@ export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
   return ownPlaces(root).filter((node) => node.resolved || !node.package.inBundle);
 }
 
+/** The directories `workspaces` names. */
+export const membersOf = (root: ArboristNode): readonly string[] =>
+  [...root.edgesOut.values()].flatMap(({ type, to }) =>
+    type === 'workspace' && to ? [to.target.location] : [],
+  );
+
 const ownPlaces = (root: ArboristNode): readonly ArboristNode[] => {
   const nodes = [...root.inventory.values()];
   const links = nodes.filter(({ isLink }) => isLink);
@@ -102,22 +108,26 @@ export async function resolveInstallTree(
   const lock = prior.lock && textWithTwins(policy, prior.lock, asked, from);
   let record: string | undefined;
   try {
-    record = prior.record ? textWithTwins(policy, prior.record, asked, 'record') : undefined;
+    record = prior.record ? textWithTwins(policy, prior.record, asked, 'record').text : undefined;
   } catch {
     // Damaged: npm reads the file itself, and does without it.
   }
-  let root = await npm.idealTree({ lock, ...(record && { record }) }, request);
-  if (prior.frozen) assertInSync(await npm.lockedTree(lock!), root);
+  let root = await npm.idealTree(
+    { lock: lock?.text ?? null, ...(record && { record }) },
+    { ...request, ...(lock && { changed: lock.changed }) },
+  );
+  if (prior.frozen) assertInSync(await npm.lockedTree(lock!.text), root);
   const read = root.meta.commit() as Lockfile;
-  if (await fillBareEntries(npm, read, ownPlaces(root), prior.frozen))
-    root = await npm.idealTree({ lock: JSON.stringify(read) });
+  const filled = await fillBareEntries(npm, read, ownPlaces(root), prior.frozen);
+  if (filled.length > 0)
+    root = await npm.idealTree({ lock: JSON.stringify(read) }, { changed: filled });
   const locked = prior.frozen ? read.packages : {};
   const given = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = ownPlaces(root);
     // What only a package for another platform needed, a twin may need too.
-    const isBare = await fillBareEntries(npm, lock, placed, prior.frozen);
+    const bare = await fillBareEntries(npm, lock, placed, prior.frozen);
     const isMoved = holdLocked(locked, lock, root, policy);
     const optional = new Set(
       placed.filter((node) => node.optional).map(({ location }) => location),
@@ -142,7 +152,7 @@ export async function resolveInstallTree(
     const isLinked = placed.every(({ location, edgesOut }) =>
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
-    const isPlaced = missing.length === 0 && !isBare && !isMoved && isLinked;
+    const isPlaced = missing.length === 0 && bare.length === 0 && !isMoved && isLinked;
     if (isPlaced) {
       const leftOut = new Set<string>();
       const inert = [...root.inventory.values()].filter((node) => node.inert);
@@ -171,7 +181,11 @@ export async function resolveInstallTree(
         `npm does not keep what ${[...twins.keys()].join(', ')} runs on`,
       );
     given.add(text);
-    root = await npm.idealTree({ lock: text }, { held: placed.map(({ location }) => location) });
+    const held = placed.map(({ location }) => location);
+    root = await npm.idealTree(
+      { lock: text },
+      { held, changed: [...bare, ...missing.map(({ at }) => at)] },
+    );
   }
 }
 
@@ -291,7 +305,8 @@ function removeShadowed(bundlers: readonly ArboristNode[]): void {
 
 /** Reads a lock the way `resolveInstallTree` starts. */
 export async function answersAlone(npm: Npm, policy: TreePolicy, lock: Lockfile): Promise<void> {
-  await npm.idealTree({ lock: textWithTwins(policy, lock) });
+  const { text, changed } = textWithTwins(policy, lock);
+  await npm.idealTree({ lock: text }, { changed });
 }
 
 /**
@@ -304,7 +319,10 @@ function textWithTwins(
   lock: Lockfile,
   asked: ReadonlySet<string> = new Set(),
   from: 'lock' | 'record' | 'frozen lock' = 'lock',
-): string {
+): {
+  readonly text: string /** Who asks for a package that was taken out. */;
+  readonly changed: readonly string[];
+} {
   const entries = Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }]);
   const copy: Lockfile = { ...lock, packages: Object.fromEntries(entries) };
   for (const [path, entry] of Object.entries(copy.packages)) {
@@ -338,7 +356,12 @@ function textWithTwins(
       if (pinnedEntryForParent(copy, name, path)?.entry.version === version)
         entry.dependencies = { ...entry.dependencies, [name]: version };
   }
-  return JSON.stringify(copy);
+  const gone = Object.keys(lock.packages).filter((path) => !copy.packages[path]);
+  const names = new Set(gone.map(lockfilePathBareName));
+  const changed = Object.entries(copy.packages).flatMap(([path, entry]) =>
+    requestedNames(entry).some((name) => names.has(name)) ? [path] : [],
+  );
+  return { text: JSON.stringify(copy), changed };
 }
 
 function addTwins(
@@ -434,14 +457,27 @@ function removeEdges(entry: LockfileEntry, edges: Readonly<Record<string, string
   else Reflect.deleteProperty(entry, 'dependencies');
 }
 
-/** A tree read from `node_modules` alone says neither where a package came from nor, for a
+const requestedNames = ({
+  dependencies,
+  devDependencies,
+  optionalDependencies,
+  peerDependencies,
+}: LockfileEntry): readonly string[] =>
+  Object.keys({
+    ...dependencies,
+    ...(devDependencies as object),
+    ...optionalDependencies,
+    ...peerDependencies,
+  });
+
+/** The paths filled. A tree read from `node_modules` alone says neither where a package came from nor, for a
  * substitute, what the real one depends on; a lock may leave the address out. */
 async function fillBareEntries(
   npm: Npm,
   lock: Lockfile,
   placed: readonly ArboristNode[],
   frozen = false,
-): Promise<boolean> {
+): Promise<readonly string[]> {
   const bare = placed.filter(({ resolved, isLink }) => !resolved && !isLink);
   const filled = await Promise.all(
     bare.map(async (node) => {
@@ -450,7 +486,7 @@ async function fillBareEntries(
         if (!optional) throw error;
       });
       // npm asks for none. It can stay where it is.
-      if (!manifest) return false;
+      if (!manifest) return [];
       const entry = lock.packages[location];
       lock.packages[location] = {
         integrity: manifest._integrity,
@@ -458,10 +494,10 @@ async function fillBareEntries(
         ...((entry?.integrity || frozen) && entry ? entry : lockEntry(manifest, location)),
         resolved: manifest._resolved!,
       };
-      return true;
+      return [location];
     }),
   );
-  return filled.includes(true);
+  return filled.flat();
 }
 
 /**

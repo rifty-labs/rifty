@@ -26,7 +26,7 @@ import {
   runInstallScripts,
   scriptedPackages,
 } from './install-scripts.ts';
-import { placedPackages } from './install-tree.ts';
+import { membersOf, placedPackages } from './install-tree.ts';
 import {
   assertNoLinkBelow,
   lacking,
@@ -511,7 +511,10 @@ export async function install(
     [before, recorded, lockfile],
     opts.scripts,
   );
-  if (isFrozen) await remover.removeModules();
+  if (isFrozen) {
+    await remover.emptyModules(membersOf(tree.root));
+    await remover.removeModules();
+  }
   const skipped = skippedOptionals(tree.root, optionalDependencies);
   const scripted = scripts
     ? scriptedPackages(

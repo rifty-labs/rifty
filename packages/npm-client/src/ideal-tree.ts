@@ -54,6 +54,8 @@ export interface IdealTreeRequest {
   readonly uninstall?: readonly string[];
   /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
   readonly held?: readonly string[];
+  /** Paths whose entries are not npm's own any more: a twin was added, or what one needs is gone. */
+  readonly changed?: readonly string[];
 }
 
 export interface Npm {
@@ -132,7 +134,7 @@ export function createNpm(host: NpmHost): Npm {
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, uninstall, held = [] } = {}) {
+    async idealTree({ lock, record }, { add, uninstall, held = [], changed = [] } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
       const arborist = arboristOver(lock);
@@ -141,7 +143,7 @@ export function createNpm(host: NpmHost): Npm {
         const tree = await load(options);
         for (const node of held.map((path) => tree.inventory.get(path)))
           if (node) node.canReplaceWith = () => false;
-        showLinked(tree);
+        showChanged(tree, changed);
         return tree;
       };
       try {
@@ -167,19 +169,16 @@ export function createNpm(host: NpmHost): Npm {
 
 /**
  * From a lock npm looks for what is missing along the edges, and a link has none: it would not see
- * that a package below its target has got a twin. The link has one until npm starts to place.
+ * that a package below its target has got a twin. Until npm starts to place, the project has an edge to
+ * each. To those alone: what a member's packages lack else, npm leaves alone, and so does `npm ci`.
  */
-function showLinked(tree: ArboristNode): void {
-  // What a directory beside the project needs is nobody's here: npm leaves it alone.
-  const links = [...tree.inventory.values()].filter(
-    ({ isLink, target }) => isLink && !/^\.\.(?:\/|$)/.test(target.location),
-  );
-  if (links.length === 0) return;
+function showChanged(tree: ArboristNode, changed: readonly string[]): void {
+  const edges = tree.edgesOut as Map<string, object>;
   const { assertRootOverrides } = tree;
-  for (const link of links)
-    (link.edgesOut as Map<string, object>).set('', { name: '', to: link.target, valid: true });
+  const shown = changed.flatMap((path) => tree.inventory.get(path) ?? []);
+  for (const to of shown) edges.set(`\0${to.location}`, { name: '', to, valid: true });
   tree.assertRootOverrides = () => {
-    for (const link of links) (link.edgesOut as Map<string, object>).delete('');
+    for (const { location } of shown) edges.delete(`\0${location}`);
     tree.assertRootOverrides = assertRootOverrides;
     tree.assertRootOverrides();
   };
