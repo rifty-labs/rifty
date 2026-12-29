@@ -1,0 +1,1 @@
+- `ws` and any other upgrade between programs of a project: a client could open and then hear nothing (`readyState` 1, no answer, no error), when a tick was still waiting as the server's answer came. It took the channel nobody serves for its own and told the server that it left (#1921).

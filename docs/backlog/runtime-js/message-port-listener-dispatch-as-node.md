@@ -19,6 +19,7 @@ No message is lost or given twice to a listener that was there when it came. Por
 | `BroadcastChannel`, or `WebSocket` to an outside server, two listeners, the first throws, an `'uncaughtException'` listener | both, then the error | the error between them: each listener is a turn of its own, where a port's share one (`give`) |
 | in a thread, two `parentPort.on('message')` listeners, the first throws, nobody takes the error | both, the ticks, then the end | the end at once: `parentPort` is an `EventEmitter` (`worker_threads-port.ts`) |
 | in a thread, `parentPort.on('message', async () => { throw … })` | `'uncaughtException'` | `'unhandledRejection'`, for the same reason |
+| `BroadcastChannel`, a tick waits as the message comes (`turnMustWait`), two listeners, the first calls `stopImmediatePropagation()` or removes the second (read in `turn-events.ts` `asTurn`, not run) | the second is not called | it is: each listener was put off on its own |
 | an `'exit'` listener of a `Worker` or a child queues a tick and a job, then throws | the error, the tick, the job | the tick, the job, the error |
 
 Every browser `EventTarget` walks a copy. Compat ⚠️ `docs/public/compat/process.md` row "`MessagePort#on` / `once` / `off`".

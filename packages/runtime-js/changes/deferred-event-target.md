@@ -1,0 +1,1 @@
+- A message of a `BroadcastChannel`, or another event of the browser, that finds a tick waiting reaches its listener after it: there `event.currentTarget` was `null`, `eventPhase` 0 and `composedPath()` empty. They are the listener's target, 2 and its path, as in Node.

@@ -213,8 +213,7 @@ export function clientUpgrades({
         accepted = true;
         clearTimeout(timer);
         if (!activeChannel) {
-          activeChannel =
-            channels.find((channel) => channel === event.currentTarget) ?? channels[0] ?? null;
+          activeChannel = event.currentTarget as BroadcastChannel;
           closeInactiveChannels();
         }
         if (frame.type === 'reply' && frame.data instanceof Uint8Array) {

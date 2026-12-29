@@ -116,12 +116,25 @@ export async function handled(listener: Partial<EventListenerObject>, event: Eve
   if (listener.handleEvent) await listener.handleEvent(event);
 }
 
+/** `run` for an event the browser is done with: to its listener the event is still at `target`, as in Node. */
+function atTarget(event: Event, target: unknown, run: () => void): void {
+  const seen = { currentTarget: target, eventPhase: 2, composedPath: () => [target] };
+  for (const [key, value] of Object.entries(seen))
+    Object.defineProperty(event, key, { value, configurable: true });
+  try {
+    run();
+  } finally {
+    for (const key of Object.keys(seen)) Reflect.deleteProperty(event, key);
+  }
+}
+
 function asTurn(listener: object): Handler {
   const known = turns.get(listener);
   if (known !== undefined) return known;
   const run: Handler = function (event) {
     const delivered = isDelivered(event);
-    if (delivered && turnMustWait(() => apply(run, this, [event]))) return;
+    if (delivered && turnMustWait(() => atTarget(event, this, () => apply(run, this, [event]))))
+      return;
     const turn = delivered && openTurn();
     const own = isOwnTarget(this);
     let returned = false;
