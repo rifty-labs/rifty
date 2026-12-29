@@ -585,7 +585,7 @@ const matrices = [
       [
         'Cross-origin clone, ls-remote or explicit fetch/pull/push URL without a proxy',
         '❌',
-        "`NotImplementedError('git.cors')` in the browser. Set `RIFTY_GIT_CORS_PROXY` in the terminal or command environment. Use a trusted proxy. It receives the repository login when the server asks for it.",
+        "`NotImplementedError('git.cors')` in the browser. Set `RIFTY_GIT_CORS_PROXY` in the terminal or command environment. Use a trusted proxy. It receives the repository login when the server asks for it. Or the host lists the site in its `corsProxy` (ADR-0742): public repositories, no push, no login.",
       ],
       [
         'Executable bit (`100755`) & symlinks',

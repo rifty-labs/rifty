@@ -322,6 +322,11 @@ export const httpMatrix = {
       'A redirect fails with `http.registry.redirect` naming the requested URL. Chromium hides the destination.',
     ],
     [
+      "Sites without CORS: the host's `corsProxy: { url, origins }`",
+      '⚠️',
+      "Off by default. `fetch`, `http`/`https`, git and the original npm reach a listed `https:` origin at `<url>/<host>/<path>`; other sites go direct. It reads only: a method but `GET`, `HEAD` and git's `POST …/git-upload-pack`, and a push, is `corsProxy.method`; an `Authorization` header is `corsProxy.credentials`, before the request; cookies and the referrer do not go. A redirect is followed where the proxy gives its own form of the address, to listed origins alone (`corsProxy.redirect`); `response.url` is the site's. The proxy is the host's own, the Playground has none. ADR-0742, `tests/no-coi/cors-proxy.spec.ts` (COI and no-COI)",
+    ],
+    [
       '`ServerResponse.write` and response flow',
       '⚠️',
       "Boolean return, write callbacks and `'drain'` after `false`. Counts head, framing and body as Node (default 64 KiB). A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
