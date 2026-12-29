@@ -32,6 +32,16 @@ export function createWorkerPort(
   postMessage: (msg: unknown, transferList: unknown) => void,
 ): WorkerPort {
   const port = new EventEmitter() as WorkerPort;
+  const { removeListener } = port;
+  for (const key of ['off', 'removeListener'] as const)
+    Object.defineProperty(port, key, {
+      configurable: true,
+      writable: true,
+      value: (event: string, listener: Listener) => {
+        if (event === 'message') takenOff?.add(listener);
+        return Reflect.apply(removeListener, port, [event, listener]);
+      },
+    });
   port.onmessage = null;
   port.postMessage = (msg, transferList) => postMessage(msg, transferList);
   port.ref = () => port;
@@ -44,10 +54,21 @@ export function createWorkerPort(
   return port;
 }
 
+/** The listeners taken off by name while a message is told. */
+let takenOff: Set<unknown> | null = null;
+
 export function deliverToPort(port: WorkerPort, msg: unknown): void {
-  const listeners = () => port.rawListeners('message') as Listener[];
-  // One taken off meanwhile is not called, as an EventTarget's.
-  for (const listener of listeners()) if (listeners().includes(listener)) call(listener, port, msg);
+  const before = takenOff;
+  const off = new Set<unknown>();
+  takenOff = off;
+  try {
+    // An EventTarget's: one taken off meanwhile is not called; closed or emptied, the port tells the rest.
+    for (const listener of port.rawListeners('message') as Listener[])
+      if (!off.has(listener) && !off.has((listener as { listener?: unknown }).listener))
+        call(listener, port, msg);
+  } finally {
+    takenOff = before;
+  }
   const handler = port.onmessage;
   if (typeof handler === 'function') call(handler as Listener, undefined, { data: msg });
 }

@@ -44,8 +44,20 @@ export default {
         await run('throw', { form, hook: 'unhandledRejection' });
       }
       await run('throw', { form: 'removed' });
+      // A port closed, or emptied, while a message is told: every listener it had still hears it.
+      for (const end of ['parentPort.close()', "parentPort.removeAllListeners('message'); parentPort.close()"])
+        await new Promise((done) => {
+          const worker = new Worker(\`const { parentPort } = require('node:worker_threads'); const log = [];
+            parentPort.on('message', (message) => { log.push('first ' + message); if (message === 'good') { \${end}; } });
+            parentPort.on('message', (message) => log.push('second ' + message));
+            parentPort.once('message', (message) => log.push('once ' + message));
+            process.on('exit', () => { process.exitCode = log.join() === 'first bad,second bad,once bad,first good,second good' ? 5 : 6; });\`, { eval: true });
+          worker.on('exit', (code) => { console.log(end, code); done(); });
+          worker.postMessage('bad');
+          worker.postMessage('good');
+        });
     })();
   `,
   kind: 'worker-env',
-  expectedPhysicalWorkers: 9,
+  expectedPhysicalWorkers: 11,
 } satisfies ParityCase;

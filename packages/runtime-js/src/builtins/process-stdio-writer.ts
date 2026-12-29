@@ -125,6 +125,15 @@ export function setDefaultProcessOutputSink(
   return previous;
 }
 
+let consoleOutput: Readonly<Record<'stdout' | 'stderr', (text: string) => void>> | null = null;
+
+/** Where the global console's own lines go (`installConsole`). Returns what it replaces. */
+export function setConsoleOutput(output: typeof consoleOutput): typeof consoleOutput {
+  const previous = consoleOutput;
+  consoleOutput = output;
+  return previous;
+}
+
 /** The no-spec process's stdout/stderr writer, resolving its sink per write. */
 export function makeDefaultStdioWriter(
   fd: 1 | 2,
@@ -132,7 +141,9 @@ export function makeDefaultStdioWriter(
 ): NodeStdioWriter {
   const consoleWrite = (bytes: Uint8Array): void => {
     const text = bytesToString(bytes, 'utf8');
-    if (fd === 1) console.log(text);
+    // Past the console: a program may have put a stream that writes here in its `_stdout`.
+    if (consoleOutput) consoleOutput[fd === 1 ? 'stdout' : 'stderr'](`${text}\n`);
+    else if (fd === 1) console.log(text);
     else console.error(text);
   };
   return makeStdioWriter(
