@@ -126,8 +126,8 @@ function snippetForSource(source: string, stack: string): string {
   return `\nNear line ${srcLine}:\n${numbered}`;
 }
 
-// `eval`: its literal text may spell `import` with an escape.
-const routingToken = /\b(?:Function|import|eval)\b/;
+// `eval`: its literal text may spell `import` with an escape. No code has `@import`, JSDoc has.
+const routingToken = /\b(?:Function|(?<!@)import|eval)\b/;
 
 /** A script (`node -e` text): its `Function` is the realm's, a syntax error without `import()` V8's to report. */
 export function rewriteCjsSource(

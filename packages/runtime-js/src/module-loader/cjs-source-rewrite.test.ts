@@ -204,3 +204,22 @@ describe('module-loader helper name Unicode escape decoding', () => {
     expect(adv.result.instantiationBody).toContain('const __m61 =');
   });
 });
+
+describe('`import` in a comment of JSDoc', () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/broken.js': '/** @import X from "x" */\nconst = 1;',
+    '/both.js': '/** @import X from "x" */\nmodule.exports = import("./x.mjs");',
+    '/x.mjs': 'export default 1;',
+  });
+  const loader = createModuleLoader(vfs);
+
+  it('has the file parsed by the engine alone: the error is its own', () => {
+    expect(() => loader.require('./broken.js', '/main.js')).toThrow("Unexpected token '='");
+  });
+
+  it('hides no `import()` beside it', async () => {
+    const { default: x } = (await loader.require('./both.js', '/main.js')) as { default: number };
+    expect(x).toBe(1);
+  });
+});

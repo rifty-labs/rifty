@@ -1,0 +1,1 @@
+- CommonJS files with `@import` in a JSDoc comment load faster: rifty no longer parses them for an `import()` they do not have (250 of webpack's 528 files).

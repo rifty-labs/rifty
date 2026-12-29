@@ -44,7 +44,8 @@ export function rewriteScript(
     ? applyEdits(source, counters)
     : { body: source, columnShifts: [] };
   const unchanged = { source: counted, shifts, mark: counters && markOf(source) };
-  const imports = dynamicImport && /\bimport\b/.test(source);
+  // No code has `@import`, JSDoc has.
+  const imports = dynamicImport && /\b(?<!@)import\b/.test(source);
   if (!imports && !asyncToken.test(source)) return unchanged;
   let parsed: ReturnType<typeof parseNotingAsync>;
   try {
