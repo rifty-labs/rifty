@@ -91,6 +91,11 @@ const FILES = {
   'pinned/pnpm-workspace.yaml': 'updateNotifier: false\n',
   'before/package.json': project('pnpm@12.0.0'),
   'eleven/package.json': project('pnpm@11.29.1'),
+  // A project of that name: its installer and its files are its own.
+  'mine/package.json':
+    '{"name":"pnpm","version":"12.30.1","type":"module","scripts":{"preinstall":"node install.js"}}',
+  'mine/install.js': "console.log('my installer');",
+  'mine/pn': 'my file',
 };
 
 async function open(page: Page) {
@@ -146,6 +151,10 @@ test('npx pnpm and npm install -g pnpm run pnpm 12 of the version the project pi
     expect(await run('(cd pinned && pnpm run v)')).toMatch(/\n1\.2\.3\n$/);
     // One download of the build: every command runs the same one.
     expect(asked.filter((key) => key.endsWith('.tgz') && key.includes('wasm'))).toHaveLength(1);
+    for (const line of ['node install.js', 'npm run preinstall'])
+      expect(await run(`(cd mine && ${line} && cat pn && ls)`)).toMatch(
+        /my installer\nmy fileinstall\.js\npackage\.json\npn\n$/,
+      );
     for (const [dir, words] of [
       ['before', 'set "packageManager": "pnpm@12.9.1" in '],
       ['eleven', 'run npx pnpm@11.29.1, or npm install -g pnpm@11.29.1'],
