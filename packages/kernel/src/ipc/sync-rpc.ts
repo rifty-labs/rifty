@@ -107,6 +107,8 @@ export interface SyncRpcReply {
   };
 }
 
+/** Before a program's: a test may put its own `JSON.stringify` there, and a child's files go through here. */
+const { parse, stringify } = JSON;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -140,7 +142,7 @@ function frame(kind: typeof FRAME_JSON | typeof FRAME_BINARY, body: Uint8Array):
  * callers should validate payloads first.
  */
 export function encodeRequest(req: SyncRpcRequest): Uint8Array {
-  const json = JSON.stringify(req);
+  const json = stringify(req);
   if (typeof json !== 'string') {
     throw new TypeError(`encodeRequest: payload is not JSON-serialisable (method=${req.method})`);
   }
@@ -196,7 +198,7 @@ export function decodeReply(bytes: Uint8Array): SyncRpcReply {
     );
   }
   const text = decodeUtf8FromMaybeShared(body);
-  const parsed = JSON.parse(text) as unknown;
+  const parsed = parse(text) as unknown;
   if (!isReply(parsed)) {
     throw new TypeError(`decodeReply: malformed reply frame: ${text}`);
   }
@@ -242,7 +244,7 @@ export function decodeRequest(bytes: Uint8Array): DecodedSyncRpcRequest {
     );
   }
   const text = decodeUtf8FromMaybeShared(bytes.subarray(1));
-  const parsed = JSON.parse(text) as unknown;
+  const parsed = parse(text) as unknown;
   if (!isRequest(parsed)) {
     throw new TypeError(`decodeRequest: malformed request frame: ${text}`);
   }
@@ -253,7 +255,7 @@ export function decodeRequest(bytes: Uint8Array): DecodedSyncRpcRequest {
 
 /** Mirror of {@link encodeRequest} for the dispatcher side. JSON frame. */
 export function encodeReply(rep: SyncRpcReply): Uint8Array {
-  const json = JSON.stringify(rep);
+  const json = stringify(rep);
   if (typeof json !== 'string') {
     throw new TypeError('encodeReply: reply is not JSON-serialisable');
   }
