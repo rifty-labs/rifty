@@ -147,8 +147,8 @@ export interface StdinProgramResult {
   readonly out: string;
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: a terminal's colours
 const TEST_TIMES =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: a terminal's colours
   /(?: (?:\x1b\[90m)?\(\d+(?:\.\d+)?ms\)(?:\x1b\[39m)?|(?<=duration_ms )\d+(?:\.\d+)?)/g;
 
 /** Both streams, as a terminal shows them. The report ends at the error line: frames differ. Without the
