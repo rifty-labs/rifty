@@ -6,7 +6,7 @@
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
  * (`caps.mjs`), owner realm only (no SW files). Not net: `io/src/preview-protocol.ts`, re-exported
  * by io's index. Not shell: exec lookup, which stays with child processes (cut plan §3 PR 5): the
- * executor over it (`exec-commands.ts`; sh is a part handed in), `#!`/PATH (`executable-file.ts`,
+ * executor over it (`exec-commands.ts` and its entry, `exec-commands-part.ts`; sh is a part handed in), `#!`/PATH (`executable-file.ts`,
  * `program-dirs.ts`) and the names it reads (`command-names.ts`). Exec lookup imports nothing of the
  * shell; what it starts as sh, sh preflights (`sh-file.ts`, shell). npm installer as
  * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
@@ -31,7 +31,7 @@ export const CAPABILITIES = {
     /^packages\/workbench\/src\/workers\/(?:resident-node-entry|no-coi-net)\.ts$/,
   ],
   shell: [
-    /^packages\/shell\/src\/(?!commands\/_?git|(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)/,
+    /^packages\/shell\/src\/(?!commands\/_?git|(?:exec-commands(?:-part)?|executable-file|program-dirs|command-names)\.ts$)/,
     /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
     /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
   ],
