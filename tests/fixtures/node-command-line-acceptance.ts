@@ -63,7 +63,7 @@ export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map
     'NODE_OPTIONS=--experimental-vm-modules node app.js',
     ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented'],
   ],
-  ['node --expose-gc app.js', ['rifty: --expose-gc: gc is not defined']],
+  ['node --expose-gc app.js', []],
   // A process's own setting is not the next one's: on no-COI both run in one realm.
   [
     'node -e "process.setSourceMapsEnabled(false)" && node --enable-source-maps -p process.sourceMapsEnabled',

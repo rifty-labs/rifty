@@ -127,7 +127,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 | `url` | `fileURLToPathBuffer` |
 | `util` | `_errnoException _exceptionWithHostPort convertProcessSignalToExitCode setTraceSigInt` |
 | `util/types` | `isExternal isFloat16Array` |
-| `v8` | `cachedDataVersionTag getHeapSnapshot getHeapCodeStatistics getCppHeapStatistics takeCoverage stopCoverage writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile` |
+| `v8` | `cachedDataVersionTag getHeapCodeStatistics getCppHeapStatistics takeCoverage stopCoverage writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile` |
 | `vm` | `createScript measureMemory` |
 | `worker_threads` | `isInternalThread moveMessagePortToContext resourceLimits postMessageToThread threadName SHARE_ENV workerData locks` |
 

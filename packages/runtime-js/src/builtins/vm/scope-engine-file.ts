@@ -18,6 +18,7 @@ import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { URLConstructor, fileURLToPathPosix } from '../../internal/posix-file-url.ts';
 import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
+import { defineGc } from '../../internal/v8-flags.ts';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
@@ -54,6 +55,7 @@ const host = {
   isModuleNamespaceObject,
   runtimeProxy,
   installedProxyIdentity,
+  defineGc,
   rewriteScript,
   maskContextText,
   maskSource,

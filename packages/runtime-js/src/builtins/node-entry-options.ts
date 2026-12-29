@@ -15,6 +15,7 @@ import {
   nodeStartupOptions,
   tellUndelivered,
 } from '../internal/node-startup-options.ts';
+import { startV8Flags } from '../internal/v8-flags.ts';
 import { startSourceMaps } from '../source-maps/index.ts';
 import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
@@ -53,7 +54,8 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
   const typed = execArgv.at(-2) === '--' ? execArgv.slice(0, -2) : execArgv;
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
-  const worker = readNodeEntryBootstrapIfPresent()?.launch.kind === 'worker-thread';
+  const launch = readNodeEntryBootstrapIfPresent()?.launch;
+  const worker = launch?.kind === 'worker-thread';
   const files = worker
     ? {}
     : readStartupEnvFiles(vfs, cwd, [...typed, ...(process?.argv?.slice(1) ?? [])], (text) =>
@@ -61,7 +63,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
       );
   const refused = typeof files === 'string' ? files : null;
   const found = typeof files === 'string' ? {} : files;
-  const { values, positionals, error, gap, undelivered } = parseNodeCommandLine(
+  const { values, positionals, error, gap, undelivered, exposeGc } = parseNodeCommandLine(
     execArgv,
     env.NODE_OPTIONS ?? found.NODE_OPTIONS,
   );
@@ -90,6 +92,8 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
       : undefined,
   );
   startSourceMaps(nodeStartupOptions().sourceMaps);
+  // V8's flags are the process's: a thread finds them as they are, not as its line has them.
+  startV8Flags(launch?.kind === 'worker-thread' ? launch.exposeGc === true : exposeGc);
   // A Worker's own were told where it was made, its parent's by the parent, a watcher's by its child.
   if (program === undefined)
     tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));

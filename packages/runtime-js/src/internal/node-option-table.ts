@@ -37,7 +37,6 @@ export interface NodeOption {
  */
 const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'vm.SourceTextModule is not implemented': 'experimental-vm-modules',
-  'gc is not defined': 'expose-gc',
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
   'EventSource is there only where the browser has it': 'experimental-eventsource',
@@ -120,7 +119,7 @@ const NAMES: Record<NodeOptionType, string> = {
     conditions* test-coverage-include. import* test-reporter-destination* watch-path*
     test-name-pattern* test-reporter* require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
-  v8: `perf-prof-unwinding-info^. expose-gc^ enable-etw-stack-walking^. perf-basic-prof^
+  v8: `perf-prof-unwinding-info^. expose-gc^* enable-etw-stack-walking^. perf-basic-prof^
     perf-prof^ jitless^ abort-on-uncaught-exception^ interpreted-frames-native-stack^.
     perf-basic-prof-only-functions^ disallow-code-generation-from-strings^
     harmony-shadow-realm!^ prof!^`,

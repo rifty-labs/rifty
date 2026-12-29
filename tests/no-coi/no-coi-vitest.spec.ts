@@ -1,5 +1,5 @@
 // Vitest on Vite 7 without cross-origin isolation: `npm test` passes, a failing test fails it, both as
-// in Node; a pool that needs threads or V8's flags ends by name.
+// in Node; a pool that needs threads or modules of `node:vm` ends by name.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Run, report, runsInNode, toFiles } from '../browser-unit/native-project.ts';
@@ -31,9 +31,9 @@ for (const { version, refused } of [
   {
     version: 5,
     refused: {
-      threads: 'worker_threads.Worker',
-      vmThreads: 'worker_threads.Worker',
-      vmForks: 'v8.setFlagsFromString',
+      threads: 'Not implemented: worker_threads.Worker',
+      vmThreads: 'Not implemented: worker_threads.Worker',
+      vmForks: 'TypeError: SourceTextModule is not a constructor',
     },
   },
   { version: 4, refused: {} },
@@ -95,9 +95,9 @@ for (const { version, refused } of [
       report(LINES[index] ?? '', exitCode, out, err, '/shared'),
     );
     expect(runs.slice(0, LINES.length).map(lines)).toEqual(native.map(lines));
-    for (const [index, feature] of Object.values(refused).entries()) {
+    for (const [index, told] of Object.values(refused).entries()) {
       const run = runs[LINES.length + index];
       expect(run?.exit).toBe(1);
-      expect(run?.err.join('\n')).toContain(`Not implemented: ${feature}`);
+      expect(run?.err.join('\n')).toContain(told);
     }
   });

@@ -42,7 +42,8 @@ fork/Worker compiler of ADR-0449 (three flags, all else a named gap) and the sh 
 - One place to turn a gap into a feature (`--import`, `--enable-source-maps`, `--watch` follow).
 - That line is on the child's stderr: a parent that takes any stderr for a failure sees one.
 - An "accepted without effect" option is a claim about programs, not about V8: `--max-old-space-size` sets
-  no limit. `--expose-gc` is named and `gc` stays absent: programs guard it (`if (global.gc) gc()`).
+  no limit. `--expose-gc` was named and `gc` stayed absent until 2026-12-29: it is honoured since, V8 collects in
+  the call that asks for more memory than there is (`internal/v8-flags.ts`, compat process.md).
 - V8 has hundreds of flags; one outside the table is reported as Node reports an unknown one.
 - Corrects ADR-0449 §Decision 2 (the three-flag compiler) and its explicit gaps, ADR-0595 §5 and
   ADR-0618's refusal of `exec node <option>`.

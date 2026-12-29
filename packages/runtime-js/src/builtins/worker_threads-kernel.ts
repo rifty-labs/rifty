@@ -15,6 +15,7 @@ import { assertCloneable } from '../internal/clone-marks.ts';
 import { type MovedPort, PortEnds } from '../internal/message-port-link.ts';
 import { type ThreadEnds, cloneLeaving, portLinks } from '../internal/message-port-ref.ts';
 import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
+import { exposesGc } from '../internal/v8-flags.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import {
   buildConfiguredNodeEntryWorkerEntry,
@@ -133,6 +134,7 @@ export class KernelThread {
       ...this.workerData?.message,
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
+      ...(exposesGc() ? { exposeGc: true } : {}),
     });
     if (thread.process === null) {
       throw new Error('worker_threads.Worker: kernel Node process context is unavailable');

@@ -6,6 +6,7 @@
  * `child_process/pool-worker-loud-members`.
  */
 import { describe, expect, it } from 'vitest';
+import { exposesGc } from '../internal/v8-flags.ts';
 import { spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
@@ -78,10 +79,41 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expect('report' in process).toBe(false);
   });
 
-  it('v8.setFlagsFromString throws by name for any flag', () => {
+  it('v8.setFlagsFromString throws by name for a flag a page has no way to, and sets none beside it', () => {
     const setFlags = member(loadBuiltin('node:v8'), 'setFlagsFromString');
-    for (const flags of ['--expose_gc', '--no-opt', '--foo', ''])
+    for (const flags of [
+      '--foo',
+      '--constructor',
+      '--jitless',
+      '--watch',
+      '--allow-addons',
+      '--no-stack-trace-limit',
+      '--expose_gc --lite-mode',
+    ])
       expectNamedThrow(() => setFlags(flags), 'v8.setFlagsFromString');
+    for (const flags of ['--no-jitless', '--nolite_mode --no-opt', '--stack-size=2000'])
+      expect(() => setFlags(flags)).not.toThrow();
+    expect(exposesGc()).toBe(false);
+  });
+
+  it('gc() writes no snapshot: that type is refused by name', () => {
+    member(loadBuiltin('node:v8'), 'setFlagsFromString')('--expose-gc');
+    try {
+      const gc = (loadBuiltin('node:vm') as unknown as typeof import('node:vm')).runInNewContext(
+        'gc',
+      );
+      expectNamedThrow(() => gc({ type: 'major-snapshot' }), 'gc.major-snapshot');
+    } finally {
+      member(loadBuiltin('node:v8'), 'setFlagsFromString')('--no-expose-gc');
+    }
+  });
+
+  it("v8.getHeapSnapshot's stream tells who reads it", async () => {
+    const snapshot = member(loadBuiltin('node:v8'), 'getHeapSnapshot')() as AsyncIterable<unknown>;
+    const read = (async () => {
+      for await (const _ of snapshot);
+    })();
+    await expect(read).rejects.toMatchObject({ feature: 'v8.getHeapSnapshot' });
   });
 
   it('a same-realm child process carries them too', async () => {
