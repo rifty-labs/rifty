@@ -31,8 +31,9 @@ export function markAccounted(target: ToolchainRuntimeController): void {
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
  * First its guest dies in place (ADR-0697): nothing it runs serves or binds after the stop's answer,
  * which is the liveness probe, nor writes past the flush's. Page-side bounds: an unanswered stop = a
- * wedged realm; storage past the total = unflushed. Busy (a resident's launch, a project command:
- * the stop refused) or any rejection = unflushed.
+ * wedged realm; storage past the total = unflushed. Refused (a resident's launch) or any rejection =
+ * unflushed. Beside a project command the stop only answers, nothing dies and this is the flush's own
+ * outcome; the report is `true` there by the caller's count of the command (its effects are unknown).
  */
 export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs' || accounted.has(target)) return true;

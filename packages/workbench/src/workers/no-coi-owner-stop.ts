@@ -3,7 +3,8 @@
  * The page's `stop` before its final flush of the no-COI owner (ADR-0697). In its turn nothing the
  * realm runs reaches the page but fs answers, a child's fs request gets no answer and the program's
  * servers end. The program dies at the end of its first turn with no fs request of its own in
- * flight (what it began lands); then the store takes no more writes and the flush follows. The
+ * flight (what it began lands), or, still at it `within` ms after the stop, where it stands; then the
+ * store takes no more writes and the flush follows, answering an error in the second case. The
  * Worker runs on only for the flush: it ends itself with that answer (`last`, ADR-0377), or the page
  * ends it, also at its total bound.
  */
@@ -17,7 +18,8 @@ const { setTimeout: hostSetTimeout } = globalThis;
 interface OwnerGuest {
   /** Its servers, claims and connections end; it runs on. */
   stopServing(): void;
-  /** Settles at its first turn with no fs request of its own in flight (`untilNoIoRequest`). */
+  /** Settles at its first turn with no fs request of its own in flight (`untilNoIoRequest`): maybe
+   * never, the bound is `stopOwner`'s. */
   untilQuiet(): Promise<void>;
   stopGuest(): void;
 }

@@ -1,3 +1,4 @@
+import type { FsResult } from '@riftydev/runtime-js';
 // The stop over the shipped replica store; only the native OPFS handles are supplied (ADR-0697).
 import { untilNoIoRequest as untilQuiet } from '@riftydev/runtime-js/internal';
 import type { FsSync } from '@riftydev/vfs';
@@ -121,6 +122,95 @@ it('a program that never pauses is ended at its bound, from the stop: sealed, de
     expect(steps).toEqual(['sealed', 'dies', 'the program was ended with fs calls in flight']);
   } finally {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  ['lands: the lock is freed and the Worker ends with its answer', true],
+  ['never settles: no `ended`, the lock stays, the Worker runs on for the page to end', false],
+])('past the bound a disk write under way %s', async (_, lands) => {
+  vi.resetModules();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const closed = vi.fn();
+  const freed = vi.fn();
+  const answers: { ok: boolean; ended: unknown; error: unknown }[] = [];
+  let hear!: (event: { data: unknown }) => Promise<void>;
+  vi.stubGlobal('close', closed);
+  vi.stubGlobal('self', {
+    name: '',
+    postMessage: ({ type, result, ended }: { type: string; result: FsResult; ended?: true }) => {
+      if (type === 'fs-result')
+        answers.push({ ok: result.ok, ended, error: result.ok ? undefined : result.error.message });
+    },
+    addEventListener: (_: string, listener: typeof hear) => {
+      hear = listener;
+    },
+  });
+  let held = false;
+  const writing = vi.fn();
+  let land!: () => void;
+  const root = nativeReplica((step) => {
+    if (!held || step !== 'segment.write') return;
+    writing();
+    return new Promise<void>((resolve) => {
+      land = resolve;
+    });
+  });
+  // The store's digests take host turns, not the supplied clock's.
+  const pass = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  vi.spyOn(FileSystemFileHandle.prototype, 'createSyncAccessHandle').mockResolvedValue({
+    close: freed,
+  } as never);
+  try {
+    const { ownGuest, stopOwner } = await import('./no-coi-owner-stop.ts');
+    const { bootRuntimeWorker } = await import('@riftydev/runtime-js/internal/runtime-worker-boot');
+    const { installOpfsFs: install } = await import('@riftydev/vfs/internal/opfs');
+    const { syncMirror, syncStore } = await import('@riftydev/vfs/internal');
+    const opfs = {
+      isSupported: () => true,
+      acquireRoot: async () => root,
+      install: () => install(root, { layout: 'replica' }),
+    } as never;
+    const booted = bootRuntimeWorker(
+      { load: () => Promise.reject(new Error('no program')) },
+      opfs,
+      undefined,
+      (within) => stopOwner(syncStore(), within),
+    );
+    await pass(1_000);
+    expect(await booted.backend).toBe('opfs');
+    const dies = vi.fn();
+    ownGuest({ stopServing: () => {}, untilQuiet: () => new Promise(() => {}), stopGuest: dies });
+    held = true;
+    syncMirror().writeFileSync('/tmp/a.txt', new Uint8Array([1]));
+    await pass(200);
+    expect(writing).toHaveBeenCalledTimes(1);
+    const ask = (request: object) => void hear({ data: { type: 'fs', request } });
+    ask({ id: 1, op: 'stop', within: RESTART_LIVENESS_TIMEOUT_MS });
+    ask({ id: 2, op: 'flush', last: true });
+    await pass(RESTART_LIVENESS_TIMEOUT_MS);
+    expect(dies).toHaveBeenCalledTimes(1);
+    expect(answers).toEqual([{ ok: true, ended: undefined, error: undefined }]);
+    held = false;
+    if (lands) land();
+    // Else the store reports it failed 30 s after its start (ADR-0358), still under way.
+    await pass(lands ? 0 : 30_000);
+    expect(answers.slice(1)).toEqual([
+      {
+        ok: false,
+        ended: lands || undefined,
+        error: 'the program was ended with fs calls in flight',
+      },
+    ]);
+    expect(freed).toHaveBeenCalledTimes(lands ? 1 : 0);
+    expect(closed).toHaveBeenCalledTimes(lands ? 1 : 0);
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

@@ -375,6 +375,8 @@ export function bootRuntimeWorker(
             break;
           }
           const [result, died] = stopped(msg.request, stopGuest);
+          // Told by the flush. Where none follows, it is no unhandled rejection of the program's.
+          died?.catch(() => {});
           dead ??= died;
           post({ type: 'fs-result', result });
           break;

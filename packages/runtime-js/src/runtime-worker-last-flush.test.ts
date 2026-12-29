@@ -101,6 +101,20 @@ it('an ordinary flush ends nothing', async () => {
   expect(done).toEqual(['answer']);
 });
 
+it('a stop whose program its bound ended, no request behind it: nothing is left unhandled', async () => {
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', note);
+  try {
+    await hear({ data: { type: 'fs', request: { id: 3, op: 'stop', within: 1000 } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', note);
+  }
+});
+
 it('a program its bound ended (ADR-0697): what it wrote lands, then the answer is that error', async () => {
   await hear({ data: { type: 'fs', request: { id: 2, op: 'stop', within: 1000 } } });
   done.length = 0;

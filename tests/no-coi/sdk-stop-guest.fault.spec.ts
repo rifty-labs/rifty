@@ -1460,39 +1460,45 @@ http.createServer((q, s) => {
     expect(observed).toEqual(WINDOW_EXPECTED[mode as keyof typeof WINDOW]);
   });
 
-// The wait row's exit on the shipped bound; the page passes on the stop as it hears it.
-test("stopResident(): a program that exits in the wait runs its 'exit' listener, whose write is saved", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.goto('/no-coi-harness.html');
-  const observed = await inPage<{ report: unknown; disk: Record<string, string> }>(
+// The wait rows' ends on the shipped bound; the page passes on the stop as it hears it.
+for (const [end, how, exit] of [
+  ['exits', 'process.exit(3);', 'exit 3'],
+  ['throws', "throw new Error('boom');", 'exit 1'],
+  ['aborts', 'process.abort();', 'ENOENT'],
+] as const)
+  test(`stopResident(): a program that ${end} in the wait ${exit === 'ENOENT' ? "runs no 'exit' listener" : "runs its 'exit' listener, whose write is saved"}`, async ({
     page,
-    'kit-stop-exit-in-wait',
-    `const fs = require('node:fs');
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{ report: unknown; disk: Record<string, string> }>(
+      page,
+      `kit-stop-${end}-in-wait`,
+      `const fs = require('node:fs');
 process.on('exit', (code) => fs.writeFileSync('/res/exit.txt', 'exit ' + code));
 require('node:http').createServer((q, s) => {
   if (q.url !== '/go') return s.end('ok');
   (function chain() { fs.writeFile('/res/chain.txt', 'chain', chain); })();
-  new BroadcastChannel('stopped').onmessage = () => process.exit(3);
+  new BroadcastChannel('stopped').onmessage = () => { fs.writeFileSync('/res/heard.txt', 'heard'); ${how} };
   s.end('going');
 }).listen(${PORT});`,
-    `
+      `
     await start();
-    ${client('kit-stop-exit-in-wait-client')}
+    ${client(`kit-stop-${end}-in-wait-client`)}
     if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
       throw new Error('not going');
     ${cueAtTheStop}
     const report = await sandbox.stopResident();
     void client.dispose();
-    return { report, disk: await read(sandbox, ['/res/exit.txt']) };
+    return { report, disk: await read(sandbox, ['/res/heard.txt', '/res/exit.txt']) };
     `,
-  );
-  expect(observed).toEqual({
-    report: { unflushedWrites: false, resident: null },
-    disk: { '/res/exit.txt': 'exit 3' },
+    );
+    // `false`: its own end, not the bound's.
+    expect(observed).toEqual({
+      report: { unflushedWrites: false, resident: null },
+      disk: { '/res/heard.txt': 'heard', '/res/exit.txt': exit },
+    });
   });
-});
 
 for (const caller of callers)
   test(`${caller}(): a runBin in flight ends as on main, never as a clean exit`, async ({
