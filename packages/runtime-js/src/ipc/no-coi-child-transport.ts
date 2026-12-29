@@ -61,6 +61,9 @@ interface Caller {
   /** The kernel finds the Worker a call came by through this object: those under a child call as it. */
   readonly context: ChildCaller;
   readonly ended: AbortSignal;
+  /** Its answer the disk had no room for (ADR-0737): given to its next empty question. */
+  held?: Uint8Array | undefined;
+  hold(answer: Uint8Array): void;
   end(): void;
 }
 
@@ -72,6 +75,9 @@ function admitCaller(token: string, within?: Caller): Caller {
   const caller: Caller = {
     context: within?.context ?? { callerPid: 0, detached: lifetime.signal },
     ended: lifetime.signal,
+    hold(answer) {
+      caller.held = answer;
+    },
     end() {
       callers.delete(token);
       lifetime.abort();
@@ -164,7 +170,9 @@ export function noCoiChildTransport(): NoCoiChildTransport {
  * The live caller `endpoint` names: its `end` refuses what that child still asks, and ends those
  * started within it (ADR-0673). `null`: that caller is gone.
  */
-export function noCoiRouteCaller(endpoint: string): { end(): void } | null {
+export function noCoiRouteCaller(
+  endpoint: string,
+): { end(): void; hold(answer: Uint8Array): void } | null {
   return callers.get(callerOf(endpoint)) ?? null;
 }
 
@@ -183,7 +191,13 @@ export function noCoiSandboxId(): string {
 export async function answerNoCoiChild(bytes: unknown, caller: string): Promise<Uint8Array> {
   try {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('child FS request must be bytes');
-    const { context } = liveCaller(caller);
+    const asking = liveCaller(caller);
+    const { context, held } = asking;
+    asking.held = undefined;
+    if (bytes.length === 0) {
+      if (held === undefined) throw new Error('no answer is held for this child');
+      return held;
+    }
     const value = await getKernelHandlers().dispatch(decodeRequest(bytes), context);
     return value instanceof Uint8Array
       ? encodeBinaryReply(value)
@@ -257,7 +271,8 @@ export function createNoCoiChildSyncApi(endpoint: string, byFile?: AskByFile): K
   const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const askFile = (method: string, bytes: Uint8Array): Uint8Array => {
     const answer = cpuWaits(isFileCall(method), () => byFile?.(bytes));
-    if (answer) return answer;
+    // Done once: only its answer comes the other way.
+    if (answer) return answer.length > 0 ? answer : askServiceWorker(method, answer);
     const error = new Error('child filesystem transport failed (504); mutation outcome unknown');
     markOwnerUnanswered(error);
     throw error;

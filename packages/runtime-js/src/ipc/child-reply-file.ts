@@ -8,7 +8,6 @@
  * takes an answer only whole: of its own number and with its hash.
  */
 import { browserGlobals } from '@riftydev/io/internal/primitives';
-import { encodeReply } from '@riftydev/kernel/internal/rpc';
 
 const DIRECTORY = '.rifty-child-replies';
 /** `<realm>.<child>`; another name in there is not ours. */
@@ -17,12 +16,15 @@ const NAME = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.\d+$/;
 const STALE_MS = 60 * 60_000;
 const HEAD = 12;
 /**
- * A living child's file is never shorter: with no room left on the disk most answers, and any error, still fit.
+ * A living child's file is never shorter: with no room left on the disk the usual answer still fits.
  * Taken at its start: refused then, the way is the Service Worker's.
  */
 const KEPT_BYTES = 64 * 1024;
 const GREETING = new TextEncoder().encode('rifty child replies/1');
 const MODE = 'readwrite-unsafe';
+
+/** In place of an answer, none of which is empty: the owner holds it. */
+const HELD = new Uint8Array(0);
 
 /** Before a guest's: these are rifty's. */
 const HostChannel = globalThis.MessageChannel;
@@ -179,9 +181,10 @@ function unsupported(): string | undefined {
   return undefined;
 }
 
-/** `failed`: neither the answer nor a word of its failure reaches the child. */
+/** `hold`: keeps an answer the disk had no room for; the child asks for it. `failed`: no word reaches the child. */
 export function offerReplyFile(
   answer: (question: Uint8Array) => Promise<Uint8Array>,
+  hold: (answer: Uint8Array) => void,
   failed: (reason: string) => void,
 ): OwnerReplies {
   const missing = unsupported();
@@ -205,16 +208,14 @@ export function offerReplyFile(
         if (!live || box.number !== number) return;
         try {
           writeAnswer(box.handle, number, reply);
-        } catch (error) {
-          const message = `child filesystem transport failed (${describe(error)}); mutation outcome unknown`;
+        } catch {
+          hold(reply);
           try {
-            writeAnswer(
-              box.handle,
-              number,
-              encodeReply({ ok: false, error: { name: 'Error', message } }),
+            writeAnswer(box.handle, number, HELD);
+          } catch (error) {
+            failed(
+              `child filesystem transport failed (${describe(error)}); mutation outcome unknown`,
             );
-          } catch {
-            failed(message);
           }
         }
       };
@@ -249,7 +250,10 @@ export function sayReplyPath(refused: string | undefined): void {
 
 export type AskByFile = (question: Uint8Array) => Uint8Array | undefined;
 
-/** `undefined` from the asked: no answer in `timeoutMs`. A string: why there is no such way. */
+/**
+ * `undefined` from the asked: no answer in `timeoutMs`; empty: the owner holds it. A string: why there is no
+ * such way.
+ */
 export async function openReplyFile(
   offer: ReplyFileOffer | undefined,
   timeoutMs: number,
@@ -287,7 +291,7 @@ export async function openReplyFile(
     return 'the file does not show what the owner wrote';
   }
   const zeros = new Uint8Array(KEPT_BYTES);
-  /** An answer it gave up on may still have come, of any length. */
+  /** Of an answer it gave up on, or one without room, any length may be there. */
   let late = false;
   /** Nothing of a project stays on the disk. */
   const empty = (length: number): void => {
@@ -305,6 +309,7 @@ export async function openReplyFile(
       const answer = take();
       if (answer) {
         // The owner writes next for the next question.
+        late ||= answer.length === 0;
         empty(answer.length);
         return answer;
       }

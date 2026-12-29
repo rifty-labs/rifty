@@ -3,7 +3,6 @@
  * Node: this one keeps bytes, a quota and who has a file open. In Chromium, a killed tab, a full disk,
  * another tab and the Back button: tests/no-coi/no-coi-child-replies.fault.spec.ts.
  */
-import { decodeReply } from '@riftydev/kernel';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 class PrivateFile {
@@ -77,10 +76,11 @@ const ends: (() => void)[] = [];
 async function realm(
   answer: (question: Uint8Array) => Promise<Uint8Array> = async (question) => question,
   failed: (reason: string) => void = () => {},
+  hold: (answer: Uint8Array) => void = () => {},
 ) {
   vi.resetModules();
   const { offerReplyFile, openReplyFile } = await import('./child-reply-file.ts');
-  const { offer, end } = offerReplyFile(answer, failed);
+  const { offer, end } = offerReplyFile(answer, hold, failed);
   ends.push(end);
   return { offer: await offer, end, openReplyFile };
 }
@@ -138,22 +138,30 @@ it('a child takes only a whole answer to the question it asked, and leaves nothi
   expect(file.bytes).toEqual(new Uint8Array(KEPT));
 });
 
-it('an answer without room is an error whose outcome is unknown; without room for that, the child ends', async () => {
-  const failed = vi.fn();
-  const made = await realm(async ([length]) => new Uint8Array((length as number) * KEPT), failed);
+it('an answer without room is held for the child, told by an empty one; without room for that, the child ends', async () => {
+  const [hold, failed] = [vi.fn(), vi.fn()];
+  const made = await realm(
+    async ([length]) => new Uint8Array((length as number) * KEPT),
+    failed,
+    hold,
+  );
   if ('refused' in made.offer) throw new Error(made.offer.refused);
+  const file = made.offer.file as unknown as PrivateFile;
+  const port = { postMessage() {}, close() {} } as unknown as MessagePort;
+  const ask = await made.openReplyFile({ ...made.offer, port }, 40);
+  if (typeof ask === 'string') throw new Error(ask);
   quota = KEPT;
-  const frame = await framed(made, 1, Uint8Array.of(2));
-  const error = decodeReply(frame.slice(12, 12 + (new Uint32Array(frame.buffer)[1] as number)));
-  expect(error).toMatchObject({
-    ok: false,
-    error: { message: expect.stringMatching(/no room\?\); mutation outcome unknown/) },
-  });
+  await framed(made, 1, Uint8Array.of(2));
+  expect(hold.mock.calls).toEqual([[new Uint8Array(2 * KEPT)]]);
+  // What a disk took of it before it said no.
+  file.bytes[500] = 7;
+  expect(ask(Uint8Array.of(2))).toEqual(new Uint8Array(0));
+  expect(file.bytes).toEqual(new Uint8Array(KEPT));
   expect(failed).not.toHaveBeenCalled();
   // The user cleared the site's data.
   quota = 0;
-  (made.offer.file as unknown as PrivateFile).bytes = new Uint8Array(0);
-  made.offer.port.postMessage({ number: 2, bytes: Uint8Array.of(0) });
+  file.bytes = new Uint8Array(0);
+  made.offer.port.postMessage({ number: 2, bytes: Uint8Array.of(1) });
   await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
 });
 

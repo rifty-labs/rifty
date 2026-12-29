@@ -30,8 +30,8 @@ isolation (Chromium 108, 148).
    (without the hash 17–19 % of 1 000 torn frames are taken).
 3. The child waits by looking: 0.2 ms without a pause, then naps up to 1 ms. An owner silent for 1 s
    costs about 2 % of a processor.
-4. The child writes zeros over an answer as it takes it, and keeps 64 KB: on a full disk the usual answer and any
-   error still fit (Chromium 148 then throws nothing, its `write` says 4294967288). What a dead tab can leave: one answer
+4. The child writes zeros over an answer as it takes it, and keeps 64 KB: on a full disk the usual answer still
+   fits (Chromium 148 then throws nothing, its `write` says 4294967288). What a dead tab can leave: one answer
    for each child it had. The file is removed after its child.
    A store at the root of the origin skips the directory in its look for an old layout. A host's own files in a
    directory of that name stay; a host's file of that name means the Service Worker's way.
@@ -42,7 +42,8 @@ isolation (Chromium 108, 148).
    page out of the back/forward cache: so only for a file with an answer in it, or an hour old.
 6. The way is chosen once, at the child's start. No `readwrite-unsafe` (Chromium < 121), no storage, a
    full disk: the Service Worker, as before, and `Symbol.for('rifty.runtime-js.child-replies.v1')` says
-   why. A disk that fills later: an answer over 64 KB is an error, its outcome unknown.
+   why. A disk that fills later: the owner holds an answer over
+   64 KB, and the child takes it through the Service Worker; the question is not asked again.
 
 ## Why a third carrier (fault-classes §Class-kill)
 
@@ -66,7 +67,7 @@ joins it in a step of its own. No fourth carrier.
 - The page's thread is no longer on the way: a blocked page does not stop a child.
 - A page left while its child asks, then come back to: by the Service Worker the child ends with a 503
   (2 of 3), by the file it goes on (3 of 3).
-- Incognito: 0.6–0.9 ms, no gain.
+- A private window (incognito) keeps this storage in memory: 0.6–0.9 ms a call, no gain over the Service Worker.
 - Both ways stay, and the same tests run on both.
 
 ## Rejected

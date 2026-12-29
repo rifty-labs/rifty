@@ -3,9 +3,15 @@
  * `XMLHttpRequest` is an absent browser API in Node; the answers are the ones
  * the rifty SW (marked) or a host's server (unmarked) gives.
  */
-import { encodeReply, encodeRequest } from '@riftydev/kernel';
+import { decodeReply, encodeReply, encodeRequest } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNoCoiChildSyncApi } from './no-coi-child-transport.ts';
+import {
+  answerNoCoiChild,
+  createNoCoiChildSyncApi,
+  noCoiRouteCaller,
+  openNoCoiChildRoute,
+  setNoCoiChildTransport,
+} from './no-coi-child-transport.ts';
 import { noCoiOwnerUnanswered } from './owner-unanswered.ts';
 
 function answering(status: number, headers: Record<string, string>, body: Uint8Array) {
@@ -109,6 +115,33 @@ describe('an endpoint from a SW that predates the marks (still active after an u
     expect(() => call(status, {}, text, LEGACY)).toThrow(
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
+  });
+});
+
+describe('an answer the disk had no room for (ADR-0737)', () => {
+  it('is taken through the Service Worker, once, and its question is not asked again', async () => {
+    setNoCoiChildTransport({ endpoint: MARKING, workerUrl: 'w' });
+    const child = openNoCoiChildRoute(false);
+    const caller = new URL(child.transport.endpoint).searchParams.get('caller') as string;
+    noCoiRouteCaller(child.transport.endpoint)?.hold(encodeReply({ ok: true, value: 'big' }));
+    const held = await answerNoCoiChild(new Uint8Array(0), caller);
+    const asked: Uint8Array[] = [];
+    vi.stubGlobal(
+      'XMLHttpRequest',
+      class extends answering(200, { ...sw, ...octets }, held) {
+        override send(body?: Uint8Array) {
+          asked.push(body as Uint8Array);
+          super.send();
+        }
+      },
+    );
+    expect(createNoCoiChildSyncApi(MARKING, () => new Uint8Array(0)).call('stat', {})).toBe('big');
+    expect(asked).toEqual([new Uint8Array(0)]);
+    expect(decodeReply(await answerNoCoiChild(new Uint8Array(0), caller))).toMatchObject({
+      ok: false,
+      error: { message: 'no answer is held for this child' },
+    });
+    child.close();
   });
 });
 

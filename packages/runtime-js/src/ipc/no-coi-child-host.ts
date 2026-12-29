@@ -106,6 +106,7 @@ export function hostNoCoiChild(
   let live = true;
   const replies = offerReplyFile(
     (question) => answerNoCoiChild(question, callerOf(init.transport.endpoint)),
+    caller.hold,
     // Nothing it asks after that is answered: it ends, saying why.
     (message) => events.postMessage({ type: 'error', message }),
   );

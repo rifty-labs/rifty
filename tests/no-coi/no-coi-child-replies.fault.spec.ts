@@ -1,12 +1,24 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { type Page, chromium } from '@playwright/test';
-import { expect, test } from './fixtures/test.ts';
+import { type Page, test as base, chromium, expect } from '@playwright/test';
 
 /**
  * ADR-0737: a child's answers come by a file in the origin's private storage. The same child programs on
  * both ways: no-coi-child-processes.spec.ts. Frames and refusals: child-reply-file.fault.test.ts.
  */
+// A user's profile is on the disk; Playwright's own contexts keep this storage in memory, a slower one. It
+// turns the back/forward cache off too, and its headless shell has none.
+const test = base.extend({
+  context: async ({ baseURL }, use, testInfo) => {
+    const context = await chromium.launchPersistentContext(testInfo.outputPath('profile'), {
+      baseURL,
+      channel: 'chromium',
+      ignoreDefaultArgs: ['--disable-back-forward-cache'],
+    });
+    await use(context);
+    await context.close();
+  },
+});
 const root = process.cwd().replaceAll('\\', '/');
 const files = {
   'parent.cjs': `require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });`,
@@ -33,8 +45,8 @@ turn();`,
 };
 
 /** A tab with a program whose child reads without a pause. */
-async function open(page: Page, home = '/no-coi-harness.html') {
-  await page.goto(home);
+async function open(page: Page) {
+  await page.goto('/no-coi-harness.html');
   await page.evaluate(
     async ({ root, files }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
@@ -79,12 +91,17 @@ const stored = (page: Page) =>
     const top = await navigator.storage.getDirectory();
     const replies = await top.getDirectoryHandle('.rifty-child-replies', { create: true });
     const found: Record<string, number> = {};
+    // It changes while it is read: -1.
     for await (const [name, file] of (
       replies as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }
     ).entries())
-      found[name] = new Uint8Array(await (await file.getFile()).arrayBuffer()).filter(
-        Boolean,
-      ).length;
+      found[name] = await file
+        .getFile()
+        .then((now) => now.arrayBuffer())
+        .then(
+          (bytes) => new Uint8Array(bytes).filter(Boolean).length,
+          () => -1,
+        );
     return found;
   });
 
@@ -159,7 +176,7 @@ test('storage at the root of the origin does not take the reply files for an old
   expect(told).toEqual([]);
 });
 
-test('the disk is full: a child under way gets an error, one started then has the Service Worker', async ({
+test('the disk is full: a child under way reads on, one started then has the Service Worker', async ({
   page,
   context,
 }) => {
@@ -171,40 +188,33 @@ test('the disk is full: a child under way gets an error, one started then has th
   const origin = new URL(page.url()).origin;
   await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
   try {
-    await expect.poll(tab.out, { timeout: 30_000 }).toContain('failed');
-    expect(await tab.out()).toMatch(
-      /\nfailed child filesystem transport failed \(Error: .* did not take \d+ bytes: no room\?\); mutation outcome unknown 3000000\n/,
-    );
+    // Each piece of the file is over what the child keeps on the disk.
+    await tab.reading();
     await tab.reading();
     const second = await context.newPage();
     const late = await open(second);
     await late.start();
     await late.reading();
     expect(await late.out()).toMatch(
-      /^way service-worker Error: .* did not take 65536 bytes: no room\?\n(reads \d+\n)+$/,
+      /^way service-worker (Error: .* did not take 65536 bytes: no room\?|QuotaExceededError: .*)\n(reads \d+\n)+$/,
     );
     await second.close();
   } finally {
     await cdp.send('Storage.overrideQuotaForOrigin', { origin });
   }
   await tab.reading();
+  expect(await tab.out()).toMatch(/^way file \n(reads \d+\n)+$/);
 });
 
 test('a page left while its child reads, and come back to: the child reads on', async ({
-  baseURL,
+  page,
 }) => {
   test.setTimeout(120_000);
   const elsewhere = createServer((_, res) => {
     res.setHeader('content-type', 'text/html');
     res.end('<p>elsewhere');
   }).listen(0);
-  // Playwright turns the back/forward cache off, and its headless shell has none.
-  const browser = await chromium.launch({
-    channel: 'chromium',
-    ignoreDefaultArgs: ['--disable-back-forward-cache'],
-  });
   try {
-    const page = await browser.newPage();
     // Vite's own: an open socket keeps a page out of the cache.
     await page.addInitScript(() => {
       Reflect.set(
@@ -219,7 +229,7 @@ test('a page left while its child reads, and come back to: the child reads on', 
         Reflect.set(globalThis, 'persisted', persisted);
       });
     });
-    const tab = await open(page, `${baseURL}/no-coi-harness.html`);
+    const tab = await open(page);
     await tab.start();
     await tab.reading();
     for (const _ of [1, 2, 3]) {
@@ -230,7 +240,6 @@ test('a page left while its child reads, and come back to: the child reads on', 
     }
     expect(await tab.out()).toMatch(/^way file \n(reads \d+\n)+$/);
   } finally {
-    await browser.close();
     elsewhere.close();
   }
 });
