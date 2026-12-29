@@ -3,6 +3,7 @@
  * before `git http-backend`. rifty asks through the host's `fetch`, as in a page.
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -187,6 +188,59 @@ describe.runIf(gitHttpBackendAvailable())('a list of refs that breaks off', () =
     expect(state(join(root, `${name}-1`))).toEqual(was);
     expect(state(mine)).toEqual(git);
     expect(state(up.dir)).toEqual(there);
+  });
+});
+
+/** A proxy with a limit of its own ends a pack in the middle, or drops the connection there. */
+const PACKS: Record<string, { at: number; lost: boolean }> = {
+  'ends early': { at: 0.5, lost: false },
+  'ends before its checksum': { at: 1, lost: false },
+  'loses the connection': { at: 0.5, lost: true },
+};
+describe.runIf(gitHttpBackendAvailable())('a pack that breaks off', () => {
+  it.each(
+    Object.keys(PACKS).flatMap((cut, n) =>
+      ['clone URL new', 'clone --depth 1 URL new', 'fetch', 'pull'].map(
+        (line, m) => [cut, line, `pack${n}${m}`] as const,
+      ),
+    ),
+  )('%s: git %s', async (cut, line, name) => {
+    const up = upstream(name);
+    send = plainly;
+    installMemoryFs();
+    const mine = join(root, `${name}-host`);
+    expect((await host(root, `clone -q ${real}/${name}/.git ${mine}`)).code).toBe(0);
+    const shell = await shellIn(`git clone http://git.test/${name}/.git r && cd r && ls`);
+    up.write('big', randomBytes(300_000).toString('hex'))
+      .git('add', '.')
+      .git('commit', '-qm', 'two');
+    save('/r', join(root, `${name}-0`));
+    const [was, git] = [state(join(root, `${name}-0`)), state(mine)];
+
+    const { at, lost } = PACKS[cut] as { at: number; lost: boolean };
+    let hits = 0;
+    send = (answer, res) => {
+      const { status, headers, body } = answer;
+      if (!body.includes('PACK')) return plainly(answer, res);
+      hits++;
+      const part = body.subarray(0, at === 1 ? body.length - 30 : body.length * at);
+      if (!lost) return plainly({ status, headers, body: part }, res);
+      res.writeHead(status, { ...headers, 'Content-Length': String(body.length) });
+      res.write(part, () => setTimeout(() => res.destroy(), 20));
+    };
+    const asked = (url: string) => line.replace('URL', `${url}/${name}/.git`);
+    expect((await host(mine, asked(real))).code).toBe(line === 'pull' ? 1 : 128);
+    const run = await shell.run(`git ${asked('http://git.test')}`);
+    expect(hits, 'both were sent a cut pack').toBe(2);
+    expect(run).toMatchObject({ exitCode: 128, stdout: '' });
+    expect(run.stderr).toMatch(/--depth 1/);
+    save('/r', join(root, `${name}-1`));
+    expect(state(join(root, `${name}-1`))).toEqual(was);
+    expect(state(mine)).toEqual(git);
+    send = plainly;
+    expect(await shell.run(`git ${asked('http://git.test')}`), 'then whole').toMatchObject({
+      exitCode: 0,
+    });
   });
 });
 

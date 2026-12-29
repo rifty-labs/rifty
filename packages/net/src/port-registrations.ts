@@ -155,7 +155,7 @@ export function loopTurn(run: () => void, later: (run: () => void, ms: number) =
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */
-export const clientConnections = new Set<{ readonly timed: boolean }>();
+export const clientConnections = new Set<{ readonly timed: boolean; readonly refed: boolean }>();
 
 /**
  * What holds the loop now, as `process.getActiveResourcesInfo()` names it. A `-Timeout` takes away
@@ -166,7 +166,8 @@ export function handleNames(): string[] {
   for (const hold of holds)
     if (!earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
       names.push(hold.kind ?? 'TCPSocketWrap');
-  for (const { timed } of clientConnections) {
+  for (const { timed, refed } of clientConnections) {
+    if (!refed) continue;
     names.push('TCPSocketWrap');
     if (timed) names.push('-Timeout');
   }

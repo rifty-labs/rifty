@@ -1,0 +1,1 @@
+- With `toolchain.npmImageUrl`, the original npm takes packages whose `os` list names Linux but not rifty (`systeminformation`). It was `EBADPLATFORM`.

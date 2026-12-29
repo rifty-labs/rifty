@@ -1,0 +1,1 @@
+- `NodeNetworkFetch` takes, in place of `'socket'`, the request's own socket (`SocketRef`): the exchange holds the loop while it is `ref()`ed.

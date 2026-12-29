@@ -1,4 +1,11 @@
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import {
+  NotImplementedError,
+  type SocketRef,
+  answeredAddress,
+  corsProxyAddress,
+  corsProxyHint,
+  fetchNodeNetwork,
+} from '@riftydev/io';
 
 type Mapping = { origin: string; base: string };
 let mapping: Mapping | undefined;
@@ -9,10 +16,12 @@ export function registryOrigin(value: unknown): string {
   return new URL(value).origin;
 }
 
+/** `config`: a JSON record; it may name the host's `corsProxy` alone (io `installCorsProxy`). */
 export function installHttpRegistry(config: string | undefined): void {
   if (!config) return;
+  const { origin, base } = JSON.parse(config) as Partial<Mapping>;
+  if (origin === undefined || base === undefined) return;
   if (mapping) throw new Error('HTTP registry already installed');
-  const { origin, base } = JSON.parse(config) as Mapping;
   mapping = { origin: registryOrigin(origin), base: new URL(base).href };
 }
 
@@ -31,11 +40,12 @@ const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie'
 export async function fetchHttp(
   url: string,
   init: RequestInit & { headers: [string, string][] },
-  lifetime?: 'socket',
+  lifetime?: 'socket' | SocketRef,
 ): Promise<Response> {
   const target = new URL(url);
   const mapped = mapping?.origin === target.origin ? mapping : undefined;
-  let destination = url;
+  const proxied = mapped ? undefined : corsProxyAddress(target, init.method ?? 'GET', init.headers);
+  let destination = proxied ?? url;
   if (mapped) {
     const method = init.method ?? 'GET';
     if (
@@ -55,11 +65,13 @@ export async function fetchHttp(
     base.pathname = base.pathname.replace(/\/$/, '') + target.pathname;
     base.search = target.search;
     destination = base.href;
+    init.redirect = 'manual';
+  }
+  if (mapped || proxied) {
     // The program's is of the address it asked, not of the one its request goes to.
     init.headers = init.headers.filter(([name]) => name.toLowerCase() !== 'host');
     init.credentials = 'omit';
     init.referrerPolicy = 'no-referrer';
-    init.redirect = 'manual';
   }
   try {
     const response = await fetchNodeNetwork(destination, init, lifetime);
@@ -70,13 +82,17 @@ export async function fetchHttp(
       await response.body?.cancel();
       throw new NotImplementedError('http.registry.redirect', target.href);
     }
+    if (proxied) answeredAddress(response);
     return response;
   } catch (error) {
     if (mapped && error instanceof NotImplementedError && error.feature === 'fetch.opaqueResponse')
       throw new NotImplementedError('http.registry.redirect', target.href);
     // Chromium does not distinguish a CORS refusal from other network failures.
     if (error instanceof TypeError && !error.cause) {
-      throw new TypeError(`${target.origin}: ${error.message}`, { cause: error });
+      const hint = mapped || proxied ? '' : corsProxyHint(target);
+      throw new TypeError(`${target.origin}: ${error.message}${hint && ` (${hint})`}`, {
+        cause: error,
+      });
     }
     throw error;
   }

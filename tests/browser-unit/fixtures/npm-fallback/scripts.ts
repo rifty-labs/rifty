@@ -172,6 +172,19 @@ setTimeout(() => { say('own end'); process.exit(0); }, 1500);
         "require('node:fs').writeFileSync('../../started', ''); setTimeout(() => {}, 3000);",
     },
   },
+  // Its npm is the global one's: npm says so in its environment.
+  greets: {
+    manifest: {
+      bin: { greet: './greet.js' },
+      dependencies: { needed: '1.0.0' },
+      scripts: { postinstall: 'npm install needed --no-save > /dev/null; echo $? > status.txt' },
+    },
+    files: {
+      'greet.js': `#!/usr/bin/env node
+console.log('hello', process.argv.slice(2).join(), require('node:fs').readFileSync(__dirname + '/status.txt', 'utf8').trim());
+`,
+    },
+  },
   sets: { manifest: { scripts: { postinstall: 'echo ignore-scripts=true > ../../.npmrc' } } },
   'tool@1.0.0': { manifest: { bin: './bin.js' } },
   'tool@2.0.0': {

@@ -52,7 +52,7 @@ import {
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
-import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { hostRoutes, installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createNpmInstalls } from './npm-install-route.ts';
 import { installOwnerChildCommands } from './owner-child-commands.ts';
 import { endWorkbenchOwner } from './owner-end.ts';
@@ -351,14 +351,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
-    ...(config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
-      ? {
-          httpRegistry: JSON.stringify({
-            origin: config.packageAcquisition.registryOrigin,
-            base: config.packageAcquisition.registryUrl,
-          }),
-        }
-      : {}),
+    httpRegistry: hostRoutes(config),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
 

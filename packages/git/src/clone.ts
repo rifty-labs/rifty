@@ -1,6 +1,6 @@
 /** `git clone` into a directory without a repository. isomorphic-git's own writes the config by itself. */
 import git from 'isomorphic-git';
-import { escapedLogin, withoutLogins } from './errors.ts';
+import { cutPack, escapedLogin, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { initRepository } from './init.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
@@ -58,13 +58,15 @@ export async function cloneInto(
   else await setSetting(fileFs, dir, 'remote.origin.fetch', fetchOf('origin'));
   if (saveProxy && net.corsProxy)
     await setSetting(fileFs, dir, 'http.corsProxy', withoutLogins(net.corsProxy, [net.corsProxy]));
-  const { defaultBranch, fetchHead } = await git.fetch({
-    ...{ fs, dir, ...net, remote: 'origin', url },
-    ref: args.ref,
-    singleBranch: args.singleBranch,
-    depth: args.depth,
-    tags: !args.noTags,
-  });
+  const { defaultBranch, fetchHead } = await git
+    .fetch({
+      ...{ fs, dir, ...net, remote: 'origin', url },
+      ref: args.ref,
+      singleBranch: args.singleBranch,
+      depth: args.depth,
+      tags: !args.noTags,
+    })
+    .catch(cutPack);
   if (fetchHead === null) {
     await (await follow(file, 'main', { remote: 'origin', branch: 'main' }))();
     if (args.singleBranch) await narrow(file, 'main');
