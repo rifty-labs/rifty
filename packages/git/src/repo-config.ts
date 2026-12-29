@@ -215,14 +215,14 @@ export async function addRemote(
   if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
   const names = (await localRemotes(fs, dir)).map((entry) => entry.remote);
   if (names.includes(remote)) throw new RemoteError(`remote ${remote} already exists.`, 3);
-  assertFetchable([...names, remote]);
+  assertFetchable([...(await listRemotes(fs, dir)).map((entry) => entry.remote), remote]);
   const { path, text } = await configFile(fs, dir);
   const added = configWith(text, `remote.${remote}.url`, url);
   await writeConfig(fs, path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));
 }
 
 export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
-  if (!(await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
+  if (!(await localRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
     throw new RemoteError(`No such remote: '${remote}'`, 2);
   }
   const { path, text } = await configFile(fs, dir);

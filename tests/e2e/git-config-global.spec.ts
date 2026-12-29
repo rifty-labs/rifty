@@ -90,7 +90,6 @@ test('terminal and Source Control share the saved project’s Git identity acros
   ).toContainText('bad config line');
   shell = await openShellTerminal(page);
   await run('cp ~/good ~/.gitconfig');
-  await page.locator('[data-action="recover-scm"]').click();
   await expect(warning).toHaveCount(0, { timeout: 30_000 });
   await pickStarter(page, 'node-worker');
   shell = await openShellTerminal(page);

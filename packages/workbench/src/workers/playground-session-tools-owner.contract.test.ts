@@ -1329,21 +1329,48 @@ describe('owner-resident Playground session tools', () => {
         }),
       }),
     ]);
+    // Without a Retry the empty panel must not act on its empty list.
+    const metadata = () =>
+      ['index', 'HEAD', 'refs/heads/main'].map((name) => {
+        const path = `${PROJECT_ROOT}/.git/${name}`;
+        return owner.authority.existsSync(path) && [...owner.authority.readFileBytesSync(path)];
+      });
+    const before = metadata();
+    expect(before[2]).toBeTruthy();
+    for (const operation of [
+      { type: 'scm:stage', path: '/src/main.ts' },
+      { type: 'scm:commit', message: 'blind' },
+    ] as const) {
+      const requestId = operation.type;
+      await service.handle({
+        type: 'workbench:playground-session-tools-request',
+        requestId,
+        operation,
+      });
+      expect(frames).toContainEqual(
+        expect.objectContaining({
+          requestId,
+          response: {
+            ok: false,
+            error: expect.objectContaining({
+              message: 'bad config line 1 in file /home/rifty/.gitconfig',
+            }),
+          },
+        }),
+      );
+    }
+    expect(metadata()).toEqual(before);
     write(owner.authority, settings, '[user]\n\tname = Ada\n');
-    await service.handle({
-      type: 'workbench:playground-session-tools-request',
-      requestId: 'retry',
-      operation: { type: 'scm:refresh' },
-    });
+    // The repair alone brings the panel back, though it is outside the project's tree.
+    await expect
+      .poll(() => frames.at(-1))
+      .toMatchObject({ health: { scope: 'scm', status: 'healthy' } });
     expect(frames).toContainEqual(
       expect.objectContaining({
         snapshot: expect.objectContaining({
           changes: [{ path: '/src/main.ts', code: '??', area: 'working' }],
         }),
       }),
-    );
-    expect(frames).toContainEqual(
-      expect.objectContaining({ health: { scope: 'scm', status: 'healthy' } }),
     );
     await service.close();
     await packages.quiesce();

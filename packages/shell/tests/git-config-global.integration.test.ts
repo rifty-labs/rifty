@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it, onTestFinished } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { quote } from './_host-git.ts';
 
 function setup() {
@@ -276,8 +277,30 @@ it('a user file may add to a remote without taking its name', async () => {
   write('home/.gitconfig', '[remote "origin"]\n\tprune = true\n');
   await run(['init', '-q', '-b', 'main']);
   write('a/.git/config', '[core]\n\tbare = false\n');
+  await run(['remote', 'remove', 'origin']);
   await run(['remote', 'add', 'origin', 'https://h.example/r']);
   same('a/.git/config');
   await run(['remote', 'add', 'origin', 'https://h.example/other']);
   same('a/.git/config');
 });
+
+it.skipIf(!gitHttpBackendAvailable())(
+  'clone writes its address though a user file has the same one',
+  async () => {
+    const { fs, path, env } = setup();
+    const git = (...args: string[]) =>
+      expect(
+        spawnSync('git', args, { cwd: path('b'), env: { ...env, PATH: process.env.PATH } }).status,
+      ).toBe(0);
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=J', '-c', 'user.email=j@e', 'commit', '-qm', 'one', '--allow-empty');
+    const { server, port } = await startGitServer(path('.'));
+    onTestFinished(() => void server.close());
+    const url = `http://localhost:${port}/b/.git`;
+    const sh = new Shell({ cwd: path('a'), env, fileSystem: fs });
+    const line = `git config --global remote.origin.url ${url} && git config --global remote.origin.prune true && git clone -q ${url} c && cd c && git config --local remote.origin.url`;
+    const result = await sh.run(line);
+    expect([result.exitCode, result.stdout], result.stderr).toEqual([0, `${url}\n`]);
+    expect((await sh.run('git config --local remote.origin.prune')).exitCode).toBe(1);
+  },
+);
