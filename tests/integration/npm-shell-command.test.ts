@@ -254,6 +254,8 @@ describe('npm-shell-command — happy path', () => {
     ['brace', { packages: ['packages/{app,other}'] }],
     ['extglob', ['packages/@(app|other)']],
     ['negation', ['packages/app', '!packages/other']],
+    ['globstar below the member', ['packages/*/**']],
+    ['globstar below its name', ['packages/app/**']],
   ])('rejects ancestor npm workspaces (%s) before install mutation', async (_form, workspaces) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/packages/app/src', { recursive: true });
@@ -401,10 +403,39 @@ npm error command sh -c node src/dev.mjs --x
     expect(runScript).not.toHaveBeenCalled();
   });
 
+  // npm 11.21.3: `No workspaces found`, exit 1, nothing written.
+  it('installs nothing in a package whose settings choose a workspace', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/demo');
+    await vfs.writeFile('/demo/package.json', '{"name":"demo"}\n');
+    await vfs.writeFile('/demo/.npmrc', 'workspace=app\n');
+    const { install, calls } = makeRealInstall();
+    const shell = new Shell({ cwd: '/demo' });
+    shell.registerCommand(
+      'npm',
+      createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+    );
+
+    const { exitCode, rec } = await runShell(shell, 'npm install kleur@4.1.5');
+
+    expect(exitCode).toBe(1);
+    expect(rec.stderr.join('')).toContain('Not implemented: npm.install.workspace');
+    expect(calls).toEqual([]);
+    expect(await vfs.readFileText('/demo/package.json')).toBe('{"name":"demo"}\n');
+  });
+
+  it('reports a missing script whatever `if-present` of the settings says', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/empty');
+    const shell = new Shell({ cwd: '/empty' });
+    shell.registerCommand('npm', createNpmShellCommand({ vfs, registry: fixtureRegistry }));
+
+    expect((await runShell(shell, 'npm_config_if_present=true npm run build')).exitCode).toBe(1);
+  });
+
   it.each([
     ['a root with workspaces off', 'workspaces=false\n', 'dev', 1],
     ['a root that would join its members', 'include-workspace-root=true\n', 'dev', 1],
-    ['no script, if present', 'if-present=true\n', 'nope', 0],
   ])('npm run: %s', async (_name, rc, script, runs) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
