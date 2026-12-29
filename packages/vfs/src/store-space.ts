@@ -18,8 +18,11 @@ export function setStoreSpace(read: Read | null): void {
   source = read ?? none;
 }
 
-/** OPFS is in the site's quota, with all else the site stores. */
-export async function siteStorageSpace(): Promise<StoreSpace | null> {
-  const { quota, usage } = await navigator.storage.estimate();
-  return quota === undefined || usage === undefined ? null : { quota, usage };
+/** OPFS is in the site's quota, with all else the site stores. Made as the store opens: a program may replace `navigator`. */
+export function siteStorageSpace(): Read {
+  const { storage } = navigator;
+  return async () => {
+    const { quota, usage } = await storage.estimate();
+    return quota === undefined || usage === undefined ? null : { quota, usage };
+  };
 }

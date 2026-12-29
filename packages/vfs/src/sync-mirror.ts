@@ -233,8 +233,7 @@ export function installMemoryFs(): MemoryBackend {
 }
 
 export function resetSyncMirror(): void {
-  const { vfs, fsSync } = createMemoryFs();
-  setSyncMirror(fsSync, { async: vfs });
+  installMemoryFs();
 }
 
 /**

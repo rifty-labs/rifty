@@ -51,7 +51,7 @@ export async function installOpfsFs(
   if (layout === 'replica') {
     const pair = await createReplicaPair(mount, options);
     setSyncMirror(pair.fsSync, { async: pair.vfs });
-    setStoreSpace(siteStorageSpace);
+    setStoreSpace(siteStorageSpace());
     return pair;
   }
   const vfs = new OpfsVfs(mount);
@@ -61,7 +61,7 @@ export async function installOpfsFs(
   // `OpfsVfs` into `opfs-sync.ts`.
   const fsSync = await OpfsFsSync.init(vfs, mount, { ioReportTimeoutMs });
   setSyncMirror(fsSync, { async: vfs });
-  setStoreSpace(siteStorageSpace);
+  setStoreSpace(siteStorageSpace());
   return { vfs, fsSync };
 }
 
