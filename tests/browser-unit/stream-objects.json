@@ -100,7 +100,7 @@
   "tls TLSSocket": "core",
   "tls.connect()": "ceiling NotImplementedError node:https.loopback",
   "tty ReadStream": "ceiling NotImplementedError tty.ReadStream",
-  "tty WriteStream": "ceiling NotImplementedError tty.WriteStream",
+  "tty WriteStream": "core",
   "zlib BrotliCompress": "core",
   "zlib BrotliDecompress": "core",
   "zlib Deflate": "core",

@@ -6,6 +6,7 @@
 import {
   type ChangedName,
   type DiffInput,
+  type DiffPaths,
   configBoolean,
   configNumber,
   type makeGit,
@@ -256,6 +257,54 @@ export function changesText(
   ].join('');
 }
 
+export async function renderDiffEntries(
+  g: Git,
+  entries: Awaited<ReturnType<Git['diff']>>,
+  ctx: CommandContext,
+): Promise<void> {
+  const parts = entries.flatMap((e) => e.split ?? [e]);
+  const shorten = parts.some((e) => e.file) ? await g.shortIds() : undefined;
+  const range = (start: number, n: number) =>
+    n === 0 ? '0,0' : n === 1 ? String(start) : `${start},${n}`;
+  for (const e of parts) {
+    // Unquoted, a tab would end the name for whoever applies the patch.
+    const [a, b] = ['a/', 'b/'].map((side) => quotePath(side + e.filepath, false));
+    ctx.stdout.write(`diff --git ${a} ${b}\n`);
+    if (!e.file && e.oldMode !== e.newMode) {
+      ctx.stdout.write(`old mode ${e.oldMode}\nnew mode ${e.newMode}\n`);
+      // The end of the last line can differ without a hunk: an empty patch would lose that silently.
+      if (e.binary ? !e.sizes : !e.lines?.added && !e.lines?.deleted) continue;
+    }
+    const added = e.change === 'add';
+    if (e.file && shorten) {
+      const id = shorten(e.file.oid);
+      const empty = shorten('0'.repeat(40));
+      ctx.stdout.write(`${added ? 'new' : 'deleted'} file mode ${e.newMode ?? e.oldMode}\n`);
+      ctx.stdout.write(`index ${added ? empty : id}..${added ? id : empty}\n`);
+      if (!e.binary && !e.hunks.length) continue;
+    }
+    const from = added ? '/dev/null' : a;
+    const to = e.change === 'delete' ? '/dev/null' : b;
+    if (e.binary) {
+      // git renders binary changes as a single marker line, never a text hunk.
+      ctx.stdout.write(`Binary files ${from} and ${to} differ\n`);
+      continue;
+    }
+    // git ends a name that has a space with a tab.
+    const end = e.file && e.filepath.includes(' ') ? '\t' : '';
+    ctx.stdout.write(`--- ${from}${added ? '' : end}\n+++ ${to}${added ? end : ''}\n`);
+    for (const h of e.hunks) {
+      if (e.file)
+        ctx.stdout.write(
+          `@@ -${range(h.oldStart, h.oldLines)} +${range(h.newStart, h.newLines)} @@\n`,
+        );
+      else ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
+      for (const line of h.lines) ctx.stdout.write(`${line}\n`);
+    }
+    if (e.file?.noFinalLF) ctx.stdout.write('\\ No newline at end of file\n');
+  }
+}
+
 export function diffFilter(spec: string | undefined): string {
   if (spec === undefined) throw new GitUsageError("option `diff-filter' requires a value");
   const invalid = /[^ACDMRTUXB*]/i.exec(spec)?.[0];
@@ -363,9 +412,11 @@ export function namesText(files: ChangedName[], names: 'only' | 'status', page: 
     .join('');
 }
 
-async function assertMergedPaths(g: Git, pathspecs: string[]) {
+export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
   const asked = (path: string): boolean =>
-    pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
+    typeof pathspecs === 'function'
+      ? pathspecs(path)
+      : pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
   const unmerged = (await g.unmergedPaths()).find(asked);
   if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
 }

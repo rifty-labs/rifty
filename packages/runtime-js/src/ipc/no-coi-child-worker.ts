@@ -159,6 +159,7 @@ export function installNoCoiChildWorker({
           : {
               kind: 'eval',
               ...init.eval,
+              ipc: init.ipc,
               remoteFs: true,
               ...terminal,
             },

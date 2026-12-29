@@ -50,9 +50,9 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
-  { file: 'packages/shell/src/commands/git.ts', max: 2248 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
+  { file: 'packages/shell/src/commands/git.ts', max: 1923 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
   { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 1802 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
