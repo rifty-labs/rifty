@@ -112,9 +112,15 @@ export async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
  * stub package, and is the canonical fixture the installer tests use to
  * simulate publishes.
  */
-export async function makePackageTarball(name: string, version: string): Promise<Uint8Array> {
-  const manifestBytes = enc.encode(JSON.stringify({ name, version }));
-  const header = buildHeader('package/package.json', manifestBytes.length);
-  const tar = concat(header, padToBlock(manifestBytes), TAR_TRAILER);
-  return await gzip(tar);
+export async function makePackageTarball(
+  name: string,
+  version: string,
+  files: Readonly<Record<string, string>> = {},
+): Promise<Uint8Array> {
+  const all = { 'package.json': JSON.stringify({ name, version }), ...files };
+  const chunks = Object.entries(all).flatMap(([path, text]) => {
+    const bytes = enc.encode(text);
+    return [buildHeader(`package/${path}`, bytes.length), padToBlock(bytes)];
+  });
+  return await gzip(concat(...chunks, TAR_TRAILER));
 }

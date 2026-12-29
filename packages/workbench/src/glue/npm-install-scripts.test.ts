@@ -40,6 +40,21 @@ it('a script is a child of the job the install is', async () => {
   expect(run).toHaveBeenCalledWith('node a.js', expect.objectContaining({ process }));
 });
 
+it.each([
+  ['cypress', {}, '0'],
+  ['cypress', { CYPRESS_INSTALL_BINARY: '16.7.0' }, '16.7.0'],
+  ['other', {}, undefined],
+])("%s with %o: its script is told to leave Cypress's app out", async (name, env, told) => {
+  const run = vi.fn(starter.run);
+  const context = { cwd: '/app', env, stdout: { write() {} }, stderr: { write() {} } };
+  const script = { event: 'postinstall', command: 'x', path: '/app', env: {} } as const;
+  await installScriptHost({ ...starter, run }, { context, allowScripts: undefined }).run({
+    ...script,
+    manifest: { name },
+  });
+  expect(run.mock.calls[0]?.[1].env.CYPRESS_INSTALL_BINARY).toBe(told);
+});
+
 describe('a signal while scripts of packages run', () => {
   const script = { event: 'install', command: 'x', path: '/app', manifest: {}, env: {} } as const;
   const host = (run: PackageScriptStarter['run'], signal?: AbortSignal) => {
@@ -182,4 +197,29 @@ describe('the report of a failed package script', () => {
       );
     },
   );
+
+  it('tells how puppeteer installs, unless told already', () => {
+    const report = (env: Readonly<Record<string, string>>, name = 'puppeteer') => {
+      let said = '';
+      const stderr = {
+        write(text: string | Uint8Array) {
+          said += text;
+        },
+      };
+      const script = { command: 'node install.mjs', path: `/app/node_modules/${name}` };
+      const exit = { code: 1, signal: null, stdout: '', stderr: '' } as const;
+      reportAsNpm(new InstallScriptError(script, exit), {
+        cwd: '/app',
+        env,
+        stdout: stderr,
+        stderr,
+      });
+      return said.split('\n').filter((line) => line.startsWith('npm: '));
+    };
+    expect(report({})).toEqual([
+      'npm: puppeteer downloads a browser, and none starts here: set PUPPETEER_SKIP_DOWNLOAD=1 to install it without',
+    ]);
+    expect(report({ PUPPETEER_SKIP_DOWNLOAD: '1' })).toEqual([]);
+    expect(report({}, 'other')).toEqual([]);
+  });
 });

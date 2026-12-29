@@ -1,0 +1,11 @@
+{
+  "name": "nocoi-native-packages",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "ssh2": "2.0.0",
+    "sharp": "0.35.6",
+    "cypress": "16.7.0",
+    "oxlint": "1.100.0"
+  }
+}

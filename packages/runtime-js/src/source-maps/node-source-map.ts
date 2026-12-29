@@ -83,6 +83,8 @@ export interface SourceMapHost {
   readonly URLConstructor: typeof URL;
   readonly pathToFileURL: (path: string) => URL;
   readonly fileURLToPath: (url: string | URL) => string;
+  /** `NODE_V8_COVERAGE`: the maps are kept for its file, whether stacks use them or not. */
+  readonly covers: boolean;
   /** Takes the place of Node's `SourceMap`: `module.SourceMap`, there before the file is. */
   readonly exposed: SourceMapClass;
 }
@@ -98,6 +100,8 @@ export interface SourceMaps {
   readonly getErrorSource: ErrorSource;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
   keep(modules: PendingMaps, now: SourceMapsSupport): void;
+  /** For the file of `NODE_V8_COVERAGE`. */
+  cache(): object | undefined;
   /** Whether a kept map has a source a stack writes as `place`. */
   isSource(place: string): boolean;
 }
@@ -155,8 +159,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     host.primordials,
     (id) => internalBindings[id],
     (id) => bindings[id],
-    // `NODE_V8_COVERAGE` collects nothing here.
-    { env: {} },
+    { env: host.covers ? { NODE_V8_COVERAGE: '1' } : {} },
   );
   const own = require('internal/source_map/source_map') as { SourceMap: SourceMapClass };
   const { SourceMap } = own;
@@ -198,6 +201,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
         setSupport(now);
       }
     },
+    cache: () => node.sourceMapCacheToObject(),
     isSource: (place) =>
       Object.values(node.sourceMapCacheToObject() ?? {}).some(({ data }) =>
         data?.sources.some((source) => placeOf(source) === place),

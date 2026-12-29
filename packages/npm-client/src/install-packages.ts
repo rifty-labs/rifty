@@ -1,4 +1,6 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
+import { builtinRecipeForTier } from '@riftydev/shadow-registry/internal';
+import { runsOnThreads, threadsRefused } from '@riftydev/shadow-registry/runtime/threaded-bindings';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -188,9 +190,81 @@ export function omissionOf(
   return undefined;
 }
 
+/** The install passes: what needs none of them runs (`rolldown-wasm-shared-memory-ceiling`). */
+export function warnThreaded(
+  { root }: InstallTree,
+  { runtimeTier }: TreePolicy,
+  onWarning?: (line: string) => void,
+): void {
+  if (runtimeTier !== 'no-coi') return;
+  const placed = placedPackages(root).filter(({ inert }) => !inert);
+  const required = new Set(placed.filter((n) => !n.optional).map((n) => n.packageName));
+  for (const name of new Set(placed.map((node) => node.packageName))) {
+    const user = runsOnThreads(name);
+    if (user && required.has(user))
+      onWarning?.(`${user} will not run on this page: ${threadsRefused(name)}`);
+  }
+}
+
+/**
+ * They run here without: a build Next.js downloads, `yuku`'s own inside its JS, `chromadb`, whose
+ * command alone is native, and those rifty has its own for.
+ */
+const RUNS_WITHOUT: ReadonlySet<string> = new Set([
+  ...['next', 'yuku', 'chromadb'],
+  ...['typescript', '@parcel/watcher'],
+]);
+/** Their scripts download the native part or build it; nothing in the manifest says so. */
+const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);
+
+/** Required, and its loader will find nothing: what it advises then does not help here. */
+export function warnNativeOnly(
+  { root, bindings }: InstallTree,
+  policy: TreePolicy,
+  { packages }: Pick<InstallPackages, 'packages'>,
+  onWarning?: (line: string) => void,
+): void {
+  const lines = new Set<string>();
+  // `nx` 22 carries its WebAssembly build itself.
+  const withOwn = new Set(
+    packages
+      .filter(({ files }) => Object.keys(files).some((path) => path.endsWith('.wasm')))
+      .map(({ installPath }) => installPath),
+  );
+  for (const node of placedPackages(root)) {
+    const { inert, optional, location, packageName: name, version } = node;
+    if (inert || optional || bindings.has(location) || withOwn.has(location)) continue;
+    if (RUNS_WITHOUT.has(name) || isPatched(name, version)) continue;
+    // Substituted; under an alias it loads through its twin.
+    if (builtinRecipeForTier(name, policy.runtimeTier)) continue;
+    if (!NATIVE_BY_SCRIPT.has(name) && !hasOnlyNativeBuilds(node)) continue;
+    // A page without isolation has no `node:sqlite` (`net/sqlite-registration-path`).
+    const instead = name === 'better-sqlite3' && policy.runtimeTier === 'coi';
+    lines.add(
+      `${name}@${version} has only native builds and will not run here${instead ? '; node:sqlite does' : ''}`,
+    );
+  }
+  for (const line of lines) onWarning?.(line);
+}
+
+/** Its own builds, by name: `@scope/…` of its scope, or its name within theirs. Others' only help it along. */
+function hasOnlyNativeBuilds({ packageName, edgesOut }: ArboristNode): boolean {
+  const [scope, own] = packageName.startsWith('@')
+    ? packageName.split('/')
+    : [undefined, packageName];
+  const builds = [...edgesOut.values()].filter(
+    ({ name, type }) =>
+      type === 'optional' && (name.includes(own ?? '') || name.startsWith(`${scope}/`)),
+  );
+  return (
+    builds.length > 1 &&
+    builds.every(({ to }) => to?.inert && !nativeSupported({ cpu: platformOf(to).cpu }))
+  );
+}
+
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
-  { root, leftOut }: InstallTree,
+  { root, leftOut, bindings }: InstallTree,
   policy: TreePolicy,
   omissions: Omissions,
   onWarning?: (line: string) => void,
@@ -201,6 +275,7 @@ export function warnLeftOut(
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
+      if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
       if (error instanceof KeyNotSentError && onWarning)
         withoutKey.set(error.packageName, error.message);
@@ -410,7 +485,7 @@ export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): re
 }
 
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
-function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
+export function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
   const entry = packages[location]!;
   if (entry.integrity) return;
   const { name, version, resolved, ...rest } = entry;

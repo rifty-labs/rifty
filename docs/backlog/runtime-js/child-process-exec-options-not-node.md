@@ -26,6 +26,10 @@ synchronous call's `timeout` or `maxBuffer` the child's pipes stay open, as `exe
 catches the signal and writes gets no `EPIPE` (Node exit 77 of a probe that exits on it, rifty 88).
 A stream without a descriptor in a synchronous `stdio` starts the command; Node refuses it.
 
+2026-12-29, without cross-origin isolation, a synchronous `sh -c` of one command that is not there (answered without
+a child): `maxBuffer: 1` reports no `ENOBUFS`, a 1 MiB `input` no `EPIPE`, `./loop` (a link to itself) says `not found`
+where dash says `Too many levels of symbolic links`; the status is Node's 127.
+
 ## Next
 
 Owner runtime-js. Trigger: a program that reads how such a child ended, or the next change to `exec`'s arguments.

@@ -1,0 +1,13 @@
+{
+  "name": "bu-http-bytes",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "axios": "1.14.0",
+    "express": "5.2.1",
+    "fastify": "5.6.2",
+    "got": "14.6.5",
+    "undici": "7.26.0",
+    "ws": "8.18.3"
+  }
+}

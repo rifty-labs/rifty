@@ -8,28 +8,21 @@
       "runtimeTier": "no-coi",
       "trigger": {
         "name": "esbuild",
-        "version": "0.28.0"
+        "version": "$version"
       },
       "admission": {
-        "kind": "semver-admits",
+        "kind": "requested-range",
         "unsupportedFeature": "esbuild.version"
       },
       "acquisition": {
         "kind": "registry",
         "name": "esbuild-wasm",
-        "version": "0.28.0",
-        "dependencyProjection": {
-          "dependencies": {},
-          "optionalDependencies": {},
-          "omittedOptionalDependencies": {},
-          "peerDependencies": {},
-          "bundledDependencies": [],
-          "unsupportedFeature": "esbuild.acquisition"
-        }
+        "version": "$version",
+        "dependencyProjection": null
       },
       "materialization": {
         "name": "esbuild",
-        "version": "0.28.0",
+        "version": "$version",
         "bin": {
           "esbuild": "bin/esbuild"
         },
@@ -42,9 +35,9 @@
           },
           {
             "path": "lib/in-place.cjs",
-            "content": "'use strict';\nconst childProcess = require('child_process');\nconst fs = require('fs');\nconst os = require('os');\nconst path = require('path');\n\nconst ROUTE = 'ESBUILD_WORKER_THREADS';\nconst root = path.dirname(require.resolve('esbuild-wasm/package.json'));\nconst esbuild = load();\n\nfunction load() {\n  // Read once, at load. A value the program set is its own choice.\n  if (process.env[ROUTE] !== undefined) return require('esbuild-wasm');\n  process.env[ROUTE] = '0';\n  try {\n    return require('esbuild-wasm');\n  } finally {\n    delete process.env[ROUTE];\n  }\n}\n\nfunction refuse(feature, why) {\n  const detail = `esbuild-wasm@${esbuild.version}: ${why}; use the async form`;\n  const error = new Error(`Not implemented: ${feature} (${detail})`);\n  error.name = 'NotImplementedError';\n  error.feature = feature;\n  return error;\n}\n\n/** `node:fs` as Go calls it, answered before the call returns. */\nconst files = new Proxy(fs, {\n  get(target, name) {\n    const sync = target[`${String(name)}Sync`];\n    if (typeof sync !== 'function') return target[name];\n    return (...args) => {\n      const done = args.pop();\n      let result;\n      try {\n        result = sync(...args);\n      } catch (error) {\n        return done(error);\n      }\n      done(null, result);\n    };\n  },\n});\n\nlet compiled;\nfunction program() {\n  compiled ??= {\n    start: new Function(\n      'globalThis',\n      'setTimeout',\n      'clearTimeout',\n      'fs',\n      'process',\n      fs.readFileSync(path.join(root, 'wasm_exec.js'), 'utf8'),\n    ),\n    module: new WebAssembly.Module(fs.readFileSync(path.join(root, 'esbuild.wasm'))),\n  };\n  return compiled;\n}\n\n/** What `execFileSync('node', ['bin/esbuild', …args], { input, cwd })` gives. */\nfunction run(feature, args, { input, cwd }) {\n  const { start, module } = program();\n  const output = { 1: [], 2: [] };\n  let at = 0;\n  let status;\n  const stdio = {\n    __proto__: files,\n    read(fd, buffer, offset, length, position, done) {\n      if (fd !== 0) return files.read(fd, buffer, offset, length, position, done);\n      const part = input.subarray(at, at + length);\n      buffer.set(part, offset);\n      at += part.length;\n      done(null, part.length);\n    },\n    write(fd, buffer, offset, length, position, done) {\n      if (!output[fd]) return files.write(fd, buffer, offset, length, position, done);\n      output[fd].push(Buffer.from(buffer.subarray(offset, offset + length)));\n      done(null, length);\n    },\n    // Go's runtime reports a panic by it.\n    writeSync(fd, buffer) {\n      output[fd].push(Buffer.from(buffer));\n      return buffer.length;\n    },\n  };\n  const own = { __proto__: process, cwd: () => cwd };\n  const scope = { __proto__: globalThis, crypto, performance, fs: stdio, path, process: own };\n  // A timer cannot fire before this returns: a run that needs one has no exit below.\n  start(scope, () => 0, () => {}, stdio, own);\n  if (typeof scope.Go !== 'function') throw refuse(feature, 'its wasm_exec.js defines no Go');\n  const go = new scope.Go();\n  go.argv = [path.join(root, 'esbuild.wasm'), ...args];\n  go.env = { TMPDIR: os.tmpdir() };\n  // What `bin/esbuild` leaves of the environment.\n  for (const name of ['NO_COLOR', 'NODE_PATH', 'npm_config_user_agent', 'WT_SESSION'])\n    if (process.env[name] !== undefined) go.env[name] = process.env[name];\n  go.exit = (code) => {\n    status = code;\n  };\n  const { exports } = new WebAssembly.Instance(module, go.importObject);\n  const instance = Object.create(WebAssembly.Instance.prototype, {\n    exports: { value: exports, configurable: true },\n  });\n  go.run(instance).catch(() => {});\n  // `run` is async: until the caller's turn ends its rest holds both, and with them the memory.\n  delete instance.exports;\n  for (const name of Object.keys(go)) delete go[name];\n  const stderr = Buffer.concat(output[2]);\n  if (stderr.length > 0) process.stderr.write(stderr);\n  if (status === undefined) throw refuse(feature, 'its run waits for something');\n  if (status !== 0) throw new Error(`Command failed: node bin/esbuild ${args.join(' ')}\\n${stderr}`);\n  return Buffer.concat(output[1]);\n}\n\nfunction inPlace(name) {\n  const feature = `esbuild.${name}`;\n  const upstream = esbuild[name];\n  return (...args) => {\n    const { execFileSync } = childProcess;\n    // Only while upstream's own call runs, and only for the start it is known to make.\n    childProcess.execFileSync = (file, argv, options) => {\n      const [bin, service, ...rest] = argv ?? [];\n      const known =\n        file === 'node' &&\n        bin === path.join(root, 'bin', 'esbuild') &&\n        service === `--service=${esbuild.version}` &&\n        rest.length === 0 &&\n        options?.input instanceof Uint8Array;\n      if (!known) throw refuse(feature, 'it starts its service in an unknown way');\n      return run(feature, [service], options);\n    };\n    try {\n      return upstream(...args);\n    } finally {\n      childProcess.execFileSync = execFileSync;\n    }\n  };\n}\n\nconst facade = {};\nconst own = { default: { value: facade, enumerable: true } };\nfor (const name of ['transformSync', 'formatMessagesSync', 'analyzeMetafileSync'])\n  own[name] = { value: inPlace(name), enumerable: true };\nmodule.exports = Object.defineProperties(facade, {\n  ...Object.getOwnPropertyDescriptors(esbuild),\n  ...own,\n});\n",
-            "sha256": "bf1353429b6343ca388eb35189593507dbc356ac78cc2a188962c7133b58e920",
-            "bytes": 5269
+            "content": "'use strict';\nconst childProcess = require('child_process');\nconst fs = require('fs');\nconst os = require('os');\nconst path = require('path');\n\nconst ROUTE = 'ESBUILD_WORKER_THREADS';\nconst root = path.dirname(require.resolve('esbuild-wasm/package.json'));\nconst esbuild = load();\n\nfunction load() {\n  // Read once, at load. A value the program set is its own choice.\n  if (process.env[ROUTE] !== undefined) return require('esbuild-wasm');\n  process.env[ROUTE] = '0';\n  try {\n    return require('esbuild-wasm');\n  } finally {\n    delete process.env[ROUTE];\n  }\n}\n\nfunction refuse(feature, why) {\n  const detail = `esbuild-wasm@${esbuild.version}: ${why}; use the async form`;\n  const error = new Error(`Not implemented: ${feature} (${detail})`);\n  error.name = 'NotImplementedError';\n  error.feature = feature;\n  return error;\n}\n\n/** `node:fs` as Go calls it, answered before the call returns. */\nconst files = new Proxy(fs, {\n  get(target, name) {\n    const sync = target[`${String(name)}Sync`];\n    if (typeof sync !== 'function') return target[name];\n    return (...args) => {\n      const done = args.pop();\n      let result;\n      try {\n        result = sync(...args);\n      } catch (error) {\n        return done(error);\n      }\n      done(null, result);\n    };\n  },\n});\n\nlet compiled;\nfunction program() {\n  compiled ??= {\n    start: new Function(\n      'globalThis',\n      'setTimeout',\n      'clearTimeout',\n      'fs',\n      'process',\n      fs.readFileSync(path.join(root, 'wasm_exec.js'), 'utf8'),\n    ),\n    module: new WebAssembly.Module(fs.readFileSync(path.join(root, 'esbuild.wasm'))),\n  };\n  return compiled;\n}\n\n/** What `execFileSync('node', ['bin/esbuild', …args], { input, cwd })` gives. */\nfunction run(feature, args, { input, cwd }) {\n  const { start, module } = program();\n  const output = { 1: [], 2: [] };\n  let at = 0;\n  let status;\n  const stdio = {\n    __proto__: files,\n    read(fd, buffer, offset, length, position, done) {\n      if (fd !== 0) return files.read(fd, buffer, offset, length, position, done);\n      const part = input.subarray(at, at + length);\n      buffer.set(part, offset);\n      at += part.length;\n      done(null, part.length);\n    },\n    write(fd, buffer, offset, length, position, done) {\n      if (!output[fd]) return files.write(fd, buffer, offset, length, position, done);\n      output[fd].push(Buffer.from(buffer.subarray(offset, offset + length)));\n      done(null, length);\n    },\n    // Go's runtime reports a panic by it.\n    writeSync(fd, buffer) {\n      output[fd].push(Buffer.from(buffer));\n      return buffer.length;\n    },\n  };\n  const own = { __proto__: process, cwd: () => cwd };\n  const scope = { __proto__: globalThis, crypto, performance, fs: stdio, path, process: own };\n  // A timer cannot fire before this returns: a run that needs one has no exit below.\n  start(scope, () => 0, () => {}, stdio, own);\n  if (typeof scope.Go !== 'function') throw refuse(feature, 'its wasm_exec.js defines no Go');\n  const go = new scope.Go();\n  go.argv = [path.join(root, 'esbuild.wasm'), ...args];\n  go.env = { TMPDIR: os.tmpdir() };\n  // What `bin/esbuild` leaves of the environment.\n  for (const name of ['NO_COLOR', 'NODE_PATH', 'npm_config_user_agent', 'WT_SESSION'])\n    if (process.env[name] !== undefined) go.env[name] = process.env[name];\n  go.exit = (code) => {\n    status = code;\n  };\n  const { exports } = new WebAssembly.Instance(module, go.importObject);\n  const instance = Object.create(WebAssembly.Instance.prototype, {\n    exports: { value: exports, configurable: true },\n  });\n  go.run(instance).catch(() => {});\n  // `run` is async: until the caller's turn ends its rest holds both, and with them the memory.\n  delete instance.exports;\n  for (const name of Object.keys(go)) delete go[name];\n  const stderr = Buffer.concat(output[2]);\n  if (stderr.length > 0) process.stderr.write(stderr);\n  if (status === undefined) throw refuse(feature, 'its run waits for something');\n  if (status !== 0) throw new Error(`Command failed: node bin/esbuild ${args.join(' ')}\\n${stderr}`);\n  if (output[1].length === 0) throw refuse(feature, 'its run gives no answer');\n  return Buffer.concat(output[1]);\n}\n\nfunction inPlace(name) {\n  const feature = `esbuild.${name}`;\n  const upstream = esbuild[name];\n  return (...args) => {\n    const { execFileSync } = childProcess;\n    // Only while upstream's own call runs, and only for the start it is known to make.\n    childProcess.execFileSync = (file, argv, options) => {\n      const [bin, service, ...rest] = argv ?? [];\n      const known =\n        file === 'node' &&\n        bin === path.join(root, 'bin', 'esbuild') &&\n        service === `--service=${esbuild.version}` &&\n        rest.length === 0 &&\n        options?.input instanceof Uint8Array;\n      if (!known) throw refuse(feature, 'it starts its service in an unknown way');\n      return run(feature, [service], options);\n    };\n    try {\n      return upstream(...args);\n    } finally {\n      childProcess.execFileSync = execFileSync;\n    }\n  };\n}\n\nconst facade = {};\nconst own = { default: { value: facade, enumerable: true } };\nfor (const name of ['transformSync', 'formatMessagesSync', 'analyzeMetafileSync'])\n  if (name in esbuild) own[name] = { value: inPlace(name), enumerable: true };\nmodule.exports = Object.defineProperties(facade, {\n  ...Object.getOwnPropertyDescriptors(esbuild),\n  ...own,\n});\n",
+            "sha256": "a4fb661946f126ab7051a4a83f083ba6de23f68992b75130da6dd7c25f810b2d",
+            "bytes": 5370
           },
           {
             "path": "lib/main.cjs",
@@ -54,16 +47,16 @@
           },
           {
             "path": "package.json",
-            "content": "{\n  \"name\": \"esbuild\",\n  \"version\": \"0.28.0\",\n  \"main\": \"./lib/main.cjs\",\n  \"types\": \"../esbuild-wasm/lib/main.d.ts\",\n  \"module\": \"./lib/main.cjs\",\n  \"type\": \"commonjs\",\n  \"bin\": {\n    \"esbuild\": \"./bin/esbuild\"\n  }\n}",
-            "sha256": "7e686c9edaff3817e7fae56dfab16f9615e9d1c5938b7e328a08c2e1a7acee1a",
-            "bytes": 217
+            "content": "{\n  \"name\": \"esbuild\",\n  \"version\": \"$version\",\n  \"main\": \"./lib/main.cjs\",\n  \"types\": \"../esbuild-wasm/lib/main.d.ts\",\n  \"module\": \"./lib/main.cjs\",\n  \"type\": \"commonjs\",\n  \"bin\": {\n    \"esbuild\": \"./bin/esbuild\"\n  }\n}",
+            "sha256": "4b67256f293cc74e532e613a13897e1794e3a8cb97e6aac3daaa53cf22103a68",
+            "bytes": 219
           }
         ]
       },
       "binding": {
         "adapterId": "rifty.runtime-adapter.esbuild.v1"
       },
-      "digest": "9f7c574497c6246e01b208fd7f167bcefd2df472f090d8308d3f4aaa279fcec4"
+      "digest": "ab2987c9768e57ada39ac9cfd6d054c2d08e7ba1c7f081cd64292acebd47b73c"
     },
     {
       "schema": 2,
@@ -114,71 +107,14 @@
     },
     {
       "schema": 2,
-      "id": "rifty.shadow-substitution.lightningcss.v2",
-      "runtimeTier": "no-coi",
-      "trigger": {
-        "name": "lightningcss",
-        "version": "1.32.0"
-      },
-      "admission": {
-        "kind": "semver-admits",
-        "unsupportedFeature": "lightningcss.version"
-      },
-      "acquisition": {
-        "kind": "registry",
-        "name": "lightningcss-wasm",
-        "version": "1.32.0",
-        "dependencyProjection": {
-          "dependencies": {
-            "napi-wasm": "^1.0.1"
-          },
-          "optionalDependencies": {},
-          "omittedOptionalDependencies": {},
-          "peerDependencies": {},
-          "bundledDependencies": [
-            "napi-wasm"
-          ],
-          "unsupportedFeature": "lightningcss.acquisition"
-        }
-      },
-      "materialization": {
-        "name": "lightningcss",
-        "version": "1.32.0",
-        "bin": {},
-        "files": [
-          {
-            "path": "index.cjs",
-            "content": "module.exports = require('lightningcss-wasm');\n",
-            "sha256": "e862f01641a1b33713b5c205474ffb23379b4e66affdf08680fe4c00faf56e20",
-            "bytes": 47
-          },
-          {
-            "path": "index.mjs",
-            "content": "export {\n  Features,\n  browserslistToTargets,\n  bundle,\n  bundleAsync,\n  composeVisitors,\n  transform,\n  transformStyleAttribute,\n} from 'lightningcss-wasm';\n\nimport * as lightningcss from 'lightningcss-wasm';\nexport default lightningcss;\n",
-            "sha256": "1be16085d6c090f58b459e45b2531616bff8836c3f3d95e363fc36c7ebfdb9cd",
-            "bytes": 239
-          },
-          {
-            "path": "package.json",
-            "content": "{\n  \"name\": \"lightningcss\",\n  \"version\": \"1.32.0\",\n  \"main\": \"./index.cjs\",\n  \"module\": \"./index.mjs\",\n  \"type\": \"module\",\n  \"exports\": {\n    \".\": {\n      \"import\": \"./index.mjs\",\n      \"require\": \"./index.cjs\",\n      \"default\": \"./index.mjs\"\n    }\n  }\n}",
-            "sha256": "3ebddaa8830dd3bd37e01a4c798f73d5a493abb737fc24909e906b62fd8acfe1",
-            "bytes": 254
-          }
-        ]
-      },
-      "digest": "9f3d8c181450367e4d188101a47872e910ff70fe4a66d6595e6e42770dd2d626"
-    },
-    {
-      "schema": 2,
       "id": "rifty.shadow-substitution.lightningcss.wasm.v1",
-      "runtimeTier": "coi",
       "trigger": {
         "name": "lightningcss",
         "version": "$version"
       },
       "admission": {
         "kind": "requested-range",
-        "provenRange": "^1.32.0",
+        "provenRange": "^1.23.0",
         "unsupportedFeature": "lightningcss.version"
       },
       "acquisition": {
@@ -227,41 +163,31 @@
           }
         ]
       },
-      "digest": "00c542e0c6846e2052f17bd9bc16a937f9c626ffc9ea0fb1be4b825da26ec1d8"
+      "digest": "aa36d9d1c880f21b40dd36f3bff18d359b69c6a4570217652e349e6bc70bfe76"
     },
     {
       "schema": 2,
       "id": "rifty.shadow-substitution.sass-embedded.v2",
       "trigger": {
         "name": "sass-embedded",
-        "version": "1.100.0"
+        "version": "$version"
       },
       "admission": {
-        "kind": "exact-only",
+        "kind": "requested-range",
         "unsupportedFeature": "sass-embedded.version"
       },
       "acquisition": {
         "kind": "registry",
         "name": "sass",
-        "version": "1.100.0",
-        "dependencyProjection": {
-          "dependencies": {
-            "chokidar": "^5.0.0",
-            "immutable": "^5.1.5",
-            "source-map-js": ">=0.6.2 <2.0.0"
-          },
-          "optionalDependencies": {},
-          "omittedOptionalDependencies": {
-            "@parcel/watcher": "^2.4.1"
-          },
-          "peerDependencies": {},
-          "bundledDependencies": [],
-          "unsupportedFeature": "sass-embedded.acquisition"
-        }
+        "version": "$version",
+        "dependencyProjection": null,
+        "leftOut": [
+          "@parcel/watcher"
+        ]
       },
       "materialization": {
         "name": "sass-embedded",
-        "version": "1.100.0",
+        "version": "$version",
         "bin": {
           "sass": "dist/bin/sass.js"
         },
@@ -274,26 +200,26 @@
           },
           {
             "path": "dist/lib/index.js",
-            "content": "'use strict';\n\nconst sass = require('sass');\nconst {fileURLToPath} = require('node:url');\n\nconst DEAD_EXPORTS = new Set(['cli_pkg_main_0_', 'load', 'loadParserExports_']);\nconst ASYNC_IMPORTER_ERROR = \"The canonicalize() function can't return a Promise for synchronous compile functions.\";\n\nclass NotImplementedError extends Error {\n  constructor(feature) {\n    super('Not implemented: ' + feature);\n    this.name = 'NotImplementedError';\n    this.feature = feature;\n  }\n}\n\nfunction adaptSpan(span) {\n  if (span == null || span.url !== null) return span;\n  return new Proxy(span, {\n    get(target, key) {\n      return key === 'url' ? undefined : Reflect.get(target, key, target);\n    },\n  });\n}\n\nfunction absoluteFirstFrame(stack, url) {\n  if (typeof stack !== 'string' || url == null) return stack;\n  let path;\n  try {\n    path = fileURLToPath(url);\n  } catch {\n    return stack;\n  }\n  const newline = stack.indexOf('\\n');\n  const first = newline === -1 ? stack : stack.slice(0, newline);\n  const position = first.search(/ \\d+:\\d+(?:\\s|$)/);\n  if (position === -1) return stack;\n  const adapted = path + first.slice(position);\n  return newline === -1 ? adapted : adapted + stack.slice(newline);\n}\n\nfunction adaptLoggerDetails(details, fallbackUrl) {\n  if (details == null || typeof details !== 'object') return details;\n  const stack = absoluteFirstFrame(details.stack, details.span?.url ?? fallbackUrl);\n  return stack === details.stack ? details : {...details, stack};\n}\n\nfunction adaptCompileOptions(options) {\n  const adapted = options == null\n    ? {alertColor: false}\n    : typeof options === 'object' && options.alertColor == null\n      ? {...options, alertColor: false}\n      : options;\n  if (adapted == null || typeof adapted !== 'object' || adapted.logger == null) return adapted;\n  const logger = adapted.logger;\n  return {\n    ...adapted,\n    logger: {\n      ...logger,\n      warn(message, details) {\n        return logger.warn(message, adaptLoggerDetails(details, adapted.url));\n      },\n    },\n  };\n}\n\nfunction adaptCompileArgs(args) {\n  if (args.length === 0) return args;\n  return [args[0], adaptCompileOptions(args[1]), ...args.slice(2)];\n}\n\nfunction adaptException(error) {\n  if (!(error instanceof sass.Exception) || error.message.startsWith(ASYNC_IMPORTER_ERROR)) {\n    return error;\n  }\n  const span = Reflect.get(error, 'span', error);\n  const originalStack = Reflect.get(error, 'sassStack', error);\n  const stack = absoluteFirstFrame(originalStack, span?.url);\n  const pathMessage = stack === originalStack\n    ? error.message\n    : error.message.replace(originalStack.trimEnd(), stack.trimEnd());\n  const message = pathMessage.startsWith('Error: ') ? pathMessage : 'Error: ' + pathMessage;\n  return new Proxy(error, {\n    get(target, key) {\n      if (key === 'message') return message;\n      if (key === 'toString') return () => message;\n      if (key === 'sassStack') return stack;\n      if (key === 'span') return adaptSpan(span);\n      return Reflect.get(target, key, target);\n    },\n  });\n}\n\nfunction adaptFailure(error, compilerKind) {\n  if (error instanceof Error && error.message === 'Compiler has already been disposed.') {\n    return new Error('Compiler caused error: ' + compilerKind + ' compiler has already been disposed.');\n  }\n  return adaptException(error);\n}\n\nfunction syncCall(run, compilerKind) {\n  try {\n    return run();\n  } catch (error) {\n    throw adaptFailure(error, compilerKind);\n  }\n}\n\nasync function asyncCall(run, compilerKind) {\n  try {\n    return await run();\n  } catch (error) {\n    throw adaptFailure(error, compilerKind);\n  }\n}\n\nconst compilerTargets = new WeakMap();\nconst SYNC_COMPILER_INTERNAL_KEYS = new Set([\n  'process',\n  'compilationId',\n  'dispatchers',\n  'stdout$',\n  'stderr$',\n  'disposed',\n  'messageTransformer',\n]);\nconst ASYNC_COMPILER_INTERNAL_KEYS = new Set([\n  'process',\n  'compilationId',\n  'compilations',\n  'disposed',\n  'messageTransformer',\n  'exit$',\n  'stdout$',\n  'stderr$',\n]);\n\nfunction compilerTarget(compiler) {\n  const target = compilerTargets.get(compiler);\n  if (target === undefined) throw new TypeError('Illegal compiler invocation');\n  return target;\n}\n\nfunction initializedCompiler(Constructor, target, internalKeys) {\n  const compiler = Object.create(Constructor.prototype);\n  const proxy = new Proxy(compiler, {\n    ownKeys() {\n      throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n    },\n    get(target, key, receiver) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.get(target, key, receiver);\n    },\n    has(target, key) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.has(target, key);\n    },\n    getOwnPropertyDescriptor(target, key) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.getOwnPropertyDescriptor(target, key);\n    },\n  });\n  compilerTargets.set(proxy, target);\n  return proxy;\n}\n\nclass Compiler {\n  constructor(_direct) {\n    throw new NotImplementedError('sass-embedded.compiler-construction-liveness');\n  }\n\n  compile(path, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return syncCall(() => Reflect.apply(target.compile, target, args), 'Sync');\n  }\n\n  compileString(source, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return syncCall(() => Reflect.apply(target.compileString, target, args), 'Sync');\n  }\n\n  dispose() {\n    const target = compilerTarget(this);\n    return Reflect.apply(target.dispose, target, arguments);\n  }\n}\n\nclass AsyncCompiler {\n  constructor(_direct) {\n    throw new NotImplementedError('sass-embedded.compiler-construction-liveness');\n  }\n\n  compileAsync(path, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return asyncCall(() => Reflect.apply(target.compileAsync, target, args), 'Async');\n  }\n\n  compileStringAsync(source, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return asyncCall(() => Reflect.apply(target.compileStringAsync, target, args), 'Async');\n  }\n\n  async dispose() {\n    const target = compilerTarget(this);\n    await Reflect.apply(target.dispose, target, arguments);\n  }\n}\n\nfunction initCompiler(...args) {\n  return initializedCompiler(Compiler, sass.initCompiler(...args), SYNC_COMPILER_INTERNAL_KEYS);\n}\n\nasync function initAsyncCompiler(...args) {\n  const target = await sass.initAsyncCompiler(...args);\n  return initializedCompiler(AsyncCompiler, target, ASYNC_COMPILER_INTERNAL_KEYS);\n}\n\nfunction legacyOptions(options) {\n  if (options == null || typeof options !== 'object' || options.logger == null) return options;\n  const logger = options.logger;\n  return {\n    ...options,\n    logger: {\n      ...logger,\n      warn(message, details) {\n        if (details?.deprecationType?.id === 'legacy-js-api') {\n          process.stderr.write('Deprecation [legacy-js-api]: ' + message + '\\n');\n          return;\n        }\n        const adapted = adaptLoggerDetails(details, options.url);\n        const stack = typeof adapted?.stack === 'string'\n          ? adapted.stack.replace(/^stdin /, '- ')\n          : adapted?.stack;\n        logger.warn(message, {...adapted, stack});\n      },\n    },\n  };\n}\n\nconst facade = {};\nfor (const [key, value] of Object.entries(sass)) {\n  if (!DEAD_EXPORTS.has(key)) facade[key] = value;\n}\n\nfacade.info = 'sass-embedded\\t1.100.0';\nfacade.compile = (...args) => syncCall(() => sass.compile(...adaptCompileArgs(args)), 'Sync');\nfacade.compileAsync = (...args) => asyncCall(() => sass.compileAsync(...adaptCompileArgs(args)), 'Async');\nfacade.compileString = (...args) => syncCall(() => sass.compileString(...adaptCompileArgs(args)), 'Sync');\nfacade.compileStringAsync = (...args) => asyncCall(() => sass.compileStringAsync(...adaptCompileArgs(args)), 'Async');\nfacade.renderSync = (options) => syncCall(() => sass.renderSync(legacyOptions(options)), 'Sync');\nfacade.render = (options, callback) => sass.render(legacyOptions(options), (error, result) => callback(error == null ? null : adaptFailure(error, 'Async'), result));\n\nObject.defineProperties(facade, {\n  Compiler: {enumerable: true, configurable: true, get() { return Compiler; }},\n  AsyncCompiler: {enumerable: true, configurable: true, get() { return AsyncCompiler; }},\n  initCompiler: {enumerable: true, configurable: true, get() { return initCompiler; }},\n  initAsyncCompiler: {enumerable: true, configurable: true, get() { return initAsyncCompiler; }},\n});\n\nmodule.exports = facade;\n",
-            "sha256": "e7d251a235b593283d504c43880cc8dfad913e92088ced466636d85ca3b38116",
-            "bytes": 8845
+            "content": "'use strict';\n\nconst sass = require('sass');\nconst {fileURLToPath} = require('node:url');\n\nconst DEAD_EXPORTS = new Set(['cli_pkg_main_0_', 'load', 'loadParserExports_']);\nconst ASYNC_IMPORTER_ERROR = \"The canonicalize() function can't return a Promise for synchronous compile functions.\";\n\nclass NotImplementedError extends Error {\n  constructor(feature) {\n    super('Not implemented: ' + feature);\n    this.name = 'NotImplementedError';\n    this.feature = feature;\n  }\n}\n\nif (!sass.compileString) throw new NotImplementedError('sass-embedded.version');\n\nfunction adaptSpan(span) {\n  if (span == null || span.url !== null) return span;\n  return new Proxy(span, {\n    get(target, key) {\n      return key === 'url' ? undefined : Reflect.get(target, key, target);\n    },\n  });\n}\n\nfunction absoluteFirstFrame(stack, url) {\n  if (typeof stack !== 'string' || url == null) return stack;\n  let path;\n  try {\n    path = fileURLToPath(url);\n  } catch {\n    return stack;\n  }\n  const newline = stack.indexOf('\\n');\n  const first = newline === -1 ? stack : stack.slice(0, newline);\n  const position = first.search(/ \\d+:\\d+(?:\\s|$)/);\n  if (position === -1) return stack;\n  const adapted = path + first.slice(position);\n  return newline === -1 ? adapted : adapted + stack.slice(newline);\n}\n\nfunction adaptLoggerDetails(details, fallbackUrl) {\n  if (details == null || typeof details !== 'object') return details;\n  const stack = absoluteFirstFrame(details.stack, details.span?.url ?? fallbackUrl);\n  return stack === details.stack ? details : {...details, stack};\n}\n\nfunction adaptCompileOptions(options) {\n  const adapted = options == null\n    ? {alertColor: false}\n    : typeof options === 'object' && options.alertColor == null\n      ? {...options, alertColor: false}\n      : options;\n  if (adapted == null || typeof adapted !== 'object' || typeof adapted.logger?.warn !== 'function') return adapted;\n  const logger = adapted.logger;\n  return {\n    ...adapted,\n    logger: {\n      ...logger,\n      warn(message, details) {\n        return logger.warn(message, adaptLoggerDetails(details, adapted.url));\n      },\n    },\n  };\n}\n\nfunction adaptCompileArgs(args) {\n  if (args.length === 0) return args;\n  return [args[0], adaptCompileOptions(args[1]), ...args.slice(2)];\n}\n\nfunction adaptException(error) {\n  if (!(error instanceof sass.Exception) || error.message.startsWith(ASYNC_IMPORTER_ERROR)) {\n    return error;\n  }\n  const span = Reflect.get(error, 'span', error);\n  const originalStack = Reflect.get(error, 'sassStack', error);\n  const stack = absoluteFirstFrame(originalStack, span?.url);\n  const pathMessage = stack === originalStack\n    ? error.message\n    : error.message.replace(originalStack.trimEnd(), stack.trimEnd());\n  const message = pathMessage.startsWith('Error: ') ? pathMessage : 'Error: ' + pathMessage;\n  return new Proxy(error, {\n    get(target, key) {\n      if (key === 'message') return message;\n      if (key === 'toString') return () => message;\n      if (key === 'sassStack') return stack;\n      if (key === 'span') return adaptSpan(span);\n      return Reflect.get(target, key, target);\n    },\n  });\n}\n\nfunction adaptFailure(error, compilerKind) {\n  if (error instanceof Error && error.message === 'Compiler has already been disposed.') {\n    return new Error('Compiler caused error: ' + compilerKind + ' compiler has already been disposed.');\n  }\n  return adaptException(error);\n}\n\nfunction syncCall(run, compilerKind) {\n  try {\n    return run();\n  } catch (error) {\n    throw adaptFailure(error, compilerKind);\n  }\n}\n\nasync function asyncCall(run, compilerKind) {\n  try {\n    return await run();\n  } catch (error) {\n    throw adaptFailure(error, compilerKind);\n  }\n}\n\nconst compilerTargets = new WeakMap();\nconst SYNC_COMPILER_INTERNAL_KEYS = new Set([\n  'process',\n  'compilationId',\n  'dispatchers',\n  'stdout$',\n  'stderr$',\n  'disposed',\n  'messageTransformer',\n]);\nconst ASYNC_COMPILER_INTERNAL_KEYS = new Set([\n  'process',\n  'compilationId',\n  'compilations',\n  'disposed',\n  'messageTransformer',\n  'exit$',\n  'stdout$',\n  'stderr$',\n]);\n\nfunction compilerTarget(compiler) {\n  const target = compilerTargets.get(compiler);\n  if (target === undefined) throw new TypeError('Illegal compiler invocation');\n  return target;\n}\n\nfunction initializedCompiler(Constructor, target, internalKeys) {\n  const compiler = Object.create(Constructor.prototype);\n  const proxy = new Proxy(compiler, {\n    ownKeys() {\n      throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n    },\n    get(target, key, receiver) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.get(target, key, receiver);\n    },\n    has(target, key) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.has(target, key);\n    },\n    getOwnPropertyDescriptor(target, key) {\n      if (internalKeys.has(key)) {\n        throw new NotImplementedError('sass-embedded.compiler-internal-reflection');\n      }\n      return Reflect.getOwnPropertyDescriptor(target, key);\n    },\n  });\n  compilerTargets.set(proxy, target);\n  return proxy;\n}\n\nclass Compiler {\n  constructor(_direct) {\n    throw new NotImplementedError('sass-embedded.compiler-construction-liveness');\n  }\n\n  compile(path, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return syncCall(() => Reflect.apply(target.compile, target, args), 'Sync');\n  }\n\n  compileString(source, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return syncCall(() => Reflect.apply(target.compileString, target, args), 'Sync');\n  }\n\n  dispose() {\n    const target = compilerTarget(this);\n    return Reflect.apply(target.dispose, target, arguments);\n  }\n}\n\nclass AsyncCompiler {\n  constructor(_direct) {\n    throw new NotImplementedError('sass-embedded.compiler-construction-liveness');\n  }\n\n  compileAsync(path, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return asyncCall(() => Reflect.apply(target.compileAsync, target, args), 'Async');\n  }\n\n  compileStringAsync(source, options) {\n    const target = compilerTarget(this);\n    const args = adaptCompileArgs(Array.from(arguments));\n    return asyncCall(() => Reflect.apply(target.compileStringAsync, target, args), 'Async');\n  }\n\n  async dispose() {\n    const target = compilerTarget(this);\n    await Reflect.apply(target.dispose, target, arguments);\n  }\n}\n\nfunction initCompiler(...args) {\n  return initializedCompiler(Compiler, sass.initCompiler(...args), SYNC_COMPILER_INTERNAL_KEYS);\n}\n\nasync function initAsyncCompiler(...args) {\n  const target = await sass.initAsyncCompiler(...args);\n  return initializedCompiler(AsyncCompiler, target, ASYNC_COMPILER_INTERNAL_KEYS);\n}\n\nfunction legacyOptions(options) {\n  if (options == null || typeof options !== 'object' || typeof options.logger?.warn !== 'function') return options;\n  const logger = options.logger;\n  return {\n    ...options,\n    logger: {\n      ...logger,\n      warn(message, details) {\n        if (details?.deprecationType?.id === 'legacy-js-api') {\n          process.stderr.write('Deprecation [legacy-js-api]: ' + message + '\\n');\n          return;\n        }\n        const adapted = adaptLoggerDetails(details, options.url);\n        const stack = typeof adapted?.stack === 'string'\n          ? adapted.stack.replace(/^stdin /, '- ')\n          : adapted?.stack;\n        logger.warn(message, {...adapted, stack});\n      },\n    },\n  };\n}\n\nconst facade = {};\nfor (const [key, value] of Object.entries(sass)) {\n  if (!DEAD_EXPORTS.has(key)) facade[key] = value;\n}\n\nfacade.info = 'sass-embedded\\t$version';\nfacade.compile = (...args) => syncCall(() => sass.compile(...adaptCompileArgs(args)), 'Sync');\nfacade.compileAsync = (...args) => asyncCall(() => sass.compileAsync(...adaptCompileArgs(args)), 'Async');\nfacade.compileString = (...args) => syncCall(() => sass.compileString(...adaptCompileArgs(args)), 'Sync');\nfacade.compileStringAsync = (...args) => asyncCall(() => sass.compileStringAsync(...adaptCompileArgs(args)), 'Async');\nif (sass.renderSync) facade.renderSync = (options) => syncCall(() => sass.renderSync(legacyOptions(options)), 'Sync');\nif (sass.render) facade.render = (options, callback) => sass.render(legacyOptions(options), (error, result) => callback(error == null ? null : adaptFailure(error, 'Async'), result));\n\nif (sass.initCompiler) Object.defineProperties(facade, {\n  Compiler: {enumerable: true, configurable: true, get() { return Compiler; }},\n  AsyncCompiler: {enumerable: true, configurable: true, get() { return AsyncCompiler; }},\n  initCompiler: {enumerable: true, configurable: true, get() { return initCompiler; }},\n  initAsyncCompiler: {enumerable: true, configurable: true, get() { return initAsyncCompiler; }},\n});\n\nmodule.exports = facade;\n",
+            "sha256": "7cedb97a85549a608c94a1f545ad6971392b1c3dc6218d79946099a3ad9853d5",
+            "bytes": 9029
           },
           {
             "path": "dist/lib/index.mjs",
-            "content": "import cjs from './index.js';\n\nconst facade = {\n  ...cjs,\n  get Compiler() { return cjs.Compiler; },\n  get AsyncCompiler() { return cjs.AsyncCompiler; },\n  get initCompiler() { return cjs.initCompiler; },\n  get initAsyncCompiler() { return cjs.initAsyncCompiler; },\n  CalculationOperator: undefined,\n  CustomFunction: undefined,\n  ListSeparator: undefined,\n  PromiseOr: undefined,\n};\n\nexport const {\n  AsyncCompiler,\n  CalculationInterpolation,\n  CalculationOperation,\n  CalculationOperator,\n  Compiler,\n  CustomFunction,\n  Exception,\n  FALSE,\n  ListSeparator,\n  Logger,\n  NULL,\n  NodePackageImporter,\n  PromiseOr,\n  SassArgumentList,\n  SassBoolean,\n  SassCalculation,\n  SassColor,\n  SassFunction,\n  SassList,\n  SassMap,\n  SassMixin,\n  SassNumber,\n  SassString,\n  TRUE,\n  Value,\n  Version,\n  compile,\n  compileAsync,\n  compileString,\n  compileStringAsync,\n  deprecations,\n  info,\n  initAsyncCompiler,\n  initCompiler,\n  render,\n  renderSync,\n  sassFalse,\n  sassNull,\n  sassTrue,\n  types,\n} = facade;\n\nexport default facade;\n",
-            "sha256": "82fd937f1d01dff1a9b4a8ed9ca4b2f7af38213a87201c889d5d7a4437294306",
-            "bytes": 1023
+            "content": "import cjs from './index.js';\n\nconst facade = {\n  ...cjs,\n  get Compiler() { return cjs.Compiler; },\n  get AsyncCompiler() { return cjs.AsyncCompiler; },\n  get initCompiler() { return cjs.initCompiler; },\n  get initAsyncCompiler() { return cjs.initAsyncCompiler; },\n  CalculationOperator: undefined,\n  CustomFunction: undefined,\n  ListSeparator: undefined,\n  PromiseOr: undefined,\n};\n\nexport const {\n  AsyncCompiler,\n  CalculationInterpolation,\n  CalculationOperation,\n  CalculationOperator,\n  Compiler,\n  CustomFunction,\n  Exception,\n  FALSE,\n  ListSeparator,\n  Logger,\n  NULL,\n  NodePackageImporter,\n  PromiseOr,\n  SassArgumentList,\n  SassBoolean,\n  SassCalculation,\n  SassColor,\n  SassFunction,\n  SassList,\n  SassMap,\n  SassMixin,\n  SassModule,\n  SassNumber,\n  SassString,\n  TRUE,\n  Value,\n  Version,\n  compile,\n  compileAsync,\n  compileString,\n  compileStringAsync,\n  deprecations,\n  info,\n  initAsyncCompiler,\n  initCompiler,\n  render,\n  renderSync,\n  sassFalse,\n  sassNull,\n  sassTrue,\n  types,\n} = facade;\n\nexport default facade;\n",
+            "sha256": "56608e3a646dfc03fcdbf4233082718693c065417bc5ee6d487e7396233eeb64",
+            "bytes": 1037
           },
           {
             "path": "package.json",
-            "content": "{\n  \"name\": \"sass-embedded\",\n  \"version\": \"1.100.0\",\n  \"main\": \"dist/lib/index.js\",\n  \"exports\": {\n    \"import\": {\n      \"default\": \"./dist/lib/index.mjs\"\n    },\n    \"default\": \"./dist/lib/index.js\"\n  },\n  \"bin\": {\n    \"sass\": \"dist/bin/sass.js\"\n  }\n}",
-            "sha256": "3c289f237ed4edf6e6d312fefdf1c5dfa1739f7a0ad3d710b2b33a50d9246362",
-            "bytes": 251
+            "content": "{\n  \"name\": \"sass-embedded\",\n  \"version\": \"$version\",\n  \"main\": \"dist/lib/index.js\",\n  \"exports\": {\n    \"import\": {\n      \"default\": \"./dist/lib/index.mjs\"\n    },\n    \"default\": \"./dist/lib/index.js\"\n  },\n  \"bin\": {\n    \"sass\": \"dist/bin/sass.js\"\n  }\n}",
+            "sha256": "8588c0eac3cd5da1f6cbeed30fb0ef7f1192e041f3cbfd01c6a16d5974cb7055",
+            "bytes": 252
           }
         ]
       },
-      "digest": "62095cce9b9136d93eb44c8b47645dda221cd04e2cfc6b72b019e95b545eaafe"
+      "digest": "0d0457c71497cb34ed42618b979434bc7731b5df43f510a192223793146f3249"
     }
   ],
-  "digest": "8ca4840244638a5e0c7dd21e86e48bda516c352d208e0b1586bb9593d8b75805"
+  "digest": "b1e28a611fd4dafebcfd432852476203993d4ebd276a85b469db5a56941d3936"
 }

@@ -147,8 +147,11 @@ export async function runNoCoiProjectCommand(
   const analyses = npmAnalysis && {
     precomputedAnalysis: analysisTableLookup(NPM_ROOT, npmAnalysis),
   };
+  /** An optional package whose script fails is left out (npm): a gap there is that failure. */
+  let isOptionalScript = false;
   /** A gap ended the program: cut the line, but keep its files before replacing the realm. */
   const cutLineAtGap = (end: unknown): void => {
+    if (isOptionalScript) return;
     terminalGap = declaredGapCause(end);
     if (terminalGap === null) return;
     liveAfterExit = true;
@@ -417,9 +420,20 @@ export async function runNoCoiProjectCommand(
         ? undefined
         : async (args, context, command) => {
             try {
-              return await install(args, context, command, (line, at) =>
-                runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, 'sh'), line, at),
-              );
+              return await install(args, context, command, async (line, at) => {
+                // A script may install too: what runs within an optional one stays its matter.
+                const outer = isOptionalScript;
+                isOptionalScript ||= at.env.npm_package_optional === '1';
+                try {
+                  return await runCapturedShellCommand(
+                    makeShell(at.cwd, { ...at.env }, 'sh'),
+                    line,
+                    at,
+                  );
+                } finally {
+                  isOptionalScript = outer;
+                }
+              });
             } catch (error) {
               if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                 registryFailure = error;

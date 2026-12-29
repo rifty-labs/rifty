@@ -73,6 +73,7 @@ export function installScriptHost(
               manifest,
             }),
             ...env,
+            ...withoutItsApp(manifest.name, context.env),
           },
           signal: sh.signal,
           ...(context.foreground === undefined ? {} : { foreground: context.foreground }),
@@ -107,6 +108,10 @@ export function installScriptHost(
     },
   };
 }
+
+/** Cypress's app is a desktop browser, none is built for here: its own switch installs the package without. */
+const withoutItsApp = (name: unknown, env: Readonly<Record<string, string | undefined>>) =>
+  name === 'cypress' && env.CYPRESS_INSTALL_BINARY === undefined && { CYPRESS_INSTALL_BINARY: '0' };
 
 const EXACT = /^=?v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 
@@ -196,6 +201,11 @@ export function reportAsNpm(error: unknown, context: NpmOutput): number | undefi
   if (/\b(?:node-(?:pre-)?gyp|prebuild-install)\b/.test(script.command))
     context.stderr.write(
       `npm: ${packageOf(script.path)} builds a native addon: there is no compiler here, and no .node file would load (docs/public/compat/incompatible-packages.md)\n`,
+    );
+  // Before 25.8.0 its script does not await the download: the refused platform ends it.
+  if (packageOf(script.path) === 'puppeteer' && context.env.PUPPETEER_SKIP_DOWNLOAD === undefined)
+    context.stderr.write(
+      'npm: puppeteer downloads a browser, and none starts here: set PUPPETEER_SKIP_DOWNLOAD=1 to install it without\n',
     );
   return exit.code ?? 1;
 }

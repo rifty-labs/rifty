@@ -204,4 +204,4 @@ bin, and replay authorities above stand.
   the same question: a lock whose only uncovered edges are trigger pins preempts a fresh bundle
   (a lock with another uncovered edge still goes to Eddy and loses its pins:
   `npm-client/eddy-drops-existing-lock-pins`). Fixed (exact) recipes
-  still install their one version: a declared ceiling, `npm-client/no-coi-fixed-twin-replaces-lock-pin`.
+  still install their one version; since 2026-12-29 the catalog has none (ADR-0543, ADR-0344).

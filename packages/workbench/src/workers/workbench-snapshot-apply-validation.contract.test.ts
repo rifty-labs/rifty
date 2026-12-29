@@ -80,7 +80,7 @@ async function produceLightningSnapshot(
 ): Promise<SavedSnapshotFixture> {
   const fixtureRoot = new URL('../../../../tools/shadow-registry/src/fixtures/', import.meta.url);
   const metadata = JSON.parse(
-    await readFile(new URL('lightningcss-wasm-1.32.0-registry.json', fixtureRoot), 'utf8'),
+    await readFile(new URL('lightningcss-wasm-1.33.0-registry.json', fixtureRoot), 'utf8'),
   ) as {
     readonly name: string;
     readonly version: string;
@@ -95,14 +95,15 @@ async function produceLightningSnapshot(
       'utf8',
     ),
   ) as {
-    readonly packages: Readonly<Record<string, unknown>>;
+    readonly packages: Readonly<Record<string, Readonly<Record<string, string>>>>;
   };
-  const nativePin = lock.packages['node_modules/lightningcss'];
-  expect(nativePin, 'real caller lock must contain the native source pin').toBeDefined();
+  // The package alone: its own dependencies are no matter of a snapshot row.
+  const { version: pinned, resolved, integrity } = lock.packages['node_modules/lightningcss']!;
+  const nativePin = { version: pinned, resolved, integrity };
   const tarball = new Uint8Array(
-    await readFile(new URL('lightningcss-wasm-1.32.0.tgz', fixtureRoot)),
+    await readFile(new URL('lightningcss-wasm-1.33.0.tgz', fixtureRoot)),
   );
-  const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+  const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz`;
   const twin = {
     name: metadata.name,
     'dist-tags': { latest: metadata.version },
@@ -138,11 +139,7 @@ async function produceLightningSnapshot(
     }),
     profile,
   });
-  expect(requests).toEqual([
-    `${registryUrl}/lightningcss`,
-    `${registryUrl}/lightningcss-wasm`,
-    tarballUrl,
-  ]);
+  expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarballUrl]);
   const payload = parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)));
   const descriptor = {
     snapshotId: produced.snapshotId,

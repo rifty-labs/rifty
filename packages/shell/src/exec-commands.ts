@@ -80,7 +80,12 @@ export interface ChildCommandIo extends ChildCommandStdio {
 export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandExit>;
 
 export type ChildCommandLookup =
-  | { readonly kind: 'program'; readonly run: ChildCommandProgram }
+  | {
+      readonly kind: 'program';
+      readonly run: ChildCommandProgram;
+      /** `sh -c` of one command: how it ends where the command is not there, known without a run. */
+      readonly miss?: () => { readonly code: number; readonly stderr: string } | undefined;
+    }
   /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
   | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
   /** `sh <file> <args>` (ADR-0618): the host's sh process runs the checked file; `run`: a host without one. */

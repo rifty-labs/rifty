@@ -21,7 +21,7 @@ import {
 } from './esbuild-contract-probe.ts';
 import fixture from './fixtures/esbuild-0.28.0-contract.json';
 import policyFixture from './fixtures/esbuild-0.28.0-guest-policy-prerequisites.json';
-import { builtinShadowSubstitutionCatalog } from './internal/index.ts';
+import { builtinRecipeById } from './internal/index.ts';
 
 const expected = fixture as unknown as EsbuildContractTranscript;
 const expectedPolicy = policyFixture as unknown as EsbuildGuestPolicyTranscript;
@@ -37,9 +37,7 @@ interface NegativeTextPluginBuild {
 
 describe('synthetic esbuild module surface', () => {
   it('matches the native package static ESM namespace and CJS identities', () => {
-    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-      (candidate) => candidate.id === 'rifty.shadow-substitution.esbuild.v2',
-    );
+    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
     const main = recipe?.materialization.files.find((file) => file.path === 'lib/main.cjs');
     if (!main) throw new Error('esbuild contract: synthetic main is missing');
     const container = mkdtempSync(join(tmpdir(), '.rifty-esbuild-static-surface-'));
@@ -92,9 +90,7 @@ describe('synthetic esbuild module surface', () => {
 async function loadCurrentSyntheticPackage(
   runtime: EsbuildContractApi,
 ): Promise<EsbuildContractModules> {
-  const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-    (candidate) => candidate.id === 'rifty.shadow-substitution.esbuild.v2',
-  );
+  const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
   if (!recipe) throw new Error('esbuild contract: synthetic recipe is missing');
   const container = mkdtempSync(join(tmpdir(), '.rifty-esbuild-synthetic-contract-'));
   try {

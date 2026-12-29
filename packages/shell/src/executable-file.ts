@@ -128,6 +128,8 @@ export { isProgramDir, programDirName } from './program-dirs.ts';
 
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 export const DEFAULT_PATH = '/bin:/usr/bin';
+/** Where `/bin/sh` looks when `PATH` is unset. */
+export const SH_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 /** Interpreter files one start may pass through (an `env` loop would never end). */
 const MAX_INTERPRETERS = 8;
 

@@ -8,6 +8,7 @@
 import { NotImplementedError, SIGNALS } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
+import { DASH_SH_BUILTINS, PACKAGE_MANAGERS } from './command-names.ts';
 import {
   type ChildCommandExecutor,
   type ChildCommandExit,
@@ -21,6 +22,7 @@ import {
   execCommands,
   nodeProgram,
 } from './exec-commands.ts';
+import { SH_PATH } from './executable-file.ts';
 import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
@@ -227,6 +229,25 @@ function shellLookup(
   }
 }
 
+const ONE_COMMAND = /^[ \t]*[\w./@%+,:-]+(?:[ \t]+[\w./@%+,:=-]+)*\s*$/;
+const RESERVED = new Set(
+  'if then else elif fi for while until do done case esac in time'.split(' '),
+);
+
+/** What dash says of `line`, one plain command, when this machine has no such program. */
+function lineMiss(
+  args: readonly string[],
+  name: string,
+  isThere: (word: string, rest: readonly string[]) => boolean,
+) {
+  const sh = parseShInvocation(args);
+  if (sh.kind !== 'line' || sh.options.size > 0 || !ONE_COMMAND.test(sh.line ?? '')) return;
+  const [word = '', ...rest] = (sh.line ?? '').trim().split(/\s+/);
+  if (DASH_SH_BUILTINS.has(word) || RESERVED.has(word) || PACKAGE_MANAGERS.has(word)) return;
+  if (isThere(word, rest)) return;
+  return { code: 127, stderr: `${sh.zero ?? name}: 1: ${word}: not found\n` };
+}
+
 /** A word the line takes as it is: no expansion, no operator. */
 const literal = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
@@ -290,28 +311,38 @@ export type { Replaced };
 export function createShellChildCommands(
   options: ShellChildCommandOptions = {},
 ): ChildCommandExecutor {
-  return execCommands(
+  const commands: ChildCommandExecutor = execCommands(
     {
-      sh: (name, fs, args, at, path) =>
-        path
-          ? {
-              kind: 'program',
-              async run(io) {
-                const { bashInvocation } = await import('./child-shell.ts');
-                try {
-                  const invocation = bashInvocation(args, path, name, fs, at);
-                  if ('code' in invocation) return failed(io, invocation);
-                  return await runSh(invocation, options, io);
-                } catch (error) {
-                  if (!(error instanceof NotImplementedError)) throw error;
-                  return refusedRun(io, error, 'bash: ');
-                }
-              },
-            }
-          : shellLookup(name, fs, args, at, options),
+      sh(name, fs, args, at, path) {
+        if (path)
+          return {
+            kind: 'program',
+            async run(io) {
+              const { bashInvocation } = await import('./child-shell.ts');
+              try {
+                const invocation = bashInvocation(args, path, name, fs, at);
+                if ('code' in invocation) return failed(io, invocation);
+                return await runSh(invocation, options, io);
+              } catch (error) {
+                if (!(error instanceof NotImplementedError)) throw error;
+                return refusedRun(io, error, 'bash: ');
+              }
+            },
+          };
+        const found = shellLookup(name, fs, args, at, options);
+        if (found.kind !== 'program') return found;
+        const { cwd, programs } = at;
+        const env = { PATH: SH_PATH, ...at.env };
+        const isThere = (word: string, rest: readonly string[]) => {
+          const there = commands.lookup(word, rest, { cwd, env, programs });
+          return there.kind !== 'error' || there.code !== 'ENOENT';
+        };
+        return { ...found, miss: () => lineMiss(args, name, isThere) };
+      },
       shFile: (argv) => shFile(argv, options),
       command: (name, args) => commandProgram(name, args, options),
     },
     options,
   );
+  return commands;
 }

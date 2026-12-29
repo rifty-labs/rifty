@@ -36,7 +36,7 @@ class FakeRegistry extends RegistryClient {
   override async getTarball(url: string): Promise<Uint8Array> {
     const m = /^https:\/\/fake\.test\/([^/]+)\/(.+)$/.exec(url);
     if (!m) throw new Error(`bad url ${url}`);
-    const e = this.db.get(m[1] ?? '')?.get(m[2] ?? '');
+    const e = this.db.get(decodeURIComponent(m[1] ?? ''))?.get(m[2] ?? '');
     if (!e) throw new Error(`no tarball ${url}`);
     return e.tarball;
   }
@@ -46,16 +46,17 @@ async function entry(
   name: string,
   version: string,
   extra: Partial<VersionManifest> = {},
+  files: Readonly<Record<string, string>> = {},
 ): Promise<Entry> {
   return {
     manifest: {
       name,
       version,
       dependencies: {},
-      dist: { tarball: `https://fake.test/${name}/${version}` },
+      dist: { tarball: `https://fake.test/${encodeURIComponent(name)}/${version}` },
       ...extra,
     },
-    tarball: await makePackageTarball(name, version),
+    tarball: await makePackageTarball(name, version, files),
   };
 }
 
@@ -360,5 +361,126 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(await vfs.readFileText('/app/node_modules/bcrypt/bcrypt.js')).toContain(
       "require('bcryptjs')",
     );
+  });
+
+  describe('a package that comes and has native builds only', () => {
+    const builds = (...names: string[]) => ({
+      optionalDependencies: Object.fromEntries(names.map((name) => [name, '1.0.0'])),
+    });
+    const LINT = ['@lint/binding-linux-x64', '@lint/binding-darwin-arm64'];
+    const published = () =>
+      Promise.all([
+        entry('lint', '1.0.0', builds(...LINT)),
+        ...LINT.map((name) => entry(name, '1.0.0', { cpu: ['x64'] })),
+        entry('user', '1.0.0', { dependencies: { lint: '1.0.0' } }),
+        entry('polite', '1.0.0', builds('lint')),
+        // A WebAssembly build beside the native ones, or a part in JS.
+        entry('image', '1.0.0', builds('@image/linux-x64', '@image/darwin-x64', '@image/wasm32')),
+        entry('@image/linux-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@image/darwin-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@image/wasm32', '1.0.0', { cpu: ['wasm32'] }),
+        // Another's builds: they only speed it up, or are there for npm's own lock bug.
+        entry('site', '1.0.0', builds(...LINT, 'site-linux-x64')),
+        entry('site-linux-x64', '1.0.0', { cpu: ['x64'] }),
+        // Falls back to a build it downloads.
+        entry('next', '1.0.0', builds('@next/swc-linux-x64', '@next/swc-darwin-x64')),
+        entry('@next/swc-linux-x64', '1.0.0', { cpu: ['x64'] }),
+        entry('@next/swc-darwin-x64', '1.0.0', { cpu: ['x64'] }),
+        // rifty has its own for them, or their files hold a WebAssembly build: `nx` 22.
+        entry('@parcel/watcher', '2.6.0', builds('@parcel/watcher-linux', '@parcel/watcher-mac')),
+        entry('@parcel/watcher-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@parcel/watcher-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('nx', '1.0.0', builds('@nx/nx-linux', '@nx/nx-mac'), {
+          'dist/native/nx.wasm32-wasi.wasm': '',
+        }),
+        entry('@nx/nx-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@nx/nx-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('yuku', '1.0.0', builds('@yuku-toolchain/linux', '@yuku-toolchain/yuku-mac')),
+        entry('@yuku-toolchain/linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@yuku-toolchain/yuku-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('typescript', '7.1.2', builds('@typescript/ts-linux', '@typescript/ts-darwin')),
+        entry('@typescript/ts-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@typescript/ts-darwin', '1.0.0', { cpu: ['x64'] }),
+        // Its script downloads the app; nothing in the manifest says so.
+        entry('cypress', '16.7.0'),
+        entry('better-sqlite3', '13.2.0'),
+        // Its command alone is native.
+        entry('chromadb', '3.5.0', builds('chromadb-js-linux', 'chromadb-js-mac')),
+        entry('chromadb-js-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('chromadb-js-mac', '1.0.0', { cpu: ['x64'] }),
+        // Under another name they load through their twin.
+        entry('lightningcss', '1.32.0', builds('lightningcss-linux', 'lightningcss-mac')),
+        entry('lightningcss', '1.20.0', builds('lightningcss-linux', 'lightningcss-mac')),
+        entry('lightningcss-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('lightningcss-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('sharp', '1.0.0', builds('@img/sharp-wasm32')),
+        entry('@img/sharp-wasm32', '1.0.0', { cpu: ['wasm32'] }),
+        entry('framework', '1.0.0', builds('sharp')),
+        // macOS only, any processor.
+        entry('watch', '1.0.0', builds('watch-events', 'watch-more')),
+        entry('watch-events', '1.0.0', { os: ['darwin'] }),
+        entry('watch-more', '1.0.0', { os: ['darwin'] }),
+      ]);
+    const warned = async (
+      dependencies: Record<string, string>,
+      optional = {},
+      runtimeTier: 'coi' | 'no-coi' = 'coi',
+    ) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/app', { recursive: true });
+      const manifest = { name: 'root', version: '1.0.0', dependencies };
+      await vfs.writeFile(
+        '/app/package.json',
+        JSON.stringify({ ...manifest, optionalDependencies: optional }),
+      );
+      const said: string[] = [];
+      const registry = new FakeRegistry(db(await published()));
+      const onWarning = (line: string) => said.push(line);
+      await install({ vfs, cwd: '/app', registry, runtimeTier, onWarning });
+      return said;
+    };
+    const LINE = 'lint@1.0.0 has only native builds and will not run here';
+
+    it.each([['lint'], ['user']])('is told of once, asked for as %s', async (name) => {
+      expect(await warned({ [name]: '1.0.0' })).toEqual([LINE]);
+    });
+
+    it('is cypress too, its app is native', async () => {
+      const said = 'cypress@16.7.0 has only native builds and will not run here';
+      expect(await warned({ cypress: '16.7.0' })).toEqual([said]);
+      expect(await warned({}, { cypress: '16.7.0' })).toEqual([]);
+    });
+
+    it.each([
+      ['coi', '; node:sqlite does'],
+      ['no-coi', ''],
+    ] as const)('is better-sqlite3 too, %s: %o', async (tier, instead) => {
+      const said = `better-sqlite3@13.2.0 has only native builds and will not run here${instead}`;
+      expect(await warned({ 'better-sqlite3': '13.2.0' }, {}, tier)).toEqual([said]);
+    });
+
+    it('nor is sharp on a page without isolation, where nothing requires it', async () => {
+      expect(await warned({ sharp: '1.0.0' }, {}, 'no-coi')).toHaveLength(1);
+      expect(await warned({ framework: '1.0.0' }, {}, 'no-coi')).toEqual([]);
+    });
+
+    it('is not told of where nothing requires it', async () => {
+      expect(await warned({ polite: '1.0.0' }, { lint: '1.0.0' })).toEqual([]);
+    });
+
+    it.each([['image'], ['site'], ['next'], ['watch'], ['nx'], ['yuku']])(
+      'is not what %s is, and nothing is told',
+      async (name) => {
+        expect(await warned({ [name]: '1.0.0' })).toEqual([]);
+      },
+    );
+
+    it('is not one that runs here all the same', async () => {
+      expect(await warned({ typescript: '7.1.2', '@parcel/watcher': '2.6.0' })).toEqual([]);
+      expect(await warned({ chromadb: '3.5.0' })).toEqual([]);
+      expect(await warned({ paint: 'npm:lightningcss@1.32.0' })).toEqual([]);
+      // Older than any twin: installed as npm does, refused where it loads.
+      expect(await warned({ paint: 'npm:lightningcss@1.20.0' })).toEqual([]);
+    });
   });
 });

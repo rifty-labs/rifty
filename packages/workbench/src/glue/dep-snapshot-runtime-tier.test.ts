@@ -191,77 +191,71 @@ it.each(['corrupt', 'missing', 'trace', 'identity'])(
   30_000,
 );
 
-it('refuses a COI 0.28.2 snapshot by no-COI tier before destination mutation', async () => {
-  const bytes = readFileSync(
-    new URL(
-      '../../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz',
-      import.meta.url,
-    ),
-  );
-  const files = await extractTarGz(bytes);
-  const manifest = JSON.parse(new TextDecoder().decode(files['package.json']));
-  const twin = {
-    name: 'esbuild-wasm',
-    versions: {
-      '0.28.2': {
-        ...manifest,
+/** Beside another esbuild-wasm of the project's the twin is nested in the facade, which the change of tier replaces. */
+it.each([
+  ['coi', 'no-coi', { esbuild: '^0.28.0' }],
+  ['coi', 'no-coi', { esbuild: '0.21.5', 'esbuild-wasm': '0.28.2' }],
+  ['no-coi', 'coi', { esbuild: '0.21.5', 'esbuild-wasm': '0.28.2' }],
+] as const)(
+  'a %s snapshot is applied as %s with its versions: %o',
+  async (from, to, deps) => {
+    const archives = new Map<string, Buffer>();
+    const versions: Record<string, object> = {};
+    for (const version of ['0.21.5', '0.28.2']) {
+      const bytes = readFileSync(
+        new URL(
+          `../../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-${version}.tgz`,
+          import.meta.url,
+        ),
+      );
+      const tarball = `https://snapshot-fixture.test/esbuild-wasm-${version}.tgz`;
+      archives.set(tarball, bytes);
+      versions[version] = {
+        ...JSON.parse(new TextDecoder().decode((await extractTarGz(bytes))['package.json'])),
         dist: {
-          tarball: 'https://snapshot-fixture.test/esbuild-wasm.tgz',
+          tarball,
           integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
         },
+      };
+    }
+    const twin = { name: 'esbuild-wasm', versions, 'dist-tags': { latest: '0.28.2' } };
+    const registry = new RegistryClient({
+      baseUrl: 'https://snapshot-fixture.test',
+      fetch: async (input) => {
+        const url = String(input);
+        const bytes = archives.get(url);
+        if (bytes) return new Response(new Uint8Array(bytes));
+        return Response.json(url.endsWith('-wasm') ? twin : triggerPackument('esbuild', twin));
       },
-    },
-    'dist-tags': { latest: '0.28.2' },
-  };
-  const registry = new RegistryClient({
-    baseUrl: 'https://snapshot-fixture.test',
-    fetch: async (input) => {
-      const url = String(input);
-      if (url.endsWith('.tgz')) return new Response(new Uint8Array(bytes));
-      return Response.json(url.endsWith('-wasm') ? twin : triggerPackument('esbuild', twin));
-    },
-  });
-  const source = createMemoryFs();
-  source.fsSync.mkdirSync('/source', { recursive: true });
-  const packageJson = JSON.stringify({ name: 'snapshot', dependencies: { esbuild: '^0.28.0' } });
-  source.fsSync.writeFileSync('/source/package.json', new TextEncoder().encode(packageJson));
-  const installed = await install({
-    vfs: source.vfs,
-    cwd: '/source',
-    registry,
-    runtimeTier: 'coi',
-  });
-  await finalizePackageInstallFiles({ root: '/source', fs: source.fsSync });
-  const snapshot = buildDepSnapshot(source.fsSync, '/source', {
-    templateId: 'tier',
-    deps: { esbuild: '^0.28.0' },
-    packages: installed.packages.length,
-  });
-  const target = createMemoryFs();
-  target.fsSync.mkdirSync('/target', { recursive: true });
-  target.fsSync.writeFileSync('/target/keep', new TextEncoder().encode('keep'));
-  const options = {
-    conflict: 'overwrite' as const,
-    runtimeTier: 'no-coi' as const,
-    flush: async () => undefined,
-  };
-  const error = await prepareDepSnapshotApplication(
-    target.fsSync,
-    '/target',
-    snapshot,
-    options,
-  ).then(
-    () => null,
-    (error: { name?: string; feature?: string; message?: string }) => ({
-      name: error.name,
-      feature: error.feature,
-      message: error.message,
-    }),
-  );
-  expect(error).toMatchObject({ name: 'NotImplementedError', feature: 'esbuild.version' });
-  expect(error?.message).toMatch(/no-coi/i);
-  expect(target.fsSync.readdirSync('/target').map((entry) => entry.name)).toEqual(['keep']);
-}, 30_000);
+    });
+    const source = createMemoryFs();
+    source.fsSync.mkdirSync('/source', { recursive: true });
+    const packageJson = JSON.stringify({ name: 'snapshot', dependencies: deps });
+    source.fsSync.writeFileSync('/source/package.json', new TextEncoder().encode(packageJson));
+    const installed = await install({
+      vfs: source.vfs,
+      cwd: '/source',
+      registry,
+      runtimeTier: from,
+      onSubstitution: () => {},
+    });
+    await finalizePackageInstallFiles({ root: '/source', fs: source.fsSync });
+    const snapshot = buildDepSnapshot(source.fsSync, '/source', {
+      templateId: 'tier',
+      deps,
+      packages: installed.packages.length,
+    });
+    const { fsSync, lock } = await apply(snapshot, to);
+    const version = (path: string) =>
+      JSON.parse(new TextDecoder().decode(fsSync.readFileBytesSync(`/target/${path}/package.json`)))
+        .version;
+    const entries = Object.entries(lock.packages as Record<string, { version: string }>);
+    const installedPaths = entries.filter(([path]) => /node_modules\/esbuild(-wasm)?$/.test(path));
+    expect(installedPaths).toHaveLength('esbuild-wasm' in deps ? 3 : 2);
+    for (const [path, entry] of installedPaths) expect(version(path), path).toBe(entry.version);
+  },
+  30_000,
+);
 
 it('install claims distinguish the selected runtime policy', async () => {
   const stamps = [];
