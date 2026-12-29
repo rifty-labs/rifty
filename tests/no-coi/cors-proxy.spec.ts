@@ -17,7 +17,7 @@ test.use({
   },
   ignoreHTTPSErrors: true,
 });
-test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium streams the POST over HTTP/2');
+test.skip(({ browserName }) => browserName !== 'chromium', '--host-resolver-rules is Chromium');
 
 let home: string;
 let server: ReturnType<typeof createSecureServer>;
@@ -45,7 +45,8 @@ test.beforeAll(async () => {
     if (req.method === 'OPTIONS') return res.end();
     const { cookie, referer, authorization } = req.headers;
     seen.push(`${req.method} ${host}${path}${url.search}`);
-    if (cookie || referer || authorization) seen.push('a header of the page or a login');
+    if (path !== '/direct' && (cookie || referer || authorization))
+      seen.push('a header of the page or a login');
     if (path === '/moved') return res.writeHead(302, { location: '/cors/files.test/new' }).end();
     if (path === '/away') return res.writeHead(302, { location: '/cors/other.test/' }).end();
     if (path.startsWith('/private.git/'))
@@ -97,7 +98,7 @@ console.log(await ask(site + '/a?b=c', { headers: { cookie: 'k=v', referer: 'htt
 console.log(await get(site + '/a?b=c'));
 console.log(await ask(site + '/moved'));
 console.log(await get(site + '/moved'));
-console.log(await ask(proxy + '/site.test/a'));
+console.log(await ask(proxy + '/site.test/direct'));
 for (const send of [ask, get]) {
   console.log(await send(site + '/away'));
   console.log(await send(site + '/a', { headers: { authorization: 'Bearer t' } }));
@@ -155,9 +156,10 @@ for (const coi of [true, false])
       expect(exit, out).toBe(0);
       const refused = [
         /corsProxy\.redirect.*https:\/\/other\.test/,
-        /corsProxy\.credentials.*https:\/\/site\.test/,
-        /corsProxy\.method.*DELETE https:\/\/site\.test/,
-        /https:\/\/unlisted\.test.*corsProxy|unlisted\.test/,
+        // Straight to a site that nobody finds.
+        /https:\/\/site\.test.*`corsProxy` for this site only reads, and takes no login/,
+        /https:\/\/site\.test.*`corsProxy` for this site only reads, and takes no login/,
+        /https:\/\/unlisted\.test.*there is the host's `corsProxy` option/,
       ];
       const lines = out.split('\n').filter((line) => !/^\(|^$/.test(line));
       const expected = [
@@ -166,7 +168,7 @@ for (const coi of [true, false])
         '200 true https://files.test/new files.test/new',
         '200 files.test/new',
         // Asked by the program itself, the proxy is a site as any other.
-        `200 false ${corsProxy.url}site.test/a site.test/a`,
+        `200 false ${corsProxy.url}site.test/direct site.test/direct`,
         ...refused,
         ...refused,
       ];
@@ -178,7 +180,7 @@ for (const coi of [true, false])
       const away = ['GET site.test/away', 'GET other.test/'];
       expect(seen).toEqual([
         ...['GET site.test/a?b=c', 'GET site.test/a?b=c', ...moved, ...moved],
-        ...['GET site.test/a', ...away, ...away],
+        ...['GET site.test/direct', ...away, ...away],
       ]);
 
       seen.length = 0;
@@ -191,12 +193,12 @@ for (const coi of [true, false])
       ]);
       const push = await run('git -C copy push origin main:other');
       expect(push.exit).not.toBe(0);
-      expect(push.out).toContain('corsProxy.method');
+      expect(push.out).toContain('only reads, and takes no login');
       // git gives the login once it is asked for.
       seen.length = 0;
       const login = await run('git ls-remote https://me:key@site.test/private.git');
       expect(login.exit).not.toBe(0);
-      expect(login.out).toContain('corsProxy.credentials');
+      expect(login.out).toContain('RIFTY_GIT_CORS_PROXY');
       expect(login.out).not.toContain('key');
       const unlisted = await run('git ls-remote https://unlisted.test/repo.git');
       expect(unlisted.exit).not.toBe(0);

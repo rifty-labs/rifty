@@ -167,10 +167,10 @@ export function createTwinPreparation(
     if (!hints.length) return { catalogue: [], results: [] };
     const { loadTwinDelivery } = await import('@riftydev/npm-client/internal');
     const { BROWSER_TWINS: catalogue, createTwinDelivery } = await loadTwinDelivery();
-    if (!deliver && config) {
+    const { origin, base } = config ? JSON.parse(config) : {};
+    if (!deliver && origin) {
       const { twinRegistry } = await import('../glue/registry-fetch.ts');
       if (group !== pending || config !== configured) return { catalogue, results: [] };
-      const { origin, base } = JSON.parse(config);
       deliver ??= createTwinDelivery({
         fs: store,
         host,

@@ -584,10 +584,12 @@ The option has no default. The proxy
 
 - answers with the site's status, headers and body, and the CORS headers if it is not on the page's origin;
 - writes a `Location` to `https://<host>/<path>` as `<url>/<host>/<path>`;
-- refuses hosts not on its own list: anyone can call it, not only rifty.
+- refuses hosts not on its own list: anyone can call it, not only rifty;
+- sends a `User-Agent` (`api.github.com` wants one);
+- on the page's own origin adds `content-security-policy: sandbox`: a page of another site must not run as yours.
 
-Only reads go there: `GET`, `HEAD`, a git fetch. `Authorization`, cookies and the referrer never do. For a private
-repository use `RIFTY_GIT_CORS_PROXY`, which goes first. See ADR-0742.
+Only reads go there: `GET`, `HEAD`, a git fetch. Other requests, and one with `Authorization`, go straight to the site;
+cookies and the referrer never leave. For a private repository use `RIFTY_GIT_CORS_PROXY`, which goes first. See ADR-0742.
 
 ## Git over a CORS proxy
 

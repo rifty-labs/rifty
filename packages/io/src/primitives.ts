@@ -85,6 +85,7 @@ export {
 export {
   answeredAddress,
   corsProxyAddress,
+  corsProxyHint,
   corsProxyOption,
   installCorsProxy,
   throughCorsProxy,

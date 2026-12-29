@@ -37,6 +37,7 @@ export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/tab-memory.ts',
   'packages/io/src/port-table.ts',
   'packages/io/src/host-fetch.ts',
+  'packages/io/src/cors-proxy.ts',
   'packages/io/src/util/cpu-time.ts',
   'packages/io/src/preview-protocol.ts',
   'packages/io/src/loopback-host.ts',

@@ -2,6 +2,7 @@ import {
   NotImplementedError,
   answeredAddress,
   corsProxyAddress,
+  corsProxyHint,
   fetchNodeNetwork,
 } from '@riftydev/io';
 
@@ -87,11 +88,10 @@ export async function fetchHttp(
       throw new NotImplementedError('http.registry.redirect', target.href);
     // Chromium does not distinguish a CORS refusal from other network failures.
     if (error instanceof TypeError && !error.cause) {
-      const hint =
-        !mapped && !proxied && target.protocol === 'https:'
-          ? " (for a site that allows no other there is the host's `corsProxy` option)"
-          : '';
-      throw new TypeError(`${target.origin}: ${error.message}${hint}`, { cause: error });
+      const hint = mapped || proxied ? '' : corsProxyHint(target);
+      throw new TypeError(`${target.origin}: ${error.message}${hint && ` (${hint})`}`, {
+        cause: error,
+      });
     }
     throw error;
   }

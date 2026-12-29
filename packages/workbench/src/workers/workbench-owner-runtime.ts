@@ -52,7 +52,7 @@ import {
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
-import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { hostRoutes, installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createNpmInstalls } from './npm-install-route.ts';
 import { installOwnerChildCommands } from './owner-child-commands.ts';
 import { endWorkbenchOwner } from './owner-end.ts';
@@ -346,21 +346,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   });
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
-  const registry =
-    config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
-      ? {
-          origin: config.packageAcquisition.registryOrigin,
-          base: config.packageAcquisition.registryUrl,
-        }
-      : undefined;
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
     ...(npmImageUrl && { npmImageUrl, npmImageMode }),
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
-    ...(registry || config.corsProxy
-      ? { httpRegistry: JSON.stringify({ ...registry, corsProxy: config.corsProxy }) }
-      : {}),
+    httpRegistry: hostRoutes(config),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
 

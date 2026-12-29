@@ -6,12 +6,13 @@ import {
   configureNodeEntryWorker,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { type NpmImageMode, validateNpmImageMode } from '../glue/npm-image-mode.ts';
+import type { WorkbenchOwnerBootConfig } from '../workbench/owner-protocol.ts';
 
 export interface NodeWorkerRuntimeConfig {
   readonly kernelWorkerUrl: string;
   readonly nodeEntryWorkerUrl: string;
   readonly sqliteWasmUrl?: string;
-  readonly httpRegistry?: string;
+  readonly httpRegistry?: string | undefined;
   readonly npmImageUrl?: string;
   readonly npmImageMode?: NpmImageMode;
 }
@@ -140,6 +141,18 @@ export function readNodeWorkerRuntimeConfigFromProcess(
   owner: string,
 ): NodeWorkerRuntimeConfig {
   return readNodeWorkerRuntimeConfig(proc.env, owner);
+}
+
+/** The registry and the proxy a host names, as its realms install them. */
+export function hostRoutes({
+  packageAcquisition: acquisition,
+  corsProxy,
+}: Pick<WorkbenchOwnerBootConfig, 'packageAcquisition' | 'corsProxy'>): string | undefined {
+  const registry =
+    acquisition.mode === 'registry' && acquisition.registryOrigin
+      ? { origin: acquisition.registryOrigin, base: acquisition.registryUrl }
+      : undefined;
+  return registry || corsProxy ? JSON.stringify({ ...registry, corsProxy }) : undefined;
 }
 
 /** Validate once, then atomically install both recursive-worker seams. */

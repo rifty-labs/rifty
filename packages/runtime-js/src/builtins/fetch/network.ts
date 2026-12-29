@@ -7,6 +7,7 @@ import {
   answeredAddress,
   browserGlobals,
   corsProxyAddress,
+  corsProxyHint,
   exchangeOver,
   isLoopbackUrl,
   primordials,
@@ -308,8 +309,6 @@ function browserSignal(signal: AbortSignal): AbortSignal {
   return own.signal;
 }
 
-const CORS_PROXY_HINT = ". For a site that allows no other there is the host's `corsProxy` option";
-
 /** Node's words for a URL that names no site. */
 const NO_SITE: Readonly<Record<string, string>> = {
   'about:': 'about scheme is not supported',
@@ -334,9 +333,10 @@ function noAnswer(
     asked && (asked.redirect === 'error' || asked.integrity)
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
+  const hint = corsProxyHint(url);
   const why = proxied
     ? `no answer for ${url.origin} came through the host's proxy (\`corsProxy\`)${own}; the browser does not say why`
-    : `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which${url.protocol === 'https:' ? CORS_PROXY_HINT : ''}`;
+    : `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which${hint && `; ${hint}`}`;
   owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
   return new Error(why);
 }

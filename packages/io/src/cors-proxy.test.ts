@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   answeredAddress,
   corsProxyAddress,
+  corsProxyHint,
   corsProxyOption,
   installCorsProxy,
 } from './cors-proxy.ts';
@@ -34,6 +35,7 @@ describe('the option', () => {
     [{ url: '/cors', origins: [] }, /corsProxy\.origins/],
     [{ url: '/cors', origins: ['http://github.com'] }, /corsProxy\.origins/],
     [{ url: '/cors', origins: ['https://github.com/a'] }, /corsProxy\.origins/],
+    [{ url: '/cors', origins: ['https://*.github.com'] }, /corsProxy\.origins/],
     [{ url: '/cors', origins: ['https://me@github.com'] }, /corsProxy\.origins/],
     [null, /corsProxy\.url/],
   ])('refuses %j', (value, message) => {
@@ -61,7 +63,7 @@ describe('a request', () => {
     expect(address('https://github.com/a?#part')).toBe('https://play.example/cors/github.com/a?');
     expect(address('https://github.com/a/b.git/git-upload-pack', 'POST')).toMatch(/upload-pack$/);
   });
-  it('only reads, and is given no login', () => {
+  it('that is no read, or carries a login, goes straight to its site', () => {
     install();
     for (const [url, method] of [
       ['https://github.com/a', 'POST'],
@@ -69,11 +71,14 @@ describe('a request', () => {
       ['https://github.com/a/b.git/git-receive-pack', 'POST'],
       ['https://github.com/a/b.git/info/refs?service=git-receive-pack', 'GET'],
     ] as const)
-      expect(() => address(url, method), url).toThrow(/corsProxy\.method/);
+      expect(address(url, method), url).toBeUndefined();
     for (const name of ['Authorization', 'proxy-authorization'])
-      expect(() => address('https://github.com/a', 'GET', [[name, 'x']])).toThrow(
-        /corsProxy\.credentials/,
-      );
+      expect(address('https://github.com/a', 'GET', [[name, 'x']])).toBeUndefined();
+    expect(corsProxyHint(new URL('https://github.com/a'))).toMatch(
+      /only reads, and takes no login/,
+    );
+    expect(corsProxyHint(new URL('https://a.example/'))).toMatch(/`corsProxy` option/);
+    expect(corsProxyHint(new URL('http://a.example/'))).toBe('');
   });
 });
 
