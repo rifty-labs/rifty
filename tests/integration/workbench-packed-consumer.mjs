@@ -334,6 +334,9 @@ async function assertExtractedWorkbench() {
     './internal/no-coi/npm-install-claims',
     './internal/no-coi/native-twins',
     './internal/no-coi/native-twins-absent',
+    './internal/no-coi/shell-absent',
+    './internal/no-coi/native-twins-part',
+    './internal/no-coi/native-twins-absent-part',
   ];
   const actualExports = Object.keys(manifest.exports ?? {}).sort();
   if (JSON.stringify(actualExports) !== JSON.stringify([...expectedExports].sort())) {
