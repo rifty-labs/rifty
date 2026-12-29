@@ -9,6 +9,8 @@
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,
   use the tab list or arrow keys.
+- Reveal the current file inside a folded directory from the Files panel.
+  Switching editors leaves manually folded directories closed.
 - Chat offers direct model setup. Agent edits reveal the running page beside
   code when temporarily folding the tree makes room. Choosing a view takes
   precedence.

@@ -227,24 +227,36 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
   }
 });
 
-test('Files marks the folder containing the active tab and lets the user expand it', async ({
+test('Files reveals the active editor on demand and respects manual folder collapse', async ({
   page,
 }) => {
   await bootProjectFiles(page);
   const src = page.getByRole('treeitem', { name: /^src\b/ });
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
-  await expect(src).toHaveAccessibleDescription('Active main.js');
-  await expect(src).toHaveText(/^src\s+Active main.js/);
-  await expect(src).toContainText('main.js', { timeout: 1500 });
-  await src.click();
+  const reveal = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
+  await expect(reveal).toContainText('src/main.js', { timeout: 1500 });
+  await expect(src).toHaveAccessibleDescription('src/main.js');
+  await reveal.press('Enter');
   const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
   await expect(main).toHaveAttribute('data-active', 'true');
+  await expect(main).toBeFocused();
+  await expect(reveal).toBeHidden();
   await src.click();
   await page.getByRole('tab', { name: /^project\.json/ }).click();
   await expect(src).toHaveAttribute('aria-expanded', 'false');
-  await expect(src).toContainText('project.json');
+  const json = page.getByRole('button', { name: 'Reveal src/project.json in Files' });
+  await expect(json).toBeVisible();
+  await expect(src).toHaveAccessibleDescription('src/project.json');
+  await src.click();
+  await expect(json).toBeHidden();
+  await expect(page.getByRole('treeitem', { name: /^project\.json/ })).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+  await src.click();
   await page.getByRole('treeitem', { name: /^README\.md/ }).click();
-  await expect(src).not.toContainText('project.json');
+  await expect(json).toBeHidden();
+  await expect(src).not.toHaveAttribute('aria-describedby');
 });
 
 test('footer hints fit when starting or searching on a phone', async ({ page }) => {
@@ -396,33 +408,38 @@ test('browser details explain when export is unavailable and offer a working dow
   await expect(panel).toBeHidden();
 });
 
-test('Split keeps the whole server update above the prompt after a screen clear', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 720, height: 760 });
-  await bootProjectFiles(page);
-  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
-    timeout: 60000,
+for (const scale of [1, 1.5, 2]) {
+  test.describe(`Screen density ${scale}`, () => {
+    test.use({ deviceScaleFactor: scale });
+    test('Split keeps the whole server update above the prompt after a screen clear', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 720, height: 760 });
+      await bootProjectFiles(page);
+      await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+        timeout: 60000,
+      });
+      await page.getByTestId('editor').locator('.view-line').first().click();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.insertText('// reflow\n');
+      const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+      const update = /hmr update \/src\/main\.js\s*>/;
+      const output = async () => (await rows.allTextContents()).join('');
+      await expect.poll(output, { timeout: 30000 }).toMatch(update);
+      await page.getByRole('button', { name: 'Split editor and preview' }).click();
+      await expect(page.getByTestId('preview')).toBeInViewport();
+      await expect(rows.first()).toContainText('hmr update /src/main.js');
+      await expect.poll(output, { timeout: 2500 }).toMatch(update);
+      await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+      await expect.poll(output).toMatch(update);
+      await page.setViewportSize({ width: 390, height: 760 });
+      await expect(rows.first()).not.toContainText('main.js');
+      await expect.poll(output, { timeout: 2500 }).toMatch(update);
+      await page.setViewportSize({ width: 720, height: 760 });
+      await expect(rows.first()).toContainText('hmr update /src/main.js');
+    });
   });
-  await page.getByTestId('editor').locator('.view-line').first().click();
-  await page.keyboard.press('Control+Home');
-  await page.keyboard.insertText('// reflow\n');
-  const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
-  const update = /hmr update \/src\/main\.js\s*>/;
-  const output = async () => (await rows.allTextContents()).join('');
-  await expect.poll(output, { timeout: 30000 }).toMatch(update);
-  await page.getByRole('button', { name: 'Split editor and preview' }).click();
-  await expect(page.getByTestId('preview')).toBeInViewport();
-  await expect(rows.first()).toContainText('hmr update /src/main.js');
-  await expect.poll(output, { timeout: 2500 }).toMatch(update);
-  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
-  await expect.poll(output).toMatch(update);
-  await page.setViewportSize({ width: 390, height: 760 });
-  await expect(rows.first()).not.toContainText('main.js');
-  await expect.poll(output, { timeout: 2500 }).toMatch(update);
-  await page.setViewportSize({ width: 720, height: 760 });
-  await expect(rows.first()).toContainText('hmr update /src/main.js');
-});
+}
 
 test('copy feedback leaves the port and all preview controls exposed', async ({
   page,

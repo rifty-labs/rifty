@@ -45,7 +45,13 @@
 .rf-ai__more-models {
   margin-top: 4px;
   border-top: 1px solid var(--rf-divider);
-  padding-top: 12px;
+  padding-top: 9px;
+}
+.rf-ai__apply-hint {
+  margin-top: -5px;
+  font: 430 12px / 17px var(--rf-font-sans);
+  color: var(--rf-text-dim);
+  text-align: center;
 }
 .rf-ai__session-actions {
   padding: 0 8px 8px;

@@ -3,5 +3,5 @@
   the display in separate cursor and erase writes no longer adds blank rows.
 - After a screen clear, narrowing a terminal uses spare rows below the
   cursor to keep newly wrapped output visible. Scrolled history stays put.
-- Hosts can set xterm's `letterSpacing` and `cursorInactiveStyle` without
-  changing the default appearance.
+- Hosts can set `letterSpacing` in CSS pixels and choose xterm's
+  `cursorInactiveStyle` without changing the default appearance.

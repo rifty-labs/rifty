@@ -1,11 +1,4 @@
-/**
- * VFS file explorer (ADR-0075) — a lazy-expand tree of the workspace over the
- * main-thread `syncMirror()`. The read view is the owner-published SnapshotFs
- * (still read-only); optional create/rename/delete affordances call an
- * owner-routed async target and wait for reflect-back. A signature-gated poll
- * (no VFS change events exist) only re-reads when the visible tree actually
- * changed, so hover/scroll aren't clobbered.
- */
+/** ADR-0075. Read the mirror, send mutations to the owner. Poll only the visible tree. */
 import { dirname, joinPath } from '@riftydev/vfs';
 import {
   For,
@@ -39,7 +32,7 @@ import {
   gitStatusDecorationMaps,
 } from '../glue/git-decorations.ts';
 import type { NodeModulesCache } from '../glue/node-modules-cache.ts';
-import { FileGlyph } from './FileGlyph.tsx';
+import { FileGlyph, RevealFile } from './FileGlyph.tsx';
 import {
   type ContextMenuItem,
   type ContextMenuItemId,
@@ -124,7 +117,6 @@ export function FileExplorer(props: {
   const [edit, setEdit] = createSignal<ExplorerEditState | null>(null);
   const [editName, setEditName] = createSignal('');
   const [busy, setBusy] = createSignal(false);
-  const [, setSelectedPath] = createSignal<string | null>(null);
   const [selectedPaths, setSelectedPaths] = createSignal<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = createSignal<FileManagerClipboard | null>(null);
   const [dragging, setDragging] = createSignal<readonly string[] | null>(null);
@@ -199,20 +191,12 @@ export function FileExplorer(props: {
     setExpanded(new Set([nextRoot]));
     setEdit(null);
     setEditName('');
-    setSelectedPath(null);
     setSelectedPaths(new Set<string>());
     setClipboard(null);
     setDragging(null);
     setContextMenu(null);
     refresh();
   });
-
-  function activeChild(row: Row): string | undefined {
-    const active = props.activePath;
-    if (row.kind === 'dir' && !expanded().has(row.path) && active?.startsWith(`${row.path}/`))
-      return active.slice(row.path.length + 1);
-    return undefined;
-  }
 
   function walk(dir: string, depth: number, exp: ReadonlySet<string>, out: Row[]): void {
     let children: TreeChild[];
@@ -245,6 +229,21 @@ export function FileExplorer(props: {
     return out;
   });
   const typing = keepTyping(() => editInputEl, rows);
+  let tree!: HTMLDivElement;
+  const folded = createMemo(() => {
+    const path = props.activePath;
+    if (!path || isUnderNodeModules(path)) return;
+    return rows().find(
+      (r) => r.kind === 'dir' && !expanded().has(r.path) && path.startsWith(`${r.path}/`),
+    );
+  });
+  function reveal(path: string) {
+    const next = new Set(expanded());
+    for (let dir = dirname(path); dir !== root() && dir !== '/'; dir = dirname(dir)) next.add(dir);
+    selectSingle(path);
+    setExpanded(next);
+    queueMicrotask(() => tree.querySelector<HTMLElement>('[data-active="true"]')?.focus());
+  }
   createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());
 
   function currentSignature(): string {
@@ -306,12 +305,10 @@ export function FileExplorer(props: {
   }
 
   function selectSingle(path: string): void {
-    setSelectedPath(path);
     setSelectedPaths(new Set([path]));
   }
 
   function toggleSelection(path: string): void {
-    setSelectedPath(path);
     setSelectedPaths((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
@@ -821,7 +818,16 @@ export function FileExplorer(props: {
         </span>
       </div>
 
+      <Show when={folded() && props.activePath}>
+        {(path) => (
+          <RevealFile
+            path={path().slice(root() === '/' ? 1 : root().length + 1)}
+            onReveal={() => reveal(path())}
+          />
+        )}
+      </Show>
       <div
+        ref={tree}
         class="rf-explorer__scroll"
         role="tree"
         aria-label="Workspace files"
@@ -839,7 +845,7 @@ export function FileExplorer(props: {
                 data-kind={row.kind}
                 data-dim={row.kind === 'dir' && row.name === 'node_modules'}
                 data-active={row.kind === 'file' && props.activePath === row.path}
-                aria-describedby={activeChild(row) && 'rf-active-child'}
+                aria-describedby={folded() === row ? 'rf-active-path' : undefined}
                 data-selected={selectedPaths().has(row.path)}
                 data-cut={isCutSource(clipboard(), row.path)}
                 data-git={gitDecoration(row)?.kind}
@@ -848,7 +854,6 @@ export function FileExplorer(props: {
                 aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
                 style={{ '--rf-row-depth': row.depth }}
                 onContextMenu={(e) => openContextMenu(e, row)}
-                onFocus={() => setSelectedPath(row.path)}
                 onDragStart={(e) => startRowDrag(e, row)}
                 onDragEnd={() => setDragging(null)}
                 onDragOver={(e) => dragOverMutableTarget(e, row)}
@@ -894,13 +899,6 @@ export function FileExplorer(props: {
                   <span class="rf-row__name" data-target={row.target}>
                     {row.name}
                   </span>
-                  <Show when={activeChild(row)}>
-                    {(path) => (
-                      <span class="rf-row__child" id="rf-active-child" aria-hidden="true">
-                        <span> Active</span> {path()}
-                      </span>
-                    )}
-                  </Show>
                   <Show when={gitDecoration(row)?.badge}>
                     {(badge) => (
                       <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>

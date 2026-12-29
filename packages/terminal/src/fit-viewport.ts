@@ -9,6 +9,7 @@ import type { IDisposable, Terminal } from '@xterm/xterm';
 export function fitViewport(term: Terminal): IDisposable & { fit(): void } {
   const addon = new FitAddon();
   term.loadAddon(addon);
+  const spacing = term.options.letterSpacing ?? 0;
   let adjustedTop: number | undefined;
 
   function release() {
@@ -43,6 +44,11 @@ export function fitViewport(term: Terminal): IDisposable & { fit(): void } {
   return {
     fit() {
       if (term.buffer.active.type === 'normal') release();
+      // xterm measures tracking in physical pixels, unlike fontSize.
+      if (spacing) {
+        const dpr = term.element?.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+        term.options.letterSpacing = Math.sign(spacing) * Math.round(Math.abs(spacing) * dpr);
+      }
       addon.fit();
       adjust();
     },

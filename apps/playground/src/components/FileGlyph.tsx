@@ -24,3 +24,22 @@ export function FileGlyph(props: { name: string }) {
     </span>
   );
 }
+
+/** The active tab can point inside a deliberately collapsed directory. */
+export function RevealFile(props: { path: string; onReveal(): void }) {
+  const label = () => `Reveal ${props.path} in Files`;
+  return (
+    <button
+      type="button"
+      class="rf-reveal-file"
+      aria-label={label()}
+      title={label()}
+      onClick={props.onReveal}
+    >
+      <span>Current file</span>
+      <FileGlyph name={props.path} />
+      <span id="rf-active-path">{props.path}</span>
+      <span>Reveal</span>
+    </button>
+  );
+}

@@ -735,9 +735,13 @@ test('model setup states its required fields and keeps additional models below t
   const apply = panel.locator('button[type=submit]:visible');
   const add = panel.getByRole('button', { name: 'Add model', exact: true });
   expect((await box(add)).top).toBeGreaterThan((await box(apply)).bottom);
+  await expect(apply).toHaveAccessibleDescription('Enter a base URL and model ID to apply.');
   await expect(add).toBeDisabled();
   await panel.getByLabel('Base URL', { exact: true }).fill('/v1');
   await panel.getByLabel('Model', { exact: true }).fill('local');
+  await expect(apply).toBeEnabled();
+  await expect(apply).toHaveAccessibleDescription('Applies this setup and starts a new chat.');
+  await expect(add).toHaveAccessibleDescription('More models (optional)');
   await add.click();
   await expect(panel.getByLabel('Edit model', { exact: true })).toBeVisible();
 });

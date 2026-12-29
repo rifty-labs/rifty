@@ -167,6 +167,8 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await openPresetForLane(page, 'cli-report');
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
+  const search = await bounds(page.locator('[data-action=open-palette]'));
+  expect(Math.abs((search.left + search.right) / 2 - 512)).toBeLessThan(1);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');

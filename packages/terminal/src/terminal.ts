@@ -384,6 +384,7 @@ export interface RiftyTerminalOptions {
   theme?: ITheme;
   fontFamily?: string;
   fontSize?: number;
+  /** Extra space per cell in CSS pixels. */
   letterSpacing?: number;
   /** xterm line-height multiplier override (e.g. 19/12). Defaults to xterm's 1. */
   lineHeight?: number;

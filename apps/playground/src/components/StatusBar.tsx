@@ -139,7 +139,7 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <span>{props.exportDisabled ? 'Export · stop first' : 'Export'}</span>
+        <span>{props.exportDisabled ? 'Export when stopped' : 'Export'}</span>
       </button>
       <button
         type="button"
@@ -162,7 +162,7 @@ export function StatusBar(props: {
             <span class="rf-status__scope">
               <span>Browser </span>storage ·{' '}
             </span>
-            <span class="rf-status__durability">{durability()}</span>
+            {durability()}
           </span>
         </Show>
       </button>
