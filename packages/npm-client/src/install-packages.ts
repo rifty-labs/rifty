@@ -205,12 +205,13 @@ export function warnThreaded(
   }
 }
 
-/** They run here without: a build Next.js downloads, `yuku`'s own inside its JS, rifty's for the others. */
+/**
+ * They run here without: a build Next.js downloads, `yuku`'s own inside its JS, `chromadb`, whose
+ * command alone is native, `nx` before 16, and those rifty has its own for, under an alias too.
+ */
 const RUNS_WITHOUT: ReadonlySet<string> = new Set([
-  'next',
-  'yuku',
-  'typescript',
-  '@parcel/watcher',
+  ...['next', 'yuku', 'chromadb', 'nx'],
+  ...['typescript', '@parcel/watcher', 'esbuild', 'lightningcss'],
 ]);
 /** Their scripts download the native part or build it; nothing in the manifest says so. */
 const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);

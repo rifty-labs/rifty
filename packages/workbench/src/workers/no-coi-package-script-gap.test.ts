@@ -20,7 +20,7 @@ show(spawnSync('node-gyp-x', { ...shell, stdio: 'inherit' }));
 try { execSync('node-gyp-x --version', { stdio: 'pipe' }) } catch (error) { console.log(error.message, error.status) }`;
 
 const BLOCKS = `const { spawnSync } = require('node:child_process');
-for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v'])
+for (const line of ['echo a', 'cd none', 'if', 'none || true', 'none $A', 'A=1 none', 'none > f', 'node -v', 'yarn -v', 'time none'])
   try { console.log(line, spawnSync(line, { shell: true }).status) } catch (error) { console.log(line, error.feature) }
 // Without PATH sh looks in its own default.
 try { console.log(spawnSync('tool', { shell: true, env: {} }).status) } catch (error) { console.log('tool', error.feature) }`;
@@ -122,6 +122,7 @@ it('a synchronous child whose program is not there ends as in Node, any other is
         'none > f',
         'node -v',
         'yarn -v',
+        'time none',
         'tool',
       ]
         .map((line) => `${line} child_process.spawnSync\n`)

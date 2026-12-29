@@ -404,6 +404,17 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         // Its script downloads the app; nothing in the manifest says so.
         entry('cypress', '16.7.0'),
         entry('better-sqlite3', '13.2.0'),
+        // Its command alone is native; `nx` 15 goes on without.
+        entry('chromadb', '3.5.0', builds('chromadb-js-linux', 'chromadb-js-mac')),
+        entry('chromadb-js-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('chromadb-js-mac', '1.0.0', { cpu: ['x64'] }),
+        entry('nx', '15.9.7', builds('@nrwl/nx-linux', '@nrwl/nx-mac')),
+        entry('@nrwl/nx-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('@nrwl/nx-mac', '1.0.0', { cpu: ['x64'] }),
+        // Under another name they load through their twin.
+        entry('lightningcss', '1.32.0', builds('lightningcss-linux', 'lightningcss-mac')),
+        entry('lightningcss-linux', '1.0.0', { cpu: ['x64'] }),
+        entry('lightningcss-mac', '1.0.0', { cpu: ['x64'] }),
         entry('sharp', '1.0.0', builds('@img/sharp-wasm32')),
         entry('@img/sharp-wasm32', '1.0.0', { cpu: ['wasm32'] }),
         entry('framework', '1.0.0', builds('sharp')),
@@ -468,6 +479,8 @@ describe('install — native-dependency policy (ADR-0051)', () => {
 
     it('is not one that runs here all the same', async () => {
       expect(await warned({ typescript: '7.1.2', '@parcel/watcher': '2.6.0' })).toEqual([]);
+      expect(await warned({ chromadb: '3.5.0', nx: '15.9.7' })).toEqual([]);
+      expect(await warned({ paint: 'npm:lightningcss@1.32.0' })).toEqual([]);
     });
   });
 });

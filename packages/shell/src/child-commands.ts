@@ -236,7 +236,9 @@ function shellLookup(
 }
 
 const ONE_COMMAND = /^[ \t]*[\w./@%+,:-]+(?:[ \t]+[\w./@%+,:=-]+)*\s*$/;
-const RESERVED = new Set('if then else elif fi for while until do done case esac in'.split(' '));
+const RESERVED = new Set(
+  'if then else elif fi for while until do done case esac in time'.split(' '),
+);
 
 /** What dash says of `line`, one plain command, when this machine has no such program. */
 function lineMiss(
