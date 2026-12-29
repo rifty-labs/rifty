@@ -49,7 +49,8 @@ const CONSTANT = {
       for (const listener of listeners) listener.apply(this, args);
       return listeners.length > 0;
     }
-  };`,
+  };
+  module.exports.EventEmitter = module.exports;`,
   primordials: `const { bind, call } = Function.prototype;
   const uncurry = bind.bind(call);
   exports.FunctionPrototypeBind = uncurry(bind);
@@ -58,6 +59,9 @@ const CONSTANT = {
       if (typeof prototype[key] === 'function')
         exports[of + 'Prototype' + key[0].toUpperCase() + key.slice(1)] = uncurry(prototype[key]);`,
   process: 'module.exports = process;',
+  // glob's walker extends neither until somebody asks it for a stream.
+  stream: 'module.exports = class {};',
+  string_decoder: 'exports.StringDecoder = class {};',
   module: `exports.builtinModules = ${JSON.stringify(builtinModules)};`,
   diagnostics_channel:
     'const none = { hasSubscribers: false }; exports.channel = exports.tracingChannel = () => none;',
@@ -71,7 +75,6 @@ const ABSENT = new Set([
   '@npmcli/run-script',
   'bin-links',
   'cacache',
-  'glob',
   'npm-registry-fetch',
   'spdx-expression-parse',
   'ssri',
@@ -237,7 +240,9 @@ async function generate(modules, bundle) {
             }
             if (id in constant) return { path: id, namespace: 'constant' };
             if (builtinModules.includes(id)) return absent(`node:${id}`);
-            const found = await b.resolve(args.path, {
+            // Its main is a bundle with copies of what is here already.
+            const path = id === 'glob' ? join(modules, 'glob/dist/commonjs/index.js') : args.path;
+            const found = await b.resolve(path, {
               kind: args.kind,
               resolveDir: args.resolveDir,
               importer: args.importer,

@@ -108,6 +108,7 @@ export function createNpm(host: NpmHost): Npm {
   const npm: ArboristModules = createNpmArborist(
     (id: string) => {
       if (id === 'fs/promises') return files;
+      if (id === 'fs') return { readdir: withCallback(files.readdir), realpathSync: {} };
       if (id === 'pacote') return { manifest: picked };
       const found = HOST[id];
       if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
@@ -185,7 +186,6 @@ function showLinked(tree: ArboristNode): void {
 }
 
 const HOST: Readonly<Record<string, unknown>> = {
-  fs: {},
   // The number of cpus sets how many metadata requests are ahead; the registry client has its own limit.
   os: { homedir: () => '/', cpus: () => new Array(8) },
   url: { URL },
@@ -233,6 +233,8 @@ function explained(npm: ArboristModules, error: unknown): unknown {
   return error;
 }
 
+const no = () => false;
+
 /** `node:fs/promises` as Arborist uses it. */
 function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, string | null>) {
   const statOf = async (path: string) => {
@@ -252,6 +254,7 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
     isFile: () => stat.isFile,
     isDirectory: () => stat.isDirectory,
     isSymbolicLink: () => stat.isSymbolicLink === true,
+    ...{ isBlockDevice: no, isCharacterDevice: no, isFIFO: no, isSocket: no },
   });
   return {
     readFile: async (path: string) => {
@@ -287,6 +290,14 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
     readlink: (path: string) => vfs.readlink(path),
   };
 }
+
+/** `fs.readdir` as npm's glob calls it, which finds the members of `workspaces`. */
+const withCallback =
+  <A extends readonly unknown[], R>(read: (...args: A) => Promise<R>) =>
+  (...args: [...A, (error: unknown, result?: R) => void]) => {
+    const done = args.pop() as (error: unknown, result?: R) => void;
+    read(...(args as unknown as A)).then((result) => done(null, result), done);
+  };
 
 /** pacote's registry fetcher: the version npm takes, its manifest normalized as npm does. */
 async function registryManifest(
