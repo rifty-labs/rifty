@@ -75,9 +75,10 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/node-test/node-test.ts',
-    1,
-    'Node’s `task_queues.queueMicrotask` handed to its generated source',
+    2,
+    'Node’s `task_queues.queueMicrotask` handed to its generated source: the runtime’s part, and its type; no call',
   ],
+  ['packages/runtime-js/src/builtins/node-test/index.ts', 2, 'hands it to `node-test.ts`; no call'],
   [
     'packages/io/src/internals/bindings.ts',
     2,

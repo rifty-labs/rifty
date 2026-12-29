@@ -3,3 +3,4 @@
 - `os.uptime()` goes by the machine's clock while a program has a fake `performance.now` in place.
 - `console.time` measures with `process.hrtime(start)`, as Node; `process.hrtime(start)` borrows a second instead of a negative count of nanoseconds. `fs.utimes` takes a date made before the program replaced `Date`, and `fs.Stats` gives real ones.
 - `process.hrtime(time)` refuses what is not an array of two, as Node: it took anything.
+- `node:test` runs its tests where the program put a fake `queueMicrotask` before it first asked for the module: it waited for ever.
