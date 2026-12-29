@@ -119,7 +119,9 @@ export async function runShellProcess(
   const own =
     ctx.process?.replace || ctx.replaces
       ? undefined
-      : processes.start('sh', ctx.process?.pid, (sent) => stop.abort(sent));
+      : processes.start(ctx.executable ? 'bash' : 'sh', ctx.process?.pid, (sent) =>
+          stop.abort(sent),
+        );
   const listenInt = own ? own.listenInt : caller?.top.listen;
   const signal = ctx.signal && eitherSignal(ctx.signal, stop.signal);
   try {

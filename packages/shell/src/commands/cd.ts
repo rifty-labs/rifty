@@ -55,19 +55,22 @@ export const cd =
     if (options === undefined) return 2;
     const { physical, rest: args } = options;
     if (bash && args.length > 1) {
-      ctx.stderr.write('cd: too many arguments\n');
+      ctx.stderr.write(`${ctx.diagnosticPrefix ?? ''}cd: too many arguments\n`);
       return 2;
     }
     const back = args[0] === '-';
     const previous = back ? shell.previous(ctx) : undefined;
     const target = back ? (previous ?? (bash ? undefined : ctx.cwd)) : (args[0] ?? shell.home(ctx));
     if (target === undefined) {
-      if (bash) ctx.stderr.write(`cd: ${back ? 'OLDPWD' : 'HOME'} not set\n`);
+      if (bash)
+        ctx.stderr.write(`${ctx.diagnosticPrefix ?? ''}cd: ${back ? 'OLDPWD' : 'HOME'} not set\n`);
       return bash ? 1 : 0;
     }
     const fs = commandFileSystem(ctx);
     const failed = (error: VfsError): number => {
-      ctx.stderr.write(`cd: ${bash ? `${target}: ${strerror(error)}` : `can't cd to ${target}`}\n`);
+      ctx.stderr.write(
+        `${ctx.diagnosticPrefix ?? ''}cd: ${bash ? `${target}: ${strerror(error)}` : `can't cd to ${target}`}\n`,
+      );
       return bash ? 1 : 2;
     };
     const moved = (path: string): number => {

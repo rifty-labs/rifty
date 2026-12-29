@@ -1,9 +1,9 @@
 /** What a builtin of a line is given, and how its options are read. */
-import type { FsSync } from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { OPTIONS, optionsOf, spec } from './builtin-options.ts';
 import { type Fds, writerOf } from './fds.ts';
 import type { ShellProcesses } from './processes.ts';
-import type { Source } from './script-tree.ts';
+import type { Command, Dialect, Program, Redirect, Source, Word } from './script-tree.ts';
 import { Exit, type State } from './shell-state.ts';
 import type { ShellCommandResult } from './types.ts';
 
@@ -31,6 +31,44 @@ export interface Call {
   value(name: string): string | undefined;
   /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
   evaluate(source: Source): Promise<void>;
+}
+
+export interface RunnerHost {
+  readonly dialect: Dialect;
+  /** `$0`, and the name in the shell's own diagnostics. */
+  readonly name: string;
+  readonly fs: FsSync;
+  readonly guard?: VfsMutationGuard;
+  /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
+  special(name: string): boolean;
+  /** Throws for a command that may not run; none of its effects happened. */
+  check(name: string, args: readonly string[]): void;
+  run(call: Call): Promise<ShellCommandResult>;
+  /** `call` runs the shell's own command of that name now. */
+  runsOwn?(call: Call): boolean;
+  /** Reads the text `eval` and `.` run. */
+  parse?(source: Source): { readonly program: Program; readonly warnings: readonly string[] };
+  /** Reads `PS4`. */
+  parsePrompt?(text: string): Word;
+  /** Starts `body &`; the shell goes on. */
+  background?(
+    job: Extract<Command, { kind: 'background' }>,
+    state: State,
+    fds: Fds,
+    /** The shell itself started it, not a subshell or a pipeline's stage. */
+    main: boolean,
+    source: Source,
+  ): void;
+  /** A command's redirects are made: `fds` is what it holds from here. */
+  redirected?(redirects: readonly Redirect[], fds: Fds): void;
+  /** A pipe is read once the jobs writing to it ended too. Throws once the run is cancelled. */
+  wait?(jobs: readonly Promise<void>[]): Promise<unknown>;
+  /** Throws once the run is cancelled. */
+  checkpoint?(): void;
+  /** Ends the shell's own reads. */
+  readonly signal: AbortSignal;
+  readonly last?: boolean;
+  readonly bashProgram?: boolean;
 }
 
 export interface BuiltinHost {
