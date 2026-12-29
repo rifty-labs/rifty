@@ -23,6 +23,11 @@ nothing, as in Node's REPL; before, every timer of the line then stopped and `sl
 `node a.cjs; node b.cjs; echo $?`, `a.cjs` = `crypto.subtle.digest(…).then(() => process.nextTick(() => { throw … }))`,
 its digest done during `b`: Node `b`, 0; no-COI the report of the error and 1 (seen with `AbortSignal.timeout`, by the code the same).
 
+2026-12-29, Chromium, `tests/no-coi/no-coi-gap-writes.fault.spec.ts` (slow OPFS): after a fatal
+`worker_threads.Worker` refusal in a child's message handler, both `setImmediate` → `queueMicrotask`
+and `AbortSignal.timeout(250)` → `Promise.then` reached a JS marker before the Worker was replaced.
+Neither appended to the file. The guest's death (ADR-0651) blocks effects, not engine jobs.
+
 Open: the CommonJS case above (any native async callback — `AbortSignal.timeout`,
 `Atomics.waitAsync`, `crypto.subtle` — outliving its run). Related class:
 `no-coi-toolchain-run-builtin-state-leak` (module state shared between runs); a realm per run

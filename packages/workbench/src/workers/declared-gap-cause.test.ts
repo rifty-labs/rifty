@@ -104,6 +104,24 @@ describe('declaredGapCause', () => {
     expect(declaredGapCause(cycleA)).toBeNull();
   });
 
+  it("does not ask a guest's `Error[Symbol.hasInstance]`, which the gap class inherits", () => {
+    const gap = new NotImplementedError('package.feature');
+    const exit = Object.assign(new Error('process.exit(0)'), { code: 'RIFTY_PROCESS_EXIT' });
+    const projected: unknown[] = [];
+    try {
+      for (const answer of [true, false]) {
+        Object.defineProperty(Error, Symbol.hasInstance, {
+          value: () => answer,
+          configurable: true,
+        });
+        projected.push(declaredGapCause(exit), declaredGapCause(gap));
+      }
+    } finally {
+      Reflect.deleteProperty(Error, Symbol.hasInstance);
+    }
+    expect(projected).toEqual([null, gap, null, gap]);
+  });
+
   it('does not read a ninth cause getter after inspecting depth eight', () => {
     let reads = 0;
     const boundary = new Error('depth-eight ordinary');
