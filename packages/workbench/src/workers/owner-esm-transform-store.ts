@@ -24,10 +24,18 @@ export function createOwnerEsmTransformStore(
   const records = new Map<string, Uint8Array>();
   let bytes = 0;
   const sizeOf = (key: string, record: Uint8Array) => key.length + record.length;
+  const read = (key: string): Uint8Array | undefined => {
+    const record = records.get(key);
+    if (record === undefined) return undefined;
+    records.delete(key);
+    records.set(key, record);
+    return record;
+  };
   return {
     admit(key, record) {
       const size = sizeOf(key, record);
-      if (records.has(key) || size > maxBytes) return;
+      // A held key's record stays and counts as used: a refill does not evict its own older parts.
+      if (read(key) !== undefined || size > maxBytes) return;
       for (const [oldKey, old] of records) {
         if (bytes + size <= maxBytes) break;
         records.delete(oldKey);
@@ -36,13 +44,7 @@ export function createOwnerEsmTransformStore(
       records.set(key, record);
       bytes += size;
     },
-    read(key) {
-      const record = records.get(key);
-      if (record === undefined) return undefined;
-      records.delete(key);
-      records.set(key, record);
-      return record;
-    },
+    read,
     get bytes() {
       return bytes;
     },

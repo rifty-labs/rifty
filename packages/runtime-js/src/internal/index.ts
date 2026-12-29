@@ -141,7 +141,10 @@ export { createModuleLoader } from '../module-loader/loader.ts';
 // ADR-0631: the session's ESM transform store, guest client and wire frames.
 export {
   ESM_STORE_GET,
+  ESM_STORE_MAX_FRAME,
+  ESM_STORE_MAX_RECORD,
   ESM_STORE_MIN_SOURCE,
+  ESM_STORE_PART,
   ESM_STORE_PUT,
   type EsmTransformStore,
   createEsmTransformStoreClient,

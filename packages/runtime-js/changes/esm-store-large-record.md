@@ -1,0 +1,1 @@
+- The second and later runs of a CLI in a session reuse the rewrite of an ES module whose stored plan is over 960 KiB, up to 7 MiB: a current `pnpm` (11.28, 11.29) starts about a second sooner from its second command on. Such a plan was dropped and every run rewrote the module again.
