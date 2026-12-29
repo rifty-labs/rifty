@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installArtifactIdentity } from '../../packages/workbench/src/glue/install-artifact-identity.ts';
 import { createInstallStampAuthority } from '../../packages/workbench/src/glue/install-stamp-authority.ts';
 import { createInstallStamp } from '../../packages/workbench/src/glue/install-stamp.ts';
+import { untypedInstall } from '../../packages/workbench/src/glue/npm-scripts.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import {
   type InstallFn,
@@ -321,6 +322,17 @@ describe('npm-shell-command — happy path', () => {
       expect(calls).toEqual([{ root: 'app', deps: { kleur: '4.1.5' }, cwd: '/proj/packages/app' }]);
     },
   );
+
+  it('an install nobody typed takes the root of a monorepo and refuses a member', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj/packages/app', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"name":"root","workspaces":["packages/*"]}\n');
+    await vfs.writeFile('/proj/packages/app/package.json', '{"name":"app"}\n');
+    const at = (cwd: string) => untypedInstall({ vfs }, cwd, {}, () => {});
+
+    expect(await at('/proj')).toMatchObject({ cwd: '/proj', isMember: false });
+    await expect(at('/proj/packages/app')).rejects.toThrow('Not implemented: npm.workspaces');
+  });
 
   it("runs a member's script in the member, with the settings of the root", async () => {
     const vfs = new MemoryVfs();

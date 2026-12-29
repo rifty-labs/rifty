@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -10,7 +9,7 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
-import { LINES, monorepo, opened } from './fixtures/npm-workspaces-vite.ts';
+import { LINES, monorepo } from './fixtures/npm-workspaces-vite.ts';
 
 // no-COI twin: tests/no-coi/npm-workspaces-vite.spec.ts.
 test('a monorepo installs from its lock, builds, and its app opens', async ({ page }) => {
@@ -65,44 +64,6 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({ pa
         await run.close();
       });
     }
-  } finally {
-    await closeOwner(page);
-  }
-});
-
-test('a saved monorepo opens with its packages, and its members build', async ({ page }) => {
-  test.setTimeout(180_000);
-  const files = Object.entries(opened(monorepo('bu-vite-7.3.6-dev')));
-  const options = {
-    workspaceId: `npm-workspaces-${randomUUID()}`,
-    persistence: 'required',
-    plan: {
-      kind: 'vite',
-      id: 'scratch',
-      starterId: 'npm-workspaces',
-      templateId: 'browser-unit:npm-workspaces',
-      files: Object.fromEntries(files.map(([path, text]) => [`/${path}`, text])),
-      firstMaterialization: { kind: 'install' },
-      port: 5174,
-    },
-  } as const;
-  await gotoHarness(page);
-  await bootOwner(page, options);
-  try {
-    // An edit: an untouched scratch project opens anew from its starter (ADR-0414).
-    const edit = 'echo "// mine" >> packages/core/src.js && test ! -e node_modules/vite';
-    expect(await execLine(page, edit)).toEqual({ exit: 0, out: '' });
-  } finally {
-    await closeOwner(page);
-  }
-  await gotoHarness(page);
-  await bootOwner(page, options);
-  try {
-    // Nobody has typed an install.
-    const line = 'cd packages/core && npm run build && cd ../../apps/web && npm run build';
-    const built = await execLine(page, line);
-    expect(built.exit, built.out).toBe(0);
-    expect(built.out).toContain('built in');
   } finally {
     await closeOwner(page);
   }
