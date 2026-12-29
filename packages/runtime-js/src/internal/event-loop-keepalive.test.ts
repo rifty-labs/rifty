@@ -178,6 +178,27 @@ describe('event-loop keepalive', () => {
     await expect(p).rejects.toThrow(/exceeded keepalive drain cap/);
   });
 
+  it('awaitDrain counts its cap from the last moment nothing held the loop', async () => {
+    ref();
+    let t = 0;
+    const queue: Array<() => void> = [];
+    const p = awaitDrain({ capMs: 10, scheduleMacrotask: (cb) => queue.push(cb), now: () => t });
+    for (t = 8; t < 80; t += 8) {
+      // One await ends, the next begins, in one task: no tick sees 0.
+      unref();
+      ref();
+      queue.shift()!();
+    }
+    // The last such moment was at 72. A hold that comes and goes beside one that stays is none.
+    for (; t <= 88; t += 8) {
+      ref();
+      unref();
+      queue.shift()!();
+    }
+    await expect(p).rejects.toThrow(/exceeded keepalive drain cap \(10ms\).*\(1 active ref/);
+    expect(queue).toEqual([]);
+  });
+
   it('awaitDrain has no cap of its own', async () => {
     ref();
     let t = 0;

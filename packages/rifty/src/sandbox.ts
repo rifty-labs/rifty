@@ -33,7 +33,12 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
-import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
+import {
+  flushBeforeRestart,
+  markAccounted,
+  markCrashed,
+  restartBusyError,
+} from './sandbox-restart.ts';
 import {
   bootServiceWorker,
   connectChildBridge,
@@ -561,7 +566,8 @@ async function bootToolchainSandbox(
     const target = current;
     if (pendingWrites > 0) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
-    const flushed = flushBeforeRestart(target, target.close());
+    target.close();
+    const flushed = flushBeforeRestart(target);
     const end = (landed: boolean): SandboxDisposeReport => {
       target.dispose();
       return { unflushedWrites: unflushedMarker || !landed };
@@ -615,15 +621,19 @@ async function bootToolchainSandbox(
       if ('stop' in operation && (operation.forget !== false || !residentEnded))
         residentRequest = null;
 
-      const currentActivation = current.snapshotToolchainState();
-      if (currentActivation !== null) activation = currentActivation;
-      if (pendingWrites > 0) unflushedMarker = true;
-      previews.clear();
-      detachCurrent();
-      events.emit({ type: 'exit', reason: 'reset' });
-      if (pendingWrites > 0) unflushedMarker = true;
-      live(); // an exit listener may have disposed
-      current.dispose();
+      try {
+        if (pendingWrites > 0) unflushedMarker = true;
+        const currentActivation = current.snapshotToolchainState();
+        if (currentActivation !== null) activation = currentActivation;
+        previews.clear();
+        detachCurrent();
+        events.emit({ type: 'exit', reason: 'reset' });
+        if (pendingWrites > 0) unflushedMarker = true;
+        live(); // an exit listener may have disposed
+      } finally {
+        letGo(current); // the Worker may have ended with its flush: nothing answers any more
+        markAccounted(current);
+      }
       closeChildBridge();
 
       current = spawn();
