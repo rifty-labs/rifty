@@ -18,7 +18,11 @@ export default {
         };
         const load = (name) => { read(name); };
         const main = (name) => { load(name); };
-        for (const name of ['statSync', 'readFileSync', 'openSync', 'rmSync']) main(name);
+        const all = () => {
+          for (const name of ['statSync', 'readFileSync', 'openSync', 'rmSync', 'opendirSync']) main(name);
+        };
+        all();
+        fs.promises.stat('d').then(all);
         const dir = fs.opendirSync('d');
         const entry = dir.readSync();
         dir.closeSync();
