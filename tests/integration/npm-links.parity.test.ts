@@ -34,6 +34,10 @@ type Files = Readonly<Record<string, string | object>>;
 const REGISTRY: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   leaf: { '1.0.0': {}, '2.0.0': { bin: { leaf: 'index.js' } } },
   tool: { '1.0.0': { dependencies: { leaf: '1.0.0' } } },
+  kit: {
+    '1.0.0': { dependencies: { leaf: '1.0.0' }, optionalDependencies: { opt: '1.0.0' } },
+  },
+  opt: { '1.0.0': {} },
   a: { '3.0.0': { bin: { a: 'index.js' } } },
   bcrypt: { '5.1.1': {}, '6.0.0': {} },
   bcryptjs: { '2.4.3': {}, '3.0.3': {} },
@@ -509,29 +513,6 @@ describe('the members of `workspaces`', () => {
     ],
   ])('%s', ROW, (_, steps) => expectSameAsNpm(steps));
 
-  it('`ci` goes on where the lock lacks what a package of a member needs', ROW, async () => {
-    const disks: Disk[] = [];
-    let lock = '';
-    for (const host of [await onNode(), onRifty()]) {
-      const files = {
-        ...app({ workspaces: ['packages/*'] }),
-        ...member('packages/a', 'a', { dependencies: { tool: '1.0.0' } }),
-      };
-      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
-      if (!lock) {
-        expect(await host.npm('install')).toBeNull();
-        const { packages, ...rest } = JSON.parse((await host.disk())['app/package-lock.json']!);
-        const { 'node_modules/leaf': _, ...kept } = packages;
-        lock = JSON.stringify({ ...rest, packages: kept });
-      }
-      await host.write('app/package-lock.json', lock);
-      expect(await host.npm('ci')).toBeNull();
-      disks.push(await host.disk());
-    }
-    expect(disks[1]).toEqual(disks[0]);
-    expect(disks[1]).not.toHaveProperty('app/node_modules/leaf/package.json');
-  });
-
   it("two of one name are refused in npm's words", ROW, async () => {
     for (const host of [await onNode(), onRifty()]) {
       const files = {
@@ -545,6 +526,36 @@ describe('the members of `workspaces`', () => {
       );
       expect(await host.disk()).not.toHaveProperty('app/package-lock.json');
     }
+  });
+});
+
+// npm reads a lock along its edges, and goes through no link: what is missing beyond one stays so.
+describe('a lock that lacks what a package below a link needs', () => {
+  const directory = { version: '1.0.0', dependencies: { kit: '1.0.0' } };
+  it.each(
+    (['ci', 'install'] as const).flatMap((command) =>
+      ['leaf', 'opt'].flatMap((lacks) =>
+        [
+          ['a directory', { dependencies: { a: 'file:libs/a' } }] as const,
+          ['a member', { workspaces: ['libs/*'] }] as const,
+        ].map(([of, fields]) => [command, lacks, of, fields] as const),
+      ),
+    ),
+  )('%s without %s, of %s', ROW, async (command, lacks, _, fields) => {
+    const files = { ...app(fields), ...member('libs/a', 'a', directory) };
+    const [theirs, ours] = [await onNode(), onRifty()];
+    for (const host of [theirs, ours])
+      for (const [path, content] of Object.entries(files)) await host.write(path, textOf(content));
+    expect(await theirs.npm('install')).toBeNull();
+    const lock = JSON.parse((await theirs.disk())['app/package-lock.json']!);
+    delete lock.packages[`node_modules/${lacks}`];
+    await theirs.remove('app/node_modules');
+    for (const host of [theirs, ours]) {
+      await host.write('app/package-lock.json', JSON.stringify(lock, null, 2));
+      expect(await host.npm(command)).toBeNull();
+    }
+    expect(await ours.disk()).toEqual(await theirs.disk());
+    expect(await ours.disk()).not.toHaveProperty(`app/node_modules/${lacks}/package.json`);
   });
 });
 
