@@ -25,6 +25,8 @@ const upstreamFiles = [
   'esbuild.wasm',
 ];
 
+/** They start no child. */
+const CHILDLESS = new Set(['auto-select-family.cjs', 'tls-classes.cjs', 'dns-resolve-failure.cjs']);
 const cases: {
   entry: string;
   persistence: 'preferred' | 'ephemeral';
@@ -222,7 +224,9 @@ for (const {
         for await (const name of top.keys()) if (name === '.rifty-child-replies') return true;
         return false;
       });
-      expect(byFile).toBe(browserName === 'chromium' && !serviceWorker && !wrapper);
+      expect(byFile).toBe(
+        browserName === 'chromium' && !serviceWorker && !wrapper && !CHILDLESS.has(entry),
+      );
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',
