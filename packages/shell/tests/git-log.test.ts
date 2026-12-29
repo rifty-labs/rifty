@@ -73,6 +73,8 @@ it.each([
   [['side..topic']],
   [['topic..side']],
   [['HEAD~2..']],
+  [['--follow']],
+  [['--follow', '--', 'a']],
   [['--', 'a']],
   [['-n', '1', '--', 'a']],
   [['side..HEAD', '--', 'b']],
@@ -89,7 +91,7 @@ it('git log names the branches on a terminal, as git does with --decorate', asyn
   expect(await rifty('log')).toEqual(oracle('log'));
 });
 
-it.each([...['--graph', '-p', '--follow', '--since=1.day', '--author=x', '--grep=x']])(
+it.each([...['--graph', '-p', '--since=1.day', '--author=x', '--grep=x']])(
   'git log %s is refused by name',
   async (option) => {
     const { rifty } = await merged();

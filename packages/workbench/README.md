@@ -15,6 +15,13 @@ terminal, and preview operations.
 - `no-coi-toolchain-worker` — one-Worker SDK exact-manifest/install-bin entry
   for explicit shared-memory-free mode; package identity is not policy.
   Install/activation code loads on first install or restore.
+- `internal/no-coi/*` — internal (no public promise; ADR-0622): the no-COI parts a
+  composition imports. `worker` (`startNoCoiWorker({ owner, child })`, the dispatch
+  stock's entry calls), `owner` (`startNoCoiOwner`, the composition's types),
+  `program` (the program core), `shell`, `project-command`, `npm-install`,
+  `npm-install-claims`, `native-twins`, and its absence `native-twins-absent`
+  (the owner's `twins` and the child's twin hook). A tsup graph of their own
+  (`tsup.parts.config.ts`): they share no `dist` file with the entries above.
 
 Controllers, owner transports, worker protocols, and `src/internal/*` are not
 public. Browser hosts supply Worker, Service Worker, and WASM URLs; package code
