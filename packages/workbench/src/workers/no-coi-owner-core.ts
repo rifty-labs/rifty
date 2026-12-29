@@ -570,7 +570,9 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       );
       activeCommand.installs = installs;
       controller.signal.addEventListener('abort', installs.programs.stop, { once: true });
-      const flush = async () => {
+      const flush = async (terminalGap = false) => {
+        // Already dead: force must not replace the gap with a second flush's cancellation.
+        if (terminalGap && activeCommand) activeCommand.force = () => {};
         // What a stopped one puts back is part of what is kept.
         await installs?.programs.close();
         return checkedRuntimeFsFlush(flushProject);
