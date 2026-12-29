@@ -7,7 +7,7 @@ import { installMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
-import { ENV, Repo, native, older, root, save, state } from './_host-git.ts';
+import { ENV, Repo, load, native, older, root, save, state } from './_host-git.ts';
 
 /**
  * Before: a clone of `main`, `side` and `branches`, then `setup`; the server's `main` and `side` go on;
@@ -26,6 +26,8 @@ interface Row {
   first?: string[];
   later?: string[];
   linked?: string;
+  /** Every ref here in `packed-refs`. */
+  packed?: true;
   /** At the end of `.git/config`. */
   config?: string;
   setup: string[];
@@ -180,6 +182,23 @@ const ROWS: Record<string, Row> = {
     setup: ['tag mine', ...MAPS(TRACKED, '+refs/tags/*:refs/tags/*')],
     lines: ['fetch --prune'],
   },
+  'pruned: a tag the server has, under a line for some branches into tags': {
+    first: ['tag v1'],
+    setup: MAPS(TRACKED, '+refs/heads/v*:refs/tags/v*'),
+    lines: ['fetch --prune'],
+  },
+  'pruned: a tag in the way of a branch, under a line for all branches into tags': {
+    first: ['tag v1'],
+    setup: MAPS('+refs/heads/*:refs/tags/*'),
+    later: ['branch v1/x'],
+    lines: ['fetch --prune --tags'],
+  },
+  'tags pruned: one a branch of the server feeds stays': {
+    first: ['branch v1 HEAD'],
+    setup: [...MAPS(TRACKED, '+refs/heads/v*:refs/tags/v*'), 'fetch'],
+    packed: true,
+    lines: ['fetch --prune --prune-tags'],
+  },
   'pruned: the current branch where the server has none such': {
     setup: ['checkout -b feature', 'commit --allow-empty -m mine', ...MAPS(MIRROR)],
     lines: ['fetch --prune'],
@@ -300,7 +319,7 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
     '%s',
     async (
       name,
-      { branches = [], first = [], later = [], linked, config = '', setup, still, lines },
+      { branches = [], first = [], later = [], linked, config = '', setup, still, packed, lines },
     ) => {
       const at = `into${Object.keys(ROWS).indexOf(name)}`;
       const up = new Repo(join(root, at));
@@ -330,6 +349,14 @@ describe.runIf(gitHttpBackendAvailable())('fetch into local branches', () => {
           '/r/.git/config',
           encode(new TextDecoder().decode(ownConfig) + config),
         );
+        if (packed) {
+          new Repo(host).git('pack-refs', '--all');
+          // rifty has no `git pack-refs`: git packs a copy of its repository.
+          save('/r', `${back}-packed`);
+          new Repo(`${back}-packed`).git('pack-refs', '--all');
+          syncMirror().rmSync('/r', { recursive: true });
+          load(`${back}-packed`, '/r');
+        }
         if (linked) {
           new Repo(host).git('worktree', 'add', '-q', `${host}-w`, linked);
           // rifty has no `git worktree`: what git's leaves here.
