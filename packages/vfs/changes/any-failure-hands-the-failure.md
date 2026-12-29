@@ -1,0 +1,1 @@
+- `PersistFailureReport.anyFailure` hands its predicate the failure beside the path.
