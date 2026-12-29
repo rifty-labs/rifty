@@ -1,1 +1,0 @@
-- `createTwinDelivery`: `flush` answers saved, unsettled or refused with the reason; `settled` lets it take away a cache the disk refuses later (ADR-0614).

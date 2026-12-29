@@ -100,8 +100,7 @@ export function installProjectTwins(
       createTwinDelivery({
         fs: authority,
         cachePrefix: twinPrefix(projectRoot),
-        flush: async (dir) => twinSave(await authority.flush(), (path) => contains(dir, path)),
-        settled: () => authority.fence?.() ?? Promise.resolve(),
+        flush: twinSave(authority, twinPrefix(projectRoot)),
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),
       }),

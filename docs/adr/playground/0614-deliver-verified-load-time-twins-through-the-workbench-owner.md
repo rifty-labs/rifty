@@ -119,15 +119,11 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
 
 - 2026-12-29: a write still going on past its report time is not a refusal. `flush()` lists it among the failures after 30 s
   (ADR-0358). On a busy persistent project (`pnpm install` of Excalidraw) delivery took that for one, deleted the verified
-  package, and `esbuild`'s postinstall ended the install with 1. «Gate the mount on this version's subtree in the full
-  persistence ledger» now has three answers.
-  - Saved: as before.
-  - Unsettled (`PersistFailure.unsettled`): the package is given, its cache lands behind it. A page that ends first leaves no
-    receipt or a tree that does not match it, and the next session downloads again.
-  - Refused: as before, with the disk's reason in the error. The version is deleted, which takes it from the report and from
-    the project's next batches.
-  - Refused after the package was given: deleted too. A program finds missing what it had not read yet; the next request asks
-    again. Left in place, one refused cache closed the project at the user's first edit, and a cache too big for the disk kept
-    small files out of the batches it was carried in.
-  - Rejected: to give the package with the disk full. It needs a store beside the disk.
-
+  package, and `esbuild`'s postinstall ended the install with 1. The gate of «Gate the mount on this version's subtree in the
+  full persistence ledger» stands. It now waits for the write's real end (`fence()`), five minutes at most: what one request
+  of the download may take. Closing the project ends the wait.
+  - A refusal is as before, with the disk's reason in the error. What shared its batch, the project's own files, is written
+    again (`retryReplica`): the refusal left it unsaved until its next write.
+  - Rejected: to give the package before the disk has answered. A refusal that comes later finds the cache in use. Left there it
+    closed the project at the user's next edit and kept small files unsaved; deleted, it was gone under the program and under
+    whoever had kept its path.

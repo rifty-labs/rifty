@@ -20,8 +20,6 @@ export interface PersistFailure {
   readonly path: string;
   readonly op: 'write' | 'mkdir' | 'rm' | 'rename';
   readonly message: string;
-  /** Reported past its time, not refused: the write goes on and may still land (ADR-0358). */
-  readonly unsettled?: true;
 }
 
 /** {@link OpfsFsSync.flush} result (ADR-0358, carried from ADR-0187): the still-unhealed
@@ -41,7 +39,7 @@ export interface PersistFailureReport {
    * the OpfsFsSync backend; absent on report literals / the memory backend
    * (there the sample IS the full set), where callers fall back to `failures`.
    */
-  readonly anyFailure?: (predicate: (path: string, failure?: PersistFailure) => boolean) => boolean;
+  readonly anyFailure?: (predicate: (path: string) => boolean) => boolean;
 }
 
 /** {@link OpfsFsSync.flush} options (ADR-0359): `onProgress` observes REAL

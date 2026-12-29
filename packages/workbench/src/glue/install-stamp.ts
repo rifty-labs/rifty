@@ -16,7 +16,7 @@
  */
 
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import type { PersistFailure, PersistFailureReport, Vfs } from '@riftydev/vfs';
+import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 
@@ -193,11 +193,11 @@ export function isStampedTreeDamage(path: string, root: string): boolean {
  * beyond it would be missed and the stamp would trust a broken tree. */
 export function reportHasFailure(
   report: PersistFailureReport,
-  predicate: (path: string, failure?: PersistFailure) => boolean,
+  predicate: (path: string) => boolean,
 ): boolean {
   return report.anyFailure
     ? report.anyFailure(predicate)
-    : report.failures.some((failure) => predicate(failure.path, failure));
+    : report.failures.some((failure) => predicate(failure.path));
 }
 
 function readExactStringMap(value: unknown): Record<string, string> | null {

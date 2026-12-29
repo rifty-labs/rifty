@@ -1,5 +1,5 @@
 /**
- * A twin's cache beside the disk (ADR-0614, correction 2026-12-29): slow is not refused. The real
+ * A twin's cache beside the disk (ADR-0614, correction 2026-12-29): slow is waited for, not refused. The real
  * Scratch project over the real replica store; the native files are the supplied OS boundary.
  */
 import { readFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { definePlaygroundProject } from '../workbench/internal/playground-projec
 import { nativeReplica } from './native-replica.test-fixture.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createPlaygroundProjectAuthority } from './playground-project-authority.ts';
+import { TWIN_SAVE_TIMEOUT_MS, twinSave } from './twin-save.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
 
 const name = '@rollup/wasm-node';
@@ -153,25 +154,36 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
     },
   };
 }
-const under = (root: string) => (path: string) => `${path}/`.startsWith(`${dirname(root)}/`);
 const failed = async (fs: OpfsFsSync) => (await fs.flush()).total;
+/** The supplied report time: far over a stall of this process, whose writes are not slow. */
+const REPORT_MS = 400;
+/** Until the store has reported the held write; `work` still waits then. */
+async function pastReport(fs: OpfsFsSync, work: Promise<unknown>) {
+  let ended = false;
+  const end = () => {
+    ended = true;
+  };
+  work.then(end, end);
+  await vi.waitFor(async () => expect(await failed(fs)).toBeGreaterThan(0), {
+    timeout: 5_000,
+    interval: 20,
+  });
+  // The delivery hears of it in the same turn; a few more for its answer.
+  for (let turn = 0; turn < 20; turn++) await new Promise((next) => setImmediate(next));
+  expect(ended).toBe(false);
+}
 
-it('gives the package while the disk still writes past the report time; the cache lands later', async () => {
+it('waits for a disk that still writes past the report time', async () => {
   const files = disk();
-  const one = await page(files, 30);
+  const one = await page(files, REPORT_MS);
   one.onTarball(files.pause);
-  const path = await one.load();
-  // Past its time and not refused: the mark of the full ledger, and of no other reader's sample.
-  const report = await one.fsSync.flush();
-  expect(report.anyFailure?.((at, failure) => under(path)(at) && failure?.unsettled === true)).toBe(
-    true,
-  );
-  expect(report.anyFailure?.((_at, failure) => failure?.unsettled !== true)).toBe(false);
+  const loading = one.load();
+  await pastReport(one.fsSync, loading);
+  files.resume();
+  const path = await loading;
+  expect(await failed(one.fsSync)).toBe(0);
   const entry = `${path}/dist/native.js`;
   const bytes = one.authority.readFileBytesSync(entry);
-  files.resume();
-  await one.fsSync.fence();
-  expect(await failed(one.fsSync)).toBe(0);
   await one.edit(one.main, 'edited\n');
   await one.leave();
 
@@ -244,83 +256,110 @@ it('saves the files of a program that shared the refused batch', async () => {
   await two.leave();
 });
 
-it('takes the cache away when the refusal comes after the package was given', async () => {
-  const files = disk();
-  const one = await page(files, 30);
-  one.onTarball(files.pause);
-  const path = await one.load();
-  const entry = `${path}/dist/native.js`;
-  expect(one.authority.existsSync(entry)).toBe(true);
-  one.onTarball(() => {});
-  files.limit(1024 * 1024);
-  files.resume();
-  await vi.waitFor(() => expect(one.authority.existsSync(entry)).toBe(false));
-  // A program that has not read a file yet finds it missing; the next one asks again and is told why.
-  expect(() => one.authority.readFileBytesSync(entry)).toThrow(/ENOENT/);
-  await one.fsSync.fence();
-  expect(await failed(one.fsSync)).toBe(0);
-  await expect(one.load()).rejects.toThrow(/no room on the disk/);
-  await one.edit(one.main, 'edited\n');
-  await one.edit(one.main, 'edited twice\n');
-  files.limit(Number.POSITIVE_INFINITY);
-  expect(await one.load()).toBe(path);
-  await one.leave();
+it.each(['synced', 'not synced'] as const)(
+  'saves edits made while the disk was silent, %s, when it then refuses the cache',
+  async (kind) => {
+    const files = disk();
+    const one = await page(files, REPORT_MS);
+    const data = `${dirname(dirname(one.main))}/data.db`;
+    await one.edit(one.main, 'first\n');
+    one.authority.writeFileSync(data, encoder.encode('old'));
+    expect(await failed(one.fsSync)).toBe(0);
+    one.onTarball(() => {
+      files.pause();
+      one.authority.writeFileSync(`${dirname(one.main)}/earlier`, encoder.encode('earlier'));
+      void one.fsSync.flush();
+    });
+    const loading = one.load();
+    const refused = expect(loading).rejects.toThrow(/no room on the disk/);
+    await pastReport(one.fsSync, loading);
+    await one.edit(one.main, 'while silent\n');
+    one.authority.writeFileSync(data, encoder.encode('new'));
+    const synced =
+      kind === 'synced'
+        ? Promise.resolve()
+            .then(() => one.fsSync.syncFile(data))
+            .catch(() => {})
+        : null;
+    one.onTarball(() => {});
+    files.limit(1024 * 1024);
+    files.resume();
+    await refused;
+    await synced;
+    expect(await failed(one.fsSync)).toBe(0);
+    await one.edit(one.main, 'after\n');
+    files.limit(Number.POSITIVE_INFINITY);
+    expect(await one.load()).toContain(version);
+    await one.leave();
 
-  const two = await page(files);
-  expect(text(two.authority, two.main)).toBe('edited twice\n');
-  expect(await two.load()).toBe(path);
-  expect(two.hits).toEqual([]);
-  await two.leave();
-});
+    const two = await page(files);
+    expect(text(two.authority, data)).toBe('new');
+    expect(text(two.authority, two.main)).toBe('after\n');
+    expect(await two.load()).toContain(version);
+    expect(two.hits).toEqual([]);
+    await two.leave();
+  },
+);
 
 it('downloads again after the page ended in the middle of the write', async () => {
   const files = disk();
-  const one = await page(files, 30);
+  const one = await page(files, REPORT_MS);
   one.onTarball(files.pause);
-  const path = await one.load();
+  await pastReport(one.fsSync, one.load());
   files.drop();
   resetSyncMirror();
 
   const two = await page(files);
-  expect(two.authority.existsSync(path)).toBe(false);
-  expect(await two.load()).toBe(path);
+  const path = await two.load();
   expect(two.hits).toHaveLength(2);
+  expect(two.authority.existsSync(`${path}/dist/native.js`)).toBe(true);
   expect(await failed(two.fsSync)).toBe(0);
   await two.leave();
 });
 
-it.each(['the project closes', 'the store is taken away'] as const)(
-  'leaves no unhandled rejection when %s before the late refusal',
-  async (event) => {
-    const unhandled: unknown[] = [];
-    const heard = (reason: unknown) => unhandled.push(reason);
-    process.on('unhandledRejection', heard);
-    try {
-      const files = disk();
-      const one = await page(files, 30);
-      one.onTarball(files.pause);
-      const path = await one.load();
-      const removals = vi.spyOn(one.fsSync, 'rmSync');
-      if (event === 'the project closes') await one.closeTwins();
-      else
-        removals.mockImplementation(() => {
-          throw new DOMException('the store was closed', 'InvalidStateError');
-        });
-      files.limit(1024 * 1024);
-      files.resume();
-      await one.fsSync.fence();
-      if (event === 'the store is taken away')
-        await vi.waitFor(() => expect(removals).toHaveBeenCalled());
-      // Unhandled rejections are told after the microtasks of a turn.
-      for (let turn = 0; turn < 5; turn++) await new Promise((next) => setImmediate(next));
-      expect(unhandled).toEqual([]);
-      // A closed session touches nothing: the project's storage may be another's by now.
-      if (event === 'the project closes') expect(removals).not.toHaveBeenCalled();
-      expect(one.fsSync.existsSync(path)).toBe(true);
-      removals.mockRestore();
-      one.fsSync.closeAll();
-    } finally {
-      process.off('unhandledRejection', heard);
-    }
-  },
-);
+it('does not hold the closing of a project on a silent disk', async () => {
+  const files = disk();
+  const one = await page(files, REPORT_MS);
+  one.onTarball(files.pause);
+  const loading = one.load();
+  const refused = expect(loading).rejects.toThrow(/did not settle|closed|abort/i);
+  await pastReport(one.fsSync, loading);
+  await one.closeTwins();
+  await refused;
+  files.resume();
+  await one.fsSync.fence();
+  await one.leave();
+
+  const two = await page(files);
+  expect(text(two.authority, two.main)).toBe('seed\n');
+  await two.leave();
+});
+
+// The documented bound at its value, on the supplied clock. A real write past its time is above.
+it('gives a disk that never answers up at five minutes', async () => {
+  vi.useFakeTimers();
+  try {
+    const dir = '/projects/app/.twin+x';
+    const said = twinSave(
+      {
+        flush: async () => ({
+          total: 1,
+          failures: [{ path: `${dir}/package`, op: 'write', message: 'did not settle' }],
+        }),
+        fence: () => new Promise(() => {}),
+      },
+      '/projects/app/.twin+',
+    )(dir, new AbortController().signal);
+    expect(TWIN_SAVE_TIMEOUT_MS).toBe(300_000);
+    let answer: string | null | undefined;
+    void said.then((value) => {
+      answer = value;
+    });
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(answer).toBe('did not settle');
+  } finally {
+    vi.useRealTimers();
+  }
+});

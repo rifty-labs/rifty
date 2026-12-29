@@ -81,7 +81,7 @@ function registry(urlInMetadata = tarball) {
       cachePrefix: `${root}/.twin+`,
       flush: async (dir) => {
         await flush(dir);
-        return 'saved';
+        return null;
       },
       registry: twinRegistry(origin, route, fetcher),
       registryKey: JSON.stringify([origin, route]),
@@ -302,10 +302,10 @@ it('joins publication before permitting project removal', async () => {
     registry: twinRegistry(origin, base, fetcher),
     registryKey: base,
     async flush(dir) {
-      if (!fs.existsSync(`${dir}/.rifty-twin-ready.json`)) return 'saved';
+      if (!fs.existsSync(`${dir}/.rifty-twin-ready.json`)) return null;
       started();
       await disk;
-      return 'saved';
+      return null;
     },
   });
   const loading = expect(session.ensure(request)).rejects.toThrow(/abort|closed/i);
@@ -571,7 +571,7 @@ it.each(['stall', 'metadata', 'tarball'] as const)(
     const session = createTwinDelivery({
       fs,
       cachePrefix: `${root}/.twin+`,
-      flush: async () => 'saved',
+      flush: async () => null,
       registryKey: base,
       registry: twinRegistry(origin, base, async (url, init) => {
         if (phase === 'tarball' && !url.endsWith('.tgz')) {

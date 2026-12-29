@@ -1,22 +1,49 @@
-import type { TwinSave } from '@riftydev/npm-client/internal';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { reportHasFailure } from '../glue/install-stamp.ts';
+import type { captureTwinHost } from './no-coi-install-context.ts';
 
-/** What the full ledger says of a twin's cache (ADR-0614): a refusal before a write that still goes on. */
+/** A disk that does not move for as long as npm waits for one request holds a program no longer. */
+export const TWIN_SAVE_TIMEOUT_MS = 5 * 60_000;
+
+/** What of the store's durability a twin's cache needs. */
+export interface TwinStore {
+  readonly flush: () => Promise<PersistFailureReport | undefined>;
+  readonly fence?: (() => Promise<void>) | undefined;
+  readonly retryReplica?: ((matches: (path: string) => boolean) => void) | undefined;
+}
+
+/** What the disk says of one twin's cache (ADR-0614). `prefix`: every twin's of this store. */
 export function twinSave(
-  report: PersistFailureReport | undefined,
-  inside: (path: string) => boolean,
-): TwinSave {
-  let said: TwinSave = 'saved';
-  if (report)
-    reportHasFailure(report, (path, failure) => {
-      if (!inside(path)) return false;
-      if (!failure?.unsettled) {
-        said = { refused: failure?.message ?? 'unknown' };
-        return true;
-      }
-      said = 'unsettled';
-      return false;
+  store: TwinStore,
+  prefix: string,
+  host?: Pick<
+    ReturnType<typeof captureTwinHost>,
+    'setTimeout' | 'clearTimeout' | 'settle' | 'Promise'
+  >,
+): (dir: string, wait?: AbortSignal) => Promise<string | null> {
+  const { setTimeout, clearTimeout, Promise } = host ?? globalThis;
+  return async (dir, wait) => {
+    // One refused batch takes along what shared it: the project's own files are written again.
+    store.retryReplica?.((path) => !path.startsWith(prefix));
+    const refused = async () => {
+      const report = await store.flush();
+      const inside = (path: string) => path === dir || path.startsWith(`${dir}/`);
+      if (!report || !reportHasFailure(report, inside)) return null;
+      return report.failures.find(({ path }) => inside(path))?.message ?? 'its files are not saved';
+    };
+    const first = await refused();
+    if (first === null || !wait || wait.aborted || !store.fence) return first;
+    // `flush()` answers for a write after 30 s though it goes on (ADR-0358); the fence is its real end.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = () => {};
+    const enough = new Promise<void>((resolve) => {
+      stop = resolve;
+      timer = setTimeout(resolve, TWIN_SAVE_TIMEOUT_MS);
+      wait.addEventListener('abort', stop);
     });
-  return said;
+    await (host?.settle ?? Promise).race([store.fence(), enough]);
+    clearTimeout(timer);
+    wait.removeEventListener('abort', stop);
+    return refused();
+  };
 }

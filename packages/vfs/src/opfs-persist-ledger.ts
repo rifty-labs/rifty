@@ -22,7 +22,7 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure }] of this.failures) if (predicate(path, failure)) return true;
+        for (const path of this.failures.keys()) if (predicate(path)) return true;
         return false;
       },
     };
@@ -97,7 +97,7 @@ export class PersistLedger {
     }
     const message = err instanceof Error ? err.message : String(err);
     this.failures.set(path, {
-      failure: { path, op, message, ...(provisional ? { unsettled: true as const } : {}) },
+      failure: { path, op, message },
       operationSequence,
       subtreeSequence,
       carried: current?.carried,

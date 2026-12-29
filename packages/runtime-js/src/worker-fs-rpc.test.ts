@@ -233,27 +233,4 @@ describe('worker FS RPC', () => {
     expect(result).toMatchObject({ id: 8, ok: false, error: { code: 'ERR_INVALID_ARG_VALUE' } });
     expect(fs.existsSync('/x')).toBe(false);
   });
-
-  // The SDK's `restart()`, `stopResident()` and `dispose()` answer `unflushedWrites` from this one.
-  it.each([
-    ['still being written', { unsettled: true as const }],
-    ['refused', {}],
-  ])('a flush that leaves a write %s is not flushed', async (_what, mark) => {
-    const failure = { path: '/a', op: 'write' as const, message: 'the disk says so', ...mark };
-
-    const result = await handleWorkerFsRequest(
-      { id: 9, op: 'flush' },
-      {
-        fs: new TestFs(),
-        invalidate: () => {},
-        flush: async () => ({ total: 1, failures: [failure] }),
-      },
-    );
-
-    expect(result).toMatchObject({
-      id: 9,
-      ok: false,
-      error: { name: 'SandboxPersistenceError', effects: { persistence: 'failed' } },
-    });
-  });
 });

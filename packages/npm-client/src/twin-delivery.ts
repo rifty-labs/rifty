@@ -10,16 +10,13 @@ import { Semaphore } from './utils/semaphore.ts';
 export { BROWSER_TWINS };
 type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
-export type TwinSave = 'saved' | 'unsettled' | { readonly refused: string };
-
 interface Delivery {
   readonly host?: FetchHost;
   readonly fs: FsSync;
   readonly cachePrefix: string;
-  /** What the disk says of `dir`: saved; still being written past the report's time; or refused, and why. */
-  readonly flush: (dir: string) => Promise<TwinSave>;
-  /** All written so far has really settled, however long it takes. */
-  readonly settled?: (() => Promise<void>) | undefined;
+  /** Why the disk does not hold `dir`, `null` when it does. Until `wait` aborts a write past its time is
+   * waited for, not refused. */
+  readonly flush: (dir: string, wait?: AbortSignal) => Promise<string | null>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -165,17 +162,11 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  const refusal = (said: TwinSave) =>
-    typeof said === 'object' ? Error(`twin cache persistence failed: ${said.refused}`) : null;
-  // The program has its package. A refusal that comes only now goes from the project's report and from
-  // its next writes with the cache itself; what a program has not read yet it finds missing.
-  async function follow(key: string, dir: string) {
-    await options.settled?.();
-    if (session.signal.aborted || !refusal(await flush(dir)) || session.signal.aborted) return;
-    roots.delete(key);
-    resetVersion(fs, dir);
+  async function saved(dir: string) {
+    const refused = await flush(dir, session.signal);
+    if (refused !== null) throw Error(`twin cache persistence failed: ${refused}`);
   }
-  async function provide(key: string, rule: TwinCatalogueEntry, version: string) {
+  async function provide(rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
     const scope = await computeIntegrity(
       encode.encode(options.registryKey),
@@ -184,11 +175,13 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(options, dir, rule, version)) || refusal(await flush(dir))) {
+    if (
+      !(await verified(options, dir, rule, version)) ||
+      (await flush(dir, session.signal)) !== null
+    ) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
-      const full = refusal(await flush(dir));
-      if (full) throw full;
+      await saved(dir);
       const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
@@ -202,15 +195,13 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         fs.writeFileSync(`${root}/${path}`, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-      const said = await flush(dir);
-      const refused = refusal(said);
-      if (refused) {
+      try {
+        await saved(dir);
+      } catch (error) {
         resetVersion(fs, dir);
         await flush(dir);
-        throw refused;
+        throw error;
       }
-      // A store that is gone by then has nothing to take away, and its own writes tell of it.
-      if (said === 'unsettled') follow(key, dir).catch(() => {});
     }
     session.signal.throwIfAborted();
     return root;
@@ -232,7 +223,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     let pending = roots.get(key);
     if (!pending) {
       pending = slots
-        .run(() => provide(key, rule, version))
+        .run(() => provide(rule, version))
         .catch((error) => {
           roots.delete(key);
           throw error;

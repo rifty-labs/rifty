@@ -29,8 +29,9 @@ Readers that take any entry of the report for a refusal (`total > 0`):
 - `glue/owner-vfs-ipc.ts`, `glue/dep-snapshot-application.ts`, `glue/install-stamp-authority.ts`
 - runtime-js `worker-fs-rpc.ts` `checkedRuntimeFsFlush` (no-COI commands and receipts)
 
-`PersistFailure.unsettled` (PR #2079) tells the two apart; only twin delivery reads it. What the 30 s mean to each reader is
-not decided here.
+The ledger tells the two apart (`provisional` in `opfs-persist-ledger.ts`); its report does not. A record may also stay
+provisional after its refusal: on the files layout a refused recursive removal under a newer provisional `mkdir` of the same
+path (review of PR #2079). What the 30 s mean to each reader is not decided here.
 
 Dedup (2026-12-29): `playground/workbench-persistence-health-propagation` and `*/fault-honest-opfs-persistence` do not name it.
 
