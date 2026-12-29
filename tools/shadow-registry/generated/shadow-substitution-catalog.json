@@ -29,9 +29,9 @@
         "files": [
           {
             "path": "bin/esbuild",
-            "content": "#!/usr/bin/env node\nclass NotImplementedError extends Error {\n  constructor(feature) {\n    super(`Not implemented: ${feature}`);\n    this.name = 'NotImplementedError';\n    this.feature = feature;\n  }\n}\nthrow new NotImplementedError('esbuild.cli');\n",
-            "sha256": "d1e76833fddb0febf70bfaf8d6942286382fbb549b0722e49de997fdaa773f47",
-            "bytes": 248
+            "content": "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n",
+            "sha256": "b15a1c61c6c2e46ca36f703cce9e9fc5dfff5975777376885742666f3eac89d6",
+            "bytes": 57
           },
           {
             "path": "lib/in-place.cjs",
@@ -56,7 +56,7 @@
       "binding": {
         "adapterId": "rifty.runtime-adapter.esbuild.v1"
       },
-      "digest": "ab2987c9768e57ada39ac9cfd6d054c2d08e7ba1c7f081cd64292acebd47b73c"
+      "digest": "b529a711cf8925d1420a8be97b83d5a2b60af02c108d93068e6c488aefc38ba3"
     },
     {
       "schema": 2,
@@ -221,5 +221,5 @@
       "digest": "0d0457c71497cb34ed42618b979434bc7731b5df43f510a192223793146f3249"
     }
   ],
-  "digest": "b1e28a611fd4dafebcfd432852476203993d4ebd276a85b469db5a56941d3936"
+  "digest": "5928847ae4bd4970837e3c5106d654d383c17775742736cf7874046bcb1bafd4"
 }

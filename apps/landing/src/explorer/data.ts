@@ -99,7 +99,7 @@ export const NODES: Record<NodeId, NodeDef> = {
     label: 'esbuild JS API',
     realm: 'worker',
     compat: 'warn',
-    role: "npm esbuild@0.28.0 transform APIs use the registry-attested esbuild-wasm adapter. The esbuild CLI/bin throws NotImplementedError('esbuild.cli').",
+    role: "npm esbuild@0.28.0 transform APIs use the registry-attested esbuild-wasm adapter. The esbuild command is esbuild-wasm's own.",
   },
   vite: {
     label: 'vite dev server',

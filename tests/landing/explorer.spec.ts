@@ -123,7 +123,7 @@ test('keeps raw WASI free of SAB claims and flags the esbuild CLI gap', async ({
   await expect(page.locator('.exp-inspector .exp-ins-name')).toHaveText('esbuild JS API');
   await expect(page.locator('.exp-inspector .exp-ins-realm')).toHaveText('WORKERS');
   await expect(page.locator('.exp-inspector .exp-ins-role')).toHaveText(
-    "npm esbuild@0.28.0 transform APIs use the registry-attested esbuild-wasm adapter. The esbuild CLI/bin throws NotImplementedError('esbuild.cli').",
+    "npm esbuild@0.28.0 transform APIs use the registry-attested esbuild-wasm adapter. The esbuild command is esbuild-wasm's own.",
   );
 });
 

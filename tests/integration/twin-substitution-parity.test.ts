@@ -1090,15 +1090,15 @@ describe('real kernel worker twin entry points', () => {
   it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
     const vfs = new MemoryFsSync();
     const root = '/project/node_modules/esbuild';
-    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
+    const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.2');
     if (!recipe) throw Error('missing esbuild recipe');
     for (const { path, content } of recipe.materialization.files)
       writeText(vfs, `${root}/${path}`, content);
+    mountTarball(vfs, 'esbuild-wasm@0.28.2', '/project/node_modules/esbuild-wasm');
     const bin = `${root}/bin/esbuild`;
     expect(createTwinLookup(vfs)('/project', bin)).toEqual([]);
     const result = await host.run(vfs, bin, false, ['--version']);
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('Not implemented: esbuild.cli');
+    expect(result).toEqual({ code: 0, stdout: '0.28.2', stderr: '' });
   }, 50000);
 
   it('leaves a required installer and ESBUILD_BINARY_PATH to upstream', async () => {

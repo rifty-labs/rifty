@@ -109,6 +109,7 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   references are cut after the exit.
 - Rejected: `execFileSync` in general. The program shares the Worker that serves its child's files (ADR-0418 §5), so it would
   block its own answer (`backlog/distribution/no-coi-node-process-realm`).
+- 2026-12-29: the command is open: `bin/esbuild` runs the same untouched package's own `bin/esbuild`; the refusal `esbuild.cli` is gone.
 
 ## Amendment 2026-12-29 — the answers come by a private file (ADR-0737)
 

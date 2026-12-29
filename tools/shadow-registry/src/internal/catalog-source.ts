@@ -25,16 +25,8 @@ module.exports = esbuild;
 });
 `;
 
-export const ESBUILD_ALIAS_BIN = `#!/usr/bin/env node
-class NotImplementedError extends Error {
-  constructor(feature) {
-    super(\`Not implemented: \${feature}\`);
-    this.name = 'NotImplementedError';
-    this.feature = feature;
-  }
-}
-throw new NotImplementedError('esbuild.cli');
-`;
+/** Upstream's own command, its bytes untouched. */
+export const ESBUILD_ALIAS_BIN = "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n";
 
 export const ESBUILD_ALIAS_PACKAGE = JSON.stringify(
   {
@@ -500,7 +492,7 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
         version: '$version',
         bin: { esbuild: 'bin/esbuild' },
         files: [
-          file('bin/esbuild', "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n"),
+          file('bin/esbuild', ESBUILD_ALIAS_BIN),
           file('lib/main.cjs', "module.exports = require('esbuild-wasm');\n"),
           file(
             'package.json',

@@ -115,12 +115,7 @@
       "notes": "Exact upstream context supports Vite scan/rebuild/dispose; watch and serve remain explicit D4 loud gaps."
     }
   ],
-  "unsupportedSurfaces": [
-    {
-      "surface": "esbuild CLI/bin",
-      "notes": "The synthetic bin throws NotImplementedError('esbuild.cli'); it never reports command-not-found or runs an approximate CLI."
-    }
-  ],
+  "unsupportedSurfaces": [],
   "gaps": [
     {
       "surface": "direct initialize",

@@ -69,18 +69,9 @@ const ESBUILD_RECIPE = {
   files: [
     {
       path: 'bin/esbuild',
-      content: `#!/usr/bin/env node
-class NotImplementedError extends Error {
-  constructor(feature) {
-    super(\`Not implemented: \${feature}\`);
-    this.name = 'NotImplementedError';
-    this.feature = feature;
-  }
-}
-throw new NotImplementedError('esbuild.cli');
-`,
-      sha256: 'd1e76833fddb0febf70bfaf8d6942286382fbb549b0722e49de997fdaa773f47',
-      bytes: 248,
+      content: "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n",
+      sha256: 'b15a1c61c6c2e46ca36f703cce9e9fc5dfff5975777376885742666f3eac89d6',
+      bytes: 57,
     },
     {
       path: 'lib/in-place.cjs',
