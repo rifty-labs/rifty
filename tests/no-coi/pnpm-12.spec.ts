@@ -1,8 +1,11 @@
 /** pnpm 12 on a page without isolation: refused by what it needs, however it is started. */
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { routeLock } from '../browser-unit/fixtures/locked-registry.ts';
 import { expect, test } from './fixtures/test.ts';
 
-test('pnpm 12 says that the page is not isolated', async ({ page }) => {
+test('pnpm 12 says that the page is not isolated', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  await routeLock(page, 'tests/registry-locks/bu-pnpm-12');
   await page.goto('/no-coi-harness.html');
   const results = await page.evaluate(
     async ({ root, origin }) => {

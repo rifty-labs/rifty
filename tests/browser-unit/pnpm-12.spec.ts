@@ -2,78 +2,11 @@
  * pnpm 12, a native program, by the commands its users type, in the Playground's npm mode: its
  * WebAssembly build of the version the project pins runs (ADR-0614). Real packages, no upstream.
  */
-import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
-import { type Page, expect, test } from '@playwright/test';
-import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
-import {
-  collectLockTarballs,
-  prefetchLockTarballs,
-  readCached,
-} from '../../tools/registry/src/lock-tarballs.ts';
-import { registryUpstream, tarballCacheDir } from '../../tools/registry/src/registry-mode.ts';
+import { expect, test } from '@playwright/test';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
-import {
-  bootOwner,
-  closeOwner,
-  execLine,
-  gotoHarness,
-  sealedWorkbenchFixtureUrl,
-} from './fixtures.ts';
-
-const LOCK = 'tests/registry-locks/bu-pnpm-12';
-const upstream = registryUpstream({});
-
-interface Locked {
-  readonly version: string;
-  readonly resolved: string;
-  readonly integrity: string;
-  readonly hasInstallScript?: true;
-}
-
-/** Every package of the lock and semver, as the registry has them: key, body. */
-async function registry(): Promise<Map<string, Buffer>> {
-  const entries = new Map<string, Buffer>();
-  const publish = (name: string, manifest: { version: string }) =>
-    entries.set(
-      `/${name}`,
-      Buffer.from(
-        JSON.stringify({
-          name,
-          'dist-tags': { latest: manifest.version },
-          time: { [manifest.version]: '2026-06-09T23:50:03.612Z' },
-          versions: { [manifest.version]: { ...manifest, name } },
-        }),
-      ),
-    );
-  const tarballs = collectLockTarballs([LOCK], upstream);
-  await prefetchLockTarballs(tarballs, upstream, tarballCacheDir(process.env));
-  const { packages } = JSON.parse(readFileSync(`${LOCK}/package-lock.json`, 'utf8'));
-  for (const [at, locked] of Object.entries(packages as Record<string, Locked>)) {
-    if (at === '') continue;
-    const { resolved: tarball, integrity, hasInstallScript, ...manifest } = locked;
-    const scripts = hasInstallScript && {
-      preinstall: 'node install.js',
-      postinstall: 'node install.js',
-    };
-    publish(at.slice('node_modules/'.length), {
-      ...manifest,
-      ...(scripts && { scripts }),
-      dist: { tarball, integrity },
-    } as { version: string });
-    const { pathname } = new URL(tarball);
-    const cached = tarballs.get(pathname);
-    const bytes = cached && readCached(tarballCacheDir(process.env), cached);
-    if (bytes) entries.set(pathname, Buffer.from(bytes));
-  }
-  const { upstreamTarball: tarball, upstreamIntegrity: integrity } = semver.dist;
-  publish('semver', { ...semver, dist: { tarball, integrity } } as unknown as { version: string });
-  entries.set(
-    new URL(tarball).pathname,
-    readFileSync('tests/integration/fixtures/registry/semver-7.8.4.tgz'),
-  );
-  return entries;
-}
+import { closeOwner, execLine } from './fixtures.ts';
+import { openWithLock } from './fixtures/locked-registry.ts';
 
 const project = (packageManager: string) =>
   JSON.stringify({
@@ -98,43 +31,11 @@ const FILES = {
   'mine/pn': 'my file',
 };
 
-async function open(page: Page) {
-  const entries = await registry();
-  const asked: string[] = [];
-  await page.context().route('**/npm-registry/**', (route) => {
-    const { pathname } = new URL(route.request().url());
-    const key = decodeURIComponent(pathname.slice(pathname.indexOf('/npm-registry') + 13));
-    asked.push(key);
-    const body = entries.get(key);
-    return body ? route.fulfill({ body }) : route.fulfill({ status: 404, json: {} });
-  });
-  const image = buildNpmImage();
-  await page.context().route('**/assets/npm.bin', (route) => route.fulfill({ body: image }));
-  await gotoHarness(page);
-  await bootOwner(page, {
-    workspaceId: 'pnpm-12',
-    template: 'hidden-empty',
-    registryOrigin: new URL(upstream).origin,
-    npmImageUrl: '/assets/npm.bin',
-    npmImageMode: 'fallback',
-    persistence: 'ephemeral',
-  });
-  await page.evaluate(
-    async ({ url, files }) => {
-      const f = await import(/* @vite-ignore */ url);
-      for (const [name, text] of Object.entries(files))
-        await f.writeProjectText(`/scratch/${name}`, text);
-    },
-    { url: sealedWorkbenchFixtureUrl, files: FILES },
-  );
-  return { asked, entries };
-}
-
 test('npx pnpm and npm install -g pnpm run pnpm 12 of the version the project pins', async ({
   page,
 }) => {
   test.setTimeout(240_000);
-  const { asked } = await open(page);
+  const { asked } = await openWithLock(page, 'tests/registry-locks/bu-pnpm-12', 'pnpm-12', FILES);
   const run = async (line: string) => {
     const { exit, out } = await execLine(page, line);
     expect(exit, `${line}\n${out}`).toBe(0);
