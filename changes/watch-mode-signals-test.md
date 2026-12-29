@@ -1,0 +1,1 @@
+- The `node --watch` signals test keeps the old process alive through every save, so a slow editor still exercises a single restart.
