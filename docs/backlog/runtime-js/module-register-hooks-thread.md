@@ -22,12 +22,31 @@ export async function load(url, context, nextLoad) {
 }
 ```
 
-Also import-in-the-middle's `hook.mjs` (OpenTelemetry's instrumentation of ES modules) and
-testdouble's `replaceEsm` (compat row "Tools that load source on their own").
+Who else stops (2026-12-29; each tool in Node 24.16.0, as it is and with `register` throwing rifty's words; `--loader`
+rifty refuses before the program starts):
+
+| Tool | On the refusal |
+|---|---|
+| `@sentry/node` 11.29, `dd-trace` 5 and 6, `esmock` 3, `hot-hook` 1.1, `ts-blank-space/register`, `tsx` 4.23, OpenTelemetry's `auto-instrumentations-node/register` | Never ask for `register` on 24.16; the same output |
+| `@sentry/node` 10.78 | Catches it, the server runs; in an ES module project Express's spans are lost, `http.server` stays |
+| `@sentry/node` 8.55 | Catches it, the server runs; one GET span of two |
+| `@sentry/node` 9.47 | Catches it, the server runs; the loss not measured |
+| `newrelic` 12 and 14 (`--import newrelic/esm-loader.mjs`), OpenTelemetry's `hook.mjs` by `register` or `--experimental-loader` | The program stops |
+| `ts-node/esm` by `--loader` or `register`; `@swc-node/register/esm-register`, `jiti/register`, `extensionless/register` | The program stops |
+| `testdouble` 4 `replaceEsm`, `quibble` 0.13 `esm` | The test fails |
+| `elastic-apm-node`, `@istanbuljs/esm-loader-hook` by `--experimental-loader` | The program stops |
+
+In 283 lock files at hand: `newrelic`, `testdouble`, `quibble`, `extensionless`, `elastic-apm-node` in none, `@swc-node/register`
+in 1, `ts-node` in 7, `@sentry/node` 10 in 2. A `package.json` with `--loader`: two examples of socket.io.
 
 Node v24.16.0: one hooks thread per process, its own module graph and globals; `resolve`, `load` and
 `initialize(data)` may be asynchronous; `register` returns once the hook module has run; `require` in a
 program with such hooks waits for the thread synchronously.
+
+## Return condition
+
+Not now (the manager, 2026-12-29): maintained packages have moved to `registerHooks`, and Node 26 deprecates `register`
+(DEP0205). Taken up when a real project stops on it; `--loader` and `register` together.
 
 ## Question
 

@@ -1,7 +1,7 @@
 /** rifty's option table and parser against live Node 24.16.0's own (`getCLIOptionsInfo()`). */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
-import { parseNodeCommandLine, parseWorkerExecArgv } from './node-command-line.ts';
+import { nodeOptionGap, parseNodeCommandLine, parseWorkerExecArgv } from './node-command-line.ts';
 import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
 
 interface Live {
@@ -107,6 +107,12 @@ it('names what it cannot deliver, and only where it is asked for', () => {
   expect(gap('--noexpose-gc')).toBeNull();
   const loader = '--experimental-loader=./hook.mjs';
   expect(parseNodeCommandLine(['main.js'], loader).gap).toBe(loader);
+});
+
+it("refuses a loader with the way that works: ts-node's `--loader` is the common one", () => {
+  for (const option of ['--loader', '--experimental-loader=ts-node/esm'])
+    expect(nodeOptionGap(option).message).toContain('node --import tsx');
+  expect(nodeOptionGap('--inspect-brk').message).not.toContain('tsx');
 });
 
 it('runs without what no program loses silently, and says which option asked for it', () => {

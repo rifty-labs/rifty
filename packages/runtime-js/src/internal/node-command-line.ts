@@ -313,10 +313,11 @@ export function parseWorkerNodeOptions(
 
 /** Node would change something here that rifty cannot: said by the option's name, not dropped. */
 export function nodeOptionGap(option: string): NotImplementedError {
-  return new NotImplementedError(
-    `node.option.${option.split('=', 1)[0]}`,
-    `node ${option}: rifty cannot deliver what this option changes`,
-  );
+  const name = option.split('=', 1)[0] as string;
+  const why = /^--(?:experimental-)?loader$/.test(name)
+    ? 'rifty has no hooks thread; TypeScript runs by node --import tsx, or by node alone'
+    : 'rifty cannot deliver what this option changes';
+  return new NotImplementedError(`node.option.${name}`, `node ${option}: ${why}`);
 }
 
 /** V8 coverage is per Node process. A launcher such as c8 prints the error's stack. */
