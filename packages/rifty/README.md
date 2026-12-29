@@ -276,6 +276,8 @@ the bundle loads, before the entry's body.
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+Previews also want `worker-src blob:`: by a small Worker the page hears its servers while a debugger pauses it. Without it
+they work, and the console says so once: a `GET` answered in such a pause is asked again, other requests get a 502.
 
 A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
 starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
