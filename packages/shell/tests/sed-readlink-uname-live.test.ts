@@ -382,7 +382,7 @@ describe('what rifty lacks is refused by name', () => {
     ["sed 's/\\(a\\)/\\1/' f", 'shell.sed.back-reference'],
     ["sed 's/a/\\U&/' f", 'shell.sed.case-conversion'],
     ["sed 's/a/b/w o' f", 'shell.sed.s-w'],
-    ['sed -i s/a/b/ f', 'shell.sed.-i'],
+    ['sed -i --follow-symlinks s/a/b/ f', 'shell.sed.--follow-symlinks'],
     ["sed 's/[\\x61]//' f", 'shell.sed.character-escape'],
     ['uname --version', 'shell.uname.--version'],
     ['readlink --help', 'shell.readlink.--help'],
