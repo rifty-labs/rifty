@@ -81,6 +81,7 @@
   /* — neutral interaction washes — */
   --rf-hover: rgba(255, 255, 255, 0.06);
   --rf-hover-2: rgba(255, 255, 255, 0.1);
+  --rf-current: #2c3039;
   --rf-chip: rgba(255, 255, 255, 0.06);
   --rf-chip-active: rgba(255, 255, 255, 0.08);
 
@@ -366,8 +367,8 @@ body {
   }
 }
 .rf-header .rf-chat-toggle[aria-pressed="true"] {
-  background: var(--rf-accent-sel);
-  color: var(--rf-accent-text);
+  background: var(--rf-line-strong);
+  color: var(--rf-text);
 }
 .rf-header .rf-run {
   background: var(--rf-accent);
@@ -379,15 +380,8 @@ body {
 .rf-header .rf-run:enabled:hover {
   background: var(--rf-accent-hover);
 }
-.rf-header:has(.rf-chip[data-dirty="true"], .rf-run, .rf-chat-toggle[aria-pressed="true"])
-  .rf-share:not(:hover) {
-  background: var(--rf-hover);
-  color: var(--rf-text);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
-}
 .rf-header .rf-share:hover {
-  background: var(--rf-accent-hover);
-  color: var(--rf-accent-ink);
+  background: var(--rf-hover-2);
 }
 .rf-cmdbar:hover,
 .rf-chip:hover,
@@ -396,10 +390,11 @@ body {
   color: var(--rf-text);
 }
 .rf-share {
-  background: var(--rf-accent);
+  background: var(--rf-hover);
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   border: none;
   border-radius: var(--rf-r-sm);
-  color: var(--rf-accent-ink);
+  color: var(--rf-text);
   height: 34px;
   gap: 8px;
   padding: 0 14px;
@@ -508,6 +503,15 @@ body {
   }
   .rf-cmdbar__hint span {
     display: none;
+  }
+}
+@media (min-width: 990px) and (max-width: 1080px) {
+  .rf-cmdbar {
+    width: 141px;
+    padding-inline: 8px;
+  }
+  .rf-cmdbar .rf-kbd {
+    display: inline;
   }
 }
 @media (max-width: 470px) {
@@ -1086,8 +1090,7 @@ body {
   color: var(--rf-text);
 }
 .rf-row[data-active="true"] {
-  background: #343c26;
-  box-shadow: inset 3px 0 var(--rf-accent);
+  background: var(--rf-current);
   color: var(--rf-text);
   font-weight: 550;
 }
@@ -1152,8 +1155,6 @@ body {
   grid-template-rows: 32px 29px;
   gap: 0;
   height: auto;
-  background: var(--rf-accent-sel);
-  box-shadow: inset 3px 0 var(--rf-accent);
 }
 .rf-row[aria-describedby="rf-active-path"] .rf-row__name {
   margin-left: 8px;
@@ -1166,9 +1167,11 @@ body {
   gap: 7px;
   text-align: left;
   color: var(--rf-text-dim);
-  background: none;
+  background: var(--rf-current);
+  border-radius: var(--rf-r-sm);
   border: 0;
-  padding: 0;
+  margin-inline: 10px -7px;
+  padding-inline: 8px;
   font: 460 13px / 18px var(--rf-font-sans);
   cursor: pointer;
 }
@@ -1185,11 +1188,12 @@ body {
 }
 .rf-reveal-file > :last-child {
   margin-left: auto;
-  color: var(--rf-accent-text);
+  color: var(--rf-text-dim);
   font-size: 12px;
   font-weight: 540;
 }
 .rf-reveal-file:hover > :last-child {
+  color: var(--rf-accent-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1259,8 +1263,9 @@ body {
 }
 @container (max-width: 208px) {
   .rf-reveal-file {
-    margin-left: -8px;
-    gap: 5px;
+    margin-left: -5px;
+    padding-inline: 4px;
+    gap: 3px;
   }
   .rf-row__actions .rf-iconbtn:not(.rf-row__more) {
     display: none;
@@ -2586,9 +2591,8 @@ button.rf-status__item:disabled {
   text-transform: uppercase;
 }
 .rf-badge--active {
-  color: var(--rf-accent-text);
-  background: var(--rf-accent-sel);
-  box-shadow: inset 0 0 0 1px var(--rf-accent-border);
+  color: var(--rf-ok-text);
+  background: var(--rf-ok-wash);
 }
 .rf-pill {
   flex: none;
@@ -2834,7 +2838,8 @@ button.rf-status__item:disabled {
 .rf-launcher:has(.rf-launcher__search:focus) {
   & .rf-projects:not(:has(.rf-scratch)) .rf-pcard:first-child[role="button"],
   & .rf-scratch:has(button:enabled) {
-    background: var(--rf-accent-row);
+    background: #343c26;
+    box-shadow: inset 3px 0 var(--rf-accent);
   }
 }
 .rf-starters__card:disabled {
@@ -2932,7 +2937,7 @@ button.rf-status__item:disabled {
   flex-wrap: wrap;
 }
 .rf-scratch[data-active="true"] {
-  background: var(--rf-accent-row);
+  background: var(--rf-current);
 }
 .rf-scratch__tile {
   background: var(--rf-bar);
@@ -3000,7 +3005,7 @@ button.rf-status__item:disabled {
   padding-block: 1px;
 }
 .rf-pcard[data-active="true"] {
-  background: var(--rf-accent-row);
+  background: var(--rf-current);
 }
 .rf-pcard[role="button"]:focus {
   background: #343c26;

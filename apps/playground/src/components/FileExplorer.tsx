@@ -213,12 +213,19 @@ export function FileExplorer(props: {
       (r) => r.kind === 'dir' && !expanded().has(r.path) && path.startsWith(`${r.path}/`),
     );
   });
+  // Rebuilding the visible tree replaces the row that had keyboard focus.
+  function focusEntry(path: string) {
+    queueMicrotask(() => {
+      if (document.activeElement !== document.body) return;
+      tree.querySelector<HTMLElement>(`[data-entry="${CSS.escape(path)}"]`)?.focus();
+    });
+  }
   function reveal(path: string) {
     const next = new Set(expanded());
     for (let dir = dirname(path); dir !== root() && dir !== '/'; dir = dirname(dir)) next.add(dir);
     selectSingle(path);
     setExpanded(next);
-    queueMicrotask(() => tree.querySelector<HTMLElement>('[data-active="true"]')?.focus());
+    focusEntry(path);
   }
   createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());
 
@@ -250,6 +257,7 @@ export function FileExplorer(props: {
     });
     // Lazily fetch node_modules children on expand (ADR-0080).
     if (willExpand && isUnderNodeModules(path)) loadNodeModules(path);
+    focusEntry(path);
   }
 
   function expand(path: string): void {
@@ -822,6 +830,7 @@ export function FileExplorer(props: {
               <div
                 class="rf-row"
                 role="treeitem"
+                data-entry={row.path}
                 tabIndex={0}
                 data-kind={row.kind}
                 data-dim={row.kind === 'dir' && row.name === 'node_modules'}

@@ -77,7 +77,7 @@ export function ProjectsTab(props: {
               <button
                 type="button"
                 title={scratchAction()}
-                class="rf-btn rf-btn--lime"
+                class="rf-btn rf-btn--outline"
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
               >
@@ -164,7 +164,7 @@ export function ProjectsTab(props: {
                   {g.port ? ` · Port ${g.port}` : ''}
                 </div>
                 <Show when={active() && props.inEditor && !props.ownerBlocked}>
-                  <span class="rf-pcard__return rf-btn rf-btn--lime">Return to editor</span>
+                  <span class="rf-pcard__return rf-btn rf-btn--outline">Return to editor</span>
                 </Show>
                 <div class="rf-pcard__foot">
                   <span class="rf-pcard__edited">
