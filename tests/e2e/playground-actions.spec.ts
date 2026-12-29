@@ -520,6 +520,9 @@ test('small split keeps file paths and member names together when wrapping sourc
       text.replaceAll('\u00a0', ' ').includes('Missing #app root'),
     ),
   ).toBe(true);
+  const rows = (await lines.allTextContents()).map((line) => line.replaceAll('\u00a0', ' '));
+  expect.soft(rows.some((line) => line.includes('describeProject(project)'))).toBe(true);
+  expect.soft(rows.some((line) => line.includes('<main class="workspace-shell">'))).toBe(true);
 });
 
 test('the save dialog isolates its controls and returns focus to the projects list on cancel', async ({

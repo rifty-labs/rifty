@@ -150,7 +150,7 @@ export function EditorHost(props: EditorHostProps) {
     const metrics = (compact: boolean | undefined): monaco.editor.IEditorOptions => ({
       fontSize: compact ? 13 : 14,
       lineHeight: compact ? 20 : 23,
-      letterSpacing: compact ? -0.95 : 0,
+      letterSpacing: compact ? -1.05 : 0,
       lineDecorationsWidth: compact ? 4 : 10,
       scrollbar: { verticalScrollbarSize: compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: compact ? { top: 8, bottom: 8 } : { top: 14, bottom: 14 },
@@ -165,9 +165,11 @@ export function EditorHost(props: EditorHostProps) {
       fontLigatures: true,
       lineNumbersMinChars: 3,
       wordWrap: 'on',
-      // Prefer breaking at spaces over splitting paths and member expressions.
+      // Prefer breaking at spaces over splitting paths, member expressions and calls.
       wordWrapBreakAfterCharacters:
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
+      wordWrapBreakBeforeCharacters:
+        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', ''),
       wrappingIndent: 'indent',
       scrollBeyondLastLine: false,
       smoothScrolling: true,
