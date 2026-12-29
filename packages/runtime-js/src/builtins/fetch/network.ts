@@ -26,7 +26,7 @@ import { outsideHeaders, upgradeHeaders } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
-const { Headers, TypeError: HostTypeError } = globalThis;
+const { Headers, Promise: HostPromise, TypeError: HostTypeError } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
@@ -137,7 +137,7 @@ async function redirectedOutside(
     const reason = noAnswer(new URL(request.url), undefined, (warn) => {
       if (!end?.aborted) asCaller(warn);
     });
-    await onceTold();
+    await new HostPromise<void>(onceTold);
     throw reason;
   }
 }
@@ -402,7 +402,7 @@ export function createGuestFetch(
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
         if (!refused) throw error;
         const cause = noAnswer(url, request, owner);
-        await onceTold();
+        await new HostPromise<void>(onceTold);
         throw new HostTypeError('fetch failed', { cause });
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);

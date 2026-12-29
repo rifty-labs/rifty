@@ -196,7 +196,7 @@ export const dns = {
         found = lookupLocal(hostname, asked);
       } catch (err) {
         const refuse = forItsProcess(() => tell(err as Error));
-        if (!forRequest && tellsNoAddress(hostname)) deferTick(refuse);
+        if (!forRequest && tellsNoAddress(hostname)) onceTold(refuse);
         else refuse();
         return;
       }
@@ -224,7 +224,7 @@ export const dns = {
           try {
             resolve(lookupLocal(hostname, asked));
           } catch (err) {
-            if (tellsNoAddress(hostname)) void onceTold().then(() => reject(err));
+            if (tellsNoAddress(hostname)) onceTold(() => reject(err));
             else reject(err);
           }
         };

@@ -10,7 +10,11 @@ const programs = {
 for (const [name, program] of Object.entries(programs))
   await new Promise((done) =>
     execFile(process.execPath, ['-e', program], (error, _, stderr) => {
-      console.log(name, String(error?.code), stderr.match(/\[RIFTY_\w+\]|no network\?/g)?.join(' '));
+      console.log(
+        name,
+        String(error?.code),
+        stderr.match(/\[RIFTY_\w+\]|no network\?/g)?.join(' '),
+      );
       done();
     }),
   );

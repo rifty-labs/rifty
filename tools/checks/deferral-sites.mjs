@@ -101,6 +101,13 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/builtins/warn-once.ts',
+    site: "a refused fetch or dns.lookup, behind rifty's own warning of it",
+    node: 'the failure of a request that is over: an event of the loop, no word before it',
+    gates: 1,
+    unreachable: 'a browser stands between; the isolate host prints no such warning',
+  },
+  {
     file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
     site: 'dns.lookup, dns.promises.lookup',
     node: 'an address answers on a tick (callback) or at once (promise); a name asks the pool',
