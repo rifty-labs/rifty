@@ -134,7 +134,8 @@ export function analyzedCjsSource(
   const counters =
     filename === undefined ? undefined : coverage.edits?.(sourceText, filename, false);
   if (!analysis.edits && !counters) return { source: sourceText, shifts: [], undo: [] };
-  const producers = [counters, analysis.edits].filter((edits) => edits !== undefined);
+  const edits = analysis.edits ?? [];
+  const producers = counters ? [counters[0], edits, counters[1]] : [edits];
   const { body, columnShifts, undo } = applyEdits(sourceText, producers);
   return { source: body, shifts: columnShifts, undo };
 }

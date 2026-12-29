@@ -41,7 +41,7 @@ export function rewriteScript(
   const counters =
     filename === undefined ? undefined : coverage.edits?.(source, filename, false, head);
   const { body: counted, columnShifts: shifts } = counters
-    ? applyEdits(source, [counters])
+    ? applyEdits(source, counters)
     : { body: source, columnShifts: [] };
   const unchanged = { source: counted, shifts, mark: counters && markOf(source) };
   const imports = dynamicImport && /\bimport\b/.test(source);
@@ -66,7 +66,7 @@ export function rewriteScript(
   if (wraps.length === 0 && evals.length === 0) return unchanged;
   const { body, columnShifts } = applyEdits(
     source,
-    counters ? [counters, wraps, evals] : [wraps, evals],
+    counters ? [counters[0], wraps, evals, counters[1]] : [wraps, evals],
   );
   if (!inContext) {
     installMark(source, wraps);

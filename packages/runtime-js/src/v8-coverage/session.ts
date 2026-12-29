@@ -129,7 +129,7 @@ function makeSession() {
               'one session at a time',
             );
           this.#measures = true;
-          startPreciseCoverage();
+          startPreciseCoverage((globalThis as { process?: object }).process);
           return { timestamp: seconds() };
         case 'Profiler.takePreciseCoverage':
           if (!this.#measures) return 'Precise coverage has not been started.';
@@ -158,7 +158,7 @@ export function sessionClass(promises: boolean): new () => object {
   const Base = made;
   if (!promises) return Base;
   return class Session extends Base {
-    override async post(method: string, params?: object): Promise<unknown> {
+    override post(method: string, params?: object): Promise<unknown> {
       return new Promise((resolve, reject) =>
         super.post(method, params, (error, result) => (error ? reject(error) : resolve(result))),
       );

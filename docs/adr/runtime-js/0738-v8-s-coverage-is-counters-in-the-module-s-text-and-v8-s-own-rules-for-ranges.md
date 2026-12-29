@@ -22,16 +22,17 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
 1. `v8-coverage/ranges.ts` plans, for one text, where counters stand and which function and block each range is: the
    source positions of V8's parser (`parser-base.h`), its block visitor (`source-range-ast-visitor.cc`,
    `bytecode-generator.cc`), its names (`func-name-inferrer.cc`). `collect.ts` merges and drops ranges as
-   `debug-coverage.cc` does. Rules from V8 13.6 (BSD-3-Clause, named in the files), checked against the running V8.
-2. A counter is one more edit of the loader's one list (ADR-0636): the text is not parsed or walked again for the
-   loader, and an offset in the answer is one in the source. `node:vm`'s scripts and `compileFunction` take the same
+   `debug-coverage.cc` does. What V8 sees is never reached (after `return`, under `if (false)`) has no functions, as it compiles none. Rules from V8 13.6 (BSD-3-Clause, named in the files), checked against the running V8.
+2. A counter is one more edit of the loader's one list (ADR-0636): the loader parses its text as before, the planner
+   parses it once more, and an offset in the answer is one in the source. Of two edits of one range a statement's counter
+   is the outer and an expression's the inner, so the rewriting of `await` stands between them. `node:vm`'s scripts and `compileFunction` take the same
    edits, as Vitest and jest compile the project's files there.
 3. Counters are added where a text is rendered. A plan kept between runs (ADR-0631) holds none, so neither a run with
    coverage nor one without can read the other's text. `node:vm`'s memo of texts has a key of its own for counted ones.
 4. `coverage-edits.ts` is one slot, empty until a session starts. The planner and the session are in the file of
    members the first use reads (ADR-0640), not in the start bundle.
 5. `inspector.Session` answers `Profiler.enable`, `disable`, `startPreciseCoverage` (with `callCount` and `detailed`),
-   `takePreciseCoverage`, `stopPreciseCoverage`, for one session at a time. jest posts three methods beside them:
+   `takePreciseCoverage`, `stopPreciseCoverage`, for one session at a time; the process's end stops it, as the next program may run in the same realm. jest posts three methods beside them:
    `Debugger.enable` gives a `debuggerId`, `Debugger.disable` nothing, `HeapProfiler.collectGarbage` answers and
    collects nothing (jest asks for it to free the last test file in Node, nodejs/node#44364; no counter depends on it).
    Every other method, and listening for any event, is a `NotImplementedError`: none is ever sent, and a program that
@@ -48,7 +49,7 @@ measure is the table, `lcov.info` and `coverage-final.json` of projects not writ
   uncounted.
 - An error's message that quotes a counted expression shows the counter (`o?.[((ª.k[1]++) , "b")] is not a function`,
   V8 prints it from the text), and so does `const [x] = await undefined`. `Function.prototype.toString` gives the
-  function's own text, but in a file that holds a vertical tab of its own.
+  function's own text, but in a file that holds a form feed before a vertical tab.
 - A field with a computed name and an anonymous function, first in a class whose constructor gives one object twice,
   is a `TypeError`.
 - A text that acorn cannot read and V8 can, or an expression nested deeper than acorn's stack (some 2 000 terms), is

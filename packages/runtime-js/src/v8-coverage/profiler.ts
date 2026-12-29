@@ -2,7 +2,7 @@
 import { asyncContext } from '@riftydev/io/internal';
 import type { Options } from 'acorn';
 import { installMark, markOf } from '../module-loader/async-context-rewrite.ts';
-import { coverage } from '../module-loader/coverage-edits.ts';
+import { type CoverageEdits, coverage } from '../module-loader/coverage-edits.ts';
 import type { EsmEdit } from '../module-loader/esm-edits.ts';
 import { type FunctionCoverage, collectCoverage } from './collect.ts';
 import { type CoveredFunction, planCoverage } from './ranges.ts';
@@ -19,7 +19,7 @@ interface Script {
   readonly source: string;
   readonly base: number;
   readonly functions: readonly CoveredFunction[];
-  readonly edits: readonly EsmEdit[];
+  readonly edits: CoverageEdits;
   readonly ran: Set<CoveredFunction>;
 }
 
@@ -32,6 +32,8 @@ const cell = asyncContext as typeof asyncContext & {
   l: unknown;
   /** Takes back the count of what follows a `for…in` over nothing. */
   v: unknown;
+  /** Spreads into no argument, whatever a program made of `Array.prototype`. */
+  h: unknown;
 };
 const FIRST: EsmEdit[] = [{ start: 0, end: 1, open: 'ª', close: '' }];
 
@@ -39,11 +41,12 @@ const scripts = new Map<string, Script>();
 let used = 0;
 let ids = 0;
 
-function edits(text: string, file: string, module: boolean, head = 0): readonly EsmEdit[] {
+function edits(text: string, file: string, module: boolean, head = 0): CoverageEdits | undefined {
   const source = head ? text.slice(head, -3) : text;
   const url =
     file[0] === '/' ? `file://${encodeURI(file).replace(/[?#]/g, encodeURIComponent)}` : file;
-  const key = `${url}\n${source}`;
+  // Whole: of one body with other parameters V8 makes another script, and the names in it are others.
+  const key = `${url}\n${text}`;
   let script = scripts.get(key);
   if (!script) {
     let plan: ReturnType<typeof planCoverage>;
@@ -66,7 +69,7 @@ function edits(text: string, file: string, module: boolean, head = 0): readonly 
       );
     } catch (error) {
       // The engine reports the one; the other is an expression nested deeper than the parser's stack.
-      if (error instanceof SyntaxError || error instanceof RangeError) return [];
+      if (error instanceof SyntaxError || error instanceof RangeError) return undefined;
       throw error;
     }
     script = { id: ++ids, url, source, base: used, ...plan, ran: new Set() };
@@ -77,18 +80,21 @@ function edits(text: string, file: string, module: boolean, head = 0): readonly 
       cell.k = grown;
     }
     scripts.set(key, script);
+    // Imports or comments alone: no statement of it could count.
+    if (plan.silent) cell.k[script.base] = 1;
   }
   if (source.length > 0) installMark(text, FIRST);
   if (!head) return script.edits;
-  return script.edits.map((edit) => ({
-    ...edit,
-    start: edit.start + head,
-    end: edit.end + head,
-  }));
+  const moved = (all: readonly EsmEdit[]): readonly EsmEdit[] =>
+    all.map((edit) => ({ ...edit, start: edit.start + head, end: edit.end + head }));
+  return [moved(script.edits[0]), moved(script.edits[1])];
 }
 
-export function startPreciseCoverage(): void {
+/** `of`: the process it measures. */
+export function startPreciseCoverage(of?: object): void {
   if (coverage.edits) return;
+  coverage.of = of;
+  coverage.counted = true;
   // A script of an earlier measurement may still run, with the places it was compiled with.
   if (scripts.size > 0) for (const { ran } of scripts.values()) ran.clear();
   cell.k = new Float64Array(Math.max(used * 2, 1 << 16));
@@ -113,6 +119,8 @@ export function startPreciseCoverage(): void {
       this.ª = value;
     }
   };
+  const done = { done: true };
+  cell.h = { __proto__: null, [Symbol.iterator]: () => ({ __proto__: null, next: () => done }) };
   coverage.edits = edits;
 }
 
@@ -130,5 +138,6 @@ export function takePreciseCoverage(): ScriptCoverage[] {
 /** What already runs goes on counting; nothing reads it. */
 export function stopPreciseCoverage(): void {
   coverage.edits = undefined;
+  coverage.of = undefined;
 }
 export const isCovering = (): boolean => coverage.edits !== undefined;
