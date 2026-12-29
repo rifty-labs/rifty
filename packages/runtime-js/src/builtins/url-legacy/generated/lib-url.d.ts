@@ -5,4 +5,6 @@ export default function createLegacyUrl(
   bind: (id: string) => unknown,
   process: object,
   Url: { readonly prototype: object },
+  /** Gets `parse`, `format`, `resolve`, `resolveObject` and `parseHost`. */
+  methods: Record<string, unknown>,
 ): Record<string, unknown>;

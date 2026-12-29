@@ -126,15 +126,13 @@ const bindings: SameRealmBindings = {
   utilModule,
 };
 
-let loaded: ExecScript | undefined;
-
-/** What runs a child in its parent's thread, loaded with the first such child. */
+/** What runs a child in its parent's thread; `undefined` until the first such child loads it. */
+export let execScript: ExecScript | undefined;
 export async function loadExecScript(): Promise<ExecScript> {
-  if (loaded) return loaded;
   try {
     const { sameRealmScript } = await import('./child_process-exec.ts');
-    loaded ??= sameRealmScript(bindings);
-    return loaded;
+    execScript ??= sameRealmScript(bindings);
+    return execScript;
   } catch (cause) {
     throw new Error(
       `child_process: the runtime's file that runs a child in its parent's thread did not load; serve every file of the build beside the worker: ${String(cause)}`,

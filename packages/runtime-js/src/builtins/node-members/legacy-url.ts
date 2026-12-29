@@ -15,6 +15,7 @@ const ERR_INVALID_URL = nodeError(
     return 'Invalid URL';
   },
 );
+const ERR_INVALID_URI = nodeError(URIError, 'ERR_INVALID_URI', () => 'URI malformed');
 /** `internal/util` `spliceOne`. */
 function spliceOne(list: unknown[], index: number): void {
   for (let i = index; i + 1 < list.length; i++) list[i] = list[i + 1];
@@ -36,11 +37,11 @@ export interface UrlBindings {
   readonly publicNodeProcess: () => object;
 }
 
-/** Gives `Url` Node's methods too. */
+/** Node's exports of `lib/url.js`, and the methods of `Url`. */
 export function legacyUrl(
   Url: { readonly prototype: object },
   { NativeURL, toASCII, publicNodeProcess }: UrlBindings,
-): Record<string, unknown> {
+): { readonly exports: Record<string, unknown>; readonly methods: Record<string, unknown> } {
   const read = (name: 'hostname' | 'username' | 'password', url: URL): string =>
     apply(descriptorOf((NativeURL as typeof URL).prototype, name)!.get!, url, []) as string;
 
@@ -92,17 +93,20 @@ export function legacyUrl(
   const modules: Readonly<Record<string, unknown>> = {
     // The object a program patches: `url.parse(s, true)` calls its `unescape`.
     querystring: loadBuiltin('querystring'),
-    'internal/errors': { codes: { ERR_INVALID_ARG_TYPE, ERR_INVALID_URL } },
+    'internal/errors': { codes: { ERR_INVALID_ARG_TYPE, ERR_INVALID_URI, ERR_INVALID_URL } },
     'internal/validators': validators,
     'internal/util': { spliceOne },
     // `url.js` reads only `URL` (`instanceof`); rifty's WHATWG members are composed in url.ts.
     'internal/url': { URL: NativeURL ?? NoURL },
   };
-  return createLegacyUrl(
+  const methods = { __proto__: null } as unknown as Record<string, unknown>;
+  const exports = createLegacyUrl(
     primordials,
     (id) => bindings[id],
     (id) => modules[id],
     processFacade,
     Url,
+    methods,
   );
+  return { exports, methods };
 }

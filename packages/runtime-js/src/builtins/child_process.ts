@@ -61,7 +61,7 @@ import {
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
-import { loadExecScript } from './child_process-same-realm.ts';
+import { execScript, loadExecScript } from './child_process-same-realm.ts';
 import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import {
@@ -515,8 +515,15 @@ function spawnViaSameRealm(
       if (!ownHandle) {
         throw new Error('child_process.spawn: wiring not populated before handler ran');
       }
-      const execScript = await loadExecScript();
-      await execScript({
+      // At once when it is there: a parent that exits after `spawn()` takes a child not begun with it.
+      let run = execScript;
+      if (run === undefined) {
+        const killed = (): void => stdinPipe.detach();
+        if (io.signal.aborted) killed();
+        else io.signal.addEventListener('abort', killed, { once: true });
+        run = await loadExecScript();
+      }
+      await run({
         parent: receiver,
         loaderOwner: launch.owner,
         childProcessBuiltin: launch.builtin,

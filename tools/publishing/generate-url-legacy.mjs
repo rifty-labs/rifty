@@ -90,21 +90,27 @@ function once(text, pattern, what) {
 
 const internalUrl = await vendored('lib/internal/url.js');
 const sets = ['unsafeProtocol', 'hostlessProtocol', 'slashedProtocol'].map((name) =>
-  once(internalUrl, new RegExp(`^const ${name} = new SafeSet\\(\\[[^\\]]*\\]\\);$`, 'm'), name),
+  once(internalUrl, new RegExp(`^const ${name} = new SafeSet\\(\\[[^\\]]*\\]\\);$`, 'm'), name)
+    // Filled one by one: Node made them before a program could replace the iterator of an array.
+    .replace(/\(\[([^\]]*)\]\);$/, (_, items) =>
+      ['();', ...items.match(/'[^']*'/g).map((item) => `${name}.add(${item});`)].join('\n'),
+    ),
 );
 /** `wanted` of `modules`, each in its CJS wrapper; what is not among them comes from `bind`. */
 async function compile(name, modules, params, result, options) {
+  // Tables too take no iterator: a file is opened after a program may have replaced it.
   const body = modules
     .map(
       ([id, text]) =>
-        `loaded[${JSON.stringify(id)}] = (function (exports, require, module) {\n${text}\nreturn module.exports;\n})(...cjs());`,
+        `loaded[${JSON.stringify(id)}] = run(function (exports, require, module) {\n${text.replaceAll('new Int8Array([', 'int8Array([')}\n});`,
     )
     .join('\n');
   const { code } = await transform(
     `export default function ${name}(${params}) {
-const loaded = Object.create(null);
+const loaded = { __proto__: null };
 const load = (id) => (id in loaded ? loaded[id] : bind(id));
-const cjs = () => { const module = { exports: {} }; return [module.exports, load, module]; };
+const run = (body) => { const module = { exports: {} }; body(module.exports, load, module); return module.exports; };
+const int8Array = (list) => { const table = new primordials.Int8Array(list.length); for (let i = 0; i < list.length; i++) table[i] = list[i]; return table; };
 ${body}
 return ${result};
 }`,
@@ -133,6 +139,9 @@ const querystring = await compile(
 const url = checked('url', await vendored('lib/url.js'));
 // The class is the bundle's (`url.ts`): `new Url()` alone reads no file.
 const constructor = once(url, /^function Url\(\) \{\n(?: {2}this\.\w+ = null;\n)+\}$/m, 'Url');
+// Its methods go apart, not on the class: a program may have frozen or patched the prototype by now.
+const methods = /^Url\.prototype\.(\w+) = function \1\(/gm;
+if (url.match(methods)?.length !== 5) throw new Error('url-legacy anchor drift: methods of Url');
 const libUrl = await compile(
   'createLegacyUrl',
   [
@@ -142,9 +151,9 @@ const libUrl = await compile(
       'internal/url',
       `'use strict';\nconst { SafeSet } = primordials;\n${sets.join('\n')}\nmodule.exports = { ...bind('internal/url'), unsafeProtocol, hostlessProtocol, slashedProtocol };\n`,
     ],
-    ['url', url.replace(constructor, '')],
+    ['url', url.replace(constructor, '').replace(methods, 'methods.$1 = function $1(')],
   ],
-  'primordials, internalBinding, bind, process, Url',
+  'primordials, internalBinding, bind, process, Url, methods',
   'loaded.url',
   // `node-members.js` keeps the names, without a program's `Object.defineProperty`.
   { minifyWhitespace: true },

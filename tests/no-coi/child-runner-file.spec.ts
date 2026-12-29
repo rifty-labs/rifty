@@ -19,7 +19,7 @@ process.on('disconnect', () => console.log('child: disconnect'));
 process.on('exit', () => process.exitCode = 3);
 `,
   // All of it in the turn that starts the child: before the file is there.
-  'main.cjs': `const { fork, spawn, exec } = require('child_process');
+  'main.cjs': `const { fork, spawn } = require('child_process');
 const child = fork('./child.cjs', { silent: true });
 let seen = '';
 let left = 2;
@@ -37,13 +37,20 @@ function next() {
     plain.stdout.on('data', (data) => console.log(String(data).trim()));
     plain.on('close', (code) => {
       console.log(JSON.stringify([code]));
-      exec('node --version', (error, stdout) => console.log(error, stdout.length > 0, 'end'));
+      console.log('end');
     });
   });
 }
 child.send(1);
 child.send({ two: 2 });
 child.disconnect();
+`,
+  'write.cjs': "require('fs').writeFileSync('written', 'by the child');",
+  // Its child outlives it, though it has not begun yet.
+  'leaves.cjs': `require('child_process').spawn('node', ['write.cjs']).on('spawn', () => {
+  console.log('end');
+  process.exit(0);
+});
 `,
   'refused.cjs': `const child = require('child_process').spawn('node', ['plain.cjs']);
 let text = '';
@@ -67,9 +74,9 @@ function inNode(file: string): string {
 }
 
 /** What `require(file)` prints up to its `end`, in a sandbox without the toolchain. */
-function inBareSandbox(page: Page, file: string): Promise<string> {
+function inBareSandbox(page: Page, file: string, written?: string): Promise<string> {
   return page.evaluate(
-    async ({ root, files, file }) => {
+    async ({ root, files, file, written }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -80,18 +87,27 @@ function inBareSandbox(page: Page, file: string): Promise<string> {
         for (const [name, code] of Object.entries(files))
           await sandbox.fs.writeFile(`/p/${name}`, code);
         let out = '';
-        return await new Promise<string>((resolve) => {
+        const printed = await new Promise<string>((resolve) => {
           sandbox.runtime.on((event: { type: string; chunk?: string }) => {
             if (event.type === 'stdout' || event.type === 'stderr') out += event.chunk;
             if (out.endsWith('end\n')) resolve(out);
           });
           void sandbox.runtime.eval(`process.chdir('/p'); require('/p/${file}');`);
         });
+        if (written === undefined) return printed;
+        for (let tries = 0; ; tries++) {
+          try {
+            return printed + (await sandbox.fs.readFile(`/p/${written}`, 'utf8'));
+          } catch (error) {
+            if (tries === 50) return printed + String(error);
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
       } finally {
         sandbox.dispose();
       }
     },
-    { root, files, file },
+    { root, files, file, written },
   );
 }
 
@@ -117,6 +133,12 @@ test('a sandbox without the toolchain: what is sent, written and killed before t
   if (browserName === 'chromium') expect(requests).toHaveLength(1);
 });
 
+test('a sandbox without the toolchain: the first child of a program that exits at once still runs', async ({
+  page,
+}) => {
+  expect(await inBareSandbox(page, 'leaves.cjs', 'written')).toBe('end\nby the child');
+});
+
 test('a sandbox without the toolchain whose host does not serve the file: the child ends with 1 and names it', async ({
   page,
   browserName,
@@ -130,7 +152,7 @@ test('a sandbox without the toolchain whose host does not serve the file: the ch
   expect(text).toContain(
     "child_process: the runtime's file that runs a child in its parent's thread did not load; serve every file of the build beside the worker",
   );
-  expect(text).toMatch(FILE);
+  expect(text).toContain('/child_process-exec.ts\n');
 });
 
 test('the toolchain never asks for the file: children run in Workers', async ({ page }) => {

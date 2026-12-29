@@ -93,37 +93,19 @@ const { Url } = {
   },
 };
 
-type Methods = Record<string, unknown>;
-// Taken now: the first use comes after a program may have replaced its own.
-const { getOwnPropertyDescriptors, defineProperty } = Object;
-const { deleteProperty } = Reflect;
-const descriptorsOf = getOwnPropertyDescriptors as (
-  of: object,
-) => Record<string, PropertyDescriptor | undefined>;
-let made: { readonly exports: Methods; readonly methods: Methods } | undefined;
-/** `lib/url.js` gives the class its methods as it runs; one the program has put there stays. */
-function legacy(): NonNullable<typeof made> {
-  if (made) return made;
-  const { legacyUrl } = nodeMembers();
-  const { prototype } = Url;
-  const before = descriptorsOf(prototype);
-  const exports = legacyUrl(Url, {
+let made: ReturnType<ReturnType<typeof nodeMembers>['legacyUrl']> | undefined;
+const legacy = (): NonNullable<typeof made> => {
+  made ??= nodeMembers().legacyUrl(Url, {
     NativeURL: URLConstructor as typeof URL | undefined,
     toASCII,
     publicNodeProcess,
   });
-  const methods: Methods = { ...prototype };
-  for (const name in late) {
-    const own = before[name];
-    if (own?.value === late[name]) continue;
-    if (own) defineProperty(prototype, name, own);
-    else deleteProperty(prototype, name);
-  }
-  made = { exports, methods };
   return made;
-}
-const late = lateFrom(() => legacy().methods, 'parse format resolve resolveObject parseHost');
-Object.assign(Url.prototype, late);
+};
+Object.assign(
+  Url.prototype,
+  lateFrom(() => legacy().methods, 'parse format resolve resolveObject parseHost'),
+);
 const node = lateFrom(() => legacy().exports, 'parse resolve resolveObject format');
 
 // Node's key order; `fileURLToPathBuffer` is not a rifty member.

@@ -18,6 +18,12 @@ export default {
     parse.call(other, '/p?q');
     console.log(other, url.parse('/p') instanceof Url, url.parse === require('url').parse);
     const taken = url.parse('/a');
+    console.log(Url.prototype.parse === parse, taken.parse === parse);
+    for (const run of [
+      () => url.format({ protocol: 'http', host: 'h', auth: 'a\\ud800' }),
+      () => url.parse('http://a\\ud800@h/').href,
+      () => url.resolve('http://a\\ud800@h/', 'b'),
+    ]) try { console.log(run()); } catch (e) { console.log(e.name, e.code, e.message); }
     console.log(url.parse(taken) === taken, url.resolve('/one/two', 'three'));
     for (const wrong of [undefined, 5, {}]) try { url.parse(wrong); } catch (e) { console.log(e.name, e.code, e.message); }
   `,
