@@ -284,14 +284,17 @@ function shAbsent(): ChildCommandLookup {
   );
 }
 
+function commandAbsent(name: string): ChildCommandLookup {
+  return shellAbsent(
+    'child_process.spawn.shell-command',
+    `'${name}' is a command of rifty's sh, and ${ABSENT}`,
+  );
+}
+
 const NO_SHELL: ShellPart = {
-  sh: shAbsent,
+  sh: (_name, _fs, _args, _at, bash) => (bash ? commandAbsent('bash') : shAbsent()),
   shFile: shAbsent,
-  command: (name) =>
-    shellAbsent(
-      'child_process.spawn.shell-command',
-      `'${name}' is a command of rifty's sh, and ${ABSENT}`,
-    ),
+  command: commandAbsent,
 };
 
 /** The executor of a sandbox without the shell: exec of a file as with it; `sh` and its commands refused. */

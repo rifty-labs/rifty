@@ -4,6 +4,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
 import { Shell } from '../src/index.ts';
+import { bashAnswer } from './_bash-program-oracle.ts';
 
 const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
 
@@ -81,17 +82,8 @@ it.runIf(process.platform === 'linux').each(cases.map((argv) => ({ argv })))(
   'bash argv $argv',
   async ({ argv }) => {
     for (const file of ['bash', '/bin/bash', '/usr/bin/bash']) {
-      const oracle = spawnSync(file, argv, {
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        encoding: 'utf8',
-      });
-      const { stdout, stderr, status } = await child(argv, file);
-      expect({ stdout, stderr, status }).toEqual({
-        stdout: oracle.stdout,
-        stderr: oracle.stderr,
-        status: oracle.status,
-      });
+      const { stdout, stderr, status, signal } = await child(argv, file);
+      expect({ stdout, stderr, status, signal }).toEqual(bashAnswer(file, argv, env));
     }
   },
 );
@@ -221,11 +213,7 @@ it.runIf(process.platform === 'linux')(
       EUID: 'second',
     };
     const argv = ['-c', 'echo "$HOSTNAME:$OSTYPE:$UID:$EUID:$SHLVL:$OPTIND"; env | grep ^SHLVL='];
-    const oracle = spawnSync('bash', argv, {
-      encoding: 'utf8',
-      env: { ...env, ...imported },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const oracle = bashAnswer('bash', argv, { ...env, ...imported });
     const result = await child(argv, 'bash', {}, imported);
     expect(result.stdout).toBe(oracle.stdout);
   },
@@ -260,10 +248,9 @@ it
     'trap "" INT; Z',
   ])('bash last command signal %s', async (command) => {
   const argv = ['-c', command.replace('Z', 'node -e "process.kill(process.pid,15)"')];
-  const oracle = spawnSync('bash', argv, {
-    encoding: 'utf8',
-    env: { ...env, PATH: `${dirname(process.execPath)}:${env.PATH}` },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const oracle = bashAnswer('bash', argv, {
+    ...env,
+    PATH: `${dirname(process.execPath)}:${env.PATH}`,
   });
   const { status, signal, stdout } = await child(argv);
   expect({ status, signal, stdout }).toEqual({
