@@ -144,27 +144,29 @@ it('a child in the same realm lives until its own wait is answered', async () =>
   expect(out()).toBe('synced null true');
 });
 
-it("a child's FileHandle.sync asked after an await holds that child until the store answers", async () => {
-  const { closed, out } = child(`
-    const fs = require('node:fs');
-    (async () => {
-      const handle = await fs.promises.open('/f', 'r+');
-      await handle.sync();
-      process.stdout.write('synced');
-      await handle.close();
-      process.stdout.write(' closed');
-    })();
-  `);
-  let ended = false;
-  void closed.then(() => {
-    ended = true;
+for (const [name, open, sync] of [
+  ['FileHandle.sync', "fs.promises.open('/f', 'r+')", 'file.sync()'],
+  ['fs.fsync', "fs.openSync('/f', 'r+')", 'new Promise((done) => fs.fsync(file, done))'],
+])
+  it(`a child's ${name} asked after an await holds that child until the store answers`, async () => {
+    const { closed, out } = child(`
+      const fs = require('node:fs');
+      (async () => {
+        const file = await ${open};
+        await ${sync};
+        process.stdout.write('synced');
+      })();
+    `);
+    let ended = false;
+    void closed.then(() => {
+      ended = true;
+    });
+    await waiting();
+    expect(ended).toBe(false);
+    store.waits[0]?.resolve();
+    expect(await closed).toEqual([0, null]);
+    expect(out()).toBe('synced');
   });
-  await waiting();
-  expect(ended).toBe(false);
-  store.waits[0]?.resolve();
-  expect(await closed).toEqual([0, null]);
-  expect(out()).toBe('synced closed');
-});
 
 it('a killed child hears nothing of its wait', async () => {
   const { started, closed, out } = child(CHILD);

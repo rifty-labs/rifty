@@ -2,13 +2,17 @@ import type { ParityCase } from '../../src/types.ts';
 
 // A same-realm child's fs calls made after an await are still its own: its loop waits for them,
 // its file and stdout are whole at its close (B04). FileHandle members, module promises, the
-// callback form, a handle's readFile and stream, each in its own child.
+// callback form, a handle's readFile and stream, a directory's entries and a glob, each in its own child.
+const listed = Object.fromEntries(
+  Array.from({ length: 40 }, (_, i) => [`project/d/${i}`, '']),
+);
 export default {
   patchesSharedRealm: true,
   cwd: '/project',
   stdin: [],
   setup: {
     files: {
+      ...listed,
       'project/child.cjs': `
         const fs = require('node:fs');
         const which = process.argv[2];
@@ -50,6 +54,26 @@ export default {
             s.write('part1 '); s.write('part2 '); s.end('part3');
             await new Promise((done) => s.on('close', done));
           },
+          opendir: async () => count(await fs.promises.opendir('d', { bufferSize: 1 })),
+          opendirSync: async () => {
+            await fs.promises.stat('d');
+            await count(fs.opendirSync('d', { bufferSize: 1 }));
+          },
+          opendirCallback: async () => {
+            await fs.promises.stat('d');
+            await count(await new Promise((done) =>
+              fs.opendir('d', { bufferSize: 1 }, (_, dir) => done(dir))));
+          },
+          glob: async () => count(fs.promises.glob('d/*')),
+          globCallback: async () => {
+            await fs.promises.stat('d');
+            await count(await new Promise((done) => fs.glob('d/*', (_, found) => done(found))));
+          },
+        };
+        const count = async (entries) => {
+          let n = 0;
+          for await (const _ of entries) n++;
+          await fs.promises.writeFile(file, 'entries ' + n);
         };
         shapes[which]().then(
           () => console.log('done ' + which),
@@ -76,7 +100,8 @@ export default {
       });
     });
     (async () => {
-      for (const which of ['handle', 'module', 'callback', 'readFile', 'stream']) await run(which);
+      for (const which of ['handle', 'module', 'callback', 'readFile', 'stream', 'opendir',
+        'opendirSync', 'opendirCallback', 'glob', 'globCallback']) await run(which);
     })();
   `,
 } satisfies ParityCase;
