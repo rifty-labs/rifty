@@ -197,7 +197,7 @@ for (const writer of [true, false])
   }) => {
     await page.goto('/no-coi-harness.html');
     const value = await withSandbox<
-      { report: unknown; status: string; seen: number; saved: number; out: string; more: string },
+      { report: unknown; status: string; seen: number; saved: number; made: boolean; more: string },
       string
     >(
       page,
@@ -211,28 +211,32 @@ for (const writer of [true, false])
       const held = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: 2000 })));");
       if (!held.ok) throw new Error('native boundary patch failed');
       if (${writer}) {
-        const writing = await sandbox.runtime.eval("const fs = require('node:fs'); let n = 0; setInterval(() => { fs.writeFileSync('/n.txt', String(++n)); console.log('W ' + n); }, 10); 1");
+        const writing = await sandbox.runtime.eval("const fs = require('node:fs'); let n = 0; new BroadcastChannel('write').onmessage = () => setInterval(() => { fs.writeFileSync('/n.txt', String(++n)); console.log('W ' + n); }, 10); 1");
         if (!writing.ok) throw new Error('no writer');
       }
       const project = sandbox.project({ root: '/cmd' });
       await project.fs.writeFile('package.json', '{"name":"cmd","version":"1.0.0"}');
-      const active = project.run('echo written > out.txt && echo ENTERED');
+      const active = project.run('mkdir made && echo ENTERED');
       await new Promise((entered) => active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); }));
       const status = active.completion.then((outcome) => outcome.status);
-      // The command is done but for its own flush, held 2 s; the restart's waits for one write more, so
-      // the command's outcome comes first.
+      // The command is done but for its own flush: one disk op, held 2 s. What comes now waits for the
+      // next segment, and the restart's flush with it: the command's outcome comes first.
       await new Promise((resolve) => setTimeout(resolve, 300));
+      if (${writer}) {
+        new BroadcastChannel('write').postMessage('now');
+        while (seen === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       sandbox.runtime.writeFile('/more.txt', 'more');
       const { report } = await restart();
       const saved = await sandbox.fs.readFile('/n.txt', 'utf8').then(Number, () => 0);
-      return { report, status: await status, seen, saved, out: await project.fs.readFile('out.txt', 'utf8'), more: await sandbox.fs.readFile('/more.txt', 'utf8') };
+      return { report, status: await status, seen, saved, made: (await project.fs.stat('made')).isDirectory, more: await sandbox.fs.readFile('/more.txt', 'utf8') };
       `,
     );
     console.log(`a command ends during the flush: ${JSON.stringify(value)}`);
     expect(value).toMatchObject({
       report: { unflushedWrites: true, resident: null },
       status: 'exited', // before the Worker went
-      out: 'written\n',
+      made: true,
       more: 'more',
     });
     // What the report is for: the writer's last writes are not there.

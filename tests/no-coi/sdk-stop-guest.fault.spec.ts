@@ -1587,6 +1587,8 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => c
       (error) => { outcome = error.name + ': ' + error.message; },
     );
     while (!out.includes('RUNS')) await new Promise((resolve) => setTimeout(resolve, 10));
+    // Held flush writes keep the Worker while its result settles.
+    await hold(3000);
     ${cueAtTheStop}
     const report = await sandbox.stopResident();
     await new Promise((resolve) => setTimeout(resolve, 0));
