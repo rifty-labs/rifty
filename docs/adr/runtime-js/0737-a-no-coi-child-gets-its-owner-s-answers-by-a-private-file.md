@@ -46,7 +46,8 @@ Taken again on the finished change (2026-12-29, 8 cores, load 12–21, a profile
    a host's files there stay unless named as ours (`<uuid>.<number>`); a host's file of its name means the Service
    Worker's way.
    Never handed to another child: Chromium lets a busy Worker run 2 s after `terminate()`, and it would
-   empty the next one's answer.
+   empty the next one's answer. One that waits by looking is busy (a synchronous XHR is cut off at once), so
+   the owner leaves a mark of the end in the file, and the wait throws.
 5. A file's name has its realm's, held by a Web Lock until the realm ends. A new realm removes files of
    realms whose lock is free, and nothing else in there. To ask for a lock, or `locks.query()`, throws a
    page out of the back/forward cache: so only for a file with an answer in it, whole or not, or an

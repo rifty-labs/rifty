@@ -206,8 +206,25 @@ it('nothing is written for a child that ended or asked again', async () => {
   made.end();
   answers[1]?.();
   await new Promise(setImmediate);
-  expect([file.bytes.length, file.open]).toEqual([0, 0]);
+  expect([new Uint32Array(file.bytes.buffer), file.open]).toEqual([Uint32Array.of(0, 1, 0), 0]);
   expect(files.size).toBe(0);
+});
+
+// Chromium lets a Worker that waits by looking run 2 s after `terminate()`.
+it('a child ended while it waits waits no more, nor asks again', async () => {
+  const made = await realm();
+  if ('refused' in made.offer) throw new Error(made.offer.refused);
+  const { file } = made.offer as unknown as { file: PrivateFile };
+  const send = vi.fn(() => file.looks.push(file.bytes.slice(), ...marks));
+  const port = { postMessage: send, close() {} } as unknown as MessagePort;
+  const ask = await made.openReplyFile({ ...made.offer, port }, 40);
+  if (typeof ask === 'string') throw new Error(ask);
+  made.end();
+  const marks = [file.bytes.slice()];
+  file.bytes = new Uint8Array(KEPT);
+  for (const question of ['waiting', 'after'])
+    expect(() => ask(bytes(question))).toThrow('child filesystem route is no longer live');
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it('a new tab removes what a dead one left, and nothing of a living one or of another owner', async () => {
@@ -225,17 +242,17 @@ it('a new tab removes what a dead one left, and nothing of a living one or of an
   // Killed between the text and its head.
   left(dead(4), `${'\0'.repeat(12)}text`);
   left(dead(3), '', 61 * 60_000);
+  // A child's that ended.
+  left(dead(5), '\0\0\0\0\u0001\0\0\0\0\0\0\0');
   left('notes.txt', 'not ours');
   await realm();
   await vi.waitFor(() =>
     expect([1, 3, 4].map((n) => files.has(dead(n)))).toEqual([false, false, false]),
   );
   // An empty one is not asked about for an hour: to ask ends a page kept for Back.
-  expect([dead(2), 'notes.txt', living1 as string].map((name) => files.has(name))).toEqual([
-    true,
-    true,
-    true,
-  ]);
+  expect([dead(2), dead(5), 'notes.txt', living1 as string].map((name) => files.has(name))).toEqual(
+    [true, true, true, true],
+  );
   living.end();
 });
 

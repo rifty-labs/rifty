@@ -5,7 +5,7 @@
  *   0..4 number of the question | 4..8 length | 8..12 hash of the number, the length and the answer | the answer
  *
  * The head is written last. `readwrite-unsafe` promises no order between two handles, so a reader
- * takes an answer only whole: of its own number and with its hash.
+ * takes an answer only whole: of its own number and with its hash. A head of `ENDED`: the child is.
  */
 import { browserGlobals, realmRecord } from '@riftydev/io/internal/primitives';
 
@@ -32,6 +32,9 @@ const MODE = 'readwrite-unsafe';
 
 /** In place of an answer, none of which is empty: the owner holds it. */
 const HELD = new Uint8Array(0);
+
+/** All an ended child's file has. A Worker that still waits would run 2 s after `terminate()`. */
+const ENDED = Uint32Array.of(0, 1, 0);
 
 type Handle = FileSystemSyncAccessHandle & { readonly mode?: string };
 const openHandle = (file: FileSystemFileHandle): Promise<Handle> =>
@@ -134,7 +137,7 @@ async function removeDead(files: FileSystemDirectoryHandle, own: string): Promis
     if (realm === undefined || realm === own) continue;
     try {
       const file = await (handle as FileSystemFileHandle).getFile();
-      const text = new Uint8Array(await file.arrayBuffer()).some(Boolean);
+      const text = file.size > HEAD && new Uint8Array(await file.arrayBuffer()).some(Boolean);
       if (!text && Date.now() - file.lastModified < STALE_MS) continue;
       await navigator.locks.request(lockName(realm), { ifAvailable: true }, async (lock) => {
         if (lock) await files.removeEntry(name);
@@ -161,6 +164,7 @@ async function makeBox(): Promise<Box> {
   const remove = (): void => {
     try {
       handle.truncate(0);
+      handle.write(new Uint8Array(ENDED.buffer), { at: 0 });
     } catch {
       // The site's data are cleared: the file is gone.
     } finally {
@@ -300,6 +304,8 @@ export async function openReplyFile(
   }
 }
 
+const gone = (): Error => new Error('child filesystem route is no longer live');
+
 function askThrough(
   handle: Handle,
   port: MessagePort,
@@ -314,8 +320,12 @@ function askThrough(
   const truncate = handle.truncate.bind(handle);
   const getSize = handle.getSize.bind(handle);
   const send = port.postMessage.bind(port);
+  let ended = false;
   const take = (): Uint8Array | undefined => {
-    if (read(headBytes, { at: 0 }) !== HEAD || head[0] !== number) return undefined;
+    if (read(headBytes, { at: 0 }) !== HEAD) return undefined;
+    ended = head[0] === ENDED[0] && head[1] === ENDED[1];
+    if (ended) throw gone();
+    if (head[0] !== number) return undefined;
     const length = head[1] as number;
     if (length > getSize() - HEAD) return undefined;
     const answer = new Uint8Array(length);
@@ -338,6 +348,7 @@ function askThrough(
   };
   empty(GREETING.length);
   return (question) => {
+    if (ended) throw gone();
     // 0 is no question's.
     number = (number % 0xffffffff) + 1;
     send({ number, bytes: question });
