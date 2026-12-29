@@ -186,16 +186,24 @@ body.rf-resizing iframe {
 
 .rf-tabsbar {
   padding-left: 0;
+  container-type: inline-size;
 }
 .rf-tabsbar .rf-switcher {
   display: flex;
   justify-content: center;
   gap: 5px;
-  width: 43px;
+  width: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
   margin-left: 3px;
   color: var(--rf-text-dim);
   background: var(--rf-hover);
   font: 550 12px / 1 var(--rf-font-sans);
+}
+@media (max-width: 465px) {
+  .rf-tabsbar .rf-switcher span {
+    display: none;
+  }
 }
 .rf-tabsbar .rf-switcher:hover {
   background: var(--rf-hover-2);
@@ -369,17 +377,17 @@ body.rf-resizing iframe {
   min-width: 0;
   margin-right: auto;
 }
-.rf-preview__copy {
+.rf-preview__address .rf-switcher {
   display: flex;
-  align-items: center;
+  flex: 0 1 auto;
+  width: auto;
   min-width: 0;
-  gap: 6px;
-  border: 0;
-  padding: 0;
-  background: none;
-  cursor: pointer;
+  gap: 7px;
+  padding: 0 4px;
   color: var(--rf-text-dim);
-  height: 28px;
+}
+.rf-preview__address .rf-switcher svg {
+  flex: none;
 }
 .rf-preview__host {
   font: 450 13px / 18px var(--rf-font-mono);
@@ -387,15 +395,6 @@ body.rf-resizing iframe {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.rf-preview__copy svg {
-  flex: none;
-  color: var(--rf-text-ghost);
-}
-.rf-preview__copy:hover,
-.rf-preview__copy:focus-visible,
-.rf-preview__copy:is(:hover, :focus-visible) svg {
-  color: var(--rf-text);
 }
 .rf-switcher {
   display: inline-grid;
@@ -555,14 +554,16 @@ body.rf-resizing iframe {
   width: 30px;
   height: 30px;
 }
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .rf-tab {
     padding: 0 4px 0 8px;
     gap: 4px;
     font-size: 12px;
+    letter-spacing: normal;
     min-width: min(94px, 100%);
-    max-width: min(154px, 100%);
   }
+}
+@media (max-width: 560px) {
   .rf-terminal-tab {
     padding-inline: 5px;
   }
@@ -578,10 +579,5 @@ body.rf-resizing iframe {
   .rf-preview__chrome {
     padding-inline: 6px;
     gap: 0;
-  }
-  .rf-preview__copy,
-  .rf-preview__host {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }

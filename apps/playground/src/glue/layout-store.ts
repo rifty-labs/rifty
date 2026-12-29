@@ -11,8 +11,8 @@ export type SidebarView = 'explorer' | 'presets' | 'scm';
 export interface LayoutState {
   /** Sidebar width, px. */
   sidebarW: number;
-  /** Console (bottom panel) height, px. */
-  consoleH: number;
+  /** A dragged height in pixels or a share of the live workbench. */
+  consoleH: number | 'auto';
   /** Preview pane width, px (dev/real-vite only). */
   previewW: number;
   sidebarCollapsed: boolean;
@@ -33,7 +33,7 @@ export const LAYOUT_KEY = 'rf.layout.v2';
 
 export const LAYOUT_DEFAULTS: LayoutState = {
   sidebarW: 220,
-  consoleH: 222,
+  consoleH: 'auto',
   previewW: 496,
   sidebarCollapsed: false,
   consoleCollapsed: false,
@@ -54,7 +54,8 @@ export function clampLayout(state: LayoutState): LayoutState {
   return {
     ...state,
     sidebarW: clampSize(state.sidebarW, LAYOUT_BOUNDS.sidebarW[0], LAYOUT_BOUNDS.sidebarW[1]),
-    consoleH: clampSize(state.consoleH, LAYOUT_BOUNDS.consoleH[0], LAYOUT_BOUNDS.consoleH[1]),
+    consoleH:
+      state.consoleH === 'auto' ? 'auto' : clampSize(state.consoleH, ...LAYOUT_BOUNDS.consoleH),
     previewW: clampSize(state.previewW, LAYOUT_BOUNDS.previewW[0], LAYOUT_BOUNDS.previewW[1]),
   };
 }

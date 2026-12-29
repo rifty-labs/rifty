@@ -304,3 +304,160 @@ test('editor tab rows expose whole targets while keyboard selection moves betwee
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('combobox', { name: 'Switch editor' })).toBeHidden();
 });
+
+test('a compact editor keeps the entry and its imported module side by side', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const list = page.getByRole('tablist', { name: 'Open editors' });
+  await expect(list.getByRole('tab', { name: /main\.js/ })).toBeInViewport({ ratio: 0.99 });
+  await expect(list.getByRole('tab', { name: /project-summary\.js/ })).toBeInViewport({
+    ratio: 0.99,
+  });
+});
+
+test('More results brings the next command palette item into keyboard selection', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-palette]').click();
+  const palette = page.getByTestId('command-palette');
+  const first = palette.locator('[data-active="true"]');
+  const initial = await first.innerText();
+  await palette.getByRole('button', { name: 'More results' }).click({ timeout: 3000 });
+  await expect(palette.getByRole('textbox')).toBeFocused();
+  await expect(first).not.toHaveText(initial);
+  await expect(first).toBeInViewport({ ratio: 0.99 });
+  const selection = await first.innerText();
+  await page.keyboard.press('ArrowDown');
+  await expect(first).not.toHaveText(selection);
+  await expect(first).toBeInViewport({ ratio: 0.99 });
+});
+
+test('a late local font never leaves wrapped imports under the Monaco scrollbar', async ({
+  page,
+}) => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/fonts/jetbrains-mono.woff2', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-preset=project-files]').click();
+    const editor = page.getByTestId('editor');
+    const lines = editor.locator('.view-lines').first();
+    await expect(lines).toContainText('import project', { timeout: 60000 });
+    await lines.locator('.view-line').first().click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText(
+      "import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';\n",
+    );
+    release();
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [1024, 800, 1280]) {
+      await page.setViewportSize({ width, height: 768 });
+      await expect
+        .poll(() =>
+          editor.evaluate((el) => {
+            const scrollbar = el.querySelector('.scrollbar.vertical');
+            if (!scrollbar) throw new Error('No editor scrollbar');
+            const edge = scrollbar.getBoundingClientRect().left;
+            return Array.from(el.querySelectorAll('.view-line'))
+              .filter((line) => {
+                const range = document.createRange();
+                range.selectNodeContents(line);
+                return range.getBoundingClientRect().right > edge + 1;
+              })
+              .map((line) => line.textContent);
+          }),
+        )
+        .toEqual([]);
+    }
+  } finally {
+    release();
+  }
+});
+
+test('short displays give code more space while a manual terminal height wins across resizes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await bootProjectFiles(page);
+  const terminal = page.getByTestId('terminal-panel');
+  const editor = page.getByTestId('editor');
+  await expect(editor).toBeVisible({ timeout: 60000 });
+  expect((await box(terminal)).height).toBeLessThan(190);
+  expect((await box(editor)).height).toBeGreaterThanOrEqual(450);
+  const handle = page.getByRole('separator', { name: 'Resize console' });
+  await handle.press('Shift+ArrowUp');
+  const manual = (await box(terminal)).height;
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(async () => (await box(terminal)).height).toEqual(manual);
+  await handle.press('Enter');
+  await page.setViewportSize({ width: 800, height: 768 });
+  await expect.poll(async () => (await box(terminal)).height).toBeLessThan(190);
+});
+
+test('model setup starts with the endpoint and preserves an unsent draft', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const chat = page.getByTestId('ai-panel');
+  const message = chat.getByLabel('Message', { exact: true });
+  await message.fill('Show the entry point');
+  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await chat.getByRole('button', { name: 'Set up model' }).click();
+  await expect(chat.getByLabel('Edit model', { exact: true })).toBeHidden();
+  await expect(chat.getByRole('button', { name: 'Add model' })).toBeDisabled();
+  await chat.getByText('Keys and storage', { exact: true }).click();
+  await expect(chat.getByText(/header values under 8 characters/)).toBeVisible();
+  await chat.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(message).toHaveValue('Show the entry point');
+});
+
+test('the launcher shows when another screen of starters is available', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 768 });
+  await page.goto('/');
+  const launcher = page.getByTestId('launcher');
+  const more = launcher.getByRole('button', { name: 'More starters', exact: true });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(launcher.locator('[data-preset=express-sqlite]')).toBeInViewport();
+  await expect(launcher.getByRole('button', { name: 'Back to top' })).toBeVisible();
+  await launcher.getByRole('button', { name: 'Back to top' }).click();
+  await expect(launcher.locator('[data-preset=project-files]')).toBeInViewport();
+});
+
+test('a saved project offers the active workspace export and keeps reset outside the row menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const launcher = await openLauncher(page);
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  await launcher
+    .getByRole('button', { name: 'Project actions', exact: true })
+    .click({ timeout: 60000 });
+  const archive = launcher.getByRole('button', { name: 'Export archive', exact: true });
+  await expect(archive).toBeDisabled();
+  const menu = launcher.locator('.rf-projects__rowmenu');
+  const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  expect((await box(reset)).right).toBeLessThan((await box(menu)).left);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action=open-palette]').click();
+  await page.getByRole('button', { name: 'Stop project', exact: true }).click();
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
+  await openLauncher(page);
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Project actions', exact: true }).click();
+  await expect(archive).toBeEnabled();
+  const download = page.waitForEvent('download');
+  await archive.click();
+  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+});

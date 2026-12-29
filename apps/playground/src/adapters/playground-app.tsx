@@ -937,6 +937,10 @@ export function App(props: AppProps) {
 
   function onMenuAction(id: string, action: RowAction): void {
     store.setMenuFor(null);
+    if (action === 'export') {
+      if (bound()?.context.plan.id === id) void exportArchive();
+      return;
+    }
     if (action === 'switch') {
       onLauncherSwitch(id);
       return;
@@ -1784,6 +1788,7 @@ export function App(props: AppProps) {
         persistenceProgress={instantPersistence()}
         storage={store.storage()}
         menuFor={store.menuFor()}
+        archiveBlocked={archiveBlocked()}
         q={store.q()}
         cat={(store.cat() ?? 'all') as 'all' | StarterGroup}
         glyphFor={glyphFor}

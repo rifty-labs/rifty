@@ -101,7 +101,7 @@ export function StatusBar(props: {
         disabled={props.exportDisabled}
         title={props.exportTitle}
       >
-        <Icon name="file-arrow-down" size={14} /> Export
+        <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} /> Export
       </button>
       <span
         class="rf-status__item rf-status__badge"

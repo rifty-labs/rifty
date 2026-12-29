@@ -194,7 +194,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
     const draft = input();
     const text = draft.trim();
     const pendingAttachments = attachments();
-    if ((!text && !pendingAttachments.length) || running()) return;
+    if ((!text && !pendingAttachments.length) || running() || !settings().model) return;
     restoredDraft = undefined;
     const images = pendingAttachments.flatMap((attachment) =>
       attachment.image ? [attachment.image] : [],
@@ -368,42 +368,27 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
     >
       <header class="rf-ai__head">
         <div>
-          <strong>Chat</strong>
-          <span class="rf-ai__status" data-testid="ai-status">
+          <strong>{settingsOpen() ? 'Model settings' : 'Chat'}</strong>
+          <span
+            class="rf-ai__status"
+            data-testid="ai-status"
+            hidden={settingsOpen() || status() === 'idle'}
+          >
             {busy() ? 'preparing…' : status() === 'budget-exceeded' ? 'budget exceeded' : status()}
           </span>
         </div>
         <div class="rf-ai__controls">
           <button
             type="button"
-            class="rf-iconbtn"
+            class="rf-iconbtn rf-ai__settings-toggle"
             aria-label="Settings"
-            title="Model settings"
+            title={settingsOpen() ? 'Back to chat' : 'Model settings'}
             aria-expanded={settingsOpen()}
             disabled={running()}
             onClick={toggleSettings}
           >
-            <Icon name="sliders" size={17} />
-          </button>
-          <button
-            type="button"
-            class="rf-iconbtn"
-            aria-label="Reset"
-            title="Reset conversation"
-            disabled={running()}
-            onClick={reset}
-          >
-            <Icon name="rotate-ccw" size={16} />
-          </button>
-          <button
-            type="button"
-            class="rf-iconbtn"
-            aria-label="Export session"
-            title="Export session"
-            disabled={!hasSession() || busy()}
-            onClick={() => void exportSession()}
-          >
-            <Icon name="file-arrow-down" size={16} />
+            <Icon name={settingsOpen() ? 'chevron-left' : 'sliders'} size={16} />
+            <span>{settingsOpen() ? 'Back' : 'Settings'}</span>
           </button>
           <button
             type="button"
@@ -429,6 +414,29 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
           </select>
           <Icon name="chevron-down" size={16} />
         </label>
+      </Show>
+      <Show when={hasSession() && !settingsOpen()}>
+        <div class="rf-ai__session-actions">
+          <button
+            type="button"
+            class="rf-btn"
+            aria-label="Reset"
+            title="Reset conversation"
+            disabled={running()}
+            onClick={reset}
+          >
+            <Icon name="chat-plus" size={15} /> Reset chat
+          </button>
+          <button
+            type="button"
+            class="rf-btn"
+            aria-label="Export session"
+            disabled={busy()}
+            onClick={() => void exportSession()}
+          >
+            <Icon name="file-arrow-down" size={15} /> Export session
+          </button>
+        </div>
       </Show>
       <Show when={settingsOpen()}>
         <CatalogSettings
@@ -497,7 +505,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
               fallback={
                 <>
                   <strong>Connect a model</strong>
-                  <p>Set up your endpoint and model to edit this project in chat.</p>
+                  <p>Choose an endpoint and model to start editing this project in chat.</p>
                   <button type="button" class="rf-btn rf-btn--lime" onClick={toggleSettings}>
                     <Icon name="sliders" size={16} /> Set up model
                   </button>
@@ -580,6 +588,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
       </div>
       <form
         class="rf-ai__compose"
+        data-draft={!settings().model}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -610,10 +619,15 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
           rows={3}
           value={input()}
           disabled={running()}
-          placeholder="What should we change?"
+          placeholder={settings().model ? 'What should we change?' : 'Draft a message…'}
           onInput={(event) => setInput(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            if (
+              settings().model &&
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.isComposing
+            ) {
               event.preventDefault();
               void send();
             }
@@ -636,8 +650,10 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
               <button
                 type="submit"
                 class="rf-btn rf-btn--lime"
-                title="Send (Enter)"
-                disabled={running() || (!input().trim() && !attachments().length)}
+                title={settings().model ? 'Send (Enter)' : 'Connect a model to send'}
+                disabled={
+                  !settings().model || running() || (!input().trim() && !attachments().length)
+                }
               >
                 Send <Icon name="send" size={15} />
               </button>
@@ -648,7 +664,11 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
             </button>
           </Show>
         </div>
-        <small class="rf-ai__keys">Enter to send · Shift+Enter for a new line</small>
+        <small class="rf-ai__keys">
+          {settings().model
+            ? 'Enter to send · Shift+Enter for a new line'
+            : 'Connect a model to send your draft'}
+        </small>
       </form>
     </section>
   );

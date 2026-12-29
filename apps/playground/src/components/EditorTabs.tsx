@@ -127,7 +127,7 @@ export function EditorTabs(props: {
             </For>
           </select>
           <Icon name="list" size={16} />
-          <span aria-hidden="true">{props.tabs.length}</span>
+          <span aria-hidden="true">{props.tabs.length} tabs</span>
         </span>
       </Show>
       {canOpenPreview() && (

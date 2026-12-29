@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, untrack } from 'solid-js';
+import { Icon } from '../components/icons.tsx';
 import { type ChatModel, type ChatSettings, newModel, readCatalog } from './settings.ts';
 
 export function CatalogSettings(props: {
@@ -44,6 +45,8 @@ export function CatalogSettings(props: {
       setError(error instanceof Error ? error.message : String(error));
     }
   }
+  const canAdd = () => !!selected().baseUrl.trim() && !!selected().id.trim() && !error();
+
   function addModel() {
     let index = props.value.models.length + 1;
     while (
@@ -65,23 +68,36 @@ export function CatalogSettings(props: {
       }}
     >
       <fieldset disabled={props.disabled}>
-        <label>
-          Edit model
-          <select
-            aria-label="Edit model"
-            value={props.value.model}
-            onChange={(event) =>
-              props.onChange({ ...props.value, model: event.currentTarget.value })
-            }
+        <div class="rf-ai__settings-heading">
+          <h3>Connection</h3>
+          <button
+            type="button"
+            class="rf-btn rf-ai__add"
+            disabled={!canAdd()}
+            title={canAdd() ? 'Add another model' : 'Enter the current model and base URL first'}
+            onClick={addModel}
           >
-            <For each={props.value.models}>
-              {(model) => <option value={model.id}>{model.name || model.id || 'New model'}</option>}
-            </For>
-          </select>
-        </label>
-        <button type="button" class="rf-btn rf-btn--ghost" onClick={addModel}>
-          Add model
-        </button>
+            <Icon name="plus" size={15} /> Add model
+          </button>
+        </div>
+        <Show when={props.value.models.length > 1}>
+          <label>
+            Edit model
+            <select
+              aria-label="Edit model"
+              value={props.value.model}
+              onChange={(event) =>
+                props.onChange({ ...props.value, model: event.currentTarget.value })
+              }
+            >
+              <For each={props.value.models}>
+                {(model) => (
+                  <option value={model.id}>{model.name || model.id || 'New model'}</option>
+                )}
+              </For>
+            </select>
+          </label>
+        </Show>
         <label>
           Base URL
           <input
@@ -95,6 +111,7 @@ export function CatalogSettings(props: {
           Model
           <input
             value={selected().id}
+            placeholder="Model ID from your provider"
             onInput={(event) => changeModel('id', event.currentTarget.value)}
             required
           />
@@ -103,6 +120,7 @@ export function CatalogSettings(props: {
           API key (optional)
           <input
             type="password"
+            placeholder="Only for this chat"
             autocomplete="off"
             value={props.value.apiKeys[selected().provider] ?? ''}
             onInput={(event) =>
@@ -116,13 +134,21 @@ export function CatalogSettings(props: {
             }
           />
         </label>
-        <small>
-          The key applies to provider “{selected().provider}”; Add model creates its own provider.
-          Catalog and selection are saved. Keys, headers and run limits stay in this chat; keys and
-          values of headers named auth/key/token/secret/cookie/session are masked in provider errors
-          (a non-credential match such as Idempotency-Key too; header values under 8 characters are
-          not).
-        </small>
+        <details>
+          <summary>Keys and storage</summary>
+          <p>
+            The catalog and selection are saved in this browser. Keys, headers and run limits stay
+            in this chat.
+          </p>
+          <p>
+            The key belongs to “{selected().provider}”. Adding a model creates a separate provider.
+          </p>
+          <p>
+            Provider errors mask keys and header values for names containing auth, key, token,
+            secret, cookie or session. This includes Idempotency-Key. The filter skips header values
+            under 8 characters.
+          </p>
+        </details>
         <details>
           <summary>Advanced catalog</summary>
           <label>
@@ -134,14 +160,15 @@ export function CatalogSettings(props: {
               spellcheck={false}
             />
           </label>
-          <small>
-            Native model fields; thinking, temperature and samplingParams set request defaults. The
-            browser uses OpenAI-compatible transport.
-          </small>
+          <p>
+            Set request defaults with thinking, temperature and samplingParams. This form uses the
+            OpenAI-compatible protocol.
+          </p>
         </details>
         <Show when={error()}>
           <p role="alert">{error()}</p>
         </Show>
+        <h3 class="rf-ai__limits-heading">Run limits</h3>
         <div class="rf-ai__limits">
           <label>
             Tool limit

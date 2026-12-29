@@ -60,7 +60,7 @@
   /* — text — */
   --rf-text: #edeef2;
   --rf-text-dim: #c5c7cf;
-  --rf-text-faint: #a3a6b1;
+  --rf-text-faint: #acb0bb;
   --rf-text-muted: #989ca8;
   --rf-text-ghost: #a1a5b1;
   --rf-text-gutter: rgba(255, 255, 255, 0.22);
@@ -134,7 +134,7 @@ body {
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+  text-rendering: auto;
   overflow: hidden;
 }
 
@@ -278,7 +278,6 @@ body {
   border-radius: 7px;
   padding: 0 8px 0 12px;
   font: 450 13px / 1 var(--rf-font-sans);
-  letter-spacing: -.01em;
   cursor: pointer;
 }
 .rf-kbd {
@@ -614,7 +613,7 @@ body {
   outline: none;
 }
 .rf-scm__message::placeholder {
-  color: var(--rf-text-faint);
+  color: var(--rf-text-dim);
 }
 .rf-scm__message:focus {
   border-color: var(--rf-accent-border);
@@ -635,8 +634,10 @@ body {
 }
 .rf-scm__commitbtn:disabled,
 .rf-scm__message:disabled {
-  opacity: 0.55;
-  cursor: default;
+  background: var(--rf-hover);
+  border-color: transparent;
+  color: var(--rf-text-faint);
+  cursor: not-allowed;
 }
 .rf-scm__group {
   padding: 13px 0 10px;
@@ -661,7 +662,7 @@ body {
 .rf-scm__empty {
   margin: 0;
   padding: 4px 2px 6px;
-  color: var(--rf-text-ghost);
+  color: var(--rf-text-dim);
   font: 400 12.5px / 17px var(--rf-font-sans);
 }
 .rf-scm__rows,
@@ -755,7 +756,7 @@ body {
 }
 .rf-scm__author {
   grid-column: 2;
-  color: var(--rf-text-ghost);
+  color: var(--rf-text-dim);
   font: 400 12px / 16px var(--rf-font-sans);
 }
 
@@ -1180,7 +1181,7 @@ body {
 }
 /* The DOM renderer halves the default foreground even after contrast adjustment.
    Preserve explicit ANSI colors while keeping uncolored dim output legible. */
-.rf-terminal .xterm .xterm-rows .xterm-dim:not([class*="xterm-fg-"]) {
+.rf-terminal .xterm .xterm-rows .xterm-dim:is(:not([class*="xterm-fg-"]), .xterm-fg-8) {
   color: var(--rf-text-faint);
 }
 
@@ -1675,8 +1676,55 @@ body {
   color: var(--rf-text-faint);
   border-top: 1px solid var(--rf-divider);
 }
-.rf-launcher__footer span:last-child {
+.rf-launcher__total,
+.rf-palette__more {
   margin-left: auto;
+}
+.rf-launcher__more,
+.rf-palette__more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--rf-text-dim);
+  border: 0;
+  cursor: pointer;
+  font: 540 12px / 20px var(--rf-font-sans);
+  padding: 0;
+}
+.rf-launcher__more:hover,
+.rf-palette__more:hover {
+  color: var(--rf-accent);
+}
+.rf-launcher__content:not([data-scrolled], [data-more]) + footer .rf-launcher__more,
+.rf-launcher__content:not([data-more]) + footer .rf-launcher__more span:first-child,
+.rf-launcher__content[data-more] + footer .rf-launcher__more span:last-child,
+.rf-palette__list:not([data-more]) + footer .rf-palette__more {
+  display: none;
+}
+.rf-palette__list,
+.rf-launcher__content {
+  scroll-padding-block: 24px;
+}
+.rf-launcher__footer,
+.rf-palette__footer {
+  position: relative;
+}
+:is(.rf-palette__list, .rf-launcher__content)[data-more] + footer::before {
+  content: "";
+  position: absolute;
+  inset: -23px 0 100%;
+  background: linear-gradient(transparent, var(--rf-bar));
+  pointer-events: none;
+}
+@media (max-width: 530px) {
+  .rf-launcher__footer .rf-launcher__total,
+  .rf-palette__footer .rf-palette__more {
+    display: none;
+  }
+  .rf-launcher__more {
+    margin-left: auto;
+  }
 }
 :is(.rf-palette__footer, .rf-launcher__footer) kbd {
   color: var(--rf-text-dim);
@@ -2062,7 +2110,6 @@ button.rf-status__item:disabled {
   border: 0;
   color: var(--rf-text);
   font: 450 16px / 1.4 var(--rf-font-sans);
-  letter-spacing: -.015em;
   min-width: 0;
   flex: 1;
   height: 100%;
@@ -2113,7 +2160,6 @@ button.rf-status__item:disabled {
   height: 100%;
   background: transparent;
   font: 530 14px / 18px var(--rf-font-sans);
-  letter-spacing: -.015em;
   cursor: pointer;
   color: var(--rf-text-faint);
 }
@@ -2151,13 +2197,13 @@ button.rf-status__item:disabled {
   overflow: auto;
   min-height: 0;
   flex: 1 1 auto;
-  padding: 0 10px 12px;
-  scrollbar-gutter: stable;
+  padding: 0 4px 12px;
+  scrollbar-gutter: stable both-edges;
   scrollbar-color: #53555f transparent;
 }
 .rf-launcher__content:has(.rf-pcard[data-project]) {
   flex-basis: max-content;
-  min-height: min(290px, 100dvh - 205px);
+  min-height: min(308px, 100dvh - 245px);
 }
 .rf-launcher__empty {
   display: grid;
@@ -2211,6 +2257,14 @@ button.rf-status__item:disabled {
 .rf-pcard--new:hover {
   background: var(--rf-hover);
 }
+/* The first available result is what Enter opens from search. */
+.rf-launcher:has(.rf-launcher__search:focus:not(:placeholder-shown)) {
+  & .rf-launcher__content:not(:has(.rf-projects)) .rf-starters__card:first-of-type:enabled,
+  & .rf-projects:not(:has(.rf-scratch)) .rf-pcard:first-child[role="button"],
+  & .rf-scratch:has(button:enabled) {
+    background: var(--rf-accent-row);
+  }
+}
 .rf-starters__card:disabled {
   opacity: 0.56;
   cursor: progress;
@@ -2236,14 +2290,12 @@ button.rf-status__item:disabled {
 .rf-pcard__name,
 .rf-scratch__title {
   font: 570 15px / 20px var(--rf-font-sans);
-  letter-spacing: -.016em;
   color: var(--rf-text);
 }
 .rf-starters__blurb,
 .rf-scratch__sub,
 .rf-pcard__meta {
   font: 420 13px / 18px var(--rf-font-sans);
-  letter-spacing: -.006em;
   color: var(--rf-text-faint);
 }
 .rf-starters__blurb {
@@ -2313,7 +2365,8 @@ button.rf-status__item:disabled {
 .rf-projects__toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px 16px;
+  justify-content: flex-start;
   flex-wrap: wrap;
   color: var(--rf-text-faint);
   font-size: 12.5px;
@@ -2324,7 +2377,8 @@ button.rf-status__item:disabled {
 .rf-projects__toolbar button {
   background: none;
   color: var(--rf-err);
-  border: 1px solid var(--rf-err-border);
+  border: 0;
+  padding: 7px 4px;
 }
 .rf-projects__toolbar button:hover {
   background: var(--rf-err-bg);
@@ -2589,6 +2643,11 @@ button.rf-status__item:disabled {
 .rf-rowmenu__item:hover {
   background: var(--rf-hover);
   color: var(--rf-text);
+}
+.rf-projects__rowmenu .rf-rowmenu__item small {
+  display: block;
+  color: var(--rf-text-faint);
+  font-size: 11px;
 }
 .rf-projects__rowmenu .rf-rowmenu__item:disabled {
   color: var(--rf-text-muted);

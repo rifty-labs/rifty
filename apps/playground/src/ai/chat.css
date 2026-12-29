@@ -13,6 +13,14 @@
 .rf-ai__controls {
   gap: 2px;
 }
+.rf-ai__controls .rf-ai__settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding-inline: 8px;
+  font: 500 12.5px / 1.2 var(--rf-font-sans);
+}
 .rf-ai__controls .rf-iconbtn[aria-expanded="true"] {
   background: var(--rf-accent-row);
   color: var(--rf-accent-text);
@@ -25,11 +33,75 @@
 .rf-ai__controls .rf-iconbtn:last-child {
   margin-left: 6px;
 }
+.rf-ai__session-actions,
+.rf-ai__settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.rf-ai__session-actions {
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--rf-divider);
+}
+.rf-ai__session-actions .rf-btn,
+.rf-ai__settings-heading .rf-ai__add {
+  padding: 5px 7px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--rf-text-dim);
+}
+.rf-ai__settings-heading .rf-ai__add {
+  color: var(--rf-accent-text);
+}
+.rf-ai__session-actions .rf-btn:disabled,
+.rf-ai__settings-heading .rf-ai__add:disabled {
+  opacity: 1;
+  color: var(--rf-text-muted);
+}
+.rf-ai__session-actions .rf-btn:enabled:hover,
+.rf-ai__settings-heading .rf-ai__add:enabled:hover {
+  background: var(--rf-hover);
+}
 .rf-ai__settings {
   flex: 1;
   min-height: 0;
   padding: 0 15px 16px;
   overflow-y: auto;
+}
+.rf-ai__settings h3 {
+  margin: 0;
+  font: 600 14px / 20px var(--rf-font-sans);
+}
+.rf-ai__settings h3.rf-ai__limits-heading {
+  border-top: 1px solid var(--rf-divider);
+  margin-top: 6px;
+  padding-top: 16px;
+}
+.rf-ai .rf-ai__settings summary {
+  font-size: 13px;
+  color: var(--rf-text-dim);
+  line-height: 1.5;
+  opacity: 1;
+}
+.rf-ai__settings summary:hover {
+  color: var(--rf-text);
+}
+.rf-ai__settings p,
+.rf-ai__settings details label {
+  margin: 8px 0 0;
+  color: var(--rf-text-faint);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.rf-ai__settings p[role="alert"] {
+  color: #f2a3a3;
+}
+.rf-ai__settings textarea {
+  font: 12px / 1.5 var(--rf-font-mono);
+}
+.rf-ai__settings input::placeholder {
+  color: var(--rf-text-muted);
 }
 .rf-ai:has(.rf-ai__settings) :is(.rf-ai__messages, .rf-ai__compose, .rf-ai__resources) {
   display: none;
@@ -38,6 +110,12 @@
   background: var(--rf-accent);
   color: var(--rf-accent-ink);
   justify-content: center;
+  margin-top: 6px;
+  min-height: 34px;
+  font-size: 13px;
+}
+.rf-ai__settings button[type="submit"]:enabled:hover {
+  background: var(--rf-accent-hover);
 }
 .rf-ai fieldset {
   border: 0;
@@ -45,12 +123,12 @@
   margin: 0;
   min-width: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 .rf-ai label {
   display: grid;
-  gap: 4px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 13px;
   min-width: 0;
 }
 .rf-ai input,
@@ -107,7 +185,7 @@
 }
 .rf-ai__empty strong {
   font: 600 17px / 1.3 var(--rf-font-sans);
-  letter-spacing: -.025em;
+  letter-spacing: -.01em;
 }
 .rf-ai__empty p {
   margin: 8px 0 20px;
@@ -174,6 +252,13 @@
 .rf-ai__compose:focus-within {
   border-color: var(--rf-accent-border);
 }
+.rf-ai__compose[data-draft="true"]:not(:focus-within) {
+  background: transparent;
+  border-color: var(--rf-line-panel);
+}
+.rf-ai__compose[data-draft="true"] textarea {
+  min-height: 58px;
+}
 .rf-ai__compose textarea {
   display: block;
   resize: none;
@@ -228,7 +313,7 @@
   left: 0;
   right: 0;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
 }
 .rf-ai__resources {
   margin: 0 12px 10px;

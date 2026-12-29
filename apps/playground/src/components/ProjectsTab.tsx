@@ -4,7 +4,7 @@ import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { Icon } from './icons.tsx';
 
-export type RowAction = 'switch' | 'rename' | 'reset' | 'delete';
+export type RowAction = 'switch' | 'rename' | 'reset' | 'delete' | 'export';
 type Glyph = { text: string; color: string; label: string; port: number };
 
 function EditedAt(props: { value: string }) {
@@ -30,7 +30,7 @@ export function ProjectsTab(props: {
   storage: 'opfs' | 'memory';
   menuFor: string | null;
   glyphFor(starter: string): Glyph;
-  onPick(): void;
+  archiveBlocked?: boolean;
   onSwitch(id: ActiveId): void;
   onSave(): void;
   onMenu(id: string): void;
@@ -69,6 +69,7 @@ export function ProjectsTab(props: {
               </div>
               <button
                 type="button"
+                title={scratchActive() ? 'Return to editor' : 'Open this scratch'}
                 class="rf-btn rf-btn--outline"
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
@@ -187,18 +188,43 @@ export function ProjectsTab(props: {
                       class="rf-rowmenu__item"
                       onClick={() => props.onMenuAction(p.id, 'reset')}
                     >
-                      <Icon name="arrow-rotate-left" size={13} /> Reset to starter…
+                      <Icon name="history" size={15} /> Reset to starter…
                     </button>
-                    {/* M13 (§11): Export-archive logic stays live in the owner; only this SURFACE is disabled with a soon pill. */}
-                    <span
-                      class="rf-rowmenu__item"
-                      data-disabled="true"
-                      aria-disabled="true"
-                      title="Project export from this list is unavailable. Open a project and use Export in the status bar to download the workspace."
+                    <Show
+                      when={active()}
+                      fallback={
+                        <span
+                          class="rf-rowmenu__item"
+                          data-disabled="true"
+                          aria-disabled="true"
+                          title="Direct export of a closed project is unavailable. Open this project and stop its process to export."
+                        >
+                          <Icon name="file-arrow-down" size={15} /> Export archive
+                          <span class="rf-pill rf-pill--soon">soon</span>
+                        </span>
+                      }
                     >
-                      <Icon name="file-arrow-down" size={13} /> Export archive
-                      <span class="rf-pill rf-pill--soon">soon</span>
-                    </span>
+                      <button
+                        type="button"
+                        class="rf-rowmenu__item"
+                        aria-label="Export archive"
+                        disabled={props.archiveBlocked || props.ownerBlocked}
+                        title={
+                          props.archiveBlocked
+                            ? 'Stop the project before exporting'
+                            : 'Download the current workspace'
+                        }
+                        onClick={() => props.onMenuAction(p.id, 'export')}
+                      >
+                        <Icon name={props.archiveBlocked ? 'lock' : 'file-arrow-down'} size={15} />
+                        <span>
+                          Export archive
+                          <Show when={props.archiveBlocked}>
+                            <small>Stop the project first</small>
+                          </Show>
+                        </span>
+                      </button>
+                    </Show>
                     <div class="rf-rowmenu__divider" />
                     <button
                       type="button"
@@ -225,7 +251,6 @@ export function ProjectsTab(props: {
       </div>
       <Show when={!props.filtered}>
         <div class="rf-projects__toolbar">
-          <span>All local projects and packages</span>
           <button
             type="button"
             class="rf-btn rf-btn--danger-outline"
@@ -233,8 +258,9 @@ export function ProjectsTab(props: {
             title="Delete browser sandbox state and reload"
             onClick={() => props.onResetSandbox()}
           >
-            <Icon name="trash-bin" size={13} /> Reset sandbox
+            <Icon name="trash-bin" size={14} /> Reset sandbox
           </button>
+          <span>Deletes all projects and packages in this browser.</span>
         </div>
       </Show>
     </div>

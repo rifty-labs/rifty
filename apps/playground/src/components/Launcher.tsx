@@ -8,6 +8,7 @@ import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
 import { StartersTab } from './StartersTab.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
+import { trackListScroll } from './list-scroll.ts';
 
 export function Launcher(props: {
   open: boolean;
@@ -22,6 +23,7 @@ export function Launcher(props: {
   persistenceProgress?: { readonly persisted: number; readonly total: number };
   storage: 'opfs' | 'memory';
   menuFor: string | null;
+  archiveBlocked?: boolean;
   q: string;
   cat: 'all' | StarterGroup;
   glyphFor(starter: string): { text: string; color: string; label: string; port: number };
@@ -196,40 +198,48 @@ export function Launcher(props: {
               </div>
             )}
           </Show>
-          <div class="rf-launcher__content" ref={list}>
-            <Show when={query() ? matchesProject() : props.tab === 'projects'}>
-              <ProjectsTab
-                projects={projects()}
-                filtered={!!query()}
-                scratch={scratch()}
-                activeId={props.activeId}
-                ownerBlocked={props.ownerBlocked}
-                storage={props.storage}
-                menuFor={props.menuFor}
-                glyphFor={props.glyphFor}
-                onPick={() => props.onTab('starters')}
-                onSwitch={props.onSwitch}
-                onSave={props.onSave}
-                onMenu={props.onMenu}
-                onMenuAction={props.onMenuAction}
-                onNewFromStarter={() => props.onTab('starters')}
-                onResetSandbox={props.onResetSandbox}
-              />
-            </Show>
-            <Show when={query() || props.tab === 'starters'}>
-              <StartersTab
-                presets={props.presets}
-                q={props.q}
-                cat={query() ? 'all' : props.cat}
-                hasProjectMatches={matchesProject()}
-                ownerBlocked={props.ownerBlocked}
-                onPick={props.onPickStarter}
-                onSearch={clearSearch}
-                onCat={props.onCat}
-              />
-            </Show>
+          <div
+            class="rf-launcher__content"
+            ref={(el) => {
+              list = el;
+              trackListScroll(el);
+            }}
+          >
+            <div>
+              <Show when={query() ? matchesProject() : props.tab === 'projects'}>
+                <ProjectsTab
+                  projects={projects()}
+                  filtered={!!query()}
+                  scratch={scratch()}
+                  activeId={props.activeId}
+                  ownerBlocked={props.ownerBlocked}
+                  storage={props.storage}
+                  menuFor={props.menuFor}
+                  glyphFor={props.glyphFor}
+                  archiveBlocked={props.archiveBlocked}
+                  onSwitch={props.onSwitch}
+                  onSave={props.onSave}
+                  onMenu={props.onMenu}
+                  onMenuAction={props.onMenuAction}
+                  onNewFromStarter={() => props.onTab('starters')}
+                  onResetSandbox={props.onResetSandbox}
+                />
+              </Show>
+              <Show when={query() || props.tab === 'starters'}>
+                <StartersTab
+                  presets={props.presets}
+                  q={props.q}
+                  cat={query() ? 'all' : props.cat}
+                  hasProjectMatches={matchesProject()}
+                  ownerBlocked={props.ownerBlocked}
+                  onPick={props.onPickStarter}
+                  onSearch={clearSearch}
+                  onCat={props.onCat}
+                />
+              </Show>
+            </div>
           </div>
-          <Show when={!query() && props.tab === 'starters'}>
+          <Show when={query() || props.tab === 'starters'}>
             <footer class="rf-launcher__footer">
               <span>
                 <kbd>↑</kbd>
@@ -238,9 +248,28 @@ export function Launcher(props: {
               <span>
                 <kbd>Enter</kbd> Open
               </span>
-              <span>
-                {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
-              </span>
+              <Show when={!query()}>
+                <span class="rf-launcher__total">
+                  {starterCount()} {starterCount() === 1 ? 'starter' : 'starters'}
+                </span>
+                <button
+                  class="rf-launcher__more"
+                  type="button"
+                  onClick={() => {
+                    if (list)
+                      list.scrollTop = list.hasAttribute('data-more')
+                        ? list.scrollTop + list.clientHeight
+                        : 0;
+                  }}
+                >
+                  <span>
+                    More starters <Icon name="chevron-down" size={15} />
+                  </span>
+                  <span>
+                    Back to top <Icon name="chevron-up" size={15} />
+                  </span>
+                </button>
+              </Show>
             </footer>
           </Show>
         </div>

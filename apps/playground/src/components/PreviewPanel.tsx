@@ -270,17 +270,8 @@ export function PreviewPanel(props: {
               </>
             }
           >
-            <button
-              type="button"
-              class="rf-preview__copy"
-              title="Copy preview URL"
-              aria-label="Copy preview URL"
-              onClick={() => void copyUrl()}
-            >
-              <span class="rf-preview__host">localhost:{selectedEntry()?.port}</span>
-              <Icon name="copy" size={14} />
-            </button>
             <span class="rf-switcher" title={`Preview server · ${selectedEntry()?.label}`}>
+              <span class="rf-preview__host">localhost:{selectedEntry()?.port}</span>
               <select
                 class="rf-preview__switcher"
                 aria-label="Preview server"
@@ -301,6 +292,15 @@ export function PreviewPanel(props: {
           </Show>
         </div>
         <Show when={selectedEntry() !== undefined}>
+          <button
+            type="button"
+            class="rf-iconbtn"
+            title="Copy preview URL"
+            aria-label="Copy preview URL"
+            onClick={() => void copyUrl()}
+          >
+            <Icon name="copy" size={16} />
+          </button>
           <button
             type="button"
             class="rf-iconbtn"

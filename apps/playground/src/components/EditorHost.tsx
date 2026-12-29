@@ -171,6 +171,10 @@ export function EditorHost(props: EditorHostProps) {
       hideCursorInOverviewRuler: true,
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
     });
+    // Monaco can cache fallback glyph widths during the first layout.
+    void document.fonts.ready.then(() => {
+      if (container?.isConnected) monaco.editor.remeasureFonts();
+    });
     dirtyGutterDecorations = editor.createDecorationsCollection();
     editorOpenerDisposable = monaco.editor.registerEditorOpener({
       openCodeEditor(source, resource, selectionOrPosition) {

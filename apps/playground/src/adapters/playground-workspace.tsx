@@ -190,7 +190,7 @@ export function PlaygroundWorkspace(props: {
             value={sizes().bottom}
             min={LAYOUT_BOUNDS.consoleH[0]}
             max={sizes().maxConsole}
-            defaultValue={LAYOUT_DEFAULTS.consoleH}
+            defaultValue={sizes().defaultConsole}
             dir={-1}
             ariaLabel="Resize console"
             onInput={layout.setConsoleH}

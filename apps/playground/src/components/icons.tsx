@@ -24,6 +24,8 @@ export type IconName =
   | 'restore'
   | 'share'
   | 'chat'
+  | 'chat-plus'
+  | 'chevron-left'
   | 'info'
   | 'braces'
   | 'hash'
@@ -94,6 +96,8 @@ const PATHS: Record<IconName, string> = {
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.25',
   braces: 'M9 3C3 3 9 12 3 12c6 0 0 9 6 9m6-18c6 0 0 9 6 9-6 0 0 9-6 9',
   hash: 'M9 4 6 20M18 4l-3 16M4 9h17M3 15h17',
+  'chat-plus': 'M7 18 3 21V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2ZM9 11h6m-3-3v6',
+  'chevron-left': 'M15 5l-7 7 7 7',
   'chevron-right': 'M9 5l7 7-7 7',
   play: 'M6 3.5v17l14-8.5z',
   repeat: 'M17 2l4 4-4 4 M3 11V10a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3',

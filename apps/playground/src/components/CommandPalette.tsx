@@ -21,6 +21,7 @@ import {
 import { FileGlyph } from './FileGlyph.tsx';
 import { containTab } from './contain-tab.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { trackListScroll } from './list-scroll.ts';
 
 export interface PaletteItem {
   readonly id: string;
@@ -122,6 +123,19 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     if (index !== undefined) setCursor(index);
   }
 
+  function moreResults() {
+    if (!listEl) return;
+    const bottom = listEl.getBoundingClientRect().bottom;
+    for (const row of listEl.querySelectorAll<HTMLButtonElement>('button:enabled')) {
+      if (row.getBoundingClientRect().bottom <= bottom) continue;
+      row.focus({ preventScroll: true });
+      inputEl?.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'start' });
+      return;
+    }
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
   function onKeyDown(e: KeyboardEvent): void {
     if (panelEl) containTab(e, panelEl);
     if (e.key === 'ArrowDown') {
@@ -167,46 +181,54 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             {matches().items.length} {matches().items.length === 1 ? 'result' : 'results'}
           </span>
         </div>
-        <div ref={listEl} class="rf-palette__list">
-          <For each={matches().sections}>
-            {(section) => (
-              <>
-                <div class="rf-palette__section">{section}</div>
-                <For each={matches().groups.get(section)}>
-                  {(item) => (
-                    <button
-                      type="button"
-                      class="rf-palette__item"
-                      data-description={section === 'Starters'}
-                      title={item.hint}
-                      data-active={isActive(item)}
-                      disabled={item.disabled?.()}
-                      onPointerMove={() => highlight(item)}
-                      onFocus={() => highlight(item)}
-                      onClick={() => activatePaletteItem(item, props.onClose)}
-                    >
-                      <span class="rf-palette__item-ico" aria-hidden="true">
-                        {item.glyph ? (
-                          <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
-                            {item.glyph.text}
-                          </span>
-                        ) : item.icon === 'file' ? (
-                          <FileGlyph name={item.label} />
-                        ) : (
-                          <Icon name={item.icon ?? 'terminal'} size={16} />
-                        )}
-                      </span>
-                      <span class="rf-palette__item-label">{item.label}</span>
-                      {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
-                    </button>
-                  )}
-                </For>
-              </>
-            )}
-          </For>
-          <Show when={matches().items.length === 0}>
-            <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
-          </Show>
+        <div
+          ref={(el) => {
+            listEl = el;
+            trackListScroll(el);
+          }}
+          class="rf-palette__list"
+        >
+          <div>
+            <For each={matches().sections}>
+              {(section) => (
+                <>
+                  <div class="rf-palette__section">{section}</div>
+                  <For each={matches().groups.get(section)}>
+                    {(item) => (
+                      <button
+                        type="button"
+                        class="rf-palette__item"
+                        data-description={section === 'Starters'}
+                        title={item.hint}
+                        data-active={isActive(item)}
+                        disabled={item.disabled?.()}
+                        onPointerMove={() => highlight(item)}
+                        onFocus={() => highlight(item)}
+                        onClick={() => activatePaletteItem(item, props.onClose)}
+                      >
+                        <span class="rf-palette__item-ico" aria-hidden="true">
+                          {item.glyph ? (
+                            <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
+                              {item.glyph.text}
+                            </span>
+                          ) : item.icon === 'file' ? (
+                            <FileGlyph name={item.label} />
+                          ) : (
+                            <Icon name={item.icon ?? 'terminal'} size={16} />
+                          )}
+                        </span>
+                        <span class="rf-palette__item-label">{item.label}</span>
+                        {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
+                      </button>
+                    )}
+                  </For>
+                </>
+              )}
+            </For>
+            <Show when={matches().items.length === 0}>
+              <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
+            </Show>
+          </div>
         </div>
         <footer class="rf-palette__footer">
           <span>
@@ -219,6 +241,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
           <span>
             <kbd>Esc</kbd> Close
           </span>
+          <button type="button" class="rf-palette__more" onClick={moreResults}>
+            More results <Icon name="chevron-down" size={15} />
+          </button>
         </footer>
       </dialog>
     </div>

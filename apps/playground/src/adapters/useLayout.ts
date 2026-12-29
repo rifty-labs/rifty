@@ -61,14 +61,17 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean) {
     const available = width - chat - side - 2;
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
+    const defaultConsole = clampSize(height / 4, 174, 256);
+    const preferred = consoleH();
     return {
       chat,
       side,
       maxSidebar,
       maxPreview,
       maxConsole,
+      defaultConsole,
       preview: Math.min(previewW(), maxPreview),
-      bottom: Math.min(consoleH(), maxConsole),
+      bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
     };
   });
