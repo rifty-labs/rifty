@@ -1,0 +1,1 @@
+- One more file beside the Worker, `node-options.js` (6 KB gzipped; README, "Files read on first use"): the first `node` with an option such as `-e` reads it. The first `fs.promises.open` reads `node-members.js` (22 KB gzipped). The start bundle is 7 KB gzipped smaller.

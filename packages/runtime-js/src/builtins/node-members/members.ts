@@ -18,6 +18,7 @@ import { inspect } from '../../repl/inspect.ts';
 import { deprecate } from '../util.ts';
 import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
+import { createFileHandles } from './file-handle.ts';
 import utilDiff from './generated/internal-diff.js';
 import eventLoopDelay from './generated/internal-event-loop-delay.js';
 import nodeHistogram from './generated/internal-histogram.js';
@@ -271,6 +272,8 @@ export const members = {
     };
   },
   cluster: { cluster },
+  /** One of the realm: `fs.promises.open`'s class. */
+  fileHandles: createFileHandles,
   get util() {
     util ??= makeUtil();
     return util;

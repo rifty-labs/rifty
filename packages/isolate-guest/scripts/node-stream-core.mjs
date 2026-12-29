@@ -43,6 +43,7 @@ const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loadin
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
 const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/from-file.ts`;
 const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
+const FILE_HANDLE = `${ROOT}packages/runtime-js/src/builtins/fs-filehandle-from-file.ts`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
 const NODE_OPTIONS = `${ROOT}packages/runtime-js/src/internal/node-options/from-file.ts`;
@@ -130,6 +131,12 @@ const LOADS = {
       export const watchModeFromFile = () => {
         throw new NotImplementedError('node.option.--watch', 'this host starts no process');
       };\n`,
+    loader: 'ts',
+  }),
+  // Its `structuredClone` knows the class from the start: in the bundle, not behind `node-members.js`.
+  [FILE_HANDLE]: () => ({
+    contents:
+      "export { createFileHandles as fileHandlesOver } from './node-members/file-handle.ts';\n",
     loader: 'ts',
   }),
   [ASSERT]: heldScript('nodeAssertOver', ASSERT_TEXT),

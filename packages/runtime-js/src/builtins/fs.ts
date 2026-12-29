@@ -54,12 +54,7 @@ import {
 } from './fs-fd-sync.ts';
 import { validatedFd } from './fs-fd.ts';
 import { openAsBlob } from './fs-file-backed-blob.ts';
-import {
-  FileHandle,
-  open as openHandle,
-  readFileOf,
-  writeFile as writeFileOf,
-} from './fs-filehandle.ts';
+import { fileHandles, isFileHandle, open as openHandle } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
   link,
@@ -405,7 +400,7 @@ export function existsSync(p: string): boolean {
 
 export { copyFileSync, cpSync, mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync };
 /** For the isolate guest's stream core (`fs.promises.pipeline` over a handle): Node's class, its refs. */
-export { FileHandle, kRef, kUnref } from './fs-filehandle.ts';
+export { fileHandles, kRef, kUnref } from './fs-filehandle.ts';
 export {
   closeSync,
   constants,
@@ -527,18 +522,18 @@ const op = {
 export const promises = {
   // A `FileHandle` in the path's place: from its offset, as Node's `readFileHandle`/`writeFileHandle`.
   readFile: promised((path: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? readFileOf(path, options)
+    isFileHandle(path)
+      ? fileHandles().readFile(path, options)
       : op.readFile(unaborted(at.readFile(path, options, true))),
   ),
   writeFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? writeFileOf(path, data, options)
+    isFileHandle(path)
+      ? fileHandles().writeFile(path, data, options)
       : op.writeFile(unaborted(at.writeFile(path, data, options, true))),
   ),
   appendFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? writeFileOf(path, data, options)
+    isFileHandle(path)
+      ? fileHandles().writeFile(path, data, options)
       : op.writeFile(unaborted(at.appendFile(path, data, options, true))),
   ),
   open: openHandle,

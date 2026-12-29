@@ -42,6 +42,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-domain.js',
       '/worker/node-glob.js',
       '/worker/node-members.js',
+      '/worker/node-options.js',
       '/worker/node-sockets.js',
       '/worker/node-source-map.js',
       '/worker/node-test.js',

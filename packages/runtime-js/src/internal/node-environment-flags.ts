@@ -2,20 +2,34 @@
  * `process.allowedNodeEnvironmentFlags`. `import … from 'node:process'` takes its value, so the object
  * is here; its list is `node-options.js`, read by the first look into it.
  */
+import { primordials } from '@riftydev/io';
 import { nodeOptionsFile } from './node-options/index.ts';
+
+// The list is read after a program may have replaced these.
+const HostSet = Set;
+const add = primordials.SetPrototypeAdd as (set: Set<string>, value: string) => void;
 
 /** Read-only: `add`, `delete` and `clear` change nothing. */
 class NodeEnvironmentFlagsSet extends Set<string> {
   /** With its repeats (an alias under an option's own name): `size` and `forEach` count them. */
-  #given: readonly string[] | undefined;
+  #given: readonly string[] | (() => readonly string[]);
   #set: Set<string> | undefined;
 
+  constructor(list: readonly string[] | (() => readonly string[])) {
+    super();
+    this.#given = list;
+  }
+
   get #list(): readonly string[] {
-    this.#given ??= nodeOptionsFile().allowedFlags();
+    if (typeof this.#given === 'function') this.#given = this.#given();
     return this.#given;
   }
   get #flags(): Set<string> {
-    this.#set ??= new Set(this.#list);
+    if (this.#set === undefined) {
+      const list = this.#list;
+      this.#set = new HostSet();
+      for (let index = 0; index < list.length; index++) add(this.#set, list[index] as string);
+    }
     return this.#set;
   }
 
@@ -56,5 +70,5 @@ Object.freeze(NodeEnvironmentFlagsSet);
 Object.freeze(prototype);
 
 export const allowedNodeEnvironmentFlags: ReadonlySet<string> = Object.freeze(
-  new NodeEnvironmentFlagsSet(),
+  new NodeEnvironmentFlagsSet(() => nodeOptionsFile().allowedFlags()),
 );

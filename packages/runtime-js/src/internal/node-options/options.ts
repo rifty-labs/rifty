@@ -1,5 +1,6 @@
-/** `node-options.js` (`tools/publishing/generate-node-options.mjs`): what reads Node's option table. */
+/** `node-options.js` (`tools/publishing/generate-node-options.mjs`): what reads Node's option table, and `--check`. */
 import { allowedFlags } from './allowed-flags.ts';
+import { checkNodeSyntax } from './check-syntax.ts';
 import {
   parseNodeCommandLine,
   parseWorkerExecArgv,
@@ -11,4 +12,5 @@ export const nodeOptions = {
   parseWorkerExecArgv,
   parseWorkerNodeOptions,
   allowedFlags,
+  checkNodeSyntax,
 };

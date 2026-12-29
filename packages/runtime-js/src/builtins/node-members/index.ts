@@ -52,13 +52,13 @@ const steps = Object.fromEntries(
   Reflect.ownKeys(Reflect).map((step) => [step, Reflect[step as keyof typeof Reflect]]),
 ) as unknown as Record<string, AnyFunction> & Pick<typeof Reflect, 'apply'>;
 let file: Members | undefined;
-function members(): Members {
+export function nodeMembers(): Members {
   file ??= nodeMembersOver(host);
   return file;
 }
 
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
-export const cluster = (): object => members().cluster.cluster();
+export const cluster = (): object => nodeMembers().cluster.cluster();
 
 /**
  * `names` of what `take` finds in the file, functions one factory call hands out: each the function itself for all a program
@@ -73,7 +73,7 @@ export function lateMembers<From extends object>(
   const fills: ((from: From) => void)[] = [];
   const open = (): void => {
     if (fills.length === 0) return;
-    const from = take(members()); // a file that did not come leaves them waiting: the next use asks again
+    const from = take(nodeMembers()); // a file that did not come leaves them waiting: the next use asks again
     for (let i = 0; i < fills.length; i++) fills[i]?.(from);
     fills.length = 0;
   };

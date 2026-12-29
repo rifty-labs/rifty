@@ -214,6 +214,30 @@ describe('node-options.js', () => {
   );
 });
 
+describe('FileHandle, in node-members.js', () => {
+  const FILE = at('node-members/generated/node-members.js');
+
+  it('is read by the first fs.promises.open; without it none is opened or made', async () => {
+    const fs = load('fs') as typeof import('node:fs');
+    expect(await fs.promises.readFile('/from/a.txt', 'utf8')).toBe('a');
+    const failed = '`fs.promises.open`, `util.parseArgs`, `cluster` or a rare member of';
+    for (let i = 0; i < 2; i++)
+      await expect(fs.promises.open('/new.txt', 'w')).rejects.toThrow(failed);
+    expect(fs.existsSync('/new.txt')).toBe(false);
+    copyFileSync(FILE, join(directory, 'node-members.js'));
+    const handle = await fs.promises.open('/new.txt', 'w+');
+    rmSync(join(directory, 'node-members.js')); // not asked for again
+    await fs.promises.writeFile(handle, 'text');
+    await handle.close();
+    const again = await fs.promises.open('/new.txt');
+    expect([await fs.promises.readFile(again, 'utf8'), again.constructor.name]).toEqual([
+      'text',
+      'FileHandle',
+    ]);
+    await again.close();
+  });
+});
+
 describe('watch-mode.js', () => {
   const FILE = at('watch-mode/generated/watch-mode.js');
 

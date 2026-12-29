@@ -99,3 +99,8 @@ hand: `loadAsset`, as for `zlib.wasm`.
 ## Challenge
 
 challenge: 2026-12-24 — finding capture; no premise critic (README §Challenge)
+
+Gone 2026-12-29: the option table, `--check`, `FileHandle` (−7.4 together). Left, upper bounds in B gzip on `c140967f7c`, 19 programs run on
+Node: a client's WebSocket upgrade 2 270; `spawnSync`/`execSync`/`execFileSync` 1 558; dotenv 1 072. With a price: `readline` 13 477
+(a request at Vite's first start), `wasi` 6 225 (each rolldown thread of Vite 8). Not to defer: `serialization: 'advanced'`
+(a Worker's fatal error), `fs.watch`, sha512, the lexer, `fatal-report`.

@@ -90,6 +90,12 @@ export default {
       histogram = createHistogram();
       histogram.record(5);
     }, () => histogram.max);
+    let flags;
+    first('allowedNodeEnvironmentFlags', () => {
+      replaceMore();
+      flags = process.allowedNodeEnvironmentFlags;
+      flags = [flags.size, flags.has('no-warnings'), flags.has('--v8-pool-size')];
+    }, () => flags.join());
     // Last: a program's replacements stay, as its comparisons run under them in Node too.
     const util = require('node:util');
     const assert = require('node:assert');
