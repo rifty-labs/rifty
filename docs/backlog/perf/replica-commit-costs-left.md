@@ -29,7 +29,7 @@ Range writes saved as whole files are `vfs/opfs-persist-by-range`.
 ## Evidence
 
 - CPU profile, 2026-12-29, one run, Workbench in Chromium with COI, persisted storage, machine loaded (21–55 on 32 cores),
-  code before PR #2123: `pnpm` 11.28 install of Excalidraw, owner thread, 294 s of 473 in saving: digests 89,
+  code before PR #2123: `pnpm` 11.28 install of Excalidraw (it ended with exit code 1), owner thread, 294 s of 473 in saving: digests 89,
   `applyReplicaRecords` 84 (the walk per delete, gone with #2123), capture and commit 42 (26 of them whole-tree images),
   encoding 40, the native write 39. Shares hold better than seconds.
   `~/rifty-manager/evidence/install-profile-2026-12-29/REPORT.md`.

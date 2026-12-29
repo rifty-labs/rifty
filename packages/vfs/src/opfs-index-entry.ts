@@ -42,13 +42,15 @@ export const linkEntry = (target: string): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
-/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped. */
-export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped.
+ * `false`: no directory above it. */
+export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): boolean {
   const parent = index.get(dirnameNormalized(path));
-  if (path === '/' || parent?.kind !== 'dir') return;
+  if (path === '/' || parent?.kind !== 'dir') return path === '/';
   parent.children?.add(basenameNormalized(path));
   parent.sortedDirents = null;
   if (index.get(path)?.kind === 'dir') parent.subdirs = (parent.subdirs ?? 0) + 1;
+  return true;
 }
 
 /** Take the still indexed `path` (normalized) out of its parent's child set, as `linkChild` put it. */
@@ -89,15 +91,22 @@ export function subtreePaths(
   linked: boolean,
 ): string[] {
   if (linked) {
-    const paths = [root];
-    for (const path of paths)
-      for (const name of index.get(path)?.children ?? []) paths.push(`${path}/${name}`);
-    let alike = false; // a sort compares each two that end up side by side
-    paths.sort((a, b) => {
-      const order = byDepth(a, b);
-      if (order === 0) alike = true;
-      return order;
-    });
+    const paths: string[] = [];
+    let alike = false; // two that collate alike meet in any sort
+    // Depth by depth: a depth is found in the order of the one above it, near its own.
+    for (let level = [root]; level.length > 0 && !alike; ) {
+      level.sort((a, b) => {
+        const order = a.localeCompare(b);
+        if (order === 0) alike = true;
+        return order;
+      });
+      const below: string[] = [];
+      for (const path of level) {
+        paths.push(path);
+        for (const name of index.get(path)?.children ?? []) below.push(`${path}/${name}`);
+      }
+      level = below;
+    }
     if (!alike) return paths;
   }
   return [...index.keys()]

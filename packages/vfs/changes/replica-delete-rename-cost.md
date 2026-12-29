@@ -1,1 +1,1 @@
-- OPFS replica: a deleted file or directory no longer walks every stored entry, nor a rename the whole tree: each costs what it deletes or moves. A save still copies the list of entries once. What is stored is the same, byte for byte.
+- OPFS replica: a deleted file or directory no longer walks every stored entry, nor a rename the whole tree: each costs what it deletes or moves (a rename still walks when two moved names collate alike). A save still copies the list of entries once. What is stored is the same, byte for byte.

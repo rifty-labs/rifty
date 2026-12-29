@@ -178,7 +178,7 @@ export class OpfsFsSync implements FsSync {
         this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
       if (entry.kind === 'file') this.content.set(entry.path, entry.bytes);
     }
-    for (const path of this.index.keys()) linkChild(this.index, path);
+    for (const path of this.index.keys()) if (!linkChild(this.index, path)) this.linked = false;
   }
 
   /** Worker-only mount/index/preload; paired surface owns write-through (ADR-0072/0402). */
@@ -315,7 +315,7 @@ export class OpfsFsSync implements FsSync {
     this.times.set(path, { atime: this.times.get(path)?.atime ?? now, mtime: now });
   }
 
-  /** The one way `index` and `children` change. One that throws (out of stack) leaves {@link linked} false for good. */
+  /** The one way `index` and `children` change once opened. One that throws (out of stack) leaves {@link linked} false for good. */
   private relink(change: () => void): void {
     const { linked } = this;
     this.linked = false;

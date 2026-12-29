@@ -579,6 +579,31 @@ it('[fault: torn-state] after a removal too deep to finish a rename moves what i
   expect([...inner(fs).index.keys()].filter((path) => path.startsWith('/p'))).toEqual([]);
 });
 
+it('[fault: torn-state] a creation out of stack by itself: the next rename moves what the walk finds', async () => {
+  const creations = [
+    (fs: FsSync) => fs.writeFileSync('/d/x', new Uint8Array(1)),
+    (fs: FsSync) => fs.symlinkSync('/z', '/d/x'),
+    (fs: FsSync) => fs.mkdirSync('/d/x'),
+  ];
+  // No depth is known to end between the index and the parent's list: each near the last is tried, and
+  // again as the engine warms up and its frames change.
+  let cut = 0;
+  for (let round = 0; round < 40 && cut === 0; round++)
+    for (const create of creations) {
+      let frames = 1000;
+      while (thrown(() => below(frames, () => {})) === null) frames += 50;
+      for (let done = false; !done; frames--) {
+        const fs = await restored([image('/d', 'dir')]);
+        done = thrown(() => below(frames, () => create(fs))) === null;
+        const listed = fs.readdirSync('/d').length > 0;
+        if (listed || !inner(fs).index.has('/d/x')) continue;
+        cut++;
+        rename(fs, '/d', '/q');
+      }
+    }
+  expect(cut).toBeGreaterThan(0);
+});
+
 it.each<[string, number, readonly string[], (fs: FsSync) => void]>([
   // Its first reading is the new entry's own.
   ['mkdirSync', 2, [], (fs) => fs.mkdirSync('/d/x')],
@@ -632,9 +657,23 @@ it.each<[string, number, readonly string[], (fs: FsSync) => void]>([
   },
 );
 
+it('a tree opened without a directory on the way moves what is below it', async () => {
+  const fs = await restored([image('/p/made/x', 'dir')]);
+  fs.mkdirSync('/p/made', { recursive: true });
+  rename(fs, '/p', '/q');
+  expect((await fs.flush()).total).toBe(0);
+  expect(fs.existsSync('/q/made/x')).toBe(true);
+});
+
 it('the per-file layout moves a file whose directory it does not index', async () => {
   const { OpfsFsSync } = await codeAt(import.meta.dirname);
-  const file = { createSyncAccessHandle: async () => ({ getSize: () => 0, close() {} }) };
+  let opened = 0;
+  const file = {
+    createSyncAccessHandle: async () => {
+      opened++;
+      return { getSize: () => 0, close() {} };
+    },
+  };
   const native = {
     getDirectoryHandle: async () => native,
     getFileHandle: async () => file,
@@ -647,4 +686,7 @@ it('the per-file layout moves a file whose directory it does not index', async (
   await fs.openSync('/d/made/f', true);
   fs.renameSync('/d', '/m');
   expect([...inner(fs).index.keys()]).toEqual(['/', '/m', '/m/made/f']);
+  // The handle was of the file as it was: the name opened again gets its own.
+  await fs.openSync('/d/made/f', true);
+  expect(opened).toBe(2);
 });
