@@ -7,7 +7,7 @@ import {
 /// <reference lib="webworker" />
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { inheritGuestMaxCpus, installCorsProxy } from '@riftydev/io';
+import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
@@ -346,7 +346,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   });
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
-  installCorsProxy(config.corsProxy); // The terminal's git runs here.
   const registry =
     config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
       ? {

@@ -409,7 +409,11 @@ export function createGuestFetch(
           ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner, proxied) })
           : error;
       });
-      return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
+      return responseFromHost(response, url, signal, classes, release, {
+        processEnd: end,
+        holdRead,
+        proxied: proxied !== undefined,
+      });
     }, requestObject);
   };
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
@@ -478,13 +482,21 @@ function responseFromHost(
   signal: AbortSignal,
   classes: FetchClasses,
   release: () => void,
-  type: 'basic' | 'cors' = 'basic',
-  processEnd?: AbortSignal,
-  holdRead?: HoldRead,
+  {
+    type = 'basic',
+    processEnd,
+    holdRead,
+    proxied,
+  }: {
+    readonly type?: 'basic' | 'cors';
+    readonly processEnd?: AbortSignal | undefined;
+    readonly holdRead?: HoldRead | undefined;
+    readonly proxied?: boolean;
+  },
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
-  const answered = new URL(answeredAddress(response));
+  const answered = new URL(proxied ? answeredAddress(response) : response.url);
   const stream =
     response.body === null
       ? null
@@ -541,9 +553,11 @@ export function createNodeNetworkFetch(
             init.signal ?? new AbortController().signal,
             classes,
             finish,
-            response.type === 'cors' ? 'cors' : 'basic',
-            end ?? childEnd,
-            holdRead,
+            {
+              type: response.type === 'cors' ? 'cors' : 'basic',
+              processEnd: end ?? childEnd,
+              holdRead,
+            },
           );
         if (!end) return receive(await send(url, init), release);
         const controller = new AbortController();

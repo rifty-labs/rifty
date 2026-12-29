@@ -8,6 +8,7 @@ import {
   deferTask,
   hasPortTable,
   isLoopbackUrl,
+  throughCorsProxy,
 } from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
@@ -84,6 +85,7 @@ export const exchangeHttp: HttpExchange = async (request) => {
   });
   const { status, statusText } = response;
   const shown = transportDecodedHeaders(method, response) ?? response.headers;
-  const landed = response.redirected ? answeredAddress(response) : undefined;
+  const at = throughCorsProxy(target) ? answeredAddress(response) : response.url;
+  const landed = response.redirected ? at : undefined;
   return { status, statusText, headers: shown, body: response.body, landed };
 };

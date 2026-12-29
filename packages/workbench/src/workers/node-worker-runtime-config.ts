@@ -1,3 +1,4 @@
+import { installCorsProxy } from '@riftydev/io';
 import { setKernelWorkerUrl } from '@riftydev/kernel';
 import { installHttpRegistry } from '@riftydev/net';
 import {
@@ -149,6 +150,7 @@ export function installNodeWorkerRuntimeConfig(
   const snapshot = snapshotNodeWorkerRuntimeConfig(config, 'node-worker-runtime-config');
   const runtimeEnv = buildNodeWorkerRuntimeEnv(snapshot);
   installHttpRegistry(snapshot.httpRegistry);
+  installCorsProxy(snapshot.httpRegistry);
   setKernelWorkerUrl(snapshot.kernelWorkerUrl);
   configureNodeEntryWorker(snapshot.nodeEntryWorkerUrl, runtimeEnv, projectRoots);
   return runtimeEnv;

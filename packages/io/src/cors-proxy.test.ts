@@ -9,6 +9,8 @@ import {
 const PAGE = 'https://play.example/app/';
 const option = (value: unknown) => corsProxyOption(value, PAGE);
 const origins = ['https://codeload.github.com', 'https://github.com/'];
+const install = () =>
+  installCorsProxy(JSON.stringify({ corsProxy: option({ url: '/cors', origins }) }));
 const address = (url: string, method = 'GET', headers: [string, string][] = []) =>
   corsProxyAddress(new URL(url), method, headers);
 const answered = (url: string) =>
@@ -42,7 +44,7 @@ describe('the option', () => {
 describe('a request', () => {
   it('goes direct without a proxy, or to a site not listed', () => {
     expect(address('https://github.com/a')).toBeUndefined();
-    installCorsProxy(option({ url: '/cors', origins }));
+    install();
     for (const url of [
       'https://api.github.com/a',
       'http://github.com/a',
@@ -52,14 +54,15 @@ describe('a request', () => {
       expect(address(url), url).toBeUndefined();
   });
   it('to a listed site goes through the proxy, its query with it', () => {
-    installCorsProxy(option({ url: '/cors', origins }));
+    install();
     expect(address('https://github.com/a/b.git/info/refs?service=git-upload-pack')).toBe(
       'https://play.example/cors/github.com/a/b.git/info/refs?service=git-upload-pack',
     );
+    expect(address('https://github.com/a?#part')).toBe('https://play.example/cors/github.com/a?');
     expect(address('https://github.com/a/b.git/git-upload-pack', 'POST')).toMatch(/upload-pack$/);
   });
   it('only reads, and is given no login', () => {
-    installCorsProxy(option({ url: '/cors', origins }));
+    install();
     for (const [url, method] of [
       ['https://github.com/a', 'POST'],
       ['https://github.com/a', 'DELETE'],
@@ -76,7 +79,7 @@ describe('a request', () => {
 
 describe('an answer', () => {
   it('is of the site, also behind a redirect, and of none that is not listed', () => {
-    installCorsProxy(option({ url: '/cors', origins }));
+    install();
     expect(answered('https://play.example/cors/codeload.github.com/a?b')).toBe(
       'https://codeload.github.com/a?b',
     );

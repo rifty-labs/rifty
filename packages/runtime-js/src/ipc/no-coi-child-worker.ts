@@ -3,6 +3,7 @@ import {
   type PageMemory,
   browserGlobals,
   inheritPageMemory,
+  installCorsProxy,
   registerBuiltins,
 } from '@riftydev/io';
 import {
@@ -135,6 +136,7 @@ export function installNoCoiChildWorker({
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
     void (async () => {
+      installCorsProxy(init.transport.httpRegistry);
       // An entry without net has nothing that routes to it (ADR-0622).
       if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
       const byFile = await openReplyFile(init.replies, REPLY_TIMEOUT_MS);

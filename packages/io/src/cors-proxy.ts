@@ -1,7 +1,8 @@
 /**
  * The host's proxy for sites that let no page read them (`corsProxy`, ADR-0742): a request to a
  * listed origin goes to `<url>/<host>/<path>`, the form of isomorphic-git's proxies. It leaves the
- * page, so it carries no login; which other sites it reaches is the host's to say, not a program's.
+ * page, so it carries no login. The list says what goes there; it fences nothing, a program can ask
+ * the proxy itself: which sites it reaches is for the proxy to say.
  */
 import { NotImplementedError } from './errors.ts';
 
@@ -33,8 +34,9 @@ export function corsProxyOption(value: unknown, page: string | undefined): CorsP
   };
 }
 
-export function installCorsProxy(config: CorsProxy | undefined): void {
-  proxy = config;
+/** `routes`: what a host tells its realms of the network, a JSON record (net's `installHttpRegistry` reads its registry). */
+export function installCorsProxy(routes: string | undefined): void {
+  proxy = routes ? (JSON.parse(routes) as { corsProxy?: CorsProxy }).corsProxy : undefined;
 }
 
 export function throughCorsProxy({ origin }: URL): boolean {
@@ -64,10 +66,11 @@ export function corsProxyAddress(
         'corsProxy.credentials',
         `the host's proxy for ${target.origin} is given no login (git: name one you trust with it in RIFTY_GIT_CORS_PROXY)`,
       );
-  return `${proxy.url}/${target.host}${target.pathname}${target.search}`;
+  const { href, hash, origin, host } = target;
+  return `${proxy.url}/${host}${href.slice(origin.length, href.length - hash.length)}`;
 }
 
-/** The address an answer is of. The proxy leads a redirect to its own form; to a site not listed it is refused. */
+/** The address a request through the proxy got its answer of. The proxy leads a redirect to its own form; to a site not listed it is refused. */
 export function answeredAddress(response: Response): string {
   const { url } = response;
   if (!proxy || !url.startsWith(`${proxy.url}/`)) return url;

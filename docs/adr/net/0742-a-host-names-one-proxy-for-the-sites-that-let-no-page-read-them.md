@@ -24,11 +24,13 @@ Precedents: the registry's route (`registryUrl`/`registryOrigin`, ADR-0528), `RI
 3. **Reads only:** `GET`, `HEAD`, `POST …/git-upload-pack`. Another method, and git's push, throw `corsProxy.method`.
 4. **No login.** `Authorization` throws `corsProxy.credentials` before the request; cookies and referrer do not go. The
    proxy sees the address asked, a token in its query too: the list is for public sites.
-5. **Redirects.** The proxy writes a `Location` to a site as `<url>/<host>/<path>` (`@isomorphic-git/cors-proxy` does); the
-   browser follows it there. An answer of a site not listed throws `corsProxy.redirect`. A `Location` left as it was leads
+5. **The list is a route, not a fence.** A program can ask the proxy itself, as any page can: the proxy keeps its own list.
+6. **Redirects.** The proxy writes a `Location` to a site as `<url>/<host>/<path>` (`@isomorphic-git/cors-proxy` does); the
+   browser follows it there. A browser does not show the
+   `Location`, so to a site not listed the request reaches the proxy; its answer is refused, `corsProxy.redirect`. A `Location` left as it was leads
    the browser straight to that site, under its CORS. `response.url` is the site's, not the proxy's.
-6. **`RIFTY_GIT_CORS_PROXY` stays and goes first:** the user's own proxy, trusted with the repository's login.
-7. Without the option the refusals name it: `RIFTY_FETCH_FAILED`, `git.cors`.
+7. **`RIFTY_GIT_CORS_PROXY` stays and goes first:** the user's own proxy, trusted with the repository's login.
+8. Without the option the refusals name it: `RIFTY_FETCH_FAILED`, `git.cors`.
 
 ## Rejected
 

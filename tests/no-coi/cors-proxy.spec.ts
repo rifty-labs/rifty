@@ -92,10 +92,12 @@ const get = (url, options = {}) => new Promise((resolve) => {
 });
 const ask = (url, init) => fetch(url, init).then(async (r) => [r.status, r.redirected, r.url, await r.text()].join(' '), told);
 const site = 'https://site.test';
+const proxy = process.argv[2];
 console.log(await ask(site + '/a?b=c', { headers: { cookie: 'k=v', referer: 'https://x.test/' } }));
 console.log(await get(site + '/a?b=c'));
 console.log(await ask(site + '/moved'));
 console.log(await get(site + '/moved'));
+console.log(await ask(proxy + '/site.test/a'));
 for (const send of [ask, get]) {
   console.log(await send(site + '/away'));
   console.log(await send(site + '/a', { headers: { authorization: 'Bearer t' } }));
@@ -149,7 +151,7 @@ for (const coi of [true, false])
       const write = `node -e "require('fs').writeFileSync('a.mjs', Buffer.from('${Buffer.from(PROGRAM).toString('base64')}', 'base64'))"`;
       expect(await run(write)).toEqual({ exit: 0, out: '' });
       seen.length = 0;
-      const { exit, out } = await run('node a.mjs');
+      const { exit, out } = await run(`node a.mjs ${corsProxy.url.slice(0, -1)}`);
       expect(exit, out).toBe(0);
       const refused = [
         /corsProxy\.redirect.*https:\/\/other\.test/,
@@ -163,6 +165,8 @@ for (const coi of [true, false])
         '200 site.test/a?b=c',
         '200 true https://files.test/new files.test/new',
         '200 files.test/new',
+        // Asked by the program itself, the proxy is a site as any other.
+        `200 false ${corsProxy.url}site.test/a site.test/a`,
         ...refused,
         ...refused,
       ];
@@ -174,7 +178,7 @@ for (const coi of [true, false])
       const away = ['GET site.test/away', 'GET other.test/'];
       expect(seen).toEqual([
         ...['GET site.test/a?b=c', 'GET site.test/a?b=c', ...moved, ...moved],
-        ...[...away, ...away],
+        ...['GET site.test/a', ...away, ...away],
       ]);
 
       seen.length = 0;
@@ -203,3 +207,46 @@ for (const coi of [true, false])
       else await sdk?.evaluate(({ sandbox }) => sandbox.dispose());
     }
   });
+
+test('no-COI: a composition without net has the proxy for fetch, in a child too', async ({
+  page,
+}) => {
+  const { port } = server.address() as AddressInfo;
+  await page.goto('/no-coi-harness.html');
+  const outs = await page.evaluate(
+    async ({ root, url }) => {
+      const { createSandbox } = (await import(
+        `/@fs${root}/packages/rifty/src/index.ts`
+      )) as typeof import('../../packages/rifty/src/index.ts');
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-without-net-worker.ts`,
+          corsProxy: { url, origins: ['https://site.test'] },
+        },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/app/a.mjs',
+          "const r = await fetch('https://site.test/a'); console.log(r.status, r.url, await r.text());",
+        );
+        await sandbox.fs.writeFile(
+          '/app/parent.cjs',
+          "require('node:child_process').fork('a.mjs', { stdio: 'inherit' });",
+        );
+        const project = sandbox.project({ root: '/app' });
+        const outs: string[] = [];
+        for (const file of ['a.mjs', 'parent.cjs']) {
+          const { stdout, stderr } = await project.run(`node ${file}`).completion;
+          outs.push(stdout + stderr);
+        }
+        return outs;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), url: `https://proxy.test:${port}/cors` },
+  );
+  expect(outs).toEqual(Array(2).fill('200 https://site.test/a site.test/a\n'));
+});

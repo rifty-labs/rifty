@@ -1,10 +1,8 @@
 import {
-  type CorsProxy,
   NotImplementedError,
   answeredAddress,
   corsProxyAddress,
   fetchNodeNetwork,
-  installCorsProxy,
 } from '@riftydev/io';
 
 type Mapping = { origin: string; base: string };
@@ -16,13 +14,10 @@ export function registryOrigin(value: unknown): string {
   return new URL(value).origin;
 }
 
-/** The host's routes: its registry, its proxy for sites without CORS. */
+/** `config`: a JSON record; it may name the host's `corsProxy` alone (io `installCorsProxy`). */
 export function installHttpRegistry(config: string | undefined): void {
   if (!config) return;
-  const { origin, base, corsProxy } = JSON.parse(config) as Partial<Mapping> & {
-    corsProxy?: CorsProxy;
-  };
-  installCorsProxy(corsProxy);
+  const { origin, base } = JSON.parse(config) as Partial<Mapping>;
   if (origin === undefined || base === undefined) return;
   if (mapping) throw new Error('HTTP registry already installed');
   mapping = { origin: registryOrigin(origin), base: new URL(base).href };

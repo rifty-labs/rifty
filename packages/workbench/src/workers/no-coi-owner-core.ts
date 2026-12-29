@@ -6,7 +6,7 @@ import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, installCorsProxy } from '@riftydev/io/internal/primitives';
 import type {
   ToolchainActivationState,
   ToolchainCommandResult,
@@ -738,6 +738,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     self,
     (config) => {
       httpRegistry = config;
+      installCorsProxy(config);
       void program.then(
         // Without net nothing in this realm routes to it.
         (ready) => ready.net?.installHttpRegistry(config),
