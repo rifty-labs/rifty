@@ -4,8 +4,8 @@ import { Icon } from './icons.tsx';
 
 export function ProjectSwitcherChip(props: {
   name: string;
-  glyph: string;
-  glyphColor: string;
+  glyph?: string;
+  glyphColor?: string;
   dirty: boolean;
   onOpen(): void;
 }) {
@@ -18,9 +18,11 @@ export function ProjectSwitcherChip(props: {
       title={`Open the project launcher · ${props.name}`}
       onClick={() => props.onOpen()}
     >
-      <span class="rf-chip__tile" style={{ color: props.glyphColor }} aria-hidden="true">
-        {props.glyph}
-      </span>
+      <Show when={props.glyph}>
+        <span style={{ color: props.glyphColor }} aria-hidden="true">
+          {props.glyph}
+        </span>
+      </Show>
       <span class="rf-chip__name">{props.name}</span>
       <Show when={props.dirty}>
         <span class="rf-chip__dot" aria-hidden="true" />

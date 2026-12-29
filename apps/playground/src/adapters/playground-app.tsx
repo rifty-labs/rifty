@@ -25,9 +25,7 @@ import { FileExplorer, type FileExplorerMutations } from '../components/FileExpl
 import { Launcher } from '../components/Launcher.tsx';
 import { PreviewPanel, type PreviewPanelTarget } from '../components/PreviewPanel.tsx';
 import { ProjectDialogs } from '../components/ProjectDialogs.tsx';
-import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import type { RowAction } from '../components/ProjectsTab.tsx';
-import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { ScmPanel } from '../components/ScmPanel.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
 import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
@@ -92,7 +90,9 @@ import { ChatPanelSlot } from './playground-chat-slot.tsx';
 import { createDelayedCatalogDelete } from './playground-delete-policy.ts';
 import { bindPlaygroundEditorOwner } from './playground-editor-owner.ts';
 import { warmEditorStack } from './playground-editor-warmup.ts';
+import { PlaygroundHeader } from './playground-header.tsx';
 import { PlaygroundHealthBanner, createPlaygroundHealthUi } from './playground-health-ui.tsx';
+import { previewAction, projectFileItems, starterItems } from './playground-palette.ts';
 import { toPlaygroundProjectPlan } from './playground-project-plan.ts';
 import {
   type PlaygroundDocumentWriter,
@@ -202,7 +202,9 @@ export function App(props: AppProps) {
   });
   const [previewPorts, setPreviewPorts] = createSignal<readonly PlaygroundPreview[]>([]);
   const [runState, setRunState] = createSignal<'stopped' | 'starting' | 'running'>('stopped');
+  const [lastProjectExit, setLastProjectExit] = createSignal<number>();
   const hasChat = () => chatOpen() && bound() !== undefined;
+  const toggleChat = () => setChatOpen((open) => !open);
   const layout = useLayout(hasPreview, hasChat);
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
@@ -537,6 +539,58 @@ export function App(props: AppProps) {
     setRunState('stopped');
   }
 
+  function startProject(project: BoundProject, releaseBoot?: () => void) {
+    const plan = project.context.plan;
+    const run = project.terminal.startProject(
+      'Terminal',
+      plan.kind === 'node-cli'
+        ? { kind: 'node-cli', displayName: presetForId(plan.starterId).label }
+        : undefined,
+    );
+    setRunState('starting');
+    setLastProjectExit(undefined);
+    persistTerminalSession(project, run.id);
+    void run.ready.then(
+      () => {
+        releaseBoot?.();
+        if (bound() === project) setRunState('running');
+      },
+      (error: unknown) => {
+        releaseBoot?.();
+        flashSessionError(project, run.id, `Project start failed: ${errorMessage(error)}`);
+      },
+    );
+    void run.exited
+      .then(undefined, (error: unknown) => `Project process failed: ${errorMessage(error)}`)
+      .then((result) => {
+        if (bound() !== project) return;
+        persistTerminalSession(project, run.id);
+        if (typeof result === 'string') flashSessionError(project, run.id, result);
+        else setLastProjectExit(result.code ?? undefined);
+        setRunState('stopped');
+      });
+    return run.id;
+  }
+
+  const primaryTab = () => sessions().find((tab) => tab.id === bound()?.terminal.projectTabId());
+  const showRun = () => !!primaryTab() && effectiveRunState() === 'stopped' && !projectBusy();
+  const cannotRun = () =>
+    !showRun() || projectAdmissionBlocked() || primaryTab()?.status !== 'idle';
+
+  async function rerunProject() {
+    const project = bound();
+    if (!project || cannotRun()) return;
+    try {
+      await project.editorTabs.flushPendingWrites();
+      if (bound() !== project || cannotRun()) return;
+      const id = startProject(project);
+      layout.revealTerminal();
+      setTerminalReveal({ focusId: id });
+    } catch (error) {
+      if (bound() === project) flashError(`Could not run project: ${errorMessage(error)}`);
+    }
+  }
+
   async function bindProject(context: PlaygroundAppProjectContext): Promise<BoundProject> {
     warmEditorStack();
     const mirror = createPlaygroundProjectMirror(context.session.files);
@@ -589,33 +643,7 @@ export function App(props: AppProps) {
       const preset = presetForId(context.plan.starterId);
       await machine.loadPreset(preset);
       setBound(() => project);
-      const run = terminal.startProject(
-        'Terminal',
-        context.plan.kind === 'node-cli'
-          ? { kind: 'node-cli', displayName: preset.label }
-          : undefined,
-      );
-      setRunState('starting');
-      persistTerminalSession(project, run.id);
-      void run.ready.then(
-        () => {
-          releaseTypeScriptBoot();
-          if (bound() !== project) return;
-          setRunState('running');
-        },
-        (error: unknown) => {
-          releaseTypeScriptBoot();
-          flashSessionError(project, run.id, `Project start failed: ${errorMessage(error)}`);
-        },
-      );
-      void run.exited
-        .then(undefined, (error: unknown) => `Project process failed: ${errorMessage(error)}`)
-        .then((failure) => {
-          if (bound() !== project) return;
-          persistTerminalSession(project, run.id); // throws once the owner died, as on main: no toast
-          setRunState('stopped');
-          if (typeof failure === 'string') flashSessionError(project, run.id, failure);
-        });
+      startProject(project, releaseTypeScriptBoot);
       return project;
     } catch (error) {
       healthUi.bindSession(undefined);
@@ -1256,6 +1284,7 @@ export function App(props: AppProps) {
   }
 
   function paletteItems(): readonly PaletteItem[] {
+    const project = bound();
     const items: PaletteItem[] = [
       createSidebarTogglePaletteItem(layout),
       {
@@ -1263,52 +1292,58 @@ export function App(props: AppProps) {
         section: 'Commands',
         label: 'New terminal',
         icon: 'terminal',
-        disabled: () => bound() === undefined,
+        disabled: () => !bound(),
         run: createTerminal,
       },
       {
-        id: 'act:stop-project',
+        id: 'act:chat',
         section: 'Commands',
-        label: 'Stop project',
-        icon: 'x',
-        disabled: () => bound() === undefined || runState() === 'stopped',
-        run: () => void stopPrimaryProject(),
+        label: chatOpen() ? 'Close chat' : 'Open chat',
+        icon: 'chat',
+        disabled: () => !bound(),
+        run: toggleChat,
       },
     ];
-    const project = bound();
-    const paths = project?.mirror.filePaths() ?? [];
-    const open = new Set(project?.editorTabs.tabs().map((tab) => tab.path));
-    for (const path of [
-      ...paths.filter((p) => open.has(p)),
-      ...paths.filter((p) => !open.has(p)),
-    ]) {
-      items.push({
-        id: `file:${path}`,
-        section: 'Files',
-        label: projectFileName(path),
-        hint: path,
-        icon: 'file',
-        run: () => void openEditorFile(path),
-      });
-    }
-    for (const preset of PRESETS) {
-      if (preset.hidden) continue;
-      items.push({
-        id: `preset:${preset.id}`,
-        section: 'Starters',
-        label: preset.label,
-        hint: preset.blurb,
-        glyph: glyphFor(preset.id),
-        disabled: projectAdmissionBlocked,
-        run: () => onPickStarter(preset.id),
-      });
+    if (hasPreview()) items.push(previewAction(layout, hasPreview));
+    items.push(
+      {
+        id: 'act:share',
+        section: 'Commands',
+        label: 'Share link',
+        icon: 'share',
+        run: () => void share(),
+      },
+      showRun()
+        ? {
+            id: 'act:run-project',
+            section: 'Commands',
+            label: 'Run again',
+            icon: 'play',
+            disabled: cannotRun,
+            run: () => void rerunProject(),
+          }
+        : {
+            id: 'act:stop-project',
+            section: 'Commands',
+            label: 'Stop project',
+            icon: 'stop',
+            disabled: () => !bound() || runState() === 'stopped',
+            run: () => void stopPrimaryProject(),
+          },
+    );
+    if (project) {
+      const open = new Set(project.editorTabs.tabs().map((tab) => tab.path));
+      for (const item of projectFileItems(project.mirror.filePaths(), open, openEditorFile))
+        items.push(item);
     }
     items.push(
+      ...starterItems(glyphFor, projectAdmissionBlocked, onPickStarter),
       {
         id: 'act:export-workspace',
         section: 'Workspace',
         label: 'Download workspace archive',
-        icon: 'file-output',
+        keyword: 'export',
+        icon: 'file-arrow-down',
         disabled: archiveBlocked,
         run: () => void exportArchive(),
       },
@@ -1342,7 +1377,11 @@ export function App(props: AppProps) {
     if (projectBusy()) return 'SWITCHING';
     if (previewPorts()[0] !== undefined) return `LIVE :${String(previewPorts()[0]?.port)}`;
     if (runState() === 'starting') return 'STARTING';
-    return runState() === 'running' ? 'RUNNING' : 'STOPPED';
+    if (runState() === 'running') return 'RUNNING';
+    if (bound()?.context.plan.kind === 'node-cli' && lastProjectExit() !== undefined) {
+      return lastProjectExit() === 0 ? 'COMPLETED' : `EXIT ${lastProjectExit()}`;
+    }
+    return 'STOPPED';
   };
 
   const livePillState = (): 'stopped' | 'starting' | 'running' | 'switching' => {
@@ -1497,64 +1536,27 @@ export function App(props: AppProps) {
         />
       </Show>
 
-      <header class="rf-header rf-card">
-        <span class="rf-brand" aria-hidden={store.launcherOpen() && !bound()}>
-          <span class="rf-brand__mark" aria-hidden="true" />
-          <strong class="rf-wordmark">rifty</strong>
-        </span>
-        <span class="rf-header__slash" aria-hidden="true">
-          /
-        </span>
-        <ProjectSwitcherChip
-          name={activeName()}
-          glyph={activeGlyph().text}
-          glyphColor={activeGlyph().color}
-          dirty={workspaceAtRisk()}
-          onOpen={openLauncher}
-        />
-        <span class="rf-livepill" data-state={livePillState()} title={modeLabel()}>
-          <span class="rf-livepill__dot" aria-hidden="true" />
-          {livePillLabel()}
-        </span>
-        <button
-          type="button"
-          class="rf-cmdbar"
-          data-action="open-palette"
-          onClick={openPalette}
-          aria-label="Search or run a command"
-          title="Search or run a command"
-        >
-          <Icon name="search" size={16} />
-          <span class="rf-cmdbar__hint">Search or run a command</span>
-          <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
-        </button>
-        <div class="rf-header__actions">
-          <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
-          <button
-            type="button"
-            class="rf-btn rf-chat-toggle"
-            aria-label={chatOpen() ? 'Close chat' : '+chat'}
-            title={chatOpen() ? 'Close chat' : 'Open chat'}
-            disabled={!bound()}
-            aria-pressed={chatOpen()}
-            onClick={() => setChatOpen((open) => !open)}
-          >
-            <Icon name="chat" size={17} />
-            <span>Chat</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Share"
-            title="Copy link to this playground"
-            class="rf-share"
-            data-action="share"
-            onClick={() => void share()}
-          >
-            <Icon name="share" size={16} />
-            <span>Share</span>
-          </button>
-        </div>
-      </header>
+      <PlaygroundHeader
+        name={activeName()}
+        dirty={workspaceAtRisk()}
+        hasProject={!!bound()}
+        launcherOpen={store.launcherOpen()}
+        status={livePillLabel()}
+        state={livePillState()}
+        detail={modeLabel()}
+        chatOpen={chatOpen()}
+        showRun={showRun()}
+        showStop={
+          runState() === 'running' && !projectBusy() && bound()?.context.plan.kind !== 'node-cli'
+        }
+        runDisabled={cannotRun()}
+        onRun={() => void rerunProject()}
+        onStop={() => void stopPrimaryProject()}
+        onOpen={openLauncher}
+        onSearch={openPalette}
+        onToggleChat={toggleChat}
+        onShare={() => void share()}
+      />
 
       <Show when={capabilities.sufficient} fallback={<CapabilitiesPanel check={capabilities} />}>
         <PlaygroundWorkspace

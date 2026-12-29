@@ -21,10 +21,6 @@
   padding-inline: 8px;
   font: 500 12.5px / 1.2 var(--rf-font-sans);
 }
-.rf-ai__controls .rf-iconbtn[aria-expanded="true"] {
-  background: var(--rf-accent-row);
-  color: var(--rf-accent-text);
-}
 .rf-ai__controls .rf-iconbtn:disabled {
   color: #797e8b;
   cursor: default;
@@ -77,12 +73,21 @@
   border-top: 1px solid var(--rf-divider);
   margin-top: 6px;
   padding-top: 16px;
+  font-size: 13px;
+  color: var(--rf-text-dim);
 }
 .rf-ai .rf-ai__settings summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
   font-size: 13px;
   color: var(--rf-text-dim);
   line-height: 1.5;
   opacity: 1;
+}
+.rf-ai__settings details[open] summary svg {
+  transform: rotate(90deg);
 }
 .rf-ai__settings summary:hover {
   color: var(--rf-text);
@@ -116,6 +121,11 @@
 }
 .rf-ai__settings button[type="submit"]:enabled:hover {
   background: var(--rf-accent-hover);
+}
+.rf-ai__settings button[type="submit"]:disabled {
+  opacity: 1;
+  background: var(--rf-hover-2);
+  color: var(--rf-text-faint);
 }
 .rf-ai fieldset {
   border: 0;

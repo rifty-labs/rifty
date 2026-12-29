@@ -24,6 +24,7 @@ function EditedAt(props: { value: string }) {
 export function ProjectsTab(props: {
   projects: readonly Project[];
   filtered?: boolean;
+  inEditor?: boolean;
   scratch: Scratch | null;
   activeId: ActiveId;
   ownerBlocked: boolean;
@@ -39,6 +40,8 @@ export function ProjectsTab(props: {
   onResetSandbox(): void;
 }) {
   const scratchActive = (): boolean => props.activeId === 'scratch';
+  const scratchAction = () =>
+    !scratchActive() ? 'Switch to' : props.inEditor ? 'Return to editor' : 'Open';
   const storeLabel = (): string => (props.storage === 'opfs' ? 'OPFS' : 'memory');
   const storeColor = (): string => (props.storage === 'opfs' ? '#5BD79B' : '#FFCE84');
 
@@ -69,12 +72,12 @@ export function ProjectsTab(props: {
               </div>
               <button
                 type="button"
-                title={scratchActive() ? 'Return to editor' : 'Open this scratch'}
+                title={scratchAction()}
                 class="rf-btn rf-btn--outline"
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
               >
-                {scratchActive() ? 'Open' : 'Switch to'}
+                {scratchAction()}
               </button>
               <Show when={scratchActive()}>
                 <button

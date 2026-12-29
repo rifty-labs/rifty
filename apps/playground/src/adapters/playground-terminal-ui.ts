@@ -262,12 +262,20 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     startProject(title, lifecycle) {
       assertOpen();
+      const previous = terminals.get(primaryId);
+      if (previous?.activeRun) throw new Error(`Terminal ${primaryId} is busy`);
       const run: ProjectRun<unknown> = session.run();
       primaryRun = run;
       const initialOutput =
         lifecycle?.kind === 'node-cli' ? `cli: running ${lifecycle.displayName}\n` : '';
-      const state = add(run.terminal, title ?? 'Project', initialOutput);
+      // A session reuses its primary terminal across runs. Keep its writer and scrollback.
+      const state =
+        previous?.terminal === run.terminal
+          ? previous
+          : add(run.terminal, title ?? 'Project', initialOutput);
+      if (state === previous && initialOutput) buffer(state, initialOutput, 'stdout');
       primaryId = state.id;
+      state.exitCode = undefined;
       state.status = 'running';
       state.activeRun = run;
       activeId = state.id;

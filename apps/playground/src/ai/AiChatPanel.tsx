@@ -441,6 +441,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
       <Show when={settingsOpen()}>
         <CatalogSettings
           value={draft()}
+          hasHistory={items().length > 0}
           disabled={running()}
           onChange={setDraft}
           onApply={(event) => void applySettings(event)}

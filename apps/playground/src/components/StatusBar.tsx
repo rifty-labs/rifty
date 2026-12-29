@@ -38,6 +38,13 @@ export function StatusBar(props: {
   };
   const storageTone = (): 'ok' | 'warn' =>
     !memory() && props.storagePersisted === true ? 'ok' : 'warn';
+  const storageSummary = () => {
+    if (memory()) return storageLabel();
+    if (props.storagePersisted === undefined) return 'Browser storage · status unknown';
+    return props.storagePersisted
+      ? 'Browser storage · persistent'
+      : 'Browser storage · may be cleared';
+  };
   const storageTitle = (): string => {
     if (props.storageReason) return props.storageReason;
     const scope = memory()
@@ -101,16 +108,18 @@ export function StatusBar(props: {
         disabled={props.exportDisabled}
         title={props.exportTitle}
       >
-        <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} /> Export
+        <Icon name="file-arrow-down" size={14} />
+        {props.exportDisabled ? 'Stop to export' : 'Export'}
       </button>
       <span
         class="rf-status__item rf-status__badge"
         data-storage-badge
         data-tone={storageTone()}
-        title={storageTitle()}
+        title={`${storageLabel()} · ${storageTitle()}`}
       >
         <Icon name="database" size={14} />
-        {storageLabel()}
+        <span class="rf-status__storage-label">{storageSummary()}</span>
+        <span class="rf-status__storage-short">{memory() ? 'Session only' : 'Local files'}</span>
       </span>
       <span
         class="rf-status__item rf-status__coi"
@@ -118,7 +127,7 @@ export function StatusBar(props: {
         title={props.coi ? 'Cross-origin isolated' : 'Not cross-origin isolated'}
       >
         <span class="rf-status__dot" />
-        COI
+        {props.coi ? 'Isolated' : 'Not isolated'}
       </span>
     </footer>
   );

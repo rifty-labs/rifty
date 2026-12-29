@@ -30,6 +30,8 @@ export interface PaletteItem {
   readonly label: string;
   /** Dim mono hint on the right (e.g. a path or shortcut). */
   readonly hint?: string;
+  readonly keyword?: string;
+  readonly setup?: 'instant' | 'from-scratch';
   readonly icon?: IconName;
   readonly glyph?: { text: string; color: string };
   /** Live admission predicate; checked again for keyboard activation. */
@@ -73,7 +75,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     const positions = new Map<PaletteItem, number>();
     const groups = new Map<string, PaletteItem[]>();
     for (const item of props.items) {
-      if (q && !item.label.toLowerCase().includes(q) && !item.hint?.toLowerCase().includes(q))
+      if (
+        q &&
+        !item.label.toLowerCase().includes(q) &&
+        !item.hint?.toLowerCase().includes(q) &&
+        !item.keyword?.includes(q)
+      )
         continue;
       positions.set(item, items.length);
       items.push(item);
@@ -126,7 +133,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   function moreResults() {
     if (!listEl) return;
     const bottom = listEl.getBoundingClientRect().bottom;
-    for (const row of listEl.querySelectorAll<HTMLButtonElement>('button:enabled')) {
+    for (const row of listEl.querySelectorAll<HTMLButtonElement>('.rf-palette__item:enabled')) {
       if (row.getBoundingClientRect().bottom <= bottom) continue;
       row.focus({ preventScroll: true });
       inputEl?.focus({ preventScroll: true });
@@ -138,7 +145,10 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
 
   function onKeyDown(e: KeyboardEvent): void {
     if (panelEl) containTab(e, panelEl);
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'PageDown' && listEl?.hasAttribute('data-more')) {
+      e.preventDefault();
+      moreResults();
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setCursor((c) => Math.min(c + 1, Math.max(matches().items.length - 1, 0)));
     } else if (e.key === 'ArrowUp') {
@@ -190,7 +200,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
         >
           <div>
             <For each={matches().sections}>
-              {(section) => (
+              {(section, index) => (
                 <>
                   <div class="rf-palette__section">{section}</div>
                   <For each={matches().groups.get(section)}>
@@ -218,10 +228,26 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           )}
                         </span>
                         <span class="rf-palette__item-label">{item.label}</span>
+                        <Show when={item.setup}>
+                          <span class="rf-palette__setup" data-instant={item.setup === 'instant'}>
+                            {item.setup === 'instant' ? 'instant boot' : 'npm install'}
+                          </span>
+                        </Show>
                         {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
                       </button>
                     )}
                   </For>
+                  {/* Make paging reachable by Tab before the long file and starter lists. */}
+                  <Show when={index() === 0}>
+                    <button
+                      type="button"
+                      class="rf-palette__more"
+                      onClick={moreResults}
+                      title="Next page of results (Page Down)"
+                    >
+                      More results <Icon name="chevron-down" size={15} />
+                    </button>
+                  </Show>
                 </>
               )}
             </For>
@@ -241,9 +267,6 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
           <span>
             <kbd>Esc</kbd> Close
           </span>
-          <button type="button" class="rf-palette__more" onClick={moreResults}>
-            More results <Icon name="chevron-down" size={15} />
-          </button>
         </footer>
       </dialog>
     </div>

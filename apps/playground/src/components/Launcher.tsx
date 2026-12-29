@@ -80,7 +80,12 @@ export function Launcher(props: {
   });
   function move(e: KeyboardEvent & { currentTarget: HTMLElement }) {
     containTab(e, e.currentTarget);
-    if (!list || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter')) return;
+    if (
+      !list ||
+      e.isComposing ||
+      (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter')
+    )
+      return;
     const rows = Array.from(
       list.querySelectorAll<HTMLElement>(
         '[data-preset]:enabled,[data-project][role="button"],.rf-scratch button:first-of-type:enabled',
@@ -89,7 +94,7 @@ export function Launcher(props: {
     const current = rows.indexOf(e.target as HTMLElement);
     if (e.target !== search && current === -1) return;
     if (e.key === 'Enter') {
-      if (e.target === search && query() && rows.length) rows[0]?.click();
+      if (e.target === search && (query() || props.tab === 'starters')) rows[0]?.click();
       return;
     }
     e.preventDefault();
@@ -210,6 +215,7 @@ export function Launcher(props: {
                 <ProjectsTab
                   projects={projects()}
                   filtered={!!query()}
+                  inEditor={!props.firstRun}
                   scratch={scratch()}
                   activeId={props.activeId}
                   ownerBlocked={props.ownerBlocked}

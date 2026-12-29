@@ -1,5 +1,10 @@
 import { type Locator, expect, test } from '@playwright/test';
-import { bootProjectFiles, openLauncher } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  openLauncher,
+  openPresetForLane,
+  terminalBuffer,
+} from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -460,4 +465,189 @@ test('a saved project offers the active workspace export and keeps reset outside
   const download = page.waitForEvent('download');
   await archive.click();
   expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+});
+
+test('Enter from an empty starter search opens the visibly selected first project', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const launcher = page.getByTestId('launcher');
+  const search = launcher.getByRole('searchbox');
+  const first = launcher.locator('[data-preset=project-files]');
+  await expect(first).toBeEnabled({ timeout: 60_000 });
+  await expect(search).toBeFocused();
+  await expect(first).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await search.press('Enter');
+  await expect(page.locator('.rf-chip__name')).toHaveText('Project files scratch', {
+    timeout: 60_000,
+  });
+  await expect(launcher).toBeHidden();
+});
+
+test('returning to the active scratch leaves its document running and the menu clears its trigger', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const heading = page
+    .frameLocator('[data-testid="preview"] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  const original = await heading.elementHandle();
+  const launcher = await openLauncher(page);
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher
+    .getByRole('button', { name: 'Return to editor', exact: true })
+    .click({ timeout: 3000 });
+  await expect(launcher).toBeHidden();
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+  await openLauncher(page);
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.locator('.rf-dialog__input').fill('Layout notes');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const trigger = launcher.getByRole('button', { name: 'Project actions' });
+  await trigger.click();
+  const menu = launcher.locator('.rf-rowmenu');
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(async () => (await box(menu)).top - (await box(trigger)).bottom)
+    .toBeGreaterThanOrEqual(3);
+});
+
+test('workspace actions are searchable and preview and chat open from the palette', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  const palette = page.getByTestId('command-palette');
+  await page.keyboard.press('Control+k');
+  await expect(palette.getByRole('button', { name: /Share link/ })).toBeInViewport();
+  await palette.getByRole('textbox').fill('export');
+  await expect(palette.getByRole('button', { name: /Download workspace archive/ })).toBeDisabled();
+  await palette.getByRole('textbox').fill('preview');
+  await palette.getByRole('button', { name: 'Maximize preview', exact: true }).click();
+  await expect(page.getByTestId('editor')).toBeHidden();
+  await page.keyboard.press('Control+k');
+  await palette.getByRole('button', { name: 'Restore layout', exact: true }).click();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await palette.getByRole('button', { name: 'Open chat', exact: true }).click();
+  await expect(page.getByTestId('ai-panel')).toBeVisible();
+});
+
+test('the status bar explains storage and the export prerequisite, including narrow screens', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  const bar = page.locator('.rf-statusbar');
+  await expect(bar.getByRole('button', { name: /Stop to export/ })).toBeDisabled();
+  await expect(bar.locator('[data-storage-badge]')).toContainText(
+    /Browser storage|Stored in browser/,
+  );
+  await expect(bar.locator('[data-coi]')).toHaveText('Isolated');
+  for (const width of [800, 620, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect
+      .poll(() => bar.evaluate((n) => n.scrollWidth - n.clientWidth))
+      .toBeLessThanOrEqual(1);
+  }
+});
+
+test('first model setup explains the address example and the initial action', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const panel = page.getByTestId('ai-panel');
+  await panel.getByRole('button', { name: 'Set up model' }).click();
+  await expect(panel.getByLabel('Base URL', { exact: true })).toHaveAttribute(
+    'placeholder',
+    /^e\.g\./,
+  );
+  const apply = panel.locator('button[type=submit]:visible');
+  await expect(apply).toHaveText('Apply');
+  await expect(apply).toBeDisabled();
+  await panel.getByLabel('Base URL', { exact: true }).fill('/playground-proxy/v1');
+  await panel.getByLabel('Model', { exact: true }).fill('local');
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(panel.getByLabel('Chat model', { exact: true })).toHaveValue('local');
+});
+
+test('Run again executes current CLI code in its own terminal, preserving the editor', async ({
+  page,
+}) => {
+  await openPresetForLane(page, 'cli-report');
+  const done = '[cli] completed with exit code 0';
+  await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
+  const terminals = page.locator('[role=tab][data-session-id]');
+  const initial = await terminals.elementHandle();
+  const run = page.getByRole('button', { name: 'Run again', exact: true });
+  await expect(run).toBeEnabled();
+  await expect(page.locator('.rf-livepill')).toHaveText(/completed/i);
+  const editor = page.getByTestId('editor');
+  const line = editor.locator('.view-line').first();
+  await line.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText("console.log('rerun-from-editor');\n");
+  await run.click();
+  await expect.poll(() => terminalBuffer(page), { timeout: 30_000 }).toContain('rerun-from-editor');
+  await expect.poll(async () => (await terminalBuffer(page)).split(done).length).toBe(3);
+  await expect(editor.locator('.view-lines').first()).toContainText('rerun-from-editor');
+  await expect(terminals).toHaveCount(1);
+  expect(await initial.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(run).toBeEnabled();
+});
+
+test('the storage warning fits alongside an edited project on a phone-sized screen', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const badge = page.locator('[data-storage-badge]');
+  const line = page.getByTestId('editor').locator('.view-line').first();
+  await line.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// scratch\n');
+  await expect(page.locator('.rf-status__unsaved')).toBeVisible();
+  for (const width of [390, 375, 320]) {
+    await page.setViewportSize({ width, height: 750 });
+    await expect
+      .poll(() => badge.evaluate((n) => n.scrollWidth - n.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect(badge).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
+test('a live project can be stopped for export and started again without losing edits', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const heading = page
+    .frameLocator('[data-testid="preview"] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+  const terminal = page.locator('[role=tab][data-session-id]');
+  const original = await terminal.elementHandle();
+  const stop = page
+    .locator('header.rf-header')
+    .getByRole('button', { name: 'Stop server', exact: true });
+  await stop.click({ timeout: 3000 });
+  const run = page.getByRole('button', { name: 'Run again', exact: true });
+  await expect(run).toBeEnabled({ timeout: 30_000 });
+  await expect(
+    page.locator('.rf-statusbar').getByRole('button', { name: 'Export', exact: true }),
+  ).toBeEnabled();
+  const editor = page.getByTestId('editor');
+  await editor.locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText("\ndocument.querySelector('h1').textContent='Restarted';\n");
+  await run.click();
+  await expect(
+    page.frameLocator('[data-testid="preview"] iframe').getByRole('heading', { name: 'Restarted' }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(stop).toBeEnabled();
+  await expect(terminal).toHaveCount(1);
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
 });

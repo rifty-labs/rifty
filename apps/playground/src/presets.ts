@@ -599,7 +599,11 @@ const CLI_REPORT_PRESET: Preset = {
   blurb: 'A run-to-completion Node CLI: npm dependency, VFS input, stdout, exit code.',
   glyph: { text: 'CLI', color: '#9BD060' },
   tag: { text: 'npm install', tone: 'slow' },
-  openFiles: ['data/packages.yml', 'README.md'],
+  openFiles: [
+    CLI_REPORT_TEMPLATE.entry.relativePath.replace(/^\/+/, ''),
+    'data/packages.yml',
+    'README.md',
+  ],
   files: [
     {
       path: CLI_REPORT_TEMPLATE.entry.relativePath.replace(/^\/+/, ''),

@@ -7,3 +7,5 @@
   overflow, use the tab list or arrow keys. Chat now offers direct model setup.
 - The terminal adapts to window height until resized manually. The active
   project's menu can export its archive once the project stops.
+- Stop the project server or run the project again from the header. The CLI
+  report opens its entry file and shows the result of the last run.

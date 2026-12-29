@@ -4,6 +4,7 @@ import { type ChatModel, type ChatSettings, newModel, readCatalog } from './sett
 
 export function CatalogSettings(props: {
   value: ChatSettings;
+  hasHistory: boolean;
   disabled: boolean;
   onChange: (value: ChatSettings) => void;
   onApply: (event: SubmitEvent) => void;
@@ -45,7 +46,7 @@ export function CatalogSettings(props: {
       setError(error instanceof Error ? error.message : String(error));
     }
   }
-  const canAdd = () => !!selected().baseUrl.trim() && !!selected().id.trim() && !error();
+  const complete = () => !!selected().baseUrl.trim() && !!selected().id.trim() && !error();
 
   function addModel() {
     let index = props.value.models.length + 1;
@@ -73,8 +74,8 @@ export function CatalogSettings(props: {
           <button
             type="button"
             class="rf-btn rf-ai__add"
-            disabled={!canAdd()}
-            title={canAdd() ? 'Add another model' : 'Enter the current model and base URL first'}
+            disabled={!complete()}
+            title={complete() ? 'Add another model' : 'Enter the current model and base URL first'}
             onClick={addModel}
           >
             <Icon name="plus" size={15} /> Add model
@@ -103,7 +104,7 @@ export function CatalogSettings(props: {
           <input
             value={selected().baseUrl}
             onInput={(event) => changeModel('baseUrl', event.currentTarget.value)}
-            placeholder="/ai-proxy/v1"
+            placeholder="e.g. /ai-proxy/v1"
             required
           />
         </label>
@@ -135,7 +136,10 @@ export function CatalogSettings(props: {
           />
         </label>
         <details>
-          <summary>Keys and storage</summary>
+          <summary>
+            <Icon name="chevron-right" size={15} />
+            Keys and storage
+          </summary>
           <p>
             The catalog and selection are saved in this browser. Keys, headers and run limits stay
             in this chat.
@@ -150,7 +154,10 @@ export function CatalogSettings(props: {
           </p>
         </details>
         <details>
-          <summary>Advanced catalog</summary>
+          <summary>
+            <Icon name="chevron-right" size={15} />
+            Advanced catalog
+          </summary>
           <label>
             Model catalog (JSON)
             <textarea
@@ -200,8 +207,18 @@ export function CatalogSettings(props: {
             />
           </label>
         </div>
-        <button type="submit" class="rf-btn" disabled={Boolean(error())}>
-          Apply and reset chat
+        <button
+          type="submit"
+          class="rf-btn"
+          disabled={!complete()}
+          aria-label="Apply and reset chat"
+          title={
+            props.hasHistory
+              ? undefined
+              : 'Starts a new conversation. Your draft and attachments are kept.'
+          }
+        >
+          {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
         </button>
       </fieldset>
     </form>

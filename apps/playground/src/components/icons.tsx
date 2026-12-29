@@ -35,6 +35,7 @@ export type IconName =
   | 'send'
   | 'chevron-right'
   | 'play'
+  | 'stop'
   | 'repeat'
   | 'package'
   | 'filesystem'
@@ -78,7 +79,7 @@ export type IconName =
   | 'circles-3-plus'
   | 'file-arrow-down';
 
-/** Path data (Lucide, ISC). `play` is a filled glyph; the rest are strokes. */
+/** Path data (Lucide, ISC). */
 const PATHS: Record<IconName, string> = {
   list: 'M4 6h.4M9 6h11M4 12h.4M9 12h11M4 18h.4M9 18h11',
   attach:
@@ -100,6 +101,7 @@ const PATHS: Record<IconName, string> = {
   'chevron-left': 'M15 5l-7 7 7 7',
   'chevron-right': 'M9 5l7 7-7 7',
   play: 'M6 3.5v17l14-8.5z',
+  stop: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   repeat: 'M17 2l4 4-4 4 M3 11V10a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3',
   package:
     'M16.5 9.4 7.5 4.21 M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z M3.27 6.96 12 12.01l8.73-5.05 M12 22.08V12',
@@ -166,7 +168,10 @@ const PATHS: Record<IconName, string> = {
 export function Icon(props: { name: IconName; size?: number; class?: string }): JSX.Element {
   const size = (): number => props.size ?? 18;
   const filled = (): boolean =>
-    props.name === 'play' || props.name === 'github' || props.name === 'triangle-exclamation-fill';
+    props.name === 'play' ||
+    props.name === 'stop' ||
+    props.name === 'github' ||
+    props.name === 'triangle-exclamation-fill';
   return (
     <svg
       class={props.class}
