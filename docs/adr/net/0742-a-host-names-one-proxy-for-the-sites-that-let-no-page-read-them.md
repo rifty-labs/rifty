@@ -44,6 +44,6 @@ Precedents: the registry's route (`registryUrl`/`registryOrigin`, ADR-0528), `RI
 - The proxy is the host's code: `@isomorphic-git/cors-proxy` 3 lets git through alone (403 for an archive).
 - On the page's own origin it serves other sites' HTML there: it answers with `content-security-policy: sandbox` or
   stands on an origin of its own.
-- A host that lists an origin pays for its traffic: GitHub gives a repository whole (Astro 40 MB, Turborepo 67 MB).
+- A host that lists an origin pays for its traffic: GitHub gives a branch whole (`create-turbo`: 67 MB).
 - `http.request` gets the answer behind a redirect, never the `3xx` (backlog `net/http-client-egress-follows-redirects`), as outside the proxy.
 - The Playground has none yet: the user decides on it.
