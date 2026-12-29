@@ -1,0 +1,51 @@
+{
+  "": {
+    "name": "apollo-server-monorepo",
+    "workspaces": ["packages/*"],
+    "scripts": {
+      "precompile": "node scripts/precompile.mjs",
+      "compile": "tsc --build tsconfig.json",
+      "postcompile": "node scripts/postcompile.mjs",
+      "pretest": "npm run compile",
+      "test": "vitest run"
+    }
+  },
+  "packages/cache-control-types": {
+    "name": "@apollo/cache-control-types",
+    "version": "1.1.0",
+    "scripts": {}
+  },
+  "packages/gateway-interface": {
+    "name": "@apollo/server-gateway-interface",
+    "version": "2.2.0",
+    "scripts": {}
+  },
+  "packages/integration-testsuite": {
+    "name": "@apollo/server-integration-testsuite",
+    "version": "6.0.1",
+    "scripts": {}
+  },
+  "packages/plugin-response-cache": {
+    "name": "@apollo/server-plugin-response-cache",
+    "version": "6.0.0",
+    "scripts": {}
+  },
+  "packages/server": {
+    "name": "@apollo/server",
+    "version": "6.0.1",
+    "scripts": {}
+  },
+  "packages/usage-reporting-protobuf": {
+    "name": "@apollo/usage-reporting-protobuf",
+    "version": "4.1.2",
+    "scripts": {
+      "generate": "rm -rf generated && mkdir -p generated/{esm,cjs} && npm run pbjs-cjs && npm run pbjs-esm && npm run pbts",
+      "pbjs-cjs": "apollo-pbjs --target static-module --out generated/cjs/protobuf.cjs --wrap commonjs --force-number --no-from-object src/reports.proto",
+      "pbjs-esm": "apollo-pbjs --target static-module --out generated/esm/protobuf.mjs --es6 --force-number --no-from-object src/reports.proto",
+      "pbts-cjs": "mv generated/cjs/protobuf.{c,}js && apollo-pbts -o generated/cjs/protobuf.d.ts generated/cjs/protobuf.js",
+      "pbts-esm": "mv generated/esm/protobuf.{m,}js && apollo-pbts -o generated/esm/protobuf.d.ts generated/esm/protobuf.js",
+      "pbts": "npm run pbts-cjs && npm run pbts-esm",
+      "update-proto": "curl -sSfo src/reports.proto https://usage-reporting.api.apollographql.com/proto/reports.proto"
+    }
+  }
+}

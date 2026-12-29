@@ -107,7 +107,11 @@ function packageEnv(
 
 /** npm's report of a failed script, without its last line: rifty keeps no debug log. */
 export function scriptFailureReport(
-  { command, path }: { readonly command: string; readonly path: string },
+  {
+    command,
+    path,
+    workspace,
+  }: { readonly command: string; readonly path: string; readonly workspace?: string },
   exit: {
     readonly code: number | null;
     readonly signal: string | null;
@@ -118,10 +122,14 @@ export function scriptFailureReport(
   const lines = [
     ...(exit.signal === null ? [`code ${exit.code}`] : []),
     `path ${path}`,
+    ...(workspace === undefined ? [] : [`workspace ${workspace}`, `location ${path}`]),
     'command failed',
     ...(exit.signal === null ? [] : [`signal ${exit.signal}`]),
     `command sh -c ${command}`,
     ...[exit.stdout, exit.stderr].flatMap((text) => (text?.trim() ? text.trim().split('\n') : [])),
   ];
-  return lines.map((line) => `npm error ${line}\n`).join('');
+  return npmError(...lines);
 }
+
+export const npmError = (...lines: readonly string[]): string =>
+  lines.map((line) => `npm error${line && ` ${line}`}\n`).join('');

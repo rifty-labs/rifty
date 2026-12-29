@@ -1,5 +1,6 @@
 /** rifty's own npm inside the npm process of a guest: its scripts start as npm starts them. */
 import { loadBuiltin } from '@riftydev/io';
+import { refreshRuntimeJsProcessBuiltin } from '@riftydev/runtime-js/internal/builtins/base';
 import type { ProcessExit } from '@riftydev/shell';
 import { createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -51,6 +52,8 @@ export async function runNpmHere(
   proc: NodeJS.Process,
   owner: NpmInstallCall,
 ): Promise<number> {
+  // As `node` does before a program, which this npm comes before: its stdout may be a file.
+  refreshRuntimeJsProcessBuiltin();
   const given = { cwd: proc.cwd(), env: { ...(proc.env as Record<string, string>) } };
   const npm = createNpmScriptShellCommand(
     {
