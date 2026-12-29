@@ -49,11 +49,11 @@ const PUBLISHED: Published = {
   inner: { '1.0.0': {} },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
-  // What stands in: bcryptjs, esbuild-wasm from its own tarball; without COI for one version only.
+  // What stands in: bcryptjs, esbuild-wasm from its own tarball; for lightningcss from ^1.23.0.
   bcrypt: { '6.0.0': { dependencies: { plain: '1.0.0' } } },
   bcryptjs: { '2.4.3': {}, '3.0.3': {} },
+  lightningcss: { '1.22.1': {}, '1.33.0': {} },
   esbuild: {
-    '0.25.12': { bin: { esbuild: 'index.js' } },
     '0.28.0': { bin: { esbuild: 'index.js' }, scripts: { postinstall: 'exit 1' } },
   },
   'esbuild-wasm': { '0.28.0': { bin: { esbuild: 'bin/esbuild' } } },
@@ -467,13 +467,12 @@ describe('with a replaced package', () => {
     'never picks another version than the lock has, nor goes on without it: %s',
     async (kind) => {
       const files = {
-        ...(await locked({ [kind]: { esbuild: '^0.25.0' } })),
+        ...(await locked({ [kind]: { lightningcss: '~1.22.0' } })),
         'node_modules/.cache/keep': 'mine',
       };
       const ours = await beside.riftyOn('no-coi')(files, 'npm ci');
       expect(ours.code).toBe(1);
-      expect(ours.output).toContain('esbuild');
-      expect(ours.output).toContain('0.25.12');
+      expect(ours.output).toContain('lightningcss@1.22.1');
       expect({ ...ours.own, ...ours.installed }).toEqual(files);
     },
   );

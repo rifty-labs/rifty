@@ -9,8 +9,7 @@ exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorde
 **Manifest precondition.** Pin Vite with `"overrides": {"vite": "8.4.1"}` (npm spelling; the rifty
 `"vite@<version>"` spelling is proven only at 8.0.16, nightly) or install from an npm-authored `package-lock.json` that records
 `node_modules/vite` at 8.4.1. Vite 8.4.1's `lightningcss ^1.33.0` installs through the lightningcss
-range twin (`lightningcss-wasm`, `lightningcss.md`), which only COI admits: without COI `npm install`
-is refused (`Not implemented: lightningcss.version`). `devDependencies: {"vitest": "4.1.11"}` alone
+range twin (`lightningcss-wasm`, `lightningcss.md`). `devDependencies: {"vitest": "4.1.11"}` alone
 lets vitest's `vite` edge (`^6.0.0 || ^7.0.0 || ^8.0.0`) resolve the latest Vite (8.4.2 on
 2026-12-09): in COI `npm install` installs it, and vitest on it is not claimed. Start from a tree
 without `node_modules/vite`; re-pinning over an installed Vite is not claimed.
@@ -43,17 +42,16 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | Exit 1, no test runs: `TypeError: SourceTextModule is not a constructor` in the pool's worker, after the line that names its startup flag (`rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented`, ADR-0632) |
 | Watch mode (`vitest` without `run`) | ⚠️ | Bare `vitest` typed in a terminal tab reads the terminal (a TTY, process.md "Terminal stdin is a TTY") and watches, as Node 24.16.0 under a PTY with a clean env: `DEV`, the passing run, `Waiting for file changes`; `h` prints the help, Enter reruns all, `q` exits 0 (`vitest-run.spec.ts`). Runs the Workbench or an agent start, and piped stdin, get a non-TTY stdin: bare `vitest` runs once, as Node with piped stdin (`vitest < empty-stdin`, exit 0). Not claimed: file-change reruns, the other keys (`p`, `t`, `f`, `u`, `w`, `b`), `--watch` (untested, no named ceiling on its path) |
 | vitest 3.2.7, `--pool=forks` (default), `--pool=threads` | ⚠️ | `"vitest": "3.2.7"` alone, Vite 7 as npm resolves it: a TypeScript project's report, counts and exit codes as on Node (`tests/browser-unit/vitest-3.spec.ts`; 2026-12-27, before: no test ran, `MessagePort` was not a `node:worker_threads` member). `--pool=threads`: the same report, counts and exit codes (tinypool's `MessageChannel` for each run has its ends in two threads) |
-| Other Vite / vitest versions, COI | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 and 3.2.7 are untested, install included |
+| Other Vite / vitest versions, COI | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install; without COI they do not run (row «Vite 8»); other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 and 3.2.7 are untested, install included |
 
 ## Without cross-origin isolation
 
 | Feature | Status | Notes |
 |---|---|---|
-| Vitest 5, 4 and 3 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2, 4.1.12 and 3.2.7 on vite 7.3.8, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). A program sees one CPU (process.md), so the test files run one after another, each in a worker that takes seconds to start; Vitest 5 then adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
-| Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`). By hand, 2026-12-27 |
+| Vitest 5, 4 and 3 on Vite 7, Vitest 2 on its Vite 5: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2, 4.1.12 and 3.2.7 on vite 7.3.8, and 2.1.9 on vite 5.4.21, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). A program sees one CPU (process.md), so the test files run one after another, each in a worker that takes seconds to start; Vitest 5 then adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
+| Vite 8 | ❌ | Installs, with a warning. Its Rolldown shares memory with its threads: `vitest run` exits 1 with `Not implemented: worker_threads.Worker.shared-memory` (Vitest 5.1.2 on Vite 8.4.6, `no-coi-vite-8.spec.ts`; `backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) |
 | `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
 | Vitest 3: `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | The first two exit 1 on `Not implemented: worker_threads.Worker`, `vmForks` on `SourceTextModule is not a constructor`. By hand, 2026-12-27. The default pool `forks` runs, as above |
-| Vite 5 and 6, so Vitest 2 | ❌ | `npm install` refuses their esbuild: `Not implemented: esbuild.version` (`backlog/npm-client/no-coi-esbuild-older-ranges`). By hand, 2026-12-27 |
 
 ## Test Sources
 

@@ -8,13 +8,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RegistryClient, install } from '@riftydev/npm-client';
 import { internalsShims } from '@riftydev/shadow-registry';
-import {
-  type ShadowRuntimeTier,
-  builtinShadowSubstitutionCatalog,
-} from '@riftydev/shadow-registry/internal';
+import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import sass from '../../tools/shadow-registry/src/fixtures/sass-1.100.0-registry.json';
 import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
 type Entries = Readonly<Record<string, { readonly version: string }>>;
@@ -44,8 +42,10 @@ const VERSIONS: Readonly<Record<string, readonly [string, string]>> = {
   bcryptjs: ['3.0.3', '2.4.3'],
 };
 
-/** What rifty checks of a twin's metadata before it takes it. */
+/** What a twin depends on; where rifty checks it first, as the recipe has it. */
 function fieldsOf(name: string): object {
+  if (name === 'sass')
+    return { dependencies: sass.dependencies, optionalDependencies: sass.optionalDependencies };
   for (const { acquisition } of recipes) {
     if (acquisition.kind !== 'registry' || acquisition.name !== name) continue;
     const its = acquisition.dependencyProjection;
@@ -119,14 +119,6 @@ const devOnly = (lock: string): readonly string[] =>
 
 /** The others run at the version of their package. */
 const FIXED: Strings = { bcryptjs: '3.0.3' };
-/** The versions of the package rifty has no twin for (compat ⚠️): refused by name. */
-const isRefused = (name: string, spec: string, tier: ShadowRuntimeTier) =>
-  name === 'sass-embedded'
-    ? spec !== VERSIONS[name]![0]
-    : tier === 'no-coi' &&
-      /^(esbuild|lightningcss)$/.test(name) &&
-      !spec.endsWith(VERSIONS[name]![0]);
-
 interface Row {
   readonly title: string;
   readonly steps: readonly Readonly<{
@@ -140,8 +132,6 @@ interface Row {
   readonly isDev?: true;
   /** What the directory `libs/a`, which the project depends on, asks for. */
   readonly linked?: Strings;
-  /** The version asked for, where that is the replaced package's. */
-  readonly wanted?: string;
 }
 
 function rowsOf(name: string, twin: string): readonly Row[] {
@@ -156,11 +146,9 @@ function rowsOf(name: string, twin: string): readonly Row[] {
         { [asker(name)]: { [of]: version } },
       ].flatMap((overrides) =>
         [askFor(name), askFor(name, twin)].map((dependencies) => {
-          const wanted = Object.values(overrides)[0]!;
           return {
             title: `overrides ${JSON.stringify(overrides)}, ${Object.keys(dependencies)}`,
             steps: [{ dependencies, overrides }],
-            ...(of === name && { wanted: typeof wanted === 'string' ? wanted : version }),
           };
         }),
       ),
@@ -181,7 +169,6 @@ function rowsOf(name: string, twin: string): readonly Row[] {
   const fresh = [own, other].map((version) => ({
     title: `any ${twin} beside ${name} ${version}`,
     steps: [{ dependencies: { [name]: version, [twin]: '>=0' } }],
-    wanted: version,
   }));
   // Rules of several levels: the project's for the package holds, whatever another says of its twin.
   const older = VERSIONS[twin]![1];
@@ -201,13 +188,11 @@ function rowsOf(name: string, twin: string): readonly Row[] {
         overrides,
       },
     ],
-    wanted: index < 5 ? other : own,
   }));
   const linked = [{}, { [name]: other }].map((beside) => ({
     title: `${name} of a linked directory, beside ${JSON.stringify(beside)}`,
     steps: [{ dependencies: { a: 'file:libs/a', ...beside } }],
     linked: { [name]: own },
-    wanted: Object.values(beside)[0] ?? own,
   }));
   const member = [{}, { isDev: true as const }].flatMap((dev) =>
     [asker(name), name].map((of) => ({
@@ -234,7 +219,7 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
     },
     async (dir, address, node) => {
       origin = address;
-      const one = async ({ title, steps, wanted, linked, isLocked, isDev }: Row, index: number) => {
+      const one = async ({ title, steps, linked, isLocked, isDev }: Row, index: number) => {
         const manifests = steps.map((step) => JSON.stringify({ name: 'app', ...step }));
         const cwd = join(dir, `${index}`);
         const directory = JSON.stringify({
@@ -265,10 +250,6 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
           for (const manifest of manifests) {
             await vfs.writeFile('/app/package.json', manifest);
             outcome = await again();
-          }
-          if (wanted && isRefused(name, wanted, runtimeTier)) {
-            expect(outcome, row).toContain(`Not implemented: ${name}.version`);
-            continue;
           }
           expect(outcome, row).toBe('installed');
           const lock = await vfs.readFileText('/app/package-lock.json');
@@ -304,51 +285,36 @@ it.each([...PAIRS])('%s beside %s', { timeout: 60_000 }, async (name, twin) => {
   );
 });
 
-// no-COI has no twin for the version npm's lock pins, and the range allows the one it has.
-it('a package of a member whose pin is out of reach is picked again', async () => {
-  const manifest = (name: string, fields: object) =>
-    JSON.stringify({ name, version: '1.0.0', ...fields });
-  const metadata = (origin: string, path: string) =>
-    path === 'asks-any'
-      ? packument(origin, path, ['1.0.0'], { dependencies: { esbuild: '>=0.20' } })
-      : published(origin, path);
+// npm itself keeps the package of its lock here: it reads none through a link. That one cannot run.
+it("a member's package that gave way to a twin becomes what an override then names", async () => {
   let origin = '';
   await withRegistry(
     async (request, response) => {
       const path = decodeURIComponent(request.url ?? '/').slice(1);
       const [, of, version] = /^(.+)\/-\/(.+)\.tgz$/.exec(path) ?? [];
       if (of && version) return response.end(await tarballOf(of, version));
-      if (!VERSIONS[path] && !OTHERS[path] && path !== 'asks-any')
+      if (!VERSIONS[path] && !OTHERS[path] && !ASKED.has(path))
         return response.writeHead(404).end();
-      return response.end(JSON.stringify(metadata(origin, path)));
+      return response.end(JSON.stringify(published(origin, path)));
     },
-    async (dir, address, node) => {
+    async (_, address) => {
       origin = address;
-      const cwd = join(dir, 'pinned');
-      const member = manifest('a', { dependencies: { 'asks-any': '1.0.0' } });
-      await mkdir(join(cwd, 'libs/a'), { recursive: true });
-      await writeFile(join(cwd, 'libs/a/package.json'), member);
-      const root = { workspaces: ['libs/*'] };
-      for (const fields of [{ ...root, dependencies: { esbuild: '0.25.12' } }, root]) {
-        await writeFile(join(cwd, 'package.json'), manifest('app', fields));
-        await node([cli, 'install', '--package-lock-only', '--no-audit', '--prefix', cwd]);
-      }
-      const lock = await readFile(join(cwd, 'package-lock.json'), 'utf8');
-      expect(versions(lock)['node_modules/esbuild']).toBe('0.25.12');
+      const root = { name: 'app', workspaces: ['libs/*'] };
+      const manifests = [root, { ...root, overrides: { esbuild: 'npm:esbuild-wasm@0.25.12' } }];
+      const member = { name: 'a', version: '1.0.0', dependencies: { [asker('esbuild')]: '1.0.0' } };
       const { vfs } = createMemoryFs();
       await vfs.mkdir('/app/libs/a', { recursive: true });
-      await vfs.writeFile('/app/libs/a/package.json', member);
-      await vfs.writeFile('/app/package.json', manifest('app', root));
-      await vfs.writeFile('/app/package-lock.json', lock);
+      await vfs.writeFile('/app/libs/a/package.json', JSON.stringify(member));
       const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
-      await install({
-        ...{ vfs, cwd: '/app', registry, runtimeTier: 'no-coi', onSubstitution: () => {} },
+      for (const manifest of manifests) {
+        await vfs.writeFile('/app/package.json', JSON.stringify(manifest));
+        await install({ vfs, cwd: '/app', registry, runtimeTier: 'coi', onSubstitution: () => {} });
+      }
+      const at = '/app/node_modules/esbuild/package.json';
+      expect(JSON.parse(await vfs.readFileText(at))).toMatchObject({
+        name: 'esbuild-wasm',
+        version: '0.25.12',
       });
-      expect(versions(await vfs.readFileText('/app/package-lock.json'))).toMatchObject({
-        'node_modules/esbuild': '0.28.0',
-        'node_modules/esbuild-wasm': '0.28.0',
-      });
-      expect(await vfs.exists('/app/node_modules/esbuild/package.json')).toBe(true);
     },
   );
 });

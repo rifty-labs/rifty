@@ -21,7 +21,7 @@ export async function bakeSnapshotOnlyShadowFixture(): Promise<SavedSnapshotFixt
     import.meta.url,
   );
   const metadata = JSON.parse(
-    await readFile(new URL('lightningcss-wasm-1.32.0-registry.json', fixtureRoot), 'utf8'),
+    await readFile(new URL('lightningcss-wasm-1.33.0-registry.json', fixtureRoot), 'utf8'),
   ) as {
     readonly name: string;
     readonly version: string;
@@ -42,9 +42,9 @@ export async function bakeSnapshotOnlyShadowFixture(): Promise<SavedSnapshotFixt
   const { version, resolved, integrity } = lock.packages['node_modules/lightningcss']!;
   const nativePin = { version, resolved, integrity };
   const tarball = new Uint8Array(
-    await readFile(new URL('lightningcss-wasm-1.32.0.tgz', fixtureRoot)),
+    await readFile(new URL('lightningcss-wasm-1.33.0.tgz', fixtureRoot)),
   );
-  const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+  const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz`;
   const twin = {
     name: metadata.name,
     'dist-tags': { latest: metadata.version },

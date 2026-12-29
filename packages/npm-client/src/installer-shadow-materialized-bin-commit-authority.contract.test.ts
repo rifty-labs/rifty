@@ -1,7 +1,8 @@
 import { internalsShims } from '@riftydev/shadow-registry';
-import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
+import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nodeEntryOf } from './_test-fixtures/lightningcss-node-entry.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -74,9 +75,11 @@ async function registryEntry(
   version: string,
   options: EntryOptions = {},
 ): Promise<RegistryEntry> {
+  const node = nodeEntryOf(name);
   const manifestFields = {
     name,
     version,
+    ...node.fields,
     dependencies: options.dependencies ?? {},
     ...(options.optionalDependencies === undefined
       ? {}
@@ -92,6 +95,7 @@ async function registryEntry(
   const chunks: Uint8Array[] = [];
   for (const [path, text] of Object.entries({
     'package.json': JSON.stringify(manifestFields),
+    ...node.files,
     ...(options.files ?? {}),
   })) {
     const bytes = new TextEncoder().encode(text);
@@ -140,9 +144,7 @@ function deferred<T>() {
 }
 
 const esbuildRecipe = (() => {
-  const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-    (candidate) => candidate.id === 'rifty.shadow-substitution.esbuild.v2',
-  );
+  const recipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
   if (!recipe || recipe.acquisition.kind !== 'registry') {
     throw new Error('builtin esbuild registry-twin recipe is missing');
   }
@@ -150,9 +152,7 @@ const esbuildRecipe = (() => {
 })();
 
 const lightningRecipe = (() => {
-  const recipe = builtinShadowSubstitutionCatalog.recipes.find(
-    (candidate) => candidate.id === 'rifty.shadow-substitution.lightningcss.v2',
-  );
+  const recipe = builtinRecipeById('rifty.shadow-substitution.lightningcss.wasm.v1', '1.32.0');
   if (!recipe || recipe.acquisition.kind !== 'registry') {
     throw new Error('builtin LightningCSS registry recipe is missing');
   }
@@ -217,7 +217,7 @@ async function registryAliasFixture(scope: RegistryAliasScope): Promise<Registry
     };
   }
 
-  const occupiedAcquisitionName = await registryEntry('lightningcss-wasm', '1.32.1');
+  const occupiedAcquisitionName = await registryEntry('lightningcss-wasm', '1.31.1');
   const nestedHost = await registryEntry('nested-host', '1.0.0', {
     dependencies: { lightningcss: '^1.32.0' },
   });
@@ -226,7 +226,7 @@ async function registryAliasFixture(scope: RegistryAliasScope): Promise<Registry
     // npm hoists the package; its twin goes under it, the name above being taken.
     aliasRoot: '/project/node_modules/lightningcss',
     dependencies: {
-      'lightningcss-wasm': '1.32.1',
+      'lightningcss-wasm': '1.31.1',
       'nested-host': '1.0.0',
     },
     entries,
@@ -284,6 +284,8 @@ describe('shadow materialized-bin commit authority', () => {
       ),
       '/project/node_modules/esbuild-wasm/package.json',
       '/project/node_modules/lightningcss-wasm/package.json',
+      '/project/node_modules/lightningcss-wasm/wasm-node.cjs',
+      '/project/node_modules/lightningcss-wasm/wasm-node.mjs',
       '/project/node_modules/lightningcss-wasm/node_modules/napi-wasm/index.js',
       '/project/node_modules/lightningcss-wasm/node_modules/napi-wasm/package.json',
       '/project/node_modules/rollup/dist/native.js',

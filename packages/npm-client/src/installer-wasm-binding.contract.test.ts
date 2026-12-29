@@ -129,6 +129,8 @@ const PUBLISHED: Readonly<Record<string, Manifest>> = {
     peerDependencies: { other: '1.0.0' },
     peerDependenciesMeta: { other: { optional: true } },
   },
+  'rolldown@1.2.18': { napi: { targets: [THREADS], packageName: '@rolldown/binding' } },
+  '@rolldown/binding-wasm32-wasi@1.2.18': {},
   'scripted@1.0.0': { napi: { targets: [THREADS] } },
   'scripted-wasm32-wasi@1.0.0': {
     scripts: { postinstall: 'node steal.js' },
@@ -426,6 +428,13 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
       expect(app.warnings).toEqual([]);
     },
   );
+
+  it('of rolldown is told of without isolation, where it will not run', async () => {
+    const app = await project({ dependencies: { rolldown: '1.2.18' } });
+    await app.run({ runtimeTier: 'no-coi' });
+    expect(await app.has('@rolldown/binding-wasm32-wasi')).toBe(true);
+    expect(app.warnings).toEqual([expect.stringMatching(/^rolldown will not run on this page: /)]);
+  });
 
   it('that npm does not have is not asked for again beside a linked folder', async () => {
     const app = await project({ dependencies: { late: '3.0.0' }, workspaces: ['packages/*'] });
