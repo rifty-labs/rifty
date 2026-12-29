@@ -20,7 +20,14 @@ import {
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
-import { getOptions, validateBoolean, validatedInteger, validatedPath } from './fs-arguments.ts';
+import {
+  getOptions,
+  isCustomIterable,
+  notBytes,
+  validateBoolean,
+  validatedInteger,
+  validatedPath,
+} from './fs-arguments.ts';
 import {
   fdatasync,
   fsync,
@@ -403,12 +410,7 @@ async function write(
     const bytes = heldAtCall(view, from, count, 'fs.FileHandle.write');
     bytesWritten = await ioTurn(() => writeSync(fd, bytes(), 0, count, at));
   } else {
-    if (typeof buffer !== 'string')
-      throw invalidArgType(
-        '"buffer" argument',
-        'of type string or an instance of Buffer, TypedArray, or DataView',
-        buffer,
-      );
+    if (typeof buffer !== 'string') throw notBytes('buffer', buffer);
     // fh.write(string, position, encoding): encoded at the call, natively (`binding.writeString`: no pool).
     const at = (offsetOrOptions ?? null) as number | null;
     const bytes = unpooledFromString(buffer, (lengthArg ?? 'utf8') as Encoding);
@@ -540,22 +542,8 @@ export async function writeFile(
   };
   validateBoolean(o.flush ?? false, 'options.flush');
   const { signal, encoding } = o; // read at the call, as Node's `writeFileHandle` arguments
-  const iterable =
-    data !== null &&
-    typeof data === 'object' &&
-    !isView(data) &&
-    typeof (data as Iterable<unknown>)[Symbol.iterator] === 'function';
-  const asyncIterable =
-    data !== null &&
-    typeof data === 'object' &&
-    typeof (data as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function';
-  if (!isView(data) && !iterable && !asyncIterable) {
-    if (typeof data !== 'string')
-      throw invalidArgType(
-        '"data" argument',
-        'of type string or an instance of Buffer, TypedArray, or DataView',
-        data,
-      );
+  if (!isView(data) && !isCustomIterable(data)) {
+    if (typeof data !== 'string') throw notBytes('data', data);
     data = Buffer.from(data, encoding || 'utf8');
   }
   const stop = (): void => {
@@ -583,6 +571,20 @@ export async function writeFile(
   for await (const item of data as AsyncIterable<unknown>) {
     stop();
     await writeAll(isView(item) ? item : Buffer.from(item as string, encoding || 'utf8'), false);
+  }
+}
+
+/** `fs.promises.writeFile` of what is iterated: an item is written as it comes. */
+export async function writeItems(
+  path: string,
+  items: AsyncIterable<unknown>,
+  { flag, mode, late }: { flag: string; mode?: number; late(): object },
+): Promise<void> {
+  const handle = await open(path, flag, mode);
+  try {
+    await writeFile(handle, items, late());
+  } finally {
+    await handle.close();
   }
 }
 
