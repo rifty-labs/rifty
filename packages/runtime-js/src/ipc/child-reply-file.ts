@@ -30,6 +30,7 @@ const HELD = new Uint8Array(0);
 const HostChannel = globalThis.MessageChannel;
 const now = performance.now.bind(performance);
 const { wait } = Atomics;
+const { imul, min } = Math;
 
 type Handle = FileSystemSyncAccessHandle & { readonly mode?: string };
 const openHandle = (file: FileSystemFileHandle): Promise<Handle> =>
@@ -38,13 +39,13 @@ const openHandle = (file: FileSystemFileHandle): Promise<Handle> =>
   });
 
 function hashOf(number: number, bytes: Uint8Array): number {
-  let hash = Math.imul(0x811c9dc5 ^ number, 0x01000193) ^ bytes.length;
+  let hash = imul(0x811c9dc5 ^ number, 0x01000193) ^ bytes.length;
   const words = bytes.byteOffset % 4 === 0 ? bytes.length >> 2 : 0;
   const view = new Uint32Array(bytes.buffer, words ? bytes.byteOffset : 0, words);
   for (let i = 0; i < words; i += 1)
-    hash = Math.imul(((hash << 5) | (hash >>> 27)) ^ (view[i] as number), 0x01000193);
+    hash = imul(((hash << 5) | (hash >>> 27)) ^ (view[i] as number), 0x01000193);
   for (let i = words * 4; i < bytes.length; i += 1)
-    hash = Math.imul(((hash << 5) | (hash >>> 27)) ^ (bytes[i] as number), 0x01000193);
+    hash = imul(((hash << 5) | (hash >>> 27)) ^ (bytes[i] as number), 0x01000193);
   return hash >>> 0;
 }
 
@@ -95,6 +96,9 @@ let owned: Promise<Owned> | undefined;
 /** This realm's name, held by a lock until the realm ends, however it ends. */
 async function own(): Promise<Owned> {
   const { locks, storage } = navigator;
+  const files = await (await storage.getDirectory()).getDirectoryHandle(DIRECTORY, {
+    create: true,
+  });
   const realm = crypto.randomUUID();
   await new Promise<void>((resolve, reject) => {
     locks
@@ -104,9 +108,6 @@ async function own(): Promise<Owned> {
         return lock && new Promise<never>(() => {});
       })
       .catch(reject);
-  });
-  const files = await (await storage.getDirectory()).getDirectoryHandle(DIRECTORY, {
-    create: true,
   });
   void removeDead(files, realm).catch(() => {});
   return { files, realm };
@@ -146,13 +147,17 @@ async function makeBox(): Promise<Box> {
   made += 1;
   const name = `${realm}.${made}`;
   const file = await files.getFileHandle(name, { create: true });
-  const handle = await openHandle(file);
+  const handle = await openHandle(file).catch(async (error: unknown) => {
+    await files.removeEntry(name).catch(() => {});
+    throw error;
+  });
   const remove = (): void => {
     try {
       handle.truncate(0);
-      handle.close();
     } catch {
       // The site's data are cleared: the file is gone.
+    } finally {
+      handle.close();
     }
     // Refused while the child still has it open: empty by now, asked again at the next one's end.
     ended.add(name);
@@ -181,12 +186,16 @@ export interface OwnerReplies {
 
 /** What can be told without asking: `mode` came with `readwrite-unsafe` (Chromium 121). */
 function unsupported(): string | undefined {
-  if (!browserGlobals().navigator?.storage?.getDirectory || !navigator.locks)
-    return 'this realm has no private file system';
-  const { FileSystemSyncAccessHandle: Handle } = browserGlobals() as unknown as typeof globalThis;
-  if (typeof Handle !== 'function' || !('mode' in Handle.prototype))
-    return `this browser has no '${MODE}' file access`;
-  return undefined;
+  try {
+    if (!browserGlobals().navigator?.storage?.getDirectory || !navigator.locks)
+      return 'this realm has no private file system';
+    const { FileSystemSyncAccessHandle: Handle } = browserGlobals() as unknown as typeof globalThis;
+    if (typeof Handle !== 'function' || !('mode' in Handle.prototype))
+      return `this browser has no '${MODE}' file access`;
+    return undefined;
+  } catch (error) {
+    return describe(error); // A program's own `navigator`.
+  }
 }
 
 /** `hold`: keeps an answer the disk had no room for; the child asks for it. `failed`: no word reaches the child. */
@@ -337,7 +346,7 @@ function askThrough(
         return undefined;
       }
       // An idle owner answers within the first; a busy one costs a look a millisecond.
-      if (waited > 0.2) wait(sleeping, 0, 0, Math.min(1, waited / 8));
+      if (waited > 0.2) wait(sleeping, 0, 0, min(1, waited / 8));
     }
   };
 }

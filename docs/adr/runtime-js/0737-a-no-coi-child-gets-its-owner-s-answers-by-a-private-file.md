@@ -20,6 +20,14 @@ isolation (Chromium 108, 148).
 | `npm run dev`, Vite + MUI, first start to the page | 8.8 s | 3.0–3.5 |
 | `npm run build`, one jest process | same | same: no child asks |
 
+Taken again on the finished change (2026-12-29, 8 cores, load 12–21, a profile on the disk, the ways in turn, two runs):
+
+| Chromium 148, no COI | Service Worker | file |
+|---|---|---|
+| vitest, one test of MUI | 257 s, 109 s | 5.5 s, 7.2 s |
+| `next dev`, start to a listening server | 11.8 s, 12.6 s | 1.2 s, 1.5 s |
+| Vite + MUI in a child, start to the dependencies built | 15.3 s, 12.6 s | 3.5 s, 5.2 s |
+
 ## Decision
 
 1. The question goes by a private `MessagePort`, the answer by a file of that child alone, in
@@ -65,7 +73,7 @@ joins it in a step of its own. No fourth carrier.
 
 - The price: text of the project's files passes through the origin's storage, with `persistence: 'ephemeral'`
   too. A tab killed, or a sandbox disposed, with a child alive leaves its last answer there until a sandbox of
-  the origin next starts a child.
+  the origin opened later first starts one.
 - 64 KB of quota for each living child, and the size of its largest answer.
 - The page's thread is no longer on the way: a blocked page does not stop a child.
 - A page left while its child asks, then come back to: by the Service Worker the child ends with a 503

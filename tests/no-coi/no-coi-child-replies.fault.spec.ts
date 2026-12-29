@@ -19,9 +19,15 @@ const test = base.extend({
     await context.close();
   },
 });
+test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium has such handles');
 const root = process.cwd().replaceAll('\\', '/');
 const files = {
   'parent.cjs': `require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });`,
+  'nested.cjs': `
+const left = Number(process.argv[2]);
+const own = globalThis[Symbol.for('rifty.runtime-js.child-replies.v1')];
+if (own) console.log('way', own.path);
+if (left) require('node:child_process').spawn('node', ['nested.cjs', left - 1], { stdio: 'inherit' });`,
   'child.cjs': `
 const fs = require('node:fs');
 const { path, refused } = globalThis[Symbol.for('rifty.runtime-js.child-replies.v1')];
@@ -147,6 +153,18 @@ test('a tab killed while its child waits: the next tab removes what it left, ano
     .toEqual([0, 0]);
   await living.reading();
   expect(await living.out()).toMatch(/^way file \n(reads \d+\n)+$/);
+});
+
+test('a child and its own child both get their answers by a file', async ({ page }) => {
+  await open(page);
+  const out = await page.evaluate(
+    async () =>
+      (
+        await Reflect.get(globalThis, 'sandbox').project({ root: '/app' }).run('node nested.cjs 2')
+          .completion
+      ).stdout,
+  );
+  expect(out).toBe('way file\nway file\n');
 });
 
 test('storage at the root of the origin does not take the reply files for an old layout', async ({
