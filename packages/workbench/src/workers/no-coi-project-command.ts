@@ -427,8 +427,8 @@ export async function runNoCoiProjectCommand(
           },
     );
     const npm: ShellCommand = async (args, ctx) => {
-      const route = routeNpm(args);
-      if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+      const route = routeNpm(args, ctx.env);
+      if (route.by === 'refusal') throw npmRefusal(route);
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
       return ownNpm(args, ctx);
     };

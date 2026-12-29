@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { NPM_CLI } from '../glue/npm-entry.ts';
-import { routeNpm } from '../glue/npm-route.ts';
+import { type NpmRoute, routeNpm } from '../glue/npm-route.ts';
 import type { NpmInstallCall } from './npm-install-route.ts';
 
 export interface NpmProcessHost {
@@ -22,10 +22,10 @@ export async function enterNpm(
   host: NpmProcessHost,
 ): Promise<number | undefined> {
   const args = proc.argv.slice(2);
-  const route = entry === NPM_CLI ? routeNpm(args) : ({ by: 'original' } as const);
+  const route = entry === NPM_CLI ? routeNpm(args, proc.env) : ({ by: 'original' } as const);
   const { mount } = host;
   try {
-    if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+    if (route.by === 'refusal') throw npmRefusal(route);
     if (route.by === 'original' && mount !== undefined) {
       mount();
       return undefined;
@@ -39,11 +39,12 @@ export async function enterNpm(
   }
 }
 
-export function npmRefusal(command: string, instead: string): NotImplementedError {
-  return new NotImplementedError(
-    `npm.${command.replace(' ', '-')}`,
-    `it changes the tree npm install keeps the record of; ${instead}`,
-  );
+export function npmRefusal({
+  command,
+  why,
+  instead,
+}: Extract<NpmRoute, { by: 'refusal' }>): NotImplementedError {
+  return new NotImplementedError(`npm.${command.replace(/ -*/, '-')}`, `${why}; ${instead}`);
 }
 
 function npmImageMissing(command: string): NotImplementedError {

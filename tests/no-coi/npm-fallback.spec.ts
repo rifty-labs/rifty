@@ -1,5 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import * as globals from '../browser-unit/fixtures/npm-fallback/global.ts';
 import * as install from '../browser-unit/fixtures/npm-fallback/install.ts';
 import {
   type Call,
@@ -174,6 +175,29 @@ test('a download longer than one Service Worker call is waited for', async ({ pa
   );
   expect(said(results[0]!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
   expect(requests).toBe(1);
+});
+
+test('a global install is npm’s own: its command runs by name, the project stays as it was', async ({
+  page,
+}) => {
+  const node = globals.onNode();
+  await install.routeRegistry(page, scripts.answer);
+  const image = buildNpmImage();
+  const lines = [
+    'node global.cjs',
+    'npm install -g greets',
+    'greet typed',
+    'ls',
+    'npm uninstall --global greets',
+  ];
+  const { results } = await runLines(page, lines, () => image, globals.FILES);
+  const [program, installed, typed, files, removed] = results;
+  expect(program, JSON.stringify(program)).toMatchObject({ status: 'exited', exitCode: 0 });
+  expect(JSON.parse(program!.stdout)).toEqual(await node);
+  expect(installed, JSON.stringify(installed)).toMatchObject({ exitCode: 0 });
+  expect(typed).toMatchObject({ exitCode: 0, stdout: 'hello typed 0\n' });
+  expect(files!.stdout).not.toMatch(/node_modules|package-lock/);
+  expect(removed).toMatchObject({ exitCode: 0 });
 });
 
 test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {

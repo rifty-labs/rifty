@@ -9,6 +9,7 @@ import {
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
+import * as globals from './fixtures/npm-fallback/global.ts';
 import * as install from './fixtures/npm-fallback/install.ts';
 import {
   type Call,
@@ -202,6 +203,25 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
       expect(out, program).toBe(native[forms.length + i]);
     }
     expect(requests()).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a global install is npm’s own: its command runs by name, the project stays as it was', async ({
+  page,
+}) => {
+  const node = globals.onNode();
+  await install.routeRegistry(page, scripts.answer);
+  const image = buildNpmImage();
+  const { line } = await open(page, () => image, globals.FILES);
+  try {
+    expect(JSON.parse((await line('node global.cjs')).out)).toEqual(await node);
+    expect((await line('npm install -g greets')).exit).toBe(0);
+    expect(await line('greet typed')).toEqual({ exit: 0, out: 'hello typed 0\n' });
+    expect((await line('ls')).out).toBe('global.cjs  package.json\n');
+    expect((await line('npm uninstall --global greets')).exit).toBe(0);
+    expect((await line('greet typed')).exit).toBe(127);
   } finally {
     await closeOwner(page);
   }

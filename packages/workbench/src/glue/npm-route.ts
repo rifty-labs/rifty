@@ -15,12 +15,17 @@ import {
 export type NpmRoute =
   | { readonly by: 'rifty' }
   | { readonly by: 'original' }
-  | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
+  | {
+      readonly by: 'refusal';
+      readonly command: string;
+      readonly why: string;
+      readonly instead: string;
+    };
 
 const INSTALLS = new Set(['install', 'ci', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
-/** They change the installed tree, which rifty's own install keeps the record of. */
+/** They change the project's installed tree, which rifty's own install keeps the record of. */
 const REFUSED: Readonly<Record<string, string>> = {
   update: 'run npm install <package>@<range>',
   dedupe: 'delete node_modules and package-lock.json, then run npm install',
@@ -32,6 +37,15 @@ const REFUSED: Readonly<Record<string, string>> = {
   'install-test': 'run npm install && npm test',
   'install-ci-test': 'run npm ci && npm test',
   'audit fix': 'run npm install <package>@<fixed version>',
+};
+
+const RECORD = 'it changes the tree npm install keeps the record of';
+/** With all global packages before it, npm's own too, npm then writes its builtin config (`reify-finish.js`). */
+const GLOBAL_UPDATE: NpmRoute = {
+  by: 'refusal',
+  command: 'update -g',
+  why: 'npm ends it by writing into its own directory, which is read-only here',
+  instead: 'run npm install -g <package>@latest',
 };
 
 /** abbrev: a name, or a prefix only one name has. */
@@ -78,13 +92,15 @@ export interface NpmArguments {
   readonly options: readonly string[];
   readonly usage: boolean;
   readonly version: boolean;
+  /** `--global`, `--location=global`. */
+  readonly global: boolean;
 }
 
 /** npm's own reading of its arguments (nopt with `@npmcli/config`'s types). */
 export function parseNpmArguments(argv: readonly string[]): NpmArguments {
   const remain: string[] = [];
   const names: string[] = [];
-  const said = { usage: false, version: false, versions: false };
+  const said = { usage: false, version: false, versions: false, global: false, location: '' };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
     if (/^-{2,}$/.test(arg)) {
@@ -122,6 +138,7 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
         if (inline === undefined) index++;
       };
       if (!isNo && (VALUES.has(name) || TEXT.has(name))) {
+        if (name === 'location') said.location = next ?? '';
         if (next === undefined || /^-{2,}$/.test(next)) continue;
         if (TEXT.has(name) && /^-{1,2}[^-]+/.test(next)) continue;
         consume();
@@ -139,7 +156,8 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
         consume();
       // A flag takes no other value: npm reads the word after `=` as an operand.
       else if (inline !== undefined) remain.push(inline);
-      if (name === 'usage' || name === 'version' || name === 'versions') said[name] = value;
+      if (name === 'usage' || name === 'version' || name === 'versions' || name === 'global')
+        said[name] = value;
     }
   }
   return {
@@ -147,18 +165,26 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
     options: names,
     usage: said.usage,
     version: said.version || said.versions,
+    global: said.global || said.location === 'global',
   };
 }
 
-export function routeNpm(argv: readonly string[]): NpmRoute {
-  const { remain, options, usage, version } = parseNpmArguments(argv);
+/** `env`: npm gives the scripts of a global install `npm_config_global`. */
+export function routeNpm(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = {},
+): NpmRoute {
+  const { remain, options, usage, version, global } = parseNpmArguments(argv);
   // These print and stop, whatever the command.
   if (usage || version || remain.length === 0) return { by: 'original' };
   const command = npmCommandName(remain[0]!);
   if (command === undefined) return { by: 'original' };
+  // The global tree is npm's own: the project's record knows nothing of it.
+  if (global || env.npm_config_global === 'true')
+    return command === 'update' ? GLOBAL_UPDATE : { by: 'original' };
   const refused = command === 'audit' && remain[1] === 'fix' ? 'audit fix' : command;
   if (Object.hasOwn(REFUSED, refused))
-    return { by: 'refusal', command: refused, instead: REFUSED[refused]! };
+    return { by: 'refusal', command: refused, why: RECORD, instead: REFUSED[refused]! };
   // Rifty's runner takes a script by its name; `npm run` alone lists them, and other options of it
   // are the original's.
   const isPlain = (command !== 'run' || remain.length > 1) && options.every(isReadSetting);

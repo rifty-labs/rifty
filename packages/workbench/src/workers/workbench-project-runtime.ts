@@ -412,8 +412,8 @@ export function createWorkbenchProjectRuntime(
     );
     if (!originalNpm)
       shell.registerCommand('npm', async (args, ctx) => {
-        const route = routeNpm(args);
-        if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+        const route = routeNpm(args, ctx.env);
+        if (route.by === 'refusal') throw npmRefusal(route);
         if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, 'npm', args, ctx);
         try {
           return await npm(args, ctx);
