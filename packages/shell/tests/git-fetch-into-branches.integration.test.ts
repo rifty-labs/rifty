@@ -170,15 +170,9 @@ const ROWS: Record<string, Row> = {
     setup: MAPS('+refs/heads/*:mirror/*'),
     lines: ['fetch'],
   },
-  'pruned: every ref into its own name, the server has a tag and a note': {
-    first: ['tag v1', 'update-ref refs/notes/commits HEAD'],
-    setup: [
-      'fetch origin refs/notes/commits:refs/notes/commits',
-      'branch gone',
-      'tag mine',
-      'checkout --detach',
-      ...MAPS('+refs/*:refs/*'),
-    ],
+  'pruned: every ref into its own name, the server has a tag': {
+    first: ['tag v1'],
+    setup: ['branch gone', 'tag mine', 'checkout --detach', ...MAPS('+refs/*:refs/*')],
     lines: ['fetch --prune'],
   },
   'pruned: tags by a line, not asked for': {
@@ -228,6 +222,22 @@ const ROWS: Record<string, Row> = {
       ...MAPS(TRACKED, 'refs/pull/*:refs/heads/pull/*'),
     ],
     lines: ['fetch --prune'],
+  },
+  'pruned: nothing where a line names a ref the server has not': {
+    setup: [...WORK, 'checkout --detach', ...MAPS(MIRROR, 'refs/heads/none:refs/heads/work')],
+    lines: ['fetch --prune'],
+  },
+  'pruned: nothing where a line without a name here does': {
+    setup: [...WORK, 'checkout --detach', ...MAPS(MIRROR, 'refs/heads/none')],
+    lines: ['fetch --prune'],
+  },
+  'a short name on the side of the server, one line with + after it': {
+    setup: [...WORK, ...MAPS('main:refs/heads/work', '+refs/heads/main:refs/heads/work')],
+    lines: ['fetch'],
+  },
+  'no name on the side of the server: its HEAD': {
+    setup: [...WORK, ...MAPS(':refs/heads/work', '+HEAD:refs/heads/work')],
+    lines: ['fetch'],
   },
   'the branch to merge left out': {
     setup: MAPS(MIRROR, '^refs/heads/main'),

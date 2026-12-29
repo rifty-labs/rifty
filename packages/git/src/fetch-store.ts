@@ -1,7 +1,10 @@
 /** What isomorphic-git's `fetch` writes, so that a repository stays whole where it breaks off. */
+import { NotImplementedError } from '@riftydev/io';
+import { normalizePath } from '@riftydev/vfs/internal';
 import git, { type FetchResult, type FsClient } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import { isGitNotFound } from './errors.ts';
+import { headsOf } from './branch.ts';
+import { CheckedOutBranchError, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import { type Asked, type FetchMap, judgeMoves, mapFetched } from './fetch-rules.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -9,6 +12,7 @@ import { readRefs, refDeleter } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
 import { shallowText } from './shallow.ts';
 import { clearDirectory, clearRefDirectory } from './switch-ref.ts';
+import { tellsNames } from './whole-lists.ts';
 
 interface Repo {
   readonly fs: GitFs;
@@ -32,7 +36,11 @@ export async function fetchWhole(
     prune,
     pull,
     ...args
-  }: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'dir'> & Asked,
+  }: Omit<Parameters<typeof git.fetch>[0], 'fs' | 'dir'> &
+    Asked & {
+      /** Of `git pull`, which may move the branch HEAD is on. */
+      readonly pull?: boolean | undefined;
+    },
   settle?: () => Promise<void>,
 ): Promise<FetchResult & Pick<FetchMap, 'leftOut'> & { readonly rejected: readonly string[] }> {
   const { fs, dir } = repo;
@@ -48,7 +56,15 @@ export async function fetchWhole(
   const there = new Map<string, string>();
   /** Tags that are new here. */
   const tags = new Map<string, string>();
-  const map = () => mapFetched(repo, { ...args, remote, named, prune, pull }, there);
+  /** The names of its whole list: isomorphic-git tells of some. */
+  const listed = new Set<string>();
+  const map = async () => {
+    const found = await mapFetched(repo, { ...args, remote, named, prune }, there, listed);
+    const fileOf = await refFiles(repo, gitdir, pull);
+    // git refuses before it writes an object, a pull only what would move.
+    for (const [ref, { oid, old }] of found.moves) if (!pull || oid !== old) fileOf(ref);
+    return found;
+  };
   let mapped: FetchMap | undefined;
   const own: Pick<GitFs['promises'], 'readFile' | 'writeFile' | 'unlink' | 'rmdir'> = {
     // isomorphic-git writes by a remote's `fetch` setting: this one brings all it is told.
@@ -88,7 +104,13 @@ export async function fetchWhole(
     },
   };
   const to = { promises: Object.assign(Object.create(inner), own) } as unknown as FsClient;
-  const result = await git.fetch({ ...args, remote: nowhere, fs: to, dir });
+  const result = await git.fetch({
+    ...args,
+    http: tellsNames(args.http, listed),
+    remote: nowhere,
+    fs: to,
+    dir,
+  });
   const { moves, leftOut, stale, head } = mapped ?? (await map());
 
   const cache = {};
@@ -97,8 +119,13 @@ export async function fetchWhole(
   };
   if (result.fetchHead) await here(result.fetchHead);
   for (const oid of tags.values()) await here(oid);
-  for (const { oid, old } of moves.values()) if (oid !== old) await here(oid);
+  for (const { oid, old } of moves.values()) if (oid !== undefined && oid !== old) await here(oid);
   const { written, rejected } = await judgeMoves(repo, moves);
+  // Asked again: another terminal may have changed the branch meanwhile.
+  const fileOf = await refFiles(repo, gitdir, pull);
+  const files = [...new Map([...tags, ...written, ...(head ? [head] : [])])].map(
+    ([ref, text]) => [fileOf(ref), `${text}\n`] as const,
+  );
   if (after !== undefined) {
     const left = linesOf(after);
     for (const oid of linesOf(before)) {
@@ -115,12 +142,37 @@ export async function fetchWhole(
     for (const ref of stale) await drop(ref);
   }
   await settle?.();
-  for (const [ref, text] of new Map([...tags, ...written, ...(head ? [head] : [])])) {
-    const at = `${gitdir}/${ref}`;
+  for (const [at, text] of files) {
     await clearDirectory(fs, at);
-    await new FileSystem(fs).write(at, `${text}\n`);
+    await new FileSystem(fs).write(at, text);
   }
   return { ...result, leftOut, rejected };
+}
+
+/**
+ * The file of a ref, for a fetch to write: there is no other way to one. It asks which file that is, so
+ * neither a mistake of the map nor another spelling of a name (`refs/heads//main`) reaches the branch a
+ * worktree is on.
+ */
+async function refFiles(
+  repo: Repo,
+  gitdir: string,
+  pull = false,
+): Promise<(ref: string) => string> {
+  const fileOf = (ref: string) => normalizePath(`${gitdir}/${ref}`);
+  const heads = await headsOf(repo);
+  return (ref) => {
+    const at = fileOf(ref);
+    for (const { branch, dir } of heads) {
+      const head = `refs/heads/${branch}`;
+      if (fileOf(head) !== at) continue;
+      if (!pull) throw new CheckedOutBranchError(head, dir);
+      // A pull moves the branch of another worktree and leaves its files; of this one git moves the
+      // files too. TODO(backlog: shell/git-fetch-other-forms)
+      if (dir === repo.dir) throw new NotImplementedError('git.pull.into-current-branch', head);
+    }
+    return at;
+  };
 }
 
 const isHere = (repo: Repo, oid: string, cache = {}): Promise<boolean> =>

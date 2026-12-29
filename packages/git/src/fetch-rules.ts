@@ -5,11 +5,11 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
-import { headsOf } from './branch.ts';
 import { configBoolean } from './config-text.ts';
-import { CheckedOutBranchError, isGitNotFound } from './errors.ts';
+import { isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { mergeBases } from './merge-base.ts';
+import { isRef } from './ref-name.ts';
 import { readRefs, refsNamed } from './refs.ts';
 import { fetchOf, getSettings, getSwitch, listRemotes } from './repo-config.ts';
 import { mapRef, refspecOf } from './switch-ref.ts';
@@ -27,14 +27,12 @@ export interface Asked {
   /** The user named `remoteRef`; else the lines say which refs come. */
   readonly named?: boolean | undefined;
   readonly prune?: boolean | undefined;
-  readonly tags?: boolean | undefined;
-  /** Of `git pull`, which may move the branch HEAD is on. */
-  readonly pull?: boolean | undefined;
 }
 
 interface Move {
   readonly source: string;
-  readonly oid: string;
+  /** None where isomorphic-git does not bring it. */
+  readonly oid: string | undefined;
   /** What the ref here names now. */
   readonly old: string | undefined;
   readonly force: boolean;
@@ -76,30 +74,39 @@ async function linesOf(repo: Repo, remote: string) {
 }
 
 /**
- * `there` is the server's one answer: its refs, `HEAD` as `ref: <name>` where it is one. Refuses as git
- * does, before an object is written.
+ * `there` and `listed` are of the server's one answer: the refs isomorphic-git brings, `HEAD` as
+ * `ref: <name>` where it is one, and the names of all.
  */
 export async function mapFetched(
   repo: Repo,
-  { remote, remoteRef = 'HEAD', named, prune, tags, pull }: Asked,
+  { remote, remoteRef = 'HEAD', named, prune }: Asked,
   there: ReadonlyMap<string, string>,
+  listed: ReadonlySet<string>,
 ): Promise<FetchMap> {
   const lines = remote === undefined ? [] : await linesOf(repo, remote);
-  const pairs = lines.filter(({ not, kept }) => !not && kept);
   // For a ref the user named git reads no `^` line.
   const leftOut = (source: string) =>
     !named && lines.some(({ not, branch }) => not && mapRef(branch, branch, source) !== undefined);
   const refs = await readRefs(repo);
 
   const asked = refsNamed(there, remoteRef).slice(0, 1);
-  const sources = named ? asked : [...there.keys()];
+  const sources = named ? asked : [...listed];
+  // git finds one ref by a short name too, and stops where the server has it not.
+  const pairs = lines.flatMap(({ branch, kept, not, force }) => {
+    if (not) return [];
+    const typed = branch || 'HEAD';
+    const source = typed.includes('*') ? typed : refsNamed(listed, typed)[0];
+    if (!source && !named) throw new Error(`fatal: couldn't find remote ref ${typed}`);
+    return source && kept ? [{ branch: source, kept, force }] : [];
+  });
   const moves = new Map<string, Move>();
   for (const { branch, kept, force } of pairs) {
     for (const source of sources) {
       const ref = leftOut(source) ? undefined : mapRef(branch, kept, source);
       const value = there.get(source);
       const oid = value?.startsWith('ref: ') ? there.get(value.slice('ref: '.length)) : value;
-      if (ref === undefined || oid === undefined) continue;
+      // git passes by a name no ref can have (`refs/heads//main`).
+      if (ref === undefined || !isRef(ref)) continue;
       const first = moves.get(ref);
       if (first && first.source !== source)
         throw new Error(`fatal: Cannot fetch both ${first.source} and ${source} to ${ref}`);
@@ -107,27 +114,9 @@ export async function mapFetched(
       if (!first) moves.set(ref, { source, oid, old: refs.get(ref)?.oid, force });
     }
   }
-  for (const { branch, dir } of await headsOf(repo)) {
-    const ref = `refs/heads/${branch}`;
-    const move = moves.get(ref);
-    if (move && !pull) throw new CheckedOutBranchError(ref, dir);
-    // A pull moves the branch of another worktree and leaves its files.
-    if (dir !== repo.dir) continue;
-    // git moves the files after the branch. TODO(backlog: shell/git-fetch-other-forms)
-    if (move && move.oid !== move.old)
-      throw new NotImplementedError('git.pull.into-current-branch', ref);
-  }
-
   const isStale = (ref: string) => {
-    const from = pairs.flatMap(({ branch, kept }) => {
-      const source = mapRef(kept, branch, ref);
-      return source === undefined ? [] : [{ source, many: kept.includes('*') }];
-    });
-    // Of what isomorphic-git does not tell, nobody knows whether the server has it.
-    const isTold = (source: string) => source.startsWith('refs/heads/') || (tags && isTag(source));
-    const isKept = ({ source }: { source: string }) =>
-      there.has(source) || leftOut(source) || !isTold(source);
-    return from.some(({ many }) => many) && !from.some(isKept);
+    const from = pairs.flatMap(({ branch, kept }) => mapRef(kept, branch, ref) ?? []);
+    return from.length > 0 && !from.some((source) => listed.has(source) || leftOut(source));
   };
   const stale = [...refs].flatMap(([ref, { target }]) =>
     prune && target === undefined && isStale(ref) ? [ref] : [],
@@ -161,7 +150,7 @@ export async function judgeMoves(
   // Of the column of sources. git leaves out a pair too long for 80 columns.
   let width = 10;
   for (const [ref, { source, oid, old, force }] of moves) {
-    if (oid === old) continue;
+    if (oid === undefined || oid === old) continue;
     const [from, to] = [short(source), short(ref)];
     if (source !== 'HEAD' && from.length + to.length + 25 < 80)
       width = Math.max(width, from.length);

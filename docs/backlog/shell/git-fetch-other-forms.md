@@ -22,9 +22,10 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git fetch origin +side:refs/remotes/origin/side` | writes that ref | 128, `Could not find +side.` |
 | the first `git fetch` of a remote added by hand with one branch | makes `<remote>/HEAD` | does not |
 | `git fetch`, the server's HEAD names another branch now | `origin/HEAD` stays | follows it |
+| `git fetch --tags`, a line `^refs/tags/*` | brings no tag | brings them |
+| `git fetch -p`, a line with a short name of the server (`side:refs/heads/work`) | deletes `work`, though it has `side` | keeps it |
 | `remote.origin.fetch = +refs/pull/*/head:refs/remotes/origin/pr/*` | brings them | 128, `git.fetch.refspec` |
-| a `fetch` line for `refs/pull/*`, `refs/notes/*` | brings them | 0, brings none; `-p` deletes none of them, nor `origin/*` under `+refs/*:refs/*` |
-| a `fetch` line for one ref the server has not; for one by a short name (`main:refs/heads/work`) | 128, `couldn't find remote ref …`; moves it | 0, the line is passed by |
+| a `fetch` line for `refs/pull/*`, `refs/notes/*`, for `refs/tags/*` without `--tags` | brings them | 0, brings none |
 | `fetch = +refs/tags/x:refs/heads/y`, an annotated tag | 1, `y` stays | 0, `y` names the tag |
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
 | `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |

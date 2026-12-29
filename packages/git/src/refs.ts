@@ -159,7 +159,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
 }
 
 /** The refs a short name answers to, git's choice first. */
-export const refsNamed = (refs: ReadonlyMap<string, unknown>, name: string): string[] =>
+export const refsNamed = (refs: Pick<ReadonlySet<string>, 'has'>, name: string): string[] =>
   meant(name).filter((ref) => refs.has(ref));
 
 /** git's `%(refname:short)`: the shortest name that no other ref answers to. */
