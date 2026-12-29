@@ -9,7 +9,7 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
-import { LINES, monorepo } from './fixtures/npm-workspaces-vite.ts';
+import { LINES, monorepo, opened } from './fixtures/npm-workspaces-vite.ts';
 
 // no-COI twin: tests/no-coi/npm-workspaces-vite.spec.ts.
 test('a monorepo installs from its lock, builds, and its app opens', async ({ page }) => {
@@ -71,7 +71,7 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({ pa
 
 test('a monorepo opens with its packages, and its members build', async ({ page }) => {
   test.setTimeout(180_000);
-  const files = Object.entries(monorepo('bu-vite-7.3.6-dev')).map(([path, text]) => [
+  const files = Object.entries(opened(monorepo('bu-vite-7.3.6-dev'))).map(([path, text]) => [
     `/${path}`,
     text,
   ]);
@@ -90,9 +90,8 @@ test('a monorepo opens with its packages, and its members build', async ({ page 
     },
   });
   try {
-    const { exit, out } = await execLine(page, 'cat node_modules/@mono/core/dist/index.js');
-    expect(exit, out).toBe(0);
-    const built = await execLine(page, 'cd apps/web && npm run build');
+    const line = 'cd packages/core && npm run build && cd ../../apps/web && npm run build';
+    const built = await execLine(page, line);
     expect(built.exit, built.out).toBe(0);
     expect(built.out).toContain('built in');
   } finally {

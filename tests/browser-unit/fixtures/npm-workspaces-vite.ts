@@ -67,7 +67,15 @@ export function monorepo(viteLock: 'bu-vite-7.3.6-dev' | 'nocoi-vite-7.3.6-dev')
       'node_modules/web': link('apps/web'),
     },
   };
-  return { ...FILES, 'package-lock.json': json(lock) };
+  const files: Record<string, string> = { ...FILES, 'package-lock.json': json(lock) };
+  return files;
+}
+
+/** Without its `prepare`: an install nobody typed refuses a package with one (`npm-client.lifecycle.*`). */
+export function opened(files: ReturnType<typeof monorepo>): Readonly<Record<string, string>> {
+  const core = 'packages/core/package.json';
+  const { scripts, ...manifest } = JSON.parse(files[core]!);
+  return { ...files, [core]: json({ ...manifest, scripts: { build: scripts.build } }) };
 }
 
 /** In turn, each from the root, exit 0; `npm run dev` comes after them. */

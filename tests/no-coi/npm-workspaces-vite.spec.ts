@@ -1,6 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { LINES, monorepo } from '../browser-unit/fixtures/npm-workspaces-vite.ts';
+import { LINES, monorepo, opened } from '../browser-unit/fixtures/npm-workspaces-vite.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // COI twin: tests/browser-unit/npm-workspaces-vite.spec.ts.
@@ -10,10 +10,11 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
 }) => {
   test.skip(browserName !== 'chromium', 'Chromium npm image transport');
   test.setTimeout(180_000);
+  const files = monorepo('nocoi-vite-7.3.6-dev');
   await page.goto('/no-coi-harness.html');
   await page.context().route('**/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
   const session = await page.evaluateHandle(
-    async ({ root, files, registryOrigin }) => {
+    async ({ root, files, opened, registryOrigin }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -29,22 +30,22 @@ test('a monorepo installs from its lock, builds, and its app opens', async ({
       });
       const project = sandbox.project({ root: '/app' });
       for (const [path, text] of Object.entries(files)) await project.fs.writeFile(path, text);
-      // What opens a project: nobody has typed an npm yet.
-      await sandbox.toolchain.install({
-        cwd: '/app',
-        registryUrl: '/npm-registry',
-      });
-      const linked = (await project.fs.readdir('node_modules/@mono/core')).length;
+      // The install nobody typed.
+      const other = sandbox.project({ root: '/opened' });
+      for (const [path, text] of Object.entries(opened)) await other.fs.writeFile(path, text);
+      await sandbox.toolchain.install({ cwd: '/opened', registryUrl: '/npm-registry' });
+      const linked = await other.fs.readFile('node_modules/@mono/core/src.js', 'utf8');
       return { sandbox, project, linked };
     },
     {
       root: process.cwd().replaceAll('\\', '/'),
-      files: monorepo('nocoi-vite-7.3.6-dev'),
+      files,
+      opened: opened(files),
       registryOrigin: new URL(registryUpstream({})).origin,
     },
   );
   try {
-    expect(await session.evaluate(({ linked }) => linked)).toBeGreaterThan(0);
+    expect(await session.evaluate(({ linked }) => linked)).toContain('answer');
     for (const line of LINES) {
       const { exitCode, stdout, stderr, error } = await session.evaluate(
         async ({ project }, line) => {
