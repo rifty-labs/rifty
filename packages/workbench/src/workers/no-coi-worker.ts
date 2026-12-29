@@ -20,7 +20,7 @@ export interface NoCoiChildModule {
   readonly installNoCoiChildWorker: typeof installNoCoiChildWorker;
 }
 
-/** An owner module: `start` is `noCoiOwner(composition)`, which waits for the child stage. */
+/** An owner module: `start` is `noCoiOwner(composition)`; the dispatch calls it with the child stage. */
 export interface NoCoiOwnerModule {
   readonly start: (child: () => Promise<NoCoiChildModule>) => void;
 }

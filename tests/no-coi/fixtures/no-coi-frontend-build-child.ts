@@ -67,5 +67,10 @@ export function composition(
   };
 }
 
-/** A binding: Rollup writes a re-export as another import of its chunk (`no-coi-child-entry.ts`). */
-export const installNoCoiChildWorker: typeof installChild = installChild;
+/**
+ * The starter, in a function: Rollup writes a re-export as another import of its chunk, and with a
+ * binding (`no-coi-child-entry.ts`) reorders the chunk's imports in a Vite build from these sources.
+ */
+export function installNoCoiChildWorker(composition: NoCoiChildComposition): void {
+  installChild(composition);
+}

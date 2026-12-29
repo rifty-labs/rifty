@@ -706,8 +706,8 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
 /**
  * An owner module's `start`: the composition is the only list of capabilities, groups and parts this
  * core runs with (ADR-0622); the dispatch hands `child`, the Worker entry's child stage. Until then
- * nothing runs. The owner module calls it, and the body is in here, not in a function beside: else
- * Rollup, in a host's Vite build, reorders a chunk's imports.
+ * nothing runs. The owner module calls it, and the body is in here, not in a function beside: the other
+ * forms built moved a chunk's imports in a host's Vite build (ADR-0622 2026-12-29).
  */
 export function noCoiOwner(
   entryComposition: NoCoiOwnerComposition,

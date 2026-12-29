@@ -4,7 +4,7 @@ Status: Accepted
 Date: 2026-12
 
 > TL;DR: the no-COI owner core names no builtin group and no optional part; the module that
-> starts it hands `startNoCoiOwner()` one composition of loaders. The stock owner module lists
+> starts it hands `startNoCoiOwner()` (2026-12-29: `noCoiOwner()`) one composition of loaders. The stock owner module lists
 > everything and keeps the owner's file and chunk names; an op whose part is absent throws
 > `NotImplementedError` naming the capability.
 
@@ -16,7 +16,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 
 ## Decision
 
-1. The core is `no-coi-owner-core.ts` (`startNoCoiOwner(composition)`) and
+1. The core is `no-coi-owner-core.ts` (`startNoCoiOwner(composition)`; 2026-12-29: `noCoiOwner(composition)`) and
    `no-coi-program-core.ts` (`install(list)`). `NoCoiOwnerComposition`
    (`no-coi-owner-composition.ts`) holds:
    - `program`: one `import()` of a module that lists the builtin groups and the shell installer
@@ -74,7 +74,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
     with the shell (row 5, Consequences);
   - OPFS storage is composed since row 6, net (resident bin, registry route) since row 4
     (Corrections).
-- The core keeps module state; `startNoCoiOwner` runs once per Worker.
+- The core keeps module state; `startNoCoiOwner` (2026-12-29: `noCoiOwner`'s `start`) runs once per Worker.
 - 2026-12-20, row 5: shell is the program module's executor value, not a loader: stock hands
   `installProjectShell` (exec lookup + this shell as `sh`), a set without shell hands
   `createExecChildCommands()` (`@riftydev/shell` `exec-commands.ts`), same call, same place, no
@@ -473,12 +473,14 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   owner module is `start: noCoiOwner(composition)` (was `startNoCoiOwner(composition)`), which the
   dispatch hands the child stage itself (until then `noCoiOwner` does nothing: check, listeners and
   requests are `start`'s); the core caches and checks it where it called `childEntry`
-  (gone). A host's code is never handed the child loader and has no field or argument for another.
+  (gone). A stage is handed no loader, a composition has no field for one, `noCoiOwner` no argument.
   Not caught, by types or at run time: a child stage that answers the two realms differently (it runs in
-  each: `self.name`, a counter), and a starter a host writes in place of the shipped one. What is checked
-  is the `composition` the child stage returned in the owner's realm. A stage of the wrong form (JS) fails
-  with the engine's `TypeError`, not a refusal by name; a child module without a `composition` is still
-  named at landing.
+  each: `self.name`, a counter), and a function a host writes in place of a shipped one or around it: a
+  child module's starter, a program module's `check`, a `start` that calls `noCoiOwner(c)` with a loader
+  of its own (`() => noCoiOwner(c)(other)`). What is checked is the `composition` the child stage returned
+  in the owner's realm. A stage of the wrong form (JS) fails with the engine's `TypeError`, not a refusal
+  by name; a child module without a `composition` is still named at landing, one without the starter
+  passes it and fails each child.
   Smallest: the dispatch is the only code both realms run and imports no value, so the statement is its
   input. Rejected: `owner(child)` handing the loader on to `startNoCoiOwner(composition, child)`, a second
   place for it (a JS host's own loader ran unchecked; a type brand on it let `Object.assign` and a `Proxy`
@@ -486,26 +488,27 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   other: a Vite host's build of stock then swaps two static imports of a chunk of the snapshot and install
   stages. Rollup writes a module's imports in the order tree-shaking included them, which moves with how
   the core gets its composition: a literal in a direct call from the module that writes it, the core's
-  body in the function called (14 forms built over stock: the 5 with a direct call keep base's order, the
-  9 without swap; of 7 more, over the packed host too, only the body in `noCoiOwner` keeps both; evidence
-  `review-2028-evidence/swap/`); a loader or starter in a realm global (a channel the types do not show).
+  body in the function called (Vite 5.4.21, Rollup 4.60.4; 14 forms built over stock: the 5 with a direct
+  call keep base's order, the 9 without swap; of 7 more, over the packed host too, only the body in
+  `noCoiOwner` keeps both; no row holds it); a loader or starter in a realm global (a channel the types
+  do not show).
   Launch order (user, 2026-12-29: the owner may start a few microtasks later; nothing else). Measured in
   a Chromium Worker on the emitted files (stock's `dist/assets`, stock and the set as a host bundles
   `dist`, esbuild and Vite; the page flooding the Worker with messages): base starts stock's owner
   inside its module's evaluation; now after the microtask drain that follows it and the `import()`'s
   resolution, in the same task: no message event, posted task, request or foreign callback between.
   A page message sent before the owner listens is lost on both. Stock's child starts in the import's
-  reaction job as before. A stage that composes its module after an `await` (the set's, the packed
-  host's) starts one promise hop later, owner and child, a failed load reported one hop later; nothing in
-  the window, and a child's init answers its `no-coi-child-ready`, posted once it listens (manager,
+  reaction job as before (under Vite one microtask earlier: its `import()` wrapper picks no export now).
+  A stage that composes its module after an `await` (the set's, the packed host's) starts one promise hop
+  later, owner and child, the set's failed load reported one hop later; nothing in the window, and a
+  child's init answers its `no-coi-child-ready`, posted once it listens (manager,
   2026-12-29: accepted as named).
   72ba3c72a0 → this, every chunk's static imports, closure and evaluation order: base's in every package's
   `dist`, `dist/assets`, the playground, stock and the set (with and without zlib, with the command) as
-  a host bundles `dist` under esbuild and Vite, the packed host under Vite, the set as the bench builds
-  it. Not so: the set's child chunk under Vite from workspace sources (no published form), without zlib
-  and with the command: two imports trade places, same files and evaluation order. The child fixtures bind
-  the starter they re-export, as stock's: Rollup writes a re-export as one more import statement. Every
-  file byte-equal but stock's entry (`dist` 1,206 → 1,262 B, map line aside), owner and child chunks and
+  a host bundles `dist` under esbuild and Vite, the set from workspace sources too, the packed host under
+  Vite, the set as the bench builds it. A child module binds the starter or calls it in a function (the set's),
+  never re-exports it: Rollup writes a re-export as one more import statement. Every `.js`
+  byte-equal but stock's entry (`dist` 1,206 → 1,262 B, map line aside), owner and child chunks and
   `internal/no-coi/{worker,owner}`.
   Bench `--runs 0`, both routes, memory and OPFS: same files per stage, start set −11 B min / +1 gzip,
   until built −17 / −27 (install −48), child +20 / +6, npm 0 / 167, `dist` equal to Node's. Set (stand
