@@ -103,14 +103,14 @@ describe('resolver file: URL imports', () => {
   });
 
   it.each(['data:', 'DaTa:'])(
-    'keeps unsupported %s URLs on the same loud boundary',
+    'takes the module a %s URL is, for `import` alone',
     async (scheme) => {
       const vfs = new MemoryFsSync();
       const loader = createModuleLoader(vfs, { cwd: '/app' });
 
-      await expect(
-        loader.import(`${scheme}text/javascript,export default 42`, '/app/entry.mjs'),
-      ).rejects.toMatchObject({ code: 'UNSUPPORTED_PROTOCOL' });
+      const url = `${scheme}text/javascript,export default 42`;
+      expect(await loader.import(url, '/app/entry.mjs')).toMatchObject({ default: 42 });
+      expect(() => loader.require(url, '/app/entry.cjs')).toThrow(`Cannot find module '${url}'`);
     },
   );
 });

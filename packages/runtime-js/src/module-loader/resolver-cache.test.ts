@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type ModuleLoader, createModuleLoader } from './loader.ts';
+import { readGlobalPaths } from './package-dirs.ts';
 import { createResolver } from './resolver.ts';
 import { createTwinSubstitutionHook } from './twin-substitution.ts';
 import '../builtins/index.ts';
@@ -899,6 +900,7 @@ describe("the asking module's package.json", () => {
       '/app/in/node_modules',
       '/app/node_modules',
       '/node_modules',
+      ...readGlobalPaths(),
     ]);
   });
 

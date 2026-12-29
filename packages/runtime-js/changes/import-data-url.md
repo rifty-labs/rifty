@@ -1,0 +1,2 @@
+- `import` takes `data:` URLs, in `--import` and `NODE_OPTIONS` too. pnpm 12 gives every `pnpm run`, `pnpm exec` and install script such a module, pnpm 11 its `dlx`: all of them ended with `UNSUPPORTED_PROTOCOL` before the program began.
+- `require` looks in the directories of `NODE_PATH`, then in `$HOME/.node_modules`, `$HOME/.node_libraries` and `<node>/lib/node`, as Node; `Module.globalPaths` names them.

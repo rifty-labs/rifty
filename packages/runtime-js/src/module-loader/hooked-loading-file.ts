@@ -17,12 +17,19 @@ import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-va
 import { URLConstructor, fileURLFromResolvedPath, isNodeUrl } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
+import { readDataUrl } from './data-url.ts';
 import { ModuleLoadError } from './errors.ts';
 import { hookedLoadingOver } from './hooked-loading-from-file.ts';
 import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './hooked-loading.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
+import {
+  ERR_INVALID_URL,
+  ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
+  ERR_UNSUPPORTED_RESOLVE_REQUEST,
+} from './module-url-errors.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import {
@@ -66,9 +73,14 @@ const host = () => ({
   compileCjsSource,
   registeredExtension,
   ModuleLoadError,
+  readDataUrl,
   refuseImportFormat,
   fileUrlToVfsPath,
   parseJsonModule,
+  ERR_INVALID_URL,
+  ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
+  ERR_UNSUPPORTED_RESOLVE_REQUEST,
   filenameToUrl,
   mainImporter,
   isTextFile,

@@ -31,7 +31,7 @@ import {
   compileCjsSource,
   registeredExtension,
 } from './cjs.ts';
-import { ModuleLoadError } from './errors.ts';
+import { readDataUrl } from './data-url.ts';
 import { createFindPackageJSON } from './find-package-json.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
@@ -44,6 +44,12 @@ import {
   type ImportAttributes,
   ModuleHookChains,
 } from './module-hooks.ts';
+import {
+  ERR_INVALID_URL,
+  ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
+  ERR_UNSUPPORTED_RESOLVE_REQUEST,
+} from './module-url-errors.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import {
@@ -58,36 +64,6 @@ import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 import { wrappedBody } from './wrapped-body.ts';
-
-const RangeErrorBase = RangeError as unknown as TypeErrorConstructor;
-const ErrorBase = Error as unknown as TypeErrorConstructor;
-const ERR_UNKNOWN_MODULE_FORMAT = nodeError(
-  RangeErrorBase,
-  'ERR_UNKNOWN_MODULE_FORMAT',
-  (_: Error, format: unknown, url: string) => `Unknown module format: ${format} for URL ${url}`,
-);
-const ERR_UNSUPPORTED_ESM_URL_SCHEME = nodeError(
-  ErrorBase,
-  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
-  (_: Error, protocol: string) =>
-    `Only URLs with a scheme in: ${
-      protocol === 'https:' || protocol === 'http:' ? 'file and data' : 'file, data, and node'
-    } are supported by the default ESM loader. Received protocol '${protocol}'`,
-);
-const ERR_UNSUPPORTED_RESOLVE_REQUEST = nodeError(
-  TypeError,
-  'ERR_UNSUPPORTED_RESOLVE_REQUEST',
-  (_: Error, specifier: string, parent: string) =>
-    `Failed to resolve module specifier "${specifier}" from "${parent}": Invalid relative URL or base scheme is not hierarchical.`,
-);
-const ERR_INVALID_URL = nodeError(
-  TypeError,
-  'ERR_INVALID_URL',
-  (self: Error & { input?: string }, input: string) => {
-    self.input = input;
-    return 'Invalid URL';
-  },
-);
 
 /** What Node keeps on a CommonJS module between its resolution and its `_compile`. */
 interface CjsLoadState {
@@ -205,7 +181,7 @@ const parseUrl = (text: string, base?: string): URL | undefined => {
   }
 };
 const ERR_INTERNAL_ASSERTION = nodeError(
-  ErrorBase,
+  Error as unknown as TypeErrorConstructor,
   'ERR_INTERNAL_ASSERTION',
   () =>
     'This is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n',
@@ -518,7 +494,7 @@ export function createHookedLoading(
       if (parsed !== undefined && parsed.protocol !== 'file:')
         return { __proto__: null, url: parsed.href, format: null };
       if (parsed === undefined && parent?.protocol !== 'file:') {
-        if (isPathLike(specifier))
+        if (isPathLike(specifier) || parent?.protocol === 'data:')
           throw new ERR_UNSUPPORTED_RESOLVE_REQUEST(specifier, String(parentURL));
         throw new ERR_INVALID_URL(specifier);
       }
@@ -606,17 +582,9 @@ export function createHookedLoading(
     const step = (from: string, context: HookLoadContext) => {
       const at = parseUrl(from);
       if (at === undefined) throw new ERR_INVALID_URL(from);
-      if (at.protocol === 'data:') {
-        throw new ModuleLoadError(
-          'UNSUPPORTED_PROTOCOL',
-          from,
-          `Protocol in '${from}' is not supported in M2.`,
-          from,
-        );
-      }
-      if (at.protocol !== 'file:' && at.protocol !== 'node:')
+      if (at.protocol !== 'data:' && at.protocol !== 'file:' && at.protocol !== 'node:')
         throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(at.protocol);
-      const result = (format: string, source: Buffer | null) => ({
+      const result = (format: string | null, source: Buffer | null) => ({
         __proto__: null,
         format,
         responseURL: from,
@@ -624,6 +592,10 @@ export function createHookedLoading(
         shouldBeReloadedByCJSLoader: format === 'commonjs',
       });
       if (at.protocol === 'node:') return result(context.format ?? 'builtin', null);
+      if (at.protocol === 'data:') {
+        const { bytes, format } = readDataUrl(from);
+        return result(context.format ?? format ?? null, Buffer.from(bytes));
+      }
       const path = urlToPath(from);
       const read = resolver.readResolved(path, context.format == null ? 'import' : 'require');
       let { format } = context;
