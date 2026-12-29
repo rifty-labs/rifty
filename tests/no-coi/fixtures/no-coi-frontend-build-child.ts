@@ -22,6 +22,7 @@ import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/wo
 import {
   type NoCoiChildComposition,
   installChildCommandExecutor,
+  installNoCoiChildWorker,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
 import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
@@ -66,4 +67,4 @@ export function composition(
   };
 }
 
-export { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+export { installNoCoiChildWorker };
