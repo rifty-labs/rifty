@@ -6,7 +6,7 @@ import {
 } from '../builtins/fatal-report.ts';
 import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
-import { sourceSyntax } from '../builtins/vm/scope-engine-file.ts';
+import { nodeOptionsFile } from '../internal/node-options/index.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
@@ -44,7 +44,7 @@ const CALLED_BY_LOOP =
 /** None where the syntax file did not come: the program's error is told without its place. */
 function scriptPlace(name: string, source: string, words: string) {
   try {
-    return sourceSyntax().placeOf(name, source, 'script', words);
+    return nodeOptionsFile().sourceSyntax.placeOf(name, source, 'script', words);
   } catch {
     return null;
   }

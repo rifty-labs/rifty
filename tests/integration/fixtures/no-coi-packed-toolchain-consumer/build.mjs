@@ -67,9 +67,8 @@ const report = await measureClientBundles();
 // The proofs run `node:vm` on the measured workers too.
 for (const name of ['generic', 'toolchain'])
   copyFileSync(new URL('vm-engine.js', files), `measure/${name}/vm-engine.js`);
-// The compiler proof strips types on its own.
-// Types are stripped, a syntax error is placed.
-for (const name of ['amaro.wasm', 'vm-engine.js'])
+// The compiler proof strips types on its own and places a syntax error.
+for (const name of ['amaro.wasm', 'node-options.js'])
   copyFileSync(new URL(name, files), `measure/eval/${name}`);
 for (const row of report.rows) {
   if (!['generic', 'toolchain'].includes(row.name)) continue;

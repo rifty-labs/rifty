@@ -8,7 +8,7 @@ import { generateHostScript } from './generate-host-script.mjs';
 const HOST = {
   '@riftydev/io': ['NotImplementedError'],
   '@riftydev/io/internal': ['asyncContext', 'noteBuiltInPrototype'],
-  acorn: ['parse', 'Parser', 'getLineInfo', 'tokTypes', 'tokenizer'],
+  acorn: ['parse'],
   '../../internal/error-stack-hook.ts': [
     'addMessageRewrite',
     'restoreMessage',

@@ -1,6 +1,6 @@
 /**
- * What V8 says of a file that does not compile and where: only a broken file needs it, so it is read
- * with the engine (`vm-engine.js`). V8 judges and words a fault, nothing of the file runs; acorn,
+ * What V8 says of a file that does not compile and where: only a broken file needs it, so it is
+ * in `node-options.js`, which `-e` and `--check` read anyway. V8 judges and words a fault, nothing of the file runs; acorn,
  * reading the same source, places it.
  */
 import {
@@ -11,9 +11,8 @@ import {
   tokTypes,
   tokenizer,
 } from 'acorn';
-import { unknownBody } from './compile-function.ts';
-import { acornStop, placeAbove } from './context-syntax.ts';
-import { HASHBANG } from './context-text.ts';
+import { acornStop, placeAbove, unknownBody } from '../../builtins/vm/context-syntax.ts';
+import { HASHBANG } from '../../builtins/vm/context-text.ts';
 
 /** V8's words for ES module syntax in a script: Node takes them as "an ES module", no fault. */
 const MODULE_SYNTAX = [
@@ -23,7 +22,7 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
-interface Place {
+export interface Place {
   /** The `<name>:<line>`, source line and caret Node prints before the error, an empty line last. */
   readonly head: string;
   readonly message: string;

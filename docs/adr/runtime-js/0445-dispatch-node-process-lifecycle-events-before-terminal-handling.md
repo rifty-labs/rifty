@@ -325,4 +325,4 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   own rule for each message (`vm/context-syntax.ts`, made for `vm`, #1394). Nothing of the file runs. Measured on 9,000
   mutations of real files: compat process.md "Fatal error stderr bytes". A text rifty's parser alone refuses, or V8
   refuses only as rifty rewrote it, is `NotImplementedError('module-loader.syntax')`: no fault of the program's is claimed.
-  All of it is read on the first such file (`vm-engine.js`, ADR-0640), `node --check`'s part too.
+  All of it is read on the first such file (`node-options.js`, ADR-0640), `node --check`'s part too.

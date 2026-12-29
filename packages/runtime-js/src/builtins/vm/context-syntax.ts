@@ -3,7 +3,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { type Token, parse } from 'acorn';
 import { HostFunction } from '../../internal/host-function.ts';
-import { trivia } from './context-text.ts';
+import { BODY, trivia } from './context-text.ts';
 import type { CompiledScript } from './types.ts';
 
 type Place = Pick<CompiledScript, 'filename' | 'lineOffset'>;
@@ -203,4 +203,61 @@ export function unknownSyntax(code: string, error: unknown, script?: Place): unk
   if (message.startsWith("'new.target'"))
     return new SyntaxError('new.target expression is not allowed here');
   return new NotImplementedError('vm.host.syntax', message);
+}
+
+/** The body starts on the first line: lines stay Node's, `originalText` puts the break back. */
+export const functionHead = (params: readonly string[]): string =>
+  `(function (${params.join(', ')}) {${BODY}`;
+
+const { captureStackTrace } = Error as unknown as {
+  captureStackTrace(error: object, below: (...args: never[]) => unknown): void;
+};
+
+/**
+ * What `compileFunction` throws for `error`: the engine's `SyntaxError` for the body by itself, with
+ * Node's place of it, from `caller`'s frame on; a named gap for syntax only the engine knows.
+ */
+export function unknownBody(
+  code: string,
+  params: readonly string[],
+  error: unknown,
+  script: CompiledScript,
+  caller: (...args: never[]) => unknown,
+): unknown {
+  if (!(error instanceof SyntaxError)) return error;
+  let refused: SyntaxError;
+  try {
+    new HostFunction(...params, code);
+    return new NotImplementedError('vm.host.syntax', error.message);
+  } catch (engines) {
+    refused = engines as SyntaxError;
+  }
+  const head = functionHead(params);
+  // By itself, else in the whole function: `let a` over a parameter `a`.
+  const inBody = acornStop(code, 'commonjs');
+  const stop = inBody ?? acornStop(code, 'commonjs', [head, '\n})']);
+  const open = openBodyError(head, code);
+  // At the end of the text the engine, asked with a brace behind the body, speaks of the brace.
+  if (
+    stop?.pos === code.length ||
+    (open.message !== refused.message && refused.message === BRACE && code[stop?.pos ?? 0] !== '}')
+  )
+    refused = open;
+  // A body that closes its function: the engine went on behind it.
+  else if (inBody && code[inBody.pos] === '}' && isBody(code.slice(0, inBody.pos)))
+    refused = new SyntaxError(BRACE);
+  captureStackTrace(refused, caller);
+  if (stop) place(refused, code, stop, script);
+  return refused;
+}
+
+const BRACE = "Unexpected token '}'";
+
+function isBody(code: string): boolean {
+  try {
+    new HostFunction(code);
+    return true;
+  } catch {
+    return false;
+  }
 }

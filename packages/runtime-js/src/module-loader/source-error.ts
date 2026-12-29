@@ -2,8 +2,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { setFatalSource } from '../builtins/fatal-source.ts';
-import { sourceSyntax } from '../builtins/vm/scope-engine-file.ts';
-import type { SourceSyntax } from '../builtins/vm/source-syntax.ts';
+import { nodeOptionsFile } from '../internal/node-options/index.ts';
+import type { SourceSyntax } from '../internal/node-options/source-syntax.ts';
 import { ModuleLoadError } from './errors.ts';
 
 /** rifty's own parser refused the text. */
@@ -17,7 +17,7 @@ export const syntaxGap = (file: string, error: Error): NotImplementedError =>
 /** `null`: the syntax file did not come (offline), or the text is too deep for it. */
 function ask<T>(question: (syntax: SourceSyntax) => T): T | null {
   try {
-    return question(sourceSyntax());
+    return question(nodeOptionsFile().sourceSyntax);
   } catch {
     return null;
   }
