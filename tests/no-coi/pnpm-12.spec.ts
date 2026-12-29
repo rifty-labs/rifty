@@ -29,7 +29,7 @@ test('pnpm 12 says that the page is not isolated', async ({ page, browserName })
         );
         const results = [];
         for (const line of [
-          'npm install --ignore-scripts pnpm@12.31.0',
+          'npm install pnpm@12.31.0',
           'npx pnpm --version',
           'node child.cjs',
         ]) {
