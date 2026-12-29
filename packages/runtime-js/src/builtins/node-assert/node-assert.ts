@@ -54,7 +54,8 @@ interface TextPrimordials {
   readonly RegExpPrototypeSymbolSplit: (re: RegExp, text: string) => readonly string[];
 }
 
-export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertModule {
+/** Node's builtin `require` over the generated set. */
+export function openAssert(create: CreateNodeAssert, host: AssertHost): (id: string) => unknown {
   const { RegExpPrototypeSymbolSplit } = host.primordials as typeof host.primordials &
     TextPrimordials;
   const { sourceMaps } = host;
@@ -106,7 +107,7 @@ export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertMo
     'internal/util/types': host.types,
     'internal/validators': host.nodeInternals('internal/validators'),
   };
-  const load = create(
+  return create(
     host.primordials,
     (id) => internalBindings[id],
     (id) => bindings[id],
@@ -127,5 +128,4 @@ export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertMo
       emitWarning: (...args) => host.process().emitWarning(...args),
     },
   );
-  return load('assert') as AssertModule;
 }

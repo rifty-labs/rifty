@@ -14,11 +14,11 @@ import type { AssertHost, AssertModule } from './node-assert.ts';
 // Taken at load, before a program's globals.
 const HostObject = Object;
 
-let loaded: AssertModule | undefined;
+let files: ((id: string) => unknown) | undefined;
 
-/** A failure is not kept: the next `require` reads again. */
-export function nodeAssert(): AssertModule {
-  loaded ??= nodeAssertOver({
+/** A module of the file by Node's id. A failure is not kept: the next `require` reads again. */
+export function nodeAssertFile(id: string): unknown {
+  files ??= nodeAssertOver({
     primordials,
     Object: HostObject,
     process: publicNodeProcess as unknown as AssertHost['process'],
@@ -32,5 +32,7 @@ export function nodeAssert(): AssertModule {
     scriptText,
     sourceMaps: { getSourceMapsSupport, findSourceMap, getSourceLine },
   });
-  return loaded;
+  return files(id);
 }
+
+export const nodeAssert = (): AssertModule => nodeAssertFile('assert') as AssertModule;

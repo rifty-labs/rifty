@@ -27,6 +27,7 @@ for (const name of [
   'node-members.js',
   'node-sockets.js',
   'node-glob.js',
+  'node-test.js',
   'vm-engine.js',
   'module-hooks.js',
   'parcel-watcher.js',
