@@ -7,7 +7,7 @@ import { lookup } from 'node:dns/promises';
  * thread, already started, so the same CA joins this thread's default store
  * (`tls.setDefaultCACertificates`: per thread, what `NODE_EXTRA_CA_CERTS` adds at start).
  * The target is `os.hostname()`: it resolves on the host, and is no loopback name,
- * so rifty routes it to the fetch egress (`node:https.loopback` refuses loopback).
+ * so rifty routes it to the fetch egress (to a loopback one it speaks TLS itself).
  * Lowercased: rows other than the case row stay independent of the machine's name.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -344,6 +344,31 @@ it("every method tls.TLSSocket adds is refused by name on a request's socket, an
   );
   expect(names.length).toBeGreaterThan(15);
   expect(told).toBe('all by name\n'.repeat(3));
+});
+
+it("a tracer's connect: the answer finds the handshake over, and authorized true", async () => {
+  const traced: ParityCase = {
+    kind: 'http',
+    code: `
+      const https = require('node:https');
+      const net = require('node:net');
+      const { connect } = net.Socket.prototype;
+      net.Socket.prototype.connect = function (...args) { return connect.apply(this, args); };
+      const options = { host: '${host}', servername: '${host}', port: ${port(trusted)}, path: '/' };
+      const ask = () => new Promise((resolve, reject) => https.get(options, (res) => {
+        const { authorized, secureConnecting } = res.socket;
+        res.resume().on('end', () => resolve(authorized + ' ' + secureConnecting));
+      }).on('error', reject));
+      (async () => {
+        const seen = {};
+        for (let i = 0; i < 40; i++) { const said = await ask(); seen[said] = (seen[said] ?? 0) + 1; }
+        console.log(JSON.stringify(seen));
+        process.exit(0);
+      })();
+    `,
+  };
+  expect(await runInNode(traced)).toBe('{"true false":40}\n');
+  expect(await runInRifty(traced)).toBe('{"true false":40}\n');
 });
 
 it('a refused connect option gives no secureConnect before its error', async () => {

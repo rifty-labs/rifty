@@ -672,6 +672,8 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
+    // Under a tracer's `connect` the handshake is a turn later still, and an answer must find it over.
+    if (Reflect.get(socket, 'secureConnecting')) await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     const [method, target] = this.#line;
     let result: TransportResult;
