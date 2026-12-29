@@ -14,16 +14,16 @@ Node's members validate their arguments first (`getValidatedPath`, `getOptions`,
 `stringToFlags` …), then call the syscall. rifty's members read the path (vfs `askedPath` and the
 walk) and then check the rest, or never check it. Measured by the generated matrix
 `tools/node-parity-runner/cases/fs/path-argument-forms.case.ts` (member × sync/callback/promises ×
-path form × content × options, against live Node 24.16.0): 314 of 1884 cells declared in
+path form × content × options, against live Node 24.16.0): 283 of 1884 cells declared in
 `path-argument-forms.declared.json`, in two groups:
 
-- `sameAsMain` (281): the answer main gave too (`link`: main threw `NotImplementedError`, now `EPERM`);
-- `changedByThisPr` (33): the empty path with an option Node refuses first. Main acted on the
+- `sameAsMain` (259): the answer main gave too (`link`: main threw `NotImplementedError`, now `EPERM`);
+- `changedByThisPr` (24): the empty path with an option Node refuses first. Main acted on the
   cwd (`EISDIR`, `ENOTEMPTY`, ok); PR #757 refuses `''` in the reading (Linux's `ENOENT`).
 
 | Member | Same as main | Changed by PR #757 |
 |---|---|---|
-| `appendFile` | 27 | 9 |
+| `appendFile` | 5 | 0 |
 | `open` | 36 | 0 |
 | `rename` | 29 | 0 |
 | `copyFile` | 26 | 0 |
@@ -42,7 +42,7 @@ path form × content × options, against live Node 24.16.0): 314 of 1884 cells d
 | `readlink` | 1 | 3 |
 | `realpath` | 4 | 0 |
 
-Also `fs/empty-path-argument-checks-declared.test.ts` (17 cells: the empty path × a bad argument)
+Also `fs/empty-path-argument-checks-declared.test.ts` (14 cells: the empty path × a bad argument)
 and `fs/watch-argument-forms-declared.test.ts` (`watchFile(123 | null | {})`: no code; `watchFile(5)`
 checks the listener first).
 

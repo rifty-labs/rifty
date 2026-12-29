@@ -1,5 +1,6 @@
 /** The way to `strict.ts`, with what it takes from the start bundle. */
 import { NotImplementedError, deferTick } from '@riftydev/io';
+import { setTimeout } from '@riftydev/io/internal';
 import { headerIn } from '../port-exchange.ts';
 import { isHttpToken, parseError } from './client-headers.ts';
 import { KNOWN_METHODS } from './methods.ts';
@@ -14,6 +15,7 @@ export const strict = () =>
       headerIn,
       Reply,
       NotImplementedError,
+      setTimeout,
     }),
   );
 

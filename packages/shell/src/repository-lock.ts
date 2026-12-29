@@ -6,6 +6,7 @@
  * the owner would publish it as a change of the project. A Web Lock spans the realms of a page and
  * goes with its realm. The next writer waits, where git refuses it at once.
  */
+import { clearTimeout, setTimeout } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 

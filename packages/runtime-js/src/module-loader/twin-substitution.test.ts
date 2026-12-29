@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { importNodeMain } from '../builtins/node-entry-main.ts';
+import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
 import { createModuleLoader } from './loader.ts';
 import {
   type TwinRedirectEvent,
@@ -550,6 +551,47 @@ it('replaces only the CommonJS main through the standard hook factory', async ()
   });
   expect(main?.exports).toBe('replaced:original');
   expect(seen).toEqual(['/app/install.js /app']);
+});
+
+const RESOLVES = 'resolve: (name, context, next) => next(name, context)';
+const APPENDS =
+  'load(url, context, next) { const { format, source } = next(url, context); return { format, source: source + " + 1" }; }';
+it.each([
+  ['a preload', [], RESOLVES, 'replaced'],
+  ['an `--import`ed module', ['./hooks.js'], RESOLVES, 'replaced'],
+  ['a preload, which change the text', [], APPENDS, 'replaced1'],
+  ['an `--import`ed module, which change the text', ['./hooks.js'], APPENDS, 'replaced1'],
+])('has the main override under the hooks of %s', async (_, imports, hook, exports) => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original"',
+      'hooks.js': `require('node:module').registerHooks({ ${hook} });`,
+    },
+  );
+  const loader = createModuleLoader(vfs, {
+    cwd: '/app',
+    twinSubstitution: twins({
+      catalogue: [],
+      ensureTwin: () => null,
+      mainSource: (_fs, id) =>
+        id.endsWith('/install.js') ? 'module.exports = "replaced"' : undefined,
+    }),
+  });
+  loader.require('/app/hooks.js', '/app');
+  let main: { exports: unknown } | undefined;
+  installNodeStartupOptions(new Map([['--import', imports]]));
+  try {
+    await importNodeMain(loader, '/app/install.js', '/app/install.js', (module) => {
+      main = module;
+    });
+  } finally {
+    installNodeStartupOptions(new Map());
+  }
+  expect(main?.exports).toBe(exports);
 });
 
 it('keeps the provider receiver and leaves a main that compiles another file alone', async () => {

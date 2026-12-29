@@ -10,12 +10,17 @@ import type {
 } from '@riftydev/shadow-registry/internal';
 import { assertInSync } from './frozen-lockfile.ts';
 import type { IdealTreeRequest, Npm } from './ideal-tree.ts';
-import type { ArboristNode } from './internal/arborist/arborist-types.ts';
+import type { ArboristEdge, ArboristNode } from './internal/arborist/arborist-types.ts';
 import { isOutOfReach, isProven, substitutionRecipe } from './internal/shadow/admission.ts';
 import { assertRegistryShadowProjection } from './internal/shadow/registry-projection.ts';
 import { companionError } from './internal/shadow/substitution.ts';
 import type { Lockfile, LockfileEntry } from './linker.ts';
-import { isInTarball, lockfilePathBareName, pinnedEntryForParent } from './lockfile-lookup.ts';
+import {
+  isInTarball,
+  lockfilePathBareName,
+  pinnedEntryForParent,
+  placesBelow,
+} from './lockfile-lookup.ts';
 import type { VersionManifest } from './registry.ts';
 import { companionRequestsFor } from './shadow-shims.ts';
 
@@ -60,11 +65,23 @@ export function placedPackages(root: ArboristNode): readonly ArboristNode[] {
   return ownPlaces(root).filter((node) => node.resolved || !node.package.inBundle);
 }
 
-const ownPlaces = (root: ArboristNode): readonly ArboristNode[] =>
-  [...root.inventory.values()].filter(
-    ({ location, inert, inDepBundle }) =>
-      /(^|\/)node_modules\//.test(location) && !inert && !inDepBundle,
+const ownPlaces = (root: ArboristNode): readonly ArboristNode[] => {
+  const nodes = [...root.inventory.values()];
+  const links = nodes.filter(({ isLink }) => isLink);
+  const isPlace = placesBelow(links.map(({ target }) => target.location));
+  return nodes.filter(
+    (node) =>
+      isPlace(node.location) && !node.inert && !node.inDepBundle && !isDirectoryLinkedTo(node),
   );
+};
+
+/** A directory that was there: no registry gave it, and nobody asks for it but through a link. */
+const isDirectoryLinkedTo = (node: ArboristNode): boolean =>
+  !node.isLink &&
+  node.linksIn.size > 0 &&
+  !node.resolved &&
+  !node.integrity &&
+  !(node.location.startsWith('node_modules/') && node.edgesIn.size > 0);
 
 /**
  * The finished tree. `filesOf` is asked for the tarballs once every twin is placed: what is bundled
@@ -161,8 +178,6 @@ export async function resolveInstallTree(
 /**
  * Marks `inert` what npm's lock has and nothing here runs: what only a replaced package needs, and
  * what a recipe omits of a twin nobody else asks for. All else in the tree stays with what it needs.
- * A link's own needs are its target's: a tree with one is refused (`npm-client.linked-package`), so
- * none is followed here.
  */
 function leaveOutReplaced(
   root: ArboristNode,
@@ -208,7 +223,9 @@ function leaveOutReplaced(
 }
 
 /** What a package has npm install, by name; an optional peer is taken where it is. */
-function requestsOf({ edgesOut }: ArboristNode): readonly (readonly [string, ArboristNode])[] {
+function requestsOf(node: ArboristNode): readonly (readonly [string, ArboristNode])[] {
+  const { name, edgesOut, isLink, target } = node;
+  if (isLink) return [[name, target]];
   return [...edgesOut.values()].flatMap(({ name, type, to }) =>
     to && !to.inert && type !== 'peerOptional' ? [[name, to] as const] : [],
   );
@@ -249,9 +266,29 @@ async function finished(
     removeShadowed(unpacked);
     lock = root.meta.commit() as Lockfile;
   }
+  if (lock.lockfileVersion === 2)
+    lock = { ...lock, packages: { ...lock.packages }, dependencies: forOlderNpms(root, twins) };
   for (const [path, edges] of twins)
     if (lock.packages[path]) removeEdges(lock.packages[path], edges);
   return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile };
+}
+
+/** npm's `dependencies` of version 2, without the edges to twins. */
+function forOlderNpms(root: ArboristNode, twins: TwinEdges): object | undefined {
+  const hidden = [...twins].flatMap(([path, names]) => {
+    const edges = root.inventory.get(path)?.edgesOut as Map<string, ArboristEdge> | undefined;
+    return edges ? [{ edges, before: [...edges], names: Object.keys(names) }] : [];
+  });
+  for (const { edges, names } of hidden) for (const name of names) edges.delete(name);
+  try {
+    const { dependencies } = root.meta.commit() as Lockfile;
+    return dependencies;
+  } finally {
+    for (const { edges, before } of hidden) {
+      edges.clear();
+      for (const [name, edge] of before) edges.set(name, edge);
+    }
+  }
 }
 
 /** As npm's `#pruneBundledMetadeps`: what only bundled packages needed outside is in the tarball. */
@@ -294,6 +331,7 @@ function textWithTwins(
     const at = lockfilePathBareName(path);
     // Older rifty's own scheme: no address npm can ask.
     if (entry.resolved?.startsWith('rifty:')) Reflect.deleteProperty(entry, 'resolved');
+    if (entry.link) continue;
     if (from === 'frozen lock' || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
     if (policy.keepsOriginal(at)) {
       // Pinned as a substitute: says nothing of what the override asks for.

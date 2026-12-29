@@ -52,3 +52,18 @@ it.each([
   expect(status).toBe(1);
   expect(output).toContain('run cut short: 1 of 3 case(s)');
 });
+
+it('fails the case that leaves a request waiting for a lock, not the one that then hangs', () => {
+  const waits = `
+    const { locks } = navigator;
+    locks.request('held', () => new Promise(() => {}));
+    locks.request('held', () => {});
+    console.log(1);
+  `;
+  const { status, output } = run({
+    'a.case.ts': `export default { code: ${JSON.stringify(waits)} };`,
+    'b.case.ts': passes,
+  });
+  expect(status).toBe(1);
+  expect(output).toContain('a.case.ts leaked a request that waits for the lock held');
+});

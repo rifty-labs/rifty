@@ -51,7 +51,7 @@ export interface LockTexts {
 
 export interface IdealTreeRequest {
   readonly add?: readonly string[];
-  readonly rm?: readonly string[];
+  readonly uninstall?: readonly string[];
   /** Paths whose packages stay as the lock has them: another version goes below who asks for it. */
   readonly held?: readonly string[];
 }
@@ -131,7 +131,7 @@ export function createNpm(host: NpmHost): Npm {
   return {
     lockedTree: (lock) => arboristOver(lock).loadVirtual(),
     flagBundled: (bundler) => npm.calcDepFlags(bundler, false),
-    async idealTree({ lock, record }, { add, rm, held = [] } = {}) {
+    async idealTree({ lock, record }, { add, uninstall, held = [] } = {}) {
       if (record !== undefined)
         overlay.set(joinPath(cwd, 'node_modules/.package-lock.json'), record);
       const arborist = arboristOver(lock);
@@ -140,12 +140,13 @@ export function createNpm(host: NpmHost): Npm {
         const tree = await load(options);
         for (const node of held.map((path) => tree.inventory.get(path)))
           if (node) node.canReplaceWith = () => false;
+        showLinked(tree);
         return tree;
       };
       try {
         return await arborist.buildIdealTree({
           ...(add && { add: [...add] }),
-          ...(rm && { rm: [...rm] }),
+          ...(uninstall && { rm: [...uninstall] }),
         });
       } catch (error) {
         throw explained(npm, error);
@@ -160,6 +161,26 @@ export function createNpm(host: NpmHost): Npm {
       for (const gone of set) gone.inert = true;
       return set;
     },
+  };
+}
+
+/**
+ * From a lock npm looks for what is missing along the edges, and a link has none: it would not see
+ * that a package below its target has got a twin. The link has one until npm starts to place.
+ */
+function showLinked(tree: ArboristNode): void {
+  // What a directory beside the project needs is nobody's here: npm leaves it alone.
+  const links = [...tree.inventory.values()].filter(
+    ({ isLink, target }) => isLink && !/^\.\.(?:\/|$)/.test(target.location),
+  );
+  if (links.length === 0) return;
+  const { assertRootOverrides } = tree;
+  for (const link of links)
+    (link.edgesOut as Map<string, object>).set('', { name: '', to: link.target, valid: true });
+  tree.assertRootOverrides = () => {
+    for (const link of links) (link.edgesOut as Map<string, object>).delete('');
+    tree.assertRootOverrides = assertRootOverrides;
+    tree.assertRootOverrides();
   };
 }
 
@@ -263,9 +284,7 @@ function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, stri
       const kept = await Promise.all(names.map(isKept));
       return names.filter((_, index) => kept[index]);
     },
-    readlink: async (path: string) => {
-      throw new NotImplementedError('npm-client.linked-package', path);
-    },
+    readlink: (path: string) => vfs.readlink(path),
   };
 }
 

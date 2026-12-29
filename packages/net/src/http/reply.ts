@@ -17,15 +17,15 @@ export function connectionReset(): Error {
 }
 
 /**
- * For a client with fetch's `Response`: an interim head has nowhere to go, and it takes 200–599. A
- * program takes any but an upgrade, which needs a connection of bytes.
+ * A client with fetch's `Response` takes 200–599, and passes by the heads ahead of it. No `100`: it sends no `Expect`,
+ * and Node's `fetch` fails with one. A program takes any but an upgrade, which needs a connection of bytes.
  */
 export function refuseHead(head: string, program: boolean): void {
   const status = /^HTTP\/1\.1 (\d{3})/.exec(head)?.[1];
-  if (!status || (Number(status) >= 200 && Number(status) < 600)) return;
+  if (!status || (Number(status) > 101 && Number(status) < 600)) return;
   if (program && (status !== '101' || !/^upgrade:/im.test(head))) return;
   throw new NotImplementedError(
-    `http.ServerResponse.${{ 100: 'writeContinue', 102: 'writeProcessing', 103: 'writeEarlyHints' }[status] ?? `status.${status}`}`,
+    `http.ServerResponse.${status === '100' ? 'writeContinue' : `status.${status}`}`,
     'a fetch/SW Response carries one status, 200 to 599',
   );
 }
@@ -40,7 +40,7 @@ export interface ReplyHooks {
   readonly whole: () => void;
   /** The client left, or its parser refused the bytes. */
   readonly gone: () => void;
-  /** The client is a program: it takes any head. Else it has fetch's `Response`. */
+  /** The client is a program: it hears of any head. Else it has fetch's `Response`. */
   readonly interim?: ((head: PortHead) => void) | undefined;
   /** What more than a browser's reading refuses in a head. */
   readonly refuses?: (head: string) => Error | undefined;
@@ -206,8 +206,8 @@ export class Reply {
       this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
       return false;
     }
-    if (interim && isInterim(status)) {
-      interim({ status, statusText, headers });
+    if (isInterim(status)) {
+      interim?.({ status, statusText, headers });
       return true;
     }
     const none = this.#method === 'HEAD' || [101, 204, 304].includes(status);

@@ -12,6 +12,7 @@ export default defineConfig({
     'internal/primitives': 'src/primitives.ts',
     'internal/web-streams': 'src/streams/web-streams.ts',
     'internal/web-classes': 'src/util/realm-web-classes.ts',
+    'internal/timers': 'src/util/realm-timers.ts',
     'stream-host': 'src/streams/host.ts',
   },
   format: ['esm'],

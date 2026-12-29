@@ -1,3 +1,4 @@
+import { keepTimers } from '@riftydev/io/internal';
 import { OpfsFsSync } from '@riftydev/vfs';
 import { countWrites, setWriteCount } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,10 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from './fs-s
 import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
 import { installTimerGlobals } from './timers.ts';
 
-afterEach(() => resetKeepalive());
+afterEach(() => {
+  keepTimers(undefined);
+  resetKeepalive();
+});
 
 describe('FSWatcher ref/unref drive the keepalive refcount via the poll timer', () => {
   it('unref() opts the active watcher out of keepalive; ref() opts back in', () => {

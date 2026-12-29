@@ -1,0 +1,1 @@
+- Browser hosts: a `new DOMException()` has a `stack`, as Node's, with the program's frames; one nobody handles is reported by its name and message instead of `ERR_UNHANDLED_REJECTION … reason ""`. `new DOMException(m, { name, cause })` is Node's.

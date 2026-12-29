@@ -59,7 +59,7 @@ import { endWorkbenchOwner } from './owner-end.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { ownerGitFs, resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
-import { createProjectNpm, installProjectNpm } from './owner-npm-image.ts';
+import { createProjectNpm, installProjectNpm, withBash } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -372,8 +372,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   let emitPackages: ((output: WorkbenchOwnerProjectRuntimeOutput) => void) | undefined;
-  // Packages and the manifest they come from are read through the user's links.
-  const packageFs = followingOwnerAuthority(authority, ownerLinks);
+  const packageFs = followingOwnerAuthority(authority, ownerLinks); // through the user's links
   const packageState = createOwnerPackageState({
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
@@ -578,7 +577,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
       try {
-        terminalFs = npm?.fs ?? authority;
+        terminalFs = npm?.fs ?? withBash(authority, projectRoot);
         const composition = await createWorkbenchProjectComposition({
           createVfs: () =>
             createWorkbenchProjectVfs({
@@ -606,6 +605,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
                     })
                   : currentWorkbenchPackageConfig(input.definition, projectRoot, packageFs),
               authority,
+              terminalFs,
               npm,
               packageState,
               installOnRun:

@@ -25,6 +25,27 @@ import {
   type PersistFailureReport,
   walkOpfsTree,
 } from './opfs-sync.ts';
+import { VFS_P } from './vfs-nodes.ts';
+
+// The scheduler takes the realm's timers when it loads. Here those follow the ones a test fakes, and
+// a timer is cleared by its own kind, as the realm's are.
+const realTimers = vi.hoisted(() => {
+  const { setTimeout, clearTimeout } = globalThis;
+  const clears = new Map<unknown, (id: never) => void>();
+  const realm = {
+    setTimeout(run: () => void, ms?: number) {
+      const isFaked = globalThis.setTimeout !== setTimeout;
+      const clear = isFaked ? globalThis.clearTimeout : clearTimeout;
+      const id = (isFaked ? globalThis.setTimeout : setTimeout)(run, ms);
+      clears.set(id, clear);
+      return id;
+    },
+    clearTimeout: (id: never) => clears.get(id)?.(id),
+  };
+  Object.assign(globalThis, realm);
+  return { setTimeout, clearTimeout };
+});
+Object.assign(globalThis, realTimers);
 
 describe('OpfsFsSync (Node test env)', () => {
   it('isSupported() is false outside a Worker realm with createSyncAccessHandle', () => {
@@ -560,7 +581,7 @@ describe('OpfsFsSync writeFileSync metadata', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('writeFileSync bumps mtime monotonically even when the wall clock does not advance', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    vi.spyOn(VFS_P, 'DateNow').mockReturnValue(1_000);
     const root = buildFakeRoot({
       files: new Map([['/file.txt', { bytes: new Uint8Array([1, 2]) }]]),
       dirs: new Set(['/']),

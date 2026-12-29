@@ -102,12 +102,12 @@ describe('install — syntactically corrupt lockfile', () => {
 });
 
 /**
- * lockfileVersion 1 (npm 5/6) and 2 (npm 7) use a different shape than v3
- * (npm 7+). Previously the reader silently returned `null` for those, which
+ * lockfileVersion 1 (npm 5/6) uses a different shape than v3 (npm 7+).
+ * Previously the reader silently returned `null` for it, which
  * caused `install` to do a full fresh resolve and overwrite the user's
  * lockfile with a v3. That's data loss disguised as caching. The reader now
- * throws `NotImplementedError('npm-client.lockfile.v{1,2}')` so the caller
- * sees the gap.
+ * throws `NotImplementedError('npm-client.lockfile.v1')` so the caller
+ * sees the gap. Version 2: `tests/integration/npm-lock-v2.parity.test.ts`.
  */
 describe('readExistingLockfile — legacy lockfileVersion', () => {
   it('throws NotImplementedError for lockfileVersion 1', async () => {
@@ -129,29 +129,18 @@ describe('readExistingLockfile — legacy lockfileVersion', () => {
     expect(err.feature).toBe('npm-client.lockfile.v1');
   });
 
-  it('throws NotImplementedError for lockfileVersion 2', async () => {
+  it('reads lockfileVersion 2 without the section for older npms', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
+    const lock = {
+      ...{ name: 'root', version: '1.0.0', lockfileVersion: 2, requires: true },
+      packages: { '': {} },
+    };
     await vfs.writeFile(
       joinPath('/proj', 'package-lock.json'),
-      JSON.stringify({
-        name: 'root',
-        version: '1.0.0',
-        lockfileVersion: 2,
-        packages: {},
-        dependencies: {},
-      }),
+      JSON.stringify({ ...lock, dependencies: {} }),
     );
-
-    let caught: unknown;
-    try {
-      await readExistingLockfile(vfs, '/proj');
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(NotImplementedError);
-    const err = caught as NotImplementedError;
-    expect(err.feature).toBe('npm-client.lockfile.v2');
+    expect(await readExistingLockfile(vfs, '/proj')).toEqual(lock);
   });
 
   it('propagates NotImplementedError through install()', async () => {

@@ -8,13 +8,20 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { asyncContext, runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  queueMicrotask,
+  runTurn,
+  turnEvents,
+  turnMustWait,
+} from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
 import { clearImmediate, setImmediate } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { hostSetTimeout } from './node-ipc-inbox.ts';
 import { invalidArgType } from './node-received.ts';
+import { handled } from './turn-events.ts';
 
 // A DOM environment (happy-dom, jsdom) puts its own over the global ones; a port takes the realm's.
 const NativeEvent = globalThis.Event;
@@ -363,14 +370,15 @@ export function installMessagePortSync(
     if (signal?.aborted) return;
     signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
     if (state.added.some(same)) return;
-    const native = (event: Event): void => {
-      // The listener before it threw, and that was fatal. Not `addEventListener`'s: rifty's own ports
+    const native = (event: Event): unknown => {
+      // The listener before it called `exit()`. Not `addEventListener`'s: rifty's own ports
       // work on while the process ends (its children's output).
-      if (!web && isActiveProcessExiting()) return;
+      if (!web && isActiveProcessExiting()) return undefined;
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof NativeMessageEvent ? event.data : event;
-      if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
-      else listener.handleEvent(value);
+      return typeof listener === 'function'
+        ? Reflect.apply(listener, port, [value])
+        : handled(listener, value as Event);
     };
     changing(port, state, () => {
       addEventListener.call(port, type, native, { capture });
