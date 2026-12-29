@@ -301,15 +301,23 @@ export class Dirent {
   }
 }
 
+const typeOf = (d: Pick<VfsDirent, 'isFile' | 'isDirectory' | 'isSymbolicLink'>): number => {
+  if (d.isSymbolicLink) return direntType.link;
+  if (d.isDirectory) return direntType.dir;
+  return d.isFile ? direntType.file : direntType.unknown;
+};
+
 export const direntOf = (d: VfsDirent, parentPath: string): Dirent =>
-  new Dirent(
-    d.name,
-    d.isSymbolicLink
-      ? direntType.link
-      : d.isDirectory
-        ? direntType.dir
-        : d.isFile
-          ? direntType.file
-          : direntType.unknown,
-    parentPath,
-  );
+  new Dirent(d.name, typeOf(d), parentPath);
+
+/** `internal/fs/utils`: `fs.glob`'s entry of a path the pattern names outright. */
+export class DirentFromStats extends Dirent {
+  constructor(name: string, stats: Stats, parentPath: string) {
+    const [isFile, isDirectory] = [stats.isFile(), stats.isDirectory()];
+    super(
+      name,
+      typeOf({ isFile, isDirectory, isSymbolicLink: stats.isSymbolicLink() }),
+      parentPath,
+    );
+  }
+}
