@@ -1,7 +1,7 @@
 /**
  * `printf FORMAT [ARGS...]` — GNU-faithful formatted output.
  *
- * Conversions: %s %d %i %x %o %c %% . Escapes in FORMAT: \n \t \\ \r plus \xNN
+ * Conversions: %s %d %i %x %o %c %% . Escapes in FORMAT: `echo -e`'s named ones, \xNN
  * (hex) and \NNN (octal). FORMAT is recycled over ARGS until they are consumed
  * (`printf '%s ' a b c` => "a b c "); a pass that consumes no argument runs once
  * and stops (no infinite loop). No trailing newline is added — that's echo, not
@@ -12,6 +12,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { ShellCommand } from '../types.ts';
+import { ESCAPES } from './echo.ts';
 
 /** One conversion directive or a literal run, in FORMAT order. */
 type Token = { kind: 'lit'; text: string } | { kind: 'conv'; spec: string };
@@ -39,22 +40,7 @@ function decodeEscapes(s: string): string {
       r += String.fromCharCode(Number.parseInt(oct, 8));
       continue;
     }
-    switch (c) {
-      case 'n':
-        r += '\n';
-        break;
-      case 't':
-        r += '\t';
-        break;
-      case 'r':
-        r += '\r';
-        break;
-      case '\\':
-        r += '\\';
-        break;
-      default:
-        r += `\\${c}`; // unknown escape: keep literal (GNU behaviour)
-    }
+    r += ESCAPES[c] ?? `\\${c}`; // unknown escape: keep literal (GNU behaviour)
   }
   return r;
 }

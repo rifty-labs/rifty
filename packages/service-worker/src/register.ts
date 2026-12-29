@@ -1,3 +1,5 @@
+import { REGISTRATION_TIMEOUT_MS, registerInTime } from './register-in-time.ts';
+
 /**
  * Register the rifty Service Worker and wait until it reaches the `activated`
  * state. Adds a bounded timeout and explicit `redundant` handling so a stuck
@@ -13,14 +15,13 @@ export interface RegisterServiceWorkerOptions {
   scope?: string;
   type?: WorkerType;
   /**
-   * Maximum time (ms) to wait for the SW to reach `activated`. If exceeded,
-   * the promise rejects with `Error('service-worker activation timed out
-   * after Nms')`. Default `30_000`.
+   * Maximum time (ms) to wait for the answer of `register()`, and again for the SW to reach `activated`.
+   * If exceeded, the promise rejects with a `ServiceWorkerRegistrationTimeoutError`, or with
+   * `Error('service-worker activation timed out after Nms')`. An active service worker of the same script
+   * ends the first wait after 5 s. Default `30_000`.
    */
   timeout?: number;
 }
-
-const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
  * Register the rifty SW. Throws if `navigator.serviceWorker` is unavailable
@@ -34,11 +35,13 @@ export async function registerServiceWorker(
   if (!('serviceWorker' in navigator)) {
     throw new Error('serviceWorker is not available in this environment');
   }
-  const timeoutMs = options?.timeout ?? DEFAULT_TIMEOUT_MS;
-  const registration = await navigator.serviceWorker.register(scriptUrl, {
-    scope: options?.scope ?? '/',
-    type: options?.type ?? 'module',
-  });
+  const timeoutMs = options?.timeout ?? REGISTRATION_TIMEOUT_MS;
+  const registration = await registerInTime(
+    navigator.serviceWorker,
+    scriptUrl,
+    { scope: options?.scope ?? '/', type: options?.type ?? 'module' },
+    timeoutMs,
+  );
 
   // If a worker is already active, we're done — no waiting, no timeout.
   if (registration.active) {
