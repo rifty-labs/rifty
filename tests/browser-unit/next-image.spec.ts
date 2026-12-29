@@ -1,7 +1,8 @@
 /**
  * `next/image` under `next start`: the picture resized and encoded by `sharp`. `EXPECTED` is the
  * output of Node 24.16.0 on the same files and lock installed with `--cpu=wasm32`, the `sharp`
- * rifty gets; the native one differs only in PNG bytes (19575 and 32772).
+ * rifty gets; the native one differs only in PNG bytes (19575 and 32772). The last word is `x-nextjs-cache`:
+ * the second answer is the copy Next keeps on disk.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -9,10 +10,14 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
 
 const EXPECTED = `\
-/_next/image?url=%2Fp.png&w=256&q=75 200 image/png png 256x256 19579
-/_next/image?url=%2Fp.png&w=256&q=75 200 image/webp webp 256x256 3664
-/_next/image?url=%2Fp.png&w=640&q=75 200 image/png png 400x400 32687
-/_next/image?url=%2Fp.png&w=640&q=75 200 image/webp webp 400x400 3594
+/_next/image?url=%2Fp.png&w=256&q=75 200 image/png png 256x256 19579 MISS
+/_next/image?url=%2Fp.png&w=256&q=75 200 image/webp webp 256x256 3664 MISS
+/_next/image?url=%2Fp.png&w=640&q=75 200 image/png png 400x400 32687 MISS
+/_next/image?url=%2Fp.png&w=640&q=75 200 image/webp webp 400x400 3594 MISS
+/_next/image?url=%2Fp.png&w=256&q=75 200 image/png png 256x256 19579 HIT
+/_next/image?url=%2Fp.png&w=256&q=75 200 image/webp webp 256x256 3664 HIT
+/_next/image?url=%2Fp.png&w=640&q=75 200 image/png png 400x400 32687 HIT
+/_next/image?url=%2Fp.png&w=640&q=75 200 image/webp webp 400x400 3594 HIT
 /p.png 200 293706
 `;
 
