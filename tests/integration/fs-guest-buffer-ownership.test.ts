@@ -72,11 +72,19 @@ it('every write entry hands the store bytes of its own, never a guest object or 
     'Uint16Array subarray': () => new Uint16Array([1, 2, 3, 4]).subarray(1, 3),
     DataView: () => new DataView(new Uint8Array([1, 2, 3]).buffer, 1),
     'SharedArrayBuffer view': () => shared,
+  };
+  // As Node 24.16.0: only `fs.promises` writes what can be iterated, item by item.
+  const iterated: Record<string, () => Iterable<unknown>> = {
+    'Array of views': () => [new Uint8Array([1, 2]), new Uint16Array([3, 4]).subarray(1), shared],
+    'String object': () => new String('s'),
+  };
+  const refused: Record<string, () => unknown> = {
     Array: () => [1, 2, 3],
     'array-like object': () => ({ length: 2, 0: 1, 1: 2 }),
     'String object': () => new String('s'),
   };
-  const done = (resolve: () => void) => () => resolve();
+  const done = (resolve: () => void, reject?: (error: unknown) => void) => (error?: unknown) =>
+    error ? reject?.(error) : resolve();
   const entries: Record<string, (p: string, v: never) => unknown> = {
     writeFileSync: (p, v) => fs.writeFileSync(p, v),
     'writeFileSync wx': (p, v) => fs.writeFileSync(p, v, { flag: 'wx' }),
@@ -90,20 +98,29 @@ it('every write entry hands the store bytes of its own, never a guest object or 
     },
     'promises.writeFile': (p, v) => fs.promises.writeFile(p, v),
     'promises.appendFile': (p, v) => fs.promises.appendFile(p, v),
-    'writeFile cb': (p, v) => new Promise<void>((r) => fs.writeFile(p, v, done(r))),
+    'writeFile cb': (p, v) => new Promise<void>((r, no) => fs.writeFile(p, v, done(r, no))),
     writeSync: (p, v) => {
       const fd = fs.openSync(p, 'w');
       try {
-        if (ArrayBuffer.isView(v)) fs.writeSync(fd, v);
+        fs.writeSync(fd, v);
       } finally {
         fs.closeSync(fd);
       }
     },
     WriteStream: (p, v) =>
       new Promise<void>((r) => {
-        if (!ArrayBuffer.isView(v)) return r();
         fs.createWriteStream(p).end(v, done(r));
       }),
+  };
+  const expectOwn = (label: string, given: readonly unknown[]) => {
+    for (const data of handed) {
+      expect(data, label).toBeInstanceOf(Uint8Array);
+      for (const guest of given) {
+        expect(data, label).not.toBe(guest);
+        if (ArrayBuffer.isView(guest))
+          expect((data as Uint8Array).buffer, label).not.toBe(guest.buffer);
+      }
+    }
   };
   let n = 0;
   for (const [guestName, make] of Object.entries(guests)) {
@@ -111,13 +128,32 @@ it('every write entry hands the store bytes of its own, never a guest object or 
       const guest = make();
       handed.length = 0;
       await write(`/work/f${n++}`, guest as never);
-      for (const data of handed) {
-        const label = `${entry} ← ${guestName}`;
-        expect(data, label).not.toBe(guest);
-        expect(data, label).toBeInstanceOf(Uint8Array);
-        if (ArrayBuffer.isView(guest))
-          expect((data as Uint8Array).buffer, label).not.toBe(guest.buffer);
-      }
+      expectOwn(`${entry} ← ${guestName}`, [guest]);
+    }
+  }
+  for (const [guestName, make] of Object.entries(iterated)) {
+    for (const entry of ['promises.writeFile', 'promises.appendFile']) {
+      const guest = make();
+      handed.length = 0;
+      await entries[entry]!(`/work/f${n++}`, guest as never);
+      expectOwn(`${entry} ← ${guestName}`, [guest, ...guest]);
+    }
+  }
+  const {
+    WriteStream: _,
+    'promises.writeFile': __,
+    'promises.appendFile': ___,
+    ...plain
+  } = entries;
+  for (const [guestName, make] of Object.entries(refused)) {
+    for (const [entry, write] of Object.entries(plain)) {
+      const guest = make();
+      handed.length = 0;
+      await expect(
+        (async () => write(`/work/f${n++}`, guest as never))(),
+        `${entry} ← ${guestName}`,
+      ).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_TYPE' });
+      expectOwn(`${entry} ← ${guestName}`, [guest]);
     }
   }
 });

@@ -6,7 +6,6 @@ import {
   type MemoryBackend,
   type MemoryStat,
   type Opened,
-  safeNow,
   statOf,
 } from '../memory-backend.ts';
 import { PERMISSION_BITS } from '../stat-metadata.ts';
@@ -58,13 +57,13 @@ export class OpenNode implements OpenFile {
     assertWriteRange(position);
     const file = this.#file();
     this.#changing(file);
-    return file.write(data, position, safeNow());
+    return file.write(data, position, VFS_P.DateNow());
   }
 
   truncateSync(size: number): void {
     const file = this.#file();
     this.#changing(file);
-    file.truncate(size, safeNow());
+    file.truncate(size, VFS_P.DateNow());
   }
 
   statSync(): MemoryStat {
@@ -77,14 +76,14 @@ export class OpenNode implements OpenFile {
     this.#changing(node);
     node.atime = atimeMs;
     node.mtime = mtimeMs;
-    node.metadata.ctime = safeNow();
+    node.metadata.ctime = VFS_P.DateNow();
   }
 
   chmodSync(mode: number): void {
     const node = this.#node;
     this.#changing(node);
     node.mode = mode & PERMISSION_BITS;
-    node.metadata.ctime = safeNow();
+    node.metadata.ctime = VFS_P.DateNow();
   }
 
   /** Nothing persists it. */

@@ -104,3 +104,22 @@ fs.promises.readFile('/project/a.txt'); console.log(i); }` in an async function.
 timers, runs to its end. `fs.glob` walks through such a chain (PR #1426): a child with nothing else
 pending can end before the walk. Not the no-COI child, a realm of its own: there the chain is Node's
 (2026-12-24, Chromium). A fix has to carry the owner across `await` in a shared realm.
+
+### One connection after another
+
+A `'close'` listener of `net`, `http` or the global `WebSocket` runs outside the child's process, so the connection
+it goes on to is the parent's: the child ends before it, and its error reaches the parent. Child:
+`for (let i = 0; i < 5; i++) { await once(); console.log(i); }`, `once` a promise of `net.connect` … `'close'` (also
+`http.get` … `'close'`, `new WebSocket` … `onclose`). Node 24.16.0 prints `0 1 2 3 4`, exit 0; the parity runner's
+child `0`, exit 0 (`net` and `http` on main 3c866e11199). Over `fetch`, or with a `setTimeout` between, it is Node's.
+
+What such a listener throws reaches the parent, not nobody: the child's `uncaughtException` listener does not hear
+it, and a child without one lives on (Node: it exits 1). A parent without a listener dies of its child's error.
+Same three listeners; `net` and `http` on main 3c866e11199 too.
+So do an `http.Server`'s listeners (`listen(cb)`, a request) and the callback of `crypto.randomBytes`; those of
+timers, `nextTick`, `fs.readFile`, streams, zlib, `dns.lookup` and dgram are the child's.
+
+Who has such a child (Chromium, 2026-12-28): not the COI Workbench nor the no-COI SDK. There `fork`, `spawn`,
+`exec`, `execFile`, an npm script and a child's own child each had a realm of their own, and all five throws tried
+(`net`, `http`, `listen`, `randomBytes`, a timer) were heard as in Node. By the code (`spawnNodeEntry`), a
+`spawnRuntime` of an embedder has one; its stock worker has no `node:http` and `node:net`.

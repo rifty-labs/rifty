@@ -235,7 +235,7 @@ it.each(['error', 'cancel'])(
   },
 );
 
-it('a direct upgrade refuses on the request before either server gets it', async () => {
+it("an upgrade over the agent's own connection goes to the server it connected to", async () => {
   await parity(
     `
     const target=http.createServer(), other=http.createServer();
@@ -261,6 +261,39 @@ it('a direct upgrade refuses on the request before either server gets it', async
     } finally {peer?.destroy();target.close();other.close();agent.destroy()}
     `,
     'connected,101,close 0 0',
-    'http.ClientRequest.upgrade,close 0 0',
   );
 });
+
+it.each(['get', 'upgrade'])(
+  'a connection whose port has another server by now is lost: %s',
+  async (kind) => {
+    await parity(
+      `
+    const events=[];
+    const make=name=>http.createServer((q,r)=>{events.push(name+' request');r.end()}).on('upgrade',(q,s)=>{
+      events.push(name+' upgrade');
+      s.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n');
+    });
+    const first=make('first'), next=make('next');
+    const port=await listen(first);
+    const socket=require('net').connect(port,host);
+    await new Promise(resolve=>socket.once('connect',resolve));
+    await new Promise(resolve=>setTimeout(resolve,20));
+    first.close();first.closeAllConnections();
+    await new Promise(resolve=>next.listen(port,host,resolve));
+    const headers='${kind}'==='get'?{}:{Connection:'Upgrade',Upgrade:'websocket',
+      'Sec-WebSocket-Key':'dGhlIHNhbXBsZSBub25jZQ==','Sec-WebSocket-Version':'13'};
+    await new Promise(resolve=>{
+      const req=http.get({host,port,path:'/',headers,createConnection:()=>socket});
+      req.on('error',e=>events.push(e.code));
+      req.on('upgrade',(r,s)=>{events.push(r.statusCode);s.destroy()});
+      req.on('response',r=>{events.push(r.statusCode);r.resume()});
+      req.on('close',resolve);
+    });
+    console.log(events.join(','));
+    next.close();next.closeAllConnections();
+    `,
+      'ECONNRESET',
+    );
+  },
+);

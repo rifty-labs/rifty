@@ -3,6 +3,12 @@ pg NotImplementedError Not implemented: net.Socket.write (a browser socket carri
 smtp NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 two at once NotImplementedError Not implemented: net.Socket.write.pipelining (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 half NotImplementedError Not implemented: net.Socket.write.incomplete (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
+in one write told Not implemented: net.Socket.write.upgrade, error, close
+in the next told Not implemented: net.Socket.write.upgrade, error, close
+with the end told Not implemented: net.Socket.write.upgrade, error, close
+a request told Not implemented: net.Socket.write.upgrade, error, close
+after a refusal told Not implemented: net.Socket.write.upgrade, error, close
+asked 0
 no host NotImplementedError Not implemented: net.Socket.write.host (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 expect NotImplementedError Not implemented: net.Socket.write.expect (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 dot path NotImplementedError Not implemented: net.Socket.write.target (a browser socket carries HTTP/1.1 only, as the page fetch can send it)

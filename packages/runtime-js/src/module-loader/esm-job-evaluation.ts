@@ -1,6 +1,7 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
+import { urlOfNoFile } from './data-url.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
@@ -335,7 +336,7 @@ function factoryArguments(
       return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
     } catch (error) {
       // What is not there has one (`not-found-errors.ts`), and Node answers it.
-      const { url } = error as { url?: string };
+      const { url = urlOfNoFile(specifier) } = error as { url?: string };
       if (url) return url;
       throw error;
     }

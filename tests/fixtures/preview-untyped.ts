@@ -1,10 +1,8 @@
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { type Browser, type Page, expect } from '@playwright/test';
 import { openFrame } from '../browser-unit/fixtures/page-address.ts';
+import { serveByNode } from './node-server.ts';
 import { saved } from './preview-download.ts';
 
 const dir = new URL('./preview-untyped/', import.meta.url);
@@ -55,23 +53,16 @@ async function shownOf(page: Page, url: string): Promise<Shown> {
 }
 
 async function inNode(browser: Browser): Promise<Shown> {
-  const probe = createServer().listen(0);
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await once(probe.close(), 'close');
-  const server = spawn(process.execPath, ['main.mjs', String(port)], {
-    cwd: fileURLToPath(dir),
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const { ports, stop } = await serveByNode(fileURLToPath(new URL('main.mjs', dir)));
+  const port = ports[0] as number;
   const context = await browser.newContext();
   try {
-    await once(server.stdout, 'data');
     const page = await context.newPage();
     await page.goto(`http://localhost:${port}/names`);
     return await shownOf(page, `http://localhost:${port}/`);
   } finally {
     await context.close();
-    server.kill('SIGKILL');
+    stop();
   }
 }
 

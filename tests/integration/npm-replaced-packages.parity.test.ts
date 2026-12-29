@@ -628,18 +628,23 @@ it("the user's own top-level entries stay (npm removes them)", async () => {
   expect(rifty).toEqual([...own, 'node_modules/lib', ...NEW_TREE].sort());
 });
 
-it('the link of a workspace the lock names stays', async () => {
-  const project = await riftyProject();
-  await project.install(OLD);
-  const lock = JSON.parse(await project.read('package-lock.json'));
-  lock.packages['packages/w'] = { name: 'w', version: '1.0.0' };
-  lock.packages['node_modules/w'] = { resolved: 'packages/w', link: true };
-  await project.write('package-lock.json', JSON.stringify(lock));
-  await project.write('packages/w/package.json', '{"name":"w","version":"1.0.0"}');
-  await project.link('packages/w', 'node_modules/w');
-  await project.install(NEW);
-  expect(await project.files()).toEqual([...NEW_TREE, 'node_modules/w'].sort());
-  expect(await project.files('packages')).toEqual(['packages/w/package.json']);
+it('the link of a workspace the lock names and package.json does not goes, its target stays', async () => {
+  const steps = async (project: Project): Promise<void> => {
+    await project.install(OLD);
+    const lock = JSON.parse(await project.read('package-lock.json'));
+    lock.packages['packages/w'] = { name: 'w', version: '1.0.0' };
+    lock.packages['node_modules/w'] = { resolved: 'packages/w', link: true };
+    await project.write('package-lock.json', JSON.stringify(lock));
+    await project.write('packages/w/package.json', '{"name":"w","version":"1.0.0"}');
+    await project.link('packages/w', 'node_modules/w');
+    await project.install(NEW);
+  };
+  const tree = await both(steps);
+  expect(tree.npm).toEqual(NEW_TREE);
+  expect(tree.rifty).toEqual(tree.npm);
+  const targets = await both(steps, 'packages');
+  expect(targets.npm).toEqual(['packages/w/package.json']);
+  expect(targets.rifty).toEqual(targets.npm);
 });
 
 it('[fault: torn-state] an install cut short is finished by the next', async () => {

@@ -38,6 +38,7 @@
       "packages/runtime-js/src/module-loader/generated/typescript-browser.js",
       "packages/runtime-js/src/builtins/fetch/generated/algorithm.js",
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
+      "packages/runtime-js/src/builtins/fetch/generated/node-websocket.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
       "packages/npm-client/src/internal/arborist/generated/arborist.js",
       "packages/workbench/src/glue/npm-config/generated/npm-config.js",
@@ -183,6 +184,39 @@
           "a11y": {
             "useSemanticElements": "off",
             "noNoninteractiveTabindex": "off"
+          }
+        }
+      }
+    },
+    {
+      "include": [
+        "packages/net/src/**",
+        "packages/io/src/**",
+        "packages/runtime-js/src/builtins/**",
+        "packages/runtime-js/src/internal/**",
+        "packages/runtime-js/src/ipc/**",
+        "packages/kernel/src/**",
+        "packages/shell/src/**",
+        "packages/vfs/src/**"
+      ],
+      "ignore": ["**/*.test.ts", "**/*.test-helper.ts", "**/*.fixture.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": [
+                  "setTimeout",
+                  "clearTimeout",
+                  "setInterval",
+                  "clearInterval",
+                  "setImmediate",
+                  "clearImmediate",
+                  "queueMicrotask"
+                ]
+              }
+            }
           }
         }
       }

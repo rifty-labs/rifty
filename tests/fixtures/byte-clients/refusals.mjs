@@ -39,6 +39,45 @@ const request = 'GET / HTTP/1.1\r\nHost: own.test\r\n\r\n';
 await failed('two at once', net.connect(port).end(request + request));
 await failed('half', net.connect(port).end(request.slice(0, -2)));
 
+// Behind a WebSocket handshake nothing goes out before the 101, nor after a refusal.
+let asked = 0;
+const refuses = createServer(() => asked++).on('upgrade', (_req, peer) => {
+  peer.on('error', () => {});
+  setTimeout(() => peer.write('HTTP/1.1 401 No\r\nContent-Length: 0\r\n\r\n'), 20);
+});
+const plain = createServer((_req, res) => res.end(`${asked++}`));
+for (const it of [refuses, plain]) await new Promise((resolve) => it.listen(0, resolve));
+const upgrade = 'GET / HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n';
+const handshake = `${upgrade}Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AQIDBAUGBwgJCgsMDQ4PEA==\r\n\r\n`;
+const behind = async (name, server, write) => {
+  const seen = [];
+  const socket = net.connect({ port: server.address().port, highWaterMark: 16 });
+  const told = (error) => seen.push(`told ${error?.message.split(' (')[0]}`);
+  for (const event of ['error', 'close']) socket.on(event, () => seen.push(event));
+  await new Promise((resolve) => {
+    socket.on('close', () => setImmediate(resolve));
+    write(socket, told);
+  });
+  console.log(name, seen.join(', '));
+};
+await behind('in one write', refuses, (socket, told) => socket.write(`${handshake}frame`, told));
+await behind('in the next', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.write('frame', told);
+});
+await behind('with the end', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.end('frame', told);
+});
+await behind('a request', plain, (socket, told) => socket.write(handshake + request, told));
+await behind('after a refusal', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.once('data', () => socket.write(request, told));
+});
+console.log(`asked ${asked}`); // A terminal colours a bare number.
+refuses.close();
+plain.close();
+
 // The page asks a host outside, no server of the project.
 const host = 'db.example';
 const outside = (bytes) => net.connect(80, host).end(bytes);

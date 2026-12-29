@@ -26,8 +26,7 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
 2. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
    `fs.readFileSync`, give `path.join` a throwing getter, sync → `fs`'s binding already updated
    (`'mine'`); rifty visits in import order and leaves it stale.
-3. Absent: `_initPaths`, `_debug`, `_readPackage`, `_stat`. `globalPaths` is empty
-   (Node: `$HOME/.node_modules`, `$HOME/.node_libraries`, `<prefix>/lib/node`).
+3. Absent: `_initPaths`, `_debug`, `_readPackage`, `_stat`.
 4. `Module._resolveFilename('#none', module)` in a package without that `imports` entry:
    `ERR_PACKAGE_IMPORT_NOT_DEFINED`; rifty `MODULE_NOT_FOUND`.
 5. Odd inputs: `_load(null)` → `TypeError` (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`;

@@ -8,8 +8,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { DOMException } from '../internal/dom-exception.ts';
 
-const DOMExceptionClass = globalThis.DOMException;
 const BLINK_PREFIX = /^Failed to execute '[^']*' on '[^']*': /u;
 const BLINK_PORT_NOT_TRANSFERRED =
   'A MessagePort could not be cloned because it was not transferred.';
@@ -24,7 +24,7 @@ const NODE_PORT_DETACHED = 'MessagePort in transfer list is already detached';
 /** Node's text for a native clone or transfer refusal; any other error unchanged. */
 export function nodeCloneError(error: unknown, surface: string): unknown {
   if (
-    !(error instanceof DOMExceptionClass) ||
+    !(error instanceof DOMException) ||
     error.name !== 'DataCloneError' ||
     typeof error.message !== 'string'
   ) {
@@ -32,14 +32,13 @@ export function nodeCloneError(error: unknown, surface: string): unknown {
   }
   const text = error.message.replace(BLINK_PREFIX, '');
   if (text === BLINK_PORT_NOT_TRANSFERRED)
-    return new DOMExceptionClass(NODE_PORT_NOT_LISTED, 'DataCloneError');
-  if (BLINK_PORT_NEUTERED.test(text))
-    return new DOMExceptionClass(NODE_PORT_DETACHED, 'DataCloneError');
+    return new DOMException(NODE_PORT_NOT_LISTED, 'DataCloneError');
+  if (BLINK_PORT_NEUTERED.test(text)) return new DOMException(NODE_PORT_DETACHED, 'DataCloneError');
   if (BLINK_HOST_OBJECT.test(text)) {
     return new NotImplementedError(
       `${surface}.host-object`,
       'Node clones this platform object by its own rules',
     );
   }
-  return text === error.message ? error : new DOMExceptionClass(text, 'DataCloneError');
+  return text === error.message ? error : new DOMException(text, 'DataCloneError');
 }

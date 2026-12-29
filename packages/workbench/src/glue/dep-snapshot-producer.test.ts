@@ -138,6 +138,19 @@ describe('public caller-pinned dependency snapshot producer', () => {
       tarballCache: { files: [] },
     });
   });
+  it('takes a lock of version 2 and keeps it', async () => {
+    const { options, lock } = await inputs();
+    await registry();
+    const { version, resolved, integrity } = lock.packages['node_modules/ms']!;
+    const old = {
+      ...lock,
+      lockfileVersion: 2,
+      dependencies: { ms: { version, resolved, integrity } },
+    };
+    const { archive } = await producer()({ ...options, packageLockText: JSON.stringify(old) });
+    const { lockfile } = decodeDepSnapshotTar(gunzipSync(archive)) as { lockfile: string };
+    expect(JSON.parse(lockfile)).toMatchObject(old);
+  });
   it.each(['unknown', 'compact'])(
     'rejects the unknown snapshot profile %s before registry acquisition',
     async (profile) => {
@@ -393,7 +406,7 @@ describe('public caller-pinned dependency snapshot producer', () => {
       }),
     ).rejects.toThrow(/lock/i);
   });
-  it.each([1, 2, 4])(
+  it.each([1, 4])(
     'rejects unsupported lockfile v%i without producing an archive',
     async (lockfileVersion) => {
       const produce = producer();

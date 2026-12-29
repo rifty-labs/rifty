@@ -159,7 +159,7 @@ async function runHook(
     fs,
     execBin,
     programs.execSh,
-    { node, sh },
+    { node, sh, bash: programs.shell('bash')! },
     spelled,
     file,
     args,

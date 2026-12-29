@@ -1,0 +1,12 @@
+{
+  "name": "socket-mocks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "axios": "1.23.0",
+    "msw": "3.0.13",
+    "nock": "15.0.7",
+    "vitest": "5.1.2",
+    "ws": "8.23.4"
+  }
+}
