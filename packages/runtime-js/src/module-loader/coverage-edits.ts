@@ -20,9 +20,9 @@ export const coverage: {
   counted: boolean;
 } = { edits: undefined, of: undefined, process: undefined, counted: false }; // its own: a guest may lend one through `Object.prototype`
 
-/** `process` ends: its last file is written, and its realm may run another. */
-export function endCoverage(process: object): void {
+/** `process` ends: its last file is written, but for `abort`, and its realm may run another. */
+export function endCoverage(process: object, writes = true): void {
   if (coverage.of !== process) return;
-  coverage.process?.write();
+  if (writes) coverage.process?.write();
   coverage.process = coverage.edits = undefined;
 }

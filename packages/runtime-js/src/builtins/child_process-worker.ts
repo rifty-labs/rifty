@@ -186,6 +186,9 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
   };
 }
 
+/** A start by a command's name passes its own on: what was `undefined` there is not asked again. */
+const snapshots = new WeakSet<object>();
+
 /**
  * Node's env pairs, taken once per spawn before guest code runs again: `options.env ||
  * process.env`, each value as `${value}`, an `undefined` one left out.
@@ -194,6 +197,7 @@ export function snapshotChildEnvironment(
   supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
 ): Record<string, string> {
+  if (supplied && snapshots.has(supplied)) return supplied as Record<string, string>;
   const pairs: [string, string][] = [];
   const env: Readonly<Record<string, unknown>> = supplied || inherited;
   // `for…in`: an inherited enumerable key is an entry too (Node's own loop).
@@ -205,7 +209,9 @@ export function snapshotChildEnvironment(
   if (supplied && inherited.NODE_V8_COVERAGE && !Object.hasOwn(supplied, 'NODE_V8_COVERAGE'))
     pairs.push(['NODE_V8_COVERAGE', inherited.NODE_V8_COVERAGE]);
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
-  return Object.fromEntries(pairs);
+  const snapshot = Object.fromEntries(pairs);
+  snapshots.add(snapshot);
+  return snapshot;
 }
 
 function chunkBytes(chunk: unknown): Uint8Array {

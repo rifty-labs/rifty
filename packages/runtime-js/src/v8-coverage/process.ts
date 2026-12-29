@@ -7,14 +7,6 @@ import type { FsSync } from '@riftydev/vfs';
 import { coverage } from '../module-loader/coverage-edits.ts';
 import { startPreciseCoverage, stopPreciseCoverage, takePreciseCoverage } from './profiler.ts';
 
-/** Before the program: what a test makes of them is still there at its end. */
-const { stringify } = JSON;
-const { now } = Date;
-const { max } = Math;
-const uptime = performance.now.bind(performance);
-const encoder = new TextEncoder();
-const encode = encoder.encode.bind(encoder);
-
 export interface CoveredProcess {
   /** Its end writes the last file. */
   readonly of: { readonly pid?: number };
@@ -31,6 +23,13 @@ export function coverProcess(process: CoveredProcess): void {
   // The counters are one realm's.
   if (coverage.edits)
     throw new NotImplementedError('NODE_V8_COVERAGE', 'one measured program of a realm at a time');
+  // Before the program: what a test makes of them is still there at its end.
+  const { stringify } = JSON;
+  const { now } = Date;
+  const { max } = Math;
+  const uptime = performance.now.bind(performance);
+  const encoder = new TextEncoder();
+  const encode = encoder.encode.bind(encoder);
   startPreciseCoverage(process.of);
   let last = 0;
   const { pid } = process.of;

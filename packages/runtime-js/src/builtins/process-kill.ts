@@ -158,6 +158,7 @@ export class ProcessSignals {
       throw Object.assign(new TypeError('process.abort() is not supported in workers'), {
         code: 'ERR_WORKER_UNSUPPORTED_OPERATION',
       });
+    endCoverage(this.#host.process, false);
     this.#host.caught(0); // Else the kernel hands the signal back, to a realm that is parked.
     this.#defaultAction('SIGABRT');
   };
@@ -208,7 +209,7 @@ export class ProcessSignals {
 
   #raise(signal: SignalName): void {
     if (!catches(this.#host.process, signal)) {
-      // Node's own `kill` of itself ends the measurement; `abort` does not.
+      // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
       this.#defaultAction(signal);
       return;

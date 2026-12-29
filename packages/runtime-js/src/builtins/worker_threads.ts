@@ -40,6 +40,7 @@ import {
   attachWorkerReferences,
   referenceWorker,
 } from '../internal/worker-reference.ts';
+import { coverage } from '../module-loader/coverage-edits.ts';
 import { isTypeScriptFile } from '../module-loader/resolved-module-read.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -253,6 +254,12 @@ export class Worker extends EventEmitter {
   private async startSameRealmAsync(script: string): Promise<void> {
     try {
       const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
+      // Not run unmeasured, as a child is not (`spawnViaSameRealm`).
+      if (coverage.process !== undefined)
+        throw new NotImplementedError(
+          'NODE_V8_COVERAGE',
+          'a same-realm thread runs in its parent realm and is not measured',
+        );
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);

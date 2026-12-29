@@ -1,6 +1,8 @@
 // The files themselves, of real programs against Node's: tests/browser-unit/coverage-v8.spec.ts.
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, expect, it, vi } from 'vitest';
+import '../builtins/index.ts';
+import util from '../builtins/util.ts';
 import { coverage } from '../module-loader/coverage-edits.ts';
 import { coverProcess } from './process.ts';
 
@@ -67,6 +69,18 @@ it('a directory that cannot be made is told of, and the program goes on', () => 
   expect(told).toEqual([
     expect.stringMatching(/^ENOTDIR: Failed to write file \/cov\/coverage-7-\d+-0\.json\n$/),
   ]);
+});
+
+// This is part of `node-members.js`, which any program reads at its first `util.parseArgs`.
+it('a program that took the globals away still has the members beside it', () => {
+  const { parseArgs } = util as unknown as { parseArgs(config: object): object };
+  vi.stubGlobal('performance', undefined);
+  vi.stubGlobal('TextEncoder', undefined);
+  try {
+    expect(parseArgs({ args: [] })).toEqual({ values: {}, positionals: [] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('a second program of the realm is refused by name', () => {

@@ -24,6 +24,7 @@
  * substrate the impossible tools would hit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { snapshotChildEnvironment } from './child_process-worker.ts';
 import { execFile, fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
@@ -287,4 +288,11 @@ it('a child in its parent’s realm is not measured: refused before it starts, n
   expect(() => spawn('node', ['/covered.cjs'], { env })).toThrow(
     'Not implemented: NODE_V8_COVERAGE',
   );
+});
+
+it('a child given `NODE_V8_COVERAGE: undefined` has none, however often its environment is passed on', () => {
+  const inherited = { NODE_V8_COVERAGE: '/cov' };
+  const once = snapshotChildEnvironment({ NODE_V8_COVERAGE: undefined, A: 1 }, inherited);
+  expect([once, snapshotChildEnvironment(once, inherited)]).toEqual([{ A: '1' }, { A: '1' }]);
+  expect(snapshotChildEnvironment({ A: 1 }, inherited)).toEqual({ A: '1', ...inherited });
 });
