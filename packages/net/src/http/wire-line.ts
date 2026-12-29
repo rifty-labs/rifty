@@ -7,6 +7,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { clearInterval, setInterval } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import { systemError } from '../pipe-tools.ts';

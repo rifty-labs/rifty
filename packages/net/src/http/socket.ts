@@ -16,14 +16,7 @@ import {
   portBind,
   unpooledConcat,
 } from '@riftydev/io';
-import {
-  asyncContext,
-  bindFrame,
-  clearInterval,
-  isIPv4,
-  runInFrame,
-  setInterval,
-} from '@riftydev/io/internal';
+import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
