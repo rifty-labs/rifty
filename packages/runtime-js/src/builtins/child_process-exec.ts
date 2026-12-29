@@ -516,7 +516,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
     const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
-      processStreams(childProcess, invokeGuest),
+      processStreams(childProcess, invokeGuest, withChildProcess),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);

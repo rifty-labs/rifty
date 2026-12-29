@@ -3,6 +3,8 @@ import { groupHooks } from '../internal/group-hooks.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { isFileHandle, kRef, kUnref, openForStreams } from './fs-filehandle.ts';
 import fsModule, { promises } from './fs.ts';
+import { wrapFunction } from './host-async-hold.ts';
+import type { InProcess } from './node-members/file-handle.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -37,7 +39,33 @@ function streamsFs(fs: Namespace) {
   );
 }
 
-export function processStreams(process: object, invoke?: (run: () => void) => void): ProcessCore {
+/**
+ * A same-realm child's fs functions run as its process whenever called: past an await the realm's
+ * active process is another's, and a request asked there joins that one's pool (B04).
+ */
+function bindToProcess(namespaces: Namespace[], run: InProcess): void {
+  const bound = new Map<unknown, unknown>(); // `fs` and `fs.promises` share some functions
+  for (const namespace of namespaces)
+    for (const key of Reflect.ownKeys(namespace)) {
+      const descriptor = Object.getOwnPropertyDescriptor(namespace, key);
+      const value = descriptor?.value;
+      if (typeof value !== 'function') continue;
+      if (!bound.has(value))
+        bound.set(
+          value,
+          wrapFunction(value, {
+            apply: (target, self, args) => run(() => Reflect.apply(target, self, args)),
+          }),
+        );
+      Object.defineProperty(namespace, key, { ...descriptor, value: bound.get(value) });
+    }
+}
+
+export function processStreams(
+  process: object,
+  invoke?: (run: () => void) => void,
+  run?: InProcess,
+): ProcessCore {
   const previous = cores.get(process);
   if (previous?.child) return previous;
   const fs: Namespace =
@@ -102,6 +130,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
       },
     );
     Object.defineProperty(fs, 'promises', { get: () => childPromises });
+    if (run) bindToProcess([fs, childPromises], run);
   }
   const core = {
     child: !!invoke,
