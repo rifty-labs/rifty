@@ -412,7 +412,21 @@ require('node:http').createServer((q, s) => {
   expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
 });
 
-test('dispose() cuts a restart whose flush was asked before a resident wrote: the write is kept', async ({
+/** A project command's program: it says each word back, and writes at `write`. */
+const writesAtACue = `const fs = require('node:fs');
+const page = new BroadcastChannel('cut');
+page.onmessage = ({ data }) => {
+  if (data === 'write') {
+    fs.writeFileSync('a1.txt', 'A1');
+    fs.writeFileSync('b1.txt', 'B1');
+  }
+  page.postMessage(data);
+};
+page.postMessage('up');`;
+
+// Beside a project command, the one program a stop leaves alive (ADR-0697). `true`: its effects are never
+// vouched for; what it wrote is on disk all the same.
+test('dispose() cuts a restart whose flush was asked before a command wrote: the write is kept', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -420,22 +434,28 @@ test('dispose() cuts a restart whose flush was asked before a resident wrote: th
   const observed = await inPage(
     page,
     'kit-dispose-cuts-restart',
-    twoWrites,
+    writesAtACue,
     `
-    const resident = await start();
+    const cue = new BroadcastChannel('cut');
+    const heard = (word) => new Promise((resolve) => { cue.onmessage = ({ data }) => data === word && resolve(data); });
+    const told = (word) => { const back = heard(word); cue.postMessage(word); return back; };
+    const up = heard('up');
+    sandbox.project({ root: '/cmd' }).run('node /res/node_modules/w/cli.js');
+    await up;
     const disk = new BroadcastChannel('disk:cut');
     await new Promise((held) => { disk.onmessage = held; disk.postMessage('hold'); });
-    sandbox.runtime.writeFile('/res/one.txt', 'one');
+    sandbox.runtime.writeFile('/cmd/one.txt', 'one');
     const restarting = sandbox.restart({ preview: { src: '' } }).catch((error) => error.message);
-    // The restart's flush waits for the disk; the resident answers meanwhile, over the same Worker.
-    const answer = await (await fetch(resident.previewUrl + '?v=1')).text();
+    // By these answers the restart has asked for its flush, which waits for the disk.
+    for (const n of [1, 2, 3]) await told('turn ' + n);
+    const wrote = await told('write');
     const disposing = sandbox.dispose();
     disk.postMessage('release');
     const report = await disposing;
     const cut = await restarting;
     const fresh = await open();
     try {
-      return { answer, cut, report, disk: await read(fresh, ['/res/one.txt', '/res/out/a1.txt', '/res/out/b1.txt']) };
+      return { wrote, cut, report, disk: await read(fresh, ['/cmd/one.txt', '/cmd/a1.txt', '/cmd/b1.txt']) };
     } finally {
       void fresh.dispose();
     }
@@ -443,10 +463,10 @@ test('dispose() cuts a restart whose flush was asked before a resident wrote: th
     'tests/no-coi/fixtures/sdk-held-disk-worker.ts?disk=cut',
   );
   expect(observed).toEqual({
-    answer: 'written 1',
+    wrote: 'write',
     cut: 'Sandbox was disposed during restart',
-    report: { unflushedWrites: false },
-    disk: { '/res/one.txt': 'one', '/res/out/a1.txt': 'A1', '/res/out/b1.txt': 'B1' },
+    report: { unflushedWrites: true },
+    disk: { '/cmd/one.txt': 'one', '/cmd/a1.txt': 'A1', '/cmd/b1.txt': 'B1' },
   });
 });
 

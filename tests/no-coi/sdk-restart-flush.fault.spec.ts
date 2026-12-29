@@ -9,16 +9,22 @@ import { type Page, expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 
 /** Opens a required-OPFS sandbox in `namespace`, runs `body` with it, disposes it. */
-function withSandbox<T, A>(page: Page, namespace: string, arg: A, body: string): Promise<T> {
+function withSandbox<T, A>(
+  page: Page,
+  namespace: string,
+  arg: A,
+  body: string,
+  worker = 'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+): Promise<T> {
   return page.evaluate(
-    async ({ root, namespace, arg, body }) => {
+    async ({ root, namespace, arg, body, worker }) => {
       const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await sdk.createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         storage: { namespace, persistence: 'required' },
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/${worker}`,
         },
       });
       // When the old Worker is let go: restart emits `exit` (reset) right before its dispose.
@@ -43,7 +49,7 @@ function withSandbox<T, A>(page: Page, namespace: string, arg: A, body: string):
         sandbox.dispose();
       }
     },
-    { root, namespace, arg, body },
+    { root, namespace, arg, body, worker },
   ) as Promise<T>;
 }
 
@@ -183,21 +189,29 @@ test('restart while a command runs: what it wrote is saved first, and reported u
   expect(value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });
 
-test('restart finds the storage free while the browser still runs the old Worker', async ({
-  page,
-}) => {
-  await page.goto('/no-coi-harness.html');
-  const value = await withSandbox<
-    { report: unknown; phases: string[]; file: string; answered: string[] },
-    null
-  >(
+// Beside a command nothing dies and the store is not sealed (ADR-0697): the Worker's own end alone frees it.
+// `true` there: a command's effects are never vouched for.
+for (const [beside, begin, unflushedWrites] of [
+  ['', '', false],
+  [
+    ' beside a command',
+    `const active = sandbox.project({ root: '/cmd' }).run('echo ENTERED && sleep 20');
+    await new Promise((entered) => active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); }));`,
+    true,
+  ],
+] as const)
+  test(`restart${beside} finds the storage free while the browser still runs the old Worker`, async ({
     page,
-    'kit-restart-old-thread',
-    null,
-    `
-    // A busy Worker: Chromium runs it on for some 2 s after terminate() (ADR-0428), and what it holds with it.
-    const patched = await sandbox.runtime.eval("const page = new BroadcastChannel('old-thread'); page.onmessage = () => { page.postMessage('a turn'); while (true) {} };");
-    if (!patched.ok) throw new Error('the program did not load');
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const value = await withSandbox<
+      { report: unknown; phases: string[]; file: string; answered: string[] },
+      null
+    >(
+      page,
+      `kit-restart-old-thread${beside.replaceAll(' ', '-')}`,
+      null,
+      `
     const old = new BroadcastChannel('old-thread');
     const answered = [];
     old.onmessage = ({ data }) => answered.push(data);
@@ -210,15 +224,17 @@ test('restart finds the storage free while the browser still runs the old Worker
       const from = performance.now();
       while (performance.now() - from < 300);
     });
+    ${begin}
     sandbox.runtime.writeFile('/kept/a.txt', 'kept');
     const { report } = await restart();
     return { report, phases, file: await sandbox.fs.readFile('/kept/a.txt', 'utf8'), answered };
     `,
-  );
-  expect(value).toEqual({
-    report: { unflushedWrites: false, resident: null },
-    phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
-    file: 'kept',
-    answered: [], // the program got no turn after the Worker's answer
+      'tests/no-coi/fixtures/sdk-busy-thread-worker.ts',
+    );
+    expect(value).toEqual({
+      report: { unflushedWrites, resident: null },
+      phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
+      file: 'kept',
+      answered: [], // the old Worker took no turn after its answer
+    });
   });
-});
