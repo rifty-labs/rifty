@@ -564,6 +564,31 @@ a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. With
 that marker, open only creates a missing lock or reuses byte-identical input.
 It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
 
+## Sites without CORS
+
+A browser reads no answer of a site that does not allow it: GitHub's archives
+(`npm create nuxt`, `degit`) and git, `ui.shadcn.com/init`. Name a proxy of yours and the sites it is for:
+
+```ts
+const workbench = await openWorkbench({
+  // …
+  corsProxy: {
+    url: '/cors-proxy',
+    origins: ['https://github.com', 'https://codeload.github.com', 'https://api.github.com'],
+  },
+});
+```
+
+A program's request to `https://codeload.github.com/a` then goes to `/cors-proxy/codeload.github.com/a`.
+The option has no default. The proxy
+
+- answers with the site's status, headers and body, and the CORS headers if it is not on the page's origin;
+- writes a `Location` to `https://<host>/<path>` as `<url>/<host>/<path>`;
+- refuses hosts not on its own list: anyone can call it, not only rifty.
+
+Only reads go there: `GET`, `HEAD`, a git fetch. `Authorization`, cookies and the referrer never do. For a private
+repository use `RIFTY_GIT_CORS_PROXY`, which goes first. See ADR-0742.
+
 ## Git over a CORS proxy
 
 Use a trusted smart-HTTP proxy. It can see the repository login.

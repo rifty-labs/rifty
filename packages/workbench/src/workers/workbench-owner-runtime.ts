@@ -7,7 +7,7 @@ import {
 /// <reference lib="webworker" />
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { inheritGuestMaxCpus } from '@riftydev/io';
+import { inheritGuestMaxCpus, installCorsProxy } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
@@ -346,18 +346,21 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   });
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
+  installCorsProxy(config.corsProxy); // The terminal's git runs here.
+  const registry =
+    config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
+      ? {
+          origin: config.packageAcquisition.registryOrigin,
+          base: config.packageAcquisition.registryUrl,
+        }
+      : undefined;
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
     ...(npmImageUrl && { npmImageUrl, npmImageMode }),
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
-    ...(config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
-      ? {
-          httpRegistry: JSON.stringify({
-            origin: config.packageAcquisition.registryOrigin,
-            base: config.packageAcquisition.registryUrl,
-          }),
-        }
+    ...(registry || config.corsProxy
+      ? { httpRegistry: JSON.stringify({ ...registry, corsProxy: config.corsProxy }) }
       : {}),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);

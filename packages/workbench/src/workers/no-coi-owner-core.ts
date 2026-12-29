@@ -301,7 +301,7 @@ async function installManifest(
       keptTree: claim.keptTree === true,
     },
     // This op does not wait for the program, which tells the realm.
-    httpRegistry && (JSON.parse(httpRegistry) as { origin: string }).origin,
+    httpRegistry && (JSON.parse(httpRegistry) as { origin?: string }).origin,
   ).catch(async (error) => {
     await stamps.keepTree(claim, { flush });
     throw error;

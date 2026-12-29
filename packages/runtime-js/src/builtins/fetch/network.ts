@@ -4,7 +4,9 @@ import {
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
+  answeredAddress,
   browserGlobals,
+  corsProxyAddress,
   exchangeOver,
   isLoopbackUrl,
   primordials,
@@ -306,6 +308,8 @@ function browserSignal(signal: AbortSignal): AbortSignal {
   return own.signal;
 }
 
+const CORS_PROXY_HINT = ". For a site that allows no other there is the host's `corsProxy` option";
+
 /** Node's words for a URL that names no site. */
 const NO_SITE: Readonly<Record<string, string>> = {
   'about:': 'about scheme is not supported',
@@ -319,6 +323,7 @@ function noAnswer(
   url: URL,
   asked: { redirect: string; integrity: string } | undefined,
   owner: (run: () => void) => void,
+  proxied?: string,
 ): Error {
   if (!/^https?:$/.test(url.protocol)) return new Error(NO_SITE[url.protocol] ?? 'unknown scheme');
   const mixed =
@@ -329,7 +334,9 @@ function noAnswer(
     asked && (asked.redirect === 'error' || asked.integrity)
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
-  const why = `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
+  const why = proxied
+    ? `no answer for ${url.origin} came through the host's proxy (\`corsProxy\`)${own}; the browser does not say why`
+    : `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which${url.protocol === 'https:' ? CORS_PROXY_HINT : ''}`;
   owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
   return new Error(why);
 }
@@ -370,7 +377,8 @@ export function createGuestFetch(
       return loopbackFetch(requestObject, undefined, over);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(url, request.headersList.entriesList);
-    const referrer = transportReferrer(request);
+    const proxied = corsProxyAddress(url, request.method, headers);
+    const referrer = proxied ? '' : transportReferrer(request);
     return holdNetwork(async (release, holdRead, end, owner) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
@@ -380,7 +388,7 @@ export function createGuestFetch(
       if (request.keepalive && body !== undefined && body.byteLength > 65536) {
         throw new NotImplementedError('fetch.keepalive');
       }
-      const response = await nativeFetch(url.href, {
+      const response = await nativeFetch(proxied ?? url.href, {
         method: request.method,
         headers,
         body,
@@ -398,7 +406,7 @@ export function createGuestFetch(
         // An abort rejects with the caller's reason, whatever it is.
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
         throw refused
-          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
+          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner, proxied) })
           : error;
       });
       return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
@@ -476,6 +484,7 @@ function responseFromHost(
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
+  const answered = new URL(answeredAddress(response));
   const stream =
     response.body === null
       ? null
@@ -486,7 +495,7 @@ function responseFromHost(
       type,
       status: response.status,
       statusText: response.statusText,
-      urlList: response.redirected ? [url, new URL(response.url)] : [new URL(response.url)],
+      urlList: response.redirected ? [url, answered] : [answered],
       headersList: classes.getHeadersList(new classes.Headers(response.headers)),
       body: stream === null ? null : { stream, source: null, length: null },
     }),

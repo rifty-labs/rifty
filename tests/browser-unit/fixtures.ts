@@ -18,6 +18,7 @@ export interface BootOwnerOptions {
   readonly registryOrigin?: string;
   readonly npmImageUrl?: string;
   readonly npmImageMode?: 'replace' | 'fallback';
+  readonly corsProxy?: { readonly url: string; readonly origins: readonly string[] };
   readonly registryUrl?: string;
   readonly workerAssets?: HostAssets;
   readonly namespace?: string;

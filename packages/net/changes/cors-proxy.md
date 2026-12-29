@@ -1,0 +1,1 @@
+- `http` and `https` requests to a site the host lists go through its `corsProxy` (ADR-0742); a failed one to an `https:` site names the option.

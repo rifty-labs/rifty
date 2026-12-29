@@ -1,4 +1,4 @@
-import { loopbackHost } from '@riftydev/io/internal/primitives';
+import { type CorsProxy, corsProxyOption, loopbackHost } from '@riftydev/io/internal/primitives';
 import { registryOrigin } from '@riftydev/net/page';
 
 export interface SandboxToolchainOptions {
@@ -6,6 +6,11 @@ export interface SandboxToolchainOptions {
   readonly workerUrl: string | URL;
   readonly registryUrl?: string;
   readonly registryOrigin?: string;
+  /**
+   * The proxy for the listed `https:` origins, which let no page read them (GitHub's archives and
+   * git): `fetch`, `http(s)`, git and the original npm go to `<url>/<host>/<path>` (ADR-0742).
+   */
+  readonly corsProxy?: CorsProxy;
   /** Provisional. Same-origin npm image for new project commands. */
   readonly npmImageUrl?: string | URL;
   /**
@@ -15,12 +20,27 @@ export interface SandboxToolchainOptions {
   readonly npmImageMode?: 'replace' | 'fallback';
 }
 
-export function sandboxRegistry({
+/** The registry of a sandbox and its proxy for sites without CORS: one record its realms install. */
+export function sandboxRegistry(options: SandboxToolchainOptions) {
+  const { httpRegistry, ...registry } = registryConnection(options);
+  if (options.corsProxy === undefined)
+    return { ...registry, ...(httpRegistry && { httpRegistry: JSON.stringify(httpRegistry) }) };
+  const corsProxy = corsProxyOption(options.corsProxy, globalThis.location?.href);
+  return { ...registry, httpRegistry: JSON.stringify({ ...httpRegistry, corsProxy }) };
+}
+
+function registryConnection({
   registryUrl,
   npmImageUrl,
   npmImageMode,
   registryOrigin: origin,
-}: SandboxToolchainOptions) {
+}: SandboxToolchainOptions): {
+  readonly registryUrl?: string;
+  readonly registryOrigin?: string;
+  readonly npmImageUrl?: string;
+  readonly npmFallback?: { readonly registry: string | null };
+  readonly httpRegistry?: { readonly origin: string; readonly base: string };
+} {
   if (
     registryUrl !== undefined &&
     (typeof registryUrl !== 'string' ||
@@ -65,7 +85,7 @@ export function sandboxRegistry({
     ...npm(upstream),
     registryUrl: base.href,
     registryOrigin: upstream,
-    httpRegistry: JSON.stringify({ origin: upstream, base: base.href }),
+    httpRegistry: { origin: upstream, base: base.href },
   };
 }
 

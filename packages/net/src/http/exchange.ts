@@ -2,7 +2,13 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
+import {
+  type HttpExchange,
+  answeredAddress,
+  deferTask,
+  hasPortTable,
+  isLoopbackUrl,
+} from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
@@ -78,6 +84,6 @@ export const exchangeHttp: HttpExchange = async (request) => {
   });
   const { status, statusText } = response;
   const shown = transportDecodedHeaders(method, response) ?? response.headers;
-  const landed = response.redirected ? response.url : undefined;
+  const landed = response.redirected ? answeredAddress(response) : undefined;
   return { status, statusText, headers: shown, body: response.body, landed };
 };

@@ -1,0 +1,1 @@
+- A repository on a site the host lists in `corsProxy` clones and fetches without `RIFTY_GIT_CORS_PROXY` (ADR-0742).

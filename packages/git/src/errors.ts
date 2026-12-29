@@ -5,7 +5,7 @@
  * cross-origin smart-HTTP target with no CORS proxy is unreachable from a
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
-import { NotImplementedError, browserGlobals } from '@riftydev/io';
+import { NotImplementedError, browserGlobals, throughCorsProxy } from '@riftydev/io';
 import type { PushedRef } from './types.ts';
 
 /**
@@ -387,10 +387,10 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
-  if (target.origin !== loc.origin && !corsProxy) {
+  if (target.origin !== loc.origin && !corsProxy && !throughCorsProxy(target)) {
     throw new NotImplementedError(
       'git.cors',
-      'cross-origin git smart-HTTP needs a trusted proxy — export RIFTY_GIT_CORS_PROXY in the terminal or set it in the command environment. The proxy sees the repository login when requested.',
+      "cross-origin git smart-HTTP needs a trusted proxy — the host's `corsProxy` option, or export RIFTY_GIT_CORS_PROXY in the terminal or set it in the command environment. The proxy sees the repository login when requested.",
     );
   }
 }

@@ -1,0 +1,201 @@
+/**
+ * The host's `corsProxy` (ADR-0742), COI and no-COI: sites nobody can reach but through it, so an
+ * answer is the proxy's. git's requests are answered by Git itself.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createSecureServer } from 'node:http2';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bootOwner, closeOwner, execLine } from '../browser-unit/fixtures.ts';
+import { expect, test } from './fixtures/test.ts';
+
+test.use({
+  launchOptions: {
+    args: ['--host-resolver-rules=MAP proxy.test 127.0.0.1', '--no-proxy-server'],
+  },
+  ignoreHTTPSErrors: true,
+});
+test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium streams the POST over HTTP/2');
+
+let home: string;
+let server: ReturnType<typeof createSecureServer>;
+const seen: string[] = [];
+
+test.beforeAll(async () => {
+  home = mkdtempSync(join(tmpdir(), 'rifty-cors-proxy-'));
+  const [key, cert] = [join(home, 'key'), join(home, 'cert')];
+  const request = 'req -x509 -newkey rsa:2048 -nodes -subj /CN=proxy.test -days 1'.split(' ');
+  execFileSync('openssl', [...request, '-keyout', key, '-out', cert], { stdio: 'pipe' });
+  const name = ['-c', 'user.name=T', '-c', 'user.email=t@example.com'];
+  const git = (...rest: string[]) => execFileSync('git', [...name, ...rest], { cwd: home });
+  git('init', '-q', '-b', 'main', 'work');
+  writeFileSync(join(home, 'work/a'), 'cloned\n');
+  git('-C', 'work', 'add', 'a');
+  git('-C', 'work', 'commit', '-qm', 'one');
+  git('clone', '-q', '--bare', 'work', 'repo.git');
+
+  server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) });
+  server.on('request', async (req, res) => {
+    const url = new URL(req.url, 'https://proxy.test');
+    const [, host = '', path = ''] = /^\/cors\/([^/]+)(\/.*)$/.exec(url.pathname) ?? [];
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('access-control-allow-headers', '*');
+    if (req.method === 'OPTIONS') return res.end();
+    const { cookie, referer, authorization } = req.headers;
+    seen.push(`${req.method} ${host}${path}${url.search}`);
+    if (cookie || referer || authorization) seen.push('a header of the page or a login');
+    if (path === '/moved') return res.writeHead(302, { location: '/cors/files.test/new' }).end();
+    if (path === '/away') return res.writeHead(302, { location: '/cors/other.test/' }).end();
+    if (!path.startsWith('/repo.git/')) return res.end(`${host}${path}${url.search}`);
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const input = Buffer.concat(chunks);
+    const answer = execFileSync('git', ['http-backend'], {
+      input,
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        GIT_PROJECT_ROOT: home,
+        GIT_HTTP_EXPORT_ALL: '1',
+        PATH_INFO: path,
+        QUERY_STRING: url.search.slice(1),
+        REQUEST_METHOD: req.method,
+        CONTENT_TYPE: req.headers['content-type'] ?? '',
+        CONTENT_LENGTH: String(input.length),
+      },
+    });
+    const end = answer.indexOf('\r\n\r\n');
+    const type = /Content-Type: ([^\r\n]+)/i.exec(answer.subarray(0, end).toString())?.[1];
+    if (type) res.setHeader('content-type', type);
+    res.end(answer.subarray(end + 4));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+});
+test.afterAll(() => {
+  server.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+const PROGRAM = `
+import https from 'node:https';
+const told = (error) => [error, error.cause].map((e) => e?.message ?? '').join(' ');
+const get = (url, options = {}) => new Promise((resolve) => {
+  https.get(url, options, (res) => {
+    let body = '';
+    res.on('data', (chunk) => { body += chunk; });
+    res.on('end', () => resolve(res.statusCode + ' ' + body));
+  }).on('error', (error) => resolve(told(error)));
+});
+const ask = (url, init) => fetch(url, init).then(async (r) => [r.status, r.redirected, r.url, await r.text()].join(' '), told);
+const site = 'https://site.test';
+console.log(await ask(site + '/a?b=c', { headers: { cookie: 'k=v', referer: 'https://x.test/' } }));
+console.log(await get(site + '/a?b=c'));
+console.log(await ask(site + '/moved'));
+console.log(await get(site + '/moved'));
+for (const send of [ask, get]) {
+  console.log(await send(site + '/away'));
+  console.log(await send(site + '/a', { headers: { authorization: 'Bearer t' } }));
+  console.log(await send(site + '/a', { method: 'DELETE' }));
+  console.log(await send('https://unlisted.test/'));
+}
+`;
+
+const oracle = `http://localhost:${process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412}/unit-harness.html`;
+
+for (const coi of [true, false])
+  test(`a site without CORS answers through the host's proxy (COI ${coi})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { port } = server.address() as AddressInfo;
+    const corsProxy = {
+      url: `https://proxy.test:${port}/cors/`,
+      origins: ['https://site.test', 'https://files.test'],
+    };
+    await page.goto(coi ? oracle : '/no-coi-harness.html');
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(coi);
+    if (coi)
+      await bootOwner(page, { workspaceId: 'cors-proxy', template: 'hidden-empty', corsProxy });
+    const sdk = coi
+      ? undefined
+      : await page.evaluateHandle(
+          async ({ root, corsProxy }) => {
+            const { createSandbox } = (await import(
+              `/@fs${root}/packages/rifty/src/index.ts`
+            )) as typeof import('../../packages/rifty/src/index.ts');
+            const sandbox = await createSandbox({
+              requireCrossOriginIsolation: false,
+              skipServiceWorker: true,
+              toolchain: {
+                workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+                corsProxy,
+              },
+            });
+            await sandbox.fs.mkdir('/app', { recursive: true });
+            return { sandbox, project: sandbox.project({ root: '/app' }) };
+          },
+          { root: process.cwd(), corsProxy },
+        );
+    const run = (line: string) =>
+      !sdk
+        ? execLine(page, line)
+        : sdk.evaluate(async ({ project }, line) => {
+            const { exitCode, stdout, stderr } = await project.run(line).completion;
+            return { exit: exitCode, out: stdout + stderr };
+          }, line);
+    try {
+      const write = `node -e "require('fs').writeFileSync('a.mjs', Buffer.from('${Buffer.from(PROGRAM).toString('base64')}', 'base64'))"`;
+      expect(await run(write)).toEqual({ exit: 0, out: '' });
+      seen.length = 0;
+      const { exit, out } = await run('node a.mjs');
+      expect(exit, out).toBe(0);
+      const refused = [
+        /corsProxy\.redirect.*https:\/\/other\.test/,
+        /corsProxy\.credentials.*https:\/\/site\.test/,
+        /corsProxy\.method.*DELETE https:\/\/site\.test/,
+        /https:\/\/unlisted\.test.*corsProxy|unlisted\.test/,
+      ];
+      const lines = out.split('\n').filter((line) => !/^\(|^$/.test(line));
+      const expected = [
+        '200 false https://site.test/a?b=c site.test/a?b=c',
+        '200 site.test/a?b=c',
+        '200 true https://files.test/new files.test/new',
+        '200 files.test/new',
+        ...refused,
+        ...refused,
+      ];
+      expect(lines, out).toHaveLength(expected.length);
+      for (const [at, line] of expected.entries())
+        if (typeof line === 'string') expect(lines[at]).toBe(line);
+        else expect(lines[at]).toMatch(line);
+      const moved = ['GET site.test/moved', 'GET files.test/new'];
+      const away = ['GET site.test/away', 'GET other.test/'];
+      expect(seen).toEqual([
+        ...['GET site.test/a?b=c', 'GET site.test/a?b=c', ...moved, ...moved],
+        ...[...away, ...away],
+      ]);
+
+      seen.length = 0;
+      const clone = await run('git clone https://site.test/repo.git copy');
+      expect(clone.exit, clone.out).toBe(0);
+      expect((await run('cat copy/a')).out).toBe('cloned\n');
+      expect(seen).toEqual([
+        'GET site.test/repo.git/info/refs?service=git-upload-pack',
+        'POST site.test/repo.git/git-upload-pack',
+      ]);
+      const push = await run('git -C copy push origin main:other');
+      expect(push.exit).not.toBe(0);
+      expect(push.out).toContain('corsProxy.method');
+      const login = await run('git ls-remote https://me:key@site.test/repo.git');
+      expect(login.exit).not.toBe(0);
+      expect(login.out).toContain('corsProxy.credentials');
+      expect(login.out).not.toContain('key');
+      const unlisted = await run('git ls-remote https://unlisted.test/repo.git');
+      expect(unlisted.exit).not.toBe(0);
+      expect(unlisted.out).toMatch(/git\.cors.*corsProxy/s);
+      expect(seen).toHaveLength(2);
+    } finally {
+      if (coi) await closeOwner(page);
+      else await sdk?.evaluate(({ sandbox }) => sandbox.dispose());
+    }
+  });
