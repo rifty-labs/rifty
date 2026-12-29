@@ -26,6 +26,7 @@ export const ON_PURPOSE = {
   'packages/runtime-js/src/runtime-program.ts __riftyImport': PROGRAMS,
   'packages/runtime-js/src/runtime-program.ts require': PROGRAMS,
   'packages/runtime-js/src/runtime-worker-boot.ts addEventListener': BOOT,
+  'packages/runtime-js/src/runtime-worker-boot.ts close': BOOT,
   'packages/runtime-js/src/runtime-worker-boot.ts name': BOOT,
   'packages/runtime-js/src/runtime-worker-boot.ts postMessage': BOOT,
   'packages/vfs/src/boot.ts FileSystemFileHandle': BOOT,

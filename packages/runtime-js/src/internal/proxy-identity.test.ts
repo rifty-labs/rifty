@@ -4,13 +4,10 @@
  * collectable, as in live Node v24.16.0 with `--expose-gc`. The identity runs in a fresh context: it
  * replaces that realm's `Proxy`.
  */
-import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { kept } from './collected.test-helper.ts';
 import { type ProxyIdentity, createProxyIdentity } from './proxy-identity.ts';
-
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
 
 const realm = () => {
   const sandbox: { identity?: ProxyIdentity } = {};
@@ -38,9 +35,7 @@ describe('proxy identity: targetOf', () => {
     const { proxy, ref } = run(
       '(() => { const t = {}; const p = Proxy.revocable(t, {}); p.revoke(); return { proxy: p.proxy, ref: new WeakRef(t) }; })()',
     ) as { proxy: object; ref: WeakRef<object> };
-    await new Promise((resolve) => setImmediate(resolve));
-    gc();
-    expect(ref.deref()).toBeUndefined();
+    expect(await kept([ref])).toBe(0);
     expect(identity.targetOf(proxy)).toBeNull();
   });
 });

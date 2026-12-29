@@ -1,6 +1,6 @@
 import { BroadcastChannel } from 'node:worker_threads';
-import { clearInterval as riftyClearInterval } from '@riftydev/runtime-js/builtins/timers';
 import { describe, expect, it, vi } from 'vitest';
+import { inFlightIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
 import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
@@ -278,17 +278,135 @@ describe('physical-worker case: children are the work, the drain is the parent',
 });
 
 describe('in-realm case', () => {
-  it(
-    'reds at the 1 s drain cap on a leaked interval',
-    async () => {
-      const g = globalThis as { __riftyCaseBoundsLeak?: unknown };
+  /** Long enough for a program left behind to go on. */
+  const NEXT: ParityCase = { code: "setTimeout(() => console.log('next'), 50);" };
+  /** A step every 150 ms: the machine is slow, the program goes on. */
+  const steps = (count: number, step: string) => `
+    const fs = require('node:fs');
+    fs.mkdirSync('a');
+    const slow = () => { const t = performance.now(); while (performance.now() - t < 150); };
+    (async () => {
+      for (let i = 0; i < ${count}; i++) { slow(); ${step} }
+      console.log('files', fs.readdirSync('a').length);
+    })();
+  `;
+
+  it.each([
+    ['callback', "await new Promise((done) => fs.writeFile('a/' + i, 'x', done));"],
+    ['promise', "await fs.promises.writeFile('a/' + i, 'x');"],
+    ['timer', "fs.writeFileSync('a/' + i, 'x'); await new Promise((done) => setTimeout(done, 1));"],
+  ])(
+    'stays green past the drain cap while its awaits follow each other: %s',
+    async (_kind, step) => {
+      await expect(runInRifty({ cwd: '/home/project', code: steps(10, step) })).resolves.toBe(
+        'files 10\n',
+      );
+    },
+    HANG_GUARD_MS,
+  );
+
+  it.each([
+    ['a leaked interval', 'setInterval(() => {}, 1000);'],
+    ['a leaked interval that fires all the time', 'setInterval(() => {}, 20);'],
+    [
+      'a leaked handle beside awaits that follow each other',
+      `setTimeout(() => {}, 5000);
+       (async () => { for (;;) await require('node:fs').promises.stat('/'); })();`,
+    ],
+  ])(
+    'reds at the 1 s drain cap on %s',
+    async (_name, code) => {
+      await expect(runInRifty({ code })).rejects.toThrow(
+        /keepalive drain cap \(1000ms\).*\([12] active ref\(s\)\)/,
+      );
+    },
+    HANG_GUARD_MS,
+  );
+
+  it.each([
+    ['fs requests', "await fs.promises.stat('a')"],
+    ['timers', 'await new Promise((done) => setTimeout(done, 1))'],
+    ['immediates', 'await new Promise((done) => setImmediate(done))'],
+    [
+      "node:crypto's pool",
+      "await new Promise((done) => require('node:crypto').pbkdf2('a', 'b', 1, 8, 'sha256', done))",
+    ],
+  ])(
+    'reds at the bound of its whole run on %s without end, and nothing of it runs after',
+    async (_name, step) => {
+      const g = globalThis as { __riftyCaseBoundsTurns?: number };
+      g.__riftyCaseBoundsTurns = 0;
       try {
         await expect(
-          runInRifty({ code: 'globalThis.__riftyCaseBoundsLeak = setInterval(() => {}, 1000);' }),
-        ).rejects.toThrow(/keepalive drain cap \(1000ms\).*\(1 active ref\(s\)\)/);
+          runInRifty(
+            {
+              cwd: '/home/project',
+              code: `const fs = require('node:fs');
+                fs.mkdirSync('a');
+                (async () => { for (;;) { ${step}; globalThis.__riftyCaseBoundsTurns++; } })();`,
+            },
+            { caseTimeoutMs: 1_500 },
+          ),
+        ).rejects.toThrow('rifty parity case timed out after 1500ms');
+        const turns = g.__riftyCaseBoundsTurns;
+        expect(turns).toBeGreaterThan(0);
+        await expect(runInRifty(NEXT)).resolves.toBe('next\n');
+        expect(g.__riftyCaseBoundsTurns).toBe(turns);
       } finally {
-        riftyClearInterval(g.__riftyCaseBoundsLeak);
-        Reflect.deleteProperty(g, '__riftyCaseBoundsLeak');
+        Reflect.deleteProperty(g, '__riftyCaseBoundsTurns');
+      }
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'after the drain cap a request it had not begun is dropped, not left for the next process end',
+    async () => {
+      await expect(
+        runInRifty({
+          code: `const fs = require('node:fs');
+            setInterval(() => { fs.writeFile('/left', 'x', () => {}); }, 1);
+            setInterval(() => {}, 1000);`,
+        }),
+      ).rejects.toThrow(/keepalive drain cap/);
+      expect(inFlightIo().size).toBe(0);
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'does not count what the program computes before its loop starts',
+    async () => {
+      const code = `const t = performance.now(); while (performance.now() - t < 300);
+        setTimeout(() => console.log('done'), 1);`;
+      await expect(runInRifty({ code }, { caseTimeoutMs: 100 })).resolves.toBe('done\n');
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'after the drain cap nothing of the case runs in the next one',
+    async () => {
+      const g = globalThis as { __riftyCaseBoundsTurns?: number };
+      g.__riftyCaseBoundsTurns = 0;
+      try {
+        await expect(
+          runInRifty({
+            code: `setInterval(() => { globalThis.__riftyCaseBoundsTurns++; }, 5);
+              (async () => {
+                for (;;) {
+                  await require('node:fs').promises.stat('/');
+                  globalThis.__riftyCaseBoundsTurns++;
+                }
+              })();`,
+          }),
+        ).rejects.toThrow(/keepalive drain cap/);
+        const turns = g.__riftyCaseBoundsTurns;
+        expect(turns).toBeGreaterThan(0);
+        await expect(runInRifty(NEXT)).resolves.toBe('next\n');
+        expect(g.__riftyCaseBoundsTurns).toBe(turns);
+      } finally {
+        Reflect.deleteProperty(g, '__riftyCaseBoundsTurns');
       }
     },
     HANG_GUARD_MS,

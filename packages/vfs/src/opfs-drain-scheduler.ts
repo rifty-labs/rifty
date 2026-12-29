@@ -484,6 +484,11 @@ export class OpfsDrainScheduler {
     });
   }
 
+  /** Every op enqueued so far has really settled. */
+  get idle(): boolean {
+    return this.pending.size === 0;
+  }
+
   /** REAL-settle barrier over every op enqueued so far (ADR-0358 stamp full
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
