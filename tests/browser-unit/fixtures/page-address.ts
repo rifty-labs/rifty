@@ -532,6 +532,18 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     soft(await isHost(next), `the host's next frame after ${way}`).toBe(true);
   }
 
+  // Three made blank again and sent on at once: each `navigate` tells its own address.
+  const three = await openFrame(page, `${url}a`, 'program');
+  await act(
+    three,
+    `${WRITTEN} Promise.all([0, 1, 2].map(() => new Promise((ready) => { const { frameElement } = frame(); frameElement.onload = () => { frameElement.onload = null; ready(frameElement.contentWindow); }; frameElement.src = 'about:blank'; }))).then((all) => all.forEach((win, n) => { win.location.href = '/pay?' + n; }))`,
+  );
+  await soft
+    .poll(() => Promise.all(three.childFrames().map((one) => seen(one).catch(() => null))), {
+      message: 'three frames at once',
+    })
+    .toEqual([at('/pay?0'), at('/pay?1'), at('/pay?2')]);
+
   // Once it is there the host's page at the same address is the host's; so it is while the window
   // shows another site, and after a leaving whose request ended without a page.
   const own = await popupOf(`${waits} win.location.href = '${host}?own'`);
@@ -603,6 +615,10 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     [
       'a link, by <base target>',
       `${waits} document.head.insertAdjacentHTML('beforeend', '<base target="taken">'); const link = ${link}; link.removeAttribute('target'); document.body.appendChild(link).click()`,
+    ],
+    [
+      'a link with an empty target, by <base target>',
+      `${waits} document.head.insertAdjacentHTML('beforeend', '<base target="taken">'); const link = ${link}; link.target = ''; document.body.appendChild(link).click()`,
     ],
   ] as const) {
     const waiting = await popupOf(source);
