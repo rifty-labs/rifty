@@ -612,6 +612,36 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     await waiting.close();
   }
 
+  // Nor is a document held after it has left: a live preview, print windows.
+  const session = await context.newCDPSession(page);
+  for (const [way, source] of [
+    [
+      'a srcdoc that changes',
+      "const { frameElement } = frame(); const next = (n) => { frameElement.onload = () => { refs.push(new WeakRef(frameElement.contentDocument)); if (n) next(n - 1); else document.title = 'done'; }; frameElement.srcdoc = '<p>' + n; }; next(3)",
+    ],
+    [
+      'windows closed',
+      "const next = (n) => { const win = wrote(open(''), '<p>print'); refs.push(new WeakRef(win.document)); win.close(); const wait = setInterval(() => { if (!win.closed) return; clearInterval(wait); if (n) next(n - 1); else document.title = 'done'; }, 20); }; next(3)",
+    ],
+  ] as const) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `window.refs = []; ${WRITTEN} ${source}`);
+    await expect.poll(() => program.title()).toBe('done');
+    await soft
+      .poll(
+        async () => {
+          await session.send('HeapProfiler.collectGarbage');
+          return program.evaluate(() => {
+            const { refs } = window as unknown as { refs: WeakRef<Document>[] };
+            return refs.slice(0, -1).filter((ref) => ref.deref()).length;
+          });
+        },
+        { message: `documents held by ${way}` },
+      )
+      .toBe(0);
+  }
+  await session.detach();
+
   // One that asks nobody, `mailto:`, leaves the evidence behind: for ten seconds, by the browser's clock.
   for (const [way, source] of [
     ['a blank window', "open('')"],
