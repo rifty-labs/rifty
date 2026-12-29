@@ -70,8 +70,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * the first. `from`, the link or form that started it, maybe in another window (`sourceOf`): it goes from there, or
  * the server reads another page in `Referer`. `how`, its attributes, taken at `formdata`: a handler of `submit` sets
  * them, a caller of `submit()` may put them back. Chromium has two `formdata` for one form, the first is of what it
- * sends: `navigate` names UTF-8 in `_charset_`. Ours goes without fields, they would hide its methods, and gets its
- * data at its own `formdata`, which the program does not hear. `onnavigate` that returns false has no other trace on
+ * sends: `navigate` names UTF-8 in `_charset_`, and collects the form again as it comes, a task later. `data` is what it
+ * sends, the first after the `submit` event's handlers. Ours goes without fields, they would hide its methods, and gets
+ * that data at its own `formdata`, which the program does not hear. `onnavigate` that returns false has no other trace on
  * an event already cancelled. The address the page is at replaces its entry: `navigate` says `push` of it, as the
  * program named another origin.
  *
@@ -171,7 +172,8 @@ for (const [name, value] of attributes) if (value !== null) node.setAttribute(na
 return node;
 };
 const go = (win, url, e, from) => {
-const { navigationType: history, formData, info, destination } = e, doc = (from?.win ?? win).document, how = from?.how?.[0] ?? howOf(from?.by, from?.form);
+const { navigationType: history, info, destination } = e, doc = (from?.win ?? win).document, how = from?.how?.[0] ?? howOf(from?.by, from?.form);
+const formData = e.formData && (from?.data ?? e.formData);
 if (!formData) {
 const link = make(doc, 'a', [['href', url], ...how]);
 if (from && history === 'push' && (from.win !== win || link.relList.contains('noreferrer') || link.referrerPolicy)) return clickLink.call(link);
@@ -202,7 +204,9 @@ on('submit', (e) => addForm(e.target, e));
 on('formdata', (e) => {
 if (e.target !== sending?.form) {
 const it = seen.filter((it) => it.form === e.target).pop();
-if (it) it.how = [it.how?.at(-1), Object.assign(howOf(it.by, it.form), { charset: e.formData.get('_charset_') })].filter(Boolean);
+if (!it) return;
+it.how = [it.how?.at(-1), Object.assign(howOf(it.by, it.form), { charset: e.formData.get('_charset_') })].filter(Boolean);
+if (!it.event?.eventPhase) it.data ??= e.formData;
 return;
 }
 e.stopImmediatePropagation();
