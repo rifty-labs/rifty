@@ -1070,10 +1070,16 @@ it.each([
   expect(rifty.files).toContain(`x ${counted(12)}`);
 });
 
-it('git apply stops at a broken hunk of a file outside too', async () => {
-  const broken = `${withHead('a/x', 'b/x')}${HEAD}@@ -1,9 +1,3 @@\n 1\n-2\n+two\n 3\n`;
+it.each([
+  ['', `${HEAD}@@ -1,9 +1,3 @@\n 1\n-2\n+two\n 3\n`],
+  [
+    ' without a newline at its end',
+    'new file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,1 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n',
+  ],
+])('git apply stops at a broken hunk%s of a file outside too', async (_, hunk) => {
   const right = `${withHead('a/pkg/x', 'b/pkg/x')}--- a/pkg/x\n+++ b/pkg/x\n@@ -1,3 +1,3 @@\n 1\n-2\n+two\n 3\n`;
-  const { git, rifty } = await appliedTo(counted(12), broken + right, 'pkg');
+  const patch = `${withHead('a/x', 'b/x')}${hunk}${right}`;
+  const { git, rifty } = await appliedTo(counted(12), patch, 'pkg');
   expect(git.said).toMatchObject([{ code: 128 }]);
   expect(rifty.said).toMatchObject([
     { code: 128, err: expect.stringContaining('git.apply.corrupt') },

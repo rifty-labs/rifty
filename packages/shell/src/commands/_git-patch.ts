@@ -109,10 +109,14 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
     lines: [],
   };
   let [old, now] = [0, 0];
+  let noNewline = false;
   for (let i = at + 1; old < hunk.oldLines || now < hunk.newLines; i++) {
     const line = lines[i] ?? '';
     const op = line[0];
-    if (op === '\\') return 'no-newline';
+    if (op === '\\') {
+      noNewline = true;
+      continue;
+    }
     if (op !== ' ' && op !== '-' && op !== '+') return 'corrupt';
     if (op !== '+') old++;
     if (op !== '-') now++;
@@ -120,7 +124,8 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
     hunk.lines.push({ op, text: line.slice(1) });
   }
   // Nor does git take one that changes nothing.
-  return hunk.lines.some(({ op }) => op !== ' ') ? hunk : 'corrupt';
+  if (hunk.lines.every(({ op }) => op === ' ')) return 'corrupt';
+  return noNewline ? 'no-newline' : hunk;
 }
 
 function sectionsOf(text: string): Section[] {
