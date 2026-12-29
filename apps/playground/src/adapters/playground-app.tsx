@@ -1553,7 +1553,6 @@ export function App(props: AppProps) {
         port={activePreview()?.port}
         onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
         drawer={layout.drawer() ? layout.view() : undefined}
-        onOpenPreviewTab={layout.headerTools() && detachedPreview() ? openDetached : undefined}
         state={livePillState()}
         detail={modeLabel()}
         chatOpen={chatOpen()}
@@ -1654,7 +1653,7 @@ export function App(props: AppProps) {
                     readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
                   }
                   gitStatus={gitStatus}
-                  previewUrl={() => (layout.headerTools() ? undefined : detachedPreview())}
+                  previewUrl={detachedPreview}
                   onOpenPreviewTab={openDetached}
                   onError={flashError}
                 />

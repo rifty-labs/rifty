@@ -114,6 +114,9 @@ test('view modes stay in the header, separate from files and external links', as
     await page.setViewportSize({ width, height: 768 });
     expect.soft(await views.evaluate((el) => !!el.closest('header'))).toBe(true);
     expect.soft(await previewLink.locator('svg').isVisible()).toBe(true);
+    await expect(
+      page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' }),
+    ).toBeVisible({ timeout: 1000 });
     await expect(views).toBeInViewport({ ratio: 0.99 });
     await expect(previewLink).toBeInViewport({ ratio: 0.99 });
   }
@@ -210,21 +213,29 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     const stop = page.getByRole('button', { name: 'Stop project' });
     expect.soft(await stop.innerText()).toContain('Stop');
     await expect.soft(stop.locator('svg')).toBeVisible({ timeout: 500 });
-    if (width < 800) {
-      await expect.soft(picker).toBeHidden({ timeout: 1000 });
-      await expect
-        .soft(tabs.getByRole('tab', { name: /workspace\.css/ }))
-        .toBeInViewport({ ratio: 0.99, timeout: 1000 });
-      continue;
-    }
-    await expect(picker).toBeInViewport();
-    expect.soft(await picker.locator('[aria-hidden=true]').first().innerText()).toContain('4 tabs');
-    await expect.soft(picker.locator('svg')).toBeVisible({ timeout: 500 });
+    await expect.soft(picker).toBeHidden({ timeout: 1000 });
+    await expect
+      .soft(tabs.getByRole('tab', { name: /workspace\.css/ }))
+      .toBeInViewport({ ratio: 0.99, timeout: 1000 });
     const third = tabs.getByRole('tab', { name: /project\.json/ });
     await expect.soft(third).toBeInViewport({ ratio: 0.99, timeout: 1500 });
     const label = third.locator('.rf-tab__label');
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
+  await page.setViewportSize({ width: 720, height: 768 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect(picker).toBeInViewport();
+  await expect(picker).toHaveAttribute('title', 'All 4 tabs');
+  await expect(picker.locator('svg')).toBeVisible();
+  for (const name of [/^main\.js/, /^project-summary\.js/, /^project\.json/]) {
+    const tab = tabs.getByRole('tab', { name });
+    await expect(tab).toBeInViewport({ ratio: 0.99 });
+    await tab.click();
+    const label = tab.locator('.rf-tab__label');
+    expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await picker.getByRole('combobox').selectOption({ label: 'workspace.css' });
+  await expect(tabs.getByRole('tab', { name: /workspace\.css/ })).toBeInViewport({ ratio: 0.99 });
 });
 
 test('Files reveals the active editor on demand and respects manual folder collapse', async ({
@@ -310,7 +321,9 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   await expect(files).toBeInViewport({ timeout: 1500 });
   const editor = page.getByTestId('editor');
   expect(await editor.evaluate((el) => el.clientWidth)).toBe(720);
-  const newTab = header.getByRole('button', { name: 'Open preview in new tab' });
+  const newTab = page
+    .locator('.rf-tabsbar')
+    .getByRole('button', { name: 'Open preview in new tab' });
   await expect(newTab).toBeInViewport();
   await files.click();
   await expect(page.getByRole('tree')).toBeVisible();

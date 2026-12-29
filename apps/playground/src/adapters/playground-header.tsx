@@ -1,6 +1,5 @@
 import { type JSX, Show } from 'solid-js';
 import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
-import { PreviewTabAction } from '../components/EditorTabs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
@@ -21,7 +20,6 @@ export function PlaygroundHeader(props: {
   port?: number;
   drawer?: SidebarView;
   onSelectSidebar?(view: PlaygroundSelectableSidebarView): void;
-  onOpenPreviewTab?(): void;
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
@@ -132,7 +130,6 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
-        <Show when={props.onOpenPreviewTab}>{(open) => <PreviewTabAction open={open()} />}</Show>
         <Show when={!props.onSelectSidebar}>{projectControl()}</Show>
         <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button

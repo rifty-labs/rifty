@@ -8,7 +8,7 @@ import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
-export function PreviewTabAction(props: { open(): void }) {
+function PreviewTabAction(props: { open(): void }) {
   return (
     <button
       type="button"
@@ -126,7 +126,7 @@ export function EditorTabs(props: {
         </For>
       </div>
       <Show when={props.tabs.length > 1}>
-        <span class="rf-switcher" title="Switch editor">
+        <span class="rf-switcher" title={`All ${props.tabs.length} tabs`}>
           <select
             aria-label="Switch editor"
             value={props.activeId}
@@ -140,7 +140,10 @@ export function EditorTabs(props: {
               )}
             </For>
           </select>
-          <span aria-hidden="true">All {props.tabs.length} tabs</span>
+          <span aria-hidden="true">
+            All {props.tabs.length}
+            <span class="rf-switcher__unit"> tabs</span>
+          </span>
           <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
         </span>
       </Show>

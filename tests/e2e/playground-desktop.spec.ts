@@ -150,8 +150,12 @@ test('a keyboard user can reach every editor tab in a narrow column, then focus 
   await bootProjectFiles(page);
   const editor = page.getByTestId('editor');
   await expect(editor).toBeVisible({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Show files panel' }).click();
+  await page.getByRole('treeitem', { name: /^README\.md/ }).click();
+  await expect(page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab')).toHaveCount(5);
   const files = page.getByRole('combobox', { name: 'Switch editor' });
   await expect(files).toBeVisible();
+  await expect(files.locator('..')).toHaveAttribute('title', 'All 5 tabs');
   await files.selectOption({ label: 'workspace.css' });
   const selected = page.locator('.rf-tab[aria-selected="true"]');
   await expect(selected).toContainText('workspace.css');
