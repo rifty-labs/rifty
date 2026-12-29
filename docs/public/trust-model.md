@@ -24,6 +24,9 @@ hard containment.
 - The cookies of a program in the preview are kept by the page that shows it, one store per project. Their
   `HttpOnly` hides them from `document.cookie`, not from other scripts of the origin: the origin is the boundary.
 
+- Without cross-origin isolation text of the project's files passes to its child processes through the
+  origin's private storage (`.rifty-child-replies/`), an `ephemeral` project's too; any script of the origin can read it (ADR-0737).
+
 ## Current operator controls
 
 The current host controls are cooperative lifecycle controls:
