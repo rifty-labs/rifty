@@ -207,10 +207,10 @@ export function warnThreaded(
 
 /**
  * They run here without: a build Next.js downloads, `yuku`'s own inside its JS, `chromadb`, whose
- * command alone is native, `nx` before 16, and those rifty has its own for, under an alias too.
+ * command alone is native, and those rifty has its own for, under an alias too.
  */
 const RUNS_WITHOUT: ReadonlySet<string> = new Set([
-  ...['next', 'yuku', 'chromadb', 'nx'],
+  ...['next', 'yuku', 'chromadb'],
   ...['typescript', '@parcel/watcher', 'esbuild', 'lightningcss'],
 ]);
 /** Their scripts download the native part or build it; nothing in the manifest says so. */
