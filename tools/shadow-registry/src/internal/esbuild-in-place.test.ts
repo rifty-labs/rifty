@@ -1,10 +1,11 @@
-import childProcess from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ESBUILD_ALIAS_MAIN, ESBUILD_ALIAS_PACKAGE } from './catalog-source.ts';
+import { ESBUILD_ALIAS_MAIN } from './catalog-source.ts';
 import { ESBUILD_IN_PLACE } from './esbuild-in-place.ts';
 
 type Esbuild = typeof import('esbuild-wasm');
@@ -13,8 +14,21 @@ const ROUTE = 'ESBUILD_WORKER_THREADS';
 const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/package.json'));
 const roots: string[] = [];
 
-/** A project with the no-COI `esbuild`, over the published esbuild-wasm or `twin`'s files. */
-function project(twin?: Record<string, string>): {
+const archives = '../../../../tests/integration/fixtures/registry/esbuild-upstream/';
+/** The published esbuild-wasm of another version. */
+function published(version: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'esbuild-wasm-'));
+  roots.push(root);
+  const archive = fileURLToPath(new URL(`${archives}esbuild-wasm-${version}.tgz`, import.meta.url));
+  execFileSync('tar', ['-xzf', archive, '-C', root, '--strip-components=1']);
+  return root;
+}
+
+/** A project with the no-COI `esbuild`, over a published esbuild-wasm or `twin`'s files. */
+function project(
+  twin?: Record<string, string>,
+  from = upstream,
+): {
   load(id: string): Esbuild;
   /** The `esbuild` tsx brings of its own, over the same esbuild-wasm. */
   brought(): Esbuild;
@@ -26,12 +40,12 @@ function project(twin?: Record<string, string>): {
   const nested = join(modules, 'tsx/node_modules/esbuild');
   for (const esbuild of [join(modules, 'esbuild'), nested]) {
     mkdirSync(join(esbuild, 'lib'), { recursive: true });
-    writeFileSync(join(esbuild, 'package.json'), ESBUILD_ALIAS_PACKAGE);
+    writeFileSync(join(esbuild, 'package.json'), '{"name":"esbuild","main":"lib/main.cjs"}');
     writeFileSync(join(esbuild, 'lib/main.cjs'), ESBUILD_ALIAS_MAIN);
     writeFileSync(join(esbuild, 'lib/in-place.cjs'), ESBUILD_IN_PLACE);
   }
   const wasm = join(modules, 'esbuild-wasm');
-  if (twin === undefined) cpSync(upstream, wasm, { recursive: true, dereference: true });
+  if (twin === undefined) cpSync(from, wasm, { recursive: true, dereference: true });
   for (const [name, text] of Object.entries(twin ?? {})) {
     mkdirSync(dirname(join(wasm, name)), { recursive: true });
     writeFileSync(join(wasm, name), text);
@@ -99,17 +113,28 @@ function outcome(call: (esbuild: Esbuild) => unknown, esbuild: Esbuild): unknown
 }
 
 describe("esbuild's synchronous calls without cross-origin isolation", () => {
-  it('answer as the process upstream starts for them, and start none', () => {
-    const own = project().load('esbuild');
-    vi.stubEnv(ROUTE, '0');
-    const real = project().load('esbuild-wasm');
-    const starts = vi.spyOn(childProcess, 'execFileSync');
-    const answers = Object.values(calls).map((call) => outcome(call, own));
-    expect(starts).not.toHaveBeenCalled();
-    starts.mockRestore();
-    for (const [i, [name, call]] of Object.entries(calls).entries())
-      expect(answers[i], name).toEqual(outcome(call, real));
-  }, 60_000);
+  it.each([
+    ['0.28.0', undefined],
+    ['0.21.5', '0.21.5'],
+    ['0.25.12', '0.25.12'],
+    ['0.28.2', '0.28.2'],
+  ])(
+    'answer as the process upstream starts for them, and start none: %s',
+    (version, archive) => {
+      const from = archive === undefined ? upstream : published(archive);
+      const own = project(undefined, from).load('esbuild');
+      expect(own.version).toBe(version);
+      vi.stubEnv(ROUTE, '0');
+      const real = project(undefined, from).load('esbuild-wasm');
+      const starts = vi.spyOn(childProcess, 'execFileSync');
+      const answers = Object.values(calls).map((call) => outcome(call, own));
+      expect(starts).not.toHaveBeenCalled();
+      starts.mockRestore();
+      for (const [i, [name, call]] of Object.entries(calls).entries())
+        expect(answers[i], name).toEqual(outcome(call, real));
+    },
+    60_000,
+  );
 
   it('answer inside each other and after an error inside, with two esbuild modules', () => {
     const { load, brought } = project();

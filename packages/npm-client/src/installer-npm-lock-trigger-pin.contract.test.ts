@@ -338,16 +338,17 @@ describe("an override of the twin's name is about the project's packages, not ab
   });
 });
 
-describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declared ceiling, compat ⚠️)', () => {
+describe('no-COI: an npm lock replays its esbuild pin, as with COI', () => {
   it.each([
-    ['esbuild-0.28.0-under-caret', 'pin 0.28.0'],
-    ['esbuild-0.28.2-under-caret', 'pin 0.28.2 (declared ceiling: installed as 0.28.0)'],
-    ['esbuild-0.25.12-exact', 'stale pin 0.25.12 outside ^0.28.0'],
-    ['no-dependencies', 'no trigger entry'],
-  ])('%s — %s', async (fixture) => {
-    const run = await replay(npmLock(fixture), '^0.28.0', 'no-coi');
-    expect(run.installed).toEqual(both('0.28.0'));
-    expect(run.locked).toEqual(both('0.28.0'));
+    ['esbuild-0.28.0-under-caret', '^0.28.0', '0.28.0', 'the pin'],
+    ['esbuild-0.28.2-under-caret', '^0.28.0', '0.28.2', 'the pin'],
+    ['esbuild-0.25.12-exact', '0.25.12', '0.25.12', 'the pin'],
+    ['esbuild-0.25.12-exact', '^0.28.0', '0.28.2', 'a stale pin: the newest in range'],
+    ['no-dependencies', '^0.28.0', '0.28.2', 'no trigger entry: the newest in range'],
+  ])('%s under %s installs %s, %s', async (fixture, range, version) => {
+    const run = await replay(npmLock(fixture), range, 'no-coi');
+    expect(run.installed).toEqual(both(version));
+    expect(run.locked).toEqual(both(version));
   });
 });
 
