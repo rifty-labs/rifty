@@ -71,7 +71,9 @@ describe("Node v24.16.0's test-tls-*.js over the product's OpenSSL and C++", () 
   const dir = join(root, 'test/parallel');
   const files = readdirSync(dir).filter((file) => file.startsWith('test-tls-'));
   it('has its 212 files', () => expect(files.length).toBe(212));
-  it.concurrent.each(files)('%s', { timeout: 90_000 }, async (file) => {
+  // One process at a time: five at once took the cores of the files beside this one (a type check of
+  // the landing: 6 s, then over its 20).
+  it.each(files)('%s', { timeout: 90_000 }, async (file) => {
     const path = join(dir, file);
     const flags = /^\/\/ Flags: (.*)$/m.exec(readFileSync(path, 'utf8'))?.[1]?.split(' ') ?? [];
     const args = [...new Set([...flags, '--expose-internals']), '-r', swap, path];
