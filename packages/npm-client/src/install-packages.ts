@@ -211,8 +211,8 @@ export function warnThreaded(
 
 /** Next.js downloads a WebAssembly build when it finds no native one. */
 const FALLS_BACK: ReadonlySet<string> = new Set(['next']);
-/** Its install script downloads its app; nothing in the manifest says so. */
-const DOWNLOADS_ITS_APP: ReadonlySet<string> = new Set(['cypress']);
+/** Their scripts download the native part or build it; nothing in the manifest says so. */
+const NATIVE_BY_SCRIPT: ReadonlySet<string> = new Set(['cypress', 'better-sqlite3']);
 
 /** Required, and its loader will find nothing: what it advises then does not help here. */
 export function warnNativeOnly(
@@ -220,14 +220,19 @@ export function warnNativeOnly(
   policy: TreePolicy,
   onWarning?: (line: string) => void,
 ): void {
-  const names = new Set<string>();
+  const lines = new Set<string>();
   for (const node of placedPackages(root)) {
     const { inert, optional, location, packageName: name, version } = node;
     if (inert || optional || bindings.has(location) || FALLS_BACK.has(name)) continue;
     if (isSubstituted(node, policy) || isPatched(name, version) || hasBrowserTwin(name)) continue;
-    if (DOWNLOADS_ITS_APP.has(name) || hasOnlyNativeBuilds(node)) names.add(`${name}@${version}`);
+    if (!NATIVE_BY_SCRIPT.has(name) && !hasOnlyNativeBuilds(node)) continue;
+    // A page without isolation has no `node:sqlite` (`net/sqlite-registration-path`).
+    const instead = name === 'better-sqlite3' && policy.runtimeTier === 'coi';
+    lines.add(
+      `${name}@${version} has only native builds and will not run here${instead ? '; node:sqlite does' : ''}`,
+    );
   }
-  for (const name of names) onWarning?.(`${name} has only native builds and will not run here`);
+  for (const line of lines) onWarning?.(line);
 }
 
 /** Its own builds, by name: `@scope/…` of its scope, or its name within theirs. Others' only help it along. */

@@ -391,12 +391,17 @@ describe('install — native-dependency policy (ADR-0051)', () => {
         entry('@typescript/ts-darwin', '1.0.0', { cpu: ['x64'] }),
         // Its script downloads the app; nothing in the manifest says so.
         entry('cypress', '16.7.0'),
+        entry('better-sqlite3', '13.2.0'),
         // macOS only, any processor.
         entry('watch', '1.0.0', builds('watch-events', 'watch-more')),
         entry('watch-events', '1.0.0', { os: ['darwin'] }),
         entry('watch-more', '1.0.0', { os: ['darwin'] }),
       ]);
-    const warned = async (dependencies: Record<string, string>, optional = {}) => {
+    const warned = async (
+      dependencies: Record<string, string>,
+      optional = {},
+      runtimeTier: 'coi' | 'no-coi' = 'coi',
+    ) => {
       const vfs = new MemoryVfs();
       await vfs.mkdir('/app', { recursive: true });
       const manifest = { name: 'root', version: '1.0.0', dependencies };
@@ -406,7 +411,8 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       );
       const said: string[] = [];
       const registry = new FakeRegistry(db(await published()));
-      await install({ vfs, cwd: '/app', registry, onWarning: (line) => said.push(line) });
+      const onWarning = (line: string) => said.push(line);
+      await install({ vfs, cwd: '/app', registry, runtimeTier, onWarning });
       return said;
     };
     const LINE = 'lint@1.0.0 has only native builds and will not run here';
@@ -419,6 +425,14 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       const said = 'cypress@16.7.0 has only native builds and will not run here';
       expect(await warned({ cypress: '16.7.0' })).toEqual([said]);
       expect(await warned({}, { cypress: '16.7.0' })).toEqual([]);
+    });
+
+    it.each([
+      ['coi', '; node:sqlite does'],
+      ['no-coi', ''],
+    ] as const)('is better-sqlite3 too, %s: %o', async (tier, instead) => {
+      const said = `better-sqlite3@13.2.0 has only native builds and will not run here${instead}`;
+      expect(await warned({ 'better-sqlite3': '13.2.0' }, {}, tier)).toEqual([said]);
     });
 
     it('is not told of where nothing requires it', async () => {
