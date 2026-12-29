@@ -591,27 +591,36 @@ it('[fault: torn-state] a creation out of stack by itself: the next rename moves
     (fs: FsSync) => fs.symlinkSync('/z', '/d/x'),
     (fs: FsSync) => fs.mkdirSync('/d/x'),
   ];
+  // The queue of saves may run out too: its promise then rejects, and only the process hears it
+  // (vfs/opfs-drain-enqueue-out-of-stack-never-settles). Heard here; anything else fails the row.
+  const heard: unknown[] = [];
+  const hear = (error: unknown) => void heard.push(error);
+  const others = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', hear);
   // No depth is known to end between the index and the parent's list: each near the last is tried, and
   // again as the engine warms up and its frames change.
   let cut = 0;
-  for (let round = 0; round < 40 && cut === 0; round++)
-    for (const create of creations) {
-      let frames = 1000;
-      while (thrown(() => below(frames, () => {})) === null) frames += 50;
-      for (let done = false; !done; frames--) {
-        const fs = await restored([image('/d', 'dir')]);
-        // The queue of saves out of stack is not this row's: it would reject later, unheard.
-        const { scheduler } = inner(fs);
-        const { enqueue } = scheduler;
-        scheduler.enqueue = () => {};
-        done = thrown(() => below(frames, () => create(fs))) === null;
-        scheduler.enqueue = enqueue;
-        const listed = fs.readdirSync('/d').length > 0;
-        if (listed || !inner(fs).index.has('/d/x')) continue;
-        cut++;
-        rename(fs, '/d', '/q');
+  try {
+    for (let round = 0; round < 40 && cut === 0; round++)
+      for (const create of creations) {
+        let frames = 1000;
+        while (thrown(() => below(frames, () => {})) === null) frames += 50;
+        for (let done = false; !done; frames--) {
+          const fs = await restored([image('/d', 'dir')]);
+          fs.holdSaving(); // gathered, never sent
+          done = thrown(() => below(frames, () => create(fs))) === null;
+          const listed = fs.readdirSync('/d').length > 0;
+          if (listed || !inner(fs).index.has('/d/x')) continue;
+          cut++;
+          rename(fs, '/d', '/q');
+        }
       }
-    }
+    await turn();
+  } finally {
+    process.removeListener('unhandledRejection', hear);
+    for (const other of others) process.on('unhandledRejection', other);
+  }
+  for (const error of heard) expect(String(error)).toContain('call stack');
   expect(cut).toBeGreaterThan(0);
 });
 
