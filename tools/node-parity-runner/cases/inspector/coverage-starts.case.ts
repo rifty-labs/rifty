@@ -23,5 +23,6 @@ for (const [file, body] of [['i', '// hello'], ['j', ''], ['k', ';;'], ['l', '/*
 }
 for (const [file, body] of [['o', '// hello'], ['p', ' '], ['q', '#!/bin/x\\n// a']]) {
   const made = new vm.Script(body, { filename: file }); take(file); made.runInThisContext(); made.runInThisContext(); take(file);
-}`,
+}
+s.disconnect();`,
 };
