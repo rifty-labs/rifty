@@ -343,9 +343,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__over = new AbortController();
       this.__opening = true;
       if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
-      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the page, which
-      // a program copies.
-      if (opaque || (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:')) {
+      // 'wss:' too: to an HTTPS server of the project, past its TLS, or the scheme of the site, which a
+      // program copies from its page.
+      if (opaque) {
         setTimeout(() => this.__lost());
         return;
       }
