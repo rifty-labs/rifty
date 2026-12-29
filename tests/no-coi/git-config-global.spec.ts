@@ -7,6 +7,12 @@ import { expect, test } from './fixtures/test.ts';
 test('create-t3-app selects the global branch before it creates a repository (COI)', async ({
   page,
 }) => {
+  // The CLI checks for updates even in CI. Replay the registry's latest tag beside the lock.
+  await page
+    .context()
+    .route('**/-/package/create-t3-app/dist-tags', (route) =>
+      route.fulfill({ json: { latest: '7.40.0' } }),
+    );
   await page.goto(
     `http://localhost:${process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412}/unit-harness.html`,
   );
@@ -33,10 +39,12 @@ test('create-t3-app selects the global branch before it creates a repository (CO
     };
     await run('npm install --ignore-scripts');
     await run('git config --global init.defaultBranch trunk');
+    // Workbench has already initialized its starter. Inside it the CLI asks about nesting a repo.
+    const cwd = await run('pwd');
     const out = await run(
-      'node node_modules/create-t3-app/dist/index.js demo --CI --noInstall --appRouter --trpc',
+      `cd /tmp && node ${cwd}/node_modules/create-t3-app/dist/index.js demo --CI --noInstall --appRouter --trpc`,
     );
-    expect(await run('cat demo/.git/HEAD'), out).toBe('ref: refs/heads/trunk');
+    expect(await run('cat /tmp/demo/.git/HEAD'), out).toBe('ref: refs/heads/trunk');
   } finally {
     await closeOwner(page);
   }
