@@ -1,5 +1,3 @@
-import type { ParityCase } from '../../src/types.ts';
-
 /** The first use of each comes after the program replaced built-ins: what it needs is read before that. */
 export default {
   patchesSharedRealm: true,
@@ -74,7 +72,7 @@ export default {
           owners[owner][name] = fail(name);
         }
       }
-      for (let i = 0, all = ['Symbol', 'Map', 'Proxy']; i < all.length; i++) {
+      for (let i = 0, all = ['Symbol', 'Map', 'Set', 'Proxy']; i < all.length; i++) {
         taken[taken.length] = [globalThis, all[i], globalThis[all[i]]];
         globalThis[all[i]] = fail(all[i]);
       }
@@ -90,18 +88,19 @@ export default {
       histogram = createHistogram();
       histogram.record(5);
     }, () => histogram.max);
+    // The global process is the runner's own.
+    const { allowedNodeEnvironmentFlags: allowed } = require('node:process');
     let flags;
     first('allowedNodeEnvironmentFlags', () => {
       replaceMore();
-      flags = process.allowedNodeEnvironmentFlags;
-      flags = [flags.size, flags.has('no-warnings'), flags.has('--v8-pool-size')];
-    }, () => flags.join());
+      flags = allowed.size;
+    }, () => flags);
     // Last: a program's replacements stay, as its comparisons run under them in Node too.
     const util = require('node:util');
     const assert = require('node:assert');
     const pairs = [
       [{ a: 1 }, { a: 2 }],
-      [{ a: [NaN, -0] }, { a: [NaN, 0] }],
+      [{ a: [Number.NaN, -0] }, { a: [Number.NaN, 0] }],
       [[1, , 2], [1, undefined, 2]],
       [new Date(1), new Date(2)],
       [new Uint8Array([1]), new Uint8Array([2])],

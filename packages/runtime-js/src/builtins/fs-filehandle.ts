@@ -53,10 +53,12 @@ import { isView, jsViewBytes } from './view-bytes.ts';
 
 export const kRef: unique symbol = Symbol('kRef');
 export const kUnref: unique symbol = Symbol('kUnref');
+export const kRefs: unique symbol = Symbol('kRefs');
 
 const bindings: FileHandleBindings = {
   kRef,
   kUnref,
+  kRefs,
   FinalizationRegistry,
   Uint8Array,
   NotImplementedError,

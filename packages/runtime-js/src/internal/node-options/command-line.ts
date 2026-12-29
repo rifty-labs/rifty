@@ -36,7 +36,7 @@ const DELIVERED: Readonly<Record<string, readonly string[]>> = {
 const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
 
 /** A child has its parent's NODE_OPTIONS: from there `--watch` would start watchers without end (Node 24 does). */
-const WATCHES = new Set(['--watch', '--watch-path']);
+const watches = (name: string): boolean => name === '--watch' || name === '--watch-path';
 
 function read(
   args: readonly string[],
@@ -124,7 +124,7 @@ function read(
       const told = type === 'bool+' ? `--no-${name.slice(2)}` : name;
       if (asked) into.undelivered.set(told, option.missing);
       else into.undelivered.delete(told);
-    } else if ((option.support === 'gap' || (source.environment && WATCHES.has(name))) && asked)
+    } else if ((option.support === 'gap' || (source.environment && watches(name))) && asked)
       into.gap ??= token;
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });

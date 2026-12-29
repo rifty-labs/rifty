@@ -13,7 +13,7 @@ import type * as events from '../events.ts';
 import type * as fsArguments from '../fs-arguments.ts';
 import type * as fsFdIo from '../fs-fd-io.ts';
 import type * as fsFdSync from '../fs-fd-sync.ts';
-import type { kRef, kUnref } from '../fs-filehandle.ts';
+import type { kRef, kRefs, kUnref } from '../fs-filehandle.ts';
 import type * as fsIoTurn from '../fs-io-turn.ts';
 import type * as fsModes from '../fs-modes.ts';
 import type * as fsReadArguments from '../fs-read-arguments.ts';
@@ -33,6 +33,7 @@ export interface StreamClasses {
 export interface FileHandleBindings {
   readonly kRef: typeof kRef;
   readonly kUnref: typeof kUnref;
+  readonly kRefs: typeof kRefs;
   /** Taken before a program's globals. */
   readonly FinalizationRegistry: typeof globalThis.FinalizationRegistry;
   readonly Uint8Array: typeof globalThis.Uint8Array;
@@ -190,7 +191,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
   /** Node's `kReadFileBufferLength` / `kWriteFileMaxChunkSize`; `kReadFileUnknownBufferLength`. */
   const CHUNK = 512 * 1024;
   const UNKNOWN_CHUNK = 64 * 1024;
-  const kRefs = Symbol('kRefs');
+  const kRefs: typeof bindings.kRefs = bindings.kRefs;
   /** A plain `symbol`: the published d.ts stays ES2022 (`published-dts.test.ts`). */
   const asyncDispose: symbol = primordials.SymbolAsyncDispose;
 
