@@ -60,6 +60,9 @@ for (const [module, list, m] of modules) {
   const named = m.named();
   const own = new Set(Object.keys(m.def));
   lacked[module] = list.filter((name) => !own.has(name));
+  // Node's has it once \`node:crypto\` was loaded; ours at all times.
+  const links = new Set([...list, 'default', ...(module === 'constants' ? ['defaultCipherList'] : [])]);
+  for (const name of Object.keys(m.ns)) if (!links.has(name)) differ.push(\`node:\${module} \${name} (not Node's)\`);
   for (const [j, name] of list.entries()) {
     // A missing name reads undefined either way: the namespace must still carry it.
     if (!(name in m.ns)) differ.push(\`node:\${module} \${name} (not in ns)\`);

@@ -1,18 +1,15 @@
 import { createHttpBuiltins } from '@riftydev/io';
-import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
-import { nameEvalScript } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
-import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { takeBuiltinNames } from './builtin-names.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
@@ -26,13 +23,11 @@ import {
   createRequireParent,
   executeCjs,
   hasGuestHook,
-  initialiseDetachedCjsRecord,
   refuseNativeAddon,
   registeredExtension,
-  rewriteCjsSource,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
-import { ModuleLoadError } from './errors.ts';
+import { finishLinkError } from './esm-job-linker.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
@@ -41,7 +36,7 @@ import { createLoaderHooks } from './hooked-loading-file.ts';
 import type { HookedLoadingSeams } from './hooked-loading.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { parseJsonModule } from './json-module.ts';
+import { importedJsonDeps, parseJsonModule } from './json-module.ts';
 import { loadBuiltinOrThrow } from './load-builtin.ts';
 import type {
   ModuleLoader,
@@ -69,10 +64,9 @@ import {
 import { createLoaderModule } from './module-binding.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
-import { nodeEvalModule } from './node-eval-module.ts';
-import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
+import { createNodeEvalRuns } from './node-eval-run.ts';
+import { type CjsModule, ModuleRegistry } from './registry.ts';
 import { type RequireResolveSeams, createAsked, createRequireResolve } from './require-resolve.ts';
 import {
   type ModuleAnalysisLookup,
@@ -86,7 +80,6 @@ import {
 } from './resolved-module-read.ts';
 import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 import { type ResolvedModule, createResolver } from './resolver.ts';
-import { rewriteScript } from './script-rewrite.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import {
   compiledTypeScript,
@@ -100,9 +93,6 @@ export type { ModuleLoader, ModuleLoaderOptions, NodeEvalScriptRunner } from './
 export type { PathAliases } from './resolver.ts';
 
 const STUB_FROM_FILE_DEFAULT = '/__entry__';
-// biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
-const indirectEvalPrimordial = globalThis.eval;
-const objectDefinePropertyPrimordial = Object.defineProperty;
 const objectHasOwnPrimordial = Object.hasOwn;
 
 export { projectNodeEvalError };
@@ -380,6 +370,7 @@ function createModuleLoaderCore(
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
     const own = { ...deps, registry: target };
+    if (resolved.hooked === undefined && resolved.kind === 'json') return importedJsonDeps(own);
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
@@ -506,7 +497,15 @@ function createModuleLoaderCore(
       }
       refuseImportFormat(resolved);
       if (resolved.kind === 'esm') {
-        return executeEsm(resolved, { ...deps });
+        const loading = executeEsm(resolved, { ...deps });
+        // The turns `return loading` takes.
+        await undefined;
+        try {
+          return await loading;
+        } catch (error) {
+          finishLinkError(error);
+          throw error;
+        }
       }
       return cjsInterop.importCjs(resolved, importedRun(resolved));
     },
@@ -713,50 +712,7 @@ function createModuleLoaderCore(
 
   return {
     loader,
-    runNodeEvalScript(source, name = '[eval]', imports = false) {
-      const filename = joinPath(cwd, name);
-      const record = createModuleRecord(name, 'cjs');
-      const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
-      const require = makeRequire(filename, moduleObject);
-      installNodeEvalCjsBindings(moduleObject, require, name);
-      let rewritten: ReturnType<typeof rewriteCjsSource> = { source, shifts: [] };
-      try {
-        rewritten = imports
-          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
-          : rewriteScript(source);
-      } catch (error) {
-        // No script: V8 words it.
-        if (!(error instanceof ModuleLoadError)) throw error;
-      }
-      if (rewritten.source.includes(NODE_EVAL_IMPORT))
-        objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
-          value: createDynamicImport(filename, deps),
-          configurable: true,
-        });
-      const url = nameEvalScript(name, source, rewritten.shifts);
-      const turn = openTurn();
-      let returned = false;
-      try {
-        const result = callNoting(
-          indirectEvalPrimordial,
-          globalThis,
-          `${rewritten.source}\n//# sourceURL=${url}`,
-        );
-        returned = true;
-        return result;
-      } finally {
-        closeTurn(turn, returned);
-      }
-    },
-    importNodeEvalModule(source) {
-      importStarted();
-      const resolved = nodeEvalModule(source);
-      // As a file's: the preloads' ticks are ahead of the module.
-      const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
-      const settled = trackEsmEntry(resolved);
-      void loaded.then(settled, settled);
-      return loaded.finally(importSettled);
-    },
+    ...createNodeEvalRuns({ cwd, deps, makeRequire, trackEsmEntry }),
   };
 }
 

@@ -705,6 +705,5 @@ const net = /* @__PURE__ */ (() =>
     isIPv6,
     Server,
     Socket,
-    HttpFramedSocket,
   }))();
 export default net;

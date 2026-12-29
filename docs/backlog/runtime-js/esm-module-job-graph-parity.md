@@ -24,12 +24,9 @@ only, no test) match Node (`esm-job-regressions.test.ts`, parity
 
 Residuals:
 
-2. Link-error text: one message for every cause
-   (`esm-job-linker.ts:147-155`). Node: missing export names the request
-   specifier (rifty: absolute id + `(imported by …)`); ambiguity →
-   `contains conflicting star exports for name 'x'`; re-export-only cycle →
-   `Detected cycle while resolving name 'x' in './b.mjs'` (rifty returns
-   `null` at `:100`). TDZ `ReferenceError` names the export key
+2. Link-error text of a re-export-only cycle: Node
+   `Detected cycle while resolving name 'x' in './b.mjs'`, rifty its
+   missing-export text (`resolveLinkedExport` returns `null`). TDZ `ReferenceError` names the export key
    (`esm-job-state.ts:283`) or, for a source ES module, the exporter's local
    via its slot getter (`esm-declaration-plan.ts:195`; `export { loc as t }` →
    `'loc'`, 2026-12-09) where Node names the

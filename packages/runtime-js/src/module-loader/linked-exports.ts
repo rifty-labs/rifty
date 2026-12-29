@@ -88,22 +88,6 @@ export class LinkedExportGraph {
     return binding(`non-esm:${moduleKey(resolved)}:${imported}`);
   }
 
-  /** Where V8 throws for a missing name: past every module that only hands it on by name. */
-  originOf(from: EsmJob, first: Request): [EsmJob, Request] {
-    const seen = new Set<Request>();
-    let job = from;
-    let asked = first;
-    while (!seen.has(asked)) {
-      seen.add(asked);
-      const child = this.dependency(job, asked.specifier)?.job;
-      const next = child && this.#index(child).exports.get(asked.imported);
-      if (!next || !('specifier' in next)) return [job, asked];
-      job = child;
-      asked = next;
-    }
-    return [from, first];
-  }
-
   /** Spec ResolveExport: what `import { name }` gets. */
   #resolve(job: EsmJob, name: string, asked: Map<EsmJob, Set<string>>): ExportResolution {
     const named = this.#tables.get(job)?.names.get(name);

@@ -312,7 +312,6 @@ export function tracingChannel(
 
 const diagnosticsChannel = {
   Channel,
-  TracingChannel,
   channel,
   hasSubscribers,
   subscribe,

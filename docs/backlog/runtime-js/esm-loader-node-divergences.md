@@ -24,10 +24,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   returns a plain object with getters, not the namespace (it prints as Node's since ADR-0663).
 - `Object.keys(namespace of a CommonJS module)`: `default,module.exports,b,a,__esModule`; Node sorts
   (`__esModule,a,b,default,module.exports`). Same constructor as `builtin-esm-namespace-key-order`.
-- `import * as j from './x.json' with { type: 'json' }`: keys `default` and each top-level key, so
-  `import { k } from` a JSON file loads; Node: `default` only (a named import is a SyntaxError).
-- `import` of a `.json` under a guest's `require.extensions['.json']` gives what the hook set; Node reads
-  the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
   `loader.ts` `importNodeEvalModule`, its comment says otherwise).
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
@@ -59,6 +55,17 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
 - a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
+- `import()` of a module that did not link, again: a new error, and it loads once its file is mended; Node keeps the first error.
+- a CommonJS file an ES graph imports is in `require.cache` from its run on, after the graph's JSON; Node has it there from
+  linking, `loaded` false, in the graph's order (PR #1901 review, 2026-12-28, live Node v24.16.0; both).
+- JSON that `import()` asks for while `require` still loads it (from a program's `require.extensions['.json']`): what the
+  hook gives, or `NotImplementedError` when the hook throws; Node reads the file itself and puts that in `require.cache`.
+- a missing name met in a cycle through `export *`: the asker is named (`import { x } from './b.mjs'`); Node names the
+  re-export it ends at (`a.mjs`: `export { x } from './empty.mjs'; import './b.mjs'`, `b.mjs`: `export * from './a.mjs'`).
+- the `stack` of an `import()` that does not link holds two frames of the loader, Node's three: under a finite
+  `Error.stackTraceLimit` one frame more of the program is seen.
+- a file named `.json` (no extension, so code): a `load` hook sees the format `json`; Node `commonjs`, `null` in the
+  context (these four: PR #1901 review, 2026-12-28, live Node v24.16.0).
 - a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
   caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).
@@ -187,9 +194,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `Module._preloadModules` and a parent whose `filename` is a directory say `<dir>/[module]` (Node `<cwd>/`,
   that `filename`): `module-binding.ts` `resolveModuleFilename`; `import.meta.resolve(x, parentUrl)` says the
   parent's directory (Node: its file); `createRequire('/a/../b.js')` is not normalized.
-- texts: missing named export
-  (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
-  missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
+- texts: `ERR_REQUIRE_ASYNC_MODULE` (path instead of
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`, `'node:fs?x'`) is `MODULE_NOT_FOUND`,
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
   `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle

@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: "A name a `node:*` module lacks reads `undefined`, and a named import of it links: neither a value nor a refusal"
+title: "A name Node has and rifty's `node:*` module lacks reads `undefined`: neither a value nor a refusal"
 created: 2026-12-27
 why: "the program goes on with `undefined` and fails elsewhere, or takes another branch: Vitest 3 died in tinypool with `Right-hand side of 'instanceof' is not an object`, because `import { MessagePort } from 'node:worker_threads'` was `undefined` and nothing said so"
 sources: [docs/adr/runtime-js/0443-named-loud-builtin-members-for-linked-unsuppliable-edges.md, docs/public/compat/modules.md]
@@ -10,13 +10,9 @@ code: [packages/runtime-js/src/builtins/loud-members.ts, packages/runtime-js/src
 
 ## Context
 
-Two cases (manager's split, 2026-12-27):
-
-1. Node has no such name either. Node: `SyntaxError: The requested module 'node:worker_threads' does
-   not provide an export named 'nope'` before the program runs. rifty: the import is `undefined`.
-2. Node has it, rifty does not. The import links and must go on linking (a package that never uses
-   the name works); its use must be `NotImplementedError('<module>.<name>')`, as `loud-members.ts`
-   does for the few it lists.
+Node has it, rifty does not. The import links and must go on linking (a package that never uses the
+name works); its use must be `NotImplementedError('<module>.<name>')`, as `loud-members.ts` does for
+the few it lists. (A name Node lacks too is Node's `SyntaxError` at link, ADR-0623 2026-12-28.)
 
 Measured on the COI Workbench, `main` 448283f794 with this item's PR: every
 `Object.getOwnPropertyNames(require(id))` of Node 24.16.0 (`_*`, `node:test`, `node:sea` left out) read
@@ -57,7 +53,6 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 - A refusal at the read or at the use? A property read is how packages detect a feature
   (`if (crypto.setFips)`), so a stand-in changes their branch: `typeof` says `function`. Constants
   (`dns.NODATA`) and data (`module.globalPaths`) have real values and need no refusal.
-- Case 1 at link time: does any installed package import a name Node lacks and work today?
 
 ## Next
 

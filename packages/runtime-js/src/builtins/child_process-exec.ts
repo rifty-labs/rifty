@@ -621,7 +621,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           clearInterval: localClearInterval,
           setImmediate: localSetImmediate,
           clearImmediate,
-          queueMicrotask: enqueueMicrotask,
           get promises() {
             return timersPromises;
           },

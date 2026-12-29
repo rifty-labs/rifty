@@ -59,6 +59,8 @@ function members(): Members {
 
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => members().cluster.cluster();
+export const missingExportError: Members['missingExportError'] = (...asked) =>
+  members().missingExportError(...asked);
 
 /**
  * `names` of what `take` finds in the file, functions one factory call hands out: each the function itself for all a program
