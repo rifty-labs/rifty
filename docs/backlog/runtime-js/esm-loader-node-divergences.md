@@ -191,9 +191,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `Module._preloadModules` and a parent whose `filename` is a directory say `<dir>/[module]` (Node `<cwd>/`,
   that `filename`): `module-binding.ts` `resolveModuleFilename`; `import.meta.resolve(x, parentUrl)` says the
   parent's directory (Node: its file); `createRequire('/a/../b.js')` is not normalized.
-- texts: missing named export
-  (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
-  missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
+- texts: `ERR_REQUIRE_ASYNC_MODULE` (path instead of
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`, `'node:fs?x'`) is `MODULE_NOT_FOUND`,
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
   `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle

@@ -7,6 +7,7 @@ import {
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
 import { type ExportBinding, LinkedExportGraph, type Request } from './linked-exports.ts';
+import { missingExport } from './missing-export.ts';
 import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
@@ -44,24 +45,19 @@ export function collectLinkedJobs(
   }
 }
 
-function linkedExportSyntaxError(
-  importer: EsmJob,
-  imported: string,
-  sourceId: string,
-): SyntaxError {
-  return new SyntaxError(
-    `The requested module '${sourceId}' does not provide an export named '${imported}' (imported by ${importer.resolved.id})`,
-  );
-}
-
 /** Every name a module asks of another, its dependencies' first: whose failure V8 tells. */
-function checkNames(job: EsmJob, graph: LinkedExportGraph, unchecked: Set<EsmJob>): void {
+function checkNames(
+  root: EsmJob,
+  graph: LinkedExportGraph,
+  unchecked: Set<EsmJob>,
+  job = root,
+): void {
   if (!unchecked.delete(job)) return;
   const { prepared } = job;
   if (!prepared) return;
   for (const { specifier } of prepared.dependencies) {
     const child = graph.dependency(job, specifier)?.job;
-    if (child) checkNames(child, graph, unchecked);
+    if (child) checkNames(root, graph, unchecked, child);
   }
   const { importBindings, namedReexports } = prepared.transformed.linkedExports;
   const missing = (request: Request): boolean => {
@@ -76,9 +72,8 @@ function checkNames(job: EsmJob, graph: LinkedExportGraph, unchecked: Set<EsmJob
   }
   const refused = first ?? namedReexports.find(missing);
   if (!refused) return;
-  const [origin, { specifier, imported }] = graph.originOf(job, refused);
-  const source = graph.dependency(origin, specifier);
-  throw linkedExportSyntaxError(origin, imported, source?.resolved.id ?? specifier);
+  const conflicting = graph.resolveRequest(job, refused) === AMBIGUOUS_EXPORT;
+  throw missingExport(root, ...graph.originOf(job, refused), conflicting);
 }
 
 /** How an export reads what its name stands for; none: nothing is loaded there. */

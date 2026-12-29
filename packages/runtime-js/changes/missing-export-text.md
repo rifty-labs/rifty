@@ -1,0 +1,2 @@
+- An import of a name nobody exports fails with Node's words: the specifier as written, conflicting `export *` told apart, the advice for a CommonJS file; the file, the line and `^` under the name stand above, in `stack` and in the fatal report. It said an absolute path and `(imported by …)`.
+- `child.exitCode` and `child.signalCode` are the program's to write, as in Node: they were getters, and an assignment threw in strict code (mocha's own tests).

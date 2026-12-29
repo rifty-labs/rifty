@@ -106,7 +106,9 @@ export class ChildProcess extends EventEmitter {
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
-  /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
+  /** Set as 'exit' is reported, not when the handle dies; Node's own fields, the program's to write. */
+  exitCode: number | null = null;
+  signalCode: string | null = null;
   #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
    * events; a same-realm child answers by `'parentMessage'`. `'reported'`: its end reached the parent. */
@@ -128,14 +130,12 @@ export class ChildProcess extends EventEmitter {
     // No pid, pipes, lifecycle events or process keeping the parent alive.
     if (args.length !== 4 || args[0] !== childStart) {
       WorkerReference.dispose(this.#reference);
-      for (const key of ['spawnfile', 'exitCode', 'signalCode']) {
-        Object.defineProperty(this, key, {
-          value: null,
-          writable: true,
-          configurable: true,
-          enumerable: true,
-        });
-      }
+      Object.defineProperty(this, 'spawnfile', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
       return;
     }
     const [, handle, ipc, streams] = args;
@@ -217,8 +217,11 @@ export class ChildProcess extends EventEmitter {
         this.#releaseKeepalive();
       }
       if (closed === null || closed.silent) return;
-      const { code, signal } = closed;
-      closed = { code, signal, silent: true };
+      closed.silent = true;
+      // Node tells the fields, a program's own values too.
+      const { code, signal } = this.#status
+        ? { code: this.exitCode, signal: this.signalCode }
+        : closed;
       if (handle.kind === 'same-realm') {
         if (parentEnded()) release();
         else terminal(() => publish('close', code, signal), true);
@@ -238,12 +241,14 @@ export class ChildProcess extends EventEmitter {
       // tick must not synthesize spawn after disconnect.
       if (!this.#spawned && (!receiver || ipc === null)) inline(() => this.#announceSpawn());
       this.#status = { code: code as number | null, signal: signal as string | null };
+      if (signal) this.signalCode = this.#status.signal;
+      else this.exitCode = this.#status.code;
       if (receiver && parentEnded()) destroyStdin.call(streams.stdin);
       else streams.stdin.destroy();
       // The parent has no end of a pipe it does not expose: nothing to wait for.
       if (orphans()) pipes.forEach((pipe, i) => !streams.expose[i + 1] && open.delete(pipe));
       // A throw interrupts Node's exit listener before maybeClose.
-      if (publish('exit', code, signal) || !this.#receiver) settle('exit');
+      if (publish('exit', this.exitCode, this.signalCode) || !this.#receiver) settle('exit');
     };
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
@@ -490,12 +495,6 @@ export class ChildProcess extends EventEmitter {
     this.#reference.unref();
   }
 
-  get exitCode(): number | null {
-    return this.#status?.code ?? null;
-  }
-  get signalCode(): string | null {
-    return this.#status?.signal ?? null;
-  }
   /** Per-ADR-0019: cwd is owned by the kernel record. */
   get cwd(): string | undefined {
     return this.handle?.cwd;

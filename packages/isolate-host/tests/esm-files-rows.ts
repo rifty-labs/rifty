@@ -217,21 +217,6 @@ console.log(keys(rns), keys(es), esd, keys(me), keys(tr), tr.bar, tr.baz);
     },
     entry: 'main.mjs',
     compare: 'fatal',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          "SyntaxError: Named export 'c' not found. The requested module './c.cjs' is a CommonJS module, which may not support all module.exports as named exports.",
-      },
-      guest: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          "SyntaxError: The requested module '/workspace/c.cjs' does not provide an export named 'c' (imported by /workspace/main.mjs)",
-      },
-    },
   },
   {
     name: 'import() from an ES module and from CommonJS; JSON with { type: "json" }',
@@ -694,21 +679,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'fatal',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          "SyntaxError: The requested module './m.mjs' does not provide an export named 'nope'",
-      },
-      guest: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          "SyntaxError: The requested module '/workspace/m.mjs' does not provide an export named 'nope' (imported by /workspace/main.mjs)",
-      },
-    },
   },
   {
     name: 'a throw at the top level',

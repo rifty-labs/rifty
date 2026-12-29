@@ -166,9 +166,17 @@ export function messageOf(error: object): string {
 export const caretAt = (line: string, at: number): string =>
   line.slice(0, Math.min(at, 1020)).replace(/[^\t]/g, ' ') + (at < 1020 ? '^' : '');
 
+const given = new WeakMap<object, string>();
+/** The place of an error no script threw. */
+export function setFatalSource(error: object, source: string): void {
+  given.set(error, source);
+}
+
 /** As Node writes it, the last line feed too; empty where the place is not known. */
 export function fatalSource(error: unknown): string {
   try {
+    const source = given.get(error as object);
+    if (source !== undefined) return source;
     return sourceAbove(error);
   } catch {
     return '';

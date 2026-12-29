@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** A name nobody exports fails the link, also where a module only hands it on, and the file is the one without it. */
+/** A name nobody exports fails the link, also where a module only hands it on, and the file is the one without it; the whole text, with the place above. */
 export default {
   setup: {
     files: {
@@ -38,16 +38,27 @@ export default {
         "export * from './ns-a.mjs'; export * from './ns-b.mjs'; export * from './ns-c.mjs'; export * from './ns-d.mjs'; export const own = 1;",
       'ns-esm.mjs': "import { z } from './ns-all.mjs';",
       'ns-cjs.mjs': "import { c } from './ns-all.mjs';",
+      'default.mjs': "import def from './b.mjs';",
+      'lines.mjs': "import { x,\n\tmissing as y } from './b.cjs';",
+      'cjs-names.mjs': "import d, { x as y, missing as z } from './b.cjs';",
+      'cjs-string.mjs': `export { missing as 'a b' } from './b.cjs';`,
+      'cjs-child.mjs': "import './from-cjs.mjs';",
+      'cjs-both.mjs': "import './b.cjs'; import './from-cjs.mjs';",
+      'json.mjs': "import { nope } from './j.json' with { type: 'json' };",
+      'j.json': '{"a":1}',
+      'query.mjs': "import { q } from './b.mjs?x=1#h';",
+      'late.mjs':
+        "#!/usr/bin/env node\n/* a */ import { x } from './b.mjs'; import { 'no name' as n } from './b.mjs';",
       'good.mjs': "import { x } from './star-mid.mjs'; export default x;",
     },
   },
   code: `
+const shown = ({ stack }) => stack.split('\\n    at ')[0].replace(/^file:.*[/]/, '<dir>/');
 (async () => {
-  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'by-local', 'circle', 'circle-far', 'ns-all', 'ns-esm', 'ns-cjs', 'good']) {
+  for (const file of ['from-esm', 'from-cjs', 'disputed', 'through', 'through-star', 'through-local', 'two-files', 'two-kinds', 'two-children', 'by-local', 'circle', 'circle-far', 'ns-all', 'ns-esm', 'ns-cjs', 'default', 'lines', 'cjs-names', 'cjs-string', 'cjs-child', 'cjs-both', 'json', 'query', 'late', 'good']) {
     try { console.log(file, Object.keys(await import('./' + file + '.mjs')).join()); }
     catch (error) {
-      const [, asked] = /module '(?:.*[/])?([^'/]+)'/.exec(error.message) ?? [];
-      console.log(file, error.name, asked, /(?:name|named|export) '(\\w+)'/.exec(error.message)?.[1]);
+      console.log(file, JSON.stringify(error.message), shown(error));
     }
   }
 })();

@@ -50,14 +50,20 @@ describe('an ES module is one per URL under hooks', () => {
     expect((await get('?1')).t).not.toBe(one.t);
   });
 
-  it('a missing export names its importer by path, as without hooks', async () => {
+  it('a missing export shows its importer by URL, as without hooks', async () => {
     const loader = load({
       '/main.mjs': `${HOOKS}${PASS}export const run = () => import('./z.mjs?q');`,
       '/z.mjs': "import { bad } from './x.mjs'; bad;",
       '/x.mjs': '',
     });
     const { run } = (await loader.import('./main.mjs')) as { run: () => Promise<unknown> };
-    await expect(run()).rejects.toThrow('(imported by /z.mjs)');
+    const error = await run().catch((thrown: unknown) => thrown as Error);
+    expect((error as Error).stack?.split('\n').slice(0, 4)).toEqual([
+      'file:///z.mjs?q:1',
+      "import { bad } from './x.mjs'; bad;",
+      '         ^^^',
+      "SyntaxError: The requested module './x.mjs' does not provide an export named 'bad'",
+    ]);
   });
 });
 
