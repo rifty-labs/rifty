@@ -117,14 +117,17 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
 
 ## Corrections
 
-- 2026-12-29: the cache no longer decides whether a program gets its package. Superseded: «Gate the mount on this version's
-  subtree in the full persistence ledger», «Before download, persist the empty version directory», «Only delivery gates on
-  private cache failures in the full ledger», and publication waiting for the disk.
-  - Why: `flush()` answers after 30 s without a settled write while the write goes on (ADR-0358). On a busy persistent
-    project (`pnpm install` of Excalidraw) delivery took that for a failure, deleted the verified package and `esbuild`'s
-    postinstall ended the install with 1.
-  - A root is released once it is verified and written to the owner's store. The disk follows. The next session verifies every
-    file against the record, as before, and downloads what is missing or torn again.
-  - A refused write (quota) stays in the project's full ledger, as any file's. Without COI programs' receipts leave the
-    private cache out, as before.
-  - Rejected: to wait while the disk moves. It needs a second watchdog and still ties a program to a cache.
+- 2026-12-29: a write still going on past its report time is not a refusal. `flush()` lists it among the failures after 30 s
+  (ADR-0358). On a busy persistent project (`pnpm install` of Excalidraw) delivery took that for one, deleted the verified
+  package, and `esbuild`'s postinstall ended the install with 1. «Gate the mount on this version's subtree in the full
+  persistence ledger» now has three answers.
+  - Saved: as before.
+  - Unsettled (`PersistFailure.unsettled`): the package is given, its cache lands behind it. A page that ends first leaves no
+    receipt or a tree that does not match it, and the next session downloads again.
+  - Refused: as before, with the disk's reason in the error. The version is deleted, which takes it from the report and from
+    the project's next batches.
+  - Refused after the package was given: deleted too. A program finds missing what it had not read yet; the next request asks
+    again. Left in place, one refused cache closed the project at the user's first edit, and a cache too big for the disk kept
+    small files out of the batches it was carried in.
+  - Rejected: to give the package with the disk full. It needs a store beside the disk.
+

@@ -10,10 +10,16 @@ import { Semaphore } from './utils/semaphore.ts';
 export { BROWSER_TWINS };
 type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
+export type TwinSave = 'saved' | 'unsettled' | { readonly refused: string };
+
 interface Delivery {
   readonly host?: FetchHost;
   readonly fs: FsSync;
   readonly cachePrefix: string;
+  /** What the disk says of `dir`: saved; still being written past the report's time; or refused, and why. */
+  readonly flush: (dir: string) => Promise<TwinSave>;
+  /** All written so far has really settled, however long it takes. */
+  readonly settled?: (() => Promise<void>) | undefined;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -152,14 +158,24 @@ export interface TwinDelivery {
 }
 
 export function createTwinDelivery(options: Delivery): TwinDelivery {
-  const { fs, cachePrefix } = options;
+  const { fs, flush, cachePrefix } = options;
   const { AbortController } = options.host ?? globalThis;
   const session = new AbortController();
   // A lock can request many different versions. Same fetch concurrency as the installer's.
   const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  async function provide(rule: TwinCatalogueEntry, version: string) {
+  const refusal = (said: TwinSave) =>
+    typeof said === 'object' ? Error(`twin cache persistence failed: ${said.refused}`) : null;
+  // The program has its package. A refusal that comes only now goes from the project's report and from
+  // its next writes with the cache itself; what a program has not read yet it finds missing.
+  async function follow(key: string, dir: string) {
+    await options.settled?.();
+    if (session.signal.aborted || !refusal(await flush(dir)) || session.signal.aborted) return;
+    roots.delete(key);
+    resetVersion(fs, dir);
+  }
+  async function provide(key: string, rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
     const scope = await computeIntegrity(
       encode.encode(options.registryKey),
@@ -168,9 +184,11 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(options, dir, rule, version))) {
+    if (!(await verified(options, dir, rule, version)) || refusal(await flush(dir))) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
+      const full = refusal(await flush(dir));
+      if (full) throw full;
       const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
@@ -184,6 +202,14 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         fs.writeFileSync(`${root}/${path}`, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
+      const said = await flush(dir);
+      const refused = refusal(said);
+      if (refused) {
+        resetVersion(fs, dir);
+        await flush(dir);
+        throw refused;
+      }
+      if (said === 'unsettled') void follow(key, dir);
     }
     session.signal.throwIfAborted();
     return root;
@@ -205,7 +231,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     let pending = roots.get(key);
     if (!pending) {
       pending = slots
-        .run(() => provide(rule, version))
+        .run(() => provide(key, rule, version))
         .catch((error) => {
           roots.delete(key);
           throw error;

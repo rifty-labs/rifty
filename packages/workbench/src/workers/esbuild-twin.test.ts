@@ -28,7 +28,13 @@ it.each(['0.28.0', '0.28.2'])(
   'the esbuild@%s launcher asks for the exact twin before npm writes a lock',
   async (version) => {
     const fs = fixture(version);
-    const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => undefined);
+    const prepare = createTwinPreparation(
+      fs,
+      fs,
+      TWIN_CACHE_PREFIX,
+      async () => undefined,
+      () => undefined,
+    );
     const ready = await prepare(packageRoot, bin, { name: 'esbuild', version });
     const loader = createModuleLoader(fs, {
       cwd: packageRoot,
@@ -80,8 +86,12 @@ it.each([false, true])(
     const origin = 'https://registry.test';
     const base = 'https://proxy.test/npm';
     const dist = { integrity: await computeIntegrity(bytes), tarball: `${origin}/esbuild.tgz` };
-    const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () =>
-      JSON.stringify({ origin, base }),
+    const prepare = createTwinPreparation(
+      fs,
+      fs,
+      TWIN_CACHE_PREFIX,
+      async () => undefined,
+      () => JSON.stringify({ origin, base }),
     );
     let online = false;
     let requests = 0;
@@ -132,7 +142,13 @@ it('keeps local entries executable even outside the catalogue range', async () =
 it.each([false, true])('replaces the admitted installer main (twin hints %s)', async (hinted) => {
   const version = '0.28.2';
   const fs = fixture(version);
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => undefined);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => undefined,
+  );
   const ready = hinted
     ? await prepare(packageRoot, bin, { name: 'esbuild', version })
     : { catalogue: [], results: [] };

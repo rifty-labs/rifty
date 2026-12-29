@@ -105,7 +105,13 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
     [script]: 'throw Error("unexpected native load")',
     [`${root}/nested/dist/native.js`]: 'module.exports=42',
   });
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => undefined);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => undefined,
+  );
   const loader = async (cwd: string) =>
     createModuleLoader(fs, { cwd, twinSubstitution: await invocationTwins(await prepare(cwd)) });
   const active = await loader('/app');
@@ -141,7 +147,13 @@ it('only a fresh child load, consumption or a changed lock retries delivery', as
     origin: 'https://registry.test',
     base: 'https://proxy.test/npm',
   });
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => config);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => config,
+  );
   let attempts = 0;
   vi.stubGlobal('fetch', async () => {
     attempts++;
@@ -193,8 +205,12 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
     ),
   );
   const integrity = await computeIntegrity(bytes);
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () =>
-    JSON.stringify({ origin, base }),
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => JSON.stringify({ origin, base }),
   );
   let attempts = 0;
   let held!: () => void;
@@ -297,7 +313,13 @@ it('discovers a directory main and a linked entry from the main file’s real di
   fs.symlinkSync('/ss/app/sub/main.js', '/ss/start.js');
   fs.symlinkSync('/ss/app/sub', '/alias');
   const view = linkView(fs);
-  const prepare = createTwinPreparation(view, fs, TWIN_CACHE_PREFIX, () => undefined);
+  const prepare = createTwinPreparation(
+    view,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => undefined,
+  );
   for (const entry of ['app', 'start.js', 'app/sub/main.js']) {
     const path = `/ss/${entry}`;
     expect(
@@ -346,7 +368,13 @@ function rollupProject() {
       packages: { 'node_modules/rollup': { version: child.version } },
     }),
   });
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => config);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => config,
+  );
   return { fs, child, prepare };
 }
 
@@ -444,7 +472,13 @@ it('an ordinary main still costs two main stats and one source read plus failed 
   const { stats, reads } = fs;
   const file = '/ss/app/main.js';
   fs.loadFixture({ [file]: 'module.exports=42' });
-  const prepare = createTwinPreparation(linkView(fs), fs, TWIN_CACHE_PREFIX, () => undefined);
+  const prepare = createTwinPreparation(
+    linkView(fs),
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => undefined,
+  );
   const loader = createModuleLoader(fs, {
     cwd: '/ss',
     twinSubstitution: await invocationTwins(await prepare('/ss', file)),
@@ -509,7 +543,13 @@ it('one physical hidden lock retains its failure through linked and direct launc
     origin: 'https://registry.test',
     base: 'https://proxy.test/npm',
   });
-  const prepare = createTwinPreparation(linkView(fs), fs, TWIN_CACHE_PREFIX, () => config);
+  const prepare = createTwinPreparation(
+    linkView(fs),
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => config,
+  );
   let hits = 0;
   vi.stubGlobal('fetch', async () => {
     hits++;
@@ -550,7 +590,14 @@ it('owner deadlines survive installed guest timers without holding the parent lo
   const before = activeRefs();
   installTimerGlobals();
   const host = captureTwinHost(platform);
-  const prepare = createTwinPreparation(fs, fs, TWIN_CACHE_PREFIX, () => config, host);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => config,
+    host,
+  );
   const handler = childTwinHandler(prepare, host);
   try {
     const route = { callerPid: 1 };

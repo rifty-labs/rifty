@@ -8,6 +8,7 @@ import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/interna
 import { TWIN_PREFIX, contains, guestPrivateRoot } from './guest-layout.ts';
 import { chain } from './maybe-sync.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
+import { twinSave } from './twin-save.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const twinPrefix = (root: string) => normalizePath(`${dirname(root)}/${TWIN_PREFIX}`);
@@ -99,6 +100,8 @@ export function installProjectTwins(
       createTwinDelivery({
         fs: authority,
         cachePrefix: twinPrefix(projectRoot),
+        flush: async (dir) => twinSave(await authority.flush(), (path) => contains(dir, path)),
+        settled: () => authority.fence?.() ?? Promise.resolve(),
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),
       }),
