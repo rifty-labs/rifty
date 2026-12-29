@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, untrack } from 'solid-js';
+import { For, Show, createEffect, createSignal, onMount, untrack } from 'solid-js';
 import { Icon } from '../components/icons.tsx';
 import { type ChatModel, type ChatSettings, newModel, readCatalog } from './settings.ts';
 
@@ -11,6 +11,8 @@ export function CatalogSettings(props: {
 }) {
   const [catalogText, setCatalogText] = createSignal(JSON.stringify(props.value.models, null, 2));
   const [error, setError] = createSignal('');
+  let endpoint!: HTMLInputElement;
+  onMount(() => endpoint.focus({ preventScroll: true }));
   // Catalog parsed from the textarea: its exact text stays; other sources re-serialize.
   let typed: readonly ChatModel[] | undefined;
   createEffect(() => {
@@ -98,6 +100,7 @@ export function CatalogSettings(props: {
             Base URL <small>Required</small>
           </span>
           <input
+            ref={endpoint}
             aria-label="Base URL"
             value={selected().baseUrl}
             onInput={(event) => changeModel('baseUrl', event.currentTarget.value)}

@@ -1547,7 +1547,12 @@ export function App(props: AppProps) {
         saveDisabled={projectAdmissionBlocked()}
         sessionOnly={storageMode() === 'memory'}
         hasProject={!!bound()}
-        views={hasPreview() && layout.mode() !== 'terminal' && <WorkspaceViews layout={layout} />}
+        views={
+          hasPreview() &&
+          layout.mode() !== 'terminal' && (
+            <WorkspaceViews layout={layout} focusEditor={() => editorApi?.focus()} />
+          )
+        }
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
         port={activePreview()?.port}
@@ -1763,13 +1768,7 @@ export function App(props: AppProps) {
           onExport={() => void exportArchive()}
           onStop={showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined}
           exportDisabled={archiveBlocked()}
-          exportTitle={
-            projectAdmissionBlocked()
-              ? 'Export is unavailable until the workspace is ready.'
-              : archiveBlocked()
-                ? 'Stop the project and its servers to export the workspace.'
-                : 'Download the editable workspace as a .json archive'
-          }
+          exportTitle={projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined}
           gitBranch={scmSnapshot().branch}
           onGit={() => selectSidebarView('scm')}
           onTerminal={() => {

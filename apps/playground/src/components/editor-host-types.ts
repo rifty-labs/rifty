@@ -54,6 +54,7 @@ export interface EditorApi {
    * loaded (check:arch pins the seam).
    */
   readonly monaco: typeof monaco;
+  focus(): void;
   openFile(path: string, options?: EditorOpenFileOptions): void;
   openInitialFiles(paths: readonly string[]): void;
   openWorkingDiff(input: EditorWorkingDiffInput): void;

@@ -60,16 +60,21 @@ function ChatShell(props: {
   );
 }
 
-export function ChatPanelSlot(props: ChatPanelProps) {
+export function ChatPanelSlot(props: Omit<ChatPanelProps, 'openedFrom'>) {
+  const openedFrom = document.activeElement;
+  function close() {
+    props.onClose();
+    if (openedFrom instanceof HTMLElement) openedFrom.focus({ preventScroll: true });
+  }
   return (
     <Suspense
       fallback={
-        <ChatShell status="loading" onClose={props.onClose}>
+        <ChatShell status="loading" onClose={close}>
           <p class="rf-ai__notice">Loading chat…</p>
         </ChatShell>
       }
     >
-      <AiChatPanel {...props} />
+      <AiChatPanel {...props} openedFrom={openedFrom} onClose={close} />
     </Suspense>
   );
 }

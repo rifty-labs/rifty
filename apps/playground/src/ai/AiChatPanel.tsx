@@ -9,7 +9,7 @@ import {
   createAgentTranscript,
   reduceAgentTranscript,
 } from '@riftydev/agent';
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { Icon } from '../components/icons.tsx';
 import { downloadBlob } from '../glue/download.ts';
@@ -99,7 +99,11 @@ function transcriptNotice(
 }
 
 export function AiChatPanel(
-  props: PlaygroundAgentOptions & { readonly onClose: () => void; onFileEdited(): void },
+  props: PlaygroundAgentOptions & {
+    readonly openedFrom: Element | null;
+    readonly onClose: () => void;
+    onFileEdited(): void;
+  },
 ) {
   const [settings, setSettings] = createSignal(loadSettings());
   const [draft, setDraft] = createSignal<ChatSettings>({ ...settings() });
@@ -126,6 +130,10 @@ export function AiChatPanel(
   let alive = true;
   let taskId: string | undefined;
   let list: HTMLDivElement | undefined;
+  let message!: HTMLTextAreaElement;
+  onMount(() => {
+    if (document.activeElement === props.openedFrom) message.focus();
+  });
   let followOutput = true;
   const running = () => status() === 'running' || busy();
   const canSend = () =>
@@ -241,6 +249,7 @@ export function AiChatPanel(
   function toggleSettings() {
     setDraft({ ...settings() });
     setSettingsOpen((open) => !open);
+    if (!settingsOpen()) message.focus();
   }
 
   function reset() {
@@ -622,6 +631,7 @@ export function AiChatPanel(
           </For>
         </div>
         <textarea
+          ref={message}
           aria-label="Message"
           rows={3}
           value={input()}

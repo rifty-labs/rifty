@@ -646,3 +646,53 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   expect(await accented()).toEqual([false, false, false]);
   expect(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
 });
+
+test('opening a pane sends typing to its input and settings return to the draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const input = page.getByTestId('editor').locator('textarea.inputarea').first();
+  await expect(input).toBeAttached({ timeout: 60_000 });
+  await expect.soft(input).toBeFocused({ timeout: 1500 });
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  await expect.soft(input).toBeFocused({ timeout: 1500 });
+  await page.getByRole('button', { name: 'Restore editor layout' }).click();
+  await expect.soft(input).toBeFocused({ timeout: 1500 });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const panel = page.getByTestId('ai-panel');
+  const draft = panel.getByLabel('Message', { exact: true });
+  await expect(draft).toBeVisible({ timeout: 30_000 });
+  await expect.soft(draft).toBeFocused({ timeout: 1500 });
+  await draft.fill('Summarize this project');
+  await panel.getByRole('button', { name: 'Set up model' }).click();
+  await expect.soft(panel.getByLabel('Base URL', { exact: true })).toBeFocused({ timeout: 1500 });
+  await panel.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect.soft(draft).toBeFocused({ timeout: 1500 });
+  await expect(draft).toHaveValue('Summarize this project');
+  await panel.getByRole('button', { name: 'Close chat' }).click();
+  await expect(page.getByRole('button', { name: '+chat', exact: true })).toBeFocused();
+});
+
+test('a delayed chat import leaves focus with a user who moved back to code', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route('**/src/ai/AiChatPanel.tsx*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await bootProjectFiles(page);
+    await page.getByRole('button', { name: '+chat', exact: true }).click();
+    await expect(page.getByTestId('ai-panel')).toHaveAttribute('data-status', 'loading');
+    const editor = page.getByTestId('editor');
+    await editor.locator('.view-line').first().click();
+    release();
+    await expect(page.getByLabel('Message', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(editor.locator('textarea.inputarea').first()).toBeFocused();
+  } finally {
+    release();
+  }
+});

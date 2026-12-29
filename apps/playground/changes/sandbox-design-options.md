@@ -14,6 +14,8 @@
 - Chat offers direct model setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   Choosing a view takes precedence.
+- Opening the editor, chat or model setup places the cursor in its input.
+  A pane that finishes loading after focus has moved leaves it alone.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Export the active project's
   archive from its menu or browser storage details once the project stops.

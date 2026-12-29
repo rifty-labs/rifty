@@ -23,7 +23,7 @@ export function TerminalToggle(props: { layout: LayoutController }) {
   );
 }
 
-export function WorkspaceViews(props: { layout: LayoutController }) {
+export function WorkspaceViews(props: { layout: LayoutController; focusEditor(): void }) {
   const { mode, geometry } = props.layout;
   const offerSplit = () =>
     geometry().splitWithRail || geometry().canSplit || geometry().optionalSplit;
@@ -36,6 +36,7 @@ export function WorkspaceViews(props: { layout: LayoutController }) {
 
   function switchTo(next: 'editor' | 'split' | 'preview') {
     if (view() !== next) props.layout.showView(next === 'editor' && !maximize() ? 'work' : next);
+    if (next !== 'preview') props.focusEditor();
   }
 
   return (

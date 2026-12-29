@@ -200,6 +200,11 @@ export function EditorHost(props: EditorHostProps) {
     core.registerHydratedApi(() => {
       props.registerApi(core.api);
     });
+    // A lazy editor must not take focus back from another control.
+    queueMicrotask(() => {
+      if (document.activeElement === document.body && container?.checkVisibility())
+        core.api.focus();
+    });
 
     // E2E-only window hooks (ADR-0166 P1.9d) — DEV-only: `import.meta.env.DEV`
     // gates them so Vite strips them from the production bundle entirely (mirrors

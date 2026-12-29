@@ -48,6 +48,11 @@ export function StatusBar(props: {
   terminalVisible?: boolean;
 }) {
   let details: HTMLElement | undefined;
+  const exportTitle = () =>
+    props.exportTitle ??
+    (props.exportDisabled
+      ? 'Stop the project and its servers to export the workspace.'
+      : 'Download the editable workspace as a .json archive');
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
   const storageLabel = (): string => {
     if (memory()) return statusStorageChip('memory').label; // 'Memory · session only'
@@ -136,7 +141,7 @@ export function StatusBar(props: {
         onClick={() => props.onExport?.()}
         disabled={props.exportDisabled}
         aria-label={props.exportDisabled && props.onStop ? 'Export. Stop to export' : undefined}
-        title={props.exportTitle}
+        title={exportTitle()}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
         <span>{props.exportDisabled && props.onStop ? 'Export · stop first' : 'Export'}</span>
@@ -199,9 +204,7 @@ export function StatusBar(props: {
         </Show>
         <Show when={props.onExport}>
           <Show when={props.exportDisabled}>
-            <p>
-              {props.onStop ? 'Stop the project first to export your files.' : props.exportTitle}
-            </p>
+            <p>{props.onStop ? 'Stop the project first to export your files.' : exportTitle()}</p>
           </Show>
           <div class="rf-browser-details__export">
             <Show when={props.onStop}>
