@@ -193,3 +193,44 @@ test('a narrow split leaves a full row for the tabs and indents wrapped imports'
   const path = lines.filter({ hasText: './project-summary.js' });
   await expect.soft(path).toHaveText(/^\s+'\.\/project-summary\.js'/, { timeout: 1500 });
 });
+
+test('the narrow tab list stays with the files and leaves each preview tool reachable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('[data-phase=live]')).toBeVisible({ timeout: 60_000 });
+  const list = page.getByRole('tablist', { name: 'Open editors' });
+  const switcher = page.getByRole('combobox', { name: 'Switch editor' });
+  const code = page.getByTestId('editor').locator('.view-lines').first();
+  await expect(code).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const spacing = await code.evaluate((el) => getComputedStyle(el).letterSpacing);
+  expect.soft(spacing === 'normal' || Number.parseFloat(spacing) >= -0.5).toBe(true);
+  for (const width of [720, 760, 799]) {
+    await page.setViewportSize({ width, height: 760 });
+    const tabs = (await list.boundingBox())!;
+    const picker = (await switcher.boundingBox())!;
+    expect.soft(picker.y).toBeGreaterThanOrEqual(tabs.y);
+    expect.soft(picker.y + picker.height).toBeLessThanOrEqual(tabs.y + tabs.height);
+    expect.soft(picker.x).toBeGreaterThanOrEqual(tabs.x + tabs.width);
+    const host = preview.locator('.rf-preview__host');
+    expect(await host.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
+      await preview.getByRole('button', { name }).click({ trial: true });
+    }
+  }
+});
+
+test('a single pane with room for search keeps its text prompt beside the files button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 760 });
+  await bootProjectFiles(page);
+  const search = page.locator('.rf-cmdbar');
+  expect(await search.innerText()).toContain('Search workspace');
+  await search.click();
+  await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
+});

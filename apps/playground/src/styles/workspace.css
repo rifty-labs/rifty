@@ -222,7 +222,7 @@ body.rf-resizing iframe {
   gap: 2px;
   container-type: inline-size;
 }
-.rf-switcher.rf-tab-picker {
+.rf-tabsbar .rf-switcher {
   display: flex;
   justify-content: center;
   width: auto;
@@ -237,7 +237,7 @@ body.rf-resizing iframe {
   border-radius: var(--rf-r-xs);
   font: 500 12px / 1 var(--rf-font-sans);
 }
-.rf-tab-picker .rf-switcher__arrow {
+.rf-tabsbar .rf-switcher__arrow {
   width: 13px;
 }
 @container (max-width: 465px) {
@@ -245,7 +245,7 @@ body.rf-resizing iframe {
     display: none;
   }
 }
-.rf-switcher.rf-tab-picker:hover {
+.rf-tabsbar .rf-switcher:hover {
   background: var(--rf-hover-2);
 }
 .rf-tabs:not([data-rows]) + .rf-switcher {
@@ -703,7 +703,7 @@ body.rf-resizing iframe {
 .rf-tab:not([data-active="true"]):is(:hover, :focus-within) .rf-tab__label {
   mask-image: linear-gradient(to left, transparent 12px, black 18px);
 }
-@container (max-width: 399px) {
+@container (max-width: 460px) {
   .rf-tabsbar .rf-switcher {
     padding-inline: 4px;
     gap: 0;
@@ -733,33 +733,49 @@ body.rf-resizing iframe {
     width: 17px;
   }
 }
-/* The picker moves next to the view controls in an explicitly requested split. */
+/* In the smallest split, files and preview tools share the full window width. */
 @media (min-width: 720px) and (max-width: 799px) {
-  .rf-editorarea[data-surface="split"] .rf-tabsbar {
-    padding-right: 0;
-  }
-  .rf-editorarea[data-surface="split"] .rf-tabs[data-packed] {
+  .rf-editorarea[data-surface="split"] {
+    --preview-tools: clamp(202px, 100vw - 538px, 254px);
+    position: relative;
+    & .rf-tabsbar {
+      position: absolute;
+      inset: 0 var(--preview-tools) auto 0;
+      z-index: 4;
+      gap: 0;
+    }
+    & .rf-editor__surface {
+      grid-row: 2;
+    }
+    & > .rf-splitter {
+      margin-top: var(--rf-tabbar-h);
+    }
+    & .rf-tabsbar .rf-switcher {
+      display: flex;
+      padding-inline: 4px;
+    }
     & .rf-tab {
-      min-width: 0;
-      padding-inline: 6px 2px;
-      gap: 3px;
-      justify-content: center;
-      letter-spacing: -.036em;
+      border: 0;
+    }
+    & .rf-tabs[data-packed] .rf-tab {
       flex-grow: 1;
     }
-    & .rf-tab:not([data-active="true"]) {
-      padding-inline: 7px 4px;
-      font-size: 12px;
+    & .rf-tabs[data-packed] .rf-tab:not([data-active="true"]) {
+      padding-inline: 8px;
+      font-size: 12.5px;
     }
-    & .rf-tab__label {
-      padding-right: 0;
+    & .rf-preview__chrome {
+      margin-left: auto;
+      width: var(--preview-tools);
+      border-left: 1px solid var(--rf-divider);
+      gap: 1px;
+      padding-right: 5px;
     }
-    & .rf-tab__close {
-      width: 16px;
+    & .rf-preview__address {
+      padding-inline: 7px 3px;
     }
-    & .rf-file-glyph {
-      width: 14px;
-      font-size: 11px;
+    & .rf-preview__status {
+      margin-right: 3px;
     }
   }
 }

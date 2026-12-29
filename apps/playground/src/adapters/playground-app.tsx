@@ -63,7 +63,8 @@ import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId } from '../glue/project-index.ts';
 import { withProjectOpenProgress } from '../glue/project-open-progress.ts';
 import type { ScmResourceRow } from '../glue/scm-status.ts';
-import { type StarterGroup, starterById } from '../glue/starter.ts';
+import type { StarterGroup } from '../glue/starter.ts';
+import { starterById } from '../glue/starter.ts';
 import { pathFromTerminalFileLink } from '../glue/terminal-links.ts';
 import type { TerminalPersistence } from '../glue/terminal-persistence.ts';
 import { createTsDiagnosticsSync } from '../glue/ts-diagnostics-sync.ts';
@@ -1547,12 +1548,10 @@ export function App(props: AppProps) {
         sessionOnly={storageMode() === 'memory'}
         hasProject={!!bound()}
         views={
-          <WorkspaceViews
-            layout={layout}
-            hasPreview={hasPreview()}
-            tabs={bound()?.editorTabs}
-            focusEditor={() => editorApi?.focus()}
-          />
+          hasPreview() &&
+          layout.mode() !== 'terminal' && (
+            <WorkspaceViews layout={layout} focusEditor={() => editorApi?.focus()} />
+          )
         }
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
@@ -1639,7 +1638,7 @@ export function App(props: AppProps) {
                 <EditorPane
                   tabState={project.editorTabs}
                   compact={layout.compact()}
-                  narrowSplit={layout.narrowSplit()}
+                  narrowSplit={layout.geometry().optionalSplit && layout.mode() === 'split'}
                   initialEditorFiles={() => project.editorTabs.initialFiles}
                   root={() => '/'}
                   vfs={project.mirror}

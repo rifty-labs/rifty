@@ -16,8 +16,9 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs.
 - Keep the lime mark. Inter for controls, JetBrains Mono for the project switcher,
-  code, paths and terminal.
-  Supersedes ADR-0140 for chrome only. Both families are local.
+  code, paths and terminal. In the optional narrow split, Iosevka leaves
+  room for file paths, line numbers and fold controls at 14 px.
+  Supersedes ADR-0140 for chrome only. Fonts stay local.
 - Bound splitters by available space. At 600–940 px move Files/Git into a
   second header row to reclaim the rail width. Offer Split from 720 px,
   default to it from 800 px. An open chat reserves 500 px for

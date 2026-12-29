@@ -23,13 +23,18 @@ function PreviewTabAction(props: { open(): void }) {
   );
 }
 
-interface EditorSelection {
+export function EditorTabs(props: {
   tabs: EditorTab[];
   activeId: string;
   onSelect(id: string): void;
-}
-
-export function EditorSwitcher(props: EditorSelection) {
+  onClose(id: string): void;
+  previewUrl?: string;
+  onOpenPreviewTab?(): void;
+  persistenceAtRisk?: boolean;
+}) {
+  const canOpenPreview = () => Boolean(props.previewUrl && props.onOpenPreviewTab);
+  const persistenceAtRisk = (tab: EditorTab): boolean =>
+    tab.kind === 'file' && props.persistenceAtRisk === true;
   const repeated = createMemo(() => {
     const names = new Set<string>();
     const duplicates = new Set<string>();
@@ -40,41 +45,6 @@ export function EditorSwitcher(props: EditorSelection) {
     return duplicates;
   });
 
-  return (
-    <Show when={props.tabs.length > 1}>
-      <span class="rf-switcher rf-tab-picker" title={`All ${props.tabs.length} tabs`}>
-        <select
-          aria-label="Switch editor"
-          value={props.activeId}
-          onChange={(e) => props.onSelect(e.currentTarget.value)}
-        >
-          <For each={props.tabs}>
-            {(tab) => (
-              <option value={tab.id} title={tab.path}>
-                {repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title}
-              </option>
-            )}
-          </For>
-        </select>
-        <span aria-hidden="true">All {props.tabs.length} tabs</span>
-        <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
-      </span>
-    </Show>
-  );
-}
-
-export function EditorTabs(
-  props: EditorSelection & {
-    pickerInToolbar?: boolean;
-    onClose(id: string): void;
-    previewUrl?: string;
-    onOpenPreviewTab?(): void;
-    persistenceAtRisk?: boolean;
-  },
-) {
-  const canOpenPreview = () => Boolean(props.previewUrl && props.onOpenPreviewTab);
-  const persistenceAtRisk = (tab: EditorTab): boolean =>
-    tab.kind === 'file' && props.persistenceAtRisk === true;
   function navigate(event: KeyboardEvent & { currentTarget: HTMLDivElement }, index: number) {
     if (event.target !== event.currentTarget) return;
     const n = props.tabs.length;
@@ -155,8 +125,24 @@ export function EditorTabs(
           )}
         </For>
       </div>
-      <Show when={!props.pickerInToolbar}>
-        <EditorSwitcher tabs={props.tabs} activeId={props.activeId} onSelect={props.onSelect} />
+      <Show when={props.tabs.length > 1}>
+        <span class="rf-switcher" title={`All ${props.tabs.length} tabs`}>
+          <select
+            aria-label="Switch editor"
+            value={props.activeId}
+            onChange={(e) => props.onSelect(e.currentTarget.value)}
+          >
+            <For each={props.tabs}>
+              {(tab) => (
+                <option value={tab.id} title={tab.path}>
+                  {repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title}
+                </option>
+              )}
+            </For>
+          </select>
+          <span aria-hidden="true">All {props.tabs.length} tabs</span>
+          <Icon name="chevron-down" class="rf-switcher__arrow" size={15} />
+        </span>
       </Show>
       {canOpenPreview() && (
         <div class="rf-tabs__actions">

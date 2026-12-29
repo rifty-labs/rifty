@@ -148,13 +148,13 @@ export function EditorHost(props: EditorHostProps) {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
-    // Condense glyphs only for the opt-in split below the normal two-pane width.
+    // A narrower face keeps wraps legible without squeezing full-width glyphs.
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
       lineHeight: props.compact ? 21 : 23,
-      letterSpacing: props.narrowSplit ? -1.15 : 0,
+      fontFamily: props.narrowSplit ? `Iosevka, ${MONO_FONT_STACK}` : MONO_FONT_STACK,
+      letterSpacing: props.narrowSplit ? -0.25 : 0,
       lineDecorationsWidth: props.narrowSplit ? 2 : props.compact ? 4 : 10,
-      lineNumbersMinChars: props.narrowSplit ? 2 : 3,
       scrollbar: {
         verticalScrollbarSize: props.narrowSplit ? 6 : props.compact ? 8 : 10,
         horizontalScrollbarSize: 10,
@@ -167,7 +167,7 @@ export function EditorHost(props: EditorHostProps) {
       automaticLayout: true,
       minimap: { enabled: false },
       ...metrics(),
-      fontFamily: MONO_FONT_STACK,
+      lineNumbersMinChars: 3,
       fontLigatures: true,
       wordWrap: 'on',
       wrappingIndent: 'indent',
@@ -194,10 +194,13 @@ export function EditorHost(props: EditorHostProps) {
       if (source === 'mouse' || source === 'keyboard')
         container?.toggleAttribute('data-cursor-moved', true);
     });
-    // Monaco can cache fallback glyph widths during the first layout.
-    void document.fonts.ready.then(() => {
+    // The narrow face can first load when the user switches views.
+    const measure = () => {
       if (container?.isConnected) monaco.editor.remeasureFonts();
-    });
+    };
+    void document.fonts.ready.then(measure);
+    document.fonts.addEventListener('loadingdone', measure);
+    onCleanup(() => document.fonts.removeEventListener('loadingdone', measure));
     dirtyGutterDecorations = editor.createDecorationsCollection();
     editorOpenerDisposable = monaco.editor.registerEditorOpener({
       openCodeEditor(source, resource, selectionOrPosition) {

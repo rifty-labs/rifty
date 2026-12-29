@@ -1,11 +1,11 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
-  720–799 px you can opt into Split. A second row of tabs keeps more files
-  visible without shrinking the code. Compact layouts move Files and Git
+  720–799 px you can opt into Split. Open files and preview controls
+  share a toolbar. Compact layouts move Files and Git
   to the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters
-  together. Use the arrow keys and Enter to open a result or choose a
+  together and highlights matching text. Use the arrow keys and Enter to open a result or choose a
   project action. Escape returns to the project menu button.
 - Search commands, files and projects with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
