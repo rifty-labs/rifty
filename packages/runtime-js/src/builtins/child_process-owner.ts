@@ -17,16 +17,27 @@ export function inProcess<T>(
   bootstrap: Pick<ActiveNodeProcessBootstrap, 'process' | 'federated'> | null,
   run: () => T,
 ): T {
+  const leave = enterProcess(value, bootstrap);
+  try {
+    return run();
+  } finally {
+    leave();
+  }
+}
+
+/** The same without a frame of its own around the call; gives the way back. */
+export function enterProcess(
+  value: unknown,
+  bootstrap: Pick<ActiveNodeProcessBootstrap, 'process' | 'federated'> | null,
+): () => void {
   const previous = realm.process;
   const active = readActiveNodeProcessBootstrap();
   realm.process = value;
   setActiveNodeProcessBootstrap(bootstrap?.process ?? null, bootstrap?.federated);
-  try {
-    return run();
-  } finally {
+  return () => {
     setActiveNodeProcessBootstrap(active?.process ?? null, active?.federated);
     realm.process = previous;
-  }
+  };
 }
 
 /** A child may itself spawn. Keep its callbacks out of the launched process's catch. */

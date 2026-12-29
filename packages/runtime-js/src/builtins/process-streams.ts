@@ -5,8 +5,7 @@ import { isFileHandle, kRef, kUnref, openForStreams } from './fs-filehandle.ts';
 import { globOf } from './fs-members.ts';
 import fsModule, { promises } from './fs.ts';
 import { wrapFunction } from './host-async-hold.ts';
-import type { InProcess } from './node-members/file-handle.ts';
-import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -44,22 +43,21 @@ function streamsFs(fs: Namespace) {
 /**
  * A same-realm child's fs functions run as its process whenever called: past an await the realm's
  * active process is another's, and a request asked there joins that one's pool, a `writeSync(1)`
- * its stdout (B04). Asked as the child, straight on: each frame here pushes one of the program's out
- * of an error's stack.
+ * its stdout (B04). One frame: each here pushes one of the program's out of an error's stack.
  */
-function boundTo(
-  process: object,
-  run: InProcess,
-  functions: PropertyDescriptorMap,
-): PropertyDescriptorMap {
+function boundTo(enter: () => () => void, functions: PropertyDescriptorMap): PropertyDescriptorMap {
   for (const [name, descriptor] of Object.entries(functions)) {
     if (typeof descriptor.value !== 'function') continue;
     if (/^[A-Z]/.test(name)) continue; // a class: `dirent.constructor === fs.Dirent`
     descriptor.value = wrapFunction(descriptor.value, {
-      apply: (target, self, args) =>
-        readActiveNodeProcess() === process
-          ? Reflect.apply(target, self, args)
-          : run(() => Reflect.apply(target, self, args)),
+      apply: (target, self, args) => {
+        const leave = enter();
+        try {
+          return Reflect.apply(target, self, args);
+        } finally {
+          leave();
+        }
+      },
     });
   }
   return functions;
@@ -68,13 +66,13 @@ function boundTo(
 export function processStreams(
   process: object,
   invoke?: (run: () => void) => void,
-  run?: InProcess,
+  enter?: () => () => void,
 ): ProcessCore {
   const previous = cores.get(process);
   if (previous?.child) return previous;
   const own = (functions: object) => {
     const descriptors = Object.getOwnPropertyDescriptors(functions) as PropertyDescriptorMap;
-    return run ? boundTo(process, run, descriptors) : descriptors;
+    return enter ? boundTo(enter, descriptors) : descriptors;
   };
   const fs: Namespace =
     previous?.fs ?? (invoke ? Object.defineProperties({}, own(fsModule)) : fsModule);
