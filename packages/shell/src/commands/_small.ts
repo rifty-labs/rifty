@@ -14,9 +14,9 @@ export function parse(
   const operands: string[] = [];
   const options: string[] = [];
   const flags = new Map<string, string>();
-  const utf8 = /utf-?8/i.test(ctx.env.LC_ALL || ctx.env.LC_MESSAGES || ctx.env.LANG || '');
+  const utf8 = /utf-?8/i.test(ctx.env.LC_ALL || ctx.env.LC_CTYPE || ctx.env.LANG || '');
   const quote = (word: string, always = true) =>
-    quoteName(word, utf8, always ? 'always' : 'diagnostic');
+    quoteName(word, utf8, !always ? 'diagnostic' : cmd === 'ln' ? 'always' : 'locale');
   const fail = (what: string, usage = false) => {
     ctx.stderr.write(`${cmd}: ${what}\n${usage ? `${tryHelp(cmd)}\n` : ''}`);
     return 1;

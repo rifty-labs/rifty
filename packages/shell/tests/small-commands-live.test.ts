@@ -14,10 +14,10 @@ const live =
   names.every((name) => spawnSync(gnu(name), ['--version']).stdout?.includes('GNU'));
 const commands = names.map((n) => `${n}() { (exec -a ${n} ${gnu(n)} "$@"); }`).join('\n');
 
-function guest(dir = '/tmp') {
+function guest(dir = '/tmp', LC_ALL = 'C') {
   const fs = linkView(new MemoryFsSync());
   fs.mkdirSync(dir, { recursive: true });
-  return { fs, shell: new Shell({ fileSystem: fs, cwd: dir, env: { TMPDIR: dir, LC_ALL: 'C' } }) };
+  return { fs, shell: new Shell({ fileSystem: fs, cwd: dir, env: { TMPDIR: dir, LC_ALL } }) };
 }
 
 describe.runIf(live)('small commands against GNU', () => {
@@ -211,5 +211,41 @@ it.runIf(live)('date uses the same instant and zone throughout the format', asyn
     );
     expect(expected.status).toBe(0);
     expect(result).toMatchObject({ exitCode: 0, stdout: expected.stdout, stderr: '' });
+  }
+});
+
+describe.runIf(live)('GNU operand and file diagnostics', () => {
+  for (const LC_ALL of ['C', 'C.UTF-8']) {
+    it.each([
+      'mktemp -d d/XX',
+      'mktemp -p missing file.XXX',
+      'mktemp "x\'y’"',
+      "tr 'a'",
+      "tr -d a 'b\\c'",
+      'tr z-a x',
+      "cut -f1 'missing file'",
+      'cut -fX',
+      'date +a +b',
+      'nproc extra',
+      "ln -s source 'missing dir/target'",
+    ])(`${LC_ALL} %s`, async (line) => {
+      const dir = mkdtempSync(join(tmpdir(), 'quoting-'));
+      try {
+        const expected = spawnSync('/bin/bash', ['-c', `${commands}\n${line}`], {
+          cwd: dir,
+          env: { LC_ALL, PATH: '/usr/bin:/bin' },
+          encoding: 'utf8',
+        });
+        expect(expected.status).toBe(1);
+        const { shell } = guest(dir, LC_ALL);
+        expect(await shell.run(line)).toMatchObject({
+          exitCode: 1,
+          stdout: '',
+          stderr: expected.stderr,
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   }
 });

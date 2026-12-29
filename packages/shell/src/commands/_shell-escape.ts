@@ -17,10 +17,22 @@ export function shellEscape(word: string): string {
 export function quoteName(
   word: string,
   utf8: boolean,
-  style: 'shell' | 'diagnostic' | 'always',
+  style: 'shell' | 'diagnostic' | 'always' | 'locale',
 ): string {
-  if (word === '') return "''";
   const escape = utf8 ? /[\p{Cc}\p{Cn}\p{Zl}\p{Zp}]/u : /[^ -~]/u;
+  if (style === 'locale') {
+    const end = utf8 ? '’' : "'";
+    let out = utf8 ? '‘' : "'";
+    const encoder = new TextEncoder();
+    for (const char of word) {
+      if (escape.test(char)) {
+        for (const byte of encoder.encode(char))
+          out += NAMED[byte] ?? `\\${byte.toString(8).padStart(3, '0')}`;
+      } else out += char === end || char === '\\' ? `\\${char}` : char;
+    }
+    return out + end;
+  }
+  if (word === '') return "''";
   if (
     style !== 'always' &&
     !(style === 'diagnostic' && word.includes(':')) &&
