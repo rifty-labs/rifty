@@ -169,4 +169,4 @@ Owner net; trigger: the next goal (Node's http objects as streams) or a consumer
 - An answer of 1 MB nobody reads holds rifty longer than Node (the same before `ref()` was there).
 - On a Node host alone (the parity runner; both browser hosts deliver it all): `unref()`, then `end()` with 8 MB to a slow server outside:
   the program ends before the host's `fetch` has sent it. `fetch` does not tell when an upload is away.
-
+- `unref()` with an upload over the window (2.5 MB) to a server that is busy: rifty ends when the server has read it, Node when the kernel has it.

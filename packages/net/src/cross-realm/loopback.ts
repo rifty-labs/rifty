@@ -315,6 +315,11 @@ class RealmExchange {
     this.#finish();
   }
 
+  /** The program closed it before its server had it: nothing to wait for, whatever `ref()` says. */
+  left(): void {
+    this.#now({ sending: false, waiting: false, accepted: true });
+  }
+
   #now(change: Partial<HoldState>): void {
     const { sending, waiting, accepted, writing } = Object.assign(this.#state, change);
     if (this.#over.signal.aborted) return;
@@ -667,7 +672,7 @@ export async function askSiblingRealm(
       else {
         // Its server has the request before it and hears of the end once it accepts.
         reject(signal.reason);
-        (socket as SocketTimer).unref?.();
+        exchange.left();
       }
     };
     signal.addEventListener('abort', abort, { once: true });
