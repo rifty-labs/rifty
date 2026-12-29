@@ -89,6 +89,8 @@ Rejected 2026-12-28: `<link rel="prefetch">` of `node-assert.js` in the Playgrou
 15 pairs: the request Vite waits for 57–64 → 2–4 ms, its `ready in` 564 → 525 ms (median of the pair differences 45). Once
 per browser and release, inside an opening of 6.5 s that shows no difference; later starts read the browser's cache.
 
+2026-12-28, `readline` built again as a file (−12.7 KB), not taken: in a terminal `vite dev` calls it before it is ready, 454 → 513 ms at 50 ms per request, 20 Mbit/s (the bytes are worth ~5 ms).
+
 ## Question
 
 Which parts leave when room is short, and does an embedder accept a `.js` file beside the `.wasm` ones? Carrier at
