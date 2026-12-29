@@ -51,7 +51,10 @@ export interface VfsFileUpdate extends OwnerVfsRevisionFrame {
   readonly entries: readonly VfsSnapshotEntry[];
 }
 
-/** Existing visible directory ancestors whose versions changed beneath excluded dirs. */
+/**
+ * Existing visible directory ancestors whose versions changed beneath excluded dirs.
+ * None for a removal or move beneath one at the root: its facts alone (ADR-0741).
+ */
 export interface VfsDirVersionsUpdate extends OwnerVfsRevisionFrame {
   readonly type: 'dir-versions';
   readonly root: string;

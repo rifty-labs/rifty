@@ -102,6 +102,12 @@ P remains open. Files subscriptions still project all metadata. A tracked
 `node_modules` still pays for SCM even with no Files states. No change
 to per-write visibility, chunking or persistence.
 
+## Writes in turns with hidden ones (2026-12-29, ADR-0741)
+
+A write outside the project between two under a nested `node_modules` sent the full tree with the second: pnpm's store
+and `app/node_modules`. Vue, cold: 539 → 162 s, 333 → 3.3 s of it in publications (one run each, loaded machine).
+Remainder: a write the snapshot reads after an uncertain or recovered one, and SCM, as above.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
