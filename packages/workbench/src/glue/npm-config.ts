@@ -25,7 +25,11 @@ export interface NpmSettings extends NpmConfig {
   readonly said: readonly { readonly level: 'warn' | 'error'; readonly text: string }[];
   readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact' | 'redactLog'>;
 }
-export type NpmContext = CommandContext & { readonly config: NpmSettings };
+export type NpmContext = CommandContext & {
+  readonly config: NpmSettings;
+  /** `cwd` is a member of the monorepo whose root the settings are of. */
+  readonly isMember?: boolean;
+};
 
 /** On demand: only a command that is npm reads them. */
 export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {

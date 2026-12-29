@@ -250,7 +250,6 @@ describe('npm-shell-command — happy path', () => {
   it.each([
     ['literal array', ['./packages/app/']],
     ['literal object packages', { packages: ['/packages/app'] }],
-    ['empty array', []],
     ['wildcard', ['packages/*']],
     ['brace', { packages: ['packages/{app,other}'] }],
     ['extglob', ['packages/@(app|other)']],
@@ -302,26 +301,74 @@ describe('npm-shell-command — happy path', () => {
     expect(await vfs.readFileText('/proj/package.json')).toBe(packageJson);
   });
 
-  it('rejects ancestor npm workspaces before a package lifecycle script runs', async () => {
+  it.each([
+    ['names no member', []],
+    ['names others', ['packages/*', '!packages/app']],
+  ])(
+    'installs in a package its ancestor does not name: `workspaces` %s',
+    async (_form, workspaces) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir('/proj/packages/app/src', { recursive: true });
+      await vfs.writeFile('/proj/package.json', JSON.stringify({ name: 'root', workspaces }));
+      await vfs.writeFile('/proj/packages/app/package.json', '{"name":"app"}\n');
+      const { install, calls } = makeRealInstall();
+      const shell = new Shell({ cwd: '/proj/packages/app/src' });
+      shell.registerCommand(
+        'npm',
+        createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
+      );
+
+      expect((await runShell(shell, 'npm install kleur@4.1.5')).exitCode).toBe(0);
+      expect(calls).toEqual([
+        { root: 'app', deps: { kleur: '4.1.5' }, cwd: '/proj/packages/app' },
+      ]);
+    },
+  );
+
+  it("runs a member's script in the member, with the settings of the root", async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/packages/app/src', { recursive: true });
-    await vfs.writeFile('/proj/package.json', '{"name":"root","workspaces":["packages/app"]}\n');
+    await vfs.writeFile('/proj/package.json', '{"name":"root","workspaces":["packages/*"]}\n');
+    await vfs.writeFile('/proj/.npmrc', 'ignore-scripts=true\n');
+    await vfs.writeFile('/proj/packages/app/.npmrc', 'loglevel=silent\n');
     await vfs.writeFile(
       '/proj/packages/app/package.json',
-      '{"name":"app","scripts":{"dev":"node src/dev.mjs"}}\n',
+      '{"name":"app","version":"1.0.0","scripts":{"predev":"no","dev":"node src/dev.mjs"}}\n',
     );
-    const runScript = vi.fn(async () => 0);
+    const runScript = vi.fn(async () => 7);
     const shell = new Shell({ cwd: '/proj/packages/app/src' });
     shell.registerCommand(
       'npm',
       createNpmShellCommand({ vfs, registry: fixtureRegistry, runScript }),
     );
 
-    const result = await runShell(shell, 'npm run dev');
+    const { exitCode, rec } = await runShell(shell, 'npm run dev -- --x');
 
-    expect(result.exitCode).toBe(1);
-    expect(result.rec.stderr.join('')).toContain('Not implemented: npm.workspaces');
-    expect(runScript).not.toHaveBeenCalled();
+    expect(exitCode).toBe(7);
+    expect(runScript).toHaveBeenCalledTimes(1);
+    expect(runScript).toHaveBeenCalledWith(
+      'dev',
+      'node src/dev.mjs --x',
+      expect.objectContaining({
+        cwd: '/proj/packages/app',
+        env: expect.objectContaining({
+          npm_config_local_prefix: '/proj',
+          npm_package_json: '/proj/packages/app/package.json',
+        }),
+      }),
+    );
+    expect(rec.stdout.join('')).toBe('\n> app@1.0.0 dev\n> node src/dev.mjs --x\n\n');
+    expect(rec.stderr.join('')).toBe(
+      `npm warn config ignoring workspace config at /proj/packages/app/.npmrc
+npm error Lifecycle script \`dev\` failed with error:
+npm error code 7
+npm error path /proj/packages/app
+npm error workspace app@1.0.0
+npm error location /proj/packages/app
+npm error command failed
+npm error command sh -c node src/dev.mjs --x
+`,
+    );
   });
 
   it('rejects ancestor npm workspaces above a node_modules-only nearest prefix', async () => {
