@@ -8,7 +8,7 @@
 /** Messages each side posted. */
 const POSTED = 0;
 const OVER = 2;
-/** 1: the program of the thread it was sent to has it. */
+/** Times a program was given it: each sender compares, for the end may have gone on since. */
 const GIVEN = 4;
 const WORDS = 6;
 
@@ -22,7 +22,7 @@ type WaitAsync = (
   index: number,
   value: number,
 ) => { readonly async: boolean; readonly value: Promise<string> | string };
-const { add, load, store, compareExchange, notify } = Atomics;
+const { add, load, compareExchange, notify } = Atomics;
 const waitAsync =
   typeof (Atomics as { waitAsync?: unknown }).waitAsync === 'function'
     ? (Atomics as unknown as { waitAsync: WaitAsync }).waitAsync
@@ -37,6 +37,10 @@ export interface PortEnd {
   readonly id: string;
   readonly side: 0 | 1;
   readonly cells: Int32Array;
+}
+/** One sent through a port, and how often a program had been given it by then. */
+export interface SentEnd extends PortEnd {
+  readonly given: number;
 }
 
 /** A moved port with its end. */
@@ -54,10 +58,10 @@ export const latePosts = { unsent: 0 };
 
 const SWEEP_FROM = 64;
 /** Ends of ports. A thread may be handed one with each call, so it drops those that are `gone` each time it has doubled. */
-export class PortEnds extends Map<string, PortEnd> {
+export class PortEnds<End extends PortEnd = PortEnd> extends Map<string, End> {
   #sweepAt = SWEEP_FROM;
 
-  add(key: string, end: PortEnd, gone: (end: PortEnd) => boolean): void {
+  add(key: string, end: End, gone: (end: End) => boolean): void {
     if (this.size >= this.#sweepAt) {
       for (const [old, one] of this) if (gone(one)) this.delete(old);
       this.#sweepAt = Math.max(SWEEP_FROM, this.size * 2);
@@ -89,9 +93,17 @@ export const isOver = ({ cells, side }: PortEnd): boolean => load(cells, OVER + 
 export const isSettled = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) !== 0;
 export const isLost = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) === LOST;
 
-export const isGiven = ({ cells, side }: PortEnd): boolean => load(cells, GIVEN + side) === 1;
-export const setGiven = ({ cells, side }: PortEnd, given: boolean): number =>
-  store(cells, GIVEN + side, given ? 1 : 0);
+const timesGiven = ({ cells, side }: PortEnd): number => load(cells, GIVEN + side);
+/** Before it is sent. */
+export const asSent = (end: PortEnd): SentEnd => ({
+  id: end.id,
+  side: end.side,
+  cells: end.cells,
+  given: timesGiven(end),
+});
+/** No program was given it since. */
+export const isUnread = (end: SentEnd): boolean => !isSettled(end) && timesGiven(end) === end.given;
+export const countGiven = ({ cells, side }: PortEnd): number => add(cells, GIVEN + side, 1);
 
 const settle = ({ cells, side }: PortEnd, how: number): void => {
   if (compareExchange(cells, OVER + side, 0, how) === 0) notify(cells, OVER + side);

@@ -18,19 +18,21 @@ import {
   type MovedPort,
   type PortEnd,
   PortEnds,
+  type SentEnd,
+  asSent,
+  countGiven,
   countPost,
   endOver,
-  isGiven,
   isLost,
   isOver,
   isSettled,
+  isUnread,
   keyOf,
   linkPair,
   loseEnd,
   onSettled,
   otherOf,
   postedBy,
-  setGiven,
   stopWaiting,
 } from './message-port-link.ts';
 import { createPortLog } from './message-port-log.ts';
@@ -62,8 +64,10 @@ interface PortRecord {
   posted: number;
   /** Since `worker_threads` moves an end of the pair. */
   end: PortEnd | null;
-  /** The ends of the thread the other one lives in: a port sent through this one goes there, `sent` until it is given. */
-  there?: { readonly ends: ThreadEnds; readonly codec: PortMessageCodec; readonly sent: PortEnds };
+  /** The ends of the thread the other one lives in: a port sent through this one goes there. */
+  there?: { readonly ends: ThreadEnds; readonly codec: PortMessageCodec };
+  /** Those sent so, until a program is given them. */
+  sent?: PortEnds<SentEnd>;
   readonly port: MessagePort;
   /** Itself: it came from another thread. */
   peer: PortRecord;
@@ -459,25 +463,35 @@ export function installMessagePortReference(
       record.heard = on;
     },
   });
-  /** Node: a message nobody takes ends its ports. `other` closed, or is out of sight. */
-  const dropSent = (record: PortRecord, other: PortEnd): void => {
-    for (const end of record.there?.sent.values() ?? [])
-      if (!isGiven(end)) (isLost(other) ? loseEnd : endOver)(end);
+  const unread = (record: PortRecord): SentEnd[] =>
+    [...(record.sent?.values() ?? [])].filter(isUnread);
+  /** Node: a message nobody takes ends its ports. `other`, which it went to, closed or is out of sight. */
+  const dropUnread = (record: PortRecord, other: PortEnd): void => {
+    for (const end of unread(record)) (isLost(other) ? loseEnd : endOver)(end);
+  };
+  const otherLost = (record: PortRecord): void => {
+    here.delete(keyOf(record.end as PortEnd));
+    const waits = (record.referenced && !record.heard) || sync.hearsClose(record.port);
+    letGo(record);
+    if (waits) sync.lost(record.port);
   };
   /** `record`'s pair is split, and its other end will tell. */
   const follow = (record: PortRecord): void => {
     const end = record.end as PortEnd;
     here.set(keyOf(end), record);
     const other = otherOf(end);
-    onSettled(other, () => {
-      dropSent(record, other);
+    const told = (): void => {
+      // `stopWaiting`: this end closed, and what it sent may still be read.
+      if (!isSettled(other)) {
+        if (unread(record).length > 0) onSettled(other, told);
+        return;
+      }
+      dropUnread(record, other);
       if (record.moved || record.over) return;
-      if (!isLost(other)) return sync.ended(record.port);
-      here.delete(keyOf(end));
-      const waits = (record.referenced && !record.heard) || sync.hearsClose(record.port);
-      letGo(record);
-      if (waits) sync.lost(record.port);
-    });
+      if (isLost(other)) otherLost(record);
+      else sync.ended(record.port);
+    };
+    onSettled(other, told);
   };
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
@@ -628,11 +642,12 @@ export function installMessagePortReference(
     if (list.length === 0 || !there || !record.end || isLost(otherOf(record.end))) return send([]);
     const other = otherOf(record.end);
     return links.move(list, there.codec, (ports) => {
+      const ends = ports.map(asSent);
       const result = send(ports);
       links.sent(there.ends, ports, there.codec);
-      for (const { id, side, cells } of ports)
-        there.sent.add(id, { id, side, cells }, (end) => isGiven(end) || isSettled(end));
-      if (isOver(other)) dropSent(record, other);
+      record.sent ??= new PortEnds();
+      for (const end of ends) record.sent.add(keyOf(end), end, (one) => !isUnread(one));
+      if (isOver(other)) dropUnread(record, other);
       return result;
     });
   });
@@ -684,7 +699,6 @@ export function installMessagePortReference(
         taken.push({ record, first: !linking.has(record) });
         linking.add(record);
         const { port } = record;
-        setGiven(record.end, false);
         ports.push({ ...record.end, port, arrived: sync.arrived(port), ...sync.logs(port) });
       }
       let sent = false;
@@ -706,7 +720,7 @@ export function installMessagePortReference(
         const end: PortEnd = { id, side, cells };
         lives(ends, end);
         const mine = here.get(keyOf(otherOf(end)));
-        if (mine) mine.there = { ends, codec, sent: new PortEnds() };
+        if (mine) mine.there = { ends, codec };
       }
     },
     received(ends, ports) {
@@ -723,7 +737,7 @@ export function installMessagePortReference(
         const record = { ...unheld, posted: 1, port, end: { id, side, cells } } as PortRecord;
         record.peer = record;
         know(record.end as PortEnd);
-        setGiven(record.end as PortEnd, true);
+        countGiven(record.end as PortEnd);
         records.set(port, record);
         sync.begin(port, arrived);
         sync.log(port, { writes, reads }, its);

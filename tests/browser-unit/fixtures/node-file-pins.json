@@ -1745,6 +1745,7 @@
       "exitCode": 0
     },
     "worker-threads-late-carrier-closed": "node",
+    "worker-threads-late-carrier-gone": "node",
     "worker-threads-late-third-thread": "node",
     "worker-threads-late-after-plain": "node",
     "worker-threads-late-carrier": {

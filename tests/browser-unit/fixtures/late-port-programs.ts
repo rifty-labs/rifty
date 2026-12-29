@@ -211,6 +211,61 @@ parentPort.on('message', (port) => setTimeout(() => { port.close(); parentPort.p
     },
     argv: ['main.js'],
   },
+  // A port outlives its carrier once a program has it, wherever it went since. The thread is busy when it comes.
+  {
+    name: 'worker-threads-late-carrier-gone',
+    files: {
+      'main.js': `const { Worker, MessageChannel } = require('node:worker_threads');
+const run = (fate, closes) => new Promise((done) => {
+  const worker = new Worker('./thread.cjs', { workerData: { fate, closes } });
+  const carrier = new MessageChannel(), x = new MessageChannel(), got = [];
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  x.port1.on('message', (m) => {
+    got.push(m);
+    if (!/echo|still/.test(m)) return;
+    x.port1.close();
+    carrier.port1.close();
+    done([fate, closes, ...got].join(' '));
+  });
+  worker.once('message', () => {
+    carrier.port1.postMessage({ x: x.port2 }, [x.port2]);
+    if (closes === 'main') carrier.port1.close();
+    x.port1.postMessage('ping');
+    Atomics.store(cell, 0, 1);
+    Atomics.notify(cell, 0);
+  });
+  worker.postMessage({ port: carrier.port2, cell }, [carrier.port2]);
+});
+const all = ['keep', 'forward', 'failed'].flatMap((fate) => ['main', 'thread'].map((closes) => run(fate, closes)));
+Promise.all(all).then((lines) => console.log(lines.join('\\n')));
+`,
+      'thread.cjs': `const { parentPort, workerData: { fate, closes }, Worker } = require('node:worker_threads');
+parentPort.once('message', ({ port, cell }) => {
+  port.once('message', ({ x }) => {
+    if (fate === 'forward') new Worker('./nested.cjs').postMessage({ x }, [x]);
+    else if (fate === 'keep') require('./echo.cjs')(x);
+    else {
+      try { port.postMessage({ x, f() {} }, [x]); } catch (e) { x.postMessage(e.name); }
+      x.postMessage('still');
+      x.close();
+    }
+    if (closes === 'thread') port.close();
+  });
+  parentPort.postMessage('have');
+  Atomics.wait(cell, 0, 0);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+});
+`,
+      'nested.cjs': `require('node:worker_threads').parentPort.once('message', ({ x }) => require('./echo.cjs')(x));
+`,
+      'echo.cjs': `module.exports = (x) => {
+  x.on('message', (m) => { x.postMessage('echo ' + m); x.close(); });
+  x.postMessage('hello');
+};
+`,
+    },
+    argv: ['main.js'],
+  },
   // A linked port one thread hands on to another: its messages stay the program's.
   {
     name: 'worker-threads-late-third-thread',

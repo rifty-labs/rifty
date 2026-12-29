@@ -50,8 +50,9 @@ since ADR-0647; the answer sat in a port no one could read.
    send. `close()` of the port they came by waits for the event, or the browser would drop it; until then it does not move on,
    and closed first it gives no such message. `process.exit()` throws while something is unsent.
 10. A port posted through a linked port to a thread its poster made keeps its link and its logs (before: lost), so it tells
-   its `'close'` and answers `receiveMessageOnPort` there. A word of the pair says that the program was given it: one
-   whose carrier closed before ends, as Node ends the ports of a message nobody takes.
+   its `'close'` and answers `receiveMessageOnPort` there. A word of the pair counts how often a program was
+   given it. Once the carrier's other end closed, its sender ends each port it sent and nobody was given since, as Node ends
+   the ports of a message nobody takes. A count, for by then the port may have gone on.
 
 ## Alternatives
 
