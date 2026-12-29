@@ -37,6 +37,7 @@ export interface NodeCryptoDeps {
   readonly now: () => number;
   readonly randomFill: (bytes: Uint8Array) => void;
   readonly viewBytes: typeof viewBytes;
+  /** A turn of its own, which holds the process: the end of a job, `Environment::SetImmediate`. */
   readonly schedule: (run: () => void) => void;
   readonly emitWarning: (...args: unknown[]) => void;
   readonly StringDecoder: typeof StringDecoder;

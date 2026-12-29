@@ -11,7 +11,7 @@ type Callable = (...args: unknown[]) => unknown;
 type Class = Callable & { prototype: object };
 
 /** The asset; at its load the classes here and Node's become one: `instanceof`, `constructor`. */
-function asset(): NodeCrypto {
+export function asset(): NodeCrypto {
   const known = loadedNodeCrypto();
   if (known !== undefined) return known;
   const real = nodeCrypto();
@@ -31,11 +31,19 @@ function asset(): NodeCrypto {
     Object.setPrototypeOf(mine, Object.getPrototypeOf(theirs));
     theirs.prototype = mine.prototype;
   }
-  // `KeyObject` (a class): its prototype is fixed, so this one's is replaced.
-  const keyObject = real.KeyObject as unknown as Class;
-  Object.setPrototypeOf(KeyObject, Object.getPrototypeOf(keyObject));
-  KeyObject.prototype = keyObject.prototype;
-  Object.defineProperty(KeyObject.prototype, 'constructor', { value: KeyObject });
+  // Classes: their prototype is fixed, so the one here is replaced.
+  for (const [mine, theirs] of [
+    [KeyObject, real.KeyObject],
+    [X509Certificate, real.X509Certificate],
+  ] as unknown as [Class, Class][]) {
+    Object.setPrototypeOf(mine, Object.getPrototypeOf(theirs));
+    // A class made of it before now has the old one.
+    Object.setPrototypeOf(mine.prototype, theirs.prototype);
+    mine.prototype = theirs.prototype;
+    Object.defineProperty(mine.prototype, 'constructor', { value: mine });
+  }
+  const made = (real.InternalX509Certificate as unknown as Class).prototype;
+  (made as { constructor: unknown }).constructor = X509Certificate;
   return real;
 }
 
@@ -49,7 +57,8 @@ function classCall(
     | 'ECDH'
     | 'KeyObject'
     | 'Sign'
-    | 'Verify',
+    | 'Verify'
+    | 'X509Certificate',
   self: unknown,
   args: unknown[],
   target: unknown,
@@ -64,6 +73,9 @@ export function KeyObject(this: unknown, type: unknown, handle: unknown): object
 KeyObject.from = function from(key: unknown): unknown {
   return (asset().KeyObject as unknown as { from: Callable }).from(key);
 };
+export function X509Certificate(this: unknown, buffer: unknown): object {
+  return classCall('X509Certificate', this, [buffer], new.target);
+}
 export function Sign(this: unknown, algorithm: unknown, options: unknown): object {
   return classCall('Sign', this, [algorithm, options], new.target);
 }
@@ -147,6 +159,7 @@ export const cryptoKeys = nodeCryptoAvailable
       KeyObject,
       Sign,
       Verify,
+      X509Certificate,
       createPrivateKey,
       createPublicKey,
       createSecretKey,

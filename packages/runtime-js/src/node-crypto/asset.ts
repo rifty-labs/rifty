@@ -13,10 +13,12 @@ export default function createNodeCrypto(
   module: WebAssembly.Module,
   deps: NodeCryptoDeps,
 ): NodeCrypto {
-  const binding = createCryptoBinding(module, deps);
+  // What a TLS connection reads: none is made here yet (ADR-0739, step 2).
+  const tls = { symbols: {}, streamBaseState: new Int32Array(4) };
+  const binding = createCryptoBinding(module, { ...deps, ...tls });
   const { gap, types } = deps;
   const internalBindings: Record<string, Mod> = {
-    crypto: binding as Mod,
+    crypto: binding.crypto as Mod,
     constants: { crypto: deps.constants },
   };
   const bindings: Record<string, () => Mod> = {
@@ -65,6 +67,7 @@ export default function createNodeCrypto(
     ...load('internal/crypto/keygen'),
     ...load('internal/crypto/pbkdf2'),
     ...load('internal/crypto/scrypt'),
+    ...load('internal/crypto/x509'),
     KeyObject,
     Sign,
     Verify,
