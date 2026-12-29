@@ -1,14 +1,22 @@
 ---
 area: shell
 status: draft
-title: "Programs and scripts cannot start bash"
+title: "Bash script files, hooks and stdin programs"
 created: 2026-12-26
-why: "A project that names bash fails before the interpreter reads even a simple command."
+why: "A project build or Git hook that names a bash script cannot run it."
 sources: [docs/public/compat/shell.md, docs/public/compat/process.md, bash 5.3.9]
 code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 ---
 
-## Context
+## Remaining
+
+- `bash file args`, `#!/bin/bash`, `#!/usr/bin/env bash` with whole-file preflight (ADR-0618).
+  Compare `npm run build`, an executable Git hook and Husky calling bash with Linux in both Chromium tiers.
+- `[[ … ]]`, `OSTYPE`, indexed arrays. Then `pushd/popd` and process substitution by program.
+- `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
+  `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals.
+
+## Original evidence
 
 Workbench terminal (Chromium COI, `d6eca04747`) against Linux (Node 24.16.0, bash 5.3.9):
 

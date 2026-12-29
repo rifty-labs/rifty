@@ -133,7 +133,10 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     const guest = normalizePath(path);
     const resolved = resolveGuestPath(this.layout, guest);
     assertNotReserved(resolved, guest);
-    if (resolved.kind === 'mount' && resolved.mount.area === 'twin') {
+    if (
+      resolved.kind === 'mount' &&
+      (resolved.mount.area === 'twin' || resolved.mount.area === 'system')
+    ) {
       if (write) throw new VfsError('EROFS', guest);
       return resolved;
     }
@@ -205,12 +208,12 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
       const resolved = this.resolve(guest);
       if (resolved.kind === 'absent') throw new VfsError('ENOENT', guest);
       if (resolved.kind === 'virtual') return shownDirectory(this, guest);
-      const twin = resolved.mount.area === 'twin';
+      const readonly = resolved.mount.area === 'twin' || resolved.mount.area === 'system';
       return layeredFile(this.inner.openFileSync(resolved.owner), {
         path: (owner) => ownerToGuestPath(this.layout, owner),
         call: (run) => this.run(run),
-        // Judged at the open: a twin's file is never renamed out, and the path is an exchange in a guest.
-        ...(twin && {
+        // Judged at the open: a read-only file is never renamed out, and the path is an exchange in a guest.
+        ...(readonly && {
           change: () => {
             throw new VfsError('EROFS', guest);
           },

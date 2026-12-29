@@ -79,6 +79,7 @@ export class CommandResolver {
     /** Programs only: `exec`. */
     exec = false,
   ): CommandResolution {
+    if (name === 'bash') return this.resolveProgram(name, cwd, { PATH: '/bin:/usr/bin', ...env });
     if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     const command = this.registered.get(name);
     if (command) return { kind: 'registered', command };
@@ -201,7 +202,11 @@ export class CommandResolver {
     const { path } = reached;
     const program = path && (this.registered.get(path) ?? this.program(programDirName(path) ?? ''));
     return program
-      ? { kind: 'registered', command: program }
+      ? {
+          kind: 'registered',
+          command: program,
+          ...(programDirName(path!) === 'bash' && { spelled: name }),
+        }
       : { kind: 'miss', reason: 'missing-path' };
   }
 }

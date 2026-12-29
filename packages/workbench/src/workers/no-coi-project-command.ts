@@ -56,6 +56,7 @@ import type { NoCoiNet } from './no-coi-net.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { npmRefusal } from './npm-process.ts';
 
+export { bashMount } from './readonly-mount.ts';
 export { createNoCoiCommandInstalls } from './no-coi-command-installs.ts';
 
 interface CommandHooks {

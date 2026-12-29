@@ -188,6 +188,7 @@ const besideCommand = (): boolean => busy === 'command' && !mustTerminate;
 
 /** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
+let mountedBash = false;
 let npmAnalysis: Uint8Array | undefined;
 function mountNpm(url: string, signal: AbortSignal): Promise<void> {
   npmMounting ??= (async () => {
@@ -557,7 +558,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       }
       if (imageUrl !== undefined && fallback === undefined)
         await mountNpm(imageUrl, controller.signal);
-      const { runNoCoiProjectCommand, createNoCoiCommandInstalls } = await commandChunk;
+      const { runNoCoiProjectCommand, createNoCoiCommandInstalls, bashMount } = await commandChunk;
+      if (!mountedBash && !npmAnalysis) {
+        projectContext.mount(bashMount(installContext.fs));
+        mountedBash = true;
+      }
       installs = createNoCoiCommandInstalls(
         () => {
           if (composition.install === undefined) throw refusal('install');

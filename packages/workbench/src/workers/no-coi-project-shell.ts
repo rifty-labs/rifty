@@ -1,4 +1,5 @@
 import {
+  RIFTY_ACCOUNT,
   assertProjectCommand,
   installChildCommandExecutor,
   noCoiNpmFallback,
@@ -19,6 +20,7 @@ export function installProjectShell(): void {
   setRepositoryLockScope(noCoiSandboxId);
   installChildCommandExecutor(
     createShellChildCommands({
+      uid: RIFTY_ACCOUNT.uid,
       processes: processTable,
       assertCommand: (name) => assertProjectCommand(name),
       ...npmCommands(() => ({

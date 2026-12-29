@@ -3,6 +3,7 @@
  * substitutions and heredoc bodies included, without consulting shell state: what rifty lacks is
  * refused by name before anything runs.
  */
+import type { BashRead } from './bash-program.ts';
 import { missingOption } from './builtin-options.ts';
 import { isMissingBuiltin } from './command-names.ts';
 import {
@@ -16,6 +17,7 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
+import { checkBashTrap } from './traps.ts';
 import { ScriptSyntaxError, UnfinishedInput, WordSyntax } from './word-syntax.ts';
 
 type Token = Word | { at: number; raw: string; fd?: number };
@@ -60,6 +62,7 @@ const specialBuiltins = new Set(
 
 export interface LineOptions {
   readonly dialect: Dialect;
+  readonly bashProgram?: BashRead;
   /** False refuses `&` before anything runs. */
   readonly background?: boolean;
   /** The file the text is of: a refusal names it. */
@@ -72,13 +75,13 @@ export function parseLine(
   options: LineOptions,
 ): { readonly program: Program; readonly warnings: readonly string[] } {
   const { dialect, background, file = '' } = options;
-  const parser = new Parser(source, file, 0, dialect, background);
+  const parser = new Parser(source, file, 0, dialect, background, 1, options.bashProgram);
   return { program: parser.parse(), warnings: parser.warnings };
 }
 
 /** `PS4`: text with expansions, read each time it is printed. */
-export function parsePrompt(text: string, { dialect, background }: LineOptions): Word {
-  return new Parser(text, '', 0, dialect, background).expansions(text);
+export function parsePrompt(text: string, { dialect, background, bashProgram }: LineOptions): Word {
+  return new Parser(text, '', 0, dialect, background, 1, bashProgram).expansions(text);
 }
 
 /** What a typed line is so far: `commands` are the offsets of its command names. */
@@ -254,7 +257,7 @@ class Parser extends WordSyntax {
 
   private nested(source: string, at: number): Parser {
     const { path, depth, dialect, background } = this;
-    return new Parser(source, path, depth, dialect, background, this.line(at));
+    return new Parser(source, path, depth, dialect, background, this.line(at), this.bashProgram);
   }
 
   private peek(): Token {
@@ -306,6 +309,26 @@ class Parser extends WordSyntax {
       const { stages, negate } = this.pipeline();
       body.push({ join, stages, ...(negate ? { negate } : {}) });
       const t = this.peek();
+      if (this.bashProgram && this.depth === 1) {
+        const { known } = this.bashProgram;
+        known.delete('_'); // after the first command bash computes it
+        const single = stages.length === 1 && stages[0]!;
+        if (single && single.kind === 'simple' && join === ';' && t.raw !== '&') {
+          const { words, assignments } = single;
+          const vars = !words.length
+            ? assignments
+            : words[0]?.raw === 'export'
+              ? words.slice(1)
+              : [];
+          for (const word of vars) {
+            const key =
+              /^(HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|BASH_EXECUTION_STRING|BASH_ARGV0)=/u.exec(
+                word.raw,
+              )?.[1];
+            if (key) known.add(key);
+          }
+        }
+      }
       if (t.raw === '&&' || t.raw === '||') {
         join = t.raw;
         this.take();
@@ -554,6 +577,7 @@ class Parser extends WordSyntax {
       const at = words[index]?.at ?? 0;
       if (name === undefined) return;
       if (isMissingBuiltin(name, bash)) this.gap(name === 'disown' ? name : 'builtin', name, at);
+      if (this.bashProgram && name === 'trap') checkBashTrap(texts.slice(index + 1));
       const missing = missingOption(name, texts.slice(index + 1), bash);
       if (missing) this.gap('option', missing, at);
       if (name !== 'command' || /^-p*v/u.test(texts[index + 1] ?? '')) return;

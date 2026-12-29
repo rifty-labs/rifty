@@ -39,6 +39,34 @@ function quoted(text: string, bash: boolean): string {
   return `'${text.slice(0, at)}'${rest}`;
 }
 
+function trapOperands<T extends string | undefined>(
+  args: readonly T[],
+  rest: number,
+  listing: boolean,
+) {
+  const words = args.slice(rest);
+  const show = listing || words.length === 0;
+  const first = words[0] ?? '';
+  const reset = words.length === 1 || (/^\d+$/u.test(first) && dashSignal(first) !== undefined);
+  const action = reset || first === '-' ? undefined : first;
+  const names = show || reset ? words : words.slice(1);
+  return { words, show, action, names };
+}
+
+/** Check the static part even if the action or another operand needs expansion. */
+export function checkBashTrap(args: readonly (string | undefined)[]) {
+  const { options, rest } = trapLetters(args);
+  for (const { letter } of options)
+    if (letter === 'l' || letter === 'P')
+      throw new NotImplementedError('shell.trap.option', `-${letter}`);
+  for (const word of trapOperands(args, rest, options.length > 0).names) {
+    if (word === undefined) continue;
+    const signal = trapSignal(word, true);
+    if (signal !== undefined && signal !== 0 && signal !== 2)
+      throw new NotImplementedError('shell.trap.signal', word);
+  }
+}
+
 export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {
   const stderr = writerOf(fds, 2);
   const { options, rest } = trapLetters(args);
@@ -55,12 +83,7 @@ export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {
       return 2;
     }
   }
-  const words = args.slice(rest);
-  const show = options.length > 0 || words.length === 0;
-  const [first = ''] = words;
-  const reset = words.length === 1 || (/^\d+$/u.test(first) && dashSignal(first) !== undefined);
-  const action = reset || first === '-' ? undefined : first;
-  const names = show || reset ? words : words.slice(1);
+  const { words, show, action, names } = trapOperands(args, rest, options.length > 0);
   let status = 0;
   // A refused signal changes nothing: every word is read first.
   const taken: boolean[] = [];

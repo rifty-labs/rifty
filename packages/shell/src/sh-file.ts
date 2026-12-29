@@ -44,9 +44,13 @@ export type FileExecutor = (
  */
 export async function runFile(
   fs: FsSync,
-  execBin: FileExecutor,
+  execBin: FileExecutor | undefined,
   execSh: FileExecutor,
-  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
+  own: {
+    readonly node: ShellCommand | undefined;
+    readonly sh: ShellCommand;
+    readonly bash: ShellCommand;
+  },
   cmd: string,
   file: Admitted,
   args: string[],
@@ -55,11 +59,21 @@ export async function runFile(
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const started = startFile(fs, file, args, ctx, externalNpx);
+  // Without a Node executor a bare file still has no interpreter here. A named
+  // shell on the #! line needs only this shell (including a PATH override of bash).
+  if (
+    !execBin &&
+    (started.kind === 'node' ||
+      (started.kind === 'sh' && !(started.bytes[0] === 35 && started.bytes[1] === 33)))
+  ) {
+    ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
+    return 126;
+  }
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {
         const [spelled, ...rest] = started.argv;
-        return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
+        return execBin!(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
       }
       if (own.node === undefined) {
         throw new NotImplementedError(
@@ -72,6 +86,8 @@ export async function runFile(
         ...ctx,
         cwd: physicalCwd(fs, ctx.cwd),
       });
+    case 'bash':
+      return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
     case 'sh-words':
       return own.sh([...started.argv], { ...ctx, argv0: started.name });
     case 'sh': {

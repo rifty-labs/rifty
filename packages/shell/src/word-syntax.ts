@@ -1,5 +1,7 @@
 /** The words of script-syntax.ts: quotes, `$…` in all its forms, backticks; and what a parse error says. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { ansiQuote } from './ansi-c.ts';
+import { type BashRead, checkBashVariable } from './bash-program.ts';
 import {
   type Dialect,
   PLACE,
@@ -93,6 +95,7 @@ export abstract class WordSyntax {
     protected readonly background = true,
     /** The line of the whole text that `source` starts on. */
     private readonly first = 1,
+    protected readonly bashProgram?: BashRead,
   ) {}
 
   /** The program of a `$(`, up to its `)` and past it. */
@@ -221,7 +224,11 @@ export abstract class WordSyntax {
         this.dialect === 'bash' &&
         this.char === "'"
       ) {
-        this.gap('ansi-c', "$'", start);
+        if (!this.bashProgram) this.gap('ansi-c', "$'", start);
+        const decoded = ansiQuote(this.source, this.i, this.bashProgram.locale === 'utf8');
+        if (!decoded) this.unterminated(QUOTED, "'", start);
+        literal(decoded.text, true);
+        this.i = decoded.end;
       } else if (c === '$' && !double && this.dialect === 'bash' && this.char === '"') {
         // A locale string: untranslated, it is the double-quoted text.
       } else if (c === '$') {
@@ -258,6 +265,12 @@ export abstract class WordSyntax {
 
   /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
   protected noElement(expression: Word, start: number): Word {
+    if (this.bashProgram) {
+      for (const part of expression.parts)
+        if (part.kind === 'literal')
+          for (const [name] of part.text.matchAll(/\b[a-zA-Z_]\w*/gu))
+            this.special(name, name, start);
+    }
     const element = (part: Part): boolean =>
       part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
     if (this.dialect === 'bash' && expression.parts.some(element))
@@ -280,6 +293,8 @@ export abstract class WordSyntax {
 
   /** Special parameters without a value here. */
   private special(name: string, what: string, at: number): void {
+    if (this.bashProgram) checkBashVariable(name, this.bashProgram);
+    if (this.bashProgram && name === 'BASH_VERSINFO') this.gap('array', what, at);
     if (name === '-') this.gap('special', what, at);
   }
 
