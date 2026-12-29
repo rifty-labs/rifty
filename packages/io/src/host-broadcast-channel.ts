@@ -22,7 +22,8 @@ export function openHostBroadcastChannel(name: string): BroadcastChannel {
  * channels by it.
  */
 export function channelNameFor(url: string): string {
-  const u = new URL(url);
+  // Not a bare `URL`: esbuild would rename the isolate's class, whose name programs read.
+  const u = new globalThis.URL(url);
   return `rifty:ws:${u.host}${u.pathname}`;
 }
 
