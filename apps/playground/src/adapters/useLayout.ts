@@ -40,10 +40,21 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     });
 
   function observe(el: HTMLElement) {
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      setSize((last) =>
+        last.width === width && last.height === height ? last : { width, height },
+      );
+    };
+    // Resolve breakpoints before the editor and terminal measure their columns.
+    window.addEventListener('resize', measure);
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    onCleanup(() => observer.disconnect());
+    onCleanup(() => {
+      window.removeEventListener('resize', measure);
+      observer.disconnect();
+    });
   }
 
   const geometry = createMemo(() => {

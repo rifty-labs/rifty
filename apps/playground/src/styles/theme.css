@@ -991,6 +991,7 @@ body {
   container-type: inline-size;
 }
 .rf-scm__row {
+  --file-indent: 27px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1031,7 +1032,7 @@ body {
 .rf-scm__actions {
   display: inline-flex;
   margin-left: auto;
-  gap: 14px;
+  gap: 12px;
 }
 .rf-scm__action {
   display: inline-flex;
@@ -1051,17 +1052,9 @@ body {
   background: var(--rf-hover-2);
 }
 .rf-scm__action--discard {
-  position: relative;
   color: #ffabb0;
   background: transparent;
-  border-color: transparent;
   padding-inline: 4px;
-}
-.rf-scm__action--discard::before {
-  content: "";
-  position: absolute;
-  inset: 5px auto 5px -8px;
-  border-left: 1px solid var(--rf-control-line);
 }
 .rf-scm__action--discard:enabled:hover {
   color: var(--rf-err);
@@ -1079,6 +1072,7 @@ body {
 }
 @container (max-width: 250px) {
   .rf-scm__row {
+    --file-indent: 15px;
     column-gap: 10px;
   }
   .rf-scm__open {
@@ -1092,10 +1086,27 @@ body {
     padding-inline: 5px;
   }
   .rf-scm__action--discard {
-    padding-inline: 3px 0;
+    padding-inline: 4px;
   }
   .rf-scm__action svg {
     display: none;
+  }
+}
+@container (max-width: 320px) {
+  .rf-scm[data-multiple="true"] .rf-scm__open {
+    flex-basis: 100%;
+    min-height: 22px;
+  }
+  .rf-scm[data-multiple="true"] .rf-scm__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 84px));
+    width: calc(100% - var(--file-indent));
+    margin-left: var(--file-indent);
+  }
+}
+@container (min-width: 195px) {
+  .rf-scm[data-multiple="true"] .rf-scm__action svg {
+    display: block;
   }
 }
 .rf-scm__row[data-code="A"] .rf-scm__badge {
