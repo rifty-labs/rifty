@@ -114,6 +114,14 @@ export interface ModuleAnalysis {
  */
 export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
+/** Who is asked or told of a module file's bytes as they are read. */
+export interface ModuleReadOptions {
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
+  /** Told of the ES module files. */
+  readonly esmTransformStore?: Pick<EsmTransformStore, 'decoded'>;
+}
+
 const withoutShebang = (text: string): string =>
   text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
     ? text.replace(/^#![^\n\r\u2028\u2029]*/, '')
@@ -187,7 +195,7 @@ export function readResolvedModule(
   route: ModuleRoute = 'require',
   redirected = false,
   precomputed?: ModuleAnalysisLookup,
-  store?: Pick<EsmTransformStore, 'decoded'>,
+  store?: ModuleReadOptions['esmTransformStore'],
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);

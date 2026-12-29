@@ -5,7 +5,6 @@ import { linkView } from '@riftydev/vfs/internal';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
-import type { EsmTransformStore } from './esm-transform-store.ts';
 import { importUrl, isMarkedPath } from './import-url.ts';
 import {
   ERR_MODULE_NOT_FOUND,
@@ -23,8 +22,8 @@ import {
 } from './package-scope.ts';
 import { withWatcherBinding } from './parcel-watcher-binding.ts';
 import {
-  type ModuleAnalysisLookup,
   type ModuleKind,
+  type ModuleReadOptions,
   type ModuleRoute,
   type PackageScopeRecord,
   type ResolvedModule,
@@ -91,7 +90,7 @@ export interface ResolveOptions {
 export type PathAliases = Readonly<Record<string, string | readonly string[]>>;
 
 /** Options for {@link createResolver}. */
-export interface ResolverOptions {
+export interface ResolverOptions extends ModuleReadOptions {
   /** tsconfig-style path aliases (ADR-0066). Absent = Node-faithful resolution. */
   readonly paths?: PathAliases;
   /**
@@ -103,10 +102,6 @@ export interface ResolverOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
-  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
-  readonly precomputedAnalysis?: ModuleAnalysisLookup;
-  /** Told of the ES module files read. */
-  readonly esmTransformStore?: Pick<EsmTransformStore, 'decoded'>;
 }
 
 export type ResolvedPath = (
@@ -178,20 +173,10 @@ export function createResolver(
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
-  const precomputed = resolverOpts.precomputedAnalysis;
-  const transformStore = resolverOpts.esmTransformStore;
+  const { precomputedAnalysis: known, esmTransformStore: plans } = resolverOpts;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(
-      vfs,
-      p,
-      findScope,
-      twinHook,
-      route,
-      false,
-      precomputed,
-      transformStore,
-    );
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, known, plans);
     modules.set(resolved.id, true);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
