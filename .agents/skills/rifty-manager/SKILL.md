@@ -12,12 +12,12 @@ gets: judge the product, not the records. Look often, keep your context small.
 ## A PR
 
 - One PR, one T3 thread: Claude Opus 5.5, effort high, unless the user names a model.
-- Author thread: a draft PR with a green `CI gate`, then it starts a separate `cross-review`
+- Author thread: a draft PR with a green `CI draft gate`, then it starts a separate `cross-review`
   thread.
 - Review thread: owns the branch from there, fixes what it finds.
 - Your brief to it: the head SHA, the boundary, the surfaces to attack. Never the author's
   conclusions.
-- Merge: you enqueue, and only a head the review left clean
+- Merge: you mark ready and enqueue on its green `CI gate`, and only a head the review left clean
   (`docs/process/rules/merge-queue.md`). The PR is yours until it is on `main`.
 - Settle a PR's threads on merge, any other thread once you hold its report.
 
@@ -25,7 +25,7 @@ gets: judge the product, not the records. Look often, keep your context small.
 
 - Before launch, log your forecast: rounds, findings. Over 3 rounds: cut the PR smaller.
 - After every round the review thread sends a few lines and goes on: confirmed findings, how
-  many in its own fixes, a class that came back, `CI gate`, rounds left.
+  many in its own fixes, a class that came back, `CI draft gate`, rounds left.
 - A converging review halves its findings each round.
 
 ## When to step in

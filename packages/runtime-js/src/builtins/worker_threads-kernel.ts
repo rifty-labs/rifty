@@ -13,15 +13,9 @@ import {
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { type MovedPort, PortEnds } from '../internal/message-port-link.ts';
-import {
-  type ThreadEnds,
-  cloneLeaving,
-  keptPeer,
-  portLinks,
-} from '../internal/message-port-ref.ts';
+import { type ThreadEnds, cloneLeaving, portLinks } from '../internal/message-port-ref.ts';
 import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
-import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
   buildConfiguredNodeEntryWorkerEntry,
   getConfiguredNodeEntryWorkerUrl,
@@ -100,20 +94,8 @@ export class KernelThread {
    * Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node,
    * with the creator's `setEnvironmentData` entries: what both hold stays one object.
    */
-  takeWorkerData(
-    value: unknown,
-    transferList: unknown,
-    environment: Map<unknown, unknown>,
-    source?: string,
-  ): void {
+  takeWorkerData(value: unknown, transferList: unknown, environment: Map<unknown, unknown>): void {
     const transfer = readConstructorTransferList(transferList);
-    // `make-synchronous`: its creator waits next, for a thread that cannot start.
-    if (
-      source !== undefined &&
-      transfer.some((item) => keptPeer(item)?.fresh) &&
-      isModuleSource(source)
-    )
-      throw evalModuleGap();
     if (value === undefined && transfer.length === 0 && environment.size === 0) return;
     const { data, ports } = moving(transfer, (ports) => ({
       data: cloneAtCall<ThreadData>(
@@ -261,7 +243,10 @@ function moving<T>(transfer: readonly Transferable[], send: (ports: readonly Mov
   return links === undefined ? send([]) : links.move(transfer, portMessageCodec, send);
 }
 
-/** The list is read and checked first (its refusal is Node's first), then the value's clone. */
+/**
+ * The list is read and checked first (its refusal is Node's first), then the value's clone: a sent one
+ * by the port's own admission (`clone-admission.ts`).
+ */
 function sendKernelMessage(
   channel: { send(message: unknown, transfer?: readonly Transferable[]): boolean },
   message: unknown,
@@ -269,7 +254,6 @@ function sendKernelMessage(
   surface: string,
   ports: readonly MovedPort[],
 ): boolean {
-  assertCloneable(message);
   const envelope: Envelope = ports.length === 0 ? [message] : [message, ports];
   try {
     return channel.send(envelope, transfer);

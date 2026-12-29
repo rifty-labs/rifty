@@ -351,6 +351,37 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   memory, same pair): same files per stage (20 / 34 / 11; without zlib 20 / 33 / 11), before ready
   +1058 / +427 (without zlib +1051 / +425), until built +2045 / +913 (+2020 / +904), 68 emitted files
   as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, the Worker dispatch is one, `startNoCoiWorker({ owner, child })`
+  (`no-coi-worker.ts`: child name, `SharedArrayBuffer`, storage mark, the owner's stage): stock's entry
+  and the set's start module call it, each stage imports its realm's module and starts it. It awaits
+  nothing of its own (`no-coi-worker.test.ts`). The set gains the `SharedArrayBuffer` it lacked
+  (`no-coi-shared-memory.spec.ts`). This reverses the 2026-12-26 refusal of a shared helper: the copies
+  had drifted (the set and three more fixtures, which keep theirs, never got ADR-0694's
+  `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone (manager,
+  2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package
+  entries are the next PR.
+  Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
+  its runtime chunk wherever the graph has CommonJS, one request ahead of both graphs in every realm,
+  and stage totals do not show it. `dist/assets`: `tools/publishing/inline-worker-entry.mjs`, an esbuild
+  plugin, inlines the listed entries' static imports, which must import nothing (else a named throw),
+  and leaves their `import()`s to the outer build. `dist`: tsup needs no plugin, no other entry shares
+  the dispatch and no CommonJS is in that graph. Row: `check:no-coi-worker-entry` (build stage, both
+  files: no static import, no export). The child's `import()` first: the order base's bundler met the two
+  graphs in. Limit: a host bundling stock's entry from workspace sources, not a published form, with its
+  own esbuild gets 2 files (742 + 544 B; was one, 638).
+  Bare effect entries (worker and SW scripts, builtin registrations, runtime-js `install-process`) are in
+  `sideEffects` from sources as from `dist` (#1740's cause; `effect-entries.test.ts`; a package root is
+  not one: imported for its names).
+  ebf5556af9 → 37557d0c5e, closures read by names, bytes and the order of each chunk's static imports:
+  every package's `dist` and the playground byte-equal but stock's entry (`dist` 1,077 → 1,258 B, its
+  map, `dist/assets` 845 → 973 B). Packed `dist` through the bench consumer: entry 1 file, 656 → 732 B,
+  no import; page 8, owner 12, program 16, child 14, SW 1, order as base; under Vite 5 too
+  every closure and its order are base's. Bench `--runs 0`, both routes, memory and OPFS: same files and
+  names (content hashes aside) at every stage (22 / 52, install 69 /
+  child 21), npm 0 / 167, each stage +76 B min (+22…28 gzip); `dist` equal to Node's. Set from sources:
+  entry 2 files as base, 1,160 → 1,563 B, owner 10, program 11, child 10, order as base (without zlib
+  and with the command too); stand report's method, snapshot · memory: 20 / 34 / 11 files (without zlib
+  20 / 33 / 11), each stage +76 B min (+27…35 gzip), 68 emitted files as base.
 - 2026-12-28 — item 7, the list at the page (map item 7; user, 2026-12-28: "existing Node-feature rows
   turn `throwing`, plus a row per absent capability that has none"): the owner's `capabilities` ride
   the `toolchain-ready` it already posts (no new message, request, `import()` or await): the page has

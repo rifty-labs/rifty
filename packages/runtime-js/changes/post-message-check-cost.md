@@ -1,0 +1,1 @@
+- `postMessage` and `structuredClone` are cheaper once a program has loaded `fetch` (Vite, nitro, Vitest and jest always have): the check for objects that cannot be cloned throws and catches 2 errors for each object of the message where it threw 11, and a message of `worker_threads` is checked once, not twice. What is refused is unchanged.

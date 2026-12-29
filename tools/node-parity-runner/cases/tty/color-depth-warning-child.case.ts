@@ -9,9 +9,6 @@ import type { ParityCase } from '../../src/types.ts';
 const c: ParityCase = {
   kind: 'child-worker',
   expectedPhysicalWorkers: 1,
-  // Declared: the hint names `process.argv0`, rifty's 'rifty' (`machine-identity.ts`).
-  nodeDeclared: (stdout) =>
-    stdout.replace('(Use `node --trace-warnings', '(Use `rifty --trace-warnings'),
   cwd: '/project',
   setup: {
     files: {

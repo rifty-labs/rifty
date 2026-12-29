@@ -33,6 +33,7 @@ test('dd-trace starts and tells a client from its proxies as in native Node; `ne
         cwd,
         encoding: 'utf8',
         shell: true,
+        timeout: 120_000,
         // Without Playwright's FORCE_COLOR.
         env: { PATH: process.env.PATH, npm_config_update_notifier: 'false' } as NodeJS.ProcessEnv,
       });

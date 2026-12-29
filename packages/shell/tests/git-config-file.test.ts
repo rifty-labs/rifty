@@ -204,9 +204,7 @@ it.each([
   config(`${header}\n\tfilemode\t= ${value}\n`);
   chmodSync(join(cwd, 'first'), 0o755);
   disk.chmodSync('/r/first', 0o755);
-  // Of a change of the mode alone `status` says nothing, whatever the setting.
-  if (status === 0) expect(await run('status', '--porcelain')).toBe('');
-  else await git(['status', '--porcelain'], makeCtx({ cwd: '/r' }).ctx);
+  expect(await run('status', '--porcelain')).toBe(status ? ' M first\n' : '');
   await compare(status, 'switch', 'side');
 });
 

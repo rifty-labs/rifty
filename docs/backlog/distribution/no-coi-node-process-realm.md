@@ -131,6 +131,11 @@ runs again, so on no-COI a pending import holds the loop as on `main` — an
 unsettled top-level await never ends and one on unref'd work runs on to exit 0, where Node ends
 13. A realm per run is that ceiling's kill condition (`runtime-js/no-coi-suspended-evaluation-holds`).
 
+2026-12-28 (`no-coi-dd-trace.spec.ts`, dd-trace 6.32.0): it keeps its tracer in
+`globalThis._ddtrace`, so a later program's `init({ url })` is ignored and its traces go to the
+first one's agent. With `client.cjs` (no `url`) run before `sent.cjs`, the agent of `sent.cjs`
+gets nothing; Node: a trace each.
+
 ## Question
 
 owner: user — may every no-COI `node` command require the rifty Service Worker

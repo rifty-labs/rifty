@@ -34,7 +34,6 @@ const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
-const IDENTITY = 'runtime-js/process-argv0-in-warning-hint';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
@@ -232,10 +231,6 @@ const P4_ROWS = [
   "a guest's util.inspect/format after load: an ERR_* text",
 ];
 const P4 = onlyRows(program('p4-binding-paths.cjs'), P4_ROWS);
-const warned = (event: string): string =>
-  `(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 ${event} listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n`;
-const E3 = (argv0: string): string =>
-  `${warned('end')}(Use \`${argv0} --trace-warnings ...\` to show where the warning was created)\n${warned('data')}`;
 const REPORT_LINE = (node: string, rifty: string): Pin => ({
   owner: REPORT,
   at: 'stderr',
@@ -291,12 +286,7 @@ describe('8a’s programs', () => {
         ),
       ],
     }),
-    one('e3 max listeners', program('e3-max-listeners.cjs'), {
-      pins: [
-        // `process.argv0` is rifty's in the hint; the warnings are Node's.
-        { owner: IDENTITY, at: 'stderr', node: E3('node'), rifty: [E3('rifty')] },
-      ],
-    }),
+    one('e3 max listeners', program('e3-max-listeners.cjs')),
     one('e4 emitter surface', program('e4-emitter-surface.cjs')),
     ...P1_ROWS.map((name) =>
       one(`p1 ${name}`, P1, {

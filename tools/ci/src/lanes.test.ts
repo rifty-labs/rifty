@@ -155,8 +155,13 @@ describe('lanes', () => {
     const name = /\n {2}ci-gate:\n(?:\s*#.*\n)*\s*name: \$\{\{ (.+) \}\}\n/u.exec(
       readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
     )?.[1];
-    expect(name).toBe("github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate'");
+    expect(name).toContain("github.event.action != 'ready_for_review' && 'CI draft gate'");
     expect(gatingLane(String(name))).toBe('gate');
+    // windows of 14 days hold the expression it was before
+    expect(
+      gatingLane("github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate'"),
+    ).toBe('gate');
+    expect(gatingLane('CI draft gate')).toBe('gate');
     expect(gatingLane('Change scope')).toBe('change-scope');
     expect(gatingLane('unit-and-conformance (run, 2, 2)')).toBe('node');
     expect(reportLane('CI', 'unit-and-conformance (run, 2, 2)', true)).toBe('node:run');

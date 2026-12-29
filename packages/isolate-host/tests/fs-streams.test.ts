@@ -487,9 +487,8 @@ const report = (stderr: string): string[] =>
     .replace(/^ {4}at .*\n/gm, '')
     .replace(/^(?:node:events|\S*main\.cjs):\d+\n.*\n *\^+\n/, '')
     .replace(/\(node:\d+\)/g, '(node:<pid>)')
-    // Declared (compat isolate-host.md «a thrown value's report», `process.argv0`).
+    // Declared (compat isolate-host.md «a thrown value's report»).
     .replace(' instance at: {', ' instance at:')
-    .replace('(Use `rifty ', '(Use `node ')
     .split('\n')
     .map((l) => l.replace(/,$/, ''))
     .filter((l) => l !== '')

@@ -68,8 +68,8 @@ const c: ParityCase = {
       Promise.resolve().then(mark('promise>'));
       setImmediate(mark('immediate>'));
       setTimeout(mark('timeout>'), 0);
-      const until = Date.now() + 3;
-      while (Date.now() < until);
+      const until = performance.now() + 3; // The timers' clock: Date.now() can step over the wait.
+      while (performance.now() < until);
     }));
     const interleaved = () => new Promise((done) => {
       const got = [];
