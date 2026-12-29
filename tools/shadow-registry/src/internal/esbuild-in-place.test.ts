@@ -248,6 +248,14 @@ exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync
     expect(process.env[ROUTE]).toBe(chosen);
   });
 
+  it('are those upstream has: 0.8 has one of the three', () => {
+    const files = twin(known);
+    files['lib/main.js'] = files['lib/main.js'].replace(/\nexports\.formatMessagesSync.*$/u, '');
+    const own = project(files).load('esbuild');
+    expect(own.transformSync).toBeTypeOf('function');
+    expect('formatMessagesSync' in own || 'analyzeMetafileSync' in own).toBe(false);
+  });
+
   it('fail as the process does when Go ends with a status', () => {
     const go =
       'globalThis.Go = class { importObject = {}; async run() { fs.writeSync(2, [98, 97, 100]); this.exit(2); } };';
@@ -268,6 +276,12 @@ exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync
       known,
       'globalThis.Go = class { importObject = {}; run() { return new Promise(() => {}); } };',
       'waits for something',
+    ],
+    [
+      'a run without an answer, as of 0.14.27 and older',
+      known,
+      'globalThis.Go = class { importObject = {}; async run() { this.exit(0); } };',
+      'gives no answer',
     ],
   ])('refuse by name and version: %s', (_name, start, go, why) => {
     const { load, bin } = project(twin(start, go));
