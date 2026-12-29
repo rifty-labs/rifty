@@ -61,8 +61,7 @@ export async function removeReplacedPackages(
   const clear = async (dir: string): Promise<void> => {
     for (const { name, isDirectory } of [...(await list(dir)).values()]) {
       const at = `${dir}/${name}`;
-      // A `.cache` of its own is no package.
-      if (kept.has(at) || (dir.endsWith('node_modules') && /^\.(?!bin$)/.test(name))) continue;
+      if (kept.has(at)) continue;
       if (isDirectory && above.has(at)) await clear(at);
       else await remove(at);
     }

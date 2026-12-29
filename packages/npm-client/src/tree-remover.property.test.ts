@@ -227,6 +227,11 @@ async function run(seed: number): Promise<void> {
     const own = await copies();
     if (command === 'edit') await project();
     if (next() < 0.15) await vfs.rm('/w/app/package-lock.json', { force: true });
+    // What a package of the registry's has inside goes with it.
+    for (const name of Object.keys(PUBLISHED))
+      if (next() < 0.1 && (await vfs.exists(`/w/app/node_modules/${name}/package.json`)))
+        if ((await vfs.readlink(`/w/app/node_modules/${name}`).catch(() => null)) === null)
+          await write(`app/node_modules/${name}/node_modules/.cache/x`, name);
     const all = await everything();
     const outcome = await install({
       ...common,
