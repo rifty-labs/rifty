@@ -1353,22 +1353,18 @@ export function App(props: AppProps) {
       for (const item of projectFileItems(project.mirror.filePaths(), open, openEditorFile))
         items.push(item);
     }
-    for (const item of projectItems(
-      store.projects(),
-      store.scratch(),
-      store.activeId(),
-      glyphFor,
-      projectAdmissionBlocked,
-      onLauncherSwitch,
-    ))
-      items.push(item);
+    const scratch = store.scratch();
+    const active = store.activeId();
     items.push(
-      ...starterItems(
-        store.scratch(),
-        store.activeId() === 'scratch',
+      ...projectItems(
+        store.projects(),
+        scratch,
+        active,
+        glyphFor,
         projectAdmissionBlocked,
-        onPickStarter,
+        onLauncherSwitch,
       ),
+      ...starterItems(scratch, active === 'scratch', projectAdmissionBlocked, onPickStarter),
       ...archiveItems(archiveBlocked, exportArchive, chooseArchive),
     );
     return items;
@@ -1379,6 +1375,10 @@ export function App(props: AppProps) {
     setPaletteData(paletteItems());
     setPaletteOpen(true);
   }
+
+  const detachedPreview = () =>
+    layout.mode() === 'editor' || layout.mode() === 'work' ? activePreview()?.url : undefined;
+  const openDetached = () => openPreviewTab(detachedPreview());
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
@@ -1555,6 +1555,8 @@ export function App(props: AppProps) {
         launcherOpen={store.launcherOpen()}
         status={livePillLabel()}
         port={activePreview()?.port}
+        onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
+        onOpenPreviewTab={layout.headerTools() && detachedPreview() ? openDetached : undefined}
         state={livePillState()}
         detail={modeLabel()}
         chatOpen={chatOpen()}
@@ -1655,12 +1657,8 @@ export function App(props: AppProps) {
                     readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
                   }
                   gitStatus={gitStatus}
-                  previewUrl={() =>
-                    layout.mode() === 'editor' || layout.mode() === 'work'
-                      ? activePreview()?.url
-                      : undefined
-                  }
-                  onOpenPreviewTab={() => openPreviewTab(activePreview()?.url)}
+                  previewUrl={() => (layout.headerTools() ? undefined : detachedPreview())}
+                  onOpenPreviewTab={openDetached}
                   onError={flashError}
                 />
               )}

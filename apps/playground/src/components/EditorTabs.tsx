@@ -8,6 +8,21 @@ import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
+export function PreviewTabAction(props: { open(): void }) {
+  return (
+    <button
+      type="button"
+      class="rf-tab-action"
+      aria-label="Open preview in new tab"
+      title="Open preview in new tab"
+      onClick={() => props.open()}
+    >
+      <Icon name="external-link" size={14} />
+      <span>Preview in new tab</span>
+    </button>
+  );
+}
+
 export function EditorTabs(props: {
   tabs: EditorTab[];
   activeId: string;
@@ -131,16 +146,7 @@ export function EditorTabs(props: {
       </Show>
       {canOpenPreview() && (
         <div class="rf-tabs__actions">
-          <button
-            type="button"
-            class="rf-tab-action"
-            aria-label="Open preview in new tab"
-            title="Open preview in new tab"
-            onClick={() => props.onOpenPreviewTab?.()}
-          >
-            <Icon name="external-link" size={14} />
-            <span>Preview in new tab</span>
-          </button>
+          <PreviewTabAction open={() => props.onOpenPreviewTab?.()} />
         </div>
       )}
     </div>

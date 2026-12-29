@@ -209,6 +209,13 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
     const stop = page.getByRole('button', { name: 'Stop server' });
     expect.soft(await stop.innerText()).toContain('Stop');
     await expect.soft(stop.locator('svg')).toBeVisible({ timeout: 500 });
+    if (width < 800) {
+      await expect.soft(picker).toBeHidden({ timeout: 1000 });
+      await expect
+        .soft(tabs.getByRole('tab', { name: /workspace\.css/ }))
+        .toBeInViewport({ ratio: 0.99, timeout: 1000 });
+      continue;
+    }
     await expect(picker).toBeInViewport();
     expect.soft(await picker.locator('[aria-hidden=true]').first().innerText()).toContain('4 tabs');
     await expect.soft(picker.locator('svg')).toBeVisible({ timeout: 500 });
@@ -225,16 +232,16 @@ test('Files marks the folder containing the active tab and lets the user expand 
   await bootProjectFiles(page);
   const src = page.getByRole('treeitem', { name: /^src\b/ });
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
-  await expect(src).toHaveAttribute('data-contains-active', 'true');
+  await expect(src).toContainText('main.js', { timeout: 1500 });
   await src.click();
   const main = page.getByRole('treeitem', { name: /^main\.js\b/ });
   await expect(main).toHaveAttribute('data-active', 'true');
   await src.click();
   await page.getByRole('tab', { name: /^project\.json/ }).click();
   await expect(src).toHaveAttribute('aria-expanded', 'false');
-  await expect(src).toHaveAttribute('data-contains-active', 'true');
+  await expect(src).toContainText('project.json');
   await page.getByRole('treeitem', { name: /^README\.md/ }).click();
-  await expect(src).not.toHaveAttribute('data-contains-active', 'true');
+  await expect(src).not.toContainText('project.json');
 });
 
 test('footer hints fit when starting or searching on a phone', async ({ page }) => {
@@ -271,4 +278,95 @@ test('the 620px file strip still has three named tabs and terminal Help fits wit
   const help = page.locator('.rf-terminal-modehint__body');
   await expect(help).toContainText('Ctrl+C');
   expect(await help.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test('the small workspace toolbar frees code space and offers Split by choice at 720px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+    timeout: 60000,
+  });
+  await expect(preview).toBeHidden();
+  const header = page.locator('header.rf-header');
+  const files = header.getByRole('button', { name: 'Show files panel' });
+  await expect(files).toBeInViewport({ timeout: 1500 });
+  const editor = page.getByTestId('editor');
+  expect(await editor.evaluate((el) => el.clientWidth)).toBe(720);
+  const newTab = header.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(newTab).toBeInViewport();
+  await files.click();
+  await expect(page.getByRole('tree')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeFocused();
+  const split = header.getByRole('button', { name: 'Split editor and preview' });
+  await split.click();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(newTab).toBeHidden();
+  await expect(editor).toBeInViewport();
+  await expect(preview).toBeInViewport();
+  const heading = page
+    .frameLocator('[data-testid=preview] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  const initial = await heading.elementHandle();
+  for (const width of [720, 740, 800, 880, 940]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(header.getByText('Share', { exact: true })).toBeVisible();
+    await expect(header.getByText('Chat', { exact: true })).toBeVisible();
+    await expect(preview).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() => editor.evaluate((el) => el.clientWidth))
+      .toBeGreaterThanOrEqual(width < 800 ? 399 : 475);
+    expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(320);
+  }
+  expect(await initial.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test('the active saved row has the same direct return action as its scratch', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const picker = page.getByTestId('launcher');
+  await picker.getByRole('button', { name: /^Projects/ }).click();
+  await expect(picker.getByRole('button', { name: 'Return to editor' })).toBeVisible();
+  await picker.getByRole('button', { name: 'Save as project' }).click();
+  await page.locator('.rf-dialog__input').fill('Shared notes');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const saved = picker.locator('[data-project][data-active=true]');
+  await expect(saved).toBeVisible({ timeout: 60000 });
+  const back = saved.getByText('Return to editor', { exact: true });
+  await expect(back).toBeInViewport({ timeout: 1500 });
+  const editor = page.getByTestId('editor');
+  const original = await editor.elementHandle();
+  await back.click();
+  await expect(picker).toBeHidden();
+  await expect(editor).toBeInViewport();
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test('browser details explain when export is unavailable and offer a working download', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60000,
+  });
+  const badge = page.locator('[data-storage-badge]');
+  const panel = page.getByRole('region', { name: 'Browser details' });
+  const exportCopy = panel.getByRole('button', { name: 'Export archive' });
+  await badge.click();
+  await expect(exportCopy).toBeDisabled({ timeout: 1500 });
+  await expect(panel).toContainText(/stop the project first/i);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Stop server' }).click();
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
+  await badge.click();
+  await expect(exportCopy).toBeEnabled();
+  await badge.press('Tab');
+  await expect(exportCopy).toBeFocused();
+  const download = page.waitForEvent('download');
+  await exportCopy.press('Enter');
+  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(panel).toBeHidden();
 });

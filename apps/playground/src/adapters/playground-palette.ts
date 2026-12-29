@@ -91,7 +91,7 @@ export function projectItems(
       label: project.name,
       currentProject: activeId === project.id,
       enter: activeId === project.id ? 'Return to editor' : 'Open project',
-      hint: glyph.port ? `${glyph.label} · :${glyph.port}` : glyph.label,
+      hint: glyph.port ? `${glyph.label} · Port ${glyph.port}` : glyph.label,
       keyword: 'saved project',
       glyph,
       disabled,

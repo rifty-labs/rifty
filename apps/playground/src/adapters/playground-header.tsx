@@ -1,8 +1,11 @@
 import { type JSX, Show } from 'solid-js';
 import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
+import { PreviewTabAction } from '../components/EditorTabs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
+import type { PlaygroundSelectableSidebarView } from './playground-sidebar-view.ts';
+import { WorkspaceNavigation } from './playground-workspace.tsx';
 
 export function PlaygroundHeader(props: {
   name: string;
@@ -15,6 +18,8 @@ export function PlaygroundHeader(props: {
   launcherOpen: boolean;
   status: string;
   port?: number;
+  onSelectSidebar?(view: PlaygroundSelectableSidebarView): void;
+  onOpenPreviewTab?(): void;
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
@@ -29,7 +34,7 @@ export function PlaygroundHeader(props: {
   onShare(): void;
 }) {
   return (
-    <header class="rf-header rf-card">
+    <header class="rf-header rf-card" data-tools={!!props.onSelectSidebar}>
       <div class="rf-header__project">
         <span class="rf-brand" aria-hidden={props.launcherOpen && !props.hasProject}>
           <span class="rf-brand__mark" aria-hidden="true" />
@@ -71,7 +76,11 @@ export function PlaygroundHeader(props: {
             </Show>
           </span>
         </span>
+        <Show when={props.onOpenPreviewTab}>{(open) => <PreviewTabAction open={open()} />}</Show>
       </div>
+      <Show when={props.onSelectSidebar}>
+        {(select) => <WorkspaceNavigation select={select()} />}
+      </Show>
       <button
         type="button"
         class="rf-cmdbar"

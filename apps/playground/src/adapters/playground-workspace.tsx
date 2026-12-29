@@ -25,7 +25,8 @@ export function TerminalToggle(props: { layout: LayoutController }) {
 
 export function WorkspaceViews(props: { layout: LayoutController }) {
   const { mode, geometry } = props.layout;
-  const offerSplit = () => geometry().splitWithRail || geometry().canSplit;
+  const offerSplit = () =>
+    geometry().splitWithRail || geometry().canSplit || geometry().optionalSplit;
   const maximize = () => geometry().canSplit && !geometry().chat;
   const view = () => (mode() === 'work' ? 'editor' : mode());
   const editorLabel = () => (maximize() ? 'Maximize editor' : 'Show editor');
@@ -76,6 +77,25 @@ export function WorkspaceViews(props: { layout: LayoutController }) {
   );
 }
 
+export function WorkspaceNavigation(props: {
+  select(view: PlaygroundSelectableSidebarView): void;
+}) {
+  return (
+    <nav class="rf-rail" aria-label="Workspace">
+      <SidebarRecoveryAffordance collapsed={true} onExpand={() => props.select('explorer')} />
+      <button
+        type="button"
+        class="rf-iconbtn"
+        aria-label="Show Git panel"
+        title="Show Git panel"
+        onClick={() => props.select('scm')}
+      >
+        <Icon name="branch" size={19} />
+      </button>
+    </nav>
+  );
+}
+
 export function PlaygroundWorkspace(props: {
   layout: LayoutController;
   hasPreview: boolean;
@@ -103,7 +123,8 @@ export function PlaygroundWorkspace(props: {
           document.activeElement === document.body
         )
           shell
-            .querySelector<HTMLElement>('.rf-sidebar-recovery, .rf-sidebar [aria-selected="true"]')
+            .closest('.rf-app')
+            ?.querySelector<HTMLElement>('.rf-sidebar-recovery, .rf-sidebar [aria-selected="true"]')
             ?.focus();
       });
     return open;
@@ -135,22 +156,8 @@ export function PlaygroundWorkspace(props: {
         '--rf-chat-w': `${sizes().chat}px`,
       }}
     >
-      <Show when={layout.sidebarCollapsed()}>
-        <nav class="rf-rail" aria-label="Workspace">
-          <SidebarRecoveryAffordance
-            collapsed={true}
-            onExpand={() => props.selectSidebarView('explorer')}
-          />
-          <button
-            type="button"
-            class="rf-iconbtn"
-            aria-label="Show Git panel"
-            title="Show Git panel"
-            onClick={() => props.selectSidebarView('scm')}
-          >
-            <Icon name="branch" size={19} />
-          </button>
-        </nav>
+      <Show when={layout.sidebarCollapsed() && !layout.headerTools()}>
+        <WorkspaceNavigation select={props.selectSidebarView} />
       </Show>
       <Show when={drawerOpen()}>
         <button

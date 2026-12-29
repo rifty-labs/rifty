@@ -17,7 +17,9 @@
   isolation: isolate;
   flex: 1;
   display: grid;
-  grid-template-columns: var(--rf-sidebar-w) 1px minmax(0, 1fr) var(--rf-chat-w);
+  grid-template-columns: var(--rf-sidebar-w) min(1px, var(--rf-sidebar-w)) minmax(0, 1fr) var(
+      --rf-chat-w
+    );
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   background: var(--rf-divider);
@@ -37,6 +39,22 @@
 .rf-rail .rf-iconbtn {
   width: 36px;
   height: 36px;
+}
+.rf-header .rf-rail {
+  grid-area: auto;
+  flex-direction: row;
+  padding: 0;
+  gap: 0;
+  background: none;
+}
+.rf-header .rf-rail .rf-iconbtn {
+  height: 34px;
+  width: 32px;
+}
+.rf-header .rf-tab-action {
+  padding-inline: 7px;
+  color: var(--rf-text-dim);
+  background: var(--rf-hover);
 }
 .rf-shell > .rf-splitter {
   grid-area: 1 / 2;
@@ -412,7 +430,7 @@ body.rf-resizing iframe {
 .rf-preview__chrome > .rf-iconbtn {
   position: relative;
 }
-.rf-preview__chrome > .rf-iconbtn::before {
+.rf-preview__address + .rf-iconbtn::before {
   content: "";
   position: absolute;
   inset: 5px auto 5px -3px;
@@ -437,49 +455,12 @@ body.rf-resizing iframe {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rf-preview__links {
-  position: relative;
-  flex: none;
-}
-.rf-preview__link-actions {
-  display: flex;
-  gap: 2px;
-}
-.rf-preview__links > button,
-.rf-preview__link-actions span {
-  display: none;
-}
 @container (max-width: 324px) {
-  .rf-preview__chrome > .rf-iconbtn,
-  .rf-preview__links > button {
-    display: inline-grid;
-    width: 26px;
+  .rf-preview__chrome > .rf-iconbtn {
+    width: 28px;
   }
-  .rf-preview__links > [aria-expanded="false"] + .rf-preview__link-actions {
-    display: none;
-  }
-  .rf-preview__link-actions {
-    position: absolute;
-    z-index: 3;
-    right: 0;
-    top: calc(100% + 5px);
-    flex-direction: column;
-    padding: 5px;
-    border: 1px solid var(--rf-line-strong);
-    background: var(--rf-pop);
-    border-radius: var(--rf-r);
-    box-shadow: var(--rf-shadow-pop);
-  }
-  .rf-preview__link-actions .rf-iconbtn {
-    display: flex;
-    gap: 9px;
-    width: 176px;
-    padding: 0 9px;
-    font: 500 13px / 1 var(--rf-font-sans);
-    color: var(--rf-text-dim);
-  }
-  .rf-preview__link-actions span {
-    display: inline;
+  .rf-preview__address .rf-switcher {
+    gap: 4px;
   }
 }
 @container (max-width: 258px) {

@@ -158,8 +158,11 @@ export function ProjectsTab(props: {
                 </div>
                 <div class="rf-pcard__meta">
                   {g.label}
-                  {g.port ? ` · :${g.port}` : ''}
+                  {g.port ? ` · Port ${g.port}` : ''}
                 </div>
+                <Show when={active() && props.inEditor && !props.ownerBlocked}>
+                  <span class="rf-pcard__return rf-btn rf-btn--lime">Return to editor</span>
+                </Show>
                 <div class="rf-pcard__foot">
                   <span class="rf-pcard__edited">
                     <Icon name="clock" size={12} /> <EditedAt value={p.editedAt} />
@@ -188,15 +191,17 @@ export function ProjectsTab(props: {
                     ref={(el) => queueMicrotask(() => el.scrollIntoView({ block: 'nearest' }))}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <button
-                      type="button"
-                      class="rf-rowmenu__item"
-                      disabled={props.ownerBlocked}
-                      onClick={() => props.onMenuAction(p.id, 'switch')}
-                    >
-                      <Icon name={active() ? 'code' : 'play'} size={14} />{' '}
-                      {active() ? 'Return to editor' : 'Switch to project'}
-                    </button>
+                    <Show when={!active() || !props.inEditor}>
+                      <button
+                        type="button"
+                        class="rf-rowmenu__item"
+                        disabled={props.ownerBlocked}
+                        onClick={() => props.onMenuAction(p.id, 'switch')}
+                      >
+                        <Icon name={active() ? 'code' : 'play'} size={14} />{' '}
+                        {active() ? 'Return to editor' : 'Switch to project'}
+                      </button>
+                    </Show>
                     <button
                       type="button"
                       class="rf-rowmenu__item"

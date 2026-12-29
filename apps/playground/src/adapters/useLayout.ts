@@ -28,6 +28,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
+  const headerTools = createMemo(() => size().width >= 600 && size().width <= 940);
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -49,16 +50,16 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const { width, height } = size();
     const rail = compact() || collapsed();
     const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
-    const minEditor = chat ? 500 : 432;
+    const minEditor = chat ? 500 : headerTools() ? 479 : 432;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
     const maxSidebar = clampSize(
       width - chat - (reservePreview ? minSplit : minEditor) - 2,
       ...LAYOUT_BOUNDS.sidebarW,
     );
-    const preferredSide = rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
+    const preferredSide = headerTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
     // Split can borrow the tree's space without changing the user's sidebar preference.
-    const columns = width - chat - 2;
+    const columns = width - chat - (headerTools() ? 1 : 2);
     const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
     const temporaryRail = splitWithRail && focus() === 'split';
     const side = temporaryRail ? RAIL_WIDTH : preferredSide;
@@ -79,6 +80,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       preview: Math.min(previewW(), maxPreview),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
+      // Offer two panes from 720px. The default keeps the full editor until 800px.
+      optionalSplit: headerTools() && !chat && width >= 720 && available < minSplit,
       splitWithRail,
       temporaryRail,
     };
@@ -87,14 +90,15 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const mode = createMemo(() => {
     if (focus() === 'terminal') return 'terminal';
     if (!hasPreview()) return 'work';
-    if (focus() === 'split' && !geometry().canSplit) return 'work';
+    if (focus() === 'split' && !geometry().canSplit && !geometry().optionalSplit) return 'work';
     return focus() ?? (geometry().canSplit ? 'split' : 'work');
   });
   const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
   createEffect(() => {
     if (!compact()) setDrawer(false);
     if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
-    if (focus() === 'split' && !geometry().splitWithRail) setFocus(undefined);
+    if (focus() === 'split' && !geometry().splitWithRail && !geometry().optionalSplit)
+      setFocus(undefined);
     if (focus() === 'work' && !hasChat()) setFocus(undefined);
   });
 
@@ -135,6 +139,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     geometry,
     observe,
     compact,
+    headerTools,
     drawer,
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),

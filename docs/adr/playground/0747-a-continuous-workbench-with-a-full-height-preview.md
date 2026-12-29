@@ -13,19 +13,19 @@ with chat open. The terminal shortened the page even when only code needed more 
 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
-- Keep Editor, Split and Preview together in the header. The file strip links
-  to a separate tab only when the running page is hidden.
+- Keep Editor, Split and Preview together in the header. When the page is
+  hidden, link to a separate tab beside the live port or the editor tabs.
 - Keep the lime mark. Inter for controls, JetBrains Mono for the project switcher,
   code, paths and terminal.
   Supersedes ADR-0140 for chrome only. Both families are local.
-- Bound splitters by available space. On narrower screens Files/Git open from a
-  rail. Below two usable columns, switch panes. An open chat reserves 500 px for
+- Bound splitters by available space. At 600–940 px move Files/Git into a
+  second header row to reclaim the rail width. Offer Split from 720 px,
+  default to it from 800 px. An open chat reserves 500 px for
   the editor before splitting with the page. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
   or a tree folded temporarily for Split. Agent file edits reveal the page beside
   code when folding the tree suffices and the user hasn't chosen a view.
-  CLI projects give their output more
-  space until the user resizes the terminal.
+  CLI projects give their output more space until the user resizes the terminal.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
   Escape dismisses either search. Before opening a project it clears the query.

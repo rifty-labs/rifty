@@ -1,8 +1,8 @@
 - The editor and terminal share a column beside a full-height preview. Switch
-  between Editor, Split and Preview without restarting the project. On narrow
-  screens Files and Git open from the side rail. Find the preview link actions
-  under the ellipsis next to Reload. Opening a separate tab follows the
-  selected server, including when multiple ports are live.
+  between Editor, Split and Preview without restarting the project. At
+  720–799 px you can opt into Split. Compact layouts move Files and Git to
+  the toolbar or a side rail. Copy the link or open the selected server in
+  a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters
   together. Use the arrow keys and Enter to open a result.
 - Search commands, files and projects with Ctrl+K or Cmd+K. Save an edited
@@ -14,6 +14,6 @@
   precedence.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Export the active project's
-  archive from its menu once the project stops.
+  archive from its menu or browser storage details once the project stops.
 - Stop the project server or run the project again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

@@ -398,27 +398,21 @@ test('a compact preview keeps Reload visible and offers both link actions from t
   await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
     timeout: 60_000,
   });
-  const toggle = preview.getByRole('button', { name: 'Preview links' });
   const copy = preview.getByRole('button', { name: 'Copy preview URL' });
   const open = preview.getByRole('button', { name: 'Open preview in new tab' });
-  await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeInViewport();
-  await expect(toggle).toBeInViewport();
-  await expect(copy).toBeHidden();
-  await toggle.press('Enter');
-  await toggle.press('Tab');
-  await expect(copy).toBeFocused();
+  const reload = preview.getByRole('button', { name: 'Reload preview' });
+  await expect(reload).toBeInViewport();
+  await expect(copy).toBeInViewport({ ratio: 0.99, timeout: 2000 });
   await expect(open).toBeInViewport({ ratio: 0.99 });
-  await copy.press('Escape');
-  await expect(open).toBeHidden();
-  await expect(toggle).toBeFocused();
+  await reload.press('Tab');
+  await expect(copy).toBeFocused();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await toggle.click();
-  await copy.click();
+  await copy.press('Enter');
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toMatch(/\/preview\/5174\//);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
+  await copy.press('Tab');
+  await expect(open).toBeFocused();
   const popup = page.waitForEvent('popup');
   await open.click();
   const tab = await popup;
@@ -430,7 +424,6 @@ test('a compact preview keeps Reload visible and offers both link actions from t
     await tab.close();
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(toggle).toBeHidden();
   await expect(copy).toBeInViewport();
   await expect(open).toBeInViewport();
 });

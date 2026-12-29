@@ -207,6 +207,13 @@ export function FileExplorer(props: {
     refresh();
   });
 
+  function activeChild(row: Row): string | undefined {
+    const active = props.activePath;
+    if (row.kind === 'dir' && !expanded().has(row.path) && active?.startsWith(`${row.path}/`))
+      return active.slice(row.path.length + 1);
+    return undefined;
+  }
+
   function walk(dir: string, depth: number, exp: ReadonlySet<string>, out: Row[]): void {
     let children: TreeChild[];
     try {
@@ -278,11 +285,7 @@ export function FileExplorer(props: {
   }
 
   function expand(path: string): void {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      next.add(path);
-      return next;
-    });
+    setExpanded((prev) => new Set(prev).add(path));
   }
 
   function canMutateRow(row: Row): row is MutableRow {
@@ -836,9 +839,7 @@ export function FileExplorer(props: {
                 data-kind={row.kind}
                 data-dim={row.kind === 'dir' && row.name === 'node_modules'}
                 data-active={row.kind === 'file' && props.activePath === row.path}
-                data-contains-active={
-                  row.kind === 'dir' && props.activePath?.startsWith(`${row.path}/`)
-                }
+                aria-describedby={activeChild(row) && 'rf-active-child'}
                 data-selected={selectedPaths().has(row.path)}
                 data-cut={isCutSource(clipboard(), row.path)}
                 data-git={gitDecoration(row)?.kind}
@@ -893,6 +894,13 @@ export function FileExplorer(props: {
                   <span class="rf-row__name" data-target={row.target}>
                     {row.name}
                   </span>
+                  <Show when={activeChild(row)}>
+                    {(path) => (
+                      <span class="rf-row__child" id="rf-active-child" aria-hidden="true">
+                        / {path()}
+                      </span>
+                    )}
+                  </Show>
                   <Show when={gitDecoration(row)?.badge}>
                     {(badge) => (
                       <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>

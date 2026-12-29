@@ -76,7 +76,17 @@ export function StatusBar(props: {
   };
 
   return (
-    <footer class="rf-statusbar" data-storage-mode={memory() ? 'memory' : 'opfs'}>
+    <footer
+      class="rf-statusbar"
+      data-storage-mode={memory() ? 'memory' : 'opfs'}
+      onFocusOut={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          details?.hidePopover();
+      }}
+    >
       <Show when={props.gitBranch}>
         {(branch) => (
           <button
@@ -128,14 +138,11 @@ export function StatusBar(props: {
         title={props.exportTitle}
       >
         <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
-        <span>{props.exportDisabled ? 'Stop to export' : 'Export'}</span>
+        <span>{props.exportDisabled ? 'Export (stop first)' : 'Export'}</span>
       </button>
       <button
         type="button"
         popovertarget="rf-browser-details"
-        onBlur={(event) => {
-          if (event.relatedTarget) details?.hidePopover();
-        }}
         class="rf-status__item rf-status__badge"
         data-storage-badge
         data-tone={storageTone()}
@@ -171,12 +178,12 @@ export function StatusBar(props: {
         </strong>
         <p>
           {memory()
-            ? 'Files are kept in memory. Export a copy before closing the tab.'
+            ? 'Files are kept in memory. Export before closing this tab.'
             : props.storagePersisted === undefined
               ? 'This browser could not confirm whether your files will be kept.'
               : props.storagePersisted
                 ? 'Your files stay in this browser until you clear its site data.'
-                : 'This browser may clear your files when disk space runs low. Export a copy to keep them.'}
+                : 'This browser may clear your files when disk space runs low.'}
         </p>
         <Show when={props.storageReason}>
           <p>{props.storageReason}</p>
@@ -188,6 +195,22 @@ export function StatusBar(props: {
             At startup · {storageSize(props.storageUsage ?? 0)} of{' '}
             {storageSize(props.storageQuota ?? 0)} used
           </p>
+        </Show>
+        <Show when={props.onExport}>
+          <div class="rf-browser-details__export">
+            <button
+              class="rf-btn"
+              type="button"
+              disabled={props.exportDisabled}
+              onClick={() => {
+                details?.hidePopover();
+                props.onExport?.();
+              }}
+            >
+              <Icon name="file-arrow-down" size={15} /> Export archive
+            </button>
+            <Show when={props.exportDisabled}>Stop the project first</Show>
+          </div>
         </Show>
         <strong class="rf-status__coi">
           <Icon name="browser" size={16} />
