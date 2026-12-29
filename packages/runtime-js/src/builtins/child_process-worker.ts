@@ -410,19 +410,21 @@ export function resolveWorkerStdio(
   }
   if (!Array.isArray(stdio)) return unsupportedStdio(stdio);
 
+  const ipcFd = stdio.indexOf('ipc');
+  if (ipcFd !== stdio.lastIndexOf('ipc')) {
+    throw Object.assign(new Error('Child process can have only one IPC pipe'), {
+      code: 'ERR_IPC_ONE_PIPE',
+    });
+  }
+  // Node skips holes but hands the child the uncompacted fd.
+  for (let fd = 0; fd < ipcFd; fd++) if (!(fd in stdio)) unsupportedStdio('ipc', ipcFd);
   const inPlan = input(stdio[0], inherited);
   const outPlan = output(stdio[1], inherited, 1);
   const errPlan = output(stdio[2], inherited, 2);
-  let ipc = false;
+  const ipc = ipcFd !== -1;
   for (let fd = 3; fd < stdio.length; fd += 1) {
     const entry = stdio[fd];
-    if (entry == null) continue;
-    if (entry === 'ipc') {
-      if (!forkMode) unsupportedStdio(entry, fd);
-      if (ipc) invalidStdio(entry, 'only one IPC pipe is allowed');
-      ipc = true;
-      continue;
-    }
+    if (entry == null || entry === 'ignore' || entry === 'ipc') continue;
     if (
       typeof entry === 'string' ||
       typeof entry === 'number' ||
@@ -437,7 +439,8 @@ export function resolveWorkerStdio(
   return {
     ipc,
     expose: [inPlan.expose, outPlan.expose, errPlan.expose],
-    slots: Math.max(3, stdio.length),
+    // Node skips holes.
+    slots: Math.max(3, stdio.filter(() => true).length),
     ...(inPlan.source === undefined ? {} : { stdin: inPlan.source }),
     ...(outPlan.target === undefined ? {} : { stdout: outPlan.target }),
     ...(errPlan.target === undefined ? {} : { stderr: errPlan.target }),
@@ -571,7 +574,7 @@ export interface SpawnWorkerChildOptions {
   readonly sh?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
-  /** The fork's public IPC lane (`serialization`); `none` for a plain spawn. */
+  /** The child's public IPC lane (`serialization`); `none` for a plain spawn. */
   readonly ipc: 'none' | NodeIpcSerialization;
   /** A fork's exact startup tokens (ADR-0449). */
   readonly execArgv?: readonly string[];

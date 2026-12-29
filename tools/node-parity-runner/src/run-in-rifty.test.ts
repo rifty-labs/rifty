@@ -564,7 +564,7 @@ describe('runInRifty', () => {
     ['non-string last execArgv entry', 'exec-argv-last-not-string', /execArgv.*string/iu],
     ['program-only bin', 'program-bin', /unexpected field.*bin/iu],
     ['program-only nodeServe', 'program-node-serve', /unexpected field.*nodeServe/iu],
-    ['program-only ipc', 'program-ipc', /unexpected field.*ipc/iu],
+    ['invalid ipc', 'invalid-ipc', /launch\.ipc/iu],
   ])(
     'rejects physical corrupt eval bootstrap before source/VFS effects: %s',
     async (_label, fault, expectedError) => {

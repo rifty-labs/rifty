@@ -1,8 +1,8 @@
 /**
  * Node v24.16.0 `lib/internal/main/watch_mode.js` (MIT): what a process started with `--watch` runs
  * in place of its program, which is its child. The child names its modules over IPC
- * (`module-reports.ts`); with `--watch-path` it has no channel. `fork` where Node calls `spawn`
- * (TODO(backlog: runtime-js/spawn-ipc-stdio-slot)): the same child.
+ * (`module-reports.ts`); with `--watch-path` it has no channel. `fork` where Node calls `spawn`:
+ * the same child.
  */
 import type { ChildProcess } from 'node:child_process';
 import type { NodeCommandLine } from '../../internal/node-command-line.ts';

@@ -409,20 +409,20 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
       if (
-        launch?.kind === 'eval' ||
-        (launch?.kind === 'program' && (launch.ipc ?? 'none') === 'none')
+        (launch?.kind === 'eval' || launch?.kind === 'program') &&
+        (launch.ipc ?? 'none') === 'none'
       ) {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
       } else {
         this.#publicIpc = true;
-        const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
+        const ipc = launch?.ipc;
         this.#ipcSerialization = ipc === 'json' || ipc === 'advanced' ? ipc : null;
         this.connected = true;
         // A raw port never holds its Worker.
         if (this.#ipcSerialization === null) WorkerReference.dispose(this.#ipcReference);
-        this.#wireIpc(spec.stdio.ipc);
+        this.#wireIpc(spec.stdio.ipc, launch?.kind === 'eval' && launch.fromStdin === true);
         this.channel = childIpcChannel(this, this.#ipcReference);
       }
       if (spec.hostControl) this.#wireControl(spec.hostControl, true);
@@ -479,7 +479,7 @@ export class NodeProcess extends EventEmitter {
     this.#stdinPush(data);
   }
 
-  #wireIpc(port: MessagePort): void {
+  #wireIpc(port: MessagePort, fromStdin: boolean): void {
     this.#ipcPort = port;
     const tick = (run: () => void) => enqueueTick(run, [], this);
     const inbox = new NodeIpcInbox(this, tick, (message) =>
@@ -501,7 +501,7 @@ export class NodeProcess extends EventEmitter {
             : decodeNodeIpcMessage(frame.payload, serialization);
         inbox.message(payload);
       } else if (frame.kind === 'ipc:disconnect') {
-        inbox.peerDisconnected(() => this.#disconnectIpc());
+        inbox.peerDisconnected(() => this.#disconnectIpc(), fromStdin && !this.stdin.readableEnded);
       } else {
         this.#receiveProcessControl(frame);
       }
