@@ -69,9 +69,18 @@ const ESBUILD_RECIPE = {
   files: [
     {
       path: 'bin/esbuild',
-      content: "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n",
-      sha256: 'b15a1c61c6c2e46ca36f703cce9e9fc5dfff5975777376885742666f3eac89d6',
-      bytes: 57,
+      content: `#!/usr/bin/env node
+'use strict';
+// A process of its own: the command changes fs and globalThis, and programs here share a realm.
+const { spawn } = require('node:child_process');
+const args = [require.resolve('esbuild-wasm/bin/esbuild'), ...process.argv.slice(2)];
+spawn(process.execPath, args, { stdio: 'inherit' }).on('exit', (code, signal) => {
+  if (signal) process.kill(process.pid, signal);
+  else process.exitCode = code;
+});
+`,
+      sha256: '20ca2cbcbd9dc05901f6545db8a1a447a22d9a993ae67a1f4a9913516cd517e6',
+      bytes: 434,
     },
     {
       path: 'lib/in-place.cjs',

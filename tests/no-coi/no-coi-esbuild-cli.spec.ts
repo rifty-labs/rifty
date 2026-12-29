@@ -32,8 +32,8 @@ console.log(answer, Color.Red, import.meta.url.length > 0);
   'data.json': '{ "a": 40, "b": 2 }',
   'bad.ts': "import './none';\nlet = = 1;\n",
   'child.cjs': `const { execFile } = require('node:child_process');
-const args = ['node_modules/esbuild/bin/esbuild', 'index.ts', '--bundle', '--format=cjs', '--log-level=error'];
-execFile(process.execPath, args, (error, stdout, stderr) => console.log(error?.code, stdout, stderr));`,
+const args = ['index.ts', '--bundle', '--format=cjs', '--log-level=error'];
+execFile('node_modules/.bin/esbuild', args, (error, stdout, stderr) => console.log(error?.code, stdout, stderr));`,
   'after.cjs':
     "console.log(typeof process.env.HOME, typeof globalThis.fs, require('node:fs').write.name);",
 };

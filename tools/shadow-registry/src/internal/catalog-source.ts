@@ -26,7 +26,16 @@ module.exports = esbuild;
 `;
 
 /** Upstream's own command, its bytes untouched. */
-export const ESBUILD_ALIAS_BIN = "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n";
+export const ESBUILD_ALIAS_BIN = `#!/usr/bin/env node
+'use strict';
+// A process of its own: the command changes fs and globalThis, and programs here share a realm.
+const { spawn } = require('node:child_process');
+const args = [require.resolve('esbuild-wasm/bin/esbuild'), ...process.argv.slice(2)];
+spawn(process.execPath, args, { stdio: 'inherit' }).on('exit', (code, signal) => {
+  if (signal) process.kill(process.pid, signal);
+  else process.exitCode = code;
+});
+`;
 
 export const ESBUILD_ALIAS_PACKAGE = JSON.stringify(
   {
@@ -492,7 +501,7 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
         version: '$version',
         bin: { esbuild: 'bin/esbuild' },
         files: [
-          file('bin/esbuild', ESBUILD_ALIAS_BIN),
+          file('bin/esbuild', "#!/usr/bin/env node\nrequire('esbuild-wasm/bin/esbuild');\n"),
           file('lib/main.cjs', "module.exports = require('esbuild-wasm');\n"),
           file(
             'package.json',
