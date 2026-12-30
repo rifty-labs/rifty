@@ -46,7 +46,7 @@ uses its upstream Node API branch; it does not activate that adapter.
 | Substitution | Class | Authority | Loud drift anchor | Kill condition |
 |---|---|---|---|---|
 | `esbuild` → requested upstream `esbuild-wasm` version (ADR-0543), `lightningcss` → requested upstream `lightningcss-wasm` version in `^1.23.0`, `sass-embedded` → requested upstream `sass` version (ADR-0344, 2026-12-29) | `substitution-environment` | the recipes above | recipe admission (exact/semver), digests | none |
-| `bcrypt`: `bcrypt.js` over `bcryptjs@3.0.3` beside it (`internalsShims.bcrypt`) | `substitution-environment` | ADR-0006 D-005, ADR-0051 D2, ADR-0665; compat `incompatible-packages.md` | the companion's exact version; the whole API is one file, the same in every `bcrypt` version | none (native addon). `tests/integration/npm-real-projects.parity.test.ts`, `tests/browser-unit/npm-real-project.spec.ts` |
+| `bcrypt`: `bcrypt.js` over `bcryptjs@3.0.3` beside it (`internalsShims.bcrypt`) | `substitution-environment` | ADR-0006 D-005, ADR-0051 D2, ADR-0665; compat `incompatible-packages.md` | the companion's exact version; the whole API is one file, the same in every `bcrypt` version; a `Buffer` goes to a copy of `bcryptjs` whose one `function utf8Array(string) {` takes a char as a byte (none, or two: `NotImplementedError('shadow-registry.bcrypt.buffer')`) | none (native addon). `tests/integration/npm-real-projects.parity.test.ts`, `tests/browser-unit/npm-real-project.spec.ts` |
 
 ### Load-time twin catalogue (`@riftydev/shadow-registry/twins`, `redirect` hook)
 
