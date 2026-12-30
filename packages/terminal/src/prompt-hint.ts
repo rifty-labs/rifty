@@ -22,7 +22,7 @@ export function followPrompt(
     if (!visible) return;
     marker = term.registerMarker(0);
     if (!marker) return;
-    term.registerDecoration({ marker, x: prompt.length + 1 })?.onRender((slot) => {
+    term.registerDecoration({ marker, layer: 'top' })?.onRender((slot) => {
       slot.style.pointerEvents = 'none';
       if (hint.parentElement !== slot) slot.append(hint);
     });

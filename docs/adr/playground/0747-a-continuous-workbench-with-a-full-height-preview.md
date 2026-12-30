@@ -25,8 +25,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Bound splitters by available space. At 600–940 px move Files/Git into a
   second header row to reclaim the rail width. From 720 to 799 px an
   optional Split keeps the page beside code above a full-width terminal.
-  Below 768 px, fit a 320 px page at 85–100% and show its scale to leave
-  447 px for code. Preview restores full scale. From 800 px the page gets
+  Below 784 px, fit a 320 px page at 80–100% and show its scale to leave
+  463 px for code. Preview restores full scale. From 800 px the page gets
   its own column by default. Grow the editor to 600 px before widening
   the page past 320 px, then to 640 px before widening past 368 px.
   An explicit preview size overrides

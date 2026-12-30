@@ -70,7 +70,7 @@
   --rf-divider: #313239;
   --rf-control-line: #666a76;
   --rf-placeholder: #adb1bd;
-  --rf-disabled: #9da2af;
+  --rf-disabled: #888e99;
 
   /* — text — */
   --rf-text: #edeef2;
@@ -1531,7 +1531,7 @@ body {
 .rf-editor:not(:focus-within[data-cursor-moved]) .wordHighlightText {
   visibility: hidden;
 }
-/* The smallest Split keeps continuation lines at the source indent. */
+/* Keep wrapped rows distinct from numbered source lines in the smallest Split. */
 .rf-editorarea[data-full-width-console="true"]
   .rf-editor
   .margin-view-overlays

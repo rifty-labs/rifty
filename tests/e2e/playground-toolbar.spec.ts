@@ -256,11 +256,11 @@ test('the shell list identifies its total while keeping two sessions directly ac
   const add = page.getByRole('button', { name: 'New terminal', exact: true });
   for (let index = 0; index < 4; index++) await add.click();
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
-  await picker.selectOption({ label: 'Shell 1' });
+  await picker.selectOption({ label: 'Terminal 1' });
   const caption = picker.locator('..').locator(':scope > span');
   await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 750 });
   const sessions = page.getByRole('tablist', { name: 'Console tabs' });
-  for (const name of ['Terminal', 'Shell 1']) {
+  for (const name of ['Terminal', 'Terminal 1']) {
     await expect(sessions.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 0.99 });
   }
 });
@@ -376,6 +376,11 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   const marks = () =>
     wraps.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node, '::before').content));
   expect.soft((await marks()).every((mark) => mark.includes('↳'))).toBe(true);
+  const continuation = lines.filter({ hasText: './project-summary.js' });
+  await expect.soft(continuation).toHaveText(/^\s+'\.\/project-summary\.js';$/, { timeout: 1200 });
+  await expect
+    .soft(lines.filter({ hasText: '</code><span>' }))
+    .toHaveText(/^\s{6}<\/code>/, { timeout: 1200 });
   for (const text of [
     "const app = document.getElementById('app');",
     "throw new Error('Missing #app root');",
@@ -485,17 +490,21 @@ test('compact Split keeps the files, server and all preview actions on a single 
     await expect
       .soft(preview.locator('.rf-preview__address'))
       .toHaveCSS('box-shadow', 'none', { timeout: 300 });
-    const labels = [];
+    let previous: number | undefined;
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       const action = preview.getByRole('button', { name });
-      labels.push(await action.innerText());
       const box = (await action.boundingBox())!;
       await expect(action).toHaveAttribute('title', name);
-      if (!labels.at(-1)) await expect(action.locator('svg')).toBeVisible();
+      await expect.soft(action.locator('svg')).toBeVisible({ timeout: 400 });
+      expect.soft(await action.innerText()).toBe('');
+      expect.soft(box.width).toBeGreaterThanOrEqual(26);
+      if (previous !== undefined) expect.soft(box.x).toBeCloseTo(previous, 0);
+      previous = box.x + box.width;
+      const edge = await action.evaluate((el) => getComputedStyle(el).borderRightWidth);
+      expect.soft(edge).toBe('1px');
       expect.soft(box.y + box.height / 2).toBeCloseTo(baseline, 0);
       expect.soft(box.height).toBeGreaterThanOrEqual(28);
     }
-    expect.soft(labels).toEqual(width < 779 ? ['', '', ''] : ['Reload', 'Copy URL', 'New tab']);
   }
 });
 
@@ -512,14 +521,15 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
   await expect(title).toBeVisible({ timeout: 60_000 });
   const original = await title.elementHandle();
   const viewport = () => title.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
-  for (const width of [720, 735, 749, 767, 768, 799]) {
+  for (const width of [720, 735, 749, 767, 768, 783, 784, 799]) {
     await page.setViewportSize({ width, height: 760 });
     await expect.poll(viewport).toBe(320);
     const fraction = (await frame.boundingBox())!.width / 320;
-    expect.soft(fraction).toBeGreaterThanOrEqual(0.85);
+    expect.soft(fraction).toBeGreaterThanOrEqual(0.8);
+    expect.soft((await frame.boundingBox())!.width).toBe(Math.min(320, width - 464));
     expect.soft(fraction).toBeLessThanOrEqual(1);
     const scale = preview.locator('.rf-preview__scale');
-    if (width < 768) {
+    if (width < 784) {
       await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
       await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
       const badge = (await scale.boundingBox())!;

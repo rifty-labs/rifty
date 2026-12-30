@@ -157,7 +157,6 @@ export function EditorHost(props: EditorHostProps) {
       lineNumbersMinChars: 3,
       // Monaco reserves the fold control in addition to the decorations gutter.
       lineDecorationsWidth: props.narrowSplit ? 0 : props.compact ? 4 : 10,
-      wrappingIndent: props.narrowSplit ? 'same' : 'indent',
       scrollbar: {
         verticalScrollbarSize: props.narrowSplit ? 5 : props.compact ? 8 : 10,
         horizontalScrollbarSize: 10,
@@ -173,6 +172,7 @@ export function EditorHost(props: EditorHostProps) {
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
       wordWrap: 'on',
+      wrappingIndent: 'indent',
       // Break at spaces or before tags, keeping paths, members and calls intact.
       wordWrapBreakAfterCharacters:
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),

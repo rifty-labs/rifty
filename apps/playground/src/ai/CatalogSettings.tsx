@@ -181,6 +181,23 @@ export function CatalogSettings(props: {
         <Show when={error()}>
           <p role="alert">{error()}</p>
         </Show>
+        <div class="rf-ai__more-models">
+          <span id="rf-add-model-hint">More models (optional)</span>
+          <button
+            type="button"
+            class="rf-btn rf-ai__add"
+            aria-describedby={complete() ? 'rf-add-model-hint' : 'rf-add-model-hint rf-apply-hint'}
+            disabled={!complete()}
+            title={
+              complete()
+                ? 'Keep this entry and configure another model'
+                : 'Enter the current model and base URL first'
+            }
+            onClick={addModel}
+          >
+            <Icon name="plus" size={15} /> Add model
+          </button>
+        </div>
         <h3 class="rf-ai__limits-heading">Run limits</h3>
         <div class="rf-ai__limits">
           <label>
@@ -213,45 +230,30 @@ export function CatalogSettings(props: {
             />
           </label>
         </div>
-        <button
-          type="submit"
-          class="rf-btn rf-btn--lime"
-          disabled={!complete()}
-          aria-label="Apply and reset chat"
-          aria-describedby="rf-apply-hint"
-          title={
-            !complete()
-              ? error() || 'Enter the base URL and model ID to apply'
-              : props.hasHistory
-                ? undefined
-                : 'Starts a new conversation. Your draft and attachments are kept.'
-          }
-        >
-          {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
-        </button>
-        <span id="rf-apply-hint" class="rf-ai__apply-hint">
-          {error()
-            ? 'Fix the catalog error to apply.'
-            : !complete()
-              ? 'Enter a base URL and model ID to apply.'
-              : 'Applies this setup and starts a new chat.'}
-        </span>
-        <div class="rf-ai__more-models">
-          <span id="rf-add-model-hint">More models (optional)</span>
+        <div class="rf-ai__apply">
           <button
-            type="button"
-            class="rf-btn rf-ai__add"
-            aria-describedby={complete() ? 'rf-add-model-hint' : 'rf-add-model-hint rf-apply-hint'}
+            type="submit"
+            class="rf-btn rf-btn--lime"
             disabled={!complete()}
+            aria-label="Apply and reset chat"
+            aria-describedby="rf-apply-hint"
             title={
-              complete()
-                ? 'Keep this entry and configure another model'
-                : 'Enter the current model and base URL first'
+              !complete()
+                ? error() || 'Enter the base URL and model ID to apply'
+                : props.hasHistory
+                  ? undefined
+                  : 'Starts a new conversation. Your draft and attachments are kept.'
             }
-            onClick={addModel}
           >
-            <Icon name="plus" size={15} /> Add model
+            {props.hasHistory ? 'Apply and reset chat' : 'Apply'}
           </button>
+          <span id="rf-apply-hint" class="rf-ai__apply-hint">
+            {error()
+              ? 'Fix the catalog error to apply.'
+              : !complete()
+                ? 'Enter a base URL and model ID to apply.'
+                : 'Applies this setup and starts a new chat.'}
+          </span>
         </div>
       </fieldset>
     </form>

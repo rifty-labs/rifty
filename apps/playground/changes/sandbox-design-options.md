@@ -1,7 +1,7 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
-  the full-width terminal. Below 768 px the page fits at the scale shown
+  the full-width terminal. Below 784 px the page fits at the scale shown
   beside its address. Choose Preview for full size.
   Compact layouts move Files and Git to the toolbar or a side rail.
   Copy the link or open the selected server in
@@ -28,7 +28,8 @@
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. The status bar shows whether a
   command is running in the selected session. When the project owns the
-  terminal, the empty prompt points to a new shell. Extra shells have numbered tabs.
+  terminal, its status and Ctrl+C shortcut replace the empty prompt.
+  Extra shells have numbered tabs.
   A picker lists every session when there is no room for the whole row.
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu

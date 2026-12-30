@@ -43,12 +43,15 @@
   font-size: 12px;
 }
 .rf-ai__more-models {
-  margin-top: 4px;
+  margin-top: 2px;
+}
+.rf-ai__apply {
+  display: grid;
+  gap: 7px;
+  padding-top: 15px;
   border-top: 1px solid var(--rf-divider);
-  padding-top: 9px;
 }
 .rf-ai__apply-hint {
-  margin-top: -5px;
   font: 430 12px / 17px var(--rf-font-sans);
   color: var(--rf-text-dim);
   text-align: center;
@@ -71,6 +74,7 @@
 }
 .rf-ai__more-models .rf-ai__add:disabled {
   border-color: var(--rf-line-strong);
+  border-style: dashed;
 }
 .rf-ai__more-models .rf-ai__add:enabled {
   color: var(--rf-text);
@@ -96,8 +100,10 @@
 }
 .rf-ai__settings h3.rf-ai__limits-heading {
   border-top: 1px solid var(--rf-divider);
-  margin-top: 6px;
-  padding-top: 16px;
+  padding-top: 12px;
+}
+.rf-ai__settings .rf-ai__instructions {
+  margin-bottom: 4px;
 }
 .rf-ai .rf-ai__settings summary {
   display: flex;
@@ -140,7 +146,6 @@
 }
 .rf-ai__settings button[type="submit"] {
   justify-content: center;
-  margin-top: 6px;
   min-height: 34px;
   font-size: 13px;
 }
@@ -281,7 +286,7 @@
   outline-offset: -1px;
 }
 .rf-ai__compose[data-draft="true"]:focus-within {
-  outline-color: color-mix(in srgb, var(--rf-control-line) 50%, var(--rf-text-muted));
+  outline-color: var(--rf-text-muted);
 }
 .rf-ai .rf-ai__compose[data-draft="true"] .rf-ai__attach {
   color: var(--rf-text-faint);

@@ -759,7 +759,7 @@ test('chat can make room to split code and preview using one visible action', as
   await expect(split).toBeHidden();
 });
 
-test('model setup states its required fields and keeps additional models below the main action', async ({
+test('model setup groups model actions above limits and applies the complete form', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -770,7 +770,13 @@ test('model setup states its required fields and keeps additional models below t
   await expect(panel.getByText('Required', { exact: true })).toHaveCount(2);
   const apply = panel.locator('button[type=submit]:visible');
   const add = panel.getByRole('button', { name: 'Add model', exact: true });
-  expect((await box(add)).top).toBeGreaterThan((await box(apply)).bottom);
+  const limits = panel.getByRole('heading', { name: 'Run limits' });
+  expect.soft((await box(add)).bottom).toBeLessThan((await box(limits)).top);
+  expect
+    .soft(
+      (await box(apply)).top - (await box(panel.getByLabel('Tool limit', { exact: true }))).bottom,
+    )
+    .toBeGreaterThanOrEqual(24);
   await expect(apply).toHaveAccessibleDescription('Enter a base URL and model ID to apply.');
   await expect(add).toBeDisabled();
   await expect.soft(add).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 750 });

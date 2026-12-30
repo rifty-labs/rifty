@@ -322,7 +322,9 @@ export function TerminalPanel(props: {
     if (!container) return;
     const promptHint = document.createElement('span');
     promptHint.className = 'rf-terminal__prompt-hint';
-    promptHint.textContent = 'Project running · Open a new terminal';
+    const interrupt = document.createElement('kbd');
+    interrupt.textContent = 'Ctrl+C';
+    promptHint.append('Project running ', interrupt, ' to stop');
     createEffect(() => {
       promptHint.hidden = !props.running;
     });

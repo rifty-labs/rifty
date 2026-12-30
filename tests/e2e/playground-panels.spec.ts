@@ -219,12 +219,12 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   const add = page.getByRole('button', { name: 'New terminal', exact: true });
   const tabs = page.getByRole('tablist', { name: 'Console tabs' });
   const server = tabs.getByRole('tab', { name: 'Terminal', exact: true });
-  const shell = tabs.getByRole('tab', { name: 'Shell 1', exact: true });
+  const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
   await add.click();
   await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
   for (let i = 0; i < 3; i++) await add.click();
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
-  await picker.selectOption({ label: 'Shell 1' });
+  await picker.selectOption({ label: 'Terminal 1' });
   await expect.soft(picker.locator('..')).toContainText('5 terminals', {
     useInnerText: true,
     timeout: 900,
@@ -367,12 +367,15 @@ test('the project prompt explains how to enter commands without changing termina
       .boundingBox())!;
     const box = (await note.boundingBox())!;
     expect(Math.abs(prompt.y + prompt.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
-    expect(box.x - prompt.x).toBeGreaterThan(16);
+    expect.soft(box.x).toBeCloseTo(prompt.x, 0);
+    const surface = await note.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect.soft(surface).toBe('rgb(23, 26, 33)');
     expect(box.x + box.width).toBeLessThanOrEqual(prompt.x + prompt.width);
     expect(await terminalBuffer(page)).not.toContain('Project running');
   };
   await aligned();
   await expect(note).toContainText('Project running');
+  await expect(note.locator('kbd')).toHaveText('Ctrl+C', { timeout: 800 });
   await page.setViewportSize({ width: 320, height: 740 });
   await aligned();
   await page.setViewportSize({ width: 1280, height: 800 });

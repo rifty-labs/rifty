@@ -86,10 +86,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Grow the editor to about 72 columns alongside a phone-sized page.
     const code = clampSize(available - 368, 600, 640);
     const fitted = clampSize(available - code, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
-    // Fit a phone viewport in manual Split while leaving space for a 50-column editor.
+    // Fit a phone viewport beside 52 code columns and the fold gutter.
     const phone = LAYOUT_BOUNDS.previewW[0];
     const preview = fullWidthConsole
-      ? Math.min(phone, available - 447)
+      ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
