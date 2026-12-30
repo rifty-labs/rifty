@@ -94,7 +94,10 @@ import {
   assertWhitespace,
   readPatch,
 } from './_git-patch.ts';
+import { doRevList } from './_git-rev-list.ts';
 import { doRevParse } from './_git-rev-parse.ts';
+import { doSymbolicRef } from './_git-symbolic-ref.ts';
+import { GIT_VERBS } from './_git-verbs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -1285,31 +1288,6 @@ async function doNetwork(
 /** The name of an option in a refusal: its value may hold a password. */
 const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
-/** Known but unsupported verbs give a directed diagnostic (ADR-0167). */
-const UNIMPLEMENTED_SUBCOMMANDS = new Set([
-  'rebase',
-  'reflog',
-  'bisect',
-  'blame',
-  'submodule',
-  'worktree',
-  'clean',
-  'gc',
-  'prune',
-  'repack',
-  'fsck',
-  'am',
-  'format-patch',
-  'notes',
-  'describe',
-  'shortlog',
-  'mergetool',
-  'sparse-checkout',
-  'archive',
-  'bundle',
-  'grep',
-]);
-
 /** Verbs that operate on an EXISTING repo (everything but `init`/`clone`). */
 const REPO_VERBS = new Set([
   'ls-files',
@@ -1340,6 +1318,8 @@ const REPO_VERBS = new Set([
   'pull',
   'push',
   'rev-parse',
+  'rev-list',
+  'symbolic-ref',
 ]);
 
 async function cloneWorktreeIntents(
@@ -1766,6 +1746,10 @@ async function runGit(
         return doStash(g, args, portableCtx, root);
       case 'rev-parse':
         return doRevParse(g, args, ctx, root, vfs);
+      case 'rev-list':
+        return doRevList(g, args, ctx);
+      case 'symbolic-ref':
+        return doSymbolicRef(g, args, ctx);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
@@ -1774,7 +1758,7 @@ async function runGit(
     }
   }
 
-  if (sub && UNIMPLEMENTED_SUBCOMMANDS.has(sub)) {
+  if (sub && GIT_VERBS.has(sub)) {
     ctx.stderr.write(
       `git: '${sub}' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)\n`,
     );
