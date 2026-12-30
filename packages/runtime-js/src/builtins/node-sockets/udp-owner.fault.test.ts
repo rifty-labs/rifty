@@ -1,7 +1,7 @@
 // Racing contexts in one realm (B10): past an await the active process is another's, yet a UDP
 // socket a same-realm child makes is its own — it holds that child, goes with its end, and leaves
 // a socket of its parent's, made meanwhile, open.
-import { loadBuiltin } from '@riftydev/io';
+import { loadBuiltin, registerBuiltin } from '@riftydev/io';
 import { afterEach, expect, it } from 'vitest';
 import '../index.ts';
 import { activeRefs } from '../../internal/event-loop-keepalive.ts';
@@ -81,4 +81,32 @@ it("a child's socket holds that child until it is killed, then goes with it", as
   expect(activeRefs() - before).toBe(1);
   own.close();
   expect(activeRefs()).toBe(before);
+});
+
+it("a host's own dgram stays the child's: its createSocket is called", async () => {
+  const shipped = dgram();
+  const asked: unknown[] = [];
+  registerBuiltin('dgram', () => ({
+    Socket: class {},
+    createSocket: (type: unknown) => {
+      asked.push(type);
+      return { host: true };
+    },
+  }));
+  try {
+    writeFileSync(
+      '/child.js',
+      "process.stdout.write(String(require('node:dgram').createSocket('udp4').host));",
+    );
+    const started = spawn('node', ['/child.js']);
+    let out = '';
+    started.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    await new Promise((resolve) => started.on('close', resolve));
+    expect(out).toBe('true');
+    expect(asked).toEqual(['udp4']);
+  } finally {
+    registerBuiltin('dgram', () => shipped);
+  }
 });
