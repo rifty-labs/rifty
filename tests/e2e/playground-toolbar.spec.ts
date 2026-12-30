@@ -557,7 +557,11 @@ test('compact Split keeps the files, server and all preview actions on a single 
       expect.soft((await share.boundingBox())!.y).toBeGreaterThanOrEqual(4);
     }
     const server = preview.getByRole('combobox', { name: 'Preview server' });
+    const hostName = preview.locator('.rf-preview__host');
+    await page.getByTestId('editor').locator('textarea.inputarea').first().focus();
+    const idleInk = await hostName.evaluate((el) => getComputedStyle(el).color);
     await server.focus();
+    expect.soft(await hostName.evaluate((el) => getComputedStyle(el).color)).not.toBe(idleInk);
     await page.keyboard.press('Tab');
     await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeFocused();
     const address = preview.locator('.rf-preview__address');
@@ -801,11 +805,13 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     const buttons = views.getByRole('button');
     await expect(buttons).toHaveCount(width < 720 ? 2 : 3);
     await expect(page.locator('.rf-header .rf-brand__mark')).toBeVisible();
-    await expect.soft(page.locator('.rf-header .rf-wordmark')).toBeVisible({ timeout: 650 });
+    if (width >= 720) await expect(page.locator('.rf-header .rf-wordmark')).toBeVisible();
     expect
       .soft(await buttons.locator('span:visible').allTextContents())
       .toEqual(width < 720 ? ['Editor', 'Preview'] : ['Editor', 'Split', 'Preview']);
-    expect.soft(await buttons.locator('svg:visible').count()).toBe(await buttons.count());
+    expect
+      .soft(await buttons.locator('svg:visible').count())
+      .toBe(width < 660 ? 0 : await buttons.count());
     expect
       .soft(await search.locator('.rf-kbd').evaluate((el) => el.clientHeight))
       .toBeLessThanOrEqual(20);
@@ -824,6 +830,10 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     expect.soft(view.height).toBe(box.height);
     const project = (await page.locator('.rf-chip').boundingBox())!;
     const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
+    const text = (await page.locator('.rf-header .rf-share span').boundingBox())!;
+    expect
+      .soft(share.x + share.width - text.x - text.width, String(width))
+      .toBeGreaterThanOrEqual(8);
     expect.soft(share.height).toBe(project.height);
     expect.soft((await page.locator('.rf-process').boundingBox())!.height).toBe(project.height);
     expect.soft(box.height).toBe(project.height);
@@ -922,43 +932,29 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
   await aligned();
 });
 
-test('the locked Export command and its explanation are visually distinct', async ({ page }) => {
+test('the direct Export action leaves the storage menu in place', async ({ page }) => {
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const action = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
-  await expect(action).toBeDisabled({ timeout: 1200 });
-  const editor = page.getByTestId('editor').locator('textarea.inputarea').first();
-  await editor.focus();
-  const condition = page.locator('footer').getByRole('tooltip');
-  await expect(action).toHaveAccessibleDescription('Stop the project to export.', {
-    timeout: 1500,
+  const badge = page.locator('[data-storage-badge]');
+  const stored = await badge.boundingBox();
+  await expect.soft(action).toHaveCount(0, { timeout: 500 });
+  await badge.click();
+  const info = page.getByRole('region', { name: 'Browser details' });
+  await expect(info.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await info.getByRole('button', { name: 'Stop project' }).click();
+  await expect(info.getByRole('button', { name: 'Export archive' })).toBeEnabled({
+    timeout: 30000,
   });
-  await expect(condition).toBeHidden();
-  await action.hover();
-  await expect(condition).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(action).toBeEnabled();
+  expect(await badge.boundingBox()).toEqual(stored);
   const edge = (await action.boundingBox())!;
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
-  const storage = (await page.locator('[data-storage-badge]').boundingBox())!;
+  const storage = (await badge.boundingBox())!;
   expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThan(120);
   expect.soft(storage.x - edge.x - edge.width).toBeGreaterThanOrEqual(10);
   expect.soft(storage.x - edge.x - edge.width).toBeLessThanOrEqual(24);
-  const box = (await condition.boundingBox())!;
-  expect(Math.abs(box.x + box.width / 2 - edge.x - edge.width / 2)).toBeLessThan(2);
-  expect(edge.y - box.y - box.height).toBeGreaterThanOrEqual(4);
-  await condition.hover({ timeout: 2500 });
-  await expect(condition).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(condition).toBeHidden();
-  await expect(editor).toBeFocused();
-  await expect(action.locator('svg')).toBeVisible();
-  await expect.soft(action).toHaveCSS('border-top-color', 'rgb(65, 72, 84)', { timeout: 600 });
-  await expect.soft(action.locator('span')).toHaveCSS('border-left-width', '1px', { timeout: 600 });
-  await expect.soft(action.locator('span')).toHaveText('Stop project first');
-  await expect.soft(action).toHaveCSS('color', 'rgb(178, 185, 200)', { timeout: 600 });
-  await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(action).toHaveCSS('box-shadow', 'none');
-  await page.getByRole('button', { name: 'Stop project process' }).click();
-  await expect(action).toBeEnabled();
   const available = await action.evaluate((el) => [
     getComputedStyle(el).color,
     getComputedStyle(el).borderColor,

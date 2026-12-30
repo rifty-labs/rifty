@@ -642,9 +642,13 @@ test('the status bar explains storage and the export prerequisite, including nar
     timeout: 60_000,
   });
   const bar = page.locator('.rf-statusbar');
-  await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeDisabled({
-    timeout: 1500,
-  });
+  await expect
+    .soft(bar.getByRole('button', { name: 'Export', exact: true }))
+    .toHaveCount(0, { timeout: 700 });
+  await bar.locator('[data-storage-badge]').click();
+  await expect(bar.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Stop project' })).toBeEnabled();
+  await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(
     /Browser storage|Stored in browser/,
   );
@@ -912,7 +916,12 @@ test('model setup groups model actions above limits and applies the complete for
   await panel.getByLabel('Model', { exact: true }).fill('local');
   await expect(apply).toBeEnabled();
   await expect(apply).toHaveAccessibleDescription('Applies this setup and starts a new chat.');
-  await expect(add).toHaveAccessibleDescription('More models (optional)');
+  await expect.soft(add).toHaveAccessibleDescription('Optional', { timeout: 600 });
+  const extra = await box(panel.locator('#rf-add-model-hint'));
+  expect.soft((await box(add)).left - extra.right).toBeGreaterThanOrEqual(20);
+  await expect(panel.getByLabel('Time limit (seconds)', { exact: true })).toHaveValue('600');
+  const limitsRow = panel.locator('.rf-ai__limits label');
+  expect.soft((await box(limitsRow.first())).width).toEqual((await box(limitsRow.last())).width);
   await expect.poll(surface, { timeout: 1200 }).not.toBe(disabled);
   await add.click();
   await expect(panel.getByLabel('Edit model', { exact: true })).toBeVisible();

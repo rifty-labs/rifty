@@ -1,4 +1,4 @@
-import { type JSX, Show, createEffect, createResource, createSignal, onCleanup } from 'solid-js';
+import { type JSX, Show, createResource, createSignal } from 'solid-js';
 import type { Mode } from '../adapters/useMode.ts';
 import { statusStorageChip } from '../glue/degraded-storage.ts';
 import { Icon } from './icons.tsx';
@@ -62,17 +62,6 @@ export function StatusBar(props: {
   terminalStatus?: 'idle' | 'running';
 }) {
   let details: HTMLElement | undefined;
-  const locked = () => Boolean(props.exportDisabled && props.onStop);
-  const [explaining, setExplaining] = createSignal(false);
-  createEffect(() => {
-    if (!locked() || !explaining()) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExplaining(false);
-    };
-    // Monaco can own the keyboard while the pointer is over Export.
-    window.addEventListener('keydown', dismiss, true);
-    onCleanup(() => window.removeEventListener('keydown', dismiss, true));
-  });
   const terminalLabel = () => {
     if (!props.terminalStatus) return 'Terminal';
     return props.terminalStatus === 'running' ? 'Command running' : 'Shell ready';
@@ -187,52 +176,26 @@ export function StatusBar(props: {
         >
           {languageNames[props.language] ?? props.language}
         </span>
-        <span
-          class="rf-status__download"
-          onMouseEnter={() => setExplaining(true)}
-          onMouseLeave={(event) => {
-            if (!event.currentTarget.matches(':focus-within')) setExplaining(false);
-          }}
-        >
+        <Show when={!props.exportDisabled || !props.onStop}>
           <button
             type="button"
             class="rf-status__item rf-status__export"
             aria-label="Export"
-            onClick={() => {
-              if (props.exportDisabled) setExplaining(true);
-              else props.onExport?.();
-            }}
-            disabled={props.exportDisabled && !locked()}
-            aria-disabled={locked() || undefined}
-            title={locked() ? undefined : exportTitle()}
-            aria-describedby={locked() ? 'rf-export-help' : undefined}
-            onFocus={() => setExplaining(true)}
-            onBlur={() => setExplaining(false)}
+            onClick={() => props.onExport?.()}
+            disabled={props.exportDisabled}
+            title={exportTitle()}
           >
-            <Icon name={locked() ? 'lock' : 'file-arrow-down'} size={14} />
-            Export
-            <Show when={locked()}>
-              <span aria-hidden="true">Stop project first</span>
-            </Show>
+            <Icon name="file-arrow-down" size={14} />
+            <span>Export</span>
           </button>
-          <Show when={locked()}>
-            <span
-              id="rf-export-help"
-              class="rf-status__export-help"
-              role="tooltip"
-              hidden={!explaining()}
-            >
-              Stop the project to export.
-            </span>
-          </Show>
-        </span>
+        </Show>
         <button
           type="button"
           popovertarget="rf-browser-details"
           class="rf-status__item rf-status__badge"
           data-storage-badge
           data-tone={storageTone()}
-          title={`Browser details · ${storageLabel()} · ${storageTitle()}`}
+          title={`Browser details${props.onExport ? ' and export' : ''} · ${storageLabel()} · ${storageTitle()}`}
         >
           <Icon name="database" size={14} />
           <span>
@@ -242,8 +205,7 @@ export function StatusBar(props: {
               </Show>
               <span class="rf-status__separator"> ·</span>
             </span>{' '}
-            {memory() ? 'Session only' : durability()}{' '}
-            <span class="rf-status__archive">Export</span>
+            {memory() ? 'Session only' : durability()}
           </span>
         </button>
         <section
@@ -301,13 +263,17 @@ export function StatusBar(props: {
               </button>
             </div>
           </Show>
-          <strong class="rf-status__coi">
-            <Icon name="browser" size={16} />
-            {props.coi ? 'Shared memory available' : 'Shared memory unavailable'}
-          </strong>
-          <p class="rf-browser-details__kind">
-            Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
-          </p>
+          <details class="rf-browser-details__capabilities">
+            <summary>
+              <Icon name="chevron-right" size={15} />
+              Browser capabilities
+            </summary>
+            <p>{props.coi ? 'Shared memory available' : 'Shared memory unavailable'}</p>
+            <p class="rf-browser-details__kind">
+              Cross-origin{' '}
+              <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
+            </p>
+          </details>
         </section>
       </div>
     </footer>

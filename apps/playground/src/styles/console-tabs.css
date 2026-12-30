@@ -88,6 +88,12 @@
 .rf-terminal-tab--problems .rf-terminal-tab__select {
   padding-left: 10px;
 }
+.rf-terminal-tab__select[data-exit] svg {
+  fill: none;
+  stroke: currentColor;
+  color: var(--rf-err);
+}
+.rf-terminal-tab__select[data-exit="0"] svg,
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__select svg {
   color: var(--rf-ok-text);
   stroke-width: 2.35;
@@ -133,6 +139,11 @@
   .rf-terminal__prompt-hint:not([hidden]) {
     height: max(18px, 100% - 5px);
   }
+}
+.rf-terminal-tabs .rf-terminal-tab:first-child[data-running="true"][data-active="false"] {
+  background: var(--rf-inset);
+  color: var(--rf-text-dim);
+  box-shadow: inset 1px 0 var(--rf-divider), inset -1px 0 var(--rf-divider);
 }
 .rf-terminal-tab__close {
   margin-left: 4px;
@@ -353,6 +364,9 @@
 }
 
 @container (min-width: 475px) and (max-width: 699px) {
+  .rf-terminal-tabs .rf-terminal-tab:first-child .rf-terminal-tab__command {
+    display: none;
+  }
   .rf-terminal-tabs .rf-terminal-tab {
     padding-inline: 9px 7px;
     & .rf-terminal-tab__close {
@@ -446,6 +460,23 @@
   }
 }
 
+/* A single row with the picker still fits Project beside the first shell. */
+@container (width >= 475px) and ((height < 216px) or (width >= 700px)) {
+  .rf-terminal-tabs[data-rows]
+    .rf-terminal-tab:first-child[data-running="true"][data-active="false"]
+    .rf-terminal-tab__close {
+    width: 24px;
+    margin-left: 7px;
+    padding: 0;
+    color: #ffb1a8;
+    background: #ff84781b;
+    &::before,
+    & span {
+      display: none;
+    }
+  }
+}
+
 /* Keep the first session beside Problems. Only the extra shells scroll. */
 @container (min-width: 475px) and (max-width: 699px) and (min-height: 216px) {
   .rf-console:has(.rf-terminal-tabs > :nth-child(2)) {
@@ -490,7 +521,7 @@
       }
       & .rf-terminal-tab:first-child {
         position: absolute;
-        grid-area: 1 / 2;
+        grid-area: 1 / 2 / 2 / 3;
         inset: 0 auto auto 0;
         height: var(--rf-consolehead-h);
       }
@@ -530,7 +561,6 @@
     & .rf-terminal-result {
       display: flex;
       align-items: center;
-      gap: 6px;
       position: absolute;
       grid-area: 2 / 1 / 3 / -1;
       right: calc(100% - 100cqw + 18px);
@@ -541,6 +571,7 @@
         color: var(--rf-ok-text);
       }
       & code {
+        color: var(--rf-text-dim);
         font-family: var(--rf-font-mono);
         display: inline-block;
         max-width: 25ch;
@@ -549,7 +580,6 @@
         text-overflow: ellipsis;
       }
       & span {
-        color: var(--rf-text-faint);
         white-space: nowrap;
       }
     }

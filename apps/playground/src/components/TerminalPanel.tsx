@@ -18,7 +18,16 @@ import {
   moveAutocompleteIndex,
   searchTerminalHistory,
 } from '@riftydev/terminal';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from 'solid-js';
 import type { TerminalCommandPresenter } from '../adapters/playground-terminal-ui.ts';
 import { TERMINAL_FONT_STACK } from '../glue/fonts.ts';
 import { type TerminalQuickFix, detectTerminalQuickFix } from '../glue/terminal-quick-fix.ts';
@@ -458,14 +467,15 @@ export function TerminalPanel(props: {
     else if (props.paneHasFocus?.() && !terminalOwnsFocus()) term?.focus();
   });
 
-  createEffect(() => {
-    const request = props.focusRequest;
-    if (!request) return;
-    const frame = requestAnimationFrame(() => {
-      if (isActive() && document.activeElement === request.from) term?.focus();
-    });
-    onCleanup(() => cancelAnimationFrame(frame));
-  });
+  // Delay until mount, never until paint. The next keystroke belongs to this session.
+  createEffect(
+    on(
+      () => props.focusRequest,
+      (request) => {
+        if (request && isActive() && document.activeElement === request.from) term?.focus();
+      },
+    ),
+  );
 
   onCleanup(() => {
     disposePresenter?.();
@@ -533,7 +543,10 @@ export function TerminalPanel(props: {
           <span class="rf-terminal-modehint__compact">
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <small>Input goes to the app because running programs own stdin.</small>
+          <small>
+            The app reads what you type (running programs own{' '}
+            <abbr title="standard input">stdin</abbr>).
+          </small>
         </div>
       </details>
       <Show when={findOpen()}>

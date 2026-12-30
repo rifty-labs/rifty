@@ -182,7 +182,7 @@ export function CatalogSettings(props: {
           <p role="alert">{error()}</p>
         </Show>
         <div class="rf-ai__more-models">
-          <span id="rf-add-model-hint">More models (optional)</span>
+          <span id="rf-add-model-hint">Optional</span>
           <button
             type="button"
             class="rf-btn rf-ai__add"
@@ -214,9 +214,10 @@ export function CatalogSettings(props: {
             />
           </label>
           <label>
-            Time limit (seconds)
+            Time limit (s)
             <input
               type="number"
+              aria-label="Time limit (seconds)"
               min="1"
               step="1"
               value={props.value.runTimeoutMs / 1000}

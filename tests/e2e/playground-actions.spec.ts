@@ -72,8 +72,13 @@ test('the compact port and preview link stay legible with browser details a keyp
     await storage.press('Enter');
     const info = page.getByRole('region', { name: 'Browser details' });
     await expect(info).toBeInViewport({ ratio: 0.99, timeout: 2000 });
+    const more = info.getByText('Browser capabilities', { exact: true });
+    await expect.soft(more).toBeVisible({ timeout: 500 });
+    await more.click({ timeout: 1000 });
     await expect(info).toContainText(/cross-origin isolated/i, { useInnerText: true });
-    await expect(info).toContainText(/shared memory/i);
+    await expect(info).toContainText(/shared memory/i, { useInnerText: true });
+    await more.press('Space');
+    await expect(info.locator('[data-coi]')).toBeHidden();
     await expect(info).toContainText(/origin private file system/i);
     await page.keyboard.press('Escape');
     await expect(info).toBeHidden();
@@ -458,7 +463,13 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
     [share, 'Share'],
   ] as const) {
     expect.soft(await item.innerText()).toBe(text);
-    await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    if (item === share || item === chat) {
+      await expect.soft(item.locator('svg')).toBeHidden({ timeout: 500 });
+      const button = (await item.boundingBox())!;
+      const label = (await item.locator('span').boundingBox())!;
+      expect.soft(label.x - button.x).toBeGreaterThanOrEqual(8);
+      expect.soft(button.x + button.width - label.x - label.width).toBeGreaterThanOrEqual(8);
+    } else await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
     await expect(item).toHaveAttribute('title', /\S/);
   }
   expect.soft(await share.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
@@ -856,6 +867,7 @@ test('the focus accent follows the keyboard between editor, terminal and files',
       return bar.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
     });
   const idleFiles = await fill(files);
+  await expect.soft(files).toHaveCSS('box-shadow', 'none', { timeout: 500 });
   // Compare the last row's baseline with the adjacent panes, including wrapped tabs.
   await page.getByRole('tab', { name: 'workspace.css', exact: true }).click();
   await editor.locator('.view-line').first().click();
@@ -879,6 +891,12 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
   const chatTitle = page.locator('.rf-ai__head strong');
+  const titleInk = () => chatTitle.evaluate((el) => getComputedStyle(el).color);
+  const activeInk = await titleInk();
+  await editor.locator('.view-line').first().click();
+  expect.soft(await titleInk()).not.toBe(activeInk);
+  await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+  expect(await titleInk()).toBe(activeInk);
   await expect.soft(chatTitle).toHaveCSS('box-shadow', 'none', { timeout: 650 });
   expect.soft(await fill(chatTitle)).toBe('rgba(0, 0, 0, 0)');
   await expect(page.locator('.rf-ai__compose')).toHaveCSS('outline-style', 'solid');

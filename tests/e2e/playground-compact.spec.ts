@@ -571,7 +571,7 @@ test('the edited scratch has a direct save action and keeps the edited file afte
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect.soft(save).toHaveText(width >= 720 ? 'Save as project' : 'Save…', {
+      await expect.soft(save).toHaveText(width >= 800 ? 'Save as project' : 'Save…', {
         useInnerText: true,
         timeout: 500,
       });
@@ -852,11 +852,14 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
       expect
         .soft(await storage.innerText(), String(width))
-        .toMatch(/^Storage (may be cleared|persistent|status unknown) Export$/);
-      const warning = await bounds(storage.locator('.rf-status__scope'));
-      const entry = await bounds(storage.locator('.rf-status__archive'));
-      expect.soft(entry.left - warning.right).toBeGreaterThan(50);
-      expect.soft(Math.abs(entry.center - warning.center)).toBeLessThanOrEqual(1);
+        .toMatch(/^Storage (may be cleared|persistent|status unknown)$/);
+      const tools = bar.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
+      const files = await bounds(tools.first());
+      const git = await bounds(tools.last());
+      expect.soft(git.left - files.right).toBeGreaterThanOrEqual(6);
+      expect.soft((await bounds(terminal)).left - git.right).toBeGreaterThanOrEqual(6);
+      for (const item of [tools.first(), tools.last(), storage])
+        await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 300 });
       expect.soft(await terminal.innerText()).not.toContain('\n');
       expect.soft((await bounds(bar)).height).toBe(42);
       const rail = await bounds(views);
@@ -896,47 +899,39 @@ test('the tablet footer keeps navigation and storage on one line with a working 
   await expect(details).toBeHidden();
 });
 
-test('locked export explains its condition on desktop and phone, including beside a toast', async ({
+test('storage explains the export prerequisite at every width, including beside a toast', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
   await bootProjectFiles(page);
   const bar = page.locator('.rf-statusbar');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  const locked = bar.getByRole('button', { name: 'Export', exact: true });
-  await expect(locked).toBeDisabled({ timeout: 1200 });
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
-  await page.keyboard.insertText('// edit\n');
+  await page.keyboard.insertText('// edit\\n');
   await expect(
     page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
   ).toBeVisible();
-  const explanation = bar.getByRole('tooltip');
-  for (const width of [1440, 1024, 941, 599, 390, 320]) {
+  const badge = bar.locator('[data-storage-badge]');
+  const panel = bar.getByRole('region', { name: 'Browser details' });
+  for (const width of [1440, 1024, 941, 800, 720, 620, 599, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
-    if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
-    expect
-      .soft((await locked.innerText()).replace(/\s+/gu, ' '))
-      .toBe(width >= 941 ? 'Export Stop project first' : 'Export');
-    await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
-      timeout: 1500,
-    });
-    await locked.hover();
-    await expect(explanation).toBeInViewport({ ratio: 0.99 });
-    expect((await bounds(explanation)).bottom).toBeLessThanOrEqual((await bounds(locked)).top);
+    await expect
+      .soft(bar.getByRole('button', { name: 'Export', exact: true }))
+      .toHaveCount(0, { timeout: 300 });
     if (width === 320) {
-      const toast = page.locator('.rf-toast').filter({ hasText: /link/i });
-      await expect(toast).toBeVisible();
-      expect((await bounds(toast)).bottom).toBeLessThanOrEqual((await bounds(explanation)).top);
+      await page.getByRole('button', { name: 'Share', exact: true }).click();
+      await expect(page.locator('.rf-toast').filter({ hasText: /link/i })).toBeVisible();
     }
-    await page.mouse.move(0, 0);
-    await expect(explanation).toBeHidden();
-    const check = bar.locator('.rf-status__coi');
-    if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
+    await expect(badge).toBeInViewport({ ratio: 0.99 });
+    await badge.press('Enter');
+    await expect(panel).toBeInViewport({ ratio: 0.99 });
+    await expect(panel).toContainText('Stop the project first to export your files.');
+    await expect(panel.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+    await panel.getByRole('button', { name: 'Stop project' }).click({ trial: true });
+    await page.keyboard.press('Escape');
+    await expect(badge).toBeFocused();
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
-  await locked.focus();
-  await expect(explanation).toBeInViewport({ ratio: 0.99 });
 });
 
 test('project and command searches count matches and clear back to the focused input', async ({

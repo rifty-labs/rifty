@@ -194,7 +194,7 @@
 }
 .rf-ai__limits {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(128px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   & label {
     font-size: 12.5px;

@@ -20,14 +20,14 @@ with chat open. The terminal shortened the page even when only code needed more 
   Keep Close visible on all tabs. Offer a list when the tabs overflow.
   Show the selected port beside the new tab action when the page is hidden.
 - A cut in the lime diamond forms a prompt. Inter for controls and file
-  tabs, JetBrains Mono for code and terminal.
+  tabs, JetBrains Mono for the project name, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px keep one project
   header with search. Put Files, Git, Terminal and the view switcher in
-  the status bar to leave two rows above the code. Storage and export
-  share a menu here. At 720–799 px Split
-  is optional. Keep 479 px for code and 57 terminal columns.
+  the status bar to leave two rows above the code. Put the export
+  prerequisite and Stop in the storage menu at all widths. Keep the
+  direct download for a stopped project. At 720–799 px Split is optional. Keep 479 px for code and 57 terminal columns.
   The page renders at the remaining 240–319 px, so its media queries
   match the pane. Resizing the terminal never shortens the page.
   From 800 px the page gets its own column by default. Without chat,

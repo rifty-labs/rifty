@@ -37,19 +37,21 @@
   where you put it.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. The Project tab and numbered
-  terminals run independently. Hover over or focus a busy terminal
+  terminals run independently. Selecting a terminal directs the next
+  keystroke to it immediately. Hover over or focus a busy terminal
   to see the Ctrl+C shortcut at the empty prompt. With the panel hidden,
   the status bar shows whether the selected terminal is busy.
   A picker lists sessions when tabs overflow. In a tall compact panel
   the first session stays beside Problems. Additional shells get their
-  own row. With one extra shell selected, its last command and exit
-  code appear there. Command names exclude arguments.
+  own row. On completion, the tab shows success or failure. Its
+  tooltip reports the command and exit code without arguments.
+  With a single extra shell selected, the result also appears beside it.
   Closing a busy terminal stops its command. Stop in the header keeps
   the terminal open.
 - Browser storage details show the site's current usage estimate when
-  available. At 600–940 px, Export opens this menu to stop the project
-  and download its archive. At other widths, hover, focus or tap an
-  unavailable Export button for the reason.
+  available. Open the storage menu to stop a running project and
+  export an archive. A direct download appears in the status bar
+  once the project stops. Other running servers can still block export.
 - The default Git panel shows folders under filenames and moves actions
   below long names. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The

@@ -207,6 +207,48 @@ test('hover keeps the extension and Close visible without moving the filename or
   );
 });
 
+test('the first shell leaves New terminal reachable after closing the original server', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await openShellTerminal(page);
+  const tabs = page.getByRole('tablist', { name: 'Console tabs' });
+  await tabs.getByRole('button', { name: 'Close Project and stop its running command' }).click();
+  const first = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
+  await first.click();
+  await runTerminalLine(
+    page,
+    "node -e \"require('node:http').createServer((req,res)=>res.end('ok')).listen(30005)\"",
+  );
+  await expect(page.frameLocator('iframe[title="Preview port 30005"]').locator('body')).toHaveText(
+    'ok',
+    { timeout: 45000 },
+  );
+  const divider = page.getByRole('separator', { name: 'Resize console' });
+  await divider.press('Shift+ArrowUp');
+  await divider.press('Shift+ArrowUp');
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  const close = first.locator('..').getByRole('button', { name: /Close Terminal 1 and stop/ });
+  for (let count = 1; count <= 5; count++) {
+    if (count > 1) await add.click();
+    const caption = first.locator('.rf-terminal-tab__label');
+    expect.soft(await caption.innerText()).toBe('Terminal 1');
+    expect.soft(await caption.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    const box = (await close.boundingBox())!;
+    expect.soft((await add.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(4);
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await expect(close).toBeInViewport({ ratio: 0.99 });
+    await add.locator('svg').click({ trial: true, timeout: 1200 });
+  }
+  await first.click();
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('.rf-livepill')).not.toHaveAttribute('data-state', 'running', {
+    timeout: 15000,
+  });
+});
+
 test('narrow Split keeps New terminal steady and reveals five sessions when taller', async ({
   page,
 }) => {
@@ -341,6 +383,9 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     .toBeLessThanOrEqual(62);
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   await projectAction();
+  await expect
+    .soft(server.locator('..'))
+    .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 700 });
   const pinned = (await server.boundingBox())!;
   expect.soft(pinned.y + pinned.height).toBeLessThanOrEqual(strip.y);
   expect.soft(pinned.y).toBe((await problems.boundingBox())!.y);
@@ -387,7 +432,9 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect(server).toBeInViewport({ ratio: 0.99 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
   await expect.soft(last).toHaveText('Terminal 4', { useInnerText: true, timeout: 700 });
-  await expect.soft(last).toHaveAttribute('title', 'Terminal 4 · node');
+  await expect
+    .soft(last)
+    .toHaveAttribute('title', /^Terminal 4 · node · Exit \d+$/, { timeout: 700 });
   expect.soft(await edges()).toEqual(empty);
   for (const item of [
     shell,
@@ -396,9 +443,31 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   ]) {
     await item.click();
     await runTerminalLineSettled(page, 'node -p "1+2"', 15000);
-    await expect(item).toHaveAttribute('title', /^Terminal [123] · node$/u);
+    await expect
+      .soft(item)
+      .toHaveAttribute('title', /^Terminal [123] · node · Exit 0$/u, { timeout: 700 });
+    await expect.soft(item).toHaveAccessibleDescription(/node · Exit 0/, { timeout: 700 });
+    expect
+      .soft(await item.locator('svg path').getAttribute('d'))
+      .not.toBe(await server.locator('svg path').getAttribute('d'));
     expect.soft(await edges()).toEqual(empty);
   }
+  const completed = await shell.locator('svg path').getAttribute('d');
+  // The very next key can arrive before the next animation frame.
+  const focusedSession = await shell.evaluate((trigger) => {
+    if (!(trigger instanceof HTMLButtonElement)) throw new Error('Expected a terminal button');
+    trigger.focus();
+    trigger.click();
+    return document.activeElement?.closest('.rf-terminal-slot')?.getAttribute('data-session-id');
+  });
+  expect.soft(focusedSession).toBe(await shell.getAttribute('data-session-id'));
+  await shell.click();
+  await runTerminalLineSettled(page, 'node -e "process.exit(7)"', 15000);
+  await expect.soft(shell).toHaveAccessibleDescription(/node · Exit 7$/, { timeout: 700 });
+  expect.soft(await shell.locator('svg path').getAttribute('d')).not.toEqual(completed);
+  await expect.soft(shell.locator('svg')).toHaveCSS('fill', 'none', { timeout: 500 });
+  await expect.soft(shell.locator('svg')).not.toHaveCSS('stroke', 'none', { timeout: 500 });
+  expect.soft(await edges()).toEqual(empty);
   await expect(picker).toBeHidden({ timeout: 600 });
   await expect(busy.getByRole('tab')).toHaveAccessibleName('Project');
   for (const session of await tabs.getByRole('tab').all()) {
@@ -659,13 +728,21 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     .locator('.rf-scm__badge')
     .boundingBox())!;
   expect.soft(badge.x).toBe(field.x);
-  expect.soft(badge.y).toBeGreaterThanOrEqual(filename.y + filename.height);
-  expect.soft(filename.x).toBe(field.x);
-  expect.soft(folder.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
+  expect.soft(Math.abs(badge.y - filename.y)).toBeLessThanOrEqual(1);
+  expect.soft(filename.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
+  expect.soft(folder.x).toBe(filename.x);
+  const section = page.locator('.rf-scm__group-title').first();
+  await expect.soft(section).toHaveCSS('text-transform', 'uppercase', { timeout: 600 });
+  await expect
+    .soft(section.locator('.rf-scm__count'))
+    .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
+  await expect
+    .soft(page.locator('.rf-scm__branch:visible,.rf-status__branch:visible'))
+    .toHaveCount(1, { timeout: 600 });
   expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
   const primary = (await stage.boundingBox())!;
   const revert = (await discard.boundingBox())!;
-  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(10);
+  expect.soft(primary.y - folder.y - folder.height).toBeGreaterThanOrEqual(4);
   expect.soft(primary.width).toBeGreaterThanOrEqual(56);
   expect.soft(revert.width).toBe(primary.width);
   expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
@@ -695,7 +772,10 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   const shortRow = page.locator('.rf-scm__row', { has: unstage });
   const longRow = page.locator('.rf-scm__row', { has: stage });
   expect.soft((await shortRow.boundingBox())!.height).toBeLessThanOrEqual(44);
-  expect.soft((await longRow.boundingBox())!.height).toBe((await shortRow.boundingBox())!.height);
+  const wrapped = (await longRow.boundingBox())!;
+  expect.soft(wrapped.height).toBeLessThanOrEqual(84);
+  expect.soft(primary.y + primary.height).toBeLessThanOrEqual(wrapped.y + wrapped.height);
+  expect.soft(primary.x).toBeGreaterThanOrEqual(field.x);
   const single = (await unstage.boundingBox())!;
   const labelWidth = await unstage.evaluate((button) => {
     const contents = document.createRange();

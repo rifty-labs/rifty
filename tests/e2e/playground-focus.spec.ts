@@ -822,45 +822,35 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   }
 });
 
-test('the footer explains export on demand and keeps the storage warning separate', async ({
+test('storage opens from the keyboard and the direct download appears on stop', async ({
   page,
 }) => {
   await bootProjectFiles(page);
   const footer = page.locator('.rf-statusbar');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
-  await expect(exportStatus).toBeDisabled({ timeout: 1200 });
-  expect
-    .soft((await exportStatus.innerText()).replace(/\s+/gu, ' '))
-    .toBe('Export Stop project first');
-  const reason = footer.getByText('Stop the project to export.', { exact: true });
-  await expect(reason).toHaveCount(1);
-  await expect(reason).toBeHidden();
-  await expect(exportStatus).toHaveAccessibleDescription('Stop the project to export.');
-  const inactive = await exportStatus.evaluate((el) => getComputedStyle(el).color);
-  const lockedIcon = await exportStatus.locator('svg path').getAttribute('d');
-  const downloads: string[] = [];
-  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const archive = footer.getByRole('button', { name: 'Export', exact: true });
+  const badge = footer.locator('[data-storage-badge]');
+  await expect.soft(archive).toHaveCount(0, { timeout: 500 });
+  await expect(badge).toContainText(/persistent|may be cleared|unknown/i);
+  await expect.soft(badge).toHaveAccessibleDescription(/export/i, { timeout: 500 });
   await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
   await page.keyboard.press('Tab');
-  await expect(exportStatus).toBeFocused();
-  await expect(reason).toBeVisible();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Space');
+  await expect.soft(badge).toBeFocused({ timeout: 500 });
+  await badge.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(footer.getByRole('button', { name: 'Stop project' })).toBeFocused();
+  await expect(footer.getByRole('button', { name: 'Export archive' })).toBeDisabled();
   await page.keyboard.press('Escape');
-  await expect(reason).toBeHidden();
-  await expect(exportStatus).toBeFocused();
+  await expect(badge).toBeFocused();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE');
-  expect(downloads).toEqual([]);
-  await expect(footer.locator('[data-storage-badge]')).toContainText(
-    /persistent|may be cleared|unknown/i,
-  );
   await page.getByRole('button', { name: 'Stop project' }).click();
-  await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
-  await expect(reason).toHaveCount(0);
-  await expect(exportStatus).toHaveAttribute('title', /Download/);
-  expect(await exportStatus.locator('svg path').getAttribute('d')).not.toBe(lockedIcon);
-  await expect(exportStatus).not.toHaveCSS('color', inactive, { timeout: 1000 });
+  await expect(archive).toBeEnabled({ timeout: 30000 });
+  await expect(archive).toHaveAttribute('title', /Download/);
+  await badge.press('Shift+Tab');
+  await expect(archive).toBeFocused();
+  const download = page.waitForEvent('download');
+  await archive.press('Enter');
+  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
 });
 
 test('the global reset stays with its warning and outside the active project menu', async ({

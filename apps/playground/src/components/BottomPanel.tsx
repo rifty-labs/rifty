@@ -135,6 +135,15 @@ export function BottomPanel(props: {
                 const session = () => sessionById(id);
                 const isActive = () => id === activeTerminal();
                 const isRunning = () => session()?.status === 'running';
+                const exit = () => {
+                  const tab = session();
+                  return tab?.status === 'idle' && tab.lastCommand ? tab.exitCode : undefined;
+                };
+                const icon = () => {
+                  if (isRunning()) return 'activity';
+                  if (exit() === undefined) return 'terminal';
+                  return exit() === 0 ? 'circle-check' : 'triangle-exclamation-fill';
+                };
                 return (
                   <Show when={session()}>
                     {(current) => (
@@ -152,15 +161,17 @@ export function BottomPanel(props: {
                             current().title,
                             current().lastCommand,
                             isRunning() && 'Command running',
+                            exit() !== undefined && `Exit ${exit()}`,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
                           aria-label={current().title}
                           data-session-id={id}
+                          data-exit={exit()}
                           aria-selected={isActive()}
                           onClick={() => selectTerminal(id)}
                         >
-                          <Icon name={isRunning() ? 'activity' : 'terminal'} size={16} />
+                          <Icon name={icon()} size={16} />
                           <span class="rf-terminal-tab__label">
                             <Show
                               when={/^Terminal (\d+)$/.exec(current().title)}
@@ -247,10 +258,6 @@ export function BottomPanel(props: {
                   }
                 >
                   <span class="rf-terminal-result" data-ok={shell().exitCode === 0}>
-                    <Icon
-                      name={shell().exitCode === 0 ? 'check' : 'triangle-exclamation-fill'}
-                      size={14}
-                    />
                     <span>
                       <code>{shell().lastCommand}</code> · Exit {shell().exitCode}
                     </span>
