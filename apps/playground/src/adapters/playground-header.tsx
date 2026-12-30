@@ -23,6 +23,7 @@ export function PlaygroundHeader(props: {
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
+  inlineRun: boolean;
   showRun: boolean;
   showStop: boolean;
   runDisabled: boolean;
@@ -33,7 +34,7 @@ export function PlaygroundHeader(props: {
   onToggleChat(): void;
   onShare(): void;
 }) {
-  const projectActions = () => (
+  const runActions = () => (
     <>
       <Show when={props.showStop}>
         <button
@@ -62,6 +63,10 @@ export function PlaygroundHeader(props: {
           <span>Run again</span>
         </button>
       </Show>
+    </>
+  );
+  const projectActions = () => (
+    <>
       <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
       <button
         type="button"
@@ -96,9 +101,7 @@ export function PlaygroundHeader(props: {
           <span class="rf-brand__mark" aria-hidden="true" />
           <strong class="rf-wordmark">rifty</strong>
         </span>
-        <span class="rf-header__slash" aria-hidden="true">
-          /
-        </span>
+        <span class="rf-header__divider" aria-hidden="true" />
         <div class="rf-current-project">
           <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
           <Show when={props.dirty && props.onSaveScratch}>
@@ -132,6 +135,7 @@ export function PlaygroundHeader(props: {
             </Show>
           </span>
         </span>
+        <Show when={props.inlineRun}>{runActions()}</Show>
         <Show when={props.onSelectSidebar}>{projectActions()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
@@ -151,6 +155,7 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
+        <Show when={!props.inlineRun}>{runActions()}</Show>
         <Show when={!props.onSelectSidebar}>{projectActions()}</Show>
       </div>
     </header>

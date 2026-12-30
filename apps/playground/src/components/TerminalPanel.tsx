@@ -324,7 +324,7 @@ export function TerminalPanel(props: {
     promptHint.className = 'rf-terminal__prompt-hint';
     const interrupt = document.createElement('kbd');
     interrupt.textContent = 'Ctrl+C';
-    promptHint.append('Project running ', interrupt, ' to stop');
+    promptHint.append(interrupt, ' to interrupt');
     createEffect(() => {
       promptHint.hidden = !props.running;
     });

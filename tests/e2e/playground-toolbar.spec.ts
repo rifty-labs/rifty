@@ -260,7 +260,7 @@ test('the shell list identifies its total while keeping two sessions directly ac
   const caption = picker.locator('..').locator(':scope > span');
   await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 750 });
   const sessions = page.getByRole('tablist', { name: 'Console tabs' });
-  for (const name of ['Terminal', 'Terminal 1']) {
+  for (const name of ['Project', 'Terminal 1']) {
     await expect(sessions.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 0.99 });
   }
 });
@@ -412,7 +412,25 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     .toBe(true);
   await handle.press('Enter');
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
-  expect.soft((await marks()).every((mark) => mark === 'none')).toBe(true);
+  for (const width of [720, 800, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(wraps.first()).toBeVisible();
+    expect
+      .soft(
+        (await marks()).every((mark) => mark.includes('↳')),
+        String(width),
+      )
+      .toBe(true);
+    const end = await wraps.first().evaluate((el) => {
+      const col = el.closest('.margin-view-overlays')!.querySelector('.line-numbers')!;
+      return [
+        col.getBoundingClientRect().width,
+        Number.parseFloat(getComputedStyle(el, '::before').width),
+      ];
+    });
+    expect.soft(end[1]).toEqual(end[0]);
+  }
+  await page.setViewportSize({ width: 720, height: 760 });
   await expect.poll(() => visibleLine(21)).toBe(true);
 });
 
@@ -528,19 +546,22 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
     expect.soft(fraction).toBeGreaterThanOrEqual(0.8);
     expect.soft((await frame.boundingBox())!.width).toBe(Math.min(320, width - 464));
     expect.soft(fraction).toBeLessThanOrEqual(1);
-    const scale = preview.locator('.rf-preview__scale');
+    const scale = page.locator('footer .rf-preview__scale');
     if (width < 784) {
-      await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
+      await expect
+        .soft(scale)
+        .toHaveText(`Preview ${Math.floor(fraction * 100)}%`, { timeout: 600 });
       await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
-      const badge = (await scale.boundingBox())!;
-      const address = (await preview.locator('.rf-preview__host').boundingBox())!;
-      expect.soft(address.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
+      const address = (await preview.locator('.rf-switcher').boundingBox())!;
+      const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
+      expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(10);
+      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(26);
     } else await expect(scale).toHaveCount(0);
   }
   await page.setViewportSize({ width: 720, height: 760 });
   await page.getByRole('button', { name: 'Show preview' }).click();
   await expect.poll(viewport).toBe(720);
-  await expect(preview.locator('.rf-preview__scale')).toHaveCount(0);
+  await expect(page.locator('.rf-preview__scale')).toHaveCount(0);
   await split.click();
   await expect.poll(viewport).toBe(320);
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
@@ -639,7 +660,7 @@ test('the view switch pairs each label with its pane icon without wrapping Searc
   const search = page.locator('.rf-cmdbar');
   await expect(views).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [620, 720, 800, 1280, 1440]) {
+  for (const width of [620, 720, 800, 1024, 1184, 1280, 1440]) {
     await page.setViewportSize({ width, height: 760 });
     const buttons = views.getByRole('button');
     await expect(buttons).toHaveCount(width < 720 ? 2 : 3);

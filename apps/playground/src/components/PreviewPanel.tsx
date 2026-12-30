@@ -295,7 +295,7 @@ export function PreviewPanel(props: {
               </select>
               <Icon name="chevron-down" size={16} />
             </span>
-            <PhasePill phase={phase} scale={props.scale} />
+            <PhasePill phase={phase} />
           </Show>
         </div>
         <Show when={selectedEntry() !== undefined}>
@@ -387,7 +387,7 @@ export function PreviewPanel(props: {
   );
 }
 
-function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
+function PhasePill(props: { phase: Accessor<Phase> }) {
   const title = (): string =>
     props.phase() === 'live'
       ? 'Preview is live'
@@ -404,11 +404,7 @@ function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
       aria-label={title()}
     >
       <Show when={props.phase() === 'live'} fallback={<span class="rf-preview__status-dot" />}>
-        <Show when={props.scale && props.scale < 1} fallback={<Icon name="globe" size={15} />}>
-          <span class="rf-preview__scale" title="Fitted preview. Select Preview for full size.">
-            {Math.floor(100 * (props.scale ?? 1))}%
-          </span>
-        </Show>
+        <Icon name="globe" size={15} />
       </Show>
       <span class="rf-preview__status-label">
         {props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'Starting' : 'Offline'}

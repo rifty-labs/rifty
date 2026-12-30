@@ -2,20 +2,20 @@
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
   the full-width terminal. Below 784 px the page fits at the scale shown
-  beside its address. Choose Preview for full size.
+  in the status bar. Choose Preview for full size.
   Compact layouts move Files and Git to the toolbar or a side rail.
-  Copy the link or open the selected server in
-  a new tab from the preview toolbar, even with multiple ports live.
+  Copy the link or open the selected server in a new tab from the
+  preview toolbar, even with multiple ports live.
   Resize the preview to remember a width. Double-click its divider
   or press Enter there to restore automatic sizing.
 - The project chooser searches saved projects, scratch projects and starters
-  together and highlights matching text. Use the arrow keys and Enter to open a result or choose a
-  project action. Escape returns to the project menu button.
+  together and highlights matching text. Use arrow keys and Enter to open
+  a result or choose a project action. Escape returns to the project menu.
 - Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
-  switching starts only the selected project. Tabs color file extensions to match
-  the tree and keep Close on the right. Use the tab list or arrow keys to
-  reach overflow files.
+  switching starts only the selected project. Arrows mark wrapped lines.
+  Tabs color file extensions to match the tree and keep Close on the right.
+  Use the tab list or arrow keys to reach overflow files.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
@@ -26,17 +26,17 @@
   view switcher. Chat and model setup focus their first input unless
   you moved focus while loading.
 - The terminal adapts to window height until resized manually and keeps its
-  scroll position when the window narrows. The status bar shows whether a
-  command is running in the selected session. When the project owns the
-  terminal, its status and Ctrl+C shortcut replace the empty prompt.
-  Extra shells have numbered tabs.
+  scroll position when the window narrows. The Project tab and numbered
+  terminals run independently. The empty prompt shows the Ctrl+C shortcut
+  while the project runs. With the panel hidden, the status bar shows
+  whether the selected terminal is busy.
   A picker lists every session when there is no room for the whole row.
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu
   once the project stops.
 - The default Git panel puts Discard and Stage at opposite ends of a row
-  below the path. The Commit button
-  and Ctrl+Enter or Cmd+Enter require staged changes and a message, with
-  a hint for the next step.
+  below the path. A single action fits beside short paths. Commit and
+  Ctrl+Enter or Cmd+Enter require staged changes and a message. The
+  panel shows the next step.
 - Stop the project or run it again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

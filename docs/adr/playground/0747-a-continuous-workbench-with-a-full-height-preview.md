@@ -18,20 +18,21 @@ with chat open. The terminal shortened the page even when only code needed more 
   same height as files open and close. Filenames, Close and the server
   address share a baseline. Color the extension like its icon in the tree.
   Keep Close visible and offer a list when the tabs overflow.
-- Keep the lime mark. Inter for controls and file tabs, JetBrains Mono
-  for the project switcher, code and terminal.
+- A cut in the lime diamond forms a prompt. Inter for controls and file
+  tabs, JetBrains Mono for addresses, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px move Files/Git into a
   second header row to reclaim the rail width. From 720 to 799 px an
   optional Split keeps the page beside code above a full-width terminal.
-  Below 784 px, fit a 320 px page at 80–100% and show its scale to leave
-  463 px for code. Preview restores full scale. From 800 px the page gets
+  Below 784 px, fit a 320 px page at 80–100% and report the scale in the
+  status bar. This leaves 463 px for code. Preview restores full scale. From 800 px the page gets
   its own column by default. Grow the editor to 600 px before widening
   the page past 320 px, then to 640 px before widening past 368 px.
   An explicit preview size overrides
   that preference within the splitter bounds. An open chat reserves 500 px for
-  the editor before splitting with the page. Keep Monaco, xterm and the preview
+  the editor before splitting with the page. In four columns grow code to
+  600 px before widening the tree past 220 px. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
   or a tree folded temporarily for Split. Agent edits to existing files reveal the
   page when folding the tree suffices and the user hasn't chosen a view.

@@ -535,7 +535,7 @@ export function App(props: AppProps) {
   function startProject(project: BoundProject, releaseBoot?: () => void) {
     const plan = project.context.plan;
     const run = project.terminal.startProject(
-      'Terminal',
+      undefined,
       plan.kind === 'node-cli'
         ? { kind: 'node-cli', displayName: presetForId(plan.starterId).label }
         : undefined,
@@ -1384,10 +1384,7 @@ export function App(props: AppProps) {
     return 'STOPPED';
   };
 
-  const livePillState = (): 'stopped' | 'starting' | 'running' | 'switching' => {
-    if (projectBusy()) return 'switching';
-    return effectiveRunState();
-  };
+  const livePillState = () => (projectBusy() ? 'switching' : effectiveRunState());
 
   const modeLabel = (): string => {
     const template = resolveProjectSpec(bound()?.context.plan.templateId ?? 'vite');
@@ -1554,6 +1551,7 @@ export function App(props: AppProps) {
           )
         }
         launcherOpen={store.launcherOpen()}
+        inlineRun={layout.inlineRun()}
         status={livePillLabel()}
         port={activePreview()?.port}
         onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
@@ -1777,6 +1775,7 @@ export function App(props: AppProps) {
             else if (!layout.terminalVisible()) layout.revealTerminal();
             else layout.toggleConsole();
           }}
+          previewScale={layout.geometry().previewScale}
           terminalVisible={layout.terminalVisible()}
           terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />

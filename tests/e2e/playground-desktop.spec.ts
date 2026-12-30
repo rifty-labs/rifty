@@ -306,7 +306,7 @@ test('the running terminal has one prompt and its help lives outside the output'
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const visible = (await rows.allTextContents()).map((line) => line.trim());
   expect(visible.filter((line) => line.startsWith('>'))).toEqual(['>']);
-  const tab = page.getByRole('tab', { name: 'Terminal', exact: true });
+  const tab = page.getByRole('tab', { name: 'Project', exact: true });
   await expect(tab).toBeInViewport();
   const hint = page.locator('[data-testid="terminal-mode-hint"] summary').first();
   expect((await box(hint)).bottom).toBeLessThanOrEqual(

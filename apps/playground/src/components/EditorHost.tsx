@@ -46,9 +46,9 @@ function ensureTheme(): void {
       { token: 'string.key.json', foreground: 'c9a6ff' },
     ],
     colors: {
-      'editor.background': '#151619',
+      'editor.background': '#171a21',
       'editor.foreground': '#d3d6df',
-      'editorLineNumber.foreground': '#828795',
+      'editorLineNumber.foreground': '#8993a5',
       'editorLineNumber.activeForeground': '#c9ccd5',
       'editor.selectionBackground': '#c7f05a26',
       'editor.wordHighlightTextBackground': '#8bbaff2e',
@@ -189,6 +189,10 @@ export function EditorHost(props: EditorHostProps) {
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
     });
+    const alignWraps = ({ lineNumbersWidth }: monaco.editor.EditorLayoutInfo) =>
+      container?.style.setProperty('--rf-number-width', `${lineNumbersWidth}px`);
+    alignWraps(editor.getLayoutInfo());
+    editor.onDidLayoutChange(alignWraps);
     createEffect(() => editor?.updateOptions(metrics()));
     // Initial focus can put the caret on a repeated keyword before the user picks a word.
     editor.onDidChangeModel(() => container?.removeAttribute('data-cursor-moved'));

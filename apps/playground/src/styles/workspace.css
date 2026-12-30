@@ -226,7 +226,7 @@ body.rf-resizing iframe {
   flex: none;
   display: flex;
   align-items: center;
-  background: var(--rf-panel);
+  background: var(--rf-toolbar);
   border-bottom: 1px solid var(--rf-divider);
   gap: 4px;
   padding: 0 8px;
@@ -313,7 +313,7 @@ body.rf-resizing iframe {
   padding: 2px;
   gap: 2px;
   background: var(--rf-inset);
-  border: 1px solid var(--rf-divider);
+  border: 1px solid var(--rf-switch-line);
   border-radius: 7px;
 }
 .rf-views button {
@@ -330,7 +330,7 @@ body.rf-resizing iframe {
   border-radius: 4px;
   cursor: pointer;
 }
-@media (max-width: 599px), (min-width: 941px) and (max-width: 1279px) {
+@media (max-width: 599px) {
   .rf-views svg {
     display: none;
   }
@@ -340,7 +340,7 @@ body.rf-resizing iframe {
   color: var(--rf-text);
 }
 .rf-views button[aria-pressed="true"] {
-  background: var(--rf-line-strong);
+  background: #363d49;
   box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   color: var(--rf-text);
   font-weight: 600;

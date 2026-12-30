@@ -28,7 +28,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
-  const headerTools = createMemo(() => size().width >= 600 && size().width <= 940);
+  const inlineRun = () => size().width >= 600;
+  const headerTools = createMemo(() => inlineRun() && size().width <= 940);
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -61,12 +62,16 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const geometry = createMemo(() => {
     const { width, height } = size();
     const rail = compact() || collapsed();
-    const chat = !hasChat() || width < 740 ? 0 : width >= 1400 ? 348 : width >= 1160 ? 316 : 300;
+    const chat = !hasChat() || width < 740 ? 0 : width >= 1560 ? 348 : width >= 1280 ? 316 : 288;
     const minEditor = !chat && headerTools() ? 479 : 500;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
+    // In four columns give the editor its first 600 px before growing the tree past 220.
+    const sidebarRoom = width - chat - (reservePreview ? minSplit : minEditor) - 2;
     const maxSidebar = clampSize(
-      width - chat - (reservePreview ? minSplit : minEditor) - 2,
+      chat && reservePreview
+        ? Math.min(sidebarRoom, Math.max(220, sidebarRoom - (600 - minEditor)))
+        : sidebarRoom,
       ...LAYOUT_BOUNDS.sidebarW,
     );
     const preferredSide = headerTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
@@ -168,6 +173,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     observe,
     compact,
     headerTools,
+    inlineRun,
     drawer,
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),

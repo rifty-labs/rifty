@@ -218,7 +218,7 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const add = page.getByRole('button', { name: 'New terminal', exact: true });
   const tabs = page.getByRole('tablist', { name: 'Console tabs' });
-  const server = tabs.getByRole('tab', { name: 'Terminal', exact: true });
+  const server = tabs.getByRole('tab', { name: 'Project', exact: true });
   const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
   await add.click();
   await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
@@ -264,7 +264,7 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   const consolePanel = page.getByTestId('terminal-panel');
   expect((await consolePanel.locator('.rf-console__head').boundingBox())!.height).toBeLessThan(45);
   await expect(shell).toBeInViewport({ ratio: 0.99 });
-  await picker.selectOption({ label: 'Terminal' });
+  await picker.selectOption({ label: 'Project' });
   await expect(server).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('terminal')).toBeInViewport();
 });
@@ -371,10 +371,10 @@ test('the project prompt explains how to enter commands without changing termina
     const surface = await note.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect.soft(surface).toBe('rgb(23, 26, 33)');
     expect(box.x + box.width).toBeLessThanOrEqual(prompt.x + prompt.width);
-    expect(await terminalBuffer(page)).not.toContain('Project running');
+    expect(await terminalBuffer(page)).not.toContain('Ctrl+C to interrupt');
   };
   await aligned();
-  await expect(note).toContainText('Project running');
+  await expect.soft(note).toHaveText('Ctrl+C to interrupt', { timeout: 750 });
   await expect(note.locator('kbd')).toHaveText('Ctrl+C', { timeout: 800 });
   await page.setViewportSize({ width: 320, height: 740 });
   await aligned();
@@ -395,7 +395,7 @@ test('the project prompt explains how to enter commands without changing termina
   await expect(note).toBeHidden();
   await runTerminalLineSettled(page, 'echo shell');
   await expect(note).toBeHidden();
-  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  await page.getByRole('tab', { name: 'Project', exact: true }).click();
   await aligned();
   await term.click();
   await page.keyboard.press('Control+c');
@@ -412,19 +412,31 @@ test('terminal status follows the selected session until its foreground command 
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const status = page.getByRole('button', { name: 'Toggle terminal' });
-  await expect(status).toHaveText('Command running', { useInnerText: true, timeout: 1000 });
+  const check = async (running: boolean, visible: boolean) => {
+    const description = running ? 'Command running' : 'Shell ready';
+    const label = visible ? 'Terminal' : running ? 'Terminal · Running' : 'Terminal · Ready';
+    await expect(status).toHaveAccessibleName(`Toggle terminal · ${description}`);
+    await expect.soft(status).toHaveText(label, { useInnerText: true, timeout: 650 });
+    await expect(status).toHaveAttribute('aria-pressed', String(visible));
+    const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').content);
+    expect.soft(arrow).not.toBe('none');
+  };
+  await check(true, true);
   await openShellTerminal(page);
-  await expect(status).toHaveText('Shell ready', { useInnerText: true });
+  await check(false, true);
+  await status.click();
+  await check(false, false);
+  await status.click();
   await runTerminalLine(page, 'node -e "setInterval(() => {}, 1000)"');
-  await expect(status).toHaveText('Command running', { useInnerText: true });
+  await check(true, true);
   await page.keyboard.press('Control+c');
-  await expect(status).toHaveText('Shell ready', { useInnerText: true });
-  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
-  await expect(status).toHaveText('Command running', { useInnerText: true });
+  await check(false, true);
+  await page.getByRole('tab', { name: 'Project', exact: true }).click();
+  await check(true, true);
   await status.click();
-  await expect(status).toHaveText('Terminal', { useInnerText: true });
+  await check(true, false);
   await status.click();
-  await expect(status).toHaveText('Command running', { useInnerText: true });
+  await check(true, true);
 });
 
 test('Git aligns actions across short and wrapped paths and keeps Discard separate', async ({
@@ -461,7 +473,11 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     .toBeGreaterThanOrEqual(4);
   const shortRow = page.locator('.rf-scm__row', { has: unstage });
   const longRow = page.locator('.rf-scm__row', { has: stage });
-  expect.soft((await longRow.boundingBox())!.height).toBe((await shortRow.boundingBox())!.height);
+  expect.soft((await shortRow.boundingBox())!.height).toBeLessThanOrEqual(36);
+  expect.soft((await longRow.boundingBox())!.height).toBeLessThanOrEqual(58);
+  const single = (await unstage.boundingBox())!;
+  const shortFile = (await short.boundingBox())!;
+  expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
   expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
   const sidebar = page.getByRole('separator', { name: 'Resize sidebar' });
   await sidebar.press('Shift+ArrowRight');
@@ -542,8 +558,11 @@ test('in a compact Git panel the first file keeps its actions when another file 
   await stage.click();
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
-  const position = await undo.boundingBox();
-  expect.soft(position).toEqual(last);
+  const position = (await undo.boundingBox())!;
+  expect.soft(position.x).toBe(last.x);
+  expect.soft(position.width).toBe(last.width);
+  const staged = (await path.boundingBox())!;
+  expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);
   await page.getByRole('tab', { name: 'project-summary.js' }).click();
   await edit();
   await expect(page.getByRole('button', { name: 'Stage src/project-summary.js' })).toBeVisible({
@@ -702,4 +721,43 @@ test('manual Split shares the available height evenly between source and output 
   const result = await output.boundingBox();
   expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
   await expect(page.getByTestId('terminal')).toBeInViewport();
+});
+
+test('chat reserves space for source while keeping the file tree usable on a large display', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootProjectFiles(page);
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const editor = page.getByTestId('editor');
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60000,
+  });
+  const original = (await tree.boundingBox())!;
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const field = page.getByLabel('Message', { exact: true });
+  await expect(field).toBeInViewport({ timeout: 30000 });
+  await expect(tree).toBeInViewport();
+  expect.soft((await editor.boundingBox())!.width).toBeGreaterThanOrEqual(580);
+  expect.soft((await preview.boundingBox())!.width).toBeGreaterThanOrEqual(320);
+  const file = tree
+    .getByRole('treeitem', { name: /^project-summary\.js/ })
+    .locator('.rf-row__name');
+  await expect(file).toBeVisible({ timeout: 3000 });
+  expect.soft(await file.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page
+    .getByTestId('ai-panel')
+    .getByRole('button', { name: 'Close chat', exact: true })
+    .click();
+  await expect.poll(() => tree.boundingBox()).toEqual(original);
+  await page.setViewportSize({ width: 1184, height: 800 });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Split editor and preview', exact: true }).click();
+  await expect(field).toBeInViewport();
+  expect.soft((await editor.boundingBox())!.width).toBeGreaterThanOrEqual(525);
+  await expect(preview).toBeInViewport();
+  await page.getByRole('button', { name: 'Set up model' }).click();
+  const settings = page.getByTestId('ai-panel');
+  expect.soft(await settings.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
