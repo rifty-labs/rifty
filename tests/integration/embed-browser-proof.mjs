@@ -9,6 +9,7 @@ import {
   trackProjectWorkers,
 } from './embed-dev-loop.mjs';
 import { proveEditorFaults } from './embed-editor-faults.mjs';
+import { repairSavedManifest } from './embed-manifest-repair.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -518,6 +519,7 @@ export async function proveEmbed(url, dev, proof) {
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
+    await repairSavedManifest(browser, url);
     await proveEditorFaults(browser, url);
     await interruptFromSibling(browser, url);
     const page = await browser.newPage();
