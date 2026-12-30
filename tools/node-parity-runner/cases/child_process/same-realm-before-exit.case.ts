@@ -12,7 +12,7 @@ const c: ParityCase = {
   code: `
     const cp = require('node:child_process');
     const fs = require('node:fs');
-    const names = ['empty', 'again', 'microtask', 'explicit', 'explicit-in', 'uncaught', 'handled', 'code', 'throws', 'rethrown', 'async', 'jobs', 'jobs-timer', 'report'];
+    const names = ['empty', 'again', 'microtask', 'explicit', 'explicit-in', 'uncaught', 'handled', 'code', 'throws', 'rethrown', 'async', 'jobs', 'jobs-timer', 'jobs-immediate', 'jobs-cancel', 'unheard', 'report'];
     const run = (name, how) => new Promise((resolve) => {
       fs.rmSync(name + '.json', { force: true });
       const child = how === 'fork'
@@ -102,6 +102,24 @@ const c: ParityCase = {
             process.exitCode = 7;
             log('flushed');
           });
+        }
+        if (name === 'jobs-immediate' || name === 'jobs-cancel') {
+          let n = 0;
+          const jobs = async () => {
+            const guard = name === 'jobs-cancel' && setTimeout(() => log('guard'), 50);
+            for (let i = 0; i < 100; i++) await null;
+            if (guard) clearTimeout(guard);
+            else setImmediate(() => log('immediate'));
+          };
+          process.on('beforeExit', (c) => {
+            log('beforeExit', c, ++n);
+            if (n > 2) process.exit(9); // a round Node does not have
+            if (n === 1 || name === 'jobs-cancel') jobs();
+          });
+        }
+        if (name === 'unheard') {
+          const late = () => { log('late'); process.exitCode = 9; };
+          setTimeout(() => setTimeout(late, 1).unref(), 1).unref();
         }
         if (name === 'report') {
           process.once('beforeExit', async () => {
