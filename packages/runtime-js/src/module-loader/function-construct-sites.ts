@@ -198,6 +198,8 @@ export interface RoutingHelpers {
   readonly functionConstructor?: string;
   /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
   readonly dynamicImport?: string | undefined;
+  /** What `import()` in text a direct `eval` builds calls (default `dynamicImport`). */
+  readonly evalImport?: string | undefined;
   /** The source, to rewrite what its `eval` calls compile (`evalWrap`). */
   readonly evalIn?: string;
   readonly sloppy: boolean;
@@ -205,6 +207,7 @@ export interface RoutingHelpers {
 
 export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): EsmEdit[] {
   const { functionConstructor, dynamicImport, evalIn, sloppy } = helpers;
+  const evalImport = helpers.evalImport ?? dynamicImport;
   let edits: EsmEdit[] = [];
   let evalMayDeclareFunction = false;
   walk(program, 0, false);
@@ -316,16 +319,20 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
     edits = kept;
   }
 
-  /** `eval(text)` and `(0, eval)(text)`: the text's own async code is rewritten when it runs. */
+  /**
+   * `eval(text)` and `(0, eval)(text)`: the text's own async code is rewritten when it runs; a direct
+   * one's `import()` too, to the helper it sees.
+   */
   function wrapEvalText(node: SiteNode, bound: number): void {
     if (evalIn === undefined || (bound & EVAL) !== 0) return;
     let callee = node.callee as SiteNode;
+    const direct = callee.type === 'Identifier' && node.optional !== true;
     if (callee.type === 'SequenceExpression')
       callee = (callee.expressions as SiteNode[]).at(-1) as SiteNode;
     if (callee.type !== 'Identifier' || callee.name !== 'eval') return;
     const argument = (node.arguments as SiteNode[])[0];
     if (argument && argument.type !== 'SpreadElement')
-      ArrayPrototypePush(edits, evalWrap(argument, evalIn));
+      ArrayPrototypePush(edits, evalWrap(argument, evalIn, direct ? evalImport : undefined));
   }
 
   function routeSite(node: SiteNode, bound: number, inWith: boolean): void {
@@ -342,13 +349,14 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
 }
 
 /** Text a direct or `(0, eval)(…)` eval compiles goes through the rewrite when it runs. */
-function evalWrap(argument: SiteNode, source: string): EsmWrap {
+function evalWrap(argument: SiteNode, source: string, dynamicImport?: string): EsmWrap {
   const mark = markOf(source);
   const { start, end } = argument;
   // A comma operand stays one argument.
   const [open, close] =
     argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
-  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}).ª` };
+  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}"`;
+  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}${helper}).ª` };
 }
 
 /** A direct `eval` (a local one too) whose literal text names `Function`: it may declare one. */

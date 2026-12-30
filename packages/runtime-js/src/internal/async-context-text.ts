@@ -6,7 +6,8 @@ import { coverage } from '../module-loader/coverage-edits.ts';
  */
 const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
-const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
+// `,"__import"`: the `import()` helper a direct `eval`'s text gets.
+const DONE = '(?:,ªc(?:,1)?|,"[\\w$]+")?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
 const TELL = 'catch\\(ªe\\)\\{throw ªc\\.t\\(ªe\\)\\}';
 const LEAVE = '\\}catch\\(ªe\\)\\{throw ªc?\\.o\\(ªe\\)\\}(?:finally\\{ªc\\.x\\})?';

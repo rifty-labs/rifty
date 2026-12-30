@@ -13,8 +13,9 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 
 asyncContext.e = class {
   ª: unknown;
-  constructor(text: unknown) {
-    this.ª = typeof text === 'string' ? rewriteScript(text).source : text;
+  /** `dynamicImport`: the helper a direct `eval` sees. */
+  constructor(text: unknown, dynamicImport?: string) {
+    this.ª = typeof text === 'string' ? rewriteScript(text, false, dynamicImport).source : text;
   }
 };
 
@@ -55,8 +56,7 @@ export function rewriteScript(
       allowSuperOutsideMethod: true,
       checkPrivateFields: false,
     } as Options);
-  } catch (error) {
-    if (imports) throw error;
+  } catch {
     return unchanged; // the engine reports it
   }
   const { wraps } = collectAsyncContextWraps(parsed.suspending, source);
