@@ -69,36 +69,36 @@ export function nodeSockets(): NodeSockets {
   return loaded;
 }
 
-const childModules = new primordials.SafeWeakMap<object, Record<string, unknown>>();
+/** The realm's `node:dgram`, and its exports as they were made: a program changes the module's. */
+let shipped: { module: object; exports: Record<string, unknown> } | undefined;
+export function dgramModule(): Record<string, unknown> {
+  const module = nodeSockets().dgram();
+  shipped = { module, exports: { ...module } };
+  return module;
+}
+
 /**
- * A same-realm child's `node:dgram`: its `createSocket` runs as `process`, so a socket made after
- * an await holds that child and goes with it, not with the parent (B10). Node's own body in Node's
- * frame: a wrapper's would push one of the program's out of an error's stack.
+ * A same-realm child's `node:dgram`: its `createSocket` runs as the child (`enter`), so a socket made
+ * after an await holds that child and goes with it, not with the parent (B10). Node's own body in
+ * Node's frame: a wrapper's would push one of the program's out of an error's stack. A host's own
+ * `dgram` is left as it is.
  */
-export function childDgram(
-  process: object,
-  enter: () => () => void,
-): Record<string, unknown> | undefined {
-  const realm = loadBuiltin('dgram');
-  const Socket = realm?.Socket as (new (...args: unknown[]) => object) | undefined;
-  if (typeof Socket !== 'function') return undefined;
-  let own = childModules.get(process);
-  if (own === undefined) {
-    own = {
-      ...realm,
-      // biome-ignore lint/complexity/useArrowFunction: Node's `createSocket` takes `new` too.
-      createSocket: function (type: unknown, listener: unknown) {
-        const leave = enter();
-        try {
-          return new Socket(type, listener);
-        } finally {
-          leave();
-        }
-      },
-    };
-    childModules.set(process, own);
-  }
-  return own;
+export function childDgram(enter: () => () => void): Record<string, unknown> | undefined {
+  if (loadBuiltin('dgram') !== shipped?.module) return undefined;
+  const { exports } = shipped;
+  const Socket = exports.Socket as new (...args: unknown[]) => object;
+  return {
+    ...exports,
+    // biome-ignore lint/complexity/useArrowFunction: Node's `createSocket` takes `new` too.
+    createSocket: function (type: unknown, listener: unknown) {
+      const leave = enter();
+      try {
+        return new Socket(type, listener);
+      } finally {
+        leave();
+      }
+    },
+  };
 }
 
 /** Closes the UDP sockets opened after this call: a realm goes on to its next program. */

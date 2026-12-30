@@ -597,6 +597,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const childWeb = childWebStreams(getZlib);
     // Its `constants` take a key of the program's.
     let http2: Record<string, unknown> | undefined;
+    let dgram: Record<string, unknown> | undefined;
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:perf_hooks', perf.builtin],
@@ -654,7 +655,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             http2 ??= createHttp2();
             return http2;
           }
-          if (id === 'node:dgram') return childDgram(childProcess, enter);
+          if (id === 'node:dgram') {
+            dgram ??= childDgram(enter);
+            return dgram;
+          }
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };
