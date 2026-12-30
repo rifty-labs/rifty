@@ -30,6 +30,8 @@ const LOW = 0xffff_ffffn;
 export interface PortTable {
   readonly memory: SharedArrayBuffer;
   readonly run: number;
+  /** The project's name, in the names of its ports' loopback channels; not in those of WebSockets. */
+  readonly project: string;
 }
 
 // Read now: a guest may replace them.
@@ -65,7 +67,8 @@ function publish(table: PortTable): void {
 /** The Worker that owns a project, before it starts another one. */
 export function createPortTable(): void {
   const memory = new SharedArrayBuffer((OWNERS + PORTS) * 8);
-  publish({ memory, run: startRun(cellsOf(memory), 0) });
+  const project = Math.random().toString(36).slice(2);
+  publish({ memory, run: startRun(cellsOf(memory), 0), project });
 }
 
 /** From the starter's first message. */
@@ -76,7 +79,7 @@ export function inheritPortTable(table: PortTable | undefined): void {
 /** For a Worker to start; its starter calls {@link endRun} as it ends it. */
 export function portTableForWorker(): PortTable | undefined {
   const table = own();
-  return table && { memory: table.memory, run: startRun(table, table.run) };
+  return table && { memory: table.memory, run: startRun(table, table.run), project: table.project };
 }
 
 function startRun(cells: Cells, starter: number): number {
@@ -120,6 +123,9 @@ export function endRun(run = own()?.run): boolean {
 export function hasPortTable(): boolean {
   return own() !== undefined;
 }
+
+/** The project of this table; none without one. */
+export const portProject = (): string | undefined => own()?.project;
 
 /** Which listener has it, another one after each `listen`; 0: none, or no table here. */
 export function portBind(port: number): number {
