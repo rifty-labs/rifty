@@ -234,6 +234,9 @@
     font-size: 12.5px;
   }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    .rf-tabs[data-compact]:not([data-rows]) .rf-tab + .rf-tab::before {
+      display: none;
+    }
     .rf-tabs[data-compact]:not([data-rows])
       .rf-tab:not([data-active="true"], :hover, :focus-within)
       .rf-tab__close {
@@ -297,12 +300,20 @@
   flex: 0 1 auto;
   width: auto;
   min-width: 0;
-  gap: 7px;
-  padding: 0 4px;
+  gap: 6px;
+  padding: 0 8px;
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  background: var(--rf-hover);
   color: var(--rf-text-dim);
+}
+.rf-preview__address .rf-switcher:hover {
+  background: var(--rf-hover-2);
 }
 .rf-preview__address .rf-switcher svg {
   flex: none;
+  width: 15px;
+  stroke-width: 2.2;
+  color: var(--rf-text);
 }
 .rf-preview__host {
   font: 510 13px / 18px var(--rf-font-sans);
@@ -317,11 +328,8 @@
     padding-inline: 9px 4px;
   }
   .rf-preview__address .rf-switcher {
-    gap: 3px;
-    padding: 0;
-  }
-  .rf-preview__address .rf-switcher svg {
-    width: 12px;
+    gap: 5px;
+    padding-inline: 7px;
   }
   .rf-preview__host {
     font-size: 12.5px;
@@ -335,36 +343,17 @@
     width: 27px;
   }
 }
-.rf-preview__chrome:has(.rf-preview__scale) {
-  padding-right: 8px;
-}
-.rf-preview__address:has(.rf-preview__scale) {
-  flex: auto;
-  justify-content: space-between;
-  gap: 8px;
-  padding-inline: 10px 8px;
-  & .rf-preview__host {
+@container (max-width: 299px) {
+  .rf-preview__address .rf-preview__status[data-phase="live"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .rf-preview__host {
     padding-right: 0;
     font-variation-settings: "opsz" 24;
   }
-  & .rf-preview__status {
-    order: 0;
-    margin-right: 0;
-    flex: none;
-  }
-  & .rf-switcher {
-    gap: 2px;
-  }
-}
-.rf-preview__scale {
-  flex: none;
-  background: var(--rf-hover);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
-  border-radius: var(--rf-r-xs);
-  padding-inline: 3px;
-  font: 540 11.5px / 18px var(--rf-font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--rf-text-dim);
 }
 .rf-switcher {
   display: inline-grid;

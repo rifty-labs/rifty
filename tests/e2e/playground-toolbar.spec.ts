@@ -558,21 +558,27 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
     expect.soft(fraction).toBeGreaterThanOrEqual(0.8);
     expect.soft(fraction * 320).toBe(target);
     expect.soft(fraction).toBeLessThanOrEqual(1);
-    const scale = preview.locator('.rf-preview__scale');
+    const scale = page.locator('footer .rf-preview__scale');
     if (width < 784) {
-      await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
+      await expect(scale).toHaveText(`Preview zoom ${Math.floor(fraction * 100)}%`, {
+        timeout: 1200,
+      });
       await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
       const address = (await preview.locator('.rf-switcher').boundingBox())!;
       const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
       await expect(scale).toHaveAttribute('title', /full size/i);
       await expect.soft(preview.locator('.rf-switcher > svg')).toBeVisible({ timeout: 500 });
-      await expect
-        .soft(scale)
-        .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
+      await expect(preview.locator('.rf-switcher')).not.toHaveCSS('box-shadow', 'none');
+      expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(16);
+      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(8);
       const zoom = (await scale.boundingBox())!;
-      expect.soft(zoom.x - address.x - address.width).toBeGreaterThanOrEqual(8);
-      expect.soft(reload.x - zoom.x - zoom.width).toBeGreaterThanOrEqual(8);
-      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(10);
+      const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
+      const archive = (await page
+        .locator('footer')
+        .getByRole('button', { name: 'Export', exact: true })
+        .boundingBox())!;
+      expect.soft(zoom.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(8);
+      expect.soft(archive.x - zoom.x - zoom.width).toBeGreaterThanOrEqual(24);
     } else await expect(scale).toHaveCount(0);
   }
   await page.setViewportSize({ width: 720, height: 760 });

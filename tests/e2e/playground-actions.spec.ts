@@ -784,6 +784,9 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   expect.soft(await fill(files)).toBe(focused);
   expect.soft(await bottomInset(files)).toBe(inset);
   await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await expect(files).toBeHidden();
+  await page.getByRole('button', { name: 'Show files panel' }).click();
+  await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
   await expect(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', /rgb\(199, 240, 90\)/, {

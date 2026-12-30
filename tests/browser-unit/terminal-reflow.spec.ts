@@ -309,3 +309,47 @@ test('responsive spacing keeps pointer selection on the rendered word after a re
     await terminal.evaluate((t) => t.dispose());
   }
 });
+
+test('after a clear, growing the terminal still accepts the first scrollbar drag', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await page.addStyleTag({ path: 'apps/playground/node_modules/@xterm/xterm/css/xterm.css' });
+  const host = await page.evaluateHandle(
+    async (root) => {
+      const { RiftyTerminal } = await import(`/@fs${root}/packages/terminal/src/index.ts`);
+      const el = document.createElement('div');
+      el.style.cssText = 'width:720px;height:126px';
+      document.body.append(el);
+      const term = new RiftyTerminal({ onInput: () => {}, webgl: false });
+      term.mount(el);
+      term.write('\x1b[H');
+      term.write('history\n'.repeat(24));
+      term.write('\x1b[H\x1b[Jrebuilt\n');
+      await term.snapshotBufferSettled();
+      return { term, el };
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  try {
+    const rows = page.locator('.xterm-rows > div');
+    const viewport = page.locator('.xterm-viewport');
+    await expect(rows.first()).toContainText('rebuilt');
+    const before = await rows.count();
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await host.evaluate(({ el }) => {
+      el.style.height = '172px';
+    });
+    await expect.poll(() => rows.count()).toBeGreaterThan(before);
+    await expect(rows.first()).toContainText('rebuilt');
+    // One user gesture must move both the scrollbar and the visible text.
+    await viewport.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(rows.first()).toContainText('history', { timeout: 1500 });
+    await expect(rows.last()).toContainText('history');
+    expect(await host.evaluate(({ term }) => term.getViewportLine())).toBe(0);
+  } finally {
+    await host.evaluate(({ term }) => term.dispose());
+  }
+});

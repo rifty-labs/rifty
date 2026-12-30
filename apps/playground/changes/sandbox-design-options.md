@@ -2,7 +2,7 @@
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
   the full-width terminal. Below 784 px the page fits at the scale shown
-  beside its address. Choose Preview for full size.
+  in the status bar. Choose Preview for full size.
   Compact layouts move Files and Git to the toolbar or a side rail.
   From 720 px a single row holds project and view controls.
   Copy the link or open the selected server in a new tab from the
@@ -27,7 +27,7 @@
   room. Reopen Files to see all four panes. Chat offers direct model
   setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
-  Choosing a view takes precedence.
+  An explicit Split stays selected when narrowing down to a side rail.
 - Clicking a view focuses its pane. Keyboard navigation stays in the
   view switcher. Chat and model setup focus their first input unless
   you moved focus while loading.

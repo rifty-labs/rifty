@@ -402,11 +402,7 @@ function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
       aria-label={title()}
     >
       <Show when={props.phase() === 'live'} fallback={<span class="rf-preview__status-dot" />}>
-        <Show when={zoom() < 100} fallback={<Icon name="globe" size={15} />}>
-          <span class="rf-preview__scale" title={title()}>
-            {zoom()}%
-          </span>
-        </Show>
+        <Icon name="globe" size={15} />
       </Show>
       <span class="rf-preview__status-label">
         {props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'Starting' : 'Offline'}

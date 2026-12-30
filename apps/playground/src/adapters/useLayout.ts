@@ -107,12 +107,12 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
-    // Keep five rows on compact screens and give taller windows more history.
+    // Six terminal rows plus the header and insets. Taller windows show more history.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
       : headerTools()
-        ? clampSize(Math.floor(height / 5), 136, 256)
-        : clampSize(Math.floor(height * 0.23), 160, 256);
+        ? clampSize(Math.floor(height / 5), fullWidthConsole ? 148 : 152, 256)
+        : clampSize(Math.floor(height * 0.23), 166, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -179,7 +179,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     setFocus((f) => (f === surface ? undefined : surface));
   }
   function showView(view: Exclude<Surface, 'terminal'>) {
-    if (view === 'work' && hasChat()) return setFocus('work');
+    if (hasChat()) return setFocus(view);
     const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
     setFocus(view === natural ? undefined : view);
   }

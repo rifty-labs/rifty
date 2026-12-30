@@ -425,7 +425,7 @@ body {
   border-radius: 0 var(--rf-r-sm) var(--rf-r-sm) 0;
   height: 32px;
 }
-@media (min-width: 941px) {
+@media (min-width: 941px) and (max-width: 1235px) {
   .rf-header:has(.rf-run) {
     display: flex;
     & .rf-cmdbar {
@@ -997,7 +997,7 @@ body {
     padding-right: 5px;
   }
   .rf-sidebar__nav .rf-sidebar__tab {
-    padding-inline: 5px;
+    padding-inline: clamp(5px, 25cqw - 40px, 9px);
     font-size: 13px;
     &:first-child {
       padding-left: 10px;
@@ -2764,6 +2764,13 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   padding-top: 12px;
   margin-top: 12px;
 }
+.rf-preview__scale {
+  border-left: 1px solid var(--rf-line-strong);
+  margin-left: 9px;
+  padding-left: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .rf-status__spacer {
   flex: 1;
 }
@@ -2825,11 +2832,6 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
 @media (min-width: 601px) and (max-width: 760px) {
   .rf-status__badge {
     padding-left: 10px;
-  }
-}
-@media (max-width: 719px) {
-  .rf-status__terminal[aria-pressed="false"] ~ .rf-status__download .rf-status__export span {
-    display: none;
   }
 }
 @media (max-width: 560px) {

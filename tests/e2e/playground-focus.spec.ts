@@ -716,7 +716,9 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });
 
-test('a compact toolbar separates the save action from the next row', async ({ page }) => {
+test('the compact toolbar separates Save from neighbouring controls in both layouts', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);
   await page.getByTestId('editor').locator('.view-line').first().click();
@@ -728,7 +730,12 @@ test('a compact toolbar separates the save action from the next row', async ({ p
     await page.setViewportSize({ width, height: 760 });
     const view = (await page.getByRole('group', { name: 'Workspace view' }).boundingBox())!;
     const action = (await save.boundingBox())!;
-    expect.soft(view.y - action.y - action.height, String(width)).toBeGreaterThanOrEqual(6);
+    if (width < 720) expect.soft(view.y - action.y - action.height).toBeGreaterThanOrEqual(6);
+    else {
+      expect.soft(view.y + view.height / 2).toBeCloseTo(action.y + action.height / 2, 0);
+      const live = (await page.locator('.rf-livepill').boundingBox())!;
+      expect.soft(live.x - action.x - action.width).toBeGreaterThanOrEqual(12);
+    }
   }
 });
 

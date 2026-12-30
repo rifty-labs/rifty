@@ -1375,8 +1375,8 @@ export function App(props: AppProps) {
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
-    if (previewPorts()[0] !== undefined) return 'LIVE';
     if (runState() === 'starting') return 'STARTING';
+    if (previewPorts()[0] !== undefined) return 'LIVE';
     if (runState() === 'running') return 'RUNNING';
     if (isCli() && lastProjectExit() !== undefined) {
       return lastProjectExit() === 0 ? 'COMPLETED' : `EXIT ${lastProjectExit()}`;
@@ -1777,6 +1777,7 @@ export function App(props: AppProps) {
             else layout.toggleConsole();
           }}
           terminalVisible={layout.terminalVisible()}
+          previewScale={layout.geometry().previewScale}
           terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />
       </Show>

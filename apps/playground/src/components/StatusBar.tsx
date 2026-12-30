@@ -57,6 +57,7 @@ export function StatusBar(props: {
   onGit?(): void;
   onTerminal?(): void;
   terminalVisible?: boolean;
+  previewScale?: number;
   terminalStatus?: 'idle' | 'running';
 }) {
   let details: HTMLElement | undefined;
@@ -159,6 +160,11 @@ export function StatusBar(props: {
             </Show>
           </span>
         </button>
+      </Show>
+      <Show when={(props.previewScale ?? 1) < 1}>
+        <span class="rf-preview__scale" title="Select Preview for full size">
+          Preview zoom {Math.floor((props.previewScale ?? 1) * 100)}%
+        </span>
       </Show>
       <span class="rf-status__spacer" />
       <Show when={props.dirty}>

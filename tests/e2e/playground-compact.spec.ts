@@ -191,7 +191,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await openPresetForLane(page, 'cli-report');
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
-  const balanced = async () => {
+  const balanced = async (width: number) => {
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
     const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
@@ -201,9 +201,10 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     expect.soft(Math.min(left, right)).toBeGreaterThanOrEqual(60);
-    expect.soft(Math.abs(left - right)).toBeLessThan(2);
+    if (width >= 1236) expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
+    else expect.soft(Math.abs(left - right)).toBeLessThan(2);
   };
-  await balanced();
+  await balanced(1024);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');
@@ -216,7 +217,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   expect(manual).toBeLessThan(initial);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(height).toBe(manual);
-  await balanced();
+  await balanced(1440);
   await resize.press('Enter');
   await expect.poll(height).toBeGreaterThan(manual);
   await expect.poll(output).toContain('[cli] package report');
@@ -498,6 +499,7 @@ test('shrinking from Split keeps the last HMR result and a deliberately scrolled
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByTestId('preview')).toBeVisible();
   const scroll = terminal.locator('.xterm-viewport');
+  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(6);
   await scroll.evaluate((el) => {
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
   });
@@ -505,6 +507,7 @@ test('shrinking from Split keeps the last HMR result and a deliberately scrolled
   const history = await output();
   await page.setViewportSize({ width: 620, height: 720 });
   await expect(page.getByTestId('preview')).toBeHidden();
+  await expect.poll(() => rows.count(), { timeout: 1200 }).toBeGreaterThanOrEqual(6);
   await expect.poll(output).toEqual(history);
 });
 
@@ -808,7 +811,7 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
   await expect(terminal).toContainText('Running');
-  expect.soft((await locked.innerText()).trim()).toBe('Export');
+  expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export (stop first)');
   expect
     .soft((await bounds(locked)).left - (await bounds(terminal)).right)
     .toBeGreaterThanOrEqual(32);

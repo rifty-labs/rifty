@@ -44,6 +44,8 @@ export function fitViewport(
   const writes = term.onWriteParsed(() => {
     if (adjustedTop !== undefined) adjust();
   });
+  const viewport = term.element?.querySelector<HTMLElement>('.xterm-viewport');
+  const scrollArea = viewport?.querySelector<HTMLElement>('.xterm-scroll-area');
   // A new script can load its first subset long after the Latin font is ready.
   // xterm caches the fallback width for each glyph it has already drawn.
   const fonts = term.element?.ownerDocument.fonts;
@@ -65,7 +67,17 @@ export function fitViewport(
         const pixels = Math.sign(spacing) * Math.round(Math.abs(spacing) * dpr);
         if (pixels !== term.options.letterSpacing) term.options.letterSpacing = pixels;
       }
-      addon.fit();
+      // xterm 5.5 grows the viewport before its scroll area. A transient clamp
+      // makes xterm swallow the next user scroll after restoring scrollTop.
+      if (scrollArea && viewport?.scrollTop && (addon.proposeDimensions()?.rows ?? 0) > term.rows) {
+        const previous = scrollArea.style.minHeight;
+        scrollArea.style.minHeight = `calc(100% + ${viewport.scrollTop}px)`;
+        try {
+          addon.fit();
+        } finally {
+          scrollArea.style.minHeight = previous;
+        }
+      } else addon.fit();
       adjust();
     },
     dispose() {
