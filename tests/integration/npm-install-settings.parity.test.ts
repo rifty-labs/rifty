@@ -145,6 +145,8 @@ async function sameAsNpm(files: Files, lines: readonly string[]): Promise<void> 
   }
 }
 
+const lockWith = (packages: object) => `${JSON.stringify({ lockfileVersion: 3, packages })}\n`;
+
 describe('package-lock=false', () => {
   const project = manifest({ dependencies: { plain: '^1.0.0' } });
   const OFF = { '.npmrc': 'package-lock=false\n' };
@@ -212,6 +214,18 @@ describe('package-lock=false', () => {
     const [npm, ...ours] = outcomes;
     expect(npm!.installed).toEqual({});
     for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
+  });
+
+  // [fault: corrupt-input]
+  const bad = { version: '1.0.0', bin: [1] };
+  it.each<[string, Files]>([
+    ['null', { 'package-lock.json': 'null\n' }],
+    ['of version 1', { 'package-lock.json': '{"lockfileVersion":1,"dependencies":{}}\n' }],
+    ['with no entry', { 'package-lock.json': lockWith({ 'node_modules/plain': null }) }],
+    ['with a command that is none', { 'package-lock.json': lockWith({ 'node_modules/x': bad }) }],
+    ['a directory', { 'package-lock.json/file': '' }],
+  ])('a lock not read stops nothing: %s', ROW, async (_, lock) => {
+    await sameAsNpm({ 'package.json': project, ...OFF, ...lock }, ['npm install']);
   });
 
   it('back over a lock older than the tree, commands go with their packages', ROW, async () => {
