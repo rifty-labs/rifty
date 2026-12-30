@@ -140,3 +140,9 @@ export function parsePackageConfig(bytes: Uint8Array, path: string, importing = 
     code: 'ERR_INVALID_PACKAGE_CONFIG',
   });
 }
+
+export function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
+  if (pkg.main) return typeof pkg.main === 'string' ? pkg.main : null;
+  if (useModuleField && pkg.module) return pkg.module;
+  return null;
+}

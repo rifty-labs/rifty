@@ -24,7 +24,7 @@ const FIRST: Record<string, string> = {
   imports: `require('#a');`,
   'resolve-paths': `require.resolve('a', { paths: [__dirname] }); require('../a.cjs');`,
   'resolve-plain': `require.resolve('a'); require('../a.cjs');`,
-  self: `require(__filename);`,
+  self: 'require(__filename);',
   none: '',
 };
 const files: Record<string, string> = Object.assign(

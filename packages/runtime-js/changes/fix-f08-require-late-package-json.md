@@ -1,0 +1,1 @@
+- A module whose directory had no package.json when it first asked keeps that, as Node, after a first `require('#name')`, `require.resolve(id, { paths })` or `require(__filename)` too: a package.json the program writes there later no longer makes `require` of the installed package of the same name load the module's own file, nor a sibling `.js` load as an ES module.

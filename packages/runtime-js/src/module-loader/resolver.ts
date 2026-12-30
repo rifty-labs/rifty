@@ -15,7 +15,7 @@ import {
   mainNotFound,
   requireNotFound,
 } from './not-found-errors.ts';
-import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
+import { type ExportsField, pickMainEntry, readWhole } from './package-config.ts';
 import { atCwd, nodeModulesPaths, readGlobalPaths } from './package-dirs.ts';
 import {
   type PkgCache,
@@ -121,7 +121,7 @@ export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
-  scopeOf(filePath: string): PackageScopeRecord | null;
+  scopeOf(filePath: string, keep?: boolean): PackageScopeRecord | null;
   readonly hasTwins: boolean;
   /** `NODE_PATH` and Node's own, as the process started. */
   readonly globalPaths: readonly string[];
@@ -217,6 +217,8 @@ export function createResolver(
     const itself = specifier === opts.fromFile && isAbsolute(specifier);
     const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
     const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
+    // A module's own walk: Node keeps every package.json it found missing (`GetPackageJSON`).
+    const keep = opts.byModule && fromDir !== opts.fromFile;
     if (opts.exact && isAbsolute(specifier)) {
       if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
@@ -232,6 +234,7 @@ export function createResolver(
         opts.esm,
         order,
         opts.fromFile,
+        keep,
       );
       if (filePath === null) {
         throw new ModuleLoadError(
@@ -279,8 +282,7 @@ export function createResolver(
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     // Node's `require` reads the asking package first.
-    if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
-      const keep = opts.byModule && fromDir !== opts.fromFile;
+    if (!opts.esm && !opts.main && (!itself || opts.byModule) && !askedFrom.has(fromDir)) {
       const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
       if (asking?.broken) throw asking.broken;
       void asking?.pkg.exports;
@@ -354,7 +356,7 @@ export function createResolver(
     }),
     resolvePath,
     readResolved: finish,
-    scopeOf: findScope,
+    scopeOf: (file, keep) => findPackageScope(vfs, pkgCache, file, keep),
     hasTwins: twinHook !== undefined,
     globalPaths,
     resolve(specifier, opts) {
@@ -800,8 +802,9 @@ function resolveImportsSpecifier(
   esm: boolean,
   order: FileDirResolutionOrder,
   fromFile: string,
+  keep?: boolean,
 ): string | null {
-  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
   if (scope === null) return null;
   if (scope.broken) throw scope.broken;
   readWhole(scope.pkg);
@@ -943,10 +946,4 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
     out[k] = v === null ? null : substituteStar(v, star);
   }
   return out;
-}
-
-function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
-  if (pkg.main) return typeof pkg.main === 'string' ? pkg.main : null;
-  if (useModuleField && pkg.module) return pkg.module;
-  return null;
 }
