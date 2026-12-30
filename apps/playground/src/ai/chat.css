@@ -190,7 +190,7 @@
 }
 .rf-ai__settings :is(input, textarea, select):focus {
   outline: none;
-  border-color: var(--rf-accent);
+  border-color: var(--rf-field-focus);
 }
 .rf-ai__limits {
   display: grid;
@@ -300,7 +300,7 @@
   background: var(--rf-inset);
 }
 .rf-ai__compose:focus-within {
-  outline: 1px solid var(--rf-accent);
+  outline: 1px solid var(--rf-field-focus);
   outline-offset: -1px;
 }
 .rf-ai .rf-ai__compose[data-draft="true"] .rf-ai__attach {

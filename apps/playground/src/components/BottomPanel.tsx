@@ -55,6 +55,7 @@ export function BottomPanel(props: {
   onOpenProblem?(path: string, line: number, column: number): void;
 }) {
   const sessionIds = createMemo(() => props.sessions.map((session) => session.id));
+  const running = () => props.sessions.filter((session) => session.status === 'running').length;
   const sessionById = (id: string) => props.sessions.find((session) => session.id === id);
 
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
@@ -169,7 +170,10 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name={isRunning() ? 'square-x' : 'x'} size={14} />
+                          <Icon name={isRunning() ? 'stop' : 'x'} size={14} />
+                          <Show when={isRunning()}>
+                            <span>Stop &amp; close</span>
+                          </Show>
                         </button>
                       </div>
                     )}
@@ -194,6 +198,7 @@ export function BottomPanel(props: {
                 <span>{props.sessions.length}</span>
                 <span class="rf-switcher__kind"> terminals</span>
                 <span class="rf-switcher__short"> tabs</span>
+                <span class="rf-switcher__activity"> terminals · {running()} running</span>
               </span>
               <Icon name="chevron-down" size={15} />
             </span>

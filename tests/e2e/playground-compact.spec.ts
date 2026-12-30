@@ -531,6 +531,11 @@ test('the edited scratch has a direct save action and keeps the edited file afte
   for (const width of [320, 390, 620, 720, 800]) {
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
+    if (width >= 620) {
+      await expect
+        .soft(save)
+        .toHaveText(/Save (as…|project)/, { useInnerText: true, timeout: 500 });
+    }
     const trigger = await bounds(project);
     const button = await bounds(save);
     expect(button.left).toBeGreaterThanOrEqual(trigger.right);

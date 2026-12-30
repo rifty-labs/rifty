@@ -523,6 +523,9 @@ test('compact Split keeps the files, server and all preview actions on a single 
       .evaluate((el) => getComputedStyle(el).boxShadow);
     expect.soft(accent).toContain('rgb(199, 240, 90)');
     await expect
+      .soft(preview.locator('.rf-preview__address'))
+      .toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 400 });
+    await expect
       .soft(preview.locator('.rf-preview__chrome'))
       .toHaveCSS('box-shadow', 'none', { timeout: 300 });
     let previous: number | undefined;
@@ -769,6 +772,8 @@ test('desktop search keeps its position and wording when Save appears', async ({
   expect.soft(await search.boundingBox()).toEqual(before);
   expect.soft(await search.innerText()).toEqual(label);
   expect.soft(await stop.boundingBox()).toEqual(processPosition);
+  const save = page.getByRole('button', { name: 'Save scratch project' });
+  await expect.soft(save).toHaveText('Save project', { useInnerText: true, timeout: 750 });
   expect.soft(await title.boundingBox()).toEqual(namePosition);
   const project = page.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

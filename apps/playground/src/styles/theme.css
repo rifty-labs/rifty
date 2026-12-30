@@ -78,6 +78,7 @@
   --rf-divider: #343944;
   --rf-switch-line: #414854;
   --rf-control-line: #666a76;
+  --rf-field-focus: color-mix(in srgb, var(--rf-accent) 67%, var(--rf-control-line));
   --rf-placeholder: #adb1bd;
   --rf-disabled: #8b92a1;
 
@@ -302,8 +303,14 @@ body {
   order: -1;
 }
 /* The project chooser gives way to Save. Run controls keep their own column. */
-.rf-project-save svg {
+.rf-project-save svg,
+.rf-save-title {
   display: none;
+}
+@media (max-width: 599px) {
+  .rf-save-short span {
+    display: none;
+  }
 }
 @media (min-width: 600px) {
   .rf-header .rf-brand {
@@ -323,6 +330,48 @@ body {
   .rf-header .rf-chip:hover {
     background: var(--rf-hover-2);
   }
+  .rf-current-project .rf-chip:has(+ .rf-project-save) {
+    flex: 1 0 auto;
+    max-width: calc(100% - 32px);
+  }
+  .rf-current-project .rf-project-save {
+    container-type: inline-size;
+    flex: 0 1 98px;
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    padding-inline: 0;
+    font-weight: 560;
+  }
+  .rf-project-save:enabled {
+    background: var(--rf-accent-sel);
+    color: var(--rf-accent-text);
+    box-shadow: inset 0 0 0 1px var(--rf-accent-border);
+  }
+  .rf-current-project .rf-project-save:enabled:hover {
+    background: var(--rf-accent);
+    color: var(--rf-accent-ink);
+  }
+  .rf-save-short {
+    font-size: 12px;
+    font-variation-settings: "opsz" 26;
+  }
+  @container (min-width: 88px) {
+    .rf-save-title {
+      display: inline;
+    }
+    .rf-save-short {
+      display: none;
+    }
+  }
+  @container (width < 61px) {
+    .rf-project-save svg {
+      display: block;
+    }
+    .rf-save-short {
+      display: none;
+    }
+  }
   .rf-chip__chev {
     margin-left: auto;
   }
@@ -339,18 +388,6 @@ body {
     box-shadow: inset 2px 0 var(--rf-warn);
   }
   @container (max-width: 242px) {
-    .rf-current-project .rf-project-save {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      padding-inline: 0;
-    }
-    .rf-project-save svg {
-      display: block;
-    }
-    .rf-project-save span {
-      display: none;
-    }
     .rf-current-project .rf-chip {
       padding-inline: 6px 4px;
       gap: 2px;
@@ -517,9 +554,6 @@ body {
     gap: 8px;
   }
 
-  .rf-project-save {
-    padding-inline: 9px;
-  }
   .rf-header .rf-btn,
   .rf-header .rf-share {
     padding-inline: 9px;
@@ -852,7 +886,8 @@ body {
     gap: 4px;
   }
   .rf-project-save {
-    padding-inline: 7px;
+    padding-inline: 5px;
+    font-size: 12px;
   }
   .rf-header__actions .rf-btn,
   .rf-header__actions .rf-share {
@@ -1118,7 +1153,7 @@ body {
   color: var(--rf-text-faint);
 }
 .rf-scm__message:focus {
-  border-color: var(--rf-accent);
+  border-color: var(--rf-field-focus);
 }
 .rf-btn.rf-scm__commitbtn {
   justify-content: center;
@@ -1348,60 +1383,57 @@ body {
 }
 @container (min-width: 232px) and (max-width: 295px) {
   .rf-scm__row {
-    padding-block: 2px;
+    padding-block: 4px;
   }
   .rf-scm__row + .rf-scm__row {
     box-shadow: inset 0 1px var(--rf-line-inner);
   }
   .rf-scm__open {
-    gap: 8px;
-    min-height: 32px;
+    min-height: 36px;
+    gap: 6px;
+  }
+  .rf-scm__open .rf-scm__badge {
+    width: 18px;
+    line-height: 17px;
+    font-size: 11.5px;
+    font-weight: 650;
+    text-align: center;
+    border-radius: 3px;
+    background: color-mix(in srgb, currentColor 13%, transparent);
   }
   .rf-scm__path {
-    font-size: 12.5px;
-    font-variation-settings: "opsz" 32;
-  }
-  .rf-scm__open:has(.rf-scm__parent) {
-    position: relative;
-    & .rf-scm__badge {
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      width: 16px;
-      font-size: 11.5px;
-      font-weight: 650;
-      text-align: center;
-      border-radius: 3px;
-      background: color-mix(in srgb, currentColor 13%, transparent);
-    }
-    & .rf-scm__parent {
-      padding-left: 22px;
-    }
+    font: 510 13px / 17px var(--rf-font-sans);
+    font-variation-settings: "opsz" 24;
+    gap: 4px;
   }
   .rf-scm__actions {
-    grid-template-columns: 56px 44px;
-    gap: 14px;
+    grid-template-columns: 82px;
+    gap: 5px;
   }
   .rf-scm__action {
-    height: 28px;
+    height: 26px;
     font-size: 12.5px;
-  }
-  .rf-scm__action:first-child {
-    font-weight: 560;
-    border-color: var(--rf-switch-line);
-  }
-  .rf-scm__action:only-child {
-    grid-column: 1 / -1;
     gap: 5px;
-    background: transparent;
-    border-color: var(--rf-line-strong);
-    color: var(--rf-text-dim);
-    font-weight: 510;
+    border-color: var(--rf-switch-line);
   }
   .rf-scm__action--discard {
     color: #e4bdc4;
     background: transparent;
-    border: 0;
+    border-color: var(--rf-line-strong);
+    & svg {
+      display: block;
+    }
+  }
+  .rf-scm__scroll:has(.rf-scm__row:nth-child(4)) {
+    & .rf-scm__row {
+      padding-block: 1px;
+    }
+    & .rf-scm__open {
+      min-height: 34px;
+    }
+    & .rf-scm__path {
+      gap: 2px;
+    }
   }
 }
 @container (max-width: 194px) {
@@ -2016,7 +2048,7 @@ body {
 /* The disclosure belongs to the active shell and sits with its panel controls. */
 .rf-terminal-modehint {
   position: absolute;
-  top: calc((var(--rf-consolehead-h) + var(--rf-control-h)) / -2);
+  top: calc((var(--rf-consolehead-h) + var(--rf-control-h)) / -2 - var(--rf-session-row, 0px));
   right: calc(var(--rf-tools-pad) + var(--rf-tools-width) + 9px);
   z-index: 2;
   font: 400 13px / 1.5 var(--rf-font-sans);
