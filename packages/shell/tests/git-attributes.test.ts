@@ -1,6 +1,6 @@
 /**
- * Which `.gitattributes` line decides a path, against host git 2.53: seen by `git add` of CRLF files,
- * whose blob is LF where `text` is set and as it is where it is not.
+ * Which `.gitattributes` line decides a path, against host git 2.53: seen by `git add` of CRLF files
+ * under `core.autocrlf=true`, whose blob is as it is where `text` is unset and LF where it is not.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -17,39 +17,39 @@ type Layout = Record<string, string>;
 const CASES: [string, Layout, string[]][] = [
   [
     'a deeper file over a higher one',
-    { '.gitattributes': '*.txt text\n', 'sub/.gitattributes': '*.txt -text\n' },
+    { '.gitattributes': '*.txt -text\n', 'sub/.gitattributes': '*.txt text\n' },
     ['a.txt', 'sub/a.txt', 'sub/deeper/a.txt'],
   ],
   [
     'info/attributes over all',
-    { '.gitattributes': '*.txt text\n', '.git/info/attributes': 'a.txt -text\n' },
+    { '.gitattributes': '*.txt -text\n', '.git/info/attributes': 'a.txt text\n' },
     ['a.txt', 'b.txt', 'sub/a.txt'],
   ],
   [
     'the last line of a file',
-    { '.gitattributes': '*.txt text\na.txt -text\nb.txt -text\nb.txt text\n' },
+    { '.gitattributes': '*.txt -text\na.txt text\nb.txt text\nb.txt -text\n' },
     ['a.txt', 'b.txt', 'c.txt'],
   ],
   [
     'the last word of a line',
-    { '.gitattributes': 'a.txt text -text\nb.txt -text text\n' },
+    { '.gitattributes': 'a.txt -text text\nb.txt text -text\n' },
     ['a.txt', 'b.txt'],
   ],
   [
     'a macro of the top file',
-    { '.gitattributes': '[attr]mine text eol=lf\n*.m mine\n*.n -mine\n' },
+    { '.gitattributes': '[attr]mine -text eol=lf\n*.m mine\n*.n -mine\n' },
     ['a.m', 'sub/a.m', 'a.n'],
   ],
   [
     'a macro of a deeper file, refused',
-    { '.gitattributes': '*.m text\n', 'sub/.gitattributes': '[attr]mine -text\n*.m mine\n' },
+    { '.gitattributes': '*.m -text\n', 'sub/.gitattributes': '[attr]mine text\n*.m mine\n' },
     ['sub/a.m'],
   ],
   [
     'a macro of info/attributes over the top one',
     {
-      '.gitattributes': '[attr]mine text\n*.m mine\n',
-      '.git/info/attributes': '[attr]mine -text\n',
+      '.gitattributes': '[attr]mine -text\n*.m mine\n',
+      '.git/info/attributes': '[attr]mine text\n',
     },
     ['a.m'],
   ],
@@ -63,14 +63,14 @@ const CASES: [string, Layout, string[]][] = [
   ],
   [
     'negative and directory patterns, passed over',
-    { '.gitattributes': '* text\n!a.txt -text\nsub/ -text\nother/** -text\n' },
+    { '.gitattributes': '* -text\n!a.txt text\nsub/ text\nother/** text\n' },
     ['a.txt', 'sub/a.txt', 'other/a.txt', 'other/deep/a.txt'],
   ],
   [
     'a pattern with a slash, from its own directory',
     {
-      '.gitattributes': 'sub/*.txt text\n/a.txt text\n**/b.txt text\n',
-      'sub/.gitattributes': 'deeper/*.txt text\n',
+      '.gitattributes': 'sub/*.txt -text\n/a.txt -text\n**/b.txt -text\n',
+      'sub/.gitattributes': 'deeper/*.txt -text\n',
     },
     [
       'a.txt',
@@ -84,38 +84,39 @@ const CASES: [string, Layout, string[]][] = [
   ],
   [
     'a quoted pattern',
-    { '.gitattributes': '"sp ace.txt" text\n"t\\141b.txt" text\n' },
+    { '.gitattributes': '"sp ace.txt" -text\n"t\\141b.txt" -text\n' },
     ['sp ace.txt', 'tab.txt'],
   ],
   [
     'unspecified below a set',
-    { '.gitattributes': '*.txt text\n', 'sub/.gitattributes': '*.txt !text\n' },
+    { '.gitattributes': '*.txt -text\n', 'sub/.gitattributes': '*.txt !text\n' },
     ['sub/a.txt', 'a.txt'],
   ],
   [
     'a word git refuses',
-    { '.gitattributes': 'a.txt text b@d\nb.txt text\n-x.txt text\n' },
+    { '.gitattributes': 'a.txt -text b@d\nb.txt -text\n-x.txt -text\n' },
     ['a.txt', 'b.txt', '-x.txt'],
   ],
   [
     'CRLF, a BOM, comments and blanks in the file',
-    { '.gitattributes': '\ufeffa.txt text\r\n# b.txt text\r\n\r\n   c.txt\ttext  \r\n' },
+    { '.gitattributes': '\ufeffa.txt -text\r\n# b.txt -text\r\n\r\n   c.txt\t-text  \r\n' },
     ['a.txt', 'b.txt', 'c.txt'],
   ],
   [
     'the older crlf',
-    { '.gitattributes': '*.txt crlf\na.txt -crlf\nb.txt text -crlf\n' },
+    { '.gitattributes': '*.txt -crlf\na.txt crlf\nb.txt -text crlf\n' },
     ['a.txt', 'b.txt', 'c.txt'],
   ],
   [
     'wildcards',
-    { '.gitattributes': '[ab].txt text\n?.md text\n*.[ch] text\n' },
+    { '.gitattributes': '[ab].txt -text\n?.md -text\n*.[ch] -text\n' },
     ['a.txt', 'c.txt', 'x.md', 'xy.md', 'm.c', 'sub/m.h'],
   ],
 ];
 
 it.each(CASES)('add reads attributes as git does: %s', async (_, layout, paths) => {
-  const { oracle, disk, cwd } = await pair();
+  const { oracle, disk, cwd, run } = await pair();
+  await run('config', 'core.autocrlf', 'true');
   for (const [file, text] of Object.entries(layout)) {
     for (const [root, mkdir, write] of [
       [cwd, (at: string) => mkdirSync(at, { recursive: true }), writeFileSync],

@@ -6,7 +6,8 @@ import { makeGit, vfsToGitFs } from '../src/index.ts';
 
 const author = { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 };
 
-async function seeded(text = 'one\n') {
+/** `autocrlf` on: without it nothing of this is asked for. */
+async function seeded(autocrlf = true, text = 'one\n') {
   const disk = linkView(new MemoryFsSync());
   disk.mkdirSync('/r', {});
   const fs = vfsToGitFs(disk);
@@ -19,6 +20,7 @@ async function seeded(text = 'one\n') {
   for (const path of ['a', 'b', 'd/c']) write(path, text);
   await g.add('.');
   await g.commit({ author, message: 'seed' });
+  if (autocrlf) await g.setConfig('core.autocrlf', 'true');
   return { disk, fs, g, write };
 }
 
@@ -51,7 +53,6 @@ it.each(Object.entries(VERBS))(
 
 it('[fault: torn-state] a lost object of the index does not stop add, as in git', async () => {
   const { disk, g, write } = await seeded();
-  await g.setConfig('core.autocrlf', 'true');
   const oid = await g.hashBlob('one\n');
   disk.rmSync(`/r/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`, {});
   write('a', 'edit\r\n');
@@ -70,16 +71,29 @@ it('[fault: torn-state] a gitdir inside the worktree is read as it is', async ()
   expect((await g.status()).map(({ filepath }) => filepath)).toContain('a');
 });
 
-/** Reads of the index. A stash looks up the attributes of the files it writes: there, then on the disk. */
+const LF = 'edit\n';
+const CRLF = 'edit\r\n';
+/** What `verb` reads of the index and the config, and whether it looks for attributes. */
 it.each([
-  { verb: 'add', index: 2, attributes: false },
-  { verb: 'status', index: 1, attributes: false },
-  { verb: 'diff', index: 1, attributes: false },
-  { verb: 'stash push', index: 4, attributes: true },
-] as const)('$verb of LF files reads no more for their line ends', async (expected) => {
-  const { fs, g, write } = await seeded();
-  write('a', 'edit\n');
-  write('d/c', 'more\n');
+  // Without `core.autocrlf`, as before line ends were converted, but for one read of the config: with
+  // the first changed file that has CRLF, and with each stash.
+  { on: false, text: LF, verb: 'add', index: 2, config: 2, attributes: false },
+  { on: false, text: LF, verb: 'status', index: 1, config: 2, attributes: false },
+  { on: false, text: LF, verb: 'diff', index: 1, config: 3, attributes: false },
+  { on: false, text: LF, verb: 'stash push', index: 3, config: 9, attributes: false },
+  { on: false, text: CRLF, verb: 'add', index: 2, config: 3, attributes: false },
+  { on: false, text: CRLF, verb: 'status', index: 1, config: 3, attributes: false },
+  { on: false, text: CRLF, verb: 'diff', index: 1, config: 4, attributes: false },
+  { on: false, text: CRLF, verb: 'stash push', index: 3, config: 10, attributes: false },
+  // With it: a stash looks up the attributes of the files it writes, in the index, then on the disk.
+  { on: true, text: LF, verb: 'add', index: 2, config: 2, attributes: false },
+  { on: true, text: LF, verb: 'status', index: 1, config: 2, attributes: false },
+  { on: true, text: LF, verb: 'diff', index: 1, config: 3, attributes: false },
+  { on: true, text: LF, verb: 'stash push', index: 4, config: 10, attributes: true },
+] as const)('reads: autocrlf $on, $text, $verb', async (expected) => {
+  const { fs, g, write } = await seeded(expected.on);
+  write('a', expected.text);
+  write('d/c', `more ${expected.text}`);
   const asked: string[] = [];
   const reads: string[] = [];
   const { readFile, stat, lstat } = fs.promises;
@@ -99,6 +113,10 @@ it.each([
   ];
   await VERBS[expected.verb](g);
   for (const trap of traps) trap.mockRestore();
-  expect(reads.filter((path) => /\.git\/(\.\/)?index$/.test(path))).toHaveLength(expected.index);
-  expect(asked.some((path) => path.endsWith('attributes'))).toBe(expected.attributes);
+  const times = (name: string) => reads.filter((path) => path === `/r/.git/${name}`).length;
+  expect({
+    index: times('index'),
+    config: times('config'),
+    attributes: asked.some((path) => path.endsWith('attributes')),
+  }).toEqual({ index: expected.index, config: expected.config, attributes: expected.attributes });
 });

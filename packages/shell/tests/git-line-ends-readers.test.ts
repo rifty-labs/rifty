@@ -1,6 +1,6 @@
 /**
- * After `add` or `stash` has converted line ends, the commands that read the files say of them what
- * host git 2.53 says, and `commit -a` stores the same blobs.
+ * After `add` or `stash` has converted line ends (`core.autocrlf` is on), the commands that read the
+ * files say of them what host git 2.53 says, and `commit -a` stores the same blobs.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -81,13 +81,18 @@ async function repository(files: Record<string, string>, settings: Record<string
 const READERS = [['status', '--porcelain'], ['diff'], ['diff', 'HEAD'], ['ls-files', '-m']];
 
 const REPOSITORIES: [string, Record<string, string>, Record<string, string>][] = [
-  [
-    '* text=auto, *.bat text eol=crlf',
-    { '.gitattributes': '* text=auto\n*.bat text eol=crlf\n' },
-    {},
-  ],
-  ['* text=auto eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, {}],
   ['core.autocrlf=true', {}, { 'core.autocrlf': 'true' }],
+  ['core.autocrlf=input', {}, { 'core.autocrlf': 'input' }],
+  [
+    'core.autocrlf=input, *.bat text eol=crlf',
+    { '.gitattributes': '* text=auto\n*.bat text eol=crlf\n' },
+    { 'core.autocrlf': 'input' },
+  ],
+  [
+    'core.autocrlf=true, eol=lf',
+    { '.gitattributes': '* text=auto eol=lf\n' },
+    { 'core.autocrlf': 'true' },
+  ],
   ['core.autocrlf=true, -text', { '.gitattributes': '*.bat -text\n' }, { 'core.autocrlf': 'true' }],
 ];
 
@@ -187,10 +192,10 @@ it('an edit in line ends alone is staged under -text', async () => {
 });
 
 describe.each<[string, Record<string, string>, Record<string, string>]>([
-  ['* text=auto eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, {}],
-  ['*.bat eol=crlf', { '.gitattributes': '*.bat eol=crlf\n' }, {}],
   ['core.autocrlf=true', {}, { 'core.autocrlf': 'true' }],
   ['core.autocrlf=input', {}, { 'core.autocrlf': 'input' }],
+  ['true, eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, { 'core.autocrlf': 'true' }],
+  ['input, eol=crlf', { '.gitattributes': '*.bat eol=crlf\n' }, { 'core.autocrlf': 'input' }],
 ])('an edit in line ends alone, %s', (_, attributes, settings) => {
   const MIXED = 'one\r\ntwo\n';
   /** `other` changes a.bat; on `main` it has LF; rifty has written it itself where `stashed`. */
@@ -262,8 +267,8 @@ describe.each<[string, Record<string, string>, Record<string, string>]>([
 });
 
 describe.each<[string, Record<string, string>, Record<string, string>]>([
-  ['*.bat text eol=crlf', { '.gitattributes': '*.bat text eol=crlf\n' }, {}],
   ['core.autocrlf=true', {}, { 'core.autocrlf': 'true' }],
+  ['input, eol=crlf', { '.gitattributes': '*.bat text eol=crlf\n' }, { 'core.autocrlf': 'input' }],
 ])('git apply, %s', (_, attributes, settings) => {
   const PATCH = '--- a/a.bat\n+++ b/a.bat\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
 
@@ -319,7 +324,7 @@ it('a file a switch has just written with CRLF is not named as changed, and keep
 
 it.each([
   ['core.autocrlf=input', {}, { 'core.autocrlf': 'input' }],
-  ['* text=auto eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, {}],
+  ['true, eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, { 'core.autocrlf': 'true' }],
 ])('a CRLF file is clean after a reset to its blob, %s', async (_, attributes, settings) => {
   const { write, both, same } = await repository({ a: LF, ...attributes }, settings);
   write('a', 'other\n');
@@ -369,10 +374,10 @@ it('a hook that adds asks its own index', async () => {
 });
 
 it('a committed mix of line ends is stashed and comes back', async () => {
-  const { write, both, sameFile } = await repository({
-    a: 'one\r\ntwo\n',
-    '.gitattributes': 'a text eol=crlf\n',
-  });
+  const { write, both, sameFile } = await repository(
+    { a: 'one\r\ntwo\n', '.gitattributes': 'a text eol=crlf\n' },
+    { 'core.autocrlf': 'true' },
+  );
   write('a', 'edit\n');
   await both('stash', 'push');
   sameFile('a');
@@ -382,11 +387,10 @@ it('a committed mix of line ends is stashed and comes back', async () => {
 });
 
 it('committed CRLF under a later text stays as it is until edited', async () => {
-  const { write, both, same, sameIndex } = await repository({
-    a: CRLF,
-    b: 'b\n',
-    '.gitattributes': 'a text\n',
-  });
+  const { write, both, same, sameIndex } = await repository(
+    { a: CRLF, b: 'b\n', '.gitattributes': 'a text\n' },
+    { 'core.autocrlf': 'true' },
+  );
   await both('add', '-f', '.');
   sameIndex();
   write('b', 'edit\n');

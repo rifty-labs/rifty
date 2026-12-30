@@ -1,6 +1,7 @@
 /**
  * Line ends of `git stash push`/`pop` and `git add` against host git 2.53: each setting × path
- * attribute × ending of the file × ending of its committed version, one file each.
+ * attribute × ending of the file × ending of its committed version, one file each. Without
+ * `core.autocrlf`: `git-line-ends-off.test.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -14,11 +15,16 @@ import { pair } from './_git-config-pair.ts';
 afterEach(() => resetSyncMirror());
 
 const SETTINGS: Record<string, [string, string][]> = {
-  none: [],
-  'autocrlf=false': [['core.autocrlf', 'false']],
   'autocrlf=true': [['core.autocrlf', 'true']],
   'autocrlf=input': [['core.autocrlf', 'input']],
-  'eol=crlf': [['core.eol', 'crlf']],
+  'autocrlf=true, eol=lf': [
+    ['core.autocrlf', 'true'],
+    ['core.eol', 'lf'],
+  ],
+  'autocrlf=input, eol=crlf': [
+    ['core.autocrlf', 'input'],
+    ['core.eol', 'crlf'],
+  ],
 };
 /** `crlf`: a committed CRLF version stays as it is. Else git reads it as changed or not by the clock (racy git). */
 const ATTRIBUTES = [
