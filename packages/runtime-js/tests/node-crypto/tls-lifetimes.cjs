@@ -12,14 +12,15 @@ const read = (name) =>
 const [key, cert, ca] = ['agent1-key', 'agent1-cert', 'ca1-cert'].map(read);
 const rsa = { key, cert, ca };
 // For the many: a quarter of the processor's time of a handshake over RSA.
+// `openssl req -x509 -key ed25519_private.pem -subj /CN=agent1`, valid as long as the RSA chain: 2022 to 2296.
 const ed25519Cert = `-----BEGIN CERTIFICATE-----
-MIIBODCB66ADAgECAhR7+dp77uBpkmmwvUxVAvvceL2IujAFBgMrZXAwETEPMA0G
-A1UEAwwGYWdlbnQxMCAXDTI2MTIzMDIxMjg0N1oYDzIxMjYxMjA2MjEyODQ3WjAR
+MIIBODCB66ADAgECAhQqgpuAur7GqraeWJ6I2qOHSIBiUDAFBgMrZXAwETEPMA0G
+A1UEAwwGYWdlbnQxMCAXDTIyMDkwMzIxNDAzN1oYDzIyOTYwNjE3MjE0MDM3WjAR
 MQ8wDQYDVQQDDAZhZ2VudDEwKjAFBgMrZXADIQArXAii6qe6IDThvdasxr7Eogoi
 l8d601lG/eH18F/vr6NTMFEwHQYDVR0OBBYEFN7F32ZPWg6+rGEAX4AcfzKLBNfK
 MB8GA1UdIwQYMBaAFN7F32ZPWg6+rGEAX4AcfzKLBNfKMA8GA1UdEwEB/wQFMAMB
-Af8wBQYDK2VwA0EA2QsxpvgHOaOcHcsfi3badstsK+yaEm/dx0V+t4LUAvRkkWUz
-gOUV4TRfpDPYlIeY7lQjldT0egrgu1kVGSYWDA==
+Af8wBQYDK2VwA0EAWqGDaeBOED8W/rffaRtYTYZXseG34s9gmk/Wgh2fAhdWEPvH
+Wo3TJF4VUZoqP/IhZQkOZgC0jB3ckFq4DD/SDg==
 -----END CERTIFICATE-----
 `;
 const ed25519 = { key: read('ed25519_private'), cert: ed25519Cert, ca: ed25519Cert };
