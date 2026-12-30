@@ -213,7 +213,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
   const projectTab = page.getByRole('tab', { name: 'Project', exact: true });
-  await expect.soft(projectTab.locator('.rf-terminal-status__state')).toHaveText('Exit 0', {
+  await expect.soft(projectTab.locator('.rf-terminal-result')).toHaveText('Exit 0', {
     useInnerText: true,
     timeout: 1500,
   });

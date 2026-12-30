@@ -240,7 +240,8 @@ test('the first shell leaves New terminal reachable after closing the original s
       await expect(picker.getByRole('option').first()).toHaveAttribute('title', /node · Running/);
       await picker.selectOption({ label: 'Terminal 1' });
     }
-    await expect.soft(first).toContainText('Stops on close', { useInnerText: true, timeout: 600 });
+    await expect.soft(first).toHaveAccessibleDescription(/node · Running/i);
+    await expect.soft(first).toHaveText(/node.*Terminal 1/, { timeout: 700 });
     const caption = first.locator('.rf-terminal-tab__label');
     expect.soft(await caption.innerText()).toBe('Terminal 1');
     expect.soft(await caption.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -305,8 +306,12 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
       .soft(await closeProject.locator('svg path').getAttribute('d'))
       .not.toBe(await page.locator('.rf-tab__close svg path').first().getAttribute('d'));
     await expect.soft(server.locator('.rf-terminal-tab__label')).toHaveText('Project');
-    await expect.soft(server).toContainText('Running', { useInnerText: true, timeout: 450 });
-    await expect.soft(server).toContainText('Stops on close', { useInnerText: true, timeout: 600 });
+    await expect.soft(server).toHaveText('Project', { useInnerText: true, timeout: 600 });
+    await expect.soft(server).toHaveAccessibleDescription(/Project · Running/i, { timeout: 650 });
+    const mark = (await server.locator('svg').boundingBox())!;
+    const name = (await server.locator('.rf-terminal-tab__label').boundingBox())!;
+    expect.soft(mark.y + mark.height / 2).toBeCloseTo(name.y + name.height / 2, 0);
+    expect.soft(name.x - mark.x - mark.width).toBeGreaterThanOrEqual(5);
     const status = server.locator('.rf-terminal-status');
     expect.soft(await status.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     const tab = (await server.locator('..').boundingBox())!;
@@ -359,7 +364,8 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
       await expect
         .soft(shell.locator('.rf-terminal-tab__label'))
         .toHaveText('Terminal 1', { useInnerText: true, timeout: 650 });
-      await expect.soft(shell).toContainText('Idle', { useInnerText: true, timeout: 500 });
+      await expect.soft(shell).toHaveAccessibleDescription('Terminal 1 · Idle', { timeout: 700 });
+      await expect.soft(shell.locator('svg')).toBeInViewport({ ratio: 0.99 });
       await expect(shell).toBeInViewport({ ratio: 0.99 });
     }
   }
@@ -482,7 +488,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   await expect(busy).toHaveCount(2);
   await expect.soft(last).toHaveAccessibleDescription(/running/i, { timeout: 750 });
   await expect.soft(server).not.toBeInViewport({ timeout: 900 });
-  await expect.soft(last).toContainText('Stops on close', { useInnerText: true, timeout: 600 });
+  await expect.soft(picker.getByRole('option').last()).toHaveAttribute('title', 'node · Running');
   await expect(last).toBeInViewport({ ratio: 0.99 });
   const end = last.locator('..').getByRole('button', { name: /^Close / });
   await expect(end.locator('svg')).toBeInViewport({ ratio: 0.99 });
@@ -501,7 +507,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   expect.soft(await positions()).toEqual(controls);
   await expect(picker.getByRole('option').first()).toHaveAttribute('title', 'Running');
   await expect(last).toBeInViewport({ ratio: 0.99 });
-  await expect.soft(result).toContainText(/node · Exit \d+/, { useInnerText: true, timeout: 700 });
+  await expect.soft(result).toContainText(/Exit \d+/, { useInnerText: true, timeout: 700 });
   expect.soft(await result.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   await expect
     .soft(last)
@@ -524,8 +530,8 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
     await expect.soft(mark).toBeInViewport({ ratio: 0.99, timeout: 650 });
     const summary = (await result.boundingBox())!;
     const label = (await item.locator('.rf-terminal-tab__label').boundingBox())!;
-    expect.soft(summary.y).toBeGreaterThanOrEqual(label.y + label.height);
-    expect.soft(summary.y + summary.height).toBeLessThanOrEqual(strip.y + strip.height);
+    expect.soft(summary.y + summary.height / 2).toBeCloseTo(label.y + label.height / 2, 0);
+    expect.soft(strip.y + strip.height - summary.y - summary.height).toBeGreaterThanOrEqual(7);
     expect
       .soft(summary.x + summary.width)
       .toBeLessThanOrEqual((await item.locator('..').getByRole('button').boundingBox())!.x);
@@ -535,7 +541,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
       .soft((glyph?.y ?? 0) + (glyph?.height ?? 0))
       .toBeLessThanOrEqual(summary.y + summary.height);
 
-    await expect.soft(result).toContainText('node · Exit 0', { timeout: 700 });
+    await expect.soft(result).toContainText('Exit 0', { timeout: 700 });
     expect
       .soft(await item.locator('svg path').getAttribute('d'))
       .not.toBe(await server.locator('svg path').getAttribute('d'));
@@ -554,7 +560,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   await shell.click();
   await runTerminalLineSettled(page, 'node -e "process.exit(7)"', 15000);
   await expect.soft(shell).toHaveAccessibleDescription(/node · Exit 7$/, { timeout: 700 });
-  await expect.soft(result).toContainText('node · Exit 7', { timeout: 700 });
+  await expect.soft(result).toContainText('Exit 7', { timeout: 700 });
   expect.soft(await shell.locator('svg path').getAttribute('d')).not.toEqual(completed);
   await expect.soft(shell.locator('svg')).toHaveCSS('fill', 'none', { timeout: 500 });
   await expect.soft(shell.locator('svg')).not.toHaveCSS('stroke', 'none', { timeout: 500 });
@@ -632,7 +638,7 @@ test('double-digit terminal names stay whole after their command finishes', asyn
     await expect.soft(tab).toBeInViewport({ ratio: 0.99 });
     await expect
       .soft(tab.locator('.rf-terminal-result'))
-      .toContainText('echo · Exit 0', { useInnerText: true, timeout: 450 });
+      .toContainText('Exit 0', { useInnerText: true, timeout: 450 });
     const text = await tab.innerText();
     expect.soft(text.split(await name.innerText())).toHaveLength(2);
     await expect.soft(tabs.locator('[aria-selected=true] .rf-terminal-result')).toHaveCount(1);
@@ -644,6 +650,24 @@ test('double-digit terminal names stay whole after their command finishes', asyn
         await tab.locator('.rf-terminal-result').evaluate((el) => el.scrollWidth - el.clientWidth),
       )
       .toBe(0);
+  }
+  const last = tabs.getByRole('tab', { name: 'Terminal 13', exact: true });
+  await runTerminalLineSettled(page, 'node -e "process.exit(130)"', 15000);
+  await expect(last).toHaveAccessibleDescription(/node · Exit 130$/);
+  for (const width of [720, 620, 1024, 1440, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    const label = last.locator('.rf-terminal-tab__label');
+    const code = last.locator('.rf-terminal-result');
+    expect
+      .soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+      .toBe(0);
+    if (width !== 320) {
+      await expect.soft(code).toHaveText('Exit 130', { useInnerText: true, timeout: 700 });
+      expect
+        .soft(await code.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+        .toBe(0);
+    }
   }
 });
 

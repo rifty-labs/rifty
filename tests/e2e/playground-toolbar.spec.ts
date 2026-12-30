@@ -138,6 +138,31 @@ test('each terminal names the visible new shell control in Help', async ({ page 
 
 test.describe('touch tabs', () => {
   test.use({ hasTouch: true });
+  test('touch can cancel a busy close before the command is stopped', async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 760 });
+    await bootProjectFiles(page);
+    await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+    const close = page.getByRole('button', { name: 'Close Project and stop its running command' });
+    const session = page.getByTestId('terminal');
+    const original = await session.elementHandle();
+    const prompts: string[] = [];
+    page.on('dialog', async (dialog) => {
+      prompts.push(dialog.message());
+      if (prompts.length === 1) await dialog.dismiss();
+      else await dialog.accept();
+    });
+    await close.tap();
+    expect(prompts).toEqual(['Close Project and stop its running command?']);
+    await expect(page.locator('.rf-livepill')).toContainText('LIVE');
+    expect(await original.evaluate((el) => el.isConnected)).toBe(true);
+    await close.tap();
+    expect(prompts).toHaveLength(2);
+    await expect(close).toHaveCount(0);
+    await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {
+      timeout: 30000,
+    });
+  });
+
   test('tapping an inactive extension selects the file and its visible Close button closes it', async ({
     page,
   }) => {
@@ -413,7 +438,10 @@ test('a real diagnostic leaves the shell result and terminal count readable in S
   const result = page
     .getByRole('tab', { name: 'Terminal 1', exact: true })
     .locator('.rf-terminal-result');
-  await expect(result).toHaveText('node · Exit 0');
+  await expect(result).toHaveText('Exit 0');
+  await expect(
+    page.getByRole('tab', { name: 'Terminal 1', exact: true }),
+  ).toHaveAccessibleDescription('Terminal 1 · node · Exit 0');
   for (let i = 0; i < 3; i++) await add.click();
   const list = page.getByRole('combobox', { name: 'Switch terminal' });
   await list.selectOption({ label: 'Terminal 1' });

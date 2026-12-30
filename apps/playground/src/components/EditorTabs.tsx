@@ -5,7 +5,7 @@
 import { For, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
 import { fileCategory } from '../glue/file-tree.ts';
-import { followActiveTab } from './active-tab.ts';
+import { adjacentTab, followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
 export function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }) {
@@ -70,13 +70,11 @@ export function EditorTabs(props: {
 
   function navigate(event: KeyboardEvent & { currentTarget: HTMLDivElement }, index: number) {
     if (event.target !== event.currentTarget) return;
-    const n = props.tabs.length;
-    let next = index;
-    if (event.key === 'ArrowRight') next = (index + 1) % n;
-    else if (event.key === 'ArrowLeft') next = (index + n - 1) % n;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = n - 1;
-    else if (event.key !== 'Enter' && event.key !== ' ') return;
+    const next =
+      event.key === 'Enter' || event.key === ' '
+        ? index
+        : adjacentTab(event.key, index, props.tabs.length);
+    if (next === undefined) return;
     event.preventDefault();
     const tab = props.tabs[next];
     const strip = event.currentTarget.parentElement;

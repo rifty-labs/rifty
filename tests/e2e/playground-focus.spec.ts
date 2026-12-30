@@ -634,7 +634,15 @@ test('narrow Split keeps one readable session and restores adjacent tabs when th
   await page.getByRole('button', { name: 'Restore terminal layout' }).click();
   for (const width of [800, 896, 897, 941, 948, 990, 1024, 1039, 1040, 1280, 1680, 720]) {
     await page.setViewportSize({ width, height: 760 });
-    const room = (await page.getByTestId('terminal-panel').boundingBox())!.width;
+    // The resize event updates the pane widths before the next paint.
+    const room = await page
+      .getByTestId('terminal-panel')
+      .evaluate(
+        (panel) =>
+          new Promise<number>((resolve) => requestAnimationFrame(() => resolve(panel.clientWidth))),
+      );
+    if (width === 948) expect(room).toBe(576);
+    if (width === 990) expect(room).toBe(600);
     if (room >= 600) {
       await expect.soft(sessions.first()).toBeInViewport({ ratio: 0.99, timeout: 800 });
       await expect.soft(picker).toBeHidden({ timeout: 800 });
@@ -656,6 +664,43 @@ test('narrow Split keeps one readable session and restores adjacent tabs when th
   await close.click();
   await expect(sessions).toHaveCount(2);
   await expect(shell).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Tab stays with the selected shell and arrow keys reveal each session', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  const tabs = page.getByRole('tablist', { name: 'Console tabs' }).getByRole('tab');
+  for (let count = 1; count <= 4; count++) await add.click();
+  await picker.selectOption({ index: 3 });
+  for (const width of [720, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByTestId('problems-tab').press('Tab');
+    const selected = tabs.nth(3);
+    await expect(selected).toBeFocused({ timeout: 1000 });
+    for (const [key, index] of [
+      ['End', 4],
+      ['ArrowRight', 0],
+      ['ArrowLeft', 4],
+      ['Home', 0],
+      ['ArrowLeft', 4],
+      ['ArrowLeft', 3],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true', { timeout: 800 });
+      await expect(tabs.nth(index)).toBeFocused();
+      await expect(tabs.nth(index)).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Close Terminal 3', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(picker).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(add).toBeFocused();
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+  }
 });
 
 test('the terminal picker reaches hidden shells without scrolling the active one out of view', async ({
@@ -851,13 +896,14 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   expect.soft(add.x - tab.x - tab.width).toBeGreaterThanOrEqual(6);
   const label = (await completedTab.locator('.rf-terminal-tab__label').boundingBox())!;
   const outcome = (await done.boundingBox())!;
-  expect.soft(outcome.y).toBeGreaterThanOrEqual(label.y + label.height);
-  expect.soft(outcome.y + outcome.height).toBeLessThanOrEqual(tab.y + tab.height);
+  expect.soft(outcome.y + outcome.height / 2).toBeCloseTo(label.y + label.height / 2, 0);
+  expect.soft(outcome.x - label.x - label.width).toBeGreaterThanOrEqual(6);
+  expect.soft(tab.y + tab.height - outcome.y - outcome.height).toBeGreaterThanOrEqual(7);
   const project = (await close.locator('..').boundingBox())!;
   expect.soft(Math.abs(project.width - tab.width)).toBeLessThanOrEqual(18);
   expect.soft(await done.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await expect.soft(done).toHaveCSS('font-size', '12.5px', { timeout: 700 });
-  await expect.soft(done).toHaveText(/vite.*Exit 0/, { useInnerText: true, timeout: 800 });
+  await expect.soft(done).toHaveText('Exit 0', { useInnerText: true, timeout: 800 });
   await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
   const help = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
   await help.locator('summary').click();
@@ -913,14 +959,14 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await runTerminalLineSettled(page, 'node -e "process.exit(7)"', 15000);
   await expect(done).toBeInViewport({ ratio: 0.99 });
-  await expect.soft(done).toHaveText('node · Exit 7', { useInnerText: true, timeout: 1200 });
+  await expect.soft(done).toHaveText('Exit 7', { useInnerText: true, timeout: 1200 });
   await expect(done).toHaveAttribute('data-ok', 'false');
   await picker.selectOption({ label: 'Project' });
   await expect(close).toBeInViewport({ ratio: 0.99 });
   await expect(completedTab).toHaveAttribute('aria-selected', 'false');
   await expect(picker.getByRole('option').last()).toHaveAttribute('title', 'node · Exit 7');
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
-  await expect(done).toHaveText('node · Exit 7', { useInnerText: true });
+  await expect(done).toHaveText('Exit 7', { useInnerText: true });
   await expect(done).toBeInViewport({ ratio: 0.99 });
 });
 

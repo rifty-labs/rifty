@@ -17,7 +17,7 @@ import type {
 import { ProblemsPanel } from './ProblemsPanel.tsx';
 import type { TerminalDims } from './TerminalPanel.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
-import { followActiveTab } from './active-tab.ts';
+import { adjacentTab, followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
 function sessionState(session: TerminalSessionSnapshot): string {
@@ -75,6 +75,14 @@ export function BottomPanel(props: {
     if (props.collapsed) props.onToggleCollapse();
     setView('terminal');
     props.onSelectSession(id);
+  }
+  function navigate(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
+    const next = adjacentTab(event.key, index, sessionIds().length);
+    if (next === undefined) return;
+    event.preventDefault();
+    const strip = event.currentTarget.closest('[role=tablist]');
+    selectTerminal(sessionIds()[next]!);
+    strip?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
   }
   const problemCount = createMemo(() => {
     let n = 0;
@@ -140,11 +148,14 @@ export function BottomPanel(props: {
             aria-label="Console tabs"
           >
             <For each={sessionIds()}>
-              {(id) => {
+              {(id, index) => {
                 let select: HTMLButtonElement | undefined;
                 const session = () => sessionById(id);
                 const isActive = () => id === activeTerminal();
                 const isRunning = () => session()?.status === 'running';
+                const tabIndex = () => (id === props.activeSessionId ? 0 : -1);
+                const closeLabel = (title: string) =>
+                  `Close ${title}${isRunning() ? ' and stop its running command' : ''}`;
                 const exit = () => {
                   const tab = session();
                   return tab?.status === 'idle' ? tab.exitCode : undefined;
@@ -168,14 +179,9 @@ export function BottomPanel(props: {
                           role="tab"
                           class="rf-terminal-tab__select"
                           ref={select}
-                          title={[
-                            current().title,
-                            current().lastCommand,
-                            isRunning() && 'Command running',
-                            exit() !== undefined && `Exit ${exit()}`,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                          tabIndex={tabIndex()}
+                          title={`${current().title} · ${sessionDescription(current())}`}
+                          onKeyDown={(event) => navigate(event, index())}
                           aria-label={current().title}
                           data-session-id={id}
                           data-exit={exit()}
@@ -184,41 +190,25 @@ export function BottomPanel(props: {
                         >
                           <span class="rf-terminal-status">
                             <Icon name={icon()} size={16} />
-                            <Show
-                              when={current().lastCommand}
-                              fallback={
-                                <span class="rf-terminal-status__state">
-                                  {sessionState(current())}
-                                </span>
-                              }
-                            >
-                              {(command) => (
-                                <span
-                                  class="rf-terminal-result"
-                                  data-ok={exit() === undefined ? undefined : exit() === 0}
-                                >
-                                  <code>{command()}</code>
-                                  <Show when={exit() !== undefined}>
-                                    <span> · Exit {exit()}</span>
-                                  </Show>
-                                </span>
-                              )}
+                            <Show when={exit() !== undefined || current().lastCommand}>
+                              <span
+                                class="rf-terminal-result"
+                                data-ok={exit() === undefined ? undefined : exit() === 0}
+                              >
+                                {exit() === undefined
+                                  ? current().lastCommand
+                                  : sessionState(current())}
+                              </span>
                             </Show>
                           </span>
                           <span class="rf-terminal-tab__label">{current().title}</span>
-                          <Show when={isRunning()}>
-                            <span class="rf-terminal-caution">Stops on close</span>
-                          </Show>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button
                           type="button"
                           class="rf-terminal-tab__close"
-                          aria-label={
-                            isRunning()
-                              ? `Close ${current().title} and stop its running command`
-                              : `Close ${current().title}`
-                          }
+                          tabIndex={tabIndex()}
+                          aria-label={closeLabel(current().title)}
                           title={isRunning() ? 'Close and stop the running command' : undefined}
                           onKeyDown={(event) => {
                             if (event.key !== 'Escape' || !isRunning()) return;
@@ -227,6 +217,14 @@ export function BottomPanel(props: {
                           }}
                           onClick={(event) => {
                             event.stopPropagation();
+                            // Touch has no hover preview of the consequence.
+                            if (
+                              isRunning() &&
+                              event instanceof PointerEvent &&
+                              event.pointerType === 'touch' &&
+                              !globalThis.confirm(`${closeLabel(current().title)}?`)
+                            )
+                              return;
                             props.onCloseSession(id, isActive());
                           }}
                         >
