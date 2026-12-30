@@ -44,6 +44,8 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
 - `git reset l/` where `l` is a link: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
-- `s` is in conflict, a file on our side and a submodule on theirs: `git add s/f` exits 128 (`is in submodule 's'`), the builtin replaces both stages by `s/f`.
+- `s` is in conflict, a file on our side and a submodule on theirs: `git add s/f` exits 128 (`is in submodule 's'`), the builtin replaces both stages by `s/f`. So do `git add f` and `git add .` run in `s`, which git refuses (`in unpopulated submodule 's'`).
 - `git add l/f ../o`, `l` a link: git names `l/f`, the first in the order typed, the builtin `../o`, outside the repository. Both exit 128.
 - `checkout`, `restore` and `rm` name an unknown pathspec from the root (`nope`), git as typed (`./nope`). `add` does as git.
+- In a repository at `/r`: `git add ../r/n` exits 128 (outside the repository), the builtin stages `n`. With `/to-r` a link to `/r`, `git add /to-r/n` stages `n`, the builtin exits 128 (outside).
+- `a` is a file in the index and a directory with only an ignored file on the disk: `git add a/` leaves `a`, the builtin takes it out of the index.

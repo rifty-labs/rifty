@@ -67,7 +67,8 @@ it.each([
   const guest = await r.rifty(...args);
   expect({ status: guest.status, stderr: guest.stderr, index: indexOf(r) }).toEqual({
     status: host.status,
-    stderr: host.stderr,
+    // As git 2.53 says it; 2.56 names the long forms too (`shell/git-2-56-answers`).
+    stderr: host.stderr.replace("'-u/--update' and '-A/--all'", "'-A' and '-u'"),
     index: r.oracle('ls-files', '-s').stdout,
   });
   if (host.status !== 0) expect(r.state().index).toEqual(before);
