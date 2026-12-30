@@ -24,7 +24,6 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
-import { afterBeforeExitTurns } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import {
@@ -73,7 +72,12 @@ import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
+import timersModule, {
+  createTimerScope,
+  clearImmediate,
+  queueRequestTurn,
+  timersPromises,
+} from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
@@ -763,27 +767,26 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       });
     }
     if (retired()) return;
-    const drainGuestMicrotasks = (): Promise<void> =>
-      new Promise((resolve) => hostSetTimeout(resolve, 0));
-    await drainGuestMicrotasks();
-    // Node's run loop: drain, `'beforeExit'`, again while it left work or threw a handled error.
-    for (let again = true; (again || holdsLoop()) && !retired(); ) {
-      while (holdsLoop()) {
+    // Node's run loop: drain, `'beforeExit'`, again while a listener left work or threw a handled error.
+    for (let again = true; again && !retired(); ) {
+      await new Promise<void>((resolve) => hostSetTimeout(resolve, 0));
+      if (holdsLoop()) {
         await new Promise<void>((resolve) => {
           wakeLifecycle = resolve;
         });
         wakeLifecycle = () => {};
-        if (!retired()) await drainGuestMicrotasks();
+        continue;
       }
+      // Behind every job a listener leaves, ahead of all it starts: where Node reads `uv_loop_alive`.
+      const jobsDone = new Promise<void>((resolve) => void queueRequestTurn(resolve).unref());
+      let heard = true;
       invokeGuest(() => {
-        again = true; // a throw: Node's handled uncaught error holds the loop for one turn
-        emitProcessBeforeExit();
+        heard = emitProcessBeforeExit();
         again = false;
       });
-      await new Promise<void>((resolve) => afterBeforeExitTurns(resolve));
+      if (!heard) break;
+      await jobsDone;
       again ||= holdsLoop();
-      // A host turn, as the root's: a kill and the parent get theirs, a longer chain of jobs its end.
-      await drainGuestMicrotasks();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
     invokeGuest(() => life.beginNatural());

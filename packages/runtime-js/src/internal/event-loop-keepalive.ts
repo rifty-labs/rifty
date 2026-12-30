@@ -461,14 +461,6 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
     }
   });
   if (heard !== true) return heard === undefined;
-  afterBeforeExitTurns(() => {
-    if (held()) alive();
-  });
-  return true;
-}
-
-/** `done` once a `'beforeExit'` listener's microtasks and ticks ran: where Node reads `uv_loop_alive`. */
-export function afterBeforeExitTurns(done: () => void): void {
   let turns = BEFORE_EXIT_TURNS;
   const sample = (): void => {
     if (turns-- > 0) enqueueMicrotask(sample);
@@ -477,9 +469,10 @@ export function afterBeforeExitTurns(done: () => void): void {
         turns = BEFORE_EXIT_TURNS;
         sample();
       });
-    } else done();
+    } else if (held()) alive();
   };
   sample();
+  return true;
 }
 
 /**
