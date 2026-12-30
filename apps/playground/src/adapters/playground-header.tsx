@@ -58,11 +58,13 @@ export function PlaygroundHeader(props: {
           type="button"
           class="rf-btn rf-stop"
           aria-label="Stop project process"
-          title="Stop project"
+          title="Stop project and keep its terminal open"
           onClick={props.onStop}
         >
           <Icon name="stop" size={16} />
-          <span>Stop</span>
+          <span>
+            Stop<span class="rf-stop__project"> project</span>
+          </span>
         </button>
       </Show>
       <Show when={props.showRun}>

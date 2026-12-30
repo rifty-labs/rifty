@@ -171,6 +171,13 @@ export function PlaygroundWorkspace(props: {
     return current;
   });
 
+  function hideSidebar() {
+    layout.toggleSidebar();
+    if (layout.compact()) return;
+    const trigger = layout.view() === 'scm' ? '.rf-git-recovery' : '.rf-sidebar-recovery';
+    shell.querySelector<HTMLElement>(trigger)?.focus({ preventScroll: true });
+  }
+
   function drawerKey(e: KeyboardEvent) {
     if (!drawerOpen() || e.defaultPrevented) return;
     if (e.key === 'Escape') {
@@ -236,7 +243,7 @@ export function PlaygroundWorkspace(props: {
             class="rf-iconbtn"
             aria-label={layout.view() === 'scm' ? 'Hide Git panel' : 'Hide files panel'}
             title={layout.view() === 'scm' ? 'Hide Git panel' : 'Hide files panel'}
-            onClick={layout.toggleSidebar}
+            onClick={hideSidebar}
           >
             <Icon name={layout.compact() ? 'x' : 'sidebar'} size={16} />
           </button>

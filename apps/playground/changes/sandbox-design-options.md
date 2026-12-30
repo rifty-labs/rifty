@@ -34,7 +34,8 @@
 - Clicking a view focuses its pane. Keyboard navigation stays in the
   view switcher. Chat focuses Set up model on first use and the message
   field when a model is connected. Moving focus during loading keeps it
-  where you put it.
+  where you put it. Hiding the sidebar returns focus to its button.
+  A lime line marks the focused pane and a filled tab shows the selection.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. The Project tab and numbered
   terminals run independently. Selecting a terminal directs the next
@@ -48,9 +49,10 @@
   Closing a busy terminal stops its command. Stop in the header keeps
   the terminal open.
 - Browser storage details show the site's current usage estimate when
-  available. Export in the status bar, active project menu and command
-  palette asks before stopping the project. Download the archive once
-  all servers stop. A stopped project still exports in one click.
+  available. Export the latest files and Git history from the status bar,
+  active project menu or command palette without stopping the project.
+  If only a separately launched server is running, stop it in Terminal.
+  Import still requires a stopped workspace.
 - The default Git panel shows folders under filenames and moves actions
   below long names. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The

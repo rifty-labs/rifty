@@ -132,7 +132,7 @@ test('browser details refresh site usage on open and explain a missing estimate'
   );
   await badge.click();
   await expect(details).toContainText('Site storage estimate unavailable');
-  await expect(details.getByRole('button', { name: 'Stop project' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: 'Download archive' })).toBeEnabled();
 });
 
 test('marking a file dirty never sends its neighbours to the tab picker', async ({ page }) => {
@@ -268,17 +268,14 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   const closeProject = server.locator('..').getByRole('button', { name: /^Close / });
   const projectAction = async () => {
     await expect.soft(server.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
-    await expect.soft(closeProject.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
     expect.soft(await closeProject.innerText()).toBe('Close & stop');
-    const end = await closeProject.locator('svg path').getAttribute('d');
-    const closeFile = page.locator('.rf-tab__close svg path').first();
-    expect.soft(end).toEqual(await closeFile.getAttribute('d'));
-    expect.soft(end).not.toEqual(await page.locator('.rf-stop svg path').getAttribute('d'));
+    await expect.soft(closeProject).not.toHaveCSS('box-shadow', 'none', { timeout: 600 });
+    await expect.soft(server).toHaveText('Project', { useInnerText: true, timeout: 600 });
     const tab = (await server.locator('..').boundingBox())!;
     const button = (await closeProject.boundingBox())!;
     const label = (await server.locator('.rf-terminal-tab__label').boundingBox())!;
     expect.soft(button.width).toBeGreaterThanOrEqual(24);
-    expect.soft(button.width).toBeLessThanOrEqual(115);
+    expect.soft(button.width).toBeLessThanOrEqual(86);
     expect
       .soft(await closeProject.evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -389,6 +386,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     .soft(server.locator('..'))
     .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 700 });
   const pinned = (await server.boundingBox())!;
+  expect.soft((await server.locator('..').boundingBox())!.width).toBeLessThanOrEqual(160);
   expect.soft(pinned.y).toBe((await shell.boundingBox())!.y);
   expect.soft(pinned.y).toBeGreaterThan((await problems.boundingBox())!.y);
   const result = page.locator('.rf-terminal-result');
@@ -406,7 +404,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     const text = session.locator('.rf-terminal-tab__label');
     const name = (await session.getAttribute('aria-label'))!;
     expect.soft(name).toMatch(/^(Project|Terminal [1-4])$/);
-    expect.soft(await text.innerText()).toBe(name.replace('Terminal ', ''));
+    expect.soft(await text.innerText()).toBe(name.replace('Terminal ', 'Term '));
     expect.soft((await session.boundingBox())!.y).toBe(pinned.y);
     expect.soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect
@@ -485,7 +483,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     await expect(session).toBeInViewport({ ratio: 0.99 });
     expect
       .soft(await session.innerText())
-      .toBe((await session.getAttribute('aria-label'))!.replace('Terminal ', ''));
+      .toBe((await session.getAttribute('aria-label'))!.replace('Terminal ', 'Term '));
   }
   await add.click();
   await expect(picker).toBeInViewport({ ratio: 0.99 });
@@ -686,8 +684,8 @@ test('terminal status follows the selected session until its foreground command 
       expect(await icon.locator('path').getAttribute('d')).toBe(await pulse.getAttribute('d'));
     }
     await expect(status).toHaveAccessibleName(`Toggle terminal · ${description}`);
-    const caption = visible ? 'Terminal' : running ? 'Terminal · Running' : 'Terminal · Ready';
-    await expect.soft(status).toHaveText(caption, { useInnerText: true, timeout: 650 });
+    await expect.soft(status).toHaveText('Terminal', { useInnerText: true, timeout: 650 });
+    if (!visible && running) await expect(icon).toHaveCSS('color', 'rgb(91, 215, 155)');
     await expect(status).toHaveAttribute('aria-pressed', String(visible));
     const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').content);
     expect.soft(arrow).not.toBe('none');

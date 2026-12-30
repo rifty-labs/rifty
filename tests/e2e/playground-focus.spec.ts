@@ -823,7 +823,7 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   }
 });
 
-test('resizing during an export stop leaves the project terminal ready for another run', async ({
+test('resizing during a project stop leaves the terminal ready for another run', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -832,71 +832,71 @@ test('resizing during an export stop leaves the project terminal ready for anoth
   await bootProjectFiles(page);
   const live = page.locator('.rf-preview__status[data-phase=live]');
   await expect(live).toBeVisible({ timeout: 60000 });
-  await page.locator('.rf-status__export').click();
-  const dialog = page.getByRole('dialog', { name: 'Export project' });
-  const stop = dialog.getByRole('button', { name: 'Stop project' });
+  const stop = page.getByRole('button', { name: 'Stop project process', exact: true });
   // The preview disappearing can resize the terminal while SIGTERM is in flight.
   await stop.evaluate((button) => (button as HTMLButtonElement).click());
   await page.setViewportSize({ width: 1130, height: 722 });
-  await expect(dialog.getByRole('button', { name: 'Download archive' })).toBeEnabled({
-    timeout: 30000,
-  });
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Run again', exact: true }).click();
   await expect(live).toBeVisible({ timeout: 60000 });
   await expect(page.getByRole('tab', { name: 'Project', exact: true })).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
-test('Export asks first and downloads the edited file only after a confirmed stop', async ({
+test('live export includes the latest edit and leaves the same preview and project running', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 620, height: 760 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
-  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  const downloads: string[] = [];
-  page.on('download', (event) => downloads.push(event.suggestedFilename()));
+  const heading = page
+    .frameLocator('[data-testid=preview] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+  const terminal = page.getByRole('tab', { name: 'Project', exact: true });
+  const session = await terminal.elementHandle();
+  const panel = page.locator('.rf-terminal-tab[data-running=true]');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const live = page.locator('.rf-livepill');
+  const archive = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
+  const file = async () => {
+    const event = page.waitForEvent('download', { timeout: 8000 });
+    await archive.press('Enter');
+    const result = await event;
+    await expect(page.locator('.rf-toast[data-tone=success]')).toHaveText(
+      `Archive ready · ${result.suggestedFilename()}`,
+      { timeout: 800 },
+    );
+    expect(result.suggestedFilename()).toMatch(/\.rifty\.json$/);
+    const data = JSON.parse(await readFile(await result.path(), 'utf8')) as {
+      files: { path: string; content: string }[];
+    };
+    expect(data.files.some((entry) => entry.path === '.git/HEAD')).toBe(true);
+    expect(data.files.some((entry) => entry.path.startsWith('node_modules/'))).toBe(false);
+    const main = data.files.find((entry) => entry.path === 'src/main.js');
+    return Buffer.from(main!.content, 'base64').toString('utf8');
+  };
+  const document = await heading.elementHandle();
+  const before = await file();
+  expect(await document.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(archive).toBeFocused();
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
-  await page.keyboard.insertText('// two-step export\n');
-  const archive = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
-  await expect(archive).toBeEnabled({ timeout: 1000 });
-  await archive.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Export project' });
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(dialog).toContainText('.rifty.json');
+  await page.keyboard.insertText('// live export\n');
+  const after = await file();
+  expect(after).toBe(`// live export\n${before}`);
+  await expect(live).toHaveAttribute('data-state', 'running');
+  await expect(heading).toBeVisible({ timeout: 30_000 });
+  expect(await session.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(panel.getByRole('tab', { name: 'Project' })).toBeVisible();
   await page.keyboard.press('Control+k');
-  await expect(page.getByTestId('command-palette')).toBeHidden();
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(archive).toBeFocused();
-  await expect(page.locator('.rf-livepill')).toContainText('LIVE');
-  expect(downloads).toEqual([]);
-  await archive.press('Enter');
-  await page.keyboard.press('Tab');
-  const stop = dialog.getByRole('button', { name: 'Stop project' });
-  await expect(stop).toBeFocused();
-  await stop.press('Enter');
-  const save = dialog.getByRole('button', { name: 'Download archive' });
-  await expect(save).toBeEnabled({ timeout: 30000 });
-  await expect(save).toBeFocused();
-  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
-  expect(downloads).toEqual([]);
-  const event = page.waitForEvent('download');
-  await page.keyboard.press('Enter');
-  const file = await event;
-  expect(file.suggestedFilename()).toMatch(/\.rifty\.json$/);
-  const data = JSON.parse(await readFile(await file.path(), 'utf8')) as {
-    files: { path: string; content: string }[];
-  };
-  const main = data.files.find((entry) => entry.path === 'src/main.js');
-  expect(Buffer.from(main!.content, 'base64').toString('utf8')).toContain('// two-step export');
-  await expect(dialog).toBeHidden();
-  await expect(archive).toBeFocused();
-  expect(downloads).toHaveLength(1);
+  const palette = page.getByTestId('command-palette');
+  await expect(
+    palette.getByRole('button', { name: 'Import workspace archive', exact: true }),
+  ).toBeDisabled();
+  expect(errors).toEqual([]);
 });
 
-test('storage opens from the keyboard and the direct download appears on stop', async ({
+test('both download actions are keyboard accessible while running and after stop', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -904,7 +904,7 @@ test('storage opens from the keyboard and the direct download appears on stop', 
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const archive = footer.getByRole('button', { name: 'Export', exact: true });
   const badge = footer.locator('[data-storage-badge]');
-  await expect(archive).toHaveAttribute('aria-haspopup', 'dialog', { timeout: 1000 });
+  await expect(archive).toHaveAttribute('title', /Download/, { timeout: 1000 });
   await expect(badge).toContainText(/persistent|may be cleared|unknown/i);
   await expect.soft(badge).toHaveAccessibleDescription(/export/i, { timeout: 500 });
   await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
@@ -914,12 +914,15 @@ test('storage opens from the keyboard and the direct download appears on stop', 
   await expect.soft(badge).toBeFocused({ timeout: 500 });
   await badge.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(footer.getByRole('button', { name: 'Stop project' })).toBeFocused();
-  await expect(footer.getByRole('button', { name: 'Download archive' })).toBeDisabled();
+  await expect(footer.getByRole('button', { name: 'Download archive' })).toBeFocused();
+  await expect(footer.getByRole('button', { name: 'Download archive' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(badge).toBeFocused();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE');
   await page.getByRole('button', { name: 'Stop project' }).click();
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {
+    timeout: 30000,
+  });
   await expect(archive).toBeEnabled({ timeout: 30000 });
   await expect(archive).toHaveAttribute('title', /Download/);
   await badge.press('Shift+Tab');

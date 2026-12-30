@@ -25,17 +25,14 @@ test('Export leaves a separate shell server running until its owner stops it', a
   const body = page.frameLocator('iframe[title="Preview port 4405"]').locator('body');
   await expect(body).toHaveText('still running', { timeout: 30000 });
   const archive = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
-  await archive.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Export project' });
-  await dialog.getByRole('button', { name: 'Stop project' }).press('Enter');
-  await expect(dialog.getByRole('button', { name: 'Download archive' })).toBeDisabled({
-    timeout: 30000,
-  });
-  await expect(dialog).toContainText('Terminal');
-  await expect.soft(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused({ timeout: 1000 });
+  await page.getByRole('button', { name: 'Stop project process', exact: true }).click();
+  await expect(archive).toBeDisabled({ timeout: 30000 });
+  await expect(archive).toHaveAttribute('title', /Terminal/);
+  await page.locator('[data-storage-badge]').click();
+  const panel = page.getByRole('region', { name: 'Browser details' });
+  await expect(panel.getByRole('button', { name: 'Download archive' })).toBeDisabled();
+  await expect(panel).toContainText(/Terminal/);
   await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(archive).toBeDisabled();
   await expect(body).toHaveText('still running');
   await page.getByTestId('terminal').click();
   await page.keyboard.press('Control+c');
@@ -121,9 +118,9 @@ test('the compact port and preview link stay legible with browser details a keyp
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel).toBeInViewport({ ratio: 0.99 });
   await expect.soft(panel).toContainText(/Site storage · [1-9]/i, { timeout: 2000 });
-  const locked = panel.getByRole('button', { name: 'Download archive' });
-  await expect(locked).toBeDisabled();
-  await expect.soft(locked).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1000 });
+  const download = panel.getByRole('button', { name: 'Download archive' });
+  await expect(download).toBeEnabled();
+  await expect(download).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press('ControlOrMeta+KeyK');
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
   await expect(panel).toBeHidden({ timeout: 1500 });
@@ -626,7 +623,7 @@ test('the active saved row has the same direct return action as its scratch', as
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
 });
 
-test('browser details explain when export is unavailable and offer a working download', async ({
+test('browser details explain the archive contents and still offer a download after Stop', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -637,8 +634,9 @@ test('browser details explain when export is unavailable and offer a working dow
   const panel = page.getByRole('region', { name: 'Browser details' });
   const exportCopy = panel.getByRole('button', { name: 'Download archive' });
   await badge.click();
-  await expect(exportCopy).toBeDisabled({ timeout: 1500 });
-  await expect(panel).toContainText(/stop the project first/i);
+  await expect(exportCopy).toBeEnabled({ timeout: 1500 });
+  await expect(panel).toContainText(/Git history/);
+  await expect(panel).toContainText(/node_modules/);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
@@ -746,7 +744,7 @@ test('copy feedback leaves the port and all preview controls exposed', async ({
   await open.click({ trial: true, timeout: 1200 });
 });
 
-test('a running project can be stopped and exported without leaving browser details', async ({
+test('a running project can be exported from browser details without stopping', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -755,15 +753,14 @@ test('a running project can be stopped and exported without leaving browser deta
   });
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
-  const stop = panel.getByRole('button', { name: 'Stop project' });
-  await expect(stop).toBeVisible({ timeout: 1500 });
-  await stop.click();
+  await expect(panel.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
   const archive = panel.getByRole('button', { name: 'Download archive' });
   await expect(archive).toBeEnabled({ timeout: 30000 });
   const file = page.waitForEvent('download');
   await archive.click();
   expect((await file).suggestedFilename()).toMatch(/\.rifty\.json$/);
   await expect(panel).toBeHidden();
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'running');
 });
 
 test('the full-width editor at 720px keeps file paths and member names together when wrapping source', async ({
@@ -905,6 +902,10 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);
+  const markerHeight = await page
+    .locator('.rf-tabsbar')
+    .evaluate((el) => getComputedStyle(el, '::after').height);
+  expect.soft(markerHeight).toBe('2px');
   const inset = await bottomInset(tabs[0]!);
   expect.soft(focused).toBe(idleFiles);
   expect.soft(focused).not.toBe('rgba(0, 0, 0, 0)');
@@ -976,7 +977,32 @@ test('opening chat focuses setup until a model is ready and restores an existing
   await expect.soft(draft).toBeFocused({ timeout: 1500 });
   await expect(draft).toHaveValue('Summarize this project');
   await panel.getByRole('button', { name: 'Close chat' }).click();
-  await expect(page.getByRole('button', { name: '+chat', exact: true })).toBeFocused();
+  const chat = page.getByRole('button', { name: '+chat', exact: true });
+  await expect(chat).toBeFocused();
+  await expect.soft(chat).toHaveCSS('outline-style', 'solid', { timeout: 600 });
+});
+
+test('hiding the desktop sidebar returns focus to the matching visible control', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  for (const section of ['files', 'Git']) {
+    if (section === 'Git') await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+    const hide = page.getByRole('button', {
+      name: ['Hide', section, 'panel'].join(' '),
+      exact: true,
+    });
+    await hide.click();
+    const reopen = page.getByRole('button', {
+      name: ['Show', section, 'panel'].join(' '),
+      exact: true,
+    });
+    await expect.soft(reopen).toBeFocused({ timeout: 1000 });
+    await expect.soft(reopen).toHaveCSS('outline-style', 'solid', { timeout: 500 });
+    await reopen.press('Enter');
+    await expect(hide).toBeVisible();
+  }
 });
 
 test('chat with a saved model immediately accepts typing', async ({ page }) => {

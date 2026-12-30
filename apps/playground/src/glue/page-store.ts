@@ -42,7 +42,6 @@ export interface ResetSandboxDialog {
   readonly kind: 'reset-sandbox';
 }
 export type Dialog =
-  | { readonly kind: 'export'; readonly id: string }
   | SaveDialog
   | RenameDialog
   | ResetDialog

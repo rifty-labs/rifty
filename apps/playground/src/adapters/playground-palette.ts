@@ -94,6 +94,7 @@ export function projectChooserItem(open: () => void): PaletteItem {
   return {
     id: 'act:open-project',
     section: 'Commands',
+    sectionNote: 'Type “export” to download files',
     label: 'Open project…',
     hint: 'Saved projects and starters',
     icon: 'folder-open',
@@ -142,8 +143,8 @@ export function projectItems(
 }
 
 export function archiveItems(
-  archiveBlocked: () => boolean,
-  exportStop: () => (() => void) | undefined,
+  importBlocked: () => boolean,
+  exportBlocked: () => boolean,
   exportArchive: () => Promise<void>,
   chooseArchive: () => void,
 ): PaletteItem[] {
@@ -154,8 +155,8 @@ export function archiveItems(
       label: 'Download workspace archive',
       keyword: 'export',
       icon: 'file-arrow-down',
-      enter: exportStop() ? 'Review & stop' : 'Download',
-      disabled: () => archiveBlocked() && !exportStop(),
+      enter: 'Download',
+      disabled: exportBlocked,
       run: () => void exportArchive(),
     },
     {
@@ -163,7 +164,7 @@ export function archiveItems(
       section: 'Workspace',
       label: 'Import workspace archive',
       icon: 'folder-open',
-      disabled: archiveBlocked,
+      disabled: importBlocked,
       run: chooseArchive,
     },
   ];

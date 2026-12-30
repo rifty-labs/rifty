@@ -8,8 +8,8 @@ test.beforeEach(({ browserName }) => {
 
 function bounds(locator: Locator) {
   return locator.evaluate((node) => {
-    const { top, bottom, left, right, height } = node.getBoundingClientRect();
-    return { top, bottom, left, right, height, center: top + height / 2 };
+    const { top, bottom, left, right, height, width } = node.getBoundingClientRect();
+    return { top, bottom, left, right, height, width, center: top + height / 2 };
   });
 }
 
@@ -193,6 +193,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await openPresetForLane(page, 'cli-report');
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
+  const positions = new Map<number, number>();
   const balanced = async (width: number) => {
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
@@ -220,7 +221,12 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect
       .soft(search.left - run.right)
       .toBeGreaterThanOrEqual(width >= 1024 && width < 1184 ? 16 : 32);
-    expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
+    // CLI has no view switcher. Search uses the space between process and actions.
+    if (positions.has(width)) expect.soft(search.left).toBe(positions.get(width));
+    positions.set(width, search.left);
+    expect.soft(search.width).toBeGreaterThanOrEqual(Math.min(300, Math.max(160, width - 842)));
+    expect.soft(search.left).toBeLessThan(width / 2);
+    expect.soft(search.right).toBeGreaterThan(width / 2);
   };
   for (const width of [941, 1184, 1024]) {
     await page.setViewportSize({ width, height: 768 });
@@ -855,6 +861,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     const views = bar.getByRole('group', { name: 'Workspace view' });
     const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
     const verb = width >= 800 ? 'Maximize' : 'Show';
+    let navWidth: number | undefined;
     for (const name of [`${verb} editor`, `${verb} preview`]) {
       await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
       expect
@@ -863,8 +870,12 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       const tools = bar.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
       const files = await bounds(tools.first());
       const git = await bounds(tools.last());
-      expect.soft(git.left - files.right).toBeGreaterThanOrEqual(6);
-      expect.soft((await bounds(terminal)).left - git.right).toBeGreaterThanOrEqual(6);
+      expect.soft(git.left - files.right).toBeGreaterThanOrEqual(8);
+      expect.soft((await bounds(terminal)).left - git.right).toBeGreaterThanOrEqual(8);
+      expect.soft(files.height).toBe(28);
+      expect.soft(files.top - (await bounds(bar)).top).toBeGreaterThanOrEqual(6);
+      if (navWidth !== undefined) expect.soft(git.right - files.left).toBe(navWidth);
+      navWidth = git.right - files.left;
       for (const item of [tools.first(), tools.last(), storage])
         await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 300 });
       expect.soft(await terminal.innerText()).not.toContain('\n');
@@ -885,31 +896,32 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await expect(storage).toBeInViewport({ ratio: 0.99 });
     }
     await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
-    expect.soft(await terminal.innerText()).toBe('Terminal · Running');
+    expect.soft(await terminal.innerText()).toBe(width >= 800 ? 'Terminal · Running' : 'Terminal');
     await expect(terminal.locator('svg')).toBeVisible();
+    await expect(terminal.locator('svg')).toHaveCSS('color', 'rgb(91, 215, 155)');
     const exportAction = bar.getByRole('button', { name: 'Export', exact: true });
     await expect(exportAction).toBeInViewport({ ratio: 0.99, timeout: 800 });
-    expect.soft(await exportAction.innerText()).toBe('Export…');
+    expect.soft(await exportAction.innerText()).toBe('Export');
     expect
       .soft((await bounds(storage)).left - (await bounds(exportAction)).right)
       .toBeGreaterThanOrEqual(8);
     await storage.press('Enter');
     await expect(details).toBeInViewport({ ratio: 0.99 });
-    await expect(details).toContainText('Stop the project first to export your files.');
-    await expect(archive).toBeDisabled();
+    await expect(details).toContainText(/Git history/);
+    await expect(archive).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(storage).toBeFocused();
   }
   await storage.click();
-  await details.getByRole('button', { name: 'Stop project' }).click();
   await expect(archive).toBeEnabled({ timeout: 30000 });
   const download = page.waitForEvent('download');
   await archive.press('Enter');
   expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
   await expect(details).toBeHidden();
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE');
 });
 
-test('storage explains the export prerequisite at every width, including beside a toast', async ({
+test('storage explains archive contents at every width, including beside a toast', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -935,9 +947,10 @@ test('storage explains the export prerequisite at every width, including beside 
     await expect(badge).toBeInViewport({ ratio: 0.99 });
     await badge.press('Enter');
     await expect(panel).toBeInViewport({ ratio: 0.99 });
-    await expect(panel).toContainText('Stop the project first to export your files.');
-    await expect(panel.getByRole('button', { name: 'Download archive' })).toBeDisabled();
-    await panel.getByRole('button', { name: 'Stop project' }).click({ trial: true });
+    await expect(panel).toContainText(/Git history/);
+    const download = panel.getByRole('button', { name: 'Download archive' });
+    await expect(download).toBeEnabled();
+    await download.click({ trial: true });
     await page.keyboard.press('Escape');
     await expect(badge).toBeFocused();
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

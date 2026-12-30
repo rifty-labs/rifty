@@ -179,7 +179,9 @@ export function BottomPanel(props: {
                             >
                               {(match) => (
                                 <>
-                                  <span class="rf-terminal-tab__prefix">Terminal </span>
+                                  <span class="rf-terminal-tab__prefix">
+                                    Term<span>inal</span>{' '}
+                                  </span>
                                   {match()[1]}
                                 </>
                               )}

@@ -75,7 +75,7 @@
   align-items: center;
   gap: 5px;
   width: auto;
-  height: 32px;
+  height: 28px;
   padding-inline: 5px;
   font: 510 12.5px / 16px var(--rf-font-sans);
   color: var(--rf-text-dim);
@@ -277,12 +277,29 @@ body.rf-resizing iframe {
   color: var(--rf-text);
   background-color: var(--rf-current);
 }
+.rf-shell .rf-rail .rf-iconbtn:focus,
+.rf-header .rf-chat-toggle:focus {
+  outline: 2px solid var(--rf-accent);
+  outline-offset: -2px;
+}
+.rf-header .rf-chat-toggle:focus {
+  outline-offset: 1px;
+}
 .rf-sidebar:focus-within .rf-sidebar__nav,
 .rf-editorslot:focus-within .rf-tabsbar,
 .rf-console:focus-within .rf-console__head,
 .rf-pane:focus-within .rf-preview__chrome,
 .rf-ai:focus-within .rf-ai__head {
+  position: relative;
   border-bottom-color: var(--rf-accent);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background: var(--rf-accent);
+    pointer-events: none;
+  }
 }
 
 .rf-file-glyph {

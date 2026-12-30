@@ -81,9 +81,6 @@
   border-color: var(--rf-control-line);
   background: var(--rf-chip-active);
 }
-.rf-ai__add:enabled svg {
-  color: var(--rf-accent);
-}
 .rf-ai__session-actions .rf-btn:enabled:hover,
 .rf-ai__more-models .rf-ai__add:enabled:hover {
   background: var(--rf-hover);

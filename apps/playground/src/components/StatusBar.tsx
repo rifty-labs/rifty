@@ -48,8 +48,6 @@ export function StatusBar(props: {
   dirty?: boolean;
   /** Click handler for the Export button (downloads the workspace archive). */
   onExport?: () => void;
-  onStop?: () => void;
-  /** Direct downloads need a stopped workspace. onStop enables the confirmation dialog. */
   exportDisabled?: boolean;
   /** Tooltip explaining what Export does / why it is disabled. */
   exportTitle?: string;
@@ -66,12 +64,11 @@ export function StatusBar(props: {
     if (!props.terminalStatus) return 'Terminal';
     return props.terminalStatus === 'running' ? 'Command running' : 'Shell ready';
   };
-  const confirmStop = () => props.exportDisabled && !!props.onStop;
   const exportTitle = () =>
     props.exportTitle ??
     (props.exportDisabled
-      ? 'Stop the project and its servers to export the workspace.'
-      : 'Download the editable workspace as a .json archive');
+      ? 'Stop the separate server in Terminal before exporting.'
+      : 'Download the editable workspace as a .rifty.json archive');
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
   const [detailsOpen, setDetailsOpen] = createSignal(false);
   const [usage] = createResource(() => detailsOpen() && !memory(), siteStorageUsage);
@@ -182,12 +179,11 @@ export function StatusBar(props: {
           class="rf-status__item rf-status__export"
           aria-label="Export"
           onClick={() => props.onExport?.()}
-          aria-haspopup={confirmStop() ? 'dialog' : undefined}
-          disabled={props.exportDisabled && !props.onStop}
-          title={confirmStop() ? 'Export project · Review before stopping' : exportTitle()}
+          disabled={props.exportDisabled}
+          title={exportTitle()}
         >
           <Icon name="file-arrow-down" size={14} />
-          <span>{confirmStop() ? 'Export…' : 'Export'}</span>
+          <span>Export</span>
         </button>
         <button
           type="button"
@@ -239,17 +235,12 @@ export function StatusBar(props: {
             </p>
           </Show>
           <Show when={props.onExport}>
-            <Show when={props.exportDisabled}>
-              <p class="rf-browser-details__prerequisite">
-                {props.onStop ? 'Stop the project first to export your files.' : exportTitle()}
-              </p>
-            </Show>
+            <p class="rf-browser-details__archive">
+              {props.exportDisabled
+                ? exportTitle()
+                : 'Your archive includes project files and Git history. It excludes node_modules.'}
+            </p>
             <div class="rf-browser-details__export">
-              <Show when={props.onStop}>
-                <button class="rf-btn" type="button" onClick={() => props.onStop?.()}>
-                  <Icon name="stop" size={14} /> Stop project
-                </button>
-              </Show>
               <button
                 class="rf-btn"
                 type="button"

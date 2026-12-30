@@ -25,7 +25,6 @@ export function Launcher(props: {
   storagePersisted?: boolean;
   menuFor: string | null;
   archiveBlocked?: boolean;
-  canStop?: boolean;
   q: string;
   cat: 'all' | StarterGroup;
   glyphFor(starter: string): { text: string; color: string; label: string; port: number };
@@ -261,7 +260,6 @@ export function Launcher(props: {
                   menuFor={props.menuFor}
                   glyphFor={props.glyphFor}
                   archiveBlocked={props.archiveBlocked}
-                  canStop={props.canStop}
                   onSwitch={props.onSwitch}
                   onSave={props.onSave}
                   onMenu={props.onMenu}

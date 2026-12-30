@@ -548,16 +548,16 @@ test('a saved project offers the active workspace export and keeps reset outside
     .click({ timeout: 60000 });
   const archive = launcher.getByRole('button', { name: 'Export archive', exact: true });
   await expect(archive).toBeEnabled();
-  await expect(archive).toHaveAttribute('aria-haspopup', 'dialog');
-  expect.soft((await box(archive.locator('small'))).height).toBeLessThanOrEqual(18);
+  await expect(archive).toHaveAttribute('title', /Download/);
   const menu = launcher.locator('.rf-projects__rowmenu');
   const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
   expect((await box(reset)).right).toBeLessThan((await box(menu)).left);
+  const liveDownload = page.waitForEvent('download');
   await archive.click();
-  const dialog = page.getByRole('dialog', { name: 'Export project' });
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
+  expect((await liveDownload).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'running', {
+    timeout: 60_000,
+  });
   await expect(
     launcher.getByRole('button', { name: 'Project actions', exact: true }),
   ).toBeFocused();
@@ -630,13 +630,17 @@ test('workspace actions are searchable and preview and chat open from the palett
   const palette = page.getByTestId('command-palette');
   await page.keyboard.press('Control+k');
   await expect(palette.getByRole('button', { name: /Share link/ })).toBeInViewport();
+  await expect
+    .soft(palette.getByText(/Type .export. to download/))
+    .toBeInViewport({ ratio: 0.99, timeout: 600 });
   await palette.getByRole('textbox').fill('export');
   const exportItem = palette.getByRole('button', { name: /Download workspace archive/ });
   await expect(exportItem).toBeEnabled();
+  await expect(exportItem).toHaveAttribute('data-active', 'true');
+  const download = page.waitForEvent('download');
   await exportItem.click();
-  const dialog = page.getByRole('dialog', { name: 'Export project' });
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(dialog).toBeHidden();
+  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(palette).toBeHidden();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE');
   await page.keyboard.press('Control+k');
   await palette.getByRole('textbox').fill('preview');
@@ -650,7 +654,7 @@ test('workspace actions are searchable and preview and chat open from the palett
   await expect(page.getByTestId('ai-panel')).toBeVisible();
 });
 
-test('the status bar explains storage and the export prerequisite, including narrow screens', async ({
+test('the status bar explains storage and live export, including narrow screens', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -660,10 +664,10 @@ test('the status bar explains storage and the export prerequisite, including nar
   const bar = page.locator('.rf-statusbar');
   await expect
     .soft(bar.getByRole('button', { name: 'Export', exact: true }))
-    .toHaveAttribute('aria-haspopup', 'dialog', { timeout: 700 });
+    .toHaveAttribute('title', /Download/, { timeout: 700 });
   await bar.locator('[data-storage-badge]').click();
-  await expect(bar.getByRole('button', { name: 'Download archive' })).toBeDisabled();
-  await expect(bar.getByRole('button', { name: 'Stop project' })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: 'Download archive' })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(
     /Browser storage|Stored in browser/,

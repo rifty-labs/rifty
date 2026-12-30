@@ -544,6 +544,7 @@ export function TerminalPanel(props: {
           <span class="rf-terminal-modehint__compact">
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
+          <span>Stop other servers in their own terminals.</span>
           <small>
             The app reads what you type (running programs own{' '}
             <abbr title="standard input">stdin</abbr>).

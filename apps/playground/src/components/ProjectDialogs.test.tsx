@@ -10,8 +10,6 @@ const render = (dialog: Dialog, extra: Partial<DialogProps> = {}) =>
     ProjectDialogs({
       dialog,
       ownerBlocked: false,
-      archiveBlocked: false,
-      onExport: () => {},
       saveName: 'react-starter',
       renameName: 'node-api',
       targetName: 'node-api',
@@ -35,21 +33,6 @@ const disabledCount = (html: string): number =>
   html.match(/\sdisabled(?:=""|(?=[\s>]))/g)?.length ?? 0;
 
 describe('ProjectDialogs', () => {
-  it('Export only offers to stop an owned project and waits for the last server', () => {
-    const dialog = { kind: 'export', id: 'p1' } as const;
-    const running = render(dialog, { archiveBlocked: true, onStop: () => {} });
-    expect(running).toContain('node-api');
-    expect(running).toContain('Stop project');
-    expect(disabledCount(running)).toBe(0);
-    const blocked = render(dialog, { archiveBlocked: true });
-    expect(blocked).toContain('Terminal');
-    expect(blocked).not.toContain('Stop project');
-    expect(disabledCount(blocked)).toBe(1);
-    expect(disabledCount(render(dialog, { ownerBlocked: true }))).toBe(1);
-    const ready = render(dialog);
-    expect(ready).toContain('Download archive');
-    expect(disabledCount(ready)).toBe(0);
-  });
   it('save: name prefilled + "autosaves" copy', () => {
     const html = render({ kind: 'save', defaultName: 'react-starter' });
     expect(html).toContain('Save as project');

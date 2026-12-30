@@ -106,12 +106,13 @@ import {
   createPlaygroundDocumentWriter,
   createPlaygroundFileMutations,
   createPlaygroundProjectMirror,
+  decodeProjectText,
   preparePlaygroundOwnerByteOperation,
   readPlaygroundEditorRemoteFile,
   readPlaygroundGitOriginalText,
 } from './playground-project-view.ts';
 import { savePlaygroundSession } from './playground-save.ts';
-import { decodeText, playgroundScmDiffPresentation } from './playground-scm-diff-presentation.ts';
+import { playgroundScmDiffPresentation } from './playground-scm-diff-presentation.ts';
 import { createSidebarTogglePaletteItem } from './playground-sidebar-recovery.tsx';
 import { selectPlaygroundSidebarView } from './playground-sidebar-view.ts';
 import { type PlaygroundTerminalUi, createPlaygroundTerminalUi } from './playground-terminal-ui.ts';
@@ -1043,8 +1044,14 @@ export function App(props: AppProps) {
           id: `scm:${change.area}:${change.path}:${change.code}`,
           path: change.path,
           ...shown,
-          original: decodeText(`${diff.original.source}:${change.path}`, diff.original.bytes),
-          modified: decodeText(`${diff.modified.source}:${change.path}`, diff.modified.bytes),
+          original: decodeProjectText(
+            `${diff.original.source}:${change.path}`,
+            diff.original.bytes,
+          ),
+          modified: decodeProjectText(
+            `${diff.modified.source}:${change.path}`,
+            diff.modified.bytes,
+          ),
         }),
       );
     } catch (error) {
@@ -1069,8 +1076,8 @@ export function App(props: AppProps) {
           title: `${projectFileName(left)} ↔ ${projectFileName(right)}`,
           originalTitle: projectFileName(left),
           modifiedTitle: projectFileName(right),
-          original: decodeText(left, leftBytes),
-          modified: decodeText(right, rightBytes),
+          original: decodeProjectText(left, leftBytes),
+          modified: decodeProjectText(right, rightBytes),
         }),
       );
     } catch (error) {
@@ -1124,42 +1131,40 @@ export function App(props: AppProps) {
     }
   }
 
-  function archiveBlocked(): boolean {
+  function importBlocked(): boolean {
     return projectAdmissionBlocked() || effectiveRunState() !== 'stopped';
   }
 
-  const exportStop = () =>
-    showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined;
+  function exportBlocked(): boolean {
+    // The owner takes a consistent snapshot (ADR-0667). A standalone server still owns its session.
+    return (
+      !bound() ||
+      projectAdmissionBlocked() ||
+      (runState() === 'stopped' && previewPorts().length > 0)
+    );
+  }
 
   async function exportArchive(): Promise<void> {
     const project = bound();
-    if (!project) return;
-    const dialog = store.dialog();
-    const id = project.context.plan.id;
-    if (dialog?.kind === 'export' && dialog.id !== id) return;
-    if (exportStop()) {
-      store.openDialog({ kind: 'export', id });
-      return;
-    }
-    if (archiveBlocked()) return;
-    if (dialog?.kind === 'export') store.setDialog(null);
+    if (!project || exportBlocked()) return;
     try {
       await preparePlaygroundOwnerByteOperation({
         editor: project.editorTabs,
         documents: project.documents,
       });
+      if (bound() !== project || exportBlocked())
+        throw new Error('The workspace changed before export');
       const json = await project.context.tools.archive.export();
-      downloadBlob(
-        `${project.context.plan.id}.rifty.json`,
-        new Blob([json], { type: 'application/json' }),
-      );
+      const filename = `${project.context.plan.id}.rifty.json`;
+      downloadBlob(filename, new Blob([json], { type: 'application/json' }));
+      flashToast(`Archive ready · ${filename}`, 'success');
     } catch (error) {
       flashError(`Archive export failed: ${errorMessage(error)}`);
     }
   }
 
   function chooseArchive(): void {
-    if (bound() === undefined || archiveBlocked()) return;
+    if (bound() === undefined || importBlocked()) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.json';
@@ -1340,7 +1345,7 @@ export function App(props: AppProps) {
         onLauncherSwitch,
       ),
       ...starterItems(scratch, active === 'scratch', projectAdmissionBlocked, onPickStarter),
-      ...archiveItems(archiveBlocked, exportStop, exportArchive, chooseArchive),
+      ...archiveItems(importBlocked, exportBlocked, exportArchive, chooseArchive),
     );
     return items;
   }
@@ -1424,10 +1429,6 @@ export function App(props: AppProps) {
       startWorkbench();
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (store.dialog()?.kind === 'export' && (event.ctrlKey || event.metaKey)) {
-        if (['KeyK', 'KeyS', 'KeyW'].includes(event.code)) event.preventDefault();
-        return;
-      }
       if (
         (event.metaKey || event.ctrlKey) &&
         (event.key.toLowerCase() === 'k' || event.code === 'KeyK')
@@ -1752,9 +1753,10 @@ export function App(props: AppProps) {
           activeStarter={activeGlyph().label}
           dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
           onExport={() => void exportArchive()}
-          onStop={exportStop()}
-          exportDisabled={archiveBlocked()}
-          exportTitle={projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined}
+          exportDisabled={exportBlocked()}
+          exportTitle={
+            !bound() || projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined
+          }
           navigation={
             layout.bottomTools() && (
               <WorkspaceNavigation
@@ -1787,8 +1789,7 @@ export function App(props: AppProps) {
         storage={store.storage()}
         storagePersisted={props.boot.storage.available && props.boot.storage.persistedAfter}
         menuFor={store.menuFor()}
-        archiveBlocked={effectiveRunState() !== 'stopped'}
-        canStop={!!exportStop()}
+        archiveBlocked={exportBlocked()}
         q={store.q()}
         cat={(store.cat() ?? 'all') as 'all' | StarterGroup}
         glyphFor={glyphFor}
@@ -1809,9 +1810,6 @@ export function App(props: AppProps) {
 
       <ProjectDialogs
         dialog={store.dialog()}
-        archiveBlocked={archiveBlocked()}
-        onExport={() => void exportArchive()}
-        onStop={exportStop()}
         sessionOnly={storageMode() === 'memory'}
         ownerBlocked={projectAdmissionBlocked()}
         saveName={saveName()}

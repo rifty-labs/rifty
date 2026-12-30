@@ -35,7 +35,6 @@ export function ProjectsTab(props: {
   menuFor: string | null;
   glyphFor(starter: string): Glyph;
   archiveBlocked?: boolean;
-  canStop?: boolean;
   onSwitch(id: ActiveId): void;
   onSave(): void;
   onMenu(id: string | null): void;
@@ -258,7 +257,7 @@ export function ProjectsTab(props: {
                           class="rf-rowmenu__item"
                           data-disabled="true"
                           aria-disabled="true"
-                          title="Direct export of a closed project is unavailable. Open this project and stop its process to export."
+                          title="Direct export of a closed project is unavailable. Open this project to export its files."
                         >
                           <Icon name="file-arrow-down" size={15} /> Export archive
                           <span class="rf-pill rf-pill--soon">soon</span>
@@ -269,24 +268,21 @@ export function ProjectsTab(props: {
                         type="button"
                         class="rf-rowmenu__item"
                         aria-label="Export archive"
-                        aria-haspopup={props.canStop ? 'dialog' : undefined}
-                        disabled={props.ownerBlocked || (props.archiveBlocked && !props.canStop)}
+                        disabled={props.archiveBlocked || props.ownerBlocked}
                         title={
                           props.ownerBlocked
                             ? 'Export is unavailable until the workspace is ready.'
                             : props.archiveBlocked
-                              ? 'Stop the project before exporting'
+                              ? 'Stop the separate server in Terminal before exporting.'
                               : 'Download the current workspace'
                         }
                         onClick={() => props.onMenuAction(p.id, 'export')}
                       >
                         <Icon name="file-arrow-down" size={15} />
                         <span>
-                          {props.canStop ? 'Export archive…' : 'Export archive'}
+                          Export archive
                           <Show when={props.archiveBlocked && !props.ownerBlocked}>
-                            <small>
-                              {props.canStop ? 'Confirm stop first' : 'Stop the server first'}
-                            </small>
+                            <small>Stop the server in Terminal</small>
                           </Show>
                         </span>
                       </button>

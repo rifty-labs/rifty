@@ -25,9 +25,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px keep one project
   header with search. Put Files, Git, Terminal and the view switcher in
-  the status bar to leave two rows above the code. Put the export
-  prerequisite and Stop in the storage menu at all widths. Keep the
-  direct download for a stopped project. At 720–799 px Split is optional. Keep 479 px for code and 57 terminal columns.
+  the status bar to leave two rows above the code.
+  At 720–799 px Split is optional. Keep 479 px for code and 57 terminal columns.
   The page renders at the remaining 240–319 px, so its media queries
   match the pane. Resizing the terminal never shortens the page.
   From 800 px the page gets its own column by default. Without chat,
@@ -45,7 +44,12 @@ with chat open. The terminal shortened the page even when only code needed more 
   page when folding the tree suffices and the user hasn't chosen a view.
   A newly created file leaves the tree available.
   CLI projects give their output more space until the user resizes the terminal.
-  Keep status and Run or Stop by the project name. Center desktop search.
+  Keep status and Run or Stop by the project name. Center desktop search
+  with preview controls. CLI uses that space for search and Save.
+- Export flushes editor writes, then downloads the owner's consistent read
+  (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
+  Keep the standalone-server restriction when only a shell server is running.
+  Import replaces the tree and still requires a stopped workspace.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
   Escape dismisses either search. Before opening a project it clears the query.
