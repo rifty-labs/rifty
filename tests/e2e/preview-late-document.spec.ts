@@ -31,7 +31,7 @@ for (const port of [4300, 4301, 4302]) {
     if (req.url === '/wake') asleep = asleep.forEach((answer) => answer());
     if (req.url === '/' && asleep) return asleep.push(html);
     if (req.url === '/' && port === 4302) return html();
-    if (req.url === '/' && req.headers.accept.includes('text/html')) held = res;
+    if (req.url === '/' && req.headers['sec-fetch-mode'] === 'navigate') held = res;
     else res.end(String(!!held));
   }).listen(port, () => console.log('UP', port));
 }`;
