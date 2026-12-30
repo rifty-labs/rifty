@@ -28,7 +28,8 @@ held for the child, and `process.exit()` of the child stops no continuation. Lin
 own (parity `dns/same-realm-child`, `child_process/same-realm-fs-after-await`), a `FileHandle`, a `Dir` and a glob to the child that opened them. Children with a Worker (Workbench, the SDK with a Service Worker) are not affected.
 
 Beside it, not this cause: `globalThis.crypto.subtle` throws `ERR_INVALID_THIS` in such a child; the parent's
-`process.getActiveResourcesInfo()` names the child's `dns` requests.
+`process.getActiveResourcesInfo()` names the child's `dns` requests; a handled throw in a `nextTick` that a `'beforeExit'` listener queued
+brings no second `'beforeExit'` (Node: one more), as in the main process.
 
 ## Next
 

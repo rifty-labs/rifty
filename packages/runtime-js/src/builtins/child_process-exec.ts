@@ -1,4 +1,4 @@
-import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport, runTurn } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -18,6 +18,7 @@ import {
   type SignalName,
   type Writable,
   bytesToString,
+  deferPending,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
@@ -72,12 +73,7 @@ import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import timersModule, {
-  createTimerScope,
-  clearImmediate,
-  queueRequestTurn,
-  timersPromises,
-} from './timers.ts';
+import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
@@ -777,15 +773,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         wakeLifecycle = () => {};
         continue;
       }
-      // Behind every job a listener leaves, ahead of all it starts: where Node reads `uv_loop_alive`.
-      const jobsDone = new Promise<void>((resolve) => void queueRequestTurn(resolve).unref());
       let heard = true;
-      invokeGuest(() => {
-        heard = emitProcessBeforeExit();
-        again = false;
-      });
+      runTurn(() =>
+        invokeGuest(() => {
+          heard = emitProcessBeforeExit();
+          again = false;
+        }),
+      );
       if (!heard) break;
-      await jobsDone;
+      // Behind every job a listener leaves, ahead of all it starts: where Node reads `uv_loop_alive`.
+      await new Promise<void>((resolve) => deferPending(resolve));
       again ||= holdsLoop();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
