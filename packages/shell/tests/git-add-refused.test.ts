@@ -80,8 +80,18 @@ it('the facade refuses as the command does, and leaves the index', async () => {
   for (const [path, message] of [
     ['s/file', "Pathspec 's/file' is in submodule 's'"],
     ['l/f', "pathspec 'l/f' is beyond a symbolic link"],
+    ['l/', "pathspec 'l/' is beyond a symbolic link"],
+    ['l/.', "pathspec 'l/.' is beyond a symbolic link"],
   ] as const) {
     await expect(g.add(['n', path])).rejects.toMatchObject({ name: 'AddRefusal', message });
     expect(r.state().index).toEqual(before);
   }
+});
+
+it('the facade takes `./` where the repository itself is reached by a link', async () => {
+  const r = await laidOut();
+  r.disk.symlinkSync('/r', '/to-r');
+  const g = makeGit({ fs: vfsToGitFs(r.disk), dir: '/to-r' });
+  for (const all of ['.', './', 'a/..']) await g.add(all);
+  expect(await g.listFiles()).toContain('n');
 });
