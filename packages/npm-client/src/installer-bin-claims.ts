@@ -203,10 +203,12 @@ function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClai
     const isInstalled = isPlace(installPath) && normalizePath(installPath) === installPath;
     if (!isInstalled || bin === undefined) return [];
     const name = lockfilePathBareName(installPath);
-    return normalizePackageBinSource({
-      package: { name, bin },
-      nodeModulesDir: packageNodeModulesDir(installPath, name),
-    });
+    const nodeModulesDir = packageNodeModulesDir(installPath, name);
+    try {
+      return normalizePackageBinSource({ package: { name, bin }, nodeModulesDir });
+    } catch {
+      return []; // names no launcher rifty has written
+    }
   });
 }
 

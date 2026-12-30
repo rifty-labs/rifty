@@ -45,13 +45,9 @@ export async function readExistingLockfile(vfs: Vfs, cwd: string): Promise<Lockf
   return lock;
 }
 
-/** Of a lock no version is taken from: one rifty does not read stops nothing. */
-export async function readUnusedLockfile(vfs: Vfs, cwd: string): Promise<Lockfile | null> {
-  return await readExistingLockfile(vfs, cwd).catch((error) => {
-    if (error instanceof NotImplementedError) return null;
-    throw error;
-  });
-}
+/** Of a lock npm does not read: it tells what may have to go, and stops nothing, whatever it is. */
+export const readUnusedLockfile = (vfs: Vfs, cwd: string): Promise<Lockfile | null> =>
+  readExistingLockfile(vfs, cwd).catch(() => null);
 
 /**
  * Rifty wrote its own lock before ADR-0665, without `peerDependenciesMeta`: npm would install every
