@@ -79,7 +79,7 @@ async function npmHonors(files: Files, line: string, without: Files) {
 async function riftyRefuses(files: Files, line: string, name: string, from: RegExp) {
   for (const tier of TIERS) {
     const rifty = await both.riftyOn(tier)(files, line);
-    expect(rifty, tier).toMatchObject({ code: 1, own: files, installed: {} });
+    expect(left(rifty), tier).toEqual({ code: 1, own: files, installed: {}, recorded: {} });
     expect(rifty.output, tier).toMatch(new RegExp(`does not do the setting '${name}', set in`));
     expect(rifty.output, tier).toMatch(from);
   }
