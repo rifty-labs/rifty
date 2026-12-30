@@ -753,7 +753,9 @@ test('the footer states the export prerequisite once and keeps the storage warni
   const exportStatus = footer.getByRole('button', { name: 'Export when stopped', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 60000 });
   expect.soft(await exportStatus.innerText()).toBe('Export when stopped');
-  await expect.soft(exportStatus).not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
+  await expect
+    .soft(exportStatus.getByText('Export', { exact: true }))
+    .not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
   await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,

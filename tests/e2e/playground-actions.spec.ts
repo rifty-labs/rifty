@@ -724,6 +724,8 @@ test('the focus accent follows the keyboard between editor, terminal and files',
       return bar.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
     });
   const idleFiles = await fill(files);
+  // Compare the last row's baseline with the adjacent panes, including wrapped tabs.
+  await page.getByRole('tab', { name: 'workspace.css', exact: true }).click();
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);

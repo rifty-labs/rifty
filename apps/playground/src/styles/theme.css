@@ -887,6 +887,18 @@ body {
   color: var(--rf-accent-text);
   font: 500 12.5px / 18px var(--rf-font-mono);
 }
+@container (min-width: 246px) {
+  .rf-scm .rf-explorer__head {
+    position: absolute;
+    inset: 0 42px auto 106px;
+    justify-content: end;
+    padding: 0 6px;
+    height: var(--rf-tabbar-h);
+  }
+  .rf-scm .rf-explorer__head svg {
+    flex: none;
+  }
+}
 .rf-scm__scroll {
   flex: 1;
   min-height: 0;
@@ -951,7 +963,7 @@ body {
   cursor: not-allowed;
 }
 .rf-scm__group {
-  padding: 9px 0 6px;
+  padding: 8px 0 5px;
   border-top: 1px solid var(--rf-line-inner);
 }
 .rf-scm__group-title {
@@ -1118,6 +1130,7 @@ body {
     display: flex;
     flex-direction: column-reverse;
     align-items: start;
+    gap: 2px;
     min-width: 0;
     font: 520 13px / 15px var(--rf-font-sans);
     font-variation-settings: "opsz" 32;
@@ -2380,18 +2393,29 @@ button.rf-status__item:disabled {
   transform: translateY(-1px) rotate(135deg);
 }
 .rf-status__export {
+  height: 22px;
+  padding-inline: 0;
+  margin-inline: 4px 12px;
+}
+.rf-status__export strong {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
   gap: 5px;
+  padding: 0 7px;
   height: 22px;
   border-radius: var(--rf-r-xs);
-  margin-inline: 4px 8px;
-}
-button.rf-status__export:disabled {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rf-divider) 55%, transparent);
-}
-.rf-status__export:enabled {
-  color: var(--rf-text);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   font-weight: 550;
+  color: var(--rf-text-faint);
+  background: var(--rf-hover);
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+}
+.rf-status__export span span {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.rf-status__export:enabled strong {
+  color: var(--rf-text);
 }
 .rf-status__export:enabled svg {
   color: var(--rf-accent);
@@ -2514,7 +2538,10 @@ button.rf-status__export:disabled {
     padding-inline: 5px;
   }
   .rf-status__export {
-    margin-inline: 0 3px;
+    margin-inline: 0 4px;
+  }
+  .rf-status__export strong {
+    padding-inline: 4px;
   }
 }
 @media (max-width: 590px) {

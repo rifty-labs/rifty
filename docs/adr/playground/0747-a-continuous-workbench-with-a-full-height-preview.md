@@ -14,7 +14,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
 - Keep Editor, Split and Preview together in the header. When the page is
-  hidden, offer a separate tab beside the editor tabs.
+  hidden, offer a separate tab beside the editor tabs. In Split, allow two
+  rows for crowded file tabs and use the second row for preview actions.
 - Keep the lime mark. Inter for controls and compact file lists, JetBrains Mono
   for the project switcher, code and terminal. Cascadia Mono supplies single-cell symbols.
   All fonts are local.
