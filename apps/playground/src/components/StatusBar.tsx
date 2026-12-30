@@ -49,7 +49,7 @@ export function StatusBar(props: {
   /** Click handler for the Export button (downloads the workspace archive). */
   onExport?: () => void;
   onStop?: () => void;
-  /** Disable Export (e.g. while the dev server is running). */
+  /** Direct downloads need a stopped workspace. onStop enables the confirmation dialog. */
   exportDisabled?: boolean;
   /** Tooltip explaining what Export does / why it is disabled. */
   exportTitle?: string;
@@ -66,6 +66,7 @@ export function StatusBar(props: {
     if (!props.terminalStatus) return 'Terminal';
     return props.terminalStatus === 'running' ? 'Command running' : 'Shell ready';
   };
+  const confirmStop = () => props.exportDisabled && !!props.onStop;
   const exportTitle = () =>
     props.exportTitle ??
     (props.exportDisabled
@@ -176,19 +177,18 @@ export function StatusBar(props: {
         >
           {languageNames[props.language] ?? props.language}
         </span>
-        <Show when={!props.exportDisabled || !props.onStop}>
-          <button
-            type="button"
-            class="rf-status__item rf-status__export"
-            aria-label="Export"
-            onClick={() => props.onExport?.()}
-            disabled={props.exportDisabled}
-            title={exportTitle()}
-          >
-            <Icon name="file-arrow-down" size={14} />
-            <span>Export</span>
-          </button>
-        </Show>
+        <button
+          type="button"
+          class="rf-status__item rf-status__export"
+          aria-label="Export"
+          onClick={() => props.onExport?.()}
+          aria-haspopup={confirmStop() ? 'dialog' : undefined}
+          disabled={props.exportDisabled && !props.onStop}
+          title={confirmStop() ? 'Export project · Review before stopping' : exportTitle()}
+        >
+          <Icon name="file-arrow-down" size={14} />
+          <span>{confirmStop() ? 'Export…' : 'Export'}</span>
+        </button>
         <button
           type="button"
           popovertarget="rf-browser-details"
@@ -259,7 +259,7 @@ export function StatusBar(props: {
                   props.onExport?.();
                 }}
               >
-                <Icon name="file-arrow-down" size={15} /> Export archive
+                <Icon name="file-arrow-down" size={15} /> Download archive
               </button>
             </div>
           </Show>

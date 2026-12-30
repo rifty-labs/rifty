@@ -19,6 +19,7 @@ export function PlaygroundHeader(props: {
   detail: string;
   chatOpen: boolean;
   inlineRun: boolean;
+  saveInActions: boolean;
   showRun: boolean;
   showStop: boolean;
   runDisabled: boolean;
@@ -29,6 +30,27 @@ export function PlaygroundHeader(props: {
   onToggleChat(): void;
   onShare(): void;
 }) {
+  const saveButton = () => (
+    <Show when={props.dirty && props.onSaveScratch}>
+      <button
+        type="button"
+        class="rf-project-save"
+        aria-label="Save scratch project"
+        title={
+          props.sessionOnly
+            ? 'Save as a project for this session only'
+            : 'Save as a project in this browser'
+        }
+        disabled={props.saveDisabled}
+        onClick={() => props.onSaveScratch?.()}
+      >
+        <Icon name="save" size={16} />
+        <span class="rf-save-title">Save as project</span>
+        <span class="rf-save-short">Save…</span>
+      </button>
+    </Show>
+  );
+
   const runActions = () => (
     <>
       <Show when={props.showStop}>
@@ -62,7 +84,7 @@ export function PlaygroundHeader(props: {
   );
 
   return (
-    <header class="rf-header rf-card">
+    <header class="rf-header rf-card" data-save-in-actions={props.saveInActions}>
       <div class="rf-header__project">
         <span class="rf-brand" aria-hidden={props.launcherOpen && !props.hasProject}>
           <span class="rf-brand__mark" aria-hidden="true" />
@@ -70,24 +92,7 @@ export function PlaygroundHeader(props: {
         </span>
         <div class="rf-current-project">
           <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
-          <Show when={props.dirty && props.onSaveScratch}>
-            <button
-              type="button"
-              class="rf-project-save"
-              aria-label="Save scratch project"
-              title={
-                props.sessionOnly
-                  ? 'Save as a project for this session only'
-                  : 'Save as a project in this browser'
-              }
-              disabled={props.saveDisabled}
-              onClick={() => props.onSaveScratch?.()}
-            >
-              <Icon name="save" size={16} />
-              <span class="rf-save-title">Save as project</span>
-              <span class="rf-save-short">Save…</span>
-            </button>
-          </Show>
+          <Show when={!props.saveInActions}>{saveButton()}</Show>
         </div>
         <span class="rf-process">
           <span class="rf-livepill" data-state={props.state} title={props.detail}>
@@ -124,6 +129,7 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
+        <Show when={props.saveInActions}>{saveButton()}</Show>
         <Show when={!props.inlineRun}>{runActions()}</Show>
         <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button

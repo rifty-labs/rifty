@@ -182,11 +182,10 @@ export function CatalogSettings(props: {
           <p role="alert">{error()}</p>
         </Show>
         <div class="rf-ai__more-models">
-          <span id="rf-add-model-hint">Optional</span>
           <button
             type="button"
             class="rf-btn rf-ai__add"
-            aria-describedby={complete() ? 'rf-add-model-hint' : 'rf-add-model-hint rf-apply-hint'}
+            aria-describedby={complete() ? undefined : 'rf-apply-hint'}
             disabled={!complete()}
             title={
               complete()

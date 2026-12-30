@@ -30,19 +30,19 @@
   margin-left: 6px;
 }
 .rf-ai__field-heading,
-.rf-ai__session-actions,
-.rf-ai__more-models {
+.rf-ai__session-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
 }
-.rf-ai__field-heading small,
-.rf-ai__more-models {
+.rf-ai__field-heading small {
   color: var(--rf-text-faint);
   font-size: 12px;
 }
-.rf-ai__more-models {
+.rf-ai__more-models .rf-ai__add {
+  justify-content: center;
+  width: 100%;
   margin-top: 2px;
 }
 .rf-ai__apply {

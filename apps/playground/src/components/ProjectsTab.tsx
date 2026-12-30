@@ -35,6 +35,7 @@ export function ProjectsTab(props: {
   menuFor: string | null;
   glyphFor(starter: string): Glyph;
   archiveBlocked?: boolean;
+  canStop?: boolean;
   onSwitch(id: ActiveId): void;
   onSave(): void;
   onMenu(id: string | null): void;
@@ -268,7 +269,8 @@ export function ProjectsTab(props: {
                         type="button"
                         class="rf-rowmenu__item"
                         aria-label="Export archive"
-                        disabled={props.archiveBlocked || props.ownerBlocked}
+                        aria-haspopup={props.canStop ? 'dialog' : undefined}
+                        disabled={props.ownerBlocked || (props.archiveBlocked && !props.canStop)}
                         title={
                           props.ownerBlocked
                             ? 'Export is unavailable until the workspace is ready.'
@@ -280,9 +282,11 @@ export function ProjectsTab(props: {
                       >
                         <Icon name="file-arrow-down" size={15} />
                         <span>
-                          Export archive
+                          {props.canStop ? 'Export archive…' : 'Export archive'}
                           <Show when={props.archiveBlocked && !props.ownerBlocked}>
-                            <small>Stop the project first</small>
+                            <small>
+                              {props.canStop ? 'Confirm stop first' : 'Stop the server first'}
+                            </small>
                           </Show>
                         </span>
                       </button>

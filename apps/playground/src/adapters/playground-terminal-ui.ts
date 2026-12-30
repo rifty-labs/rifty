@@ -4,11 +4,12 @@ import type {
   TerminalRawInput,
   TerminalTypeahead,
 } from '@riftydev/terminal';
-import type {
-  ProjectRun,
-  ProjectSession,
-  ProjectTerminal,
-  ProjectTerminalRun,
+import {
+  ClosedHandleError,
+  type ProjectRun,
+  type ProjectSession,
+  type ProjectTerminal,
+  type ProjectTerminalRun,
 } from '@riftydev/workbench';
 
 export interface TerminalSessionSnapshot {
@@ -46,6 +47,7 @@ interface UiTerminal {
   exitCode?: number;
   lastCommand?: string;
   activeRun: ActiveRun | null;
+  resizeAfterRun?: { cols: number; rows: number };
   closed: boolean;
   presenter?: TerminalCommandPresenter;
 }
@@ -228,8 +230,11 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     } finally {
       try {
         await run.close();
+        const size = state.resizeAfterRun;
+        if (size && !state.closed) await state.terminal.resize(size.cols, size.rows);
       } finally {
         if (state.activeRun === run) {
+          state.resizeAfterRun = undefined;
           state.activeRun = null;
           state.status = 'idle';
           publish();
@@ -363,8 +368,23 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     write: (id, data) => get(id).terminal.write(data),
 
-    resize: (id, cols, rows) =>
-      get(id).terminal.resize(positiveDimension(cols, 'cols'), positiveDimension(rows, 'rows')),
+    async resize(id, cols, rows) {
+      const state = get(id);
+      const run = state.activeRun;
+      state.resizeAfterRun = undefined;
+      try {
+        await state.terminal.resize(
+          positiveDimension(cols, 'cols'),
+          positiveDimension(rows, 'rows'),
+        );
+      } catch (error) {
+        if (!(error instanceof ClosedHandleError)) throw error;
+        if (state.closed) return;
+        if (!run || run !== state.activeRun) throw error;
+        // Losing the preview can resize xterm during SIGTERM. The terminal outlives the run.
+        state.resizeAfterRun = { cols, rows };
+      }
+    },
 
     signal(id, signal) {
       get(id).activeRun?.signal(signal);

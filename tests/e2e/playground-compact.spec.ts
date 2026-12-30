@@ -197,6 +197,13 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
     const control = page.getByRole('button', { name: 'Run again', exact: true });
+    await expect.soft(page.locator('header.rf-header .rf-wordmark')).toBeVisible({ timeout: 450 });
+    const save = page.getByRole('button', { name: 'Save scratch project' });
+    if (await save.isVisible()) {
+      const saveBox = await bounds(save);
+      expect.soft(saveBox.left - search.right).toBeGreaterThanOrEqual(12);
+      expect.soft(await save.innerText()).toBe('Save as project');
+    }
     if (width >= 1024) {
       expect.soft(await control.innerText()).toBe('Run again');
       await expect.soft(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
@@ -837,7 +844,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
   const bar = page.locator('.rf-statusbar');
   const storage = bar.locator('[data-storage-badge]');
   const details = bar.getByRole('region', { name: 'Browser details' });
-  const archive = details.getByRole('button', { name: 'Export archive' });
+  const archive = details.getByRole('button', { name: 'Download archive' });
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -880,9 +887,12 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
     expect.soft(await terminal.innerText()).toBe('Terminal · Running');
     await expect(terminal.locator('svg')).toBeVisible();
-    await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeHidden({
-      timeout: 800,
-    });
+    const exportAction = bar.getByRole('button', { name: 'Export', exact: true });
+    await expect(exportAction).toBeInViewport({ ratio: 0.99, timeout: 800 });
+    expect.soft(await exportAction.innerText()).toBe('Export…');
+    expect
+      .soft((await bounds(storage)).left - (await bounds(exportAction)).right)
+      .toBeGreaterThanOrEqual(8);
     await storage.press('Enter');
     await expect(details).toBeInViewport({ ratio: 0.99 });
     await expect(details).toContainText('Stop the project first to export your files.');
@@ -917,7 +927,7 @@ test('storage explains the export prerequisite at every width, including beside 
     await page.setViewportSize({ width, height: 768 });
     await expect
       .soft(bar.getByRole('button', { name: 'Export', exact: true }))
-      .toHaveCount(0, { timeout: 300 });
+      .toBeInViewport({ ratio: 0.99, timeout: 500 });
     if (width === 320) {
       await page.getByRole('button', { name: 'Share', exact: true }).click();
       await expect(page.locator('.rf-toast').filter({ hasText: /link/i })).toBeVisible();
@@ -926,7 +936,7 @@ test('storage explains the export prerequisite at every width, including beside 
     await badge.press('Enter');
     await expect(panel).toBeInViewport({ ratio: 0.99 });
     await expect(panel).toContainText('Stop the project first to export your files.');
-    await expect(panel.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Download archive' })).toBeDisabled();
     await panel.getByRole('button', { name: 'Stop project' }).click({ trial: true });
     await page.keyboard.press('Escape');
     await expect(badge).toBeFocused();

@@ -508,7 +508,8 @@ test('project actions own the arrow keys and restore their opener', async ({
   await expect(launcher.locator('footer')).toContainText('Rename');
   await page.keyboard.press('ArrowDown');
   await expect(launcher.getByRole('button', { name: 'Reset to starter…' })).toBeFocused();
-  await expect(launcher.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await page.keyboard.press('ArrowDown');
+  await expect(launcher.getByRole('button', { name: 'Export archive' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(launcher.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
   await page.keyboard.press('Home');

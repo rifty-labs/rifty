@@ -561,7 +561,10 @@ test('compact Split keeps the files, server and all preview actions on a single 
     await page.getByTestId('editor').locator('textarea.inputarea').first().focus();
     const idleInk = await hostName.evaluate((el) => getComputedStyle(el).color);
     await server.focus();
-    expect.soft(await hostName.evaluate((el) => getComputedStyle(el).color)).not.toBe(idleInk);
+    expect.soft(await hostName.evaluate((el) => getComputedStyle(el).color)).toBe(idleInk);
+    await expect
+      .soft(preview.locator('.rf-preview__chrome'))
+      .toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
     await page.keyboard.press('Tab');
     await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeFocused();
     const address = preview.locator('.rf-preview__address');
@@ -938,18 +941,21 @@ test('the direct Export action leaves the storage menu in place', async ({ page 
   const action = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
   const badge = page.locator('[data-storage-badge]');
   const stored = await badge.boundingBox();
-  await expect.soft(action).toHaveCount(0, { timeout: 500 });
+  await expect(action).toBeEnabled({ timeout: 1000 });
+  const direct = (await action.boundingBox())!;
   await badge.click();
   const info = page.getByRole('region', { name: 'Browser details' });
-  await expect(info.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await expect(info.getByRole('button', { name: 'Download archive' })).toBeDisabled();
   await info.getByRole('button', { name: 'Stop project' }).click();
-  await expect(info.getByRole('button', { name: 'Export archive' })).toBeEnabled({
+  await expect(info.getByRole('button', { name: 'Download archive' })).toBeEnabled({
     timeout: 30000,
   });
   await page.keyboard.press('Escape');
   await expect(action).toBeEnabled();
   expect(await badge.boundingBox()).toEqual(stored);
   const edge = (await action.boundingBox())!;
+  expect.soft(edge.x).toBe(direct.x);
+  expect.soft(edge.width).toBe(direct.width);
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
   const storage = (await badge.boundingBox())!;
   expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThan(120);

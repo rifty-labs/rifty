@@ -11,6 +11,38 @@ test.beforeEach(({ browserName }) => {
   test.setTimeout(120_000);
 });
 
+test('Export leaves a separate shell server running until its owner stops it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await openShellTerminal(page);
+  await runTerminalLine(
+    page,
+    "node -e \"require('node:http').createServer((req,res)=>res.end('still running')).listen(4405)\"",
+  );
+  const servers = page.getByRole('combobox', { name: 'Preview server' });
+  await servers.selectOption('4405', { timeout: 30000 });
+  const body = page.frameLocator('iframe[title="Preview port 4405"]').locator('body');
+  await expect(body).toHaveText('still running', { timeout: 30000 });
+  const archive = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
+  await archive.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Export project' });
+  await dialog.getByRole('button', { name: 'Stop project' }).press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Download archive' })).toBeDisabled({
+    timeout: 30000,
+  });
+  await expect(dialog).toContainText('Terminal');
+  await expect.soft(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused({ timeout: 1000 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(archive).toBeDisabled();
+  await expect(body).toHaveText('still running');
+  await page.getByTestId('terminal').click();
+  await page.keyboard.press('Control+c');
+  await expect(archive).toBeEnabled({ timeout: 30000 });
+  await expect(archive).toHaveAttribute('title', /Download/);
+});
+
 test('the header and detached preview follow the selected server with multiple live ports', async ({
   page,
 }) => {
@@ -89,7 +121,7 @@ test('the compact port and preview link stay legible with browser details a keyp
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel).toBeInViewport({ ratio: 0.99 });
   await expect.soft(panel).toContainText(/Site storage · [1-9]/i, { timeout: 2000 });
-  const locked = panel.getByRole('button', { name: 'Export archive' });
+  const locked = panel.getByRole('button', { name: 'Download archive' });
   await expect(locked).toBeDisabled();
   await expect.soft(locked).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1000 });
   await page.keyboard.press('ControlOrMeta+KeyK');
@@ -603,7 +635,7 @@ test('browser details explain when export is unavailable and offer a working dow
   });
   const badge = page.locator('[data-storage-badge]');
   const panel = page.getByRole('region', { name: 'Browser details' });
-  const exportCopy = panel.getByRole('button', { name: 'Export archive' });
+  const exportCopy = panel.getByRole('button', { name: 'Download archive' });
   await badge.click();
   await expect(exportCopy).toBeDisabled({ timeout: 1500 });
   await expect(panel).toContainText(/stop the project first/i);
@@ -726,7 +758,7 @@ test('a running project can be stopped and exported without leaving browser deta
   const stop = panel.getByRole('button', { name: 'Stop project' });
   await expect(stop).toBeVisible({ timeout: 1500 });
   await stop.click();
-  const archive = panel.getByRole('button', { name: 'Export archive' });
+  const archive = panel.getByRole('button', { name: 'Download archive' });
   await expect(archive).toBeEnabled({ timeout: 30000 });
   const file = page.waitForEvent('download');
   await archive.click();
@@ -852,10 +884,10 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   ];
   const accented = () =>
     Promise.all(
-      tabs.map((tab) =>
-        tab.evaluate((element) =>
-          getComputedStyle(element).boxShadow.includes('rgb(199, 240, 90)'),
-        ),
+      ['.rf-tabsbar', '.rf-console__head', '.rf-sidebar__nav'].map((selector) =>
+        page
+          .locator(selector)
+          .evaluate((el) => getComputedStyle(el).borderBottomColor === 'rgb(199, 240, 90)'),
       ),
     );
   const fill = (tab: (typeof tabs)[number]) =>
@@ -874,12 +906,13 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);
   const inset = await bottomInset(tabs[0]!);
-  expect.soft(focused).not.toBe(idleFiles);
+  expect.soft(focused).toBe(idleFiles);
+  expect.soft(focused).not.toBe('rgba(0, 0, 0, 0)');
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
   expect.soft(await fill(tabs[1]!)).toBe(focused);
   expect.soft(await bottomInset(tabs[1]!)).toBe(inset);
-  expect.soft(await fill(tabs[0]!)).not.toBe(focused);
+  expect.soft(await fill(tabs[0]!)).toBe(focused);
   await files.focus();
   await expect.poll(accented).toEqual([false, false, true]);
   expect.soft(await fill(files)).toBe(focused);
@@ -893,8 +926,15 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   const chatTitle = page.locator('.rf-ai__head strong');
   const titleInk = () => chatTitle.evaluate((el) => getComputedStyle(el).color);
   const activeInk = await titleInk();
+  const chatBar = page.locator('.rf-ai__head');
+  await expect
+    .soft(chatBar)
+    .toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
   await editor.locator('.view-line').first().click();
-  expect.soft(await titleInk()).not.toBe(activeInk);
+  expect.soft(await titleInk()).toBe(activeInk);
+  await expect
+    .soft(chatBar)
+    .not.toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await titleInk()).toBe(activeInk);
   await expect.soft(chatTitle).toHaveCSS('box-shadow', 'none', { timeout: 650 });

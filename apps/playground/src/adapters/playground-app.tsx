@@ -44,7 +44,6 @@ import {
   workspaceSaveMessage,
 } from '../glue/degraded-storage.ts';
 import { downloadBlob, projectFileName } from '../glue/download.ts';
-import { looksBinary } from '../glue/fs-ops.ts';
 import { initialEditorFilesForPreset } from '../glue/initial-editor-files.ts';
 import { initialLauncherTab, loadLauncherTab, saveLauncherTab } from '../glue/launcher-prefs.ts';
 import { createPageStore } from '../glue/page-store.ts';
@@ -63,7 +62,7 @@ import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId } from '../glue/project-index.ts';
 import { withProjectOpenProgress } from '../glue/project-open-progress.ts';
 import type { ScmResourceRow } from '../glue/scm-status.ts';
-import { type StarterGroup, starterById } from '../glue/starter.ts';
+import type { StarterGroup } from '../glue/starter.ts';
 import { pathFromTerminalFileLink } from '../glue/terminal-links.ts';
 import type { TerminalPersistence } from '../glue/terminal-persistence.ts';
 import { createTsDiagnosticsSync } from '../glue/ts-diagnostics-sync.ts';
@@ -100,7 +99,7 @@ import {
   projectItems,
   starterItems,
 } from './playground-palette.ts';
-import { toPlaygroundProjectPlan } from './playground-project-plan.ts';
+import { planFor, presetForId } from './playground-project-plan.ts';
 import {
   type PlaygroundDocumentWriter,
   type PlaygroundProjectMirror,
@@ -112,7 +111,7 @@ import {
   readPlaygroundGitOriginalText,
 } from './playground-project-view.ts';
 import { savePlaygroundSession } from './playground-save.ts';
-import { playgroundScmDiffPresentation } from './playground-scm-diff-presentation.ts';
+import { decodeText, playgroundScmDiffPresentation } from './playground-scm-diff-presentation.ts';
 import { createSidebarTogglePaletteItem } from './playground-sidebar-recovery.tsx';
 import { selectPlaygroundSidebarView } from './playground-sidebar-view.ts';
 import { type PlaygroundTerminalUi, createPlaygroundTerminalUi } from './playground-terminal-ui.ts';
@@ -130,29 +129,6 @@ import { useMode } from './useMode.ts';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function presetForId(id: string): Preset {
-  return PRESETS.find((preset) => preset.id === id) ?? DEFAULT_PRESET;
-}
-
-function planFor(projectId: string, starterId: string, lockfile?: string): PlaygroundProjectPlan {
-  const preset = presetForId(starterId);
-  return toPlaygroundProjectPlan({
-    projectId,
-    starter: starterById(preset.id),
-    setup: preset.setup,
-    ...(lockfile === undefined ? {} : { lockfile }),
-  });
-}
-
-function decodeText(label: string, bytes: Uint8Array): string {
-  if (looksBinary(bytes)) throw new Error(`${label} is binary; text diff is unavailable`);
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new Error(`${label} is not valid UTF-8; text diff is unavailable`);
-  }
 }
 
 interface BoundProject {
@@ -1152,9 +1128,21 @@ export function App(props: AppProps) {
     return projectAdmissionBlocked() || effectiveRunState() !== 'stopped';
   }
 
+  const exportStop = () =>
+    showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined;
+
   async function exportArchive(): Promise<void> {
     const project = bound();
-    if (project === undefined || archiveBlocked()) return;
+    if (!project) return;
+    const dialog = store.dialog();
+    const id = project.context.plan.id;
+    if (dialog?.kind === 'export' && dialog.id !== id) return;
+    if (exportStop()) {
+      store.openDialog({ kind: 'export', id });
+      return;
+    }
+    if (archiveBlocked()) return;
+    if (dialog?.kind === 'export') store.setDialog(null);
     try {
       await preparePlaygroundOwnerByteOperation({
         editor: project.editorTabs,
@@ -1352,7 +1340,7 @@ export function App(props: AppProps) {
         onLauncherSwitch,
       ),
       ...starterItems(scratch, active === 'scratch', projectAdmissionBlocked, onPickStarter),
-      ...archiveItems(archiveBlocked, exportArchive, chooseArchive),
+      ...archiveItems(archiveBlocked, exportStop, exportArchive, chooseArchive),
     );
     return items;
   }
@@ -1436,6 +1424,10 @@ export function App(props: AppProps) {
       startWorkbench();
     }
     const onKey = (event: KeyboardEvent): void => {
+      if (store.dialog()?.kind === 'export' && (event.ctrlKey || event.metaKey)) {
+        if (['KeyK', 'KeyS', 'KeyW'].includes(event.code)) event.preventDefault();
+        return;
+      }
       if (
         (event.metaKey || event.ctrlKey) &&
         (event.key.toLowerCase() === 'k' || event.code === 'KeyK')
@@ -1547,6 +1539,7 @@ export function App(props: AppProps) {
         views={!layout.bottomTools() && views()}
         launcherOpen={store.launcherOpen()}
         inlineRun={layout.inlineRun()}
+        saveInActions={isCli() && !hasPreview() && layout.inlineRun() && !layout.bottomTools()}
         status={livePillLabel()}
         port={activePreview()?.port}
         state={livePillState()}
@@ -1759,7 +1752,7 @@ export function App(props: AppProps) {
           activeStarter={activeGlyph().label}
           dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
           onExport={() => void exportArchive()}
-          onStop={showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined}
+          onStop={exportStop()}
           exportDisabled={archiveBlocked()}
           exportTitle={projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined}
           navigation={
@@ -1795,6 +1788,7 @@ export function App(props: AppProps) {
         storagePersisted={props.boot.storage.available && props.boot.storage.persistedAfter}
         menuFor={store.menuFor()}
         archiveBlocked={effectiveRunState() !== 'stopped'}
+        canStop={!!exportStop()}
         q={store.q()}
         cat={(store.cat() ?? 'all') as 'all' | StarterGroup}
         glyphFor={glyphFor}
@@ -1815,6 +1809,9 @@ export function App(props: AppProps) {
 
       <ProjectDialogs
         dialog={store.dialog()}
+        archiveBlocked={archiveBlocked()}
+        onExport={() => void exportArchive()}
+        onStop={exportStop()}
         sessionOnly={storageMode() === 'memory'}
         ownerBlocked={projectAdmissionBlocked()}
         saveName={saveName()}

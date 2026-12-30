@@ -338,6 +338,7 @@ export function TerminalPanel(props: {
     promptHint.append(shortcut);
     createEffect(() => {
       promptHint.hidden = !props.running;
+      if (!props.running) setBusyNotice(false);
     });
     term = new RiftyTerminal({
       promptHint,

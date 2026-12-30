@@ -547,11 +547,20 @@ test('a saved project offers the active workspace export and keeps reset outside
     .getByRole('button', { name: 'Project actions', exact: true })
     .click({ timeout: 60000 });
   const archive = launcher.getByRole('button', { name: 'Export archive', exact: true });
-  await expect(archive).toBeDisabled();
+  await expect(archive).toBeEnabled();
+  await expect(archive).toHaveAttribute('aria-haspopup', 'dialog');
+  expect.soft((await box(archive.locator('small'))).height).toBeLessThanOrEqual(18);
   const menu = launcher.locator('.rf-projects__rowmenu');
   const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
   expect((await box(reset)).right).toBeLessThan((await box(menu)).left);
+  await archive.click();
+  const dialog = page.getByRole('dialog', { name: 'Export project' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(
+    launcher.getByRole('button', { name: 'Project actions', exact: true }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await page.locator('[data-action=open-palette]').click();
   await page.getByRole('button', { name: 'Stop project', exact: true }).click();
@@ -622,7 +631,14 @@ test('workspace actions are searchable and preview and chat open from the palett
   await page.keyboard.press('Control+k');
   await expect(palette.getByRole('button', { name: /Share link/ })).toBeInViewport();
   await palette.getByRole('textbox').fill('export');
-  await expect(palette.getByRole('button', { name: /Download workspace archive/ })).toBeDisabled();
+  const exportItem = palette.getByRole('button', { name: /Download workspace archive/ });
+  await expect(exportItem).toBeEnabled();
+  await exportItem.click();
+  const dialog = page.getByRole('dialog', { name: 'Export project' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE');
+  await page.keyboard.press('Control+k');
   await palette.getByRole('textbox').fill('preview');
   await palette.getByRole('button', { name: 'Maximize preview', exact: true }).click();
   await expect(page.getByTestId('editor')).toBeHidden();
@@ -644,9 +660,9 @@ test('the status bar explains storage and the export prerequisite, including nar
   const bar = page.locator('.rf-statusbar');
   await expect
     .soft(bar.getByRole('button', { name: 'Export', exact: true }))
-    .toHaveCount(0, { timeout: 700 });
+    .toHaveAttribute('aria-haspopup', 'dialog', { timeout: 700 });
   await bar.locator('[data-storage-badge]').click();
-  await expect(bar.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Download archive' })).toBeDisabled();
   await expect(bar.getByRole('button', { name: 'Stop project' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(
@@ -916,9 +932,13 @@ test('model setup groups model actions above limits and applies the complete for
   await panel.getByLabel('Model', { exact: true }).fill('local');
   await expect(apply).toBeEnabled();
   await expect(apply).toHaveAccessibleDescription('Applies this setup and starts a new chat.');
-  await expect.soft(add).toHaveAccessibleDescription('Optional', { timeout: 600 });
-  const extra = await box(panel.locator('#rf-add-model-hint'));
-  expect.soft((await box(add)).left - extra.right).toBeGreaterThanOrEqual(20);
+  await expect
+    .soft(add)
+    .toHaveAccessibleDescription('Keep this entry and configure another model', { timeout: 600 });
+  const field = await box(panel.getByLabel('Model', { exact: true }));
+  expect.soft((await box(add)).left).toBe(field.left);
+  expect.soft((await box(add)).right).toBe(field.right);
+  await expect.soft(add).toHaveCSS('justify-content', 'center', { timeout: 650 });
   await expect(panel.getByLabel('Time limit (seconds)', { exact: true })).toHaveValue('600');
   const limitsRow = panel.locator('.rf-ai__limits label');
   expect.soft((await box(limitsRow.first())).width).toEqual((await box(limitsRow.last())).width);

@@ -143,6 +143,7 @@ export function projectItems(
 
 export function archiveItems(
   archiveBlocked: () => boolean,
+  exportStop: () => (() => void) | undefined,
   exportArchive: () => Promise<void>,
   chooseArchive: () => void,
 ): PaletteItem[] {
@@ -153,7 +154,8 @@ export function archiveItems(
       label: 'Download workspace archive',
       keyword: 'export',
       icon: 'file-arrow-down',
-      disabled: archiveBlocked,
+      enter: exportStop() ? 'Review & stop' : 'Download',
+      disabled: () => archiveBlocked() && !exportStop(),
       run: () => void exportArchive(),
     },
     {

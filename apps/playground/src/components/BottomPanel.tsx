@@ -242,27 +242,24 @@ export function BottomPanel(props: {
               </span>
               <Icon name="chevron-down" size={15} />
             </span>
-            <Show
-              when={
-                props.sessions.length === 2 &&
-                props.sessions[1]?.id === activeTerminal() &&
-                props.sessions[1]
-              }
-            >
+            <Show when={sessionById(activeTerminal() ?? '')}>
               {(shell) => (
-                <Show
-                  when={
-                    shell().status === 'idle' &&
-                    shell().lastCommand &&
-                    shell().exitCode !== undefined
+                <span
+                  class="rf-terminal-result"
+                  data-ok={
+                    shell().status === 'idle' && shell().exitCode !== undefined
+                      ? shell().exitCode === 0
+                      : undefined
                   }
                 >
-                  <span class="rf-terminal-result" data-ok={shell().exitCode === 0}>
-                    <span>
-                      <code>{shell().lastCommand}</code> · Exit {shell().exitCode}
-                    </span>
-                  </span>
-                </Show>
+                  <strong>{shell().title}</strong>
+                  <Show when={shell().lastCommand}>
+                    <code>{shell().lastCommand}</code>
+                    <Show when={shell().status === 'idle' && shell().exitCode !== undefined}>
+                      <span> · Exit {shell().exitCode}</span>
+                    </Show>
+                  </Show>
+                </span>
               )}
             </Show>
           </Show>

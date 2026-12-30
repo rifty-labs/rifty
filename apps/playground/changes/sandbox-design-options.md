@@ -42,16 +42,15 @@
   to see the Ctrl+C shortcut at the empty prompt. With the panel hidden,
   the status bar shows whether the selected terminal is busy.
   A picker lists sessions when tabs overflow. In a tall compact panel
-  the first session stays beside Problems. Additional shells get their
-  own row. On completion, the tab shows success or failure. Its
-  tooltip reports the command and exit code without arguments.
-  With a single extra shell selected, the result also appears beside it.
+  the session tabs share a row below Problems and the selected
+  command's status. The tab shows success or failure on completion.
+  Its tooltip reports the command and exit code without arguments.
   Closing a busy terminal stops its command. Stop in the header keeps
   the terminal open.
 - Browser storage details show the site's current usage estimate when
-  available. Open the storage menu to stop a running project and
-  export an archive. A direct download appears in the status bar
-  once the project stops. Other running servers can still block export.
+  available. Export in the status bar, active project menu and command
+  palette asks before stopping the project. Download the archive once
+  all servers stop. A stopped project still exports in one click.
 - The default Git panel shows folders under filenames and moves actions
   below long names. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The

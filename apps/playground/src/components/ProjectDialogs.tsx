@@ -1,11 +1,5 @@
-/**
- * The five project dialogs (design Dialogs table; ADR-0165 §7). Centered 400px
- * card radius 12 padding 22, veil rgba(8,9,12,0.55). One <Show> per dialog.kind.
- * Save (lime circle-check), Rename (neutral pencil), Reset (amber #FFBE5C, can't-
- * be-undone), Delete (red #FF6B6B, undo-able), Switch (amber triangle, dest =
- * project name | "a new <Starter> scratch", three actions).
- */
-import { Show, onCleanup } from 'solid-js';
+/** Project dialogs (ADR-0165 §7). */
+import { Show, createEffect, onCleanup } from 'solid-js';
 import type { Dialog } from '../glue/page-store.ts';
 import { containTab } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
@@ -14,6 +8,9 @@ export function ProjectDialogs(props: {
   dialog: Dialog;
   sessionOnly?: boolean;
   ownerBlocked: boolean;
+  archiveBlocked: boolean;
+  onStop?: () => void;
+  onExport(): void;
   saveName: string;
   renameName: string;
   targetName: string;
@@ -30,6 +27,7 @@ export function ProjectDialogs(props: {
   onSwitchSaveThen(): void;
   onSwitchDiscardThen(): void;
 }) {
+  const exportUnavailable = () => props.ownerBlocked || (props.archiveBlocked && !props.onStop);
   return (
     <Show when={props.dialog} keyed>
       {(dialog) => {
@@ -59,11 +57,61 @@ export function ProjectDialogs(props: {
                 });
               }}
               aria-labelledby="rf-dialog-title"
+              aria-describedby={is('export') ? 'rf-export-detail' : undefined}
               onKeyDown={(e) => containTab(e, e.currentTarget)}
               role="dialog"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
             >
+              <Show when={is('export')}>
+                <div class="rf-dialog__icon" data-tone={props.archiveBlocked ? 'amber' : 'lime'}>
+                  <Icon name="file-arrow-down" size={20} />
+                </div>
+                <h2 class="rf-dialog__title" id="rf-dialog-title">
+                  Export project
+                </h2>
+                <p class="rf-dialog__body" id="rf-export-detail" aria-live="polite">
+                  <Show
+                    when={props.onStop}
+                    fallback={
+                      <>
+                        <strong>{props.targetName}</strong>
+                        {props.ownerBlocked
+                          ? ' is unavailable for export. Wait for the workspace to be ready.'
+                          : props.archiveBlocked
+                            ? ' still has a running server. Stop it in Terminal to enable the download.'
+                            : ' is ready. Download your files as an editable .rifty.json archive.'}
+                      </>
+                    }
+                  >
+                    Stop <strong>{props.targetName}</strong> to download a .rifty.json archive. Your
+                    files and terminal stay open.
+                  </Show>
+                </p>
+                <div class="rf-dialog__actions">
+                  <button
+                    type="button"
+                    class="rf-btn rf-btn--ghost"
+                    ref={(cancel) =>
+                      createEffect(() => {
+                        // Another server can keep Download disabled after Stop.
+                        if (exportUnavailable()) cancel.focus();
+                      })
+                    }
+                    onClick={() => props.onCancel()}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    class={props.onStop ? 'rf-btn rf-btn--amber' : 'rf-btn rf-btn--lime'}
+                    disabled={exportUnavailable()}
+                    onClick={() => (props.onStop ? props.onStop() : props.onExport())}
+                  >
+                    {props.onStop ? 'Stop project' : 'Download archive'}
+                  </button>
+                </div>
+              </Show>
               <Show when={is('save')}>
                 <div class="rf-dialog__icon" data-tone="lime">
                   <Icon name="folder-plus" size={20} />
