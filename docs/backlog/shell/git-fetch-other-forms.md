@@ -36,7 +36,7 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git push -u <url> main`, then `git pull` | pulls from the address | 128, `The function requires a "remote OR url" parameter …` |
 | `git fetch` in a clone of one branch, another one followed: two requests, the second breaks off | 128, `origin/*` stays | 128, `origin/main` has moved |
 | `git fetch -p --prune-tags`, a new annotated tag `dir` where `dir/x` was, its pack breaks off | 128 | 0, no `dir` until the next one |
-| `git fetch origin shallow-fix`, any branch with `shallow` in its name that the server has not | `couldn't find remote ref …` | 128, `git push from a shallow clone is not supported …` (`isShallowPushError`) |
+| `git fetch origin shallow-fix`, `git clone -b shallow-fix`, any branch with `shallow` in its name that the server has not | `couldn't find remote ref …` | 128, `git push from a shallow clone is not supported …` (`isShallowPushError`) |
 | `git fetch --deepen=<n>`, the branch asked for by a second request (the one followed is gone or another) | n commits more | 2n where both reach |
 | `git fetch --deepen=<n>`, ids in capitals or CRLF in `.git/shallow` | deepens | the boundary stays |
 | `git fetch --tags`, a tag `v1` where an empty directory `refs/tags/v1` is left | brings `v1` | 0, no `v1`; `-p --prune-tags` brings it |
@@ -50,13 +50,15 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git clone --no-tags` | writes `remote.origin.tagOpt = --no-tags` | does not |
 | `git clone --single-branch -b <tag>`; the server's HEAD is a commit | `remote.origin.fetch` names the tag; there is none | names all branches |
 | `git clone` of an empty repository whose HEAD is `trunk` | the branch is `trunk` | `main` |
-| the same with `-b none`, by the API | 128 | 0 |
+| the same with short ref `none`, by the API | 128 | 0 |
 | `clone` by the API into an empty `.git` of the caller, no space for the pack | refuses that directory at once | leaves `origin/*`, and the next one refuses |
-| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit | brings the tags of its commits | no tags |
+| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit, or `-b <tag>` | brings the tags of its commits | no tags; of `-b <tag>` that one |
+| `git clone --no-tags -b <tag>` | keeps the tag | its commit alone |
+| `git clone --single-branch` or `--depth 1`, the server's HEAD is a commit and also the tip of a branch | the branch | 128, `Could not find …` |
 | `git clone`, the server's HEAD is a commit | no `origin/HEAD` | `origin/HEAD` with its id |
-| `git clone -b v2`, a branch and a tag have that name | the branch | the tag |
-| `git clone -b refs/heads/side` | 128 | 0 |
-| `git clone`, the server's HEAD names a branch that is not there | 0 with a warning | 128, `Could not find HEAD.` |
+| `git clone`, HEAD is a commit after it (`-b <tag>` too) | the advice on a detached HEAD | silent |
+| `clone` by the API with short ref `v2`, both a branch and a tag | the branch | the tag |
+| `git clone`, also with `-b`, the server's HEAD names a branch that is not there | 0 with a warning, no warning with `-b` | 128, `Could not find HEAD.` |
 | `clone` by the API into a `.git` with `origin` and several `fetch` lines | refuses the directory | the last line becomes the pattern of all branches |
 | `git init` where `.git/config` is empty | writes `[core]` | leaves it empty |
 
