@@ -125,7 +125,7 @@ export function WorkspaceNavigation(props: {
           }}
         >
           <Icon name="file-plus" size={18} />
-          <span>New</span>
+          <span>New file</span>
         </button>
       </Show>
     </nav>

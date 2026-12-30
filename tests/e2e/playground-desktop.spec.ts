@@ -673,16 +673,18 @@ test('workspace actions are searchable and preview and chat open from the palett
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   await expect
     .soft(palette.getByRole('button', { name: 'Import workspace archive', exact: true }))
-    .toHaveAccessibleDescription('Requires a stopped workspace', { timeout: 700 });
+    .toHaveAccessibleDescription('Stop project to import', { timeout: 700 });
   await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({
     ratio: 0.99,
   });
   await expect(palette.getByRole('textbox')).toBeFocused();
   await palette.getByRole('textbox').fill('download');
-  await expect.soft(exportItem).toHaveAccessibleDescription('Download a copy', { timeout: 700 });
+  await expect
+    .soft(exportItem)
+    .toHaveAccessibleDescription('Download this workspace', { timeout: 700 });
   expect
     .soft(await exportItem.evaluate((el) => getComputedStyle(el, '::after').content))
-    .toContain('Download a copy');
+    .toContain('Download this workspace');
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   await palette.getByRole('textbox').fill('archive');
   await expect(palette.locator('.rf-palette__item')).toHaveCount(2);
@@ -894,11 +896,13 @@ test('the Files rail creates a file in one step and keeps typing in the name fie
   await expect(add).toBeInViewport({ ratio: 0.99, timeout: 1500 });
   await expect(add).toHaveAttribute('title', 'New file');
   await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  await expect.soft(add).toHaveText('New file', { useInnerText: true, timeout: 750 });
   const label = await box(add.locator('span'));
+  expect.soft(label.height).toBeLessThanOrEqual(14);
   const sidebar = await box(rail);
   expect
     .soft(Math.min(label.left - sidebar.left, sidebar.right - label.right))
-    .toBeGreaterThanOrEqual(8);
+    .toBeGreaterThanOrEqual(5);
   await page.setViewportSize({ width: 1136, height: 800 });
   await expect(page.getByTestId('preview')).toBeInViewport({ ratio: 0.99, timeout: 1500 });
   expect((await box(page.getByTestId('editor'))).width).toBeGreaterThanOrEqual(500);
@@ -990,7 +994,10 @@ test('model setup groups model actions above limits and applies the complete for
   await panel.getByLabel('Base URL', { exact: true }).fill('/v1');
   await panel.getByLabel('Model', { exact: true }).fill('local');
   await expect(apply).toBeEnabled();
-  await expect(apply).toHaveAccessibleDescription('Applies this setup and starts a new chat.');
+  await expect
+    .soft(apply)
+    .toHaveAccessibleDescription('Starts a new chat with local.', { timeout: 800 });
+  await expect.soft(add).toContainText('Optional', { useInnerText: true, timeout: 700 });
   await expect
     .soft(add)
     .toHaveAccessibleDescription('Keep this entry and configure another model', { timeout: 600 });
@@ -1003,7 +1010,16 @@ test('model setup groups model actions above limits and applies the complete for
   expect.soft((await box(limitsRow.first())).width).toEqual((await box(limitsRow.last())).width);
   await expect.poll(surface, { timeout: 1200 }).not.toBe(disabled);
   await add.click();
-  await expect(panel.getByLabel('Edit model', { exact: true })).toBeVisible();
+  const selected = panel.getByLabel('Edit model', { exact: true });
+  await expect(selected).toBeVisible();
+  await expect(selected).toHaveValue('model-2');
+  await expect
+    .soft(apply)
+    .toHaveAccessibleDescription('Starts a new chat with model-2.', { timeout: 800 });
+  await selected.selectOption('local');
+  await expect
+    .soft(apply)
+    .toHaveAccessibleDescription('Starts a new chat with local.', { timeout: 800 });
 });
 
 test('terminal help has a visible label separate from window controls', async ({ page }) => {

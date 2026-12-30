@@ -1129,18 +1129,15 @@ export function App(props: AppProps) {
     }
   }
 
-  function importBlocked(): boolean {
-    return projectAdmissionBlocked() || effectiveRunState() !== 'stopped';
+  function archiveBlock(action: 'import' | 'export'): string | undefined {
+    if (!bound() || projectAdmissionBlocked()) return 'Project unavailable';
+    if (runState() === 'stopped' && previewPorts().length) return 'Stop the server in Terminal';
+    if (action === 'export' || effectiveRunState() === 'stopped') return;
+    return showStop() ? 'Stop project to import' : 'Wait for the project';
   }
 
-  function exportBlocked(): boolean {
-    // The owner takes a consistent snapshot (ADR-0667). A standalone server still owns its session.
-    return (
-      !bound() ||
-      projectAdmissionBlocked() ||
-      (runState() === 'stopped' && previewPorts().length > 0)
-    );
-  }
+  // The owner snapshots live files consistently (ADR-0667).
+  const exportBlocked = () => !!archiveBlock('export');
 
   async function exportArchive(): Promise<void> {
     const project = bound();
@@ -1162,7 +1159,7 @@ export function App(props: AppProps) {
   }
 
   function chooseArchive(): void {
-    if (bound() === undefined || importBlocked()) return;
+    if (archiveBlock('import')) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.json';
@@ -1343,7 +1340,7 @@ export function App(props: AppProps) {
         onLauncherSwitch,
       ),
       ...starterItems(scratch, active === 'scratch', projectAdmissionBlocked, onPickStarter),
-      ...archiveItems(importBlocked, exportBlocked, exportArchive, chooseArchive),
+      ...archiveItems(archiveBlock, exportArchive, chooseArchive),
     );
     return items;
   }

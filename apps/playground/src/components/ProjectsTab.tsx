@@ -81,16 +81,16 @@ export function ProjectsTab(props: {
               <button
                 type="button"
                 title={scratchAction()}
-                class="rf-btn rf-btn--outline"
+                class="rf-btn rf-project-open"
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
               >
-                {scratchAction()}
+                {scratchAction()} <Icon name="corner-down-left" size={15} />
               </button>
               <Show when={scratchActive()}>
                 <button
                   type="button"
-                  class="rf-btn rf-btn--lime"
+                  class="rf-btn rf-btn--outline"
                   data-action="save-scratch"
                   disabled={props.ownerBlocked}
                   onClick={() => props.onSave()}
@@ -174,7 +174,9 @@ export function ProjectsTab(props: {
                   </Show>
                 </div>
                 <Show when={showReturn()}>
-                  <span class="rf-pcard__return rf-btn rf-btn--outline">Return to editor</span>
+                  <span class="rf-pcard__return rf-btn rf-project-open">
+                    Return to editor <Icon name="corner-down-left" size={15} />
+                  </span>
                 </Show>
                 <div class="rf-pcard__foot">
                   <span class="rf-pcard__edited">

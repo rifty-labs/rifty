@@ -45,6 +45,10 @@
   width: 100%;
   margin-top: 2px;
 }
+.rf-ai__add span {
+  color: var(--rf-text-faint);
+  font-weight: 450;
+}
 .rf-ai__apply {
   display: grid;
   gap: 7px;
@@ -52,6 +56,7 @@
   border-top: 1px solid var(--rf-divider);
 }
 .rf-ai__apply-hint {
+  overflow-wrap: anywhere;
   font: 430 12px / 17px var(--rf-font-sans);
   color: var(--rf-text-dim);
   text-align: center;

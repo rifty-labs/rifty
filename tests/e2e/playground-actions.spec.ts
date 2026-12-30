@@ -34,6 +34,17 @@ test('Export leaves a separate shell server running until its owner stops it', a
   await expect(panel).toContainText(/Terminal/);
   await page.keyboard.press('Escape');
   await expect(body).toHaveText('still running');
+  const palette = page.getByTestId('command-palette');
+  await page.keyboard.press('Control+k');
+  await palette.getByRole('textbox').fill('archive');
+  for (const row of ['Export archive', 'Import workspace archive']) {
+    const item = palette.getByRole('button', { name: row, exact: true });
+    await expect(item).toBeDisabled();
+    await expect
+      .soft(item)
+      .toHaveAccessibleDescription('Stop the server in Terminal', { timeout: 800 });
+  }
+  await page.keyboard.press('Escape');
   await page.getByTestId('terminal').click();
   await page.keyboard.press('Control+c');
   await expect(archive).toBeEnabled({ timeout: 30000 });
@@ -641,10 +652,14 @@ test('the active saved row has the same direct return action as its scratch', as
   const originalReturn = picker.getByRole('button', { name: 'Return to editor' });
   await expect(originalReturn).toBeVisible();
   const paint = (el: Element) => getComputedStyle(el).backgroundColor;
-  const secondary = await originalReturn.evaluate(paint);
+  const primary = await originalReturn.evaluate(paint);
   const save = picker.getByRole('button', { name: 'Save as project' });
-  expect.soft(await save.evaluate(paint)).toBe('rgb(199, 240, 90)');
-  expect.soft(secondary).not.toBe(await save.evaluate(paint));
+  await expect.soft(originalReturn.locator('svg')).toBeInViewport({ timeout: 750 });
+  await expect(picker.locator('footer')).toContainText('Return to editor');
+  expect.soft(await save.evaluate(paint)).toBe('rgba(0, 0, 0, 0)');
+  expect.soft(primary).not.toBe(await save.evaluate(paint));
+  await save.focus();
+  await expect(picker.locator('footer')).toContainText('Save as project');
   for (const width of [320, 390, 480, 510]) {
     await page.setViewportSize({ width, height: 740 });
     const left = (await originalReturn.boundingBox())!;
@@ -659,7 +674,8 @@ test('the active saved row has the same direct return action as its scratch', as
   await expect(saved).toBeVisible({ timeout: 60000 });
   const back = saved.getByText('Return to editor', { exact: true });
   await expect(back).toBeInViewport({ timeout: 1500 });
-  expect.soft(await back.evaluate(paint)).toBe(secondary);
+  expect.soft(await back.evaluate(paint)).toBe(primary);
+  await expect.soft(back.locator('svg')).toBeInViewport({ timeout: 750 });
   await page.setViewportSize({ width: 320, height: 740 });
   const edited = saved.locator('time');
   await expect(edited).toBeVisible();

@@ -142,8 +142,7 @@ export function projectItems(
 }
 
 export function archiveItems(
-  importBlocked: () => boolean,
-  exportBlocked: () => boolean,
+  blocked: (action: 'import' | 'export') => string | undefined,
   exportArchive: () => Promise<void>,
   chooseArchive: () => void,
 ): PaletteItem[] {
@@ -154,10 +153,12 @@ export function archiveItems(
       sectionNote: '.rifty.json',
       label: 'Export archive',
       keyword: 'download workspace archive',
-      description: 'Download a copy',
+      get description() {
+        return blocked('export') ?? 'Download this workspace';
+      },
       icon: 'file-arrow-down',
       enter: 'Export archive',
-      disabled: exportBlocked,
+      disabled: () => !!blocked('export'),
       run: () => void exportArchive(),
     },
     {
@@ -166,10 +167,10 @@ export function archiveItems(
       sectionNote: '.rifty.json',
       label: 'Import workspace archive',
       get description() {
-        return importBlocked() ? 'Requires a stopped workspace' : 'Replace workspace files';
+        return blocked('import') ?? 'Replace workspace files';
       },
       icon: 'folder-open',
-      disabled: importBlocked,
+      disabled: () => !!blocked('import'),
       run: chooseArchive,
     },
   ];

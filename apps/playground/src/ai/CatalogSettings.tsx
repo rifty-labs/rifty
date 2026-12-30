@@ -194,7 +194,7 @@ export function CatalogSettings(props: {
             }
             onClick={addModel}
           >
-            <Icon name="plus" size={15} /> Add model
+            <Icon name="plus" size={15} /> Add model <span aria-hidden="true">· Optional</span>
           </button>
         </div>
         <h3 class="rf-ai__limits-heading">Run limits</h3>
@@ -252,7 +252,7 @@ export function CatalogSettings(props: {
               ? 'Fix the catalog error to apply.'
               : !complete()
                 ? 'Enter a base URL and model ID to apply.'
-                : 'Applies this setup and starts a new chat.'}
+                : `Starts a new chat with ${selected().id}.`}
           </span>
         </div>
       </fieldset>
