@@ -214,6 +214,56 @@ test.describe('FileExplorer keeps the name being typed', () => {
     await expect(input(page)).toHaveValue('ha+');
   });
 
+  test('while an IME composition is open: Enter picks the candidate, not the name', async ({
+    page,
+  }) => {
+    await mount(page);
+    await row(page, 'main.ts').focus();
+    await page.keyboard.press('F2');
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.type('ab');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+    // Chromium on macOS: the Enter that commits the candidate reaches the page as key=Enter.
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...enter });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).toHaveValue('abに');
+    expect(await renames(page)).toEqual([]);
+
+    await cdp.send('Input.insertText', { text: 'に' });
+    await page.keyboard.type('.ts');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.held.finish());
+    await expect(row(page, 'abに.ts')).toBeVisible();
+    expect(await renames(page)).toEqual([['/workspace/main.ts', '/workspace/abに.ts']]);
+  });
+
+  test('while an IME composition is open: Escape drops the candidate, not the name', async ({
+    page,
+  }) => {
+    await mount(page);
+    await row(page, 'main.ts').focus();
+    await page.keyboard.press('F2');
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.type('ab');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...escape });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+    await expect(input(page)).toBeFocused();
+    await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await expect(input(page)).toHaveValue('ab');
+
+    await page.keyboard.press('Escape');
+    await expect(input(page)).toHaveCount(0);
+    await expect(row(page, 'main.ts')).toBeVisible();
+    expect(await renames(page)).toEqual([]);
+  });
+
   test('after an upload, without taking the focus from where the user went', async ({ page }) => {
     await mount(page);
     await typeName(page, 'main.ts', 'half');
