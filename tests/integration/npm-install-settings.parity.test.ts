@@ -16,6 +16,8 @@ beforeAll(async () => {
     plain: { '1.0.0': {}, '1.1.0': {} },
     dev: { '1.0.0': {} },
     tool: { '1.0.0': { bin: 'index.js', dependencies: { plain: '^1.0.0' } } },
+    cmd: { '1.0.0': { bin: 'index.js' }, '2.0.0': { bin: 'index.js' } },
+    holder: { '1.0.0': { dependencies: { cmd: '^1.0.0' } } },
   });
 });
 afterAll(() => both.close());
@@ -213,6 +215,41 @@ describe('package-lock=false', () => {
     }
     const [npm, ...ours] = outcomes;
     expect(npm!.installed).toEqual({});
+    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
+  });
+
+  // `holder` had a `cmd` of its own, with its command; now a link goes there.
+  it.each<[string, Files, readonly string[]]>([
+    ['the lock changed too', {}, []],
+    ['the lock is gone', {}, ['rm package-lock.json']],
+    ['only package.json changed', {}, []],
+    ['package-lock=false', OFF, []],
+    ['package-lock=false, no record', OFF, ['rm node_modules/.package-lock.json']],
+  ])('a package becomes a member: %s', ROW, async (name, settings, before) => {
+    const dependencies = { cmd: '^2.0.0', holder: '1.0.0' };
+    const edited = {
+      'package.json': manifest({ dependencies, workspaces: ['pkgs/*'] }),
+      'pkgs/holder/package.json': '{"name":"holder","version":"1.0.0"}\n',
+      ...settings,
+    };
+    const projects = [await both.npmProject()];
+    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
+    if (name === 'the lock changed too') {
+      const other = await both.npmProject();
+      await other.write(edited);
+      const { own } = await other.run('npm install --package-lock-only');
+      Object.assign(edited, { 'package-lock.json': own['package-lock.json'] });
+    }
+    const outcomes = [];
+    for (const one of projects) {
+      await one.write({ 'package.json': manifest({ dependencies }) });
+      await one.run('npm install');
+      for (const line of before) await one.run(line);
+      await one.write(edited);
+      outcomes.push(left(await one.run('npm install')));
+    }
+    const [npm, ...ours] = outcomes;
+    expect(npm!.code).toBe(0);
     for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
   });
 
