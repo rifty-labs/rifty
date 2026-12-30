@@ -784,7 +784,10 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect(await stop.boundingBox()).toEqual(before);
   const save = (await header.locator('.rf-project-save').boundingBox())!;
   const edited = (await header.locator('.rf-chip').boundingBox())!;
-  expect.soft(save.x - edited.x - edited.width).toBeGreaterThanOrEqual(8);
+  expect.soft(save.x).toBeCloseTo(edited.x + edited.width, 0);
+  const chevron = (await header.locator('.rf-chip__chev').boundingBox())!;
+  const caption = (await header.locator('.rf-save-title').boundingBox())!;
+  expect.soft(caption.x - chevron.x - chevron.width).toBeGreaterThanOrEqual(12);
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(await header.locator('.rf-cmdbar').boundingBox()).toEqual(search);

@@ -62,13 +62,9 @@ test('compact storage always states the risk and the command search stays on one
   for (const width of [1200, 1081, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width > 1080) expect((await bounds(heading)).height).toBeLessThan(20);
-    if (width === 620) {
-      await expect.soft(badge).toHaveText('This browser', { useInnerText: true, timeout: 700 });
-      await expect.soft(badge).toHaveAccessibleName(/may be cleared|persistent|unknown/i);
-    } else
-      await expect
-        .poll(() => badge.evaluate((el) => (el as HTMLElement).innerText))
-        .toMatch(/may be cleared|persistent|unknown/i);
+    const risk = /may be cleared|persistent|unknown/i;
+    await expect.soft(badge).toHaveAccessibleName(risk);
+    await expect.soft(badge).toHaveText(risk, { useInnerText: true, timeout: 700 });
     await expect
       .poll(() => badge.evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -296,7 +292,7 @@ test('compact status identifies the storage at risk and formats the language nam
     await page.setViewportSize({ width, height: 720 });
     const visible = await badge.innerText();
     if (width >= 600) {
-      expect.soft(visible).toBe('This browser');
+      expect.soft(visible).toMatch(/Files may be cleared|Persistent storage|Storage unknown/);
       await badge.click();
       const details = page.getByRole('region', { name: 'Browser details' });
       await expect(details).toContainText(/may clear|clear its site data|could not confirm/);
@@ -609,6 +605,11 @@ test('the edited scratch has a direct save action and keeps the edited file afte
       });
       expect.soft(await save.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       if (width >= 720) {
+        const caption = await bounds(save.locator('.rf-save-title'));
+        const saved = await bounds(save);
+        expect
+          .soft(Math.min(caption.left - saved.left, saved.right - caption.right))
+          .toBeGreaterThanOrEqual(7);
         const name = await bounds(project.locator('.rf-chip__name'));
         const chevron = await bounds(project.locator('.rf-chip__chev'));
         expect.soft(chevron.left - name.right).toBeGreaterThanOrEqual(6);
@@ -883,7 +884,9 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     let navWidth: number | undefined;
     for (const name of [`${verb} editor`, `${verb} preview`]) {
       await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
-      expect.soft(await storage.innerText(), String(width)).toBe('This browser');
+      expect
+        .soft(await storage.innerText(), String(width))
+        .toMatch(/Files may be cleared|Persistent storage|Storage unknown/);
       const tools = bar.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
       const files = await bounds(tools.first());
       const git = await bounds(tools.last());

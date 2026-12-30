@@ -95,7 +95,12 @@ export function PlaygroundHeader(props: {
           <strong class="rf-wordmark">rifty</strong>
         </span>
         <div class="rf-current-project">
-          <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
+          <ProjectSwitcherChip
+            name={props.name}
+            scratch={!!props.onSaveScratch}
+            dirty={props.dirty}
+            onOpen={props.onOpen}
+          />
           <Show when={!props.saveInActions}>{saveButton()}</Show>
         </div>
         <span class="rf-process">

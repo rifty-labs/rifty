@@ -173,7 +173,25 @@ export function BottomPanel(props: {
                           aria-selected={isActive()}
                           onClick={() => selectTerminal(id)}
                         >
-                          <Icon name={icon()} size={16} />
+                          <span class="rf-terminal-status">
+                            <Icon name={icon()} size={16} />
+                            <Show when={isActive() && current().lastCommand}>
+                              {(command) => (
+                                <>
+                                  <strong>Command</strong>
+                                  <span
+                                    class="rf-terminal-result"
+                                    data-ok={exit() === undefined ? undefined : exit() === 0}
+                                  >
+                                    <code>{command()}</code>
+                                    <Show when={exit() !== undefined}>
+                                      <span> · Exit {exit()}</span>
+                                    </Show>
+                                  </span>
+                                </>
+                              )}
+                            </Show>
+                          </span>
                           <span class="rf-terminal-tab__label">
                             <Show
                               when={/^Terminal (\d+)$/.exec(current().title)}
@@ -187,20 +205,6 @@ export function BottomPanel(props: {
                               )}
                             </Show>
                           </span>
-                          <Show when={isActive() && current().lastCommand}>
-                            {(command) => (
-                              <span
-                                class="rf-terminal-result"
-                                data-ok={exit() === undefined ? undefined : exit() === 0}
-                              >
-                                <strong>{current().title}</strong>
-                                <code>{command()}</code>
-                                <Show when={exit() !== undefined}>
-                                  <span> · Exit {exit()}</span>
-                                </Show>
-                              </span>
-                            )}
-                          </Show>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button

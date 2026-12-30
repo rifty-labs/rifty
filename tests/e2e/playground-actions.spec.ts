@@ -825,7 +825,9 @@ test('search keeps a useful prompt at each width and opens the palette from the 
   const search = page.locator('[data-action=open-palette]');
   await expect(search).toHaveAccessibleName('Search commands, projects, files and starters');
   await expect(search).toHaveAttribute('title', 'Search commands, projects, files and starters');
-  for (const width of [1440, 1280, 1184, 1081, 1080, 1024, 941, 940, 800, 720, 670, 620]) {
+  for (const width of [
+    1440, 1280, 1184, 1081, 1080, 1024, 941, 940, 800, 760, 720, 670, 668, 620,
+  ]) {
     await page.setViewportSize({ width, height: 768 });
     if (width >= 620 && width <= 940) {
       await expect(search.locator('svg')).toBeInViewport({ ratio: 0.99 });
@@ -844,6 +846,12 @@ test('search keeps a useful prompt at each width and opens the palette from the 
     const hint = search.locator('.rf-cmdbar__hint');
     if (width >= 800 || (width === 720 && !(await page.locator('header.rf-header a').count())))
       expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    const clipped = await hint.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width - el.getBoundingClientRect().width;
+    });
+    expect.soft(clipped, String(width)).toBeLessThanOrEqual(0);
     expect.soft(await hint.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(search).toBeInViewport({ ratio: 0.99 });
   }

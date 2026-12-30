@@ -510,7 +510,15 @@ test('model setup starts with the endpoint and preserves an unsent draft', async
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   const chat = page.getByTestId('ai-panel');
   const message = chat.getByLabel('Message', { exact: true });
+  const draft = chat.locator('.rf-ai__compose');
+  await expect(chat.getByRole('button', { name: 'Set up model' })).toBeVisible();
+  expect.soft((await draft.boundingBox())!.height).toBeLessThanOrEqual(52);
+  await expect(chat.getByText('Attach files', { exact: true })).toBeInViewport();
+  await expect
+    .soft(chat.getByRole('button', { name: 'Send', exact: true }))
+    .toBeHidden({ timeout: 700 });
   await message.fill('Show the entry point');
+  await expect(chat.getByText('Connect a model to send your draft')).toBeVisible();
   await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await chat.getByRole('button', { name: 'Set up model' }).click();
   await expect(chat.getByLabel('Edit model', { exact: true })).toBeHidden();
@@ -635,13 +643,16 @@ test('workspace actions are searchable and preview and chat open from the palett
   await archiveJump.click();
   const exportItem = palette.getByRole('button', { name: 'Export archive', exact: true });
   await expect(palette.locator('.rf-palette__item')).toHaveCount(2, { timeout: 1200 });
-  await expect(palette.getByRole('textbox')).toHaveValue('archive');
+  await expect.soft(palette.getByRole('textbox')).toHaveValue('Import & export', { timeout: 800 });
   await expect(exportItem).toBeInViewport({ ratio: 0.99 });
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({
     ratio: 0.99,
   });
   await expect(palette.getByRole('textbox')).toBeFocused();
+  await palette.getByRole('textbox').fill('archive');
+  await expect(palette.locator('.rf-palette__item')).toHaveCount(2);
+  await expect(exportItem).toHaveAttribute('data-active', 'true');
   await palette.getByRole('textbox').fill('export');
   await expect(palette.locator('footer')).toContainText('Export archive');
   await expect(palette).toContainText('.rifty.json');

@@ -74,7 +74,7 @@ export function ProjectDialogs(props: {
                 <p class="rf-dialog__body">
                   {props.sessionOnly
                     ? 'This project lasts only for this session. Export a copy before closing the tab.'
-                    : 'Your project autosaves in this browser.'}
+                    : 'Keep your work in Projects when you try another starter. It autosaves in this browser.'}
                 </p>
                 <label class="rf-dialog__label" for="rf-project-name">
                   Project name

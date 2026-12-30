@@ -1,8 +1,10 @@
 import type { Scratch } from './project-index.ts';
 
+export const SCRATCH_SUFFIX = ' scratch';
+
 /** User-facing display name for an unnamed scratch derived from its Starter. */
 export function scratchDisplayName(starterLabel: string): string {
-  return `${starterLabel} scratch`;
+  return starterLabel + SCRATCH_SUFFIX;
 }
 
 export const REPLACE_SCRATCH = 'Replace with new scratch';

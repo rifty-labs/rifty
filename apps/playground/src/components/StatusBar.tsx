@@ -196,7 +196,13 @@ export function StatusBar(props: {
         >
           <Icon name="database" size={14} />
           <Show when={!memory()}>
-            <span class="rf-status__local">This browser</span>
+            <span class="rf-status__local">
+              {props.storagePersisted === undefined
+                ? 'Storage unknown'
+                : props.storagePersisted
+                  ? 'Persistent storage'
+                  : 'Files may be cleared'}
+            </span>
           </Show>
           <span class="rf-status__durability">
             <span class="rf-status__scope">

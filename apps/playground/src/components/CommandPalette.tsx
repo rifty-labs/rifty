@@ -86,6 +86,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     for (const item of props.items) {
       if (
         q &&
+        item.section.toLowerCase() !== q &&
         !item.label.toLowerCase().includes(q) &&
         !item.hint?.toLowerCase().includes(q) &&
         !item.keyword?.includes(q)
@@ -296,12 +297,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                               class="rf-palette__archives"
                               onClick={() => {
                                 const item = first();
-                                search('archive');
+                                search(ARCHIVE_SECTION);
                                 highlight(item);
                                 inputEl?.select();
                               }}
                             >
-                              {ARCHIVE_SECTION} <Icon name="chevron-down" size={15} />
+                              <Icon name="search" size={14} /> {ARCHIVE_SECTION}
                             </button>
                           )}
                         </Show>

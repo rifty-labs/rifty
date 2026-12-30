@@ -436,6 +436,7 @@ test('archive navigation and paging leave room for the longest palette action', 
     await page.setViewportSize({ width, height: 730 });
     const edge = await palette.locator('footer>span:visible').last().boundingBox();
     await expect(jump).toBeInViewport({ ratio: 0.99 });
+    expect.soft((await jump.boundingBox())!.height).toBeGreaterThanOrEqual(24);
     expect
       .soft((await jump.boundingBox())!.x - (edge!.x + edge!.width), String(width))
       .toBeGreaterThanOrEqual(8);
@@ -801,7 +802,18 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect.soft(close.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 650 });
   expect
     .soft((await page.locator('.rf-console__head').boundingBox())!.height)
-    .toBeLessThanOrEqual(48);
+    .toBeLessThanOrEqual(40);
+  const tab = (await completedTab.locator('..').boundingBox())!;
+  const add = (await page
+    .getByRole('button', { name: 'New terminal', exact: true })
+    .boundingBox())!;
+  expect.soft(add.x - tab.x - tab.width).toBeGreaterThanOrEqual(6);
+  const label = (await completedTab.locator('.rf-terminal-tab__label').boundingBox())!;
+  const outcome = (await done.boundingBox())!;
+  expect.soft(outcome.x - label.x - label.width).toBeGreaterThanOrEqual(5);
+  expect
+    .soft(Math.abs(outcome.y + outcome.height / 2 - label.y - label.height / 2))
+    .toBeLessThan(1);
   expect
     .soft((await close.boundingBox())!.y)
     .toBeLessThan(
@@ -809,6 +821,12 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
     );
   await expect.soft(done).toHaveText(/vite.*Exit 0/, { useInnerText: true, timeout: 800 });
   await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
+  const help = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
+  await help.locator('summary').click();
+  await expect
+    .soft(help)
+    .toContainText('Use + to open another shell', { useInnerText: true, timeout: 800 });
+  await page.keyboard.press('Escape');
   await expect.soft(completedTab).toBeInViewport({ ratio: 0.99 });
   expect
     .soft((await done.boundingBox({ timeout: 900 }))?.x)

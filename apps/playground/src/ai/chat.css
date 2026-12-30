@@ -321,6 +321,40 @@
   border: none;
   line-height: 1.5;
 }
+.rf-ai__compose[data-draft="true"]:where(
+    :has(textarea:placeholder-shown):not(:has(.rf-ai__attachments span))
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-bottom: 14px;
+  & .rf-ai__attachments,
+  & .rf-ai__keys,
+  & .rf-btn {
+    display: none;
+  }
+  & textarea {
+    min-height: 44px;
+    height: 44px;
+    min-width: 0;
+    padding: 12px 0 12px 11px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  & .rf-ai__sendbar {
+    padding: 0 5px 0 0;
+  }
+  & .rf-ai__attach {
+    font: 500 12.5px / 18px var(--rf-font-sans);
+    gap: 5px;
+    white-space: nowrap;
+  }
+}
+.rf-ai__compose[data-draft="true"] .rf-btn--lime:disabled {
+  opacity: 1;
+  background: var(--rf-hover);
+  color: var(--rf-text-muted);
+}
 .rf-ai__compose textarea:focus {
   outline: none;
 }
