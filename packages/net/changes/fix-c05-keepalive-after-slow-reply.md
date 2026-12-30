@@ -1,0 +1,1 @@
+- A request sent on a keep-alive socket to the program's own server before `keepAliveTimeout` ran out, whose answer took longer than it, no longer ends the connection after that answer: the next request on the socket is served, as in Node, instead of being dropped with the client seeing EOF.

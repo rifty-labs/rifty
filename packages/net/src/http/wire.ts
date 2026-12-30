@@ -424,8 +424,11 @@ export class Wire {
         activity();
         tunnel.write(this.#tools.copy(chunk), () => resolve());
       });
-    // What arrives starts the server's wait again.
-    if (this.#due === 'next') this.#due = undefined;
+    // What arrives starts the server's wait again; a request ends it.
+    if (this.#due === 'next') {
+      this.#due = undefined;
+      clearTimeout(this.#timer);
+    }
     if (this.#due === 'fin') {
       if (this.#reset) throw this.#tools.systemError('write', 'EPIPE', -32);
       this.#reset = true;
