@@ -72,6 +72,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   listTags: 'reads',
   listRemotes: 'reads',
   lsRemote: 'reads',
+  convert: 'reads',
 };
 
 const seen = vi.hoisted(() => ({

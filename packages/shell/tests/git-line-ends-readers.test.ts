@@ -238,13 +238,13 @@ describe.each<[string, Record<string, string>, Record<string, string>]>([
   });
 
   it.each([
-    [1, 'switch', 'other'],
-    [1, 'merge', 'other'],
-    [1, 'stash', 'pop'],
-  ] as const)('is not overwritten where stash wrote the file: %i %s %s', async (code, ...args) => {
+    ['switch', 'other'],
+    ['merge', 'other'],
+    ['stash', 'pop'],
+  ])('is not overwritten where stash wrote the file: %s %s', async (...args) => {
     const { write, compare, sameFile } = await open(true);
     write('a.bat', MIXED);
-    await compare(code, ...args);
+    await compare(1, ...args);
     sameFile('a.bat');
   });
 

@@ -983,7 +983,7 @@ type ApplyAction =
   | { kind: 'delete'; filepath: string }
   | { kind: 'write'; filepath: string; content: string; exec: boolean };
 
-async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<ApplyAction[]> {
+async function planApply(g: Git, vfs: Vfs, root: string, files: PatchFile[]) {
   const seen = new Set<string>();
   const actions: ApplyAction[] = [];
   for (const file of files) {
@@ -1003,8 +1003,11 @@ async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<Ap
       throw new ApplyPathFailure(`${target}: already exists in working directory`);
     if (file.oldPath !== null && !exists)
       throw new ApplyPathFailure(`${target}: No such file or directory`);
-    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
-    const next = applyHunks(patchableText(currentBytes), file.hunks, target);
+    const raw = exists ? await vfs.readFile(abs) : new Uint8Array();
+    // A patch that says CRLF itself is meant for the file as it is.
+    const says = file.hunks.some((h) => h.lines.some((l) => l.op !== '+' && l.text.endsWith('\r')));
+    const bytes = says ? raw : await g.convert('toGit', target, raw);
+    const next = applyHunks(patchableText(bytes), file.hunks, target);
     if (file.newPath === null) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
@@ -1056,7 +1059,7 @@ async function doApply(
     assertWhitespace(await g.getConfig('apply.whitespace'));
     const patch = await readApplySource(vfs, ctx, source);
     const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
-    const actions = await planApply(vfs, root, files);
+    const actions = await planApply(g, vfs, root, files);
     if (ctx.assertPortablePaths) {
       const fs = commandFileSystem(ctx);
       await ctx.assertPortablePaths(
@@ -1073,7 +1076,9 @@ async function doApply(
         const error = await unlinkTracked(files, action.filepath, false);
         if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
-        await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
+        const blob = new TextEncoder().encode(action.content);
+        const bytes = await g.convert('toWorktree', action.filepath, blob);
+        await writeRepoFile(vfs, root, action.filepath, bytes);
         if (action.exec) await vfs.chmod(joinPath(root, action.filepath), 0o755);
       }
     }

@@ -88,6 +88,9 @@ export async function stashChanges(
   await mendStashLog(repo);
   const track = await tracksFileMode(fileFs, dir);
   const edits: Edit[] = [];
+  /** Each file written is converted as the index will have it: with the edits in. */
+  let soon: ReadonlyMap<string, Uint8Array | null> = new Map();
+  const ends = await LineEnds.open(fileFs, dir, (path) => soon.get(path));
   let staged: IndexEdits = new Map();
   const conflicts: Conflicts = new Map();
   const plan = async (path: string, target: Entry, index: boolean, mode?: number) => {
@@ -130,7 +133,9 @@ export async function stashChanges(
         // A new index entry has no HEAD deletion to overlay when missing on disk.
         const source = work ?? (base ? undefined : stage);
         if (!source) return null;
-        const blob = !matchesIndex && work ? await work.content() : undefined;
+        const bytes = !matchesIndex && work ? await work.content() : undefined;
+        const link = (await work?.mode()) === 0o120000;
+        const blob = bytes && !link ? await ends.toGit(path, bytes) : bytes;
         const oid = blob ? await git.writeBlob({ ...repo, blob }) : await source.oid();
         const mode = worktreeMode(await source.mode(), await stage?.mode(), track);
         return { path: basename(path), type: 'blob', mode: mode.toString(8), oid };
@@ -360,9 +365,7 @@ export async function stashChanges(
   }
 
   if (conflicts.size) staged.clear();
-  // Each file written is converted as the index will have it: with the edits in.
-  const soon = new Map(edits.map(({ path, target }) => [path, target?.bytes ?? null]));
-  const ends = await LineEnds.open(fileFs, dir, (path) => soon.get(path));
+  soon = new Map(edits.map(({ path, target }) => [path, target?.bytes ?? null]));
   await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
     const file = target && (target.mode === 0o100644 || target.mode === 0o100755);

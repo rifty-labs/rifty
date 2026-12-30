@@ -39,7 +39,7 @@ import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
-import { readsAsGit } from './line-ends.ts';
+import { LineEnds, readsAsGit } from './line-ends.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
@@ -181,6 +181,8 @@ export interface Git {
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
   resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
+  /** A worktree file as git stores it, or a blob as git writes the file: its line ends. */
+  convert(way: 'toGit' | 'toWorktree', path: string, bytes: Uint8Array): Promise<Uint8Array>;
   /** Paths tracked in the index. */
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
@@ -271,10 +273,8 @@ interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'c
 
 /** The facade over the fs of one operation. */
 function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
-  const carrier: OperationFs = {
-    fs: readsAsGit(disk.fs, opts.dir),
-    statusFs: () => readsAsGit(disk.statusFs(), opts.dir),
-  };
+  const carrier = readsAsGit(disk, opts.dir, 'toCompare');
+  const stored = readsAsGit(disk, opts.dir, 'toGit');
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const shownFs = shown(carrier.fs);
@@ -366,7 +366,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
     );
 
   const diskPairs = async (paths?: DiffPaths, ref?: string) => {
-    const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
+    const walkFs = shown(stored.statusFs()); // As in status, abandoned siblings can issue late reads.
     const track = await tracksFileMode(carrier.fs, dir);
     const links = await tracksLinks(carrier.fs, dir);
     return worktreePairs({ fs: walkFs, dir, track, links }, readBlob, paths, ref);
@@ -510,7 +510,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
     init: (branch) => initRepository(carrier.fs, dir, branch),
     async add(filepath, addOpts = {}) {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
-      await addPaths(carrier.statusFs(), dir, paths, addOpts.force);
+      await addPaths(stored.statusFs(), dir, paths, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
@@ -535,7 +535,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
         ...(amend ? { amend } : {}),
       });
     },
-    nextCommit: (input) => nextCommit(shownFs, dir, input),
+    nextCommit: (input) => nextCommit(shown(stored.fs), dir, input),
     makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
@@ -586,6 +586,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
       const { oid } = await git.hashBlob({ object: blob });
       return oid;
     },
+    convert: async (way, path, bytes) => (await LineEnds.open(disk.fs, dir))[way](path, bytes),
     listFiles: () => git.listFiles({ fs, dir }),
     lsFiles: (input) => lsFiles(shownFs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
