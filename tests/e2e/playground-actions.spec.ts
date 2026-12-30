@@ -31,6 +31,11 @@ test('Export leaves a separate shell server running until its owner stops it', a
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  const blocked = panel.getByRole('button', { name: 'Import archive' });
+  await expect.soft(blocked).toBeDisabled({ timeout: 800 });
+  await expect
+    .soft(blocked)
+    .toHaveAccessibleDescription('Stop the server in Terminal', { timeout: 800 });
   await expect(panel).toContainText(/Terminal/);
   await page.keyboard.press('Escape');
   await expect(body).toHaveText('still running');
@@ -49,6 +54,36 @@ test('Export leaves a separate shell server running until its owner stops it', a
   await page.keyboard.press('Control+c');
   await expect(archive).toBeEnabled({ timeout: 30000 });
   await expect(archive).toHaveAttribute('title', /Download/);
+});
+
+test('a file chooser cannot replace a workspace that started running in the meantime', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const live = page.locator('.rf-livepill');
+  await expect(live).toContainText('LIVE', { timeout: 60000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const archive = await (await download).path();
+  await page.getByRole('button', { name: 'Stop project process' }).click();
+  await expect(live).toHaveAttribute('data-state', 'stopped', { timeout: 30000 });
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  const file = page.waitForEvent('filechooser');
+  await palette.getByRole('button', { name: 'Import workspace archive', exact: true }).click();
+  const picker = await file;
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  const names = await tabs.allInnerTexts();
+  expect(names.length).toBeGreaterThan(1);
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await expect(live).toContainText('LIVE', { timeout: 60000 });
+  await picker.setFiles(archive);
+  await expect(page.locator('.rf-toast').filter({ hasText: /archive import/i })).toContainText(
+    /workspace changed/i,
+    { timeout: 5000 },
+  );
+  await expect(live).toContainText('LIVE');
+  expect(await tabs.allInnerTexts()).toEqual(names);
 });
 
 test('the header and detached preview follow the selected server with multiple live ports', async ({
@@ -725,8 +760,23 @@ test('browser details explain the archive contents and still offer a download af
   await expect(exportCopy).toBeFocused();
   const download = page.waitForEvent('download');
   await exportCopy.press('Enter');
-  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  const saved = await download;
+  expect(saved.suggestedFilename()).toMatch(/\.rifty\.json$/);
   await expect(panel).toBeHidden();
+  await page.setViewportSize({ width: 620, height: 760 });
+  await badge.press('Enter');
+  const restore = panel.getByRole('button', { name: 'Import archive' });
+  await expect(restore).toBeEnabled({ timeout: 1000 });
+  await expect(restore).toHaveAccessibleDescription(/replaces workspace files/i);
+  await exportCopy.press('Tab');
+  await expect(restore).toBeFocused();
+  const file = page.waitForEvent('filechooser');
+  await restore.press('Enter');
+  await expect(panel).toBeHidden();
+  await (await file).setFiles(await saved.path());
+  await expect(
+    page.locator('.rf-toast').filter({ hasText: 'Workspace archive imported' }),
+  ).toBeVisible({ timeout: 30000 });
 });
 
 for (const scale of [1, 1.5, 2]) {

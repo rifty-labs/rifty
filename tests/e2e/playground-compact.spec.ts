@@ -988,19 +988,16 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await expect(storage).toBeInViewport({ ratio: 0.99 });
     }
     await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
-    expect.soft(await terminal.innerText()).toBe('Terminal · Running');
+    expect.soft(await terminal.innerText()).toBe('Terminal');
     await expect(terminal.locator('svg')).toBeVisible();
     await expect(terminal.locator('svg')).toHaveCSS('color', 'rgb(91, 215, 155)');
-    const exportAction = bar.getByRole('button', { name: 'Export', exact: true });
-    await expect(exportAction).toBeInViewport({ ratio: 0.99, timeout: 800 });
-    expect.soft(await exportAction.innerText()).toBe('Export');
-    expect.soft(await exportAction.evaluate((el) => getComputedStyle(el).borderWidth)).toBe('0px');
+    // At tablet widths the storage button owns both archive actions.
+    await expect
+      .soft(bar.getByRole('button', { name: 'Export', exact: true }))
+      .toBeHidden({ timeout: 450 });
+    await expect.soft(storage).toHaveAccessibleDescription(/import and export/i, { timeout: 450 });
     expect
-      .soft(await exportAction.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .toBe('rgba(0, 0, 0, 0)');
-    await expect.soft(exportAction.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
-    expect
-      .soft((await bounds(storage)).left - (await bounds(exportAction)).right)
+      .soft((await bounds(views)).left - (await bounds(terminal)).right)
       .toBeGreaterThanOrEqual(14);
     await storage.press('Enter');
     await expect(details).toBeInViewport({ ratio: 0.99 });
@@ -1034,9 +1031,9 @@ test('storage explains archive contents at every width, including beside a toast
   const panel = bar.getByRole('region', { name: 'Browser details' });
   for (const width of [1440, 1024, 941, 800, 720, 620, 599, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
-    await expect
-      .soft(bar.getByRole('button', { name: 'Export', exact: true }))
-      .toBeInViewport({ ratio: 0.99, timeout: 500 });
+    const shortcut = bar.getByRole('button', { name: 'Export', exact: true });
+    if (width > 940) await expect.soft(shortcut).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    else await expect.soft(shortcut).toBeHidden({ timeout: 500 });
     if (width === 320) {
       await page.getByRole('button', { name: 'Share', exact: true }).click();
       await expect(page.locator('.rf-toast').filter({ hasText: /link/i })).toBeVisible();
@@ -1048,6 +1045,16 @@ test('storage explains archive contents at every width, including beside a toast
     const download = panel.getByRole('button', { name: 'Export archive' });
     await expect(download).toBeEnabled();
     await download.click({ trial: true });
+    const restore = panel.getByRole('button', { name: 'Import archive', exact: true });
+    await expect.soft(restore).toBeDisabled({ timeout: 500 });
+    await expect
+      .soft(restore)
+      .toHaveAccessibleDescription('Stop project to import', { timeout: 500 });
+    await expect.soft(restore).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    await expect
+      .soft(panel.getByText('Stop project to import', { exact: true }))
+      .toBeVisible({ timeout: 500 });
+    expect.soft(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.keyboard.press('Escape');
     await expect(badge).toBeFocused();
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

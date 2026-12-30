@@ -1139,6 +1139,11 @@ export function App(props: AppProps) {
   // The owner snapshots live files consistently (ADR-0667).
   const exportBlocked = () => !!archiveBlock('export');
 
+  function checkArchive(project: BoundProject, action: 'import' | 'export') {
+    if (bound() !== project || archiveBlock(action))
+      throw new Error(`The workspace changed before ${action}`);
+  }
+
   async function exportArchive(): Promise<void> {
     const project = bound();
     if (!project || exportBlocked()) return;
@@ -1147,8 +1152,7 @@ export function App(props: AppProps) {
         editor: project.editorTabs,
         documents: project.documents,
       });
-      if (bound() !== project || exportBlocked())
-        throw new Error('The workspace changed before export');
+      checkArchive(project, 'export');
       const json = await project.context.tools.archive.export();
       const filename = `${project.context.plan.id}.rifty.json`;
       downloadBlob(filename, new Blob([json], { type: 'application/json' }));
@@ -1159,7 +1163,8 @@ export function App(props: AppProps) {
   }
 
   function chooseArchive(): void {
-    if (archiveBlock('import')) return;
+    const project = bound();
+    if (!project || archiveBlock('import')) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.json';
@@ -1169,13 +1174,13 @@ export function App(props: AppProps) {
       void file
         .text()
         .then(async (json) => {
-          const project = bound();
-          if (project === undefined) return;
+          checkArchive(project, 'import');
           await preparePlaygroundOwnerByteOperation({
             editor: project.editorTabs,
             documents: project.documents,
             replacePaths: ['/'],
           });
+          checkArchive(project, 'import');
           await project.context.tools.archive.import(json);
           flashToast('Workspace archive imported', 'success');
         })
@@ -1752,11 +1757,11 @@ export function App(props: AppProps) {
           activeName={activeName()}
           activeStarter={activeGlyph().label}
           dirty={healthUi.persistenceAtRisk() || (storageMode() === 'memory' && store.dirty())}
+          onImport={chooseArchive}
+          importBlock={archiveBlock('import')}
           onExport={() => void exportArchive()}
           exportDisabled={exportBlocked()}
-          exportTitle={
-            !bound() || projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined
-          }
+          exportTitle={archiveBlock('export')}
           navigation={
             layout.bottomTools() && (
               <WorkspaceNavigation

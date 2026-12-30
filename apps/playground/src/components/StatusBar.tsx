@@ -51,6 +51,8 @@ export function StatusBar(props: {
   exportDisabled?: boolean;
   /** Tooltip explaining what Export does / why it is disabled. */
   exportTitle?: string;
+  onImport?(): void;
+  importBlock?: string;
   navigation?: JSX.Element;
   views?: JSX.Element;
   gitBranch?: string;
@@ -145,15 +147,7 @@ export function StatusBar(props: {
               }
               size={16}
             />
-            <span>
-              Terminal
-              <Show when={!props.terminalVisible && props.terminalStatus}>
-                <span class="rf-status__command">
-                  {' · '}
-                  {props.terminalStatus === 'running' ? 'Running' : 'Ready'}
-                </span>
-              </Show>
-            </span>
+            <span>Terminal</span>
           </button>
         </Show>
       </div>
@@ -192,7 +186,7 @@ export function StatusBar(props: {
           data-storage-badge
           aria-label={memory() ? 'Memory · Session only' : `This browser · Storage ${durability()}`}
           data-tone={storageTone()}
-          title={`Browser details${props.onExport ? ' and export' : ''} · ${storageLabel()} · ${storageTitle()}`}
+          title={`Browser details${props.onImport ? ', import and export' : props.onExport ? ' and export' : ''} · ${storageLabel()} · ${storageTitle()}`}
         >
           <Icon name="database" size={14} />
           <Show when={!memory()}>
@@ -246,11 +240,11 @@ export function StatusBar(props: {
           </Show>
           <Show when={props.onExport}>
             <p class="rf-browser-details__archive">
-              {props.exportDisabled
+              {props.exportDisabled && !props.onImport
                 ? exportTitle()
                 : 'The .rifty.json archive includes project files and Git history. It excludes node_modules.'}
             </p>
-            <div class="rf-browser-details__export">
+            <div class="rf-browser-details__actions">
               <button
                 class="rf-btn"
                 type="button"
@@ -262,7 +256,26 @@ export function StatusBar(props: {
               >
                 <Icon name="file-arrow-down" size={15} /> Export archive
               </button>
+              <Show when={props.onImport}>
+                <button
+                  class="rf-btn"
+                  type="button"
+                  disabled={!!props.importBlock}
+                  aria-describedby="rf-archive-import-hint"
+                  onClick={() => {
+                    details?.hidePopover();
+                    props.onImport?.();
+                  }}
+                >
+                  <Icon name="folder-open" size={15} /> Import archive
+                </button>
+              </Show>
             </div>
+            <Show when={props.onImport}>
+              <p id="rf-archive-import-hint" class="rf-browser-details__kind">
+                {props.importBlock ?? 'Import replaces workspace files.'}
+              </p>
+            </Show>
           </Show>
           <details class="rf-browser-details__capabilities">
             <summary>

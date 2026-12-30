@@ -849,8 +849,8 @@ test('terminal status follows the selected session until its foreground command 
       expect(await icon.locator('path').getAttribute('d')).toBe(await pulse.getAttribute('d'));
     }
     await expect(status).toHaveAccessibleName(`Toggle terminal · ${description}`);
-    const caption = visible ? 'Terminal' : running ? 'Terminal · Running' : 'Terminal · Ready';
-    await expect.soft(status).toHaveText(caption, { useInnerText: true, timeout: 650 });
+    await expect(status).toHaveAttribute('title', `Toggle terminal · ${description}`);
+    await expect.soft(status).toHaveText('Terminal', { useInnerText: true, timeout: 650 });
     if (!visible && running) await expect(icon).toHaveCSS('color', 'rgb(91, 215, 155)');
     await expect(status).toHaveAttribute('aria-pressed', String(visible));
     const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').display);
