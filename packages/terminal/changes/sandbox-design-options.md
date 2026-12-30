@@ -6,5 +6,7 @@
 - Characters keep their cell widths when the browser loads a new font
   subset after the first prompt.
 - Hiding a terminal during a layout change preserves the input cursor.
+- A host can supply a `promptHint` element beside the empty shell prompt.
+  It stays out of the terminal buffer and exported output.
 - Hosts can vary `letterSpacing` with viewport width and choose xterm's
   `cursorInactiveStyle` without changing the default appearance.

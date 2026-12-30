@@ -72,15 +72,15 @@ test('each terminal names the visible new shell control in Help', async ({ page 
 
 test.describe('touch tabs', () => {
   test.use({ hasTouch: true });
-  test('tapping an inactive type icon selects the file and its visible Close button closes it', async ({
+  test('tapping an inactive extension selects the file and its visible Close button closes it', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 800, height: 768 });
     await bootProjectFiles(page);
     const tab = page.getByRole('tab', { name: 'workspace.css', exact: true });
-    const icon = tab.locator('.rf-file-glyph');
-    await expect(icon).toBeInViewport({ ratio: 0.99 });
-    const box = (await icon.boundingBox())!;
+    const extension = tab.locator('.rf-tab__extension');
+    await expect(extension).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+    const box = (await extension.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 1200 });
     const close = tab.getByRole('button', { name: 'Close workspace.css' });
@@ -140,12 +140,7 @@ test('file and shell close marks stay legible and separated from the next file a
           const tab = icon.closest('.rf-tab');
           const next = tab?.nextElementSibling;
           const target = next
-            ? Math.min(
-                ...Array.from(
-                  next.querySelectorAll('.rf-file-glyph, .rf-tab__label'),
-                  (n) => n.getBoundingClientRect().left,
-                ),
-              )
+            ? next.querySelector('.rf-tab__label')!.getBoundingClientRect().left
             : tab
                 ?.closest('.rf-tabsbar')
                 ?.querySelector('.rf-tabs__actions')
@@ -376,6 +371,11 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     return number.getBoundingClientRect().left - el.getBoundingClientRect().left;
   });
   expect.soft(left).toBeGreaterThanOrEqual(6);
+  const wraps = editor.locator('.margin-view-overlays > div:not(:has(.line-numbers))');
+  await expect(wraps.first()).toBeVisible({ timeout: 1500 });
+  const marks = () =>
+    wraps.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node, '::before').content));
+  expect.soft((await marks()).every((mark) => mark.includes('↳'))).toBe(true);
   for (const text of [
     "const app = document.getElementById('app');",
     "throw new Error('Missing #app root');",
@@ -407,6 +407,7 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     .toBe(true);
   await handle.press('Enter');
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  expect.soft((await marks()).every((mark) => mark === 'none')).toBe(true);
   await expect.poll(() => visibleLine(21)).toBe(true);
 });
 
@@ -432,21 +433,21 @@ test('compact Split keeps the files, server and all preview actions on a single 
         const cell = item.getBoundingClientRect();
         const label = item.querySelector('.rf-tab__label')!;
         const text = label.getBoundingClientRect();
-        const glyph = item.querySelector('.rf-file-glyph')!.getBoundingClientRect();
+        const extension = item.querySelector('.rf-tab__extension')?.getBoundingClientRect();
         const close = item.querySelector('button')!.getBoundingClientRect();
         const mark = item.querySelector('button path')!.getBoundingClientRect();
         return {
           y: cell.top + cell.height / 2,
           height: cell.height,
-          icon: glyph.width,
+          extension: extension?.width ?? 0,
           tracking: getComputedStyle(label).letterSpacing,
           font: getComputedStyle(label).fontFamily,
           stretch: getComputedStyle(label).fontStretch,
           clipped: label.scrollWidth - label.clientWidth,
           start: text.left - cell.left,
           nameCenter: text.top + text.height / 2,
-          gap: Math.max(close.left - text.right, text.left - close.right),
-          markGap: Math.max(mark.left - text.right, text.left - mark.right),
+          gap: close.left - text.right,
+          markGap: mark.left - text.right,
           target: close.width,
           close: close.height,
         };
@@ -458,7 +459,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
     for (const cell of cells) {
       expect.soft(cell.y).toBeCloseTo(baseline, 0);
       expect.soft(cell.height).toBeGreaterThanOrEqual(38);
-      expect.soft(cell.icon).toBeGreaterThanOrEqual(14);
+      expect.soft(cell.extension).toBeGreaterThanOrEqual(11);
       expect.soft(cell.tracking).toBe('normal');
       expect.soft(cell.font).toMatch(/^"?Inter/);
       expect.soft(cell.stretch).toBe('100%');
@@ -478,19 +479,23 @@ test('compact Split keeps the files, server and all preview actions on a single 
     }
     await preview.getByRole('combobox', { name: 'Preview server' }).focus();
     const accent = await preview
-      .locator('.rf-preview__address')
+      .locator('.rf-preview__chrome')
       .evaluate((el) => getComputedStyle(el).boxShadow);
     expect.soft(accent).toContain('rgb(199, 240, 90)');
+    await expect
+      .soft(preview.locator('.rf-preview__address'))
+      .toHaveCSS('box-shadow', 'none', { timeout: 300 });
+    const labels = [];
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       const action = preview.getByRole('button', { name });
-      if (name === 'Copy preview URL' && width >= 779)
-        expect.soft(await action.innerText()).toBe('Copy URL');
+      labels.push(await action.innerText());
       const box = (await action.boundingBox())!;
       await expect(action).toHaveAttribute('title', name);
-      await expect(action.locator('svg')).toBeVisible();
+      if (!labels.at(-1)) await expect(action.locator('svg')).toBeVisible();
       expect.soft(box.y + box.height / 2).toBeCloseTo(baseline, 0);
       expect.soft(box.height).toBeGreaterThanOrEqual(28);
     }
+    expect.soft(labels).toEqual(width < 779 ? ['', '', ''] : ['Reload', 'Copy URL', 'New tab']);
   }
 });
 

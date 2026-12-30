@@ -4,7 +4,7 @@
  */
 import { For, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
-import { FileGlyph } from './FileGlyph.tsx';
+import { fileCategory } from '../glue/file-tree.ts';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
@@ -21,6 +21,20 @@ function PreviewTabAction(props: { ready: boolean; open(): void }) {
       <span>Preview in new tab</span>
       <Icon name="external-link" size={14} />
     </button>
+  );
+}
+
+function fileLabel(tab: EditorTab) {
+  const { title } = tab;
+  const dot = title.lastIndexOf('.');
+  if (tab.kind !== 'file' || dot <= title.lastIndexOf('/') + 1) return title;
+  return (
+    <>
+      {title.slice(0, dot)}
+      <span class="rf-tab__extension" data-cat={fileCategory(title)}>
+        {title.slice(dot)}
+      </span>
+    </>
   );
 }
 
@@ -101,7 +115,6 @@ export function EditorTabs(props: {
                 }
               }}
             >
-              <FileGlyph name={tab.path} />
               <span class="rf-tab__dot" data-dirty={tab.dirty} aria-hidden="true" />
               <Show when={persistenceAtRisk(tab)}>
                 <span
@@ -113,7 +126,7 @@ export function EditorTabs(props: {
                   !
                 </span>
               </Show>
-              <span class="rf-tab__label">{tab.title}</span>
+              <span class="rf-tab__label">{fileLabel(tab)}</span>
               <button
                 type="button"
                 class="rf-tab__close"

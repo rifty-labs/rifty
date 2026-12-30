@@ -707,7 +707,7 @@ test('a dev server clearing the terminal leaves its update at the top and input 
   await expect(rows.nth(1)).toContainText('> echo retained');
 });
 
-test('compact file glyphs stay separate from labels and the new tab action names the page', async ({
+test('compact file extensions sit inside names and the new tab action names the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -720,9 +720,13 @@ test('compact file glyphs stay separate from labels and the new tab action names
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1280, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 760 });
-    const icon = await bounds(entry.locator('.rf-file-glyph'));
+    const extension = await bounds(entry.locator('.rf-tab__extension'));
     const name = await bounds(entry.locator('.rf-tab__label'));
-    expect.soft(Math.max(name.left - icon.right, icon.left - name.right)).toBeGreaterThanOrEqual(5);
+    expect.soft(extension.left).toBeGreaterThan(name.left);
+    expect.soft(extension.right).toBeCloseTo(name.right, 0);
+    expect
+      .soft((await bounds(entry.locator('button'))).left - extension.right)
+      .toBeGreaterThanOrEqual(4);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
       expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);

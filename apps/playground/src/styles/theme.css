@@ -1126,7 +1126,7 @@ body {
     display: none;
   }
 }
-@container (min-width: 232px) and (max-width: 320px) {
+@container (min-width: 296px) and (max-width: 320px) {
   .rf-scm__row {
     padding-block: 1px;
     gap: 5px 18px;
@@ -1161,6 +1161,61 @@ body {
   .rf-scm__action svg {
     width: 12px;
     height: 12px;
+  }
+}
+@container (min-width: 232px) and (max-width: 295px) {
+  .rf-scm__row {
+    row-gap: 6px;
+    padding: 2px 0 4px;
+  }
+  .rf-scm__open {
+    flex-basis: 100%;
+    min-height: 18px;
+    padding: 0;
+    gap: 10px;
+  }
+  .rf-scm__badge {
+    width: 8px;
+  }
+  .rf-scm__path {
+    font: 510 13px / 18px var(--rf-font-sans);
+  }
+  .rf-scm__parent {
+    font: 450 12px / 18px var(--rf-font-mono);
+    color: var(--rf-text-faint);
+  }
+  .rf-scm__actions {
+    width: calc(100% - 18px);
+    grid-template-columns: auto 80px;
+    justify-content: space-between;
+  }
+  .rf-scm__action {
+    height: 27px;
+    padding-inline: 6px;
+    font-variation-settings: normal;
+  }
+  .rf-scm__action--discard {
+    border-color: transparent;
+    padding-left: 0;
+    & svg {
+      display: inline;
+      width: 12px;
+      height: 12px;
+      margin-right: 4px;
+    }
+  }
+  .rf-scm__scroll:has(.rf-scm__row:nth-child(4)) .rf-scm__row:has(.rf-scm__action:only-child) {
+    padding-block: 4px;
+    & .rf-scm__open {
+      flex-basis: max-content;
+    }
+    & .rf-scm__actions {
+      width: 80px;
+      display: flex;
+    }
+    & .rf-scm__action {
+      width: 100%;
+    }
   }
 }
 @container (max-width: 194px) {
@@ -1475,6 +1530,18 @@ body {
 }
 .rf-editor:not(:focus-within[data-cursor-moved]) .wordHighlightText {
   visibility: hidden;
+}
+/* The smallest Split keeps continuation lines at the source indent. */
+.rf-editorarea[data-full-width-console="true"]
+  .rf-editor
+  .margin-view-overlays
+  > div:not(:has(.line-numbers))::before {
+  content: "↳";
+  position: absolute;
+  left: 11px;
+  color: var(--rf-text-muted);
+  pointer-events: none;
+  font: 500 13px / 18px var(--rf-font-mono);
 }
 .rf-diff-editor {
   position: absolute;
@@ -2511,7 +2578,11 @@ button.rf-status__item:disabled {
 .rf-statusbar[data-storage-mode="memory"] .rf-status__badge {
   color: #dbbf94;
 }
-.rf-status__coi [data-coi] {
+.rf-browser-details__kind {
+  color: var(--rf-text-faint);
+  font-size: 12px;
+}
+.rf-browser-details__kind [data-coi] {
   text-transform: lowercase;
 }
 .rf-status__unsaved {

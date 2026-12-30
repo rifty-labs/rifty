@@ -25,6 +25,7 @@ import { isEditRedoKey } from './edit-redo-keys.ts';
 import { fitViewport } from './fit-viewport.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
+import { followPrompt } from './prompt-hint.ts';
 import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
 import type { TerminalStream } from './types.ts';
 
@@ -41,8 +42,9 @@ const ANSI_GREY = '\x1b[90m';
 const ANSI_DIM = '\x1b[2m';
 const ANSI_DIM_OFF = '\x1b[22m';
 const ANSI_RESET = '\x1b[0m';
-const PROMPT = `${ANSI_GREY}> ${ANSI_RESET}`;
-const PROMPT_CELLS = 2;
+const PROMPT_TEXT = '> ';
+const PROMPT = `${ANSI_GREY}${PROMPT_TEXT}${ANSI_RESET}`;
+const PROMPT_CELLS = PROMPT_TEXT.length;
 const CURSOR_RIGHT = '\x1b[C';
 const CURSOR_UP = '\x1b[A';
 const CURSOR_DOWN = '\x1b[B';
@@ -376,6 +378,8 @@ export interface RiftyTerminalOptions {
    * fresh terminal instance reprints it.
    */
   banner?: string;
+  /** Optional host decoration following the empty input prompt. */
+  promptHint?: HTMLElement;
   /** Called when xterm scrolls the viewport. */
   onViewportChange?(line: number): void;
   /** Called when command block markers are added or updated. */
@@ -416,16 +420,7 @@ export interface RiftyTerminalOptions {
   serialize?: boolean;
 }
 
-/**
- * Thin line-mode wrapper over xterm.js. Keeps history (up/down arrows),
- * echoes typed characters, emits one full line per Enter to `onInput`,
- * and emits `SIGINT` on Ctrl+C via `onSignal`.
- *
- * Framework-agnostic: knows nothing about Solid/React/etc.
- *
- * Construction does not touch the DOM — only {@link mount} does. This
- * keeps the class testable in a plain Node environment.
- */
+/** Line editing over xterm.js. Only {@link mount} needs a DOM. */
 export class RiftyTerminal {
   private readonly term: Terminal;
   private fit: ReturnType<typeof fitViewport> | null = null;
@@ -543,6 +538,16 @@ export class RiftyTerminal {
     this.term.open(element);
     this.fit = fitViewport(this.term, this.opts.letterSpacing, () => this.remeasureFontOnLoad());
     this.disposables.push(this.fit);
+    if (this.opts.promptHint) {
+      this.disposables.push(
+        followPrompt(
+          this.term,
+          this.opts.promptHint,
+          PROMPT_TEXT,
+          () => this.promptActive && !this.buffer && !this.reverseSearch && !this.suggestion,
+        ),
+      );
+    }
     this.loadWebglAddon();
     this.fit.fit();
     this.remeasureFontOnLoad();
@@ -550,9 +555,7 @@ export class RiftyTerminal {
       this.resizeObserver = new ResizeObserver(() => this.fit?.fit());
       this.resizeObserver.observe(element);
     }
-    // Onboarding banner once, before the first prompt (host owns the copy). Not
-    // reprinted on `clear`; a fresh instance reprints. writePrompt's leading
-    // `\r\n` separates it from the prompt, so the banner carries no trailing one.
+    // Print the banner once. The first prompt supplies a missing line break.
     if (this.opts.banner && !this.bannerPrinted) {
       this.term.write(this.opts.banner);
       this.atLineStart = /[\n\r]$/.test(this.opts.banner);
@@ -665,11 +668,7 @@ export class RiftyTerminal {
     return this.requireSerializeAddon().serializeAsHTML(options);
   }
 
-  /**
-   * Stable test/debug text snapshot of the terminal scrollback. Prefer this over
-   * renderer DOM internals such as `.xterm-rows`, which are absent with canvas
-   * or WebGL renderers.
-   */
+  /** Scrollback text independent of renderer (DOM, canvas or WebGL). */
   snapshotBuffer(options: TerminalSerializeOptions = { excludeModes: true }): string {
     return this.serializeText(options);
   }

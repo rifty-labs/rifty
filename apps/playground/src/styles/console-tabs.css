@@ -81,6 +81,16 @@
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__select svg {
   color: var(--rf-ok-text);
 }
+.rf-terminal__prompt-hint {
+  width: max-content;
+  white-space: nowrap;
+  color: var(--rf-text-faint);
+  font-family: var(--rf-font-sans);
+  font-size: 12px;
+  font-weight: 470;
+  pointer-events: none;
+  user-select: none;
+}
 .rf-terminal-tab__close {
   margin-left: 4px;
 }

@@ -152,7 +152,7 @@ export function BottomPanel(props: {
                             aria-selected={isActive()}
                             onClick={() => selectTerminal(id)}
                           >
-                            <Icon name="terminal" size={16} />
+                            <Icon name={isRunning() ? 'activity' : 'terminal'} size={16} />
                             <span class="rf-terminal-tab__label">{current().title}</span>
                           </button>
                           {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
@@ -245,6 +245,7 @@ export function BottomPanel(props: {
                 data-active={id === props.activeSessionId}
               >
                 <TerminalSlot
+                  running={sessionById(id)?.status === 'running'}
                   testId={id === props.activeSessionId ? 'terminal' : undefined}
                   active={id === activeTerminal()}
                   attach={(write) => props.attach(id, write)}

@@ -560,10 +560,19 @@ test('compact tabs retain file types and space on either side of the filename', 
     const strip = page.getByRole('tablist', { name: 'Open editors' });
     await expectWholeTabLabels(strip, width);
     for (const tab of await tabs.all()) {
-      const glyph = tab.locator('.rf-file-glyph');
-      await expect.soft(glyph).toBeVisible({ timeout: 250 });
-      const icon = (await glyph.boundingBox())!;
-      expect.soft(icon.x - (await tab.boundingBox())!.x, String(width)).toBeGreaterThanOrEqual(6);
+      const name = tab.locator('.rf-tab__label');
+      const extension = tab.locator('.rf-tab__extension');
+      await expect(extension).toBeVisible({ timeout: 500 });
+      expect
+        .soft(await extension.innerText())
+        .toBe((await name.innerText()).slice((await name.innerText()).lastIndexOf('.')));
+      expect
+        .soft(await extension.evaluate((n) => getComputedStyle(n).color))
+        .not.toBe(await name.evaluate((n) => getComputedStyle(n).color));
+      expect
+        .soft((await name.boundingBox())!.x - (await tab.boundingBox())!.x, String(width))
+        .toBeGreaterThanOrEqual(6);
+      await expect(tab.locator('button')).toHaveCSS('opacity', /^(1|0\.[89]\d*)$/);
       await expectFileTabClearance(tab);
     }
   }

@@ -13,9 +13,9 @@
   project action. Escape returns to the project menu button.
 - Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
-  switching starts only the selected project. Close stays to the right of the
-  filename, sharing space with the file icon on crowded tabs. Use the tab list or arrow
-  keys to reach overflow files.
+  switching starts only the selected project. Tabs color file extensions to match
+  the tree and keep Close on the right. Use the tab list or arrow keys to
+  reach overflow files.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
@@ -27,13 +27,14 @@
   you moved focus while loading.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. The status bar shows whether a
-  command is running in the selected session. Extra shells have numbered tabs.
+  command is running in the selected session. When the project owns the
+  terminal, the empty prompt points to a new shell. Extra shells have numbered tabs.
   A picker lists every session when there is no room for the whole row.
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu
   once the project stops.
-- In the default Git panel, the parent directory sits below the filename.
-  Actions move below the path when space runs out. The Commit button
+- The default Git panel puts Discard and Stage at opposite ends of a row
+  below the path. The Commit button
   and Ctrl+Enter or Cmd+Enter require staged changes and a message, with
   a hint for the next step.
 - Stop the project or run it again from the header. CLI

@@ -4,6 +4,67 @@ import { gotoHarness } from './fixtures.ts';
 // An unmounted xterm has no viewport. Its scrollLines is a no-op in Node.
 const update = '[dev] rebuilt /components/section/controls.tsx';
 
+test('empty prompt UI follows scrollback and never decorates a program prompt or saved output', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await page.addStyleTag({ path: 'apps/playground/node_modules/@xterm/xterm/css/xterm.css' });
+  const host = await page.evaluateHandle(
+    async (root) => {
+      const { RiftyTerminal } = await import(`/@fs${root}/packages/terminal/src/index.ts`);
+      const el = document.createElement('div');
+      el.style.cssText = 'width:520px;height:120px';
+      document.body.append(el);
+      const hint = document.createElement('span');
+      hint.textContent = 'Host hint';
+      const term = new RiftyTerminal({ onInput: () => {}, webgl: false, promptHint: hint });
+      term.mount(el);
+      term.write('output\n'.repeat(25));
+      return { term, el };
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  const hint = page.getByText('Host hint', { exact: true });
+  try {
+    await expect(hint).toBeVisible();
+    await host.evaluate(async ({ term }) => term.snapshotBufferSettled());
+    const copy = await host.evaluate(({ term }) => [term.serializeText(), term.serializeHtml()]);
+    for (const text of copy) {
+      expect(text).toContain('output');
+      expect(text).not.toContain('Host hint');
+    }
+    const viewport = page.locator('.xterm-viewport');
+    await viewport.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(hint).toBeHidden();
+    await viewport.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(hint).toBeVisible();
+    await host.evaluate(({ term }) => {
+      void term.executeLine('interactive', () => {
+        term.write('> ');
+        return new Promise<number>((resolve) =>
+          window.addEventListener('finish-command', () => resolve(0), { once: true }),
+        );
+      });
+    });
+    await expect(hint).toBeHidden();
+    await expect
+      .poll(() => host.evaluate(({ term }) => term.snapshotBufferSettled()))
+      .toMatch(/interactive\s+> $/);
+    await page.evaluate(() => window.dispatchEvent(new Event('finish-command')));
+    await expect(hint).toBeVisible();
+  } finally {
+    await host.evaluate(({ term, el }) => {
+      term.dispose();
+      el.remove();
+    });
+    await host.dispose();
+  }
+});
+
 test('an unmeasurable panel retains its terminal columns and the cursor inside an edit', async ({
   page,
 }) => {

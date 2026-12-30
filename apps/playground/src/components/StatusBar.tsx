@@ -163,7 +163,7 @@ export function StatusBar(props: {
       >
         <span>
           <strong>
-            <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
+            <Icon name="file-arrow-down" size={14} />
             Export
           </strong>
           <Show when={props.exportDisabled && props.onStop}>
@@ -207,7 +207,7 @@ export function StatusBar(props: {
       >
         <strong>
           <Icon name="database" size={16} />
-          {memory() ? 'Session memory' : 'Origin private file system (OPFS)'}
+          {memory() ? 'Files in this session' : 'Files in this browser'}
         </strong>
         <p>
           {memory()
@@ -222,6 +222,7 @@ export function StatusBar(props: {
           <p>{props.storageReason}</p>
         </Show>
         <Show when={!memory() && detailsOpen()}>
+          <p class="rf-browser-details__kind">Origin private file system (OPFS)</p>
           <p class="rf-browser-details__usage" aria-live="polite">
             {usage.loading ? 'Checking site storage…' : usage()}
           </p>
@@ -245,21 +246,16 @@ export function StatusBar(props: {
                 props.onExport?.();
               }}
             >
-              <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={15} /> Export
-              archive
+              <Icon name="file-arrow-down" size={15} /> Export archive
             </button>
           </div>
         </Show>
         <strong class="rf-status__coi">
           <Icon name="browser" size={16} />
-          <span>
-            Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
-          </span>
+          {props.coi ? 'Shared memory available' : 'Shared memory unavailable'}
         </strong>
-        <p>
-          {props.coi
-            ? 'This tab can use shared memory to run your project.'
-            : 'Shared memory is unavailable in this tab.'}
+        <p class="rf-browser-details__kind">
+          Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
         </p>
       </section>
     </footer>

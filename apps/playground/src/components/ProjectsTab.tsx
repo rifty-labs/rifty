@@ -278,12 +278,7 @@ export function ProjectsTab(props: {
                         }
                         onClick={() => props.onMenuAction(p.id, 'export')}
                       >
-                        <Icon
-                          name={
-                            props.archiveBlocked || props.ownerBlocked ? 'lock' : 'file-arrow-down'
-                          }
-                          size={15}
-                        />
+                        <Icon name="file-arrow-down" size={15} />
                         <span>
                           Export archive
                           <Show when={props.archiveBlocked && !props.ownerBlocked}>

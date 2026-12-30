@@ -48,6 +48,7 @@ export function TerminalPanel(props: {
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
   onLine(line: string, dims: TerminalDims): TerminalInputResult | Promise<TerminalInputResult>;
   active?: boolean;
+  running?: boolean;
   completer?: TerminalCompleter;
   onCompletionError?(error: unknown): void;
   commandItems?: () => readonly string[];
@@ -319,7 +320,14 @@ export function TerminalPanel(props: {
 
   onMount(() => {
     if (!container) return;
+    const promptHint = document.createElement('span');
+    promptHint.className = 'rf-terminal__prompt-hint';
+    promptHint.textContent = 'Project running · Open a new terminal';
+    createEffect(() => {
+      promptHint.hidden = !props.running;
+    });
     term = new RiftyTerminal({
+      promptHint,
       banner: terminalWelcomeBanner,
       onInput: (line, typeahead) => {
         lastSubmittedLine = line;

@@ -267,7 +267,7 @@ body.rf-resizing iframe {
   color: var(--rf-accent-text-2);
   box-shadow: inset 0 -2px var(--rf-accent);
 }
-.rf-pane:focus-within .rf-preview__address,
+.rf-pane:focus-within .rf-preview__chrome,
 .rf-ai:focus-within .rf-ai__head {
   box-shadow: inset 0 -2px var(--rf-accent);
 }
@@ -286,21 +286,19 @@ body.rf-resizing iframe {
   letter-spacing: -.04em;
   font: 720 11.5px / 16px var(--rf-font-sans);
 }
-.rf-file-glyph[data-cat="js"] {
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="js"] {
   color: #ead171;
 }
-.rf-file-glyph[data-cat="json"] {
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="json"] {
   color: #d4cb86;
 }
-.rf-file-glyph[data-cat="ts"],
-.rf-file-glyph[data-cat="md"],
-.rf-file-glyph[data-cat="css"] {
+:is(.rf-file-glyph, .rf-tab__extension):is([data-cat="ts"], [data-cat="md"], [data-cat="css"]) {
   color: #88baff;
 }
-.rf-file-glyph[data-cat="jsx"] {
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="jsx"] {
   color: #73d6e5;
 }
-.rf-file-glyph[data-cat="html"] {
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="html"] {
   color: #f29976;
 }
 

@@ -5,6 +5,7 @@ import {
   openShellTerminal,
   runTerminalLine,
   runTerminalLineSettled,
+  terminalBuffer,
 } from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
@@ -172,7 +173,7 @@ test('marking a file dirty never sends its neighbours to the tab picker', async 
   expect(marked).toEqual(clean);
 });
 
-test('hover trades the file icon for Close without moving the filename or its neighbours', async ({
+test('hover keeps the extension and Close visible without moving the filename or its neighbours', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
@@ -187,15 +188,16 @@ test('hover trades the file icon for Close without moving the filename or its ne
       .locator('.rf-tab__label')
       .evaluateAll((nodes) => nodes.map((item) => item.getBoundingClientRect().x));
   const before = await labels();
-  const glyph = css.locator('.rf-file-glyph');
-  await expect.soft(glyph).toHaveCSS('opacity', '1', { timeout: 750 });
-  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 750 });
-  const icon = (await glyph.boundingBox())!;
+  const extension = css.locator('.rf-tab__extension');
+  await expect(extension).toHaveText('.css', { timeout: 750 });
+  await expect.soft(close).toHaveCSS('opacity', /^(1|0\.[89]\d*)$/, { timeout: 750 });
+  const position = await close.boundingBox();
+  const type = await extension.boundingBox();
   await css.hover();
   await expect(close).toHaveCSS('opacity', '1');
-  await expect.soft(glyph).toHaveCSS('opacity', '0', { timeout: 750 });
-  const button = (await close.boundingBox())!;
-  expect.soft(button.x + button.width / 2).toBeCloseTo(icon.x + icon.width / 2, 0);
+  await expect(extension).toBeVisible();
+  expect.soft(await close.boundingBox()).toEqual(position);
+  expect.soft(await extension.boundingBox()).toEqual(type);
   expect(await labels()).toEqual(before);
   await close.click();
   await expect(css).toHaveCount(0);
@@ -348,6 +350,58 @@ test('the active file always has a discoverable close button before hover', asyn
   await expect(page.getByRole('tab', { name: /^main\.js/ })).toHaveCount(0);
 });
 
+test('the project prompt explains how to enter commands without changing terminal output', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  const term = page.getByTestId('terminal');
+  const note = term.locator('.rf-terminal__prompt-hint');
+  await expect(term).toContainText('localhost:5174', { timeout: 60000 });
+  const aligned = async () => {
+    await expect(note).toBeInViewport({ ratio: 0.99, timeout: 1800 });
+    const prompt = (await term
+      .locator('.xterm-rows > div')
+      .filter({ hasText: /^>\s*$/u })
+      .last()
+      .boundingBox())!;
+    const box = (await note.boundingBox())!;
+    expect(Math.abs(prompt.y + prompt.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
+    expect(box.x - prompt.x).toBeGreaterThan(16);
+    expect(box.x + box.width).toBeLessThanOrEqual(prompt.x + prompt.width);
+    expect(await terminalBuffer(page)).not.toContain('Project running');
+  };
+  await aligned();
+  await expect(note).toContainText('Project running');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await aligned();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await aligned();
+  await term.click();
+  await page.keyboard.insertText('echo retained');
+  await expect(note).toBeHidden();
+  await page.keyboard.press('Control+u');
+  await aligned();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// refresh\n');
+  await expect(term).toContainText('hmr update', { timeout: 30000 });
+  await page.setViewportSize({ width: 800, height: 768 });
+  await aligned();
+  await openShellTerminal(page);
+  await expect(note).toBeHidden();
+  await runTerminalLineSettled(page, 'echo shell');
+  await expect(note).toBeHidden();
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  await aligned();
+  await term.click();
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {
+    timeout: 30000,
+  });
+  await expect(note).toBeHidden();
+});
+
 test('terminal status follows the selected session until its foreground command exits', async ({
   page,
 }) => {
@@ -397,9 +451,14 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   expect.soft(filename.height).toBeLessThanOrEqual(18);
   expect.soft(filename.x - field.x).toBeGreaterThanOrEqual(18);
   const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
+  expect.soft(folder.x).toBe(field.x + 18);
+  expect.soft(folder.x + folder.width).toBeCloseTo(filename.x, 0);
   expect
-    .soft((await discard.boundingBox())!.y - folder.y - folder.height)
+    .soft((await discard.boundingBox())!.y - filename.y - filename.height)
     .toBeGreaterThanOrEqual(4);
+  const shortRow = page.locator('.rf-scm__row', { has: unstage });
+  const longRow = page.locator('.rf-scm__row', { has: stage });
+  expect.soft((await longRow.boundingBox())!.height).toBe((await shortRow.boundingBox())!.height);
   expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
   const sidebar = page.getByRole('separator', { name: 'Resize sidebar' });
   await sidebar.press('Shift+ArrowRight');
@@ -469,13 +528,14 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const first = (await discard.boundingBox())!;
   const last = (await stage.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
-  expect.soft(row.height).toBeLessThanOrEqual(36);
+  expect.soft(row.height).toBeLessThanOrEqual(58);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
-  expect.soft(first.y + first.height / 2).toEqual(filename.y + filename.height / 2);
-  expect.soft(first.x - filename.x - filename.width).toBeGreaterThanOrEqual(10);
+  expect.soft(first.y - filename.y - filename.height).toBeGreaterThanOrEqual(4);
+  expect.soft(first.x).toBe(filename.x);
   expect.soft(first.width).toBeGreaterThanOrEqual(56);
   expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
+  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(44);
+  expect.soft(last.y).toBe(first.y);
   await stage.click();
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });

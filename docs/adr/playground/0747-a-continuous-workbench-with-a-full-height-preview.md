@@ -15,9 +15,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   share a column. The page gets its own full-height column while serving.
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
-  same height as files open and close. Tab names, icons, Close and the
-  server address share a baseline. When tabs overflow, share the trailing
-  Close slot with the file icon before offering the tab list.
+  same height as files open and close. Filenames, Close and the server
+  address share a baseline. Color the extension like its icon in the tree.
+  Keep Close visible and offer a list when the tabs overflow.
 - Keep the lime mark. Inter for controls and file tabs, JetBrains Mono
   for the project switcher, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
