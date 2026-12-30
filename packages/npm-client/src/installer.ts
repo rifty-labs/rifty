@@ -50,7 +50,11 @@ import {
   packageLinkTargets,
   settlePackageBins,
 } from './installer-bin-claims.ts';
-import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
+import {
+  readExistingLockfile,
+  readUnusedLockfile,
+  writeLockfileIfChanged,
+} from './installer-lockfile-reader.ts';
 import { installScriptRefusal, isForEddy, normalizeInstallArgs } from './installer-request.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -423,7 +427,10 @@ export async function install(
     ...([opts.vfs, opts.cwd] as const),
     parseTreeRecord(record) as Lockfile | null,
   )) as Lockfile | null;
-  const before = await withoutUnlinked(opts.vfs, opts.cwd, priorLockfile);
+  // npm reads the disk. Here what has to go is known by the record, else by the lock, read or not.
+  const placedBy =
+    usesLock || recorded ? priorLockfile : await readUnusedLockfile(opts.vfs, opts.cwd);
+  const before = await withoutUnlinked(opts.vfs, opts.cwd, placedBy);
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(

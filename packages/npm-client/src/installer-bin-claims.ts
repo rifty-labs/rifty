@@ -76,7 +76,7 @@ export function installPackageBinSources(
   return sources;
 }
 
-/** The launchers an install writes, and those of the prior lock, else of npm's record, no installed
+/** The launchers an install writes, and those of the prior lock and of npm's record no installed
  * package claims now. */
 export interface SettledPackageBins {
   readonly links: readonly PackageBinClaim[];
@@ -128,7 +128,8 @@ export async function settlePackageBins(
     }
     links.push(owner);
   }
-  const removed = lockfilePackageBins(prior ?? record)
+  const removed = [prior, record]
+    .flatMap(lockfilePackageBins)
     .map(packageBinPath)
     .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
