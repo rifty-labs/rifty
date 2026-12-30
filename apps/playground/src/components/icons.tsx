@@ -58,6 +58,7 @@ export type IconName =
   | 'file-output'
   | 'external-link'
   | 'x'
+  | 'octagon-x'
   | 'folder'
   | 'folder-open'
   | 'file'
@@ -87,6 +88,7 @@ export type IconName =
 
 /** Path data (Lucide, ISC). */
 const PATHS: Record<IconName, string> = {
+  'octagon-x': 'M8 2.75H16L21.25 8V16L16 21.25H8L2.75 16V8Z M9 9l6 6 M15 9l-6 6',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20Z',
   attach:
     'm20 11-8.8 8.8a5.7 5.7 0 0 1-8-8l9.4-9.4a4 4 0 0 1 5.6 5.6l-9.4 9.4a2.1 2.1 0 0 1-3-3l8.8-8.8',

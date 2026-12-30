@@ -522,12 +522,14 @@ export function TerminalPanel(props: {
             <span>Interrupt the current command</span>
             <strong>
               <Icon name="stop" size={13} />
-              Stop
+              <span>
+                Stop<span class="rf-stop__project"> project</span>
+              </span>
             </strong>
             <span>Stop the project and keep its terminal</span>
             <strong>
-              <Icon name="x" size={15} />
-              Close &amp; stop
+              <Icon name="octagon-x" size={16} />
+              Close tab
             </strong>
             <span>Close the terminal and stop its command</span>
           </div>

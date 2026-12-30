@@ -30,7 +30,7 @@ test('Export leaves a separate shell server running until its owner stops it', a
   await expect(archive).toHaveAttribute('title', /Terminal/);
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
-  await expect(panel.getByRole('button', { name: 'Download archive' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Export archive' })).toBeDisabled();
   await expect(panel).toContainText(/Terminal/);
   await page.keyboard.press('Escape');
   await expect(body).toHaveText('still running');
@@ -118,7 +118,7 @@ test('the compact port and preview link stay legible with browser details a keyp
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel).toBeInViewport({ ratio: 0.99 });
   await expect.soft(panel).toContainText(/Site storage · [1-9]/i, { timeout: 2000 });
-  const download = panel.getByRole('button', { name: 'Download archive' });
+  const download = panel.getByRole('button', { name: 'Export archive' });
   await expect(download).toBeEnabled();
   await expect(download).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press('ControlOrMeta+KeyK');
@@ -632,9 +632,13 @@ test('browser details explain the archive contents and still offer a download af
   });
   const badge = page.locator('[data-storage-badge]');
   const panel = page.getByRole('region', { name: 'Browser details' });
-  const exportCopy = panel.getByRole('button', { name: 'Download archive' });
+  const exportCopy = panel.getByRole('button', { name: 'Export archive' });
   await badge.click();
   await expect(exportCopy).toBeEnabled({ timeout: 1500 });
+  await expect(panel).toContainText('.rifty.json');
+  expect
+    .soft((await page.locator('.rf-status__export').boundingBox())!.height)
+    .toBeGreaterThanOrEqual(24);
   await expect(panel).toContainText(/Git history/);
   await expect(panel).toContainText(/node_modules/);
   await page.keyboard.press('Escape');
@@ -754,7 +758,7 @@ test('a running project can be exported from browser details without stopping', 
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
-  const archive = panel.getByRole('button', { name: 'Download archive' });
+  const archive = panel.getByRole('button', { name: 'Export archive' });
   await expect(archive).toBeEnabled({ timeout: 30000 });
   const file = page.waitForEvent('download');
   await archive.click();

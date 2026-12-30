@@ -19,8 +19,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   address share a baseline. Color the extension like its icon in the tree.
   Keep Close visible on all tabs. Offer a list when the tabs overflow.
   Show the selected port beside the new tab action when the page is hidden.
-- A cut in the lime diamond forms a prompt. Inter for controls and file
-  tabs, JetBrains Mono for the project name, code and terminal.
+- A cut in the lime diamond forms a prompt. Inter for controls, project names
+  and file tabs, JetBrains Mono for code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px keep one project
@@ -46,6 +46,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   CLI projects give their output more space until the user resizes the terminal.
   Keep status and Run or Stop by the project name. Center desktop search
   with preview controls. CLI uses that space for search and Save.
+- Stop keeps the primary terminal. Closing a busy tab hangs up its command.
+  Use a distinct close icon with a warning on hover or keyboard focus.
+  Put the last command and exit code on their own tab in a tall, narrow console.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.

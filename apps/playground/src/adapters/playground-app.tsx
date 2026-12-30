@@ -1668,6 +1668,7 @@ export function App(props: AppProps) {
               maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}
               sessions={sessions()}
+              projectSessionId={primaryTab()?.id}
               activeSessionId={activeSessionId()}
               terminalReveal={terminalReveal()}
               onToggleCollapse={layout.toggleConsole}

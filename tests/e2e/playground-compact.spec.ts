@@ -62,9 +62,13 @@ test('compact storage always states the risk and the command search stays on one
   for (const width of [1200, 1081, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width > 1080) expect((await bounds(heading)).height).toBeLessThan(20);
-    await expect
-      .poll(() => badge.evaluate((el) => (el as HTMLElement).innerText))
-      .toMatch(/may be cleared|persistent|unknown/i);
+    if (width === 620) {
+      await expect.soft(badge).toHaveText('This browser', { useInnerText: true, timeout: 700 });
+      await expect.soft(badge).toHaveAccessibleName(/may be cleared|persistent|unknown/i);
+    } else
+      await expect
+        .poll(() => badge.evaluate((el) => (el as HTMLElement).innerText))
+        .toMatch(/may be cleared|persistent|unknown/i);
     await expect
       .poll(() => badge.evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -213,7 +217,11 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect
       .soft(await page.locator('.rf-chip__name').evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBe(0);
+    const actions = await bounds(page.locator('.rf-header__actions'));
     const run = await bounds(control);
+    expect
+      .soft(Math.abs(actions.left - search.right - (search.left - run.right)), String(width))
+      .toBeLessThanOrEqual(2);
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
@@ -287,7 +295,13 @@ test('compact status identifies the storage at risk and formats the language nam
   for (const width of [700, 620, 540, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     const visible = await badge.innerText();
-    expect.soft(visible).toMatch(/storage.*(?:may be cleared|persistent|unknown)/i);
+    if (width >= 600) {
+      expect.soft(visible).toBe('This browser');
+      await badge.click();
+      const details = page.getByRole('region', { name: 'Browser details' });
+      await expect(details).toContainText(/may clear|clear its site data|could not confirm/);
+      await page.keyboard.press('Escape');
+    } else expect.soft(visible).toMatch(/storage.*(?:may be cleared|persistent|unknown)/i);
     expect(await badge.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await expect(badge).toBeInViewport({ ratio: 0.99 });
   }
@@ -850,7 +864,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
   const bar = page.locator('.rf-statusbar');
   const storage = bar.locator('[data-storage-badge]');
   const details = bar.getByRole('region', { name: 'Browser details' });
-  const archive = details.getByRole('button', { name: 'Download archive' });
+  const archive = details.getByRole('button', { name: 'Export archive' });
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -864,9 +878,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     let navWidth: number | undefined;
     for (const name of [`${verb} editor`, `${verb} preview`]) {
       await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
-      expect
-        .soft(await storage.innerText(), String(width))
-        .toMatch(/^Storage (may be cleared|persistent|status unknown)$/);
+      expect.soft(await storage.innerText(), String(width)).toBe('This browser');
       const tools = bar.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
       const files = await bounds(tools.first());
       const git = await bounds(tools.last());
@@ -902,9 +914,10 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     const exportAction = bar.getByRole('button', { name: 'Export', exact: true });
     await expect(exportAction).toBeInViewport({ ratio: 0.99, timeout: 800 });
     expect.soft(await exportAction.innerText()).toBe('Export');
+    await expect.soft(exportAction.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
     expect
       .soft((await bounds(storage)).left - (await bounds(exportAction)).right)
-      .toBeGreaterThanOrEqual(8);
+      .toBeGreaterThanOrEqual(14);
     await storage.press('Enter');
     await expect(details).toBeInViewport({ ratio: 0.99 });
     await expect(details).toContainText(/Git history/);
@@ -948,7 +961,7 @@ test('storage explains archive contents at every width, including beside a toast
     await badge.press('Enter');
     await expect(panel).toBeInViewport({ ratio: 0.99 });
     await expect(panel).toContainText(/Git history/);
-    const download = panel.getByRole('button', { name: 'Download archive' });
+    const download = panel.getByRole('button', { name: 'Export archive' });
     await expect(download).toBeEnabled();
     await download.click({ trial: true });
     await page.keyboard.press('Escape');

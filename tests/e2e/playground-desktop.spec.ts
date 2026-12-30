@@ -630,11 +630,19 @@ test('workspace actions are searchable and preview and chat open from the palett
   const palette = page.getByTestId('command-palette');
   await page.keyboard.press('Control+k');
   await expect(palette.getByRole('button', { name: /Share link/ })).toBeInViewport();
-  await expect
-    .soft(palette.getByText(/Type .export. to download/))
-    .toBeInViewport({ ratio: 0.99, timeout: 600 });
-  await palette.getByRole('textbox').fill('export');
+  const archiveJump = palette.getByRole('button', { name: 'Import & export' });
+  await expect(archiveJump).toBeInViewport({ ratio: 0.99, timeout: 900 });
+  await archiveJump.click();
   const exportItem = palette.getByRole('button', { name: /Download workspace archive/ });
+  await expect(exportItem).toBeInViewport({ ratio: 0.99 });
+  await expect(exportItem).toHaveAttribute('data-active', 'true');
+  await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({
+    ratio: 0.99,
+  });
+  await expect(palette.getByRole('textbox')).toBeFocused();
+  await palette.getByRole('textbox').fill('export');
+  await expect(palette.locator('footer')).toContainText('Export archive');
+  await expect(palette).toContainText('.rifty.json');
   await expect(exportItem).toBeEnabled();
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   const download = page.waitForEvent('download');
@@ -666,7 +674,7 @@ test('the status bar explains storage and live export, including narrow screens'
     .soft(bar.getByRole('button', { name: 'Export', exact: true }))
     .toHaveAttribute('title', /Download/, { timeout: 700 });
   await bar.locator('[data-storage-badge]').click();
-  await expect(bar.getByRole('button', { name: 'Download archive' })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: 'Export archive' })).toBeEnabled();
   await expect(bar.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(

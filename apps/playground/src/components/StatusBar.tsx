@@ -190,11 +190,15 @@ export function StatusBar(props: {
           popovertarget="rf-browser-details"
           class="rf-status__item rf-status__badge"
           data-storage-badge
+          aria-label={memory() ? 'Memory · Session only' : `This browser · Storage ${durability()}`}
           data-tone={storageTone()}
           title={`Browser details${props.onExport ? ' and export' : ''} · ${storageLabel()} · ${storageTitle()}`}
         >
           <Icon name="database" size={14} />
-          <span>
+          <Show when={!memory()}>
+            <span class="rf-status__local">This browser</span>
+          </Show>
+          <span class="rf-status__durability">
             <span class="rf-status__scope">
               <Show when={!memory()} fallback="Memory">
                 <span class="rf-status__browser">Browser </span>storage
@@ -238,7 +242,7 @@ export function StatusBar(props: {
             <p class="rf-browser-details__archive">
               {props.exportDisabled
                 ? exportTitle()
-                : 'Your archive includes project files and Git history. It excludes node_modules.'}
+                : 'The .rifty.json archive includes project files and Git history. It excludes node_modules.'}
             </p>
             <div class="rf-browser-details__export">
               <button
@@ -250,7 +254,7 @@ export function StatusBar(props: {
                   props.onExport?.();
                 }}
               >
-                <Icon name="file-arrow-down" size={15} /> Download archive
+                <Icon name="file-arrow-down" size={15} /> Export archive
               </button>
             </div>
           </Show>

@@ -26,6 +26,7 @@ export function BottomPanel(props: {
   maximized?: boolean;
   sessions: readonly TerminalSessionSnapshot[];
   activeSessionId: string;
+  projectSessionId?: string;
   terminalReveal?: { readonly focusId?: string };
   onToggleCollapse(): void;
   onSelectSession(id: string): void;
@@ -150,6 +151,7 @@ export function BottomPanel(props: {
                       <div
                         class="rf-terminal-tab"
                         data-active={isActive()}
+                        data-project={id === props.projectSessionId}
                         data-running={isRunning()}
                       >
                         <button
@@ -179,19 +181,25 @@ export function BottomPanel(props: {
                             >
                               {(match) => (
                                 <>
-                                  <span class="rf-terminal-tab__prefix">
-                                    Term<span>inal</span>{' '}
-                                  </span>
+                                  <span class="rf-terminal-tab__prefix">Terminal </span>
                                   {match()[1]}
                                 </>
                               )}
                             </Show>
-                            <Show when={isRunning() && current().lastCommand}>
-                              {(command) => (
-                                <span class="rf-terminal-tab__command"> · {command()}</span>
-                              )}
-                            </Show>
                           </span>
+                          <Show when={isActive() && current().lastCommand}>
+                            {(command) => (
+                              <span
+                                class="rf-terminal-result"
+                                data-ok={exit() === undefined ? undefined : exit() === 0}
+                              >
+                                <code>{command()}</code>
+                                <Show when={exit() !== undefined}>
+                                  <span> · Exit {exit()}</span>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button
@@ -213,10 +221,7 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name="x" size={16} />
-                          <Show when={isRunning()}>
-                            <span>Close &amp; stop</span>
-                          </Show>
+                          <Icon name={isRunning() ? 'octagon-x' : 'x'} size={16} />
                         </button>
                       </div>
                     )}
@@ -244,26 +249,6 @@ export function BottomPanel(props: {
               </span>
               <Icon name="chevron-down" size={15} />
             </span>
-            <Show when={sessionById(activeTerminal() ?? '')}>
-              {(shell) => (
-                <span
-                  class="rf-terminal-result"
-                  data-ok={
-                    shell().status === 'idle' && shell().exitCode !== undefined
-                      ? shell().exitCode === 0
-                      : undefined
-                  }
-                >
-                  <strong>{shell().title}</strong>
-                  <Show when={shell().lastCommand}>
-                    <code>{shell().lastCommand}</code>
-                    <Show when={shell().status === 'idle' && shell().exitCode !== undefined}>
-                      <span> · Exit {shell().exitCode}</span>
-                    </Show>
-                  </Show>
-                </span>
-              )}
-            </Show>
           </Show>
           <button
             type="button"
@@ -297,7 +282,8 @@ export function BottomPanel(props: {
       </div>
       <div class="rf-console__body">
         <span aria-hidden="true" class="rf-terminal-close-hint">
-          Closing this terminal stops its command.
+          <strong>Close this terminal and stop its command</strong>
+          <span>Use Stop in the header to keep the terminal open.</span>
         </span>
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +
             the live attach); only its visibility toggles. The Problems body is

@@ -43,10 +43,16 @@ test('shell help names the New terminal action and fits alongside the running pa
       .soft(body)
       .toContainText('Stop other servers in their own terminals.', { timeout: 600 });
     const actionName = page.locator('.rf-terminal-tab__close').first();
-    await expect.soft(keys.locator('strong').last()).toHaveText('Close & stop', { timeout: 450 });
-    await expect(actionName).toHaveText('Close & stop', { useInnerText: true });
+    await expect.soft(keys.locator('strong').last()).toHaveText('Close tab', { timeout: 450 });
+    const stop = page.locator('.rf-header .rf-stop');
+    expect.soft(await keys.locator('strong').first().innerText()).toBe(await stop.innerText());
+    expect.soft(await actionName.innerText()).toBe('');
     await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-    await expect.soft(actionName).not.toHaveCSS('box-shadow', 'none', { timeout: 600 });
+    const icon = actionName.locator('svg path');
+    await expect.soft(icon).toBeVisible({ timeout: 600 });
+    expect
+      .soft(await keys.locator('strong').last().locator('svg path').getAttribute('d'))
+      .toBe(await icon.getAttribute('d'));
     for (const title of await keys.locator('strong').all()) {
       const offset = await title.evaluate((el) => {
         const box = el.getBoundingClientRect();
@@ -946,7 +952,7 @@ test('the direct Export action leaves the storage menu in place', async ({ page 
   const direct = (await action.boundingBox())!;
   await badge.click();
   const info = page.getByRole('region', { name: 'Browser details' });
-  await expect(info.getByRole('button', { name: 'Download archive' })).toBeEnabled();
+  await expect(info.getByRole('button', { name: 'Export archive' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop project process', exact: true }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {

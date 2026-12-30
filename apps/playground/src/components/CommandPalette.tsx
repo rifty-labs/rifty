@@ -66,6 +66,7 @@ export function CommandPalette(props: PaletteProps) {
   );
 }
 
+export const ARCHIVE_SECTION = 'Import & export';
 export const COMMAND_SEARCH = 'Search commands, projects, files and starters';
 
 function OpenPalette(props: Omit<PaletteProps, 'open'>) {
@@ -101,6 +102,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   });
   const active = () => matches().items[cursor()];
   const isActive = createSelector(active);
+  const archive = () => !query().trim() && matches().groups.get(ARCHIVE_SECTION)?.[0];
 
   function search(value: string) {
     batch(() => {
@@ -286,14 +288,31 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                     </For>
                     {/* Make paging reachable by Tab before the long file and starter lists. */}
                     <Show when={index() === 0}>
-                      <button
-                        type="button"
-                        class="rf-palette__more"
-                        onClick={moreResults}
-                        title="Next page of results (Page Down)"
-                      >
-                        More results <Icon name="chevron-down" size={15} />
-                      </button>
+                      <div class="rf-palette__paging">
+                        <Show when={archive()}>
+                          {(first) => (
+                            <button
+                              type="button"
+                              class="rf-palette__archives"
+                              onClick={() => {
+                                highlight(first());
+                                inputEl?.focus({ preventScroll: true });
+                                if (listEl) listEl.scrollTop = listEl.scrollHeight;
+                              }}
+                            >
+                              {ARCHIVE_SECTION} <Icon name="chevron-down" size={15} />
+                            </button>
+                          )}
+                        </Show>
+                        <button
+                          type="button"
+                          class="rf-palette__more"
+                          onClick={moreResults}
+                          title="Next page of results (Page Down)"
+                        >
+                          More results <Icon name="chevron-down" size={15} />
+                        </button>
+                      </div>
                     </Show>
                   </>
                 )}

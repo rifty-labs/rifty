@@ -417,6 +417,34 @@ test('the palette footer leaves the last visible result uncovered', async ({ pag
   await expect(palette.locator('.rf-palette__item[data-active=true]')).toBeInViewport();
 });
 
+test('archive navigation and paging leave room for the longest palette action', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  const input = palette.getByRole('textbox');
+  const jump = palette.getByRole('button', { name: 'Import & export' });
+  await page.evaluate(() => document.fonts.ready);
+  for (let i = 0; i < 36; i++) {
+    if (await palette.locator('[data-active=true].rf-starters__card').count()) break;
+    await input.press('ArrowDown');
+  }
+  await expect(palette.locator('[data-active=true].rf-starters__card')).toBeInViewport();
+  await expect(palette.locator('footer')).toContainText('Replace with new scratch');
+  for (const width of [511, 620, 641, 651, 720, 760, 800, 1280]) {
+    await page.setViewportSize({ width, height: 730 });
+    const edge = await palette.locator('footer>span:visible').last().boundingBox();
+    await expect(jump).toBeInViewport({ ratio: 0.99 });
+    expect
+      .soft((await jump.boundingBox())!.x - (edge!.x + edge!.width), String(width))
+      .toBeGreaterThanOrEqual(8);
+  }
+  await jump.press('Enter');
+  await expect(palette.locator('[data-active=true]')).toHaveText('Download workspace archive');
+  await expect(input).toBeFocused();
+});
+
 test('moving through editor tabs leaves every click target in place', async ({ page }) => {
   await bootProjectFiles(page);
   await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
@@ -727,10 +755,23 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
     name: 'Close Project and stop its running command',
     exact: true,
   });
-  const done = page.locator('.rf-terminal-result');
-  await expect.soft(close).toHaveText('Close & stop', { useInnerText: true, timeout: 650 });
+  const completedTab = page.getByRole('tab', { name: 'Terminal 1', exact: true });
+  const done = completedTab.locator('.rf-terminal-result');
+  await expect.soft(close.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 650 });
+  expect
+    .soft((await page.locator('.rf-console__head').boundingBox())!.height)
+    .toBeLessThanOrEqual(48);
+  expect
+    .soft((await close.boundingBox())!.y)
+    .toBeLessThan(
+      (await completedTab.boundingBox())!.y + (await completedTab.boundingBox())!.height,
+    );
   await expect.soft(done).toHaveText(/vite.*Exit 0/, { useInnerText: true, timeout: 800 });
   await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
+  await expect.soft(completedTab).toBeInViewport({ ratio: 0.99 });
+  expect
+    .soft((await done.boundingBox({ timeout: 900 }))?.x)
+    .toBeGreaterThanOrEqual((await completedTab.boundingBox())!.x);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
   await expect.soft(rows.first()).toHaveCSS('font-size', '13px', { timeout: 1000 });
@@ -914,8 +955,8 @@ test('both download actions are keyboard accessible while running and after stop
   await expect.soft(badge).toBeFocused({ timeout: 500 });
   await badge.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(footer.getByRole('button', { name: 'Download archive' })).toBeFocused();
-  await expect(footer.getByRole('button', { name: 'Download archive' })).toBeEnabled();
+  await expect(footer.getByRole('button', { name: 'Export archive' })).toBeFocused();
+  await expect(footer.getByRole('button', { name: 'Export archive' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(badge).toBeFocused();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE');

@@ -1,4 +1,4 @@
-import type { PaletteItem } from '../components/CommandPalette.tsx';
+import { ARCHIVE_SECTION, type PaletteItem } from '../components/CommandPalette.tsx';
 import { starterGroups } from '../components/StartersTab.tsx';
 import { projectFileName } from '../glue/download.ts';
 import { scratchDisplayName, starterAction } from '../glue/project-display-name.ts';
@@ -94,7 +94,6 @@ export function projectChooserItem(open: () => void): PaletteItem {
   return {
     id: 'act:open-project',
     section: 'Commands',
-    sectionNote: 'Type “export” to download files',
     label: 'Open project…',
     hint: 'Saved projects and starters',
     icon: 'folder-open',
@@ -151,17 +150,19 @@ export function archiveItems(
   return [
     {
       id: 'act:export-workspace',
-      section: 'Workspace',
+      section: ARCHIVE_SECTION,
+      sectionNote: '.rifty.json',
       label: 'Download workspace archive',
       keyword: 'export',
       icon: 'file-arrow-down',
-      enter: 'Download',
+      enter: 'Export archive',
       disabled: exportBlocked,
       run: () => void exportArchive(),
     },
     {
       id: 'act:import-workspace',
-      section: 'Workspace',
+      section: ARCHIVE_SECTION,
+      sectionNote: '.rifty.json',
       label: 'Import workspace archive',
       icon: 'folder-open',
       disabled: importBlocked,
