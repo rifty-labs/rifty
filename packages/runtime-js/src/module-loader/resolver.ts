@@ -12,6 +12,7 @@ import {
   ERR_PACKAGE_NOT_FOUND,
   ERR_UNSUPPORTED_DIR_IMPORT,
   type Requirer,
+  mainNotFound,
   requireNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
@@ -217,7 +218,7 @@ export function createResolver(
     const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
     const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
     if (opts.exact && isAbsolute(specifier)) {
-      if (vfs.statSyncOrNull(specifier)?.isFile) return fileTarget(specifier, opts.esm);
+      if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
@@ -320,7 +321,9 @@ export function createResolver(
     const url = importUrl(specifier, opts.fromFile, marked ? dirOf(opts.fromFile) : undefined);
     const suffix = url.search + url.hash;
     try {
-      const found = resolveFile(fileURLToPathPosix(url), opts, true);
+      // A path's URL names its file alone: no suffix or index tried (Node `finalizeResolution`).
+      const at = marked ? { ...opts, exact: true } : opts;
+      const found = resolveFile(fileURLToPathPosix(url), at, true);
       return suffix === '' ? found : { ...found, suffix };
     } catch (error) {
       const missing = error as { url?: string };
@@ -664,6 +667,12 @@ function resolveBareSpecifier(
     if (candidateStat?.isDirectory) {
       const directory = resolveAsDirectory(vfs, pkgCache, candidate, order);
       if (directory !== null) return directory;
+      // A `main` that names no file ends the search (Node `tryPackage`, `legacyMainResolve`).
+      const pkgPath = joinPath(candidate, 'package.json');
+      const pkg = vfs.existsSync(pkgPath) ? readPackageJson(vfs, pkgCache, pkgPath) : {};
+      const main = pickMainEntry(pkg, order.useModuleField);
+      if (main && esm) return null;
+      if (main) throw mainNotFound(joinPath(candidate, main), candidate, specifier);
     }
   }
   return null;
@@ -765,7 +774,7 @@ function noTarget(vfs: ModuleTree, path: string, specifier: string, from: string
     : importFindsNone(path, from, path.endsWith('/') || vfs.statSyncOrNull(path)?.isDirectory);
 }
 
-/** Package-map targets are URLs, not legacy file-or-directory specifiers. */
+/** A URL (a package-map target, an `import` URL): its file, never a legacy file-or-directory guess. */
 function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
   const isFile = !targetPath.endsWith('/') && vfs.statSyncOrNull(targetPath)?.isFile;
   return isFile ? targetPath : null;
@@ -937,7 +946,7 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
 }
 
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
-  if (pkg.main) return pkg.main;
+  if (pkg.main) return typeof pkg.main === 'string' ? pkg.main : null;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
 }
