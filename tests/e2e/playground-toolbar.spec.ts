@@ -839,10 +839,17 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
     await expect(chat).toHaveAttribute('data-status', 'loading');
     await expect(chat).toBeVisible();
     await aligned();
+    const frame = await chat.elementHandle();
+    const loading = await frame.boundingBox();
+    release();
+    await expect(chat.getByLabel('Message', { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(await frame.evaluate((el) => el.isConnected)).toBe(true);
+    expect(await frame.boundingBox()).toEqual(loading);
+    await expect(chat).toHaveAttribute('data-status', 'idle');
+    await expect(chat).not.toHaveAttribute('aria-busy');
   } finally {
     release();
   }
-  await expect(chat.getByLabel('Message', { exact: true })).toBeVisible({ timeout: 30_000 });
   await aligned();
   await last.click();
   await expect(last).toHaveAttribute('aria-selected', 'true');

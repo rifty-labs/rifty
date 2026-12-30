@@ -4,6 +4,7 @@ import {
   type AgentSession,
   type AgentSessionEvent,
   type AgentTrace,
+  type AgentTranscript,
   type AgentTranscriptItem,
   createAgentSession,
   createAgentTranscript,
@@ -102,6 +103,7 @@ export function AiChatPanel(
   props: PlaygroundAgentOptions & {
     readonly openedFrom: Element | null;
     readonly onClose: () => void;
+    onStatus(status: AgentTranscript['status'] | 'load-failed'): void;
     onFileChanged(kind: 'create' | 'edit'): void;
   },
 ) {
@@ -112,6 +114,7 @@ export function AiChatPanel(
   const [localError, setLocalError] = createSignal(false);
   const items = () => transcript.items;
   const status = () => (localError() ? 'error' : transcript.status);
+  createEffect(() => props.onStatus(status()));
   const clearTranscript = () => {
     setLocalError(false);
     setTranscript(reconcile(createAgentTranscript(), { key: 'id' }));
@@ -375,12 +378,7 @@ export function AiChatPanel(
   });
 
   return (
-    <section
-      class="rf-ai rf-card"
-      data-testid="ai-panel"
-      data-status={status()}
-      aria-label="AI agent chat"
-    >
+    <>
       <header class="rf-ai__head">
         <div>
           <strong>{settingsOpen() ? 'Model settings' : 'Chat'}</strong>
@@ -686,6 +684,6 @@ export function AiChatPanel(
             : 'Connect a model to send your draft'}
         </small>
       </form>
-    </section>
+    </>
   );
 }
