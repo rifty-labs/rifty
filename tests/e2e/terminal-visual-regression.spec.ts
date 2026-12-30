@@ -252,17 +252,20 @@ test.describe('Terminal visual regressions', () => {
       .toMatch(/hmr update.*main\.js/);
     await expect(page.locator('.rf-toast')).toHaveCount(0);
     await page.getByRole('button', { name: '+chat', exact: true }).click();
-    const hint = page.getByTestId('ai-panel').getByText('Connect to send', { exact: true });
-    await expect(hint).toBeVisible();
+    const panel = page.getByTestId('ai-panel');
+    const hint = panel.getByText('Connect a model to send', { exact: true });
     // The xterm decoration ignores pointer events, so visibility and hit testing miss this.
-    const image = parseRgbaPng(await hint.screenshot({ scale: 'css' }));
-    let ink = 0;
-    for (let x = image.width - 86; x < image.width - 24; x++) {
-      for (let y = 0; y < image.height; y++) {
-        if (colorAt(image, x, y)[1] > 100) ink++;
+    for (const label of [hint, panel.getByRole('button', { name: 'Send', exact: true })]) {
+      await expect(label).toBeVisible();
+      const image = parseRgbaPng(await label.screenshot({ scale: 'css' }));
+      let ink = 0;
+      for (let x = Math.max(0, image.width - 86); x < image.width - 12; x++) {
+        for (let y = 0; y < image.height; y++) {
+          if (colorAt(image, x, y)[1] > 100) ink++;
+        }
       }
+      expect(ink).toBeGreaterThan(30);
     }
-    expect(ink).toBeGreaterThan(30);
   });
 
   test('command status never paints over the first text cell', async ({ page }) => {

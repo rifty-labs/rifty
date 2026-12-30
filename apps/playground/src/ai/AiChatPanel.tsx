@@ -692,9 +692,7 @@ export function AiChatPanel(
         <small id="rf-send-hint" class="rf-ai__keys">
           {settings().model
             ? 'Enter to send · Shift+Enter for a new line'
-            : input().trim() || attachments().length
-              ? 'Connect a model to send your draft'
-              : 'Connect to send'}
+            : 'Connect a model to send'}
         </small>
       </form>
     </>

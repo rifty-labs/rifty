@@ -533,18 +533,20 @@ test('model setup starts with the endpoint and preserves an unsent draft', async
   expect.soft(input.width).toBeGreaterThanOrEqual(form.width - 4);
   expect.soft(button.top - input.bottom).toBeGreaterThanOrEqual(4);
   const hint = chat.locator('#rf-send-hint');
-  await expect.soft(hint).toHaveText('Connect to send', { timeout: 700 });
+  await expect.soft(hint).toHaveText('Connect a model to send', { timeout: 700 });
   const instruction = await box(hint);
-  expect.soft(instruction.left - button.right).toBeGreaterThanOrEqual(8);
-  expect.soft(instruction.bottom).toBeLessThan(form.bottom);
+  expect.soft(instruction.top - form.bottom).toBeGreaterThanOrEqual(4);
   expect.soft(instruction.height).toBeLessThanOrEqual(20);
   await expect(message).toBeEditable();
-  await expect
-    .soft(chat.getByRole('button', { name: 'Send', exact: true }))
-    .toBeHidden({ timeout: 700 });
+  const send = chat.getByRole('button', { name: 'Send', exact: true });
+  await expect.soft(send).toBeInViewport({ ratio: 0.99, timeout: 700 });
+  await expect.soft(send).toBeDisabled({ timeout: 600 });
   await message.fill('Show the entry point');
-  await expect(chat.getByText('Connect a model to send your draft')).toBeVisible();
-  await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveAccessibleDescription('Connect a model to send', { timeout: 800 });
+  expect.soft(await box(draft)).toEqual(form);
+  expect.soft(await box(hint)).toEqual(instruction);
+  expect.soft((await box(send)).left - button.right).toBeGreaterThanOrEqual(24);
   await chat.getByRole('button', { name: 'Set up model' }).click();
   await expect(chat.getByLabel('Edit model', { exact: true })).toBeHidden();
   await expect(chat.getByRole('button', { name: 'Add model' })).toBeDisabled();
@@ -997,7 +999,7 @@ test('chat can make room to split code and preview using one visible action', as
   await expect(split).toBeHidden();
 });
 
-test('model setup applies the connection and limits before offering another catalog entry', async ({
+test('model setup applies all catalog drafts and limits from the end of the form', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -1011,7 +1013,10 @@ test('model setup applies the connection and limits before offering another cata
   const add = panel.getByRole('button', { name: 'Add model', exact: true });
   const limits = panel.getByRole('heading', { name: 'Run limits' });
   expect.soft((await box(limits)).bottom).toBeLessThan((await box(apply)).top);
-  expect.soft((await box(add)).top - (await box(apply)).bottom).toBeGreaterThanOrEqual(24);
+  expect.soft((await box(limits)).top - (await box(add)).bottom).toBeGreaterThanOrEqual(24);
+  await expect
+    .soft(panel.locator('#rf-add-hint'))
+    .toHaveText('Complete the connection to add another.', { timeout: 600 });
   await expect.soft(add).toBeInViewport({ ratio: 0.99, timeout: 750 });
   const catalog = panel.getByRole('heading', { name: 'Model catalog', exact: true });
   await expect.soft(catalog).toBeInViewport({ ratio: 0.99, timeout: 750 });
@@ -1035,9 +1040,9 @@ test('model setup applies the connection and limits before offering another cata
   await expect.soft(add).toHaveText('Add model', { useInnerText: true, timeout: 700 });
   await expect
     .soft(add)
-    .toHaveAccessibleDescription(/Keep this model and set up another/, { timeout: 600 });
+    .toHaveAccessibleDescription('Add creates a draft. Apply saves all models.', { timeout: 600 });
   await expect
-    .soft(panel.getByText(/Keep this model and set up another/))
+    .soft(panel.getByText('Add creates a draft. Apply saves all models.'))
     .toBeInViewport({ ratio: 0.99, timeout: 700 });
   const field = await box(panel.getByLabel('Model', { exact: true }));
   expect.soft((await box(apply)).left).toBe(field.left);
@@ -1049,15 +1054,36 @@ test('model setup applies the connection and limits before offering another cata
   const advanced = panel.getByText('Advanced catalog', { exact: true });
   await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 700 });
   const settings = panel.locator('form.rf-ai__settings');
-  for (const height of [800, 768]) {
+  const fields = settings.locator('fieldset');
+  for (const height of [800, 768, 720]) {
     await page.setViewportSize({ width: 1280, height });
-    await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 600 });
-    expect
-      .soft(await settings.evaluate((el) => el.scrollHeight - el.clientHeight), String(height))
-      .toBe(0);
+    for (const control of [advanced, apply, panel.locator('#rf-apply-hint')]) {
+      await expect.soft(control).toBeInViewport({ ratio: 0.99, timeout: 600 });
+    }
+    for (const group of [fields, settings]) {
+      expect
+        .soft(await group.evaluate((el) => el.scrollHeight - el.clientHeight), String(height))
+        .toBe(0);
+    }
   }
   await page.setViewportSize({ width: 320, height: 640 });
   await expect.soft(apply).toBeInViewport({ ratio: 0.99, timeout: 600 });
+  await advanced.click();
+  const json = panel.getByLabel('Model catalog (JSON)', { exact: true });
+  await json.focus();
+  await expect(json).toBeInViewport({ ratio: 0.99 });
+  await expect.soft(apply).toBeInViewport({ ratio: 0.99, timeout: 600 });
+  expect.soft((await box(json)).bottom).toBeLessThan((await box(apply)).top);
+  await advanced.click();
+  await panel.getByLabel('Base URL', { exact: true }).focus();
+  const idField = panel.getByLabel('Model', { exact: true });
+  const longID = `provider/${'m'.repeat(1000)}`;
+  await idField.fill(longID);
+  await expect.soft(idField).toBeInViewport({ ratio: 0.99, timeout: 900 });
+  await expect.soft(apply).toHaveAccessibleDescription(`Starts a new chat with ${longID}.`);
+  await expect.soft(panel.locator('#rf-apply-hint')).toBeInViewport({ ratio: 0.99, timeout: 600 });
+  expect.soft((await box(panel.locator('#rf-apply-hint'))).height).toBeLessThanOrEqual(34);
+  await idField.fill('local');
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(panel.getByLabel('Time limit (seconds)', { exact: true })).toHaveValue('600');
   const limitsRow = panel.locator('.rf-ai__limits label');
@@ -1071,10 +1097,12 @@ test('model setup applies the connection and limits before offering another cata
     .soft(panel.getByRole('heading', { name: 'Connection' }))
     .toBeInViewport({ ratio: 0.99, timeout: 750 });
   expect.soft(await settings.evaluate((el) => el.scrollTop)).toBe(0);
+  expect.soft(await fields.evaluate((el) => el.scrollTop)).toBe(0);
   await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 750 });
   await page.setViewportSize({ width: 620, height: 720 });
   await expect(advanced).toBeInViewport({ ratio: 0.99, timeout: 750 });
   expect.soft(await settings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  expect.soft(await fields.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   const model = panel.getByLabel('Model', { exact: true });
   await expect(model).toBeFocused({ timeout: 1200 });
@@ -1093,6 +1121,40 @@ test('model setup applies the connection and limits before offering another cata
     .toHaveAccessibleDescription('Starts a new chat with local.', { timeout: 800 });
 });
 
+test('typing a longer model ID keeps editing the new row when it shares a prefix', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const panel = page.getByTestId('ai-panel');
+  await panel.getByRole('button', { name: 'Set up model' }).click();
+  const url = panel.getByLabel('Base URL', { exact: true });
+  const id = panel.getByLabel('Model', { exact: true });
+  await url.fill('/first');
+  await id.fill('local');
+  await panel.getByRole('button', { name: 'Add model', exact: true }).click();
+  await url.fill('/second');
+  await id.fill('local');
+  await expect.soft(url).toHaveValue('/second', { timeout: 500 });
+  const select = panel.getByLabel('Edit model', { exact: true });
+  expect.soft(await select.evaluate((el: HTMLSelectElement) => el.selectedIndex)).toBe(1);
+  await id.press('End');
+  await id.pressSequentially('-large');
+  await expect(id).toHaveValue('local-large');
+  await expect.soft(select).toHaveValue('local-large', { timeout: 550 });
+  await expect(panel.locator('button[type=submit]:visible')).toBeInViewport({ ratio: 0.99 });
+  await panel.getByText('Advanced catalog', { exact: true }).click();
+  const catalog = JSON.parse(
+    await panel.getByLabel('Model catalog (JSON)', { exact: true }).inputValue(),
+  );
+  expect(catalog).toMatchObject([
+    { id: 'local', baseUrl: '/first' },
+    { id: 'local-large', baseUrl: '/second' },
+  ]);
+  await panel.getByRole('button', { name: 'Apply and reset chat', exact: true }).click();
+  await expect(panel.getByLabel('Chat model', { exact: true })).toHaveValue('local-large');
+});
 test('terminal help has a visible label separate from window controls', async ({ page }) => {
   await bootProjectFiles(page);
   const summary = page.getByTestId('terminal-mode-hint').locator('summary').first();

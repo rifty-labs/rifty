@@ -55,11 +55,18 @@
 }
 .rf-ai__apply {
   display: grid;
+  flex: none;
   gap: 6px;
+  margin: 0 15px 8px;
   padding-top: 13px;
   border-top: 1px solid var(--rf-divider);
 }
 .rf-ai__apply-hint {
+  /* A long model ID must leave room for its input. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
   font: 430 12px / 17px var(--rf-font-sans);
   color: var(--rf-text-dim);
@@ -96,8 +103,8 @@
 .rf-ai__settings {
   flex: 1;
   min-height: 0;
-  padding: 0 15px 8px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 .rf-ai__settings h3 {
   margin: 0;
@@ -141,6 +148,7 @@
 }
 .rf-ai__settings .rf-ai__more-models > p {
   margin-top: 6px;
+  text-wrap: balance;
   font-size: 12.5px;
   line-height: 17px;
 }
@@ -165,13 +173,16 @@
   min-height: 34px;
   font-size: 13px;
 }
-.rf-ai fieldset {
+.rf-ai__settings fieldset {
   border: 0;
-  padding: 0;
+  padding: 0 15px 10px;
   margin: 0;
   min-width: 0;
+  min-height: 0;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 10px;
+  overflow-y: auto;
 }
 .rf-ai label {
   display: grid;
@@ -207,7 +218,7 @@
     font-size: 13px;
   }
 }
-@media (max-height: 767px) {
+@media (max-height: 785px) {
   .rf-ai__settings fieldset {
     gap: 8px;
   }
@@ -223,6 +234,16 @@
   }
   .rf-ai__settings p.rf-ai__instructions {
     margin-top: 4px;
+  }
+}
+@media (max-height: 745px) {
+  .rf-ai__settings fieldset {
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+  .rf-ai__apply {
+    padding-top: 8px;
+    margin-bottom: 6px;
   }
 }
 .rf-ai small {
@@ -332,9 +353,6 @@
 .rf-ai .rf-ai__compose[data-draft="true"] .rf-ai__attach {
   color: var(--rf-text-faint);
 }
-.rf-ai__compose[data-draft="true"] textarea {
-  min-height: 58px;
-}
 .rf-ai__compose textarea {
   display: block;
   resize: none;
@@ -346,36 +364,15 @@
   border: none;
   line-height: 1.5;
 }
-.rf-ai__compose[data-draft="true"]:where(
-    :has(textarea:placeholder-shown):not(:has(.rf-ai__attachments span))
-  ) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  margin-bottom: 14px;
-  & .rf-ai__keys {
-    position: static;
-    padding-right: 10px;
-    margin-bottom: 5px;
-    color: var(--rf-text-muted);
-    text-align: right;
-    line-height: 16px;
-  }
-  & .rf-ai__attachments,
-  & .rf-btn {
-    display: none;
-  }
+.rf-ai__compose[data-draft="true"] {
   & textarea {
-    grid-column: 1 / -1;
-    min-height: 46px;
-    width: 100%;
-    min-width: 0;
-    padding: 13px 12px;
+    min-height: 48px;
+    padding: 12px;
     font-size: 13px;
     line-height: 20px;
   }
   & .rf-ai__sendbar {
-    padding: 0 2px 5px 5px;
+    padding: 0 8px 7px 5px;
   }
   & .rf-ai__attach {
     font: 500 12.5px / 18px var(--rf-font-sans);
@@ -425,6 +422,8 @@
   top: calc(100% + 7px);
   left: 0;
   right: 0;
+  width: fit-content;
+  margin-inline: auto;
   text-align: center;
   font-size: 12px;
   color: var(--rf-text-dim);
