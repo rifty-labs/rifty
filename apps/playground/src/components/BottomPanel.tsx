@@ -170,9 +170,11 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name={isRunning() ? 'stop' : 'x'} size={14} />
+                          <Icon name="x" size={14} />
                           <Show when={isRunning()}>
-                            <span>Stop &amp; close</span>
+                            <span>
+                              End<span> session</span>
+                            </span>
                           </Show>
                         </button>
                       </div>
@@ -198,9 +200,11 @@ export function BottomPanel(props: {
                 <span>{props.sessions.length}</span>
                 <span class="rf-switcher__kind"> terminals</span>
                 <span class="rf-switcher__short"> tabs</span>
-                <span class="rf-switcher__activity"> terminals · {running()} running</span>
               </span>
               <Icon name="chevron-down" size={15} />
+            </span>
+            <span class="rf-terminal-activity">
+              <Icon name="activity" size={15} /> {running()} running
             </span>
           </Show>
           <button

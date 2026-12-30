@@ -795,7 +795,7 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   }
 });
 
-test('the footer states the export prerequisite once and keeps the storage warning separate', async ({
+test('the footer explains export on demand and keeps the storage warning separate', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -803,7 +803,7 @@ test('the footer states the export prerequisite once and keeps the storage warni
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 1200 });
-  expect.soft((await exportStatus.innerText()).replace(/\s+/gu, ' ')).toBe('Export (stop first)');
+  expect.soft((await exportStatus.innerText()).replace(/\s+/gu, ' ')).toBe('Export');
   const reason = footer.getByText('Stop the project to export.', { exact: true });
   await expect(reason).toHaveCount(1);
   await expect(reason).toBeHidden();

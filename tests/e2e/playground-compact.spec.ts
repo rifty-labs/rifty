@@ -532,9 +532,16 @@ test('the edited scratch has a direct save action and keeps the edited file afte
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect
-        .soft(save)
-        .toHaveText(/Save (as…|project)/, { useInnerText: true, timeout: 500 });
+      await expect.soft(save).toHaveText(width >= 720 ? 'Save as project' : 'Save…', {
+        useInnerText: true,
+        timeout: 500,
+      });
+      expect.soft(await save.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+      if (width >= 720) {
+        const name = await bounds(project.locator('.rf-chip__name'));
+        const chevron = await bounds(project.locator('.rf-chip__chev'));
+        expect.soft(chevron.left - name.right).toBeGreaterThanOrEqual(6);
+      }
     }
     const trigger = await bounds(project);
     const button = await bounds(save);
@@ -801,9 +808,7 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   for (const width of [800, 720, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
-    expect
-      .soft((await locked.innerText()).replace(/\s+/gu, ' '))
-      .toBe(width >= 620 ? 'Export (stop first)' : 'Export');
+    expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export');
     await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
       timeout: 1500,
     });
@@ -825,7 +830,8 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
   await expect(terminal).toContainText('Running');
-  expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export (stop first)');
+  expect.soft((await locked.innerText()).trim()).toBe('Export');
+  expect.soft((await bounds(locked)).right - (await bounds(locked)).left).toBeLessThan(90);
   expect
     .soft((await bounds(locked)).left - (await bounds(terminal)).right)
     .toBeGreaterThanOrEqual(32);

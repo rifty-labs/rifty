@@ -307,11 +307,6 @@ body {
 .rf-save-title {
   display: none;
 }
-@media (max-width: 599px) {
-  .rf-save-short span {
-    display: none;
-  }
-}
 @media (min-width: 600px) {
   .rf-header .rf-brand {
     margin-right: 8px;
@@ -324,6 +319,7 @@ body {
     flex: 1;
     height: 32px;
     padding-inline: 8px 6px;
+    gap: 6px;
     background: var(--rf-hover);
     box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   }
@@ -336,7 +332,8 @@ body {
   }
   .rf-current-project .rf-project-save {
     container-type: inline-size;
-    flex: 0 1 98px;
+    flex: 0 1 106px;
+    font-variation-settings: "opsz" 32;
     display: grid;
     place-items: center;
     min-width: 28px;
@@ -356,7 +353,7 @@ body {
     font-size: 12px;
     font-variation-settings: "opsz" 26;
   }
-  @container (min-width: 88px) {
+  @container (min-width: 98px) {
     .rf-save-title {
       display: inline;
     }
@@ -364,7 +361,7 @@ body {
       display: none;
     }
   }
-  @container (width < 61px) {
+  @container (width < 51px) {
     .rf-project-save svg {
       display: block;
     }
@@ -376,7 +373,7 @@ body {
     margin-left: auto;
   }
   .rf-chip__name {
-    font-variation-settings: "opsz" 26;
+    font-variation-settings: "opsz" 32;
   }
   .rf-chip__dot {
     position: absolute;
@@ -391,9 +388,6 @@ body {
     .rf-current-project .rf-chip {
       padding-inline: 6px 4px;
       gap: 2px;
-    }
-    .rf-chip__name {
-      font-variation-settings: "opsz" 32;
     }
   }
 }
@@ -825,7 +819,7 @@ body {
   }
   /* Keep room for Save and keep the running project beside its name. */
   .rf-current-project {
-    width: max(210px, 50vw - 158px);
+    width: clamp(210px, 100vw - 440px, max(266px, 50vw - 158px));
   }
   .rf-process {
     margin-inline: 8px auto;
@@ -1383,18 +1377,33 @@ body {
 }
 @container (min-width: 232px) and (max-width: 295px) {
   .rf-scm__row {
-    padding-block: 4px;
+    padding-block: 5px;
+    column-gap: 10px;
   }
   .rf-scm__row + .rf-scm__row {
     box-shadow: inset 0 1px var(--rf-line-inner);
   }
+  .rf-scm__scroll:has(.rf-scm__row:nth-child(4)) .rf-scm__row {
+    padding-block: 1px;
+  }
   .rf-scm__open {
-    min-height: 36px;
+    min-height: 34px;
     gap: 6px;
+  }
+  .rf-scm__open:has(.rf-scm__parent) {
+    position: relative;
+    & .rf-scm__badge {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+    }
+    & .rf-scm__parent {
+      margin-left: 24px;
+    }
   }
   .rf-scm__open .rf-scm__badge {
     width: 18px;
-    line-height: 17px;
+    line-height: 16px;
     font-size: 11.5px;
     font-weight: 650;
     text-align: center;
@@ -1402,38 +1411,24 @@ body {
     background: color-mix(in srgb, currentColor 13%, transparent);
   }
   .rf-scm__path {
-    font: 510 13px / 17px var(--rf-font-sans);
-    font-variation-settings: "opsz" 24;
-    gap: 4px;
+    font: 510 12.5px / 16px var(--rf-font-sans);
+    font-variation-settings: "opsz" 32;
   }
   .rf-scm__actions {
-    grid-template-columns: 82px;
-    gap: 5px;
+    grid-template-columns: 58px 58px;
+    gap: 8px;
   }
   .rf-scm__action {
-    height: 26px;
+    height: 28px;
     font-size: 12.5px;
-    gap: 5px;
     border-color: var(--rf-switch-line);
+    & svg {
+      display: none;
+    }
   }
   .rf-scm__action--discard {
     color: #e4bdc4;
     background: transparent;
-    border-color: var(--rf-line-strong);
-    & svg {
-      display: block;
-    }
-  }
-  .rf-scm__scroll:has(.rf-scm__row:nth-child(4)) {
-    & .rf-scm__row {
-      padding-block: 1px;
-    }
-    & .rf-scm__open {
-      min-height: 34px;
-    }
-    & .rf-scm__path {
-      gap: 2px;
-    }
   }
 }
 @container (max-width: 194px) {
@@ -2717,10 +2712,7 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
 button.rf-status__export[aria-disabled="true"] {
   color: var(--rf-text-faint);
   border-color: transparent;
-}
-.rf-status__export span {
-  color: var(--rf-text-muted);
-  font-weight: 450;
+  font-weight: 460;
 }
 .rf-status__export {
   height: 22px;
@@ -2888,9 +2880,6 @@ button.rf-status__export[aria-disabled="true"] {
   }
   .rf-status__download {
     margin-inline: 0 6px;
-  }
-  .rf-status__export span {
-    display: none;
   }
 }
 @media (max-width: 590px) {

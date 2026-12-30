@@ -293,7 +293,7 @@ body.rf-resizing iframe {
 }
 
 .rf-pane:focus-within .rf-preview__address {
-  box-shadow: inset 2px 0 var(--rf-accent);
+  box-shadow: inset 0 -2px var(--rf-accent);
 }
 
 .rf-file-glyph {

@@ -522,6 +522,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
       .locator('.rf-preview__address')
       .evaluate((el) => getComputedStyle(el).boxShadow);
     expect.soft(accent).toContain('rgb(199, 240, 90)');
+    expect.soft(accent).toContain('0px -2px');
     await expect
       .soft(preview.locator('.rf-preview__address'))
       .toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 400 });
@@ -659,12 +660,13 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   const chat = header.getByRole('button', { name: '+chat' });
   for (const width of [720, 760, 800, 860, 940]) {
     await page.setViewportSize({ width, height: 760 });
-    for (const element of ['.rf-process', '.rf-cmdbar']) {
-      const box = (await header.locator(element).boundingBox())!;
-      expect
-        .soft(Math.abs(box.x + box.width / 2 - width / 2), `${element} at ${width}`)
-        .toBeLessThan(8);
-    }
+    const box = (await header.locator('.rf-cmdbar').boundingBox())!;
+    expect.soft(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(8);
+    const project = (await header.locator('.rf-current-project').boundingBox())!;
+    const process = (await header.locator('.rf-process').boundingBox())!;
+    expect.soft(process.x - project.x - project.width).toBeGreaterThanOrEqual(12);
+    expect.soft(process.x - project.x - project.width).toBeLessThanOrEqual(20);
+    expect.soft(project.width).toBeGreaterThanOrEqual(258);
   }
   await page.setViewportSize({ width: 800, height: 760 });
   const before = (await stop.boundingBox())!;
@@ -773,7 +775,7 @@ test('desktop search keeps its position and wording when Save appears', async ({
   expect.soft(await search.innerText()).toEqual(label);
   expect.soft(await stop.boundingBox()).toEqual(processPosition);
   const save = page.getByRole('button', { name: 'Save scratch project' });
-  await expect.soft(save).toHaveText('Save project', { useInnerText: true, timeout: 750 });
+  await expect.soft(save).toHaveText('Save as project', { useInnerText: true, timeout: 750 });
   expect.soft(await title.boundingBox()).toEqual(namePosition);
   const project = page.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

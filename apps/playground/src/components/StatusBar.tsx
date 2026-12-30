@@ -197,11 +197,8 @@ export function StatusBar(props: {
           onFocus={() => setExplaining(true)}
           onBlur={() => setExplaining(false)}
         >
-          <Icon name={locked() ? 'lock' : 'file-arrow-down'} size={14} />
+          <Icon name={locked() ? 'file' : 'file-arrow-down'} size={14} />
           Export
-          <Show when={locked()}>
-            <span aria-hidden="true">(stop first)</span>
-          </Show>
         </button>
         <Show when={locked()}>
           <span

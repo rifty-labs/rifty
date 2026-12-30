@@ -224,7 +224,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 900 });
   const initial = (await add.boundingBox())!;
   const closeProject = server.locator('..').getByRole('button', { name: /^Close / });
-  await expect.soft(closeProject).toHaveText('Stop & close', { useInnerText: true, timeout: 700 });
+  await expect.soft(closeProject).toHaveText('End session', { useInnerText: true, timeout: 700 });
   const problemsLabel = page.getByTestId('problems-tab').getByText('Problems', { exact: true });
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   expect.soft((await tabs.boundingBox())!.height).toBeGreaterThanOrEqual(29);
@@ -232,7 +232,11 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     await add.click();
     await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
     expect.soft(await add.boundingBox()).toEqual(initial);
-    if (i === 0) await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
+    if (i === 0) {
+      await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
+      await expect.soft(closeProject).toHaveText('End', { useInnerText: true, timeout: 600 });
+      expect.soft((await closeProject.boundingBox())!.width).toBeGreaterThanOrEqual(28);
+    }
   }
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Terminal 1' });
@@ -252,9 +256,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect(shell).toBeInViewport({ ratio: 0.99 });
   const closeShell = shell.locator('..').getByRole('button', { name: /^Close / });
   await expect(closeProject).toHaveAccessibleName(/stop its running command/);
-  expect
-    .soft(await closeProject.locator('path').getAttribute('d'))
-    .not.toBe(await closeShell.locator('path').getAttribute('d'));
+  await expect.soft(closeProject).toHaveText('End', { useInnerText: true, timeout: 600 });
+  await expect(closeShell.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect.soft(picker.locator('..')).not.toHaveCSS('box-shadow', 'none', { timeout: 700 });
   expect
     .soft(await closeProject.evaluate((node) => Number(getComputedStyle(node).opacity)))
@@ -289,18 +292,18 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   const expanded = (await add.boundingBox())!;
-  const list = (await picker.boundingBox())!;
+  const busy = page.locator('.rf-terminal-activity');
   const strip = (await tabs.boundingBox())!;
-  for (const control of [list, expanded]) {
-    expect.soft(control.y + control.height).toBeLessThanOrEqual(strip.y);
-  }
-  expect.soft(strip.height).toBeGreaterThanOrEqual(34);
+  await expect.soft(picker).toBeHidden({ timeout: 600 });
+  expect.soft(expanded.y + expanded.height).toBeLessThanOrEqual(strip.y);
+  expect.soft(strip.height).toBeGreaterThanOrEqual(30);
   expect.soft(expanded.x).toBe(initial.x);
-  expect.soft(expanded.x - list.x - list.width).toBeGreaterThanOrEqual(12);
+  expect
+    .soft((await page.locator('.rf-console__head').boundingBox())!.height)
+    .toBeLessThanOrEqual(62);
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
-  await expect
-    .soft(caption)
-    .toHaveText('5 terminals · 1 running', { useInnerText: true, timeout: 700 });
+  await expect.soft(closeProject).toHaveText('End', { useInnerText: true, timeout: 600 });
+  await expect.soft(busy).toHaveText('1 running', { useInnerText: true, timeout: 700 });
   for (const session of await tabs.getByRole('tab').all()) {
     await expect.soft(session).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const text = session.locator('.rf-terminal-tab__label');
@@ -312,21 +315,28 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   const last = tabs.getByRole('tab', { name: 'Terminal 4', exact: true });
   await last.click();
   await runTerminalLine(page, 'node -e "setInterval(()=>{}, 1000)"');
-  await expect(caption).toHaveText('5 terminals · 2 running', {
+  await expect(busy).toHaveText('2 running', {
     useInnerText: true,
     timeout: 5000,
   });
   await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
+  const end = last.locator('..').getByRole('button', { name: /^Close / });
+  await expect(end).toHaveText('End', { useInnerText: true });
+  expect((await end.boundingBox())!.width).toBeGreaterThanOrEqual(28);
   await page.keyboard.press('Control+c');
-  await expect(caption).toHaveText('5 terminals · 1 running', {
+  await expect(busy).toHaveText('1 running', {
     useInnerText: true,
     timeout: 15000,
   });
   await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 700 });
   await expect(server).toBeInViewport({ ratio: 0.99 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
-  await shell.click();
+  await add.click();
+  await expect(picker).toBeInViewport({ ratio: 0.99 });
+  await expect(picker.getByRole('option')).toHaveCount(6);
+  await picker.selectOption({ label: 'Terminal 1' });
+  await expect(shell).toHaveAttribute('aria-selected', 'true');
   await handle.press('Home');
   const consolePanel = page.getByTestId('terminal-panel');
   expect((await consolePanel.locator('.rf-console__head').boundingBox())!.height).toBeLessThan(45);
@@ -553,17 +563,18 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     .locator('.rf-scm__badge')
     .boundingBox())!;
   expect.soft(badge.x).toBe(field.x);
-  expect.soft(badge.y).toBe(filename.y);
-  expect.soft(folder.x).toBe(filename.x);
-  expect.soft(filename.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
+  expect.soft(badge.y).toBeGreaterThanOrEqual(filename.y + filename.height);
+  expect.soft(filename.x).toBe(field.x);
+  expect.soft(folder.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
   expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
   const primary = (await stage.boundingBox())!;
   const revert = (await discard.boundingBox())!;
-  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(18);
-  expect.soft(primary.width).toBeGreaterThanOrEqual(76);
+  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(10);
+  expect.soft(primary.width).toBeGreaterThanOrEqual(56);
   expect.soft(revert.width).toBe(primary.width);
-  expect.soft(revert.x).toBe(primary.x);
-  expect.soft(revert.y - primary.y - primary.height).toBeGreaterThanOrEqual(5);
+  expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
+  expect.soft(revert.y).toBe(primary.y);
+  expect.soft(revert.x + revert.width).toBe(field.x + field.width);
   expect.soft(revert.height).toBeGreaterThanOrEqual(24);
   await expect.soft(discard.getByText('Discard')).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await stage.focus();
@@ -585,16 +596,18 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   const shortRow = page.locator('.rf-scm__row', { has: unstage });
   const longRow = page.locator('.rf-scm__row', { has: stage });
   expect.soft((await shortRow.boundingBox())!.height).toBeLessThanOrEqual(44);
-  expect.soft((await longRow.boundingBox())!.height).toBeLessThanOrEqual(66);
+  expect.soft((await longRow.boundingBox())!.height).toBe((await shortRow.boundingBox())!.height);
   const single = (await unstage.boundingBox())!;
   const labelWidth = await unstage.evaluate((button) => {
     const contents = document.createRange();
     contents.selectNodeContents(button);
     return contents.getBoundingClientRect().width;
   });
-  expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(14);
-  expect.soft(single.x + single.width).toBe(revert.x + revert.width);
-  await expect.soft(unstage.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
+  expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(10);
+  expect.soft(single.width).toBe(primary.width);
+  for (const action of [stage, discard, unstage]) {
+    expect.soft(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
   const shortFile = (await short.boundingBox())!;
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
   expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
@@ -666,7 +679,7 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const first = (await stage.boundingBox())!;
   const last = (await discard.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
-  expect.soft(row.height).toBeLessThanOrEqual(66);
+  expect.soft(row.height).toBeLessThanOrEqual(44);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
   expect
     .soft((first.y + last.y + last.height) / 2)
@@ -674,8 +687,8 @@ test('in a compact Git panel the first file keeps its actions when another file 
   expect.soft(first.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
   expect.soft(first.width).toBeGreaterThanOrEqual(24);
   expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  expect.soft(last.y - first.y - first.height).toBeGreaterThanOrEqual(5);
-  expect.soft(last.x).toBe(first.x);
+  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(8);
+  expect.soft(last.y).toBe(first.y);
   const confirmation = page.waitForEvent('dialog');
   const discarding = discard.click();
   const dialog = await confirmation;
@@ -688,7 +701,7 @@ test('in a compact Git panel the first file keeps its actions when another file 
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
   expect.soft(position.x).toBe(first.x);
-  expect.soft(position.x + position.width).toBe(last.x + last.width);
+  expect.soft(position.x + position.width).toBe(first.x + first.width);
   expect.soft(position.width).toBe(first.width);
   expect.soft(Math.abs(position.y - first.y)).toBeLessThanOrEqual(6);
   const staged = (await path.boundingBox())!;

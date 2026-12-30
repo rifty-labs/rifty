@@ -265,12 +265,10 @@ test('Git keeps long filenames readable above actions at minimum sidebar width',
     expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     if (width === 'minimum') expect((await box(path)).bottom).toBeLessThan((await box(stage)).top);
     else expect((await box(stage)).left - (await box(path)).right).toBeGreaterThanOrEqual(10);
-    if (width === 'default') {
-      expect.soft((await box(discard)).left).toBe((await box(stage)).left);
-      expect.soft((await box(discard)).top - (await box(stage)).bottom).toBeGreaterThanOrEqual(5);
-    } else {
-      expect.soft((await box(discard)).left - (await box(stage)).right).toBeGreaterThanOrEqual(12);
-    }
+    expect.soft((await box(discard)).top).toBe((await box(stage)).top);
+    expect
+      .soft((await box(discard)).left - (await box(stage)).right)
+      .toBeGreaterThanOrEqual(width === 'default' ? 8 : 12);
   }
 });
 

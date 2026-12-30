@@ -117,10 +117,8 @@ export function PlaygroundHeader(props: {
               onClick={() => props.onSaveScratch?.()}
             >
               <Icon name="save" size={16} />
-              <span class="rf-save-title">Save project</span>
-              <span class="rf-save-short">
-                Save<span> as…</span>
-              </span>
+              <span class="rf-save-title">Save as project</span>
+              <span class="rf-save-short">Save…</span>
             </button>
           </Show>
         </div>

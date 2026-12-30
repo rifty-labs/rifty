@@ -40,7 +40,8 @@
   whether the selected terminal is busy.
   A picker lists every session when the tabs overflow. The new terminal
   action stays beside Help. In a tall compact panel, three or more
-  sessions get a separate row and show how many are busy.
+  sessions get a separate row. End session closes a terminal and
+  stops its command. Stop in the header keeps the terminal open.
 - Browser storage details show the site's current usage estimate when
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.
