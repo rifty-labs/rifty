@@ -20,7 +20,7 @@ import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind, subjectOf } from './left-behind.ts';
 import { isRef, isRefName } from './ref-name.ts';
 import { branchNames, readHead, readRefs, refsMeant } from './refs.ts';
-import { configText, getSwitch, gitdirOf, setSettings } from './repo-config.ts';
+import { getSwitch, gitdirOf, setSettings, settings } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
@@ -177,10 +177,10 @@ export function mapRef(from: string, to: string, ref: string): string | undefine
 /** What each remote fetches: its branches and the refs they are kept at. */
 export async function fetched({ fs, dir }: Repo): Promise<Refspec[]> {
   const specs: Refspec[] = [];
-  const text = await configText(fs, dir);
-  const sections = linkEntries(text).map(sectionOf);
+  const entries = await settings(fs, dir);
+  const sections = linkEntries(entries).map(sectionOf);
   for (const section of new Set(sections.filter((name) => name.startsWith('remote.')))) {
-    for (const line of configValues(text, `${section}.fetch`)) {
+    for (const line of configValues(entries, `${section}.fetch`)) {
       specs.push(refspecOf(section.slice('remote.'.length), line));
     }
   }

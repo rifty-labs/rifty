@@ -5,13 +5,14 @@
  * `tests/ignore-patterns.test.ts` ask both).
  * Not read: `core.excludesFile`. Its rules are the weakest, so without it only fewer paths match.
  * A rule file that is there and cannot be read is an error; git goes on without it, and overwrites.
- * `core.ignorecase` is read from `$GIT_DIR/config` alone, without its `[include]`s.
+ * `core.ignorecase` is read in git config order, without its `[include]`s.
  */
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
-import { configEntries } from './config-text.ts';
+import type { ConfigEntry } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { settings } from './repo-config.ts';
 import { byteText, pathText, readPattern, take } from './wildmatch.ts';
 
 interface Rule {
@@ -66,9 +67,9 @@ function readRules(file: string, from: number, fold: boolean): Rule[] {
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /** `core.ignorecase`. A value in another form is refused, not guessed: a wrong answer loses a file. */
-function foldsCase(config: string): boolean {
+function foldsCase(entries: ConfigEntry[]): boolean {
   let folds = false;
-  for (const { section, subsection, name, value = 'true' } of configEntries(config)) {
+  for (const { section, subsection, name, value = 'true' } of entries) {
     if (section !== 'core' || subsection !== undefined || name !== 'ignorecase') continue;
     folds = /^(true|yes|on|1)$/i.test(value);
     if (!folds && !/^(false|no|off|0|)$/i.test(value)) {
@@ -119,11 +120,8 @@ export class IgnoreRules {
   }
 
   async #top(): Promise<Directory> {
-    const { fs, dir, gitdir } = this.#repo;
-    const config = await fs.promises
-      .readFile(joinPath(gitdir, 'config'), 'utf8')
-      .catch(absentOnProbe);
-    const fold = foldsCase(String(config || '') + (fs.commandConfig ?? ''));
+    const { fs, dir } = this.#repo;
+    const fold = foldsCase(await settings(fs, dir));
     return { fold, rules: await this.#rules('lstat', joinPath(dir, '.gitignore'), 0, fold) };
   }
 

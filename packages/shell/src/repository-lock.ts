@@ -27,10 +27,13 @@ const lockName = (gitDir: string): string => `rifty:git:${scope()}:${gitDir}`;
 export interface Repository {
   readonly fileSystem: FsSync;
   readonly root: string;
+  /** Physical config file shared by several repositories. */
+  readonly configFile?: string;
 }
 
 /** The one address every writer gives a repository: the physical path of its `.git`. */
-function gitDirOf({ fileSystem, root }: Repository): string {
+function gitDirOf({ fileSystem, root, configFile }: Repository): string {
+  if (configFile) return configFile.replace(/\/\.git\/config$/, '/.git');
   const fs = linkView(fileSystem);
   const gitDir = joinPath(root, '.git');
   return fs.existsSync(gitDir) ? fs.realpathSync(gitDir) : gitDir;

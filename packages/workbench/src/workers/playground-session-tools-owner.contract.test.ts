@@ -12,6 +12,7 @@ import type {
   PlaygroundSessionToolResult,
 } from '../workbench/internal/playground-session-tools-transport.ts';
 import type { OwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
+import { ownerGitFs } from './owner-git-commit-identity.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
@@ -1268,5 +1269,112 @@ describe('owner-resident Playground session tools', () => {
     await service.close();
     await packages.quiesce();
     await expect(projectVfs.close()).rejects.toBeInstanceOf(ClosedHandleError);
+  });
+
+  it('opens a project whose global Git file is bad, says why and recovers [fault: torn-state]', async () => {
+    const vfs = new SyncMirrorVfs();
+    const owner = createOwnerVfsAuthorityComposition(new MemoryFsSync(), {
+      ownerEpoch: 'session-tools-bad-config-owner',
+      initialRoots: ['/', '/.rifty'],
+    });
+    setSyncMirror(owner.authority, { async: vfs });
+    write(owner.authority, SOURCE, 'export {};\n');
+    const git = makeGit({ fs: ownerGitFs(syncMirror(), PROJECT_ROOT), dir: PROJECT_ROOT });
+    await git.init();
+    await git.commit({ message: 'initial', author: COMMIT_IDENTITY, committer: COMMIT_IDENTITY });
+    const settings = PROJECT_ROOT.replace(/tree$/, 'guest/home/.gitconfig');
+    write(owner.authority, settings, '[bad\n');
+    const packages = createActivePackageState(owner, vfs);
+    const failures: Error[] = [];
+    const projectVfs = createWorkbenchProjectVfs({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      authority: owner.authority,
+      appliedMutations: owner.appliedMutations,
+      packageMutations: packages.mutations,
+      durability: 'ephemeral',
+      emit: () => {},
+      fatal: (error) => failures.push(error),
+    });
+    projectVfs.publishSnapshot();
+    const frames: OwnerPlaygroundSessionToolsFrame[] = [];
+    const service = await createOwnerPlaygroundSessionTools({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      owner,
+      packages,
+      projectVfs,
+      vfs,
+      git,
+      commitIdentity: async () => COMMIT_IDENTITY,
+      tsWorkerUrl: 'ts-lsp-worker.js',
+      nodeWorkerRuntimeEnv: {},
+      send: (frame) => {
+        frames.push(structuredClone(frame));
+        return undefined;
+      },
+      fatal: (error) => failures.push(error),
+      log: () => {},
+    });
+    // The page takes no frame of a project before it is open.
+    expect(frames).toEqual([]);
+    service.publishInitialFailure();
+    expect(frames).toEqual([
+      expect.objectContaining({
+        health: expect.objectContaining({
+          status: 'degraded',
+          error: expect.objectContaining({
+            message: 'bad config line 1 in file /home/rifty/.gitconfig',
+          }),
+        }),
+      }),
+    ]);
+    // Without a Retry the empty panel must not act on its empty list.
+    const metadata = () =>
+      ['index', 'HEAD', 'refs/heads/main'].map((name) => {
+        const path = `${PROJECT_ROOT}/.git/${name}`;
+        return owner.authority.existsSync(path) && [...owner.authority.readFileBytesSync(path)];
+      });
+    const before = metadata();
+    expect(before[2]).toBeTruthy();
+    for (const operation of [
+      { type: 'scm:stage', path: '/src/main.ts' },
+      { type: 'scm:commit', message: 'blind' },
+    ] as const) {
+      const requestId = operation.type;
+      await service.handle({
+        type: 'workbench:playground-session-tools-request',
+        requestId,
+        operation,
+      });
+      expect(frames).toContainEqual(
+        expect.objectContaining({
+          requestId,
+          response: {
+            ok: false,
+            error: expect.objectContaining({
+              message: 'bad config line 1 in file /home/rifty/.gitconfig',
+            }),
+          },
+        }),
+      );
+    }
+    expect(metadata()).toEqual(before);
+    write(owner.authority, settings, '[user]\n\tname = Ada\n');
+    // The repair alone brings the panel back, though it is outside the project's tree.
+    await expect
+      .poll(() => frames.at(-1))
+      .toMatchObject({ health: { scope: 'scm', status: 'healthy' } });
+    expect(frames).toContainEqual(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({
+          changes: [{ path: '/src/main.ts', code: '??', area: 'working' }],
+        }),
+      }),
+    );
+    await service.close();
+    await packages.quiesce();
+    await projectVfs.close();
+    expect(failures).toEqual([]);
   });
 });

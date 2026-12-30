@@ -6,7 +6,7 @@ import {
 } from './playground-package-mutations.ts';
 /// <reference lib="webworker" />
 
-import { makeGit, vfsToGitFs } from '@riftydev/git';
+import { makeGit } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors } from '@riftydev/kernel/internal';
@@ -57,7 +57,7 @@ import { createNpmInstalls } from './npm-install-route.ts';
 import { installOwnerChildCommands } from './owner-child-commands.ts';
 import { endWorkbenchOwner } from './owner-end.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
-import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
+import { ownerGitFs, resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { createProjectNpm, installProjectNpm, withBash } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
@@ -649,7 +649,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             if (initialOid !== null) starterInitialOids.set(projectRoot, initialOid);
           });
           const git = makeGit({
-            fs: vfsToGitFs(syncMirror()),
+            fs: ownerGitFs(syncMirror(), projectRoot),
             dir: projectRoot,
             assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
           });
@@ -661,7 +661,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             projectVfs,
             vfs,
             git,
-            commitIdentity: () => resolveOwnerGitCommitIdentity(git),
+            commitIdentity: (who) => resolveOwnerGitCommitIdentity(git, undefined, who),
             tsWorkerUrl: playgroundTypeScriptWorkerUrl(config),
             nodeWorkerRuntimeEnv,
             send: (frame) => {

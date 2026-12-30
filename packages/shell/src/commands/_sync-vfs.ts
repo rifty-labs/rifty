@@ -3,6 +3,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { absoluteWalkPath, assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
+import { userFiles } from './_git-user-config.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -112,7 +113,7 @@ export const alternate = /^next-index-[0-9a-f-]{36}\.lock$/;
 /** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
 export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
   const fs = linkView(ctx.fileSystem ?? syncMirror());
-  const git = vfsToGitFs(fs);
+  const git = vfsToGitFs(fs, userFiles(ctx));
   const file = ctx.env.GIT_INDEX_FILE;
   if (!file || !alternate.test(file.split('/').at(-1)!)) return git;
   const index = `${file.slice(0, file.lastIndexOf('/') + 1)}index`;
@@ -124,6 +125,7 @@ export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
   const io = git.promises;
   const { sync } = io;
   return {
+    globalConfig: git.globalConfig,
     promises: {
       ...io,
       readFile: (p, opts) => io.readFile(path(p), opts),

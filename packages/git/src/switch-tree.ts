@@ -29,7 +29,7 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type Why, type Worktree, inTheWay } from './in-the-way.ts';
-import { gitdirOf, tracksFileMode } from './repo-config.ts';
+import { gitdirOf, settings, tracksFileMode } from './repo-config.ts';
 import {
   NO_FILE,
   entryAt,
@@ -105,13 +105,9 @@ export function insideOf(dir: string, cwd: string | undefined): string | undefin
 }
 
 /** `submodule.recurse`, by git's grammar; a file `[include]` names may set it, and is not read. */
-async function recursesInto(io: GitFs['promises'], gitdir: string): Promise<boolean> {
-  const texts: string[] = [];
-  for (const name of ['config', 'config.worktree']) {
-    texts.push(String((await io.readFile(`${gitdir}/${name}`, 'utf8').catch(absentOnProbe)) || ''));
-  }
-  const last = texts
-    .flatMap(configEntries)
+async function recursesInto(fs: GitFs, dir: string, gitdir: string): Promise<boolean> {
+  const more = await fs.promises.readFile(`${gitdir}/config.worktree`, 'utf8').catch(absentOnProbe);
+  const last = [...(await settings(fs, dir)), ...configEntries(String(more || ''))]
     .filter(({ section, subsection, name }) =>
       section === 'submodule'
         ? subsection === undefined && name === 'recurse'
@@ -260,7 +256,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       const { stat } = await at(path);
       if (!taken || !stat || !stat.isDirectory()) continue;
       if ((await io.readdir(abs(path))).length === 0) continue;
-      if (await recursesInto(io, gitdir))
+      if (await recursesInto(fs, dir, gitdir))
         throw new NotImplementedError(
           'git.submodule.recurse',
           `a file takes the place of the submodule ${path}`,

@@ -39,6 +39,7 @@ export interface GitStat {
 /** The `fs` object isomorphic-git binds to (`.promises` API only). */
 export interface GitFs {
   readonly commandConfig?: string;
+  readonly globalConfig?: readonly string[];
   promises: {
     // Node's fs.readFile accepts the encoding as EITHER a string (`'utf8'`) or an
     // options object (`{ encoding: 'utf8' }`); isomorphic-git's gitignore manager
@@ -133,8 +134,9 @@ function createMode(opts: unknown): number | undefined {
 }
 
 /** `fs`: the namespace view (a link-resolving {@link FsSync}); links + modes carried. */
-export function vfsToGitFs(fs: FsSync): GitFs {
+export function vfsToGitFs(fs: FsSync, globalConfig?: readonly string[]): GitFs {
   return {
+    globalConfig,
     promises: {
       readFile: (p, opts) =>
         later(() => {

@@ -1,0 +1,1 @@
+- Source Control and the terminal share the project's default global Git identity. The panel uses `author.*` and `committer.*` too. A bad `~/.gitconfig` does not keep a project from opening: Source Control reports it, the terminal can repair it. With signing required the panel refuses the commit and keeps the index intact.

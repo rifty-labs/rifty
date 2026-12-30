@@ -7,6 +7,7 @@
  * shell's generic handler).
  */
 import {
+  BadConfigError,
   BranchExistsError,
   BranchNameError,
   BrokenBranchError,
@@ -315,6 +316,7 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     return exitCode;
   }
   if (
+    e instanceof BadConfigError ||
     e instanceof EmptyPathspecError ||
     e instanceof DateFormatError ||
     e instanceof IdentError ||

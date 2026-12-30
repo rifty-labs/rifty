@@ -1,0 +1,2 @@
+- `git config --global` reads and writes guest settings outside a repository. Commits and `git init` use them.
+- Breaking change. With `commit.gpgsign=true`, creating a commit now refuses instead of silently omitting the signature. Use `git commit --no-gpg-sign` for an unsigned commit.

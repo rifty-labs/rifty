@@ -6,6 +6,7 @@ import {
   RemoteError,
   type SupportedStatusEntry,
   assertSupportedTransport,
+  assertUnsignedCommit,
   makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -791,7 +792,7 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
 }
 
 async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promise<number> {
-  const operands = args.slice(1);
+  const operands = args.slice(1).filter((t) => t !== '--no-gpg-sign');
   const flag = operands.find((a) => a.startsWith('-'));
   if (flag !== undefined) {
     return renderCheckoutError(
@@ -806,6 +807,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
   try {
     const oid = await g.resolveRevision(rev);
     const newOid = await g.cherryPick({
+      noGpgSign: args.includes('--no-gpg-sign'),
       oid,
       committer: await committerFrom(g, ctx.env),
       cwd: ctx.cwd,
@@ -828,6 +830,7 @@ function parseRevert(args: string[]): RevertPlan {
   for (let i = 1; i < args.length; i++) {
     const t = args[i] as string;
     if (t === '--') continue;
+    if (t === '--no-gpg-sign') continue;
     if (t === '--continue') throw new NotImplementedError('git.revert.continue');
     if (t === '--abort') throw new NotImplementedError('git.revert.abort');
     if (t === '--quit') throw new NotImplementedError('git.revert.quit');
@@ -914,6 +917,8 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
       return renderCheckoutError(new NotImplementedError('git.revert.non-commit'), ctx);
     }
     const pathspecs = await planCleanRevert(g, object);
+    if (!args.includes('--no-gpg-sign'))
+      assertUnsignedCommit(await g.getConfig('commit.gpgsign', 'true'));
     // The parent's entries, staged; what it does not have goes.
     const source = object.commit.parents[0] ?? EMPTY_TREE;
     await g.checkout({ op: 'restore', pathspecs, source, removeMissing: true, cwd: ctx.cwd });

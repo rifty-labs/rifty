@@ -4,7 +4,7 @@ import { escapedLogin, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { initRepository } from './init.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
-import { addRemote, fetchOf, listRemotes, setSetting } from './repo-config.ts';
+import { addRemote, fetchOf, localRemotes, setSetting } from './repo-config.ts';
 import { follow, orAbsent } from './switch-ref.ts';
 import type { CloneArgs } from './types.ts';
 import { fileIn } from './worktree-entry.ts';
@@ -51,7 +51,7 @@ export async function cloneInto(
   // An empty repository leaves the name of its branch unsaid.
   await initRepository(fileFs, dir, 'main');
   // It is there already after a clone that failed in a `.git` of the caller.
-  const [origin] = (await listRemotes(fileFs, dir)).filter(
+  const [origin] = (await localRemotes(fileFs, dir)).filter(
     (known) => known.remote === 'origin' && known.url === args.url,
   );
   if (!origin) await addRemote(fileFs, dir, 'origin', args.url);

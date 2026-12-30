@@ -1,0 +1,1 @@
+{ "name": "bu-create-t3-git", "private": true, "dependencies": { "create-t3-app": "7.40.0" } }

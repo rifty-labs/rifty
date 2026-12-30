@@ -213,7 +213,10 @@ describe('core.ignorecase in .git/config', () => {
     put('/r/.gitignore', 'GONE\n');
     put('/r/.git/config', `[core]\n\tignoreCase = ${value}\n`);
     const rules = new IgnoreRules({ fs: vfsToGitFs(disk), dir: '/r', gitdir: '/r/.git' });
-    await expect(rules.cover('gone', false)).rejects.toThrow('Not implemented: git.config');
+    // An open quote is git's own refusal of the line; the others are values rifty does not take.
+    const words =
+      value === '"true' ? 'bad config line 2 in file .git/config' : 'Not implemented: git.config';
+    await expect(rules.cover('gone', false)).rejects.toThrow(words);
   });
 });
 

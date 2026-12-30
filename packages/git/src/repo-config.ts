@@ -1,10 +1,10 @@
-/** `.git/config` of a repository, read and written by git's grammar ({@link configValue}). */
+/** Git settings in precedence order. A write changes only the selected file. */
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import {
+  type ConfigEntry,
   configBoolean,
   configEntries,
-  configValue,
   configValues,
   configWith,
   configWithout,
@@ -29,6 +29,10 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
 /** For {@link writeConfig}, which gives every byte back: one of a line not in UTF-8 is U+DC00 + it. */
 export async function configFile(fs: GitFs, dir: string) {
   const path = joinPath(await gitdirOf(fs, dir), 'config');
+  return readFile(fs, path);
+}
+
+async function readFile(fs: GitFs, path: string) {
   const bytes = await fs.promises.readFile(path).catch(absentOnProbe);
   if (bytes === false) return { path, text: '', exists: false };
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -60,24 +64,53 @@ export async function writeConfig(fs: GitFs, path: string, text: string): Promis
   await fs.promises.writeFile(path, configOutput(text));
 }
 
-/** In file order. An explicit --local excludes even settings inherited from a hook. */
-export async function listConfig(fs: GitFs, dir: string, scope: 'local' | 'command' | 'all') {
-  const entries = (text: string, origin: string) =>
-    configEntries(text).map((entry) => ({
+/** Guest paths only. An explicit GIT_CONFIG_GLOBAL replaces both user files. */
+export function globalConfigPaths(home?: string, xdg?: string, override?: string): string[] {
+  if (override !== undefined) return [override];
+  const base = xdg || (home && joinPath(home, '.config'));
+  return [
+    ...(base ? [joinPath(base, 'git/config')] : []),
+    ...(home ? [joinPath(home, '.gitconfig')] : []),
+  ];
+}
+
+type Scope = 'local' | 'global' | 'all' | 'outside';
+
+/** Validate files separately. A global query uses just the last existing user file. */
+async function sources(fs: GitFs, dir: string, scope: Scope) {
+  const files = [];
+  for (const path of fs.globalConfig ?? []) {
+    const file = await readFile(fs, path);
+    if (!file.exists) continue;
+    files.push({ entries: configEntries(file.text, path), origin: `file:${path}` });
+  }
+  if (scope === 'global') return files.slice(-1);
+  if (scope === 'local') files.length = 0;
+  if (scope !== 'outside') {
+    const local = await configFile(fs, dir).catch(absentOnProbe);
+    if (local !== false && local.exists)
+      files.push({ entries: configEntries(local.text), origin: 'file:.git/config' });
+  }
+  if (scope !== 'local' && fs.commandConfig)
+    files.push({ entries: configEntries(fs.commandConfig), origin: 'command line:' });
+  return files;
+}
+
+export async function listConfig(fs: GitFs, dir: string, scope: Scope) {
+  const files = await sources(fs, dir, scope);
+  if (!files.length && (scope === 'local' || scope === 'global')) return undefined;
+  return files.flatMap(({ entries, origin }) =>
+    entries.map((entry) => ({
       key: entry.section ? `${sectionOf(entry)}.${entry.name}` : entry.name,
       value: entry.value,
       origin,
-    }));
-  const file = scope !== 'command' && (await configFile(fs, dir).catch(absentOnProbe));
-  if (scope === 'local' && (!file || !file.exists)) return undefined;
-  const local = file ? entries(file.text, 'file:.git/config') : [];
-  return scope === 'local' ? local : local.concat(entries(fs.commandConfig ?? '', 'command line:'));
+    })),
+  );
 }
 
-/** Without a repository there is none. */
-export async function configText(fs: GitFs, dir: string): Promise<string> {
-  const file = await configFile(fs, dir).catch(absentOnProbe);
-  return (file ? file.text : '') + (fs.commandConfig ?? '');
+/** Parse each file independently. Neither a section nor a continued line spans two files. */
+export async function settings(fs: GitFs, dir: string) {
+  return (await sources(fs, dir, 'all')).flatMap((file) => file.entries);
 }
 
 export async function getSetting(
@@ -86,12 +119,21 @@ export async function getSetting(
   key: string,
   bare?: string,
 ): Promise<string | undefined> {
-  return configValue(await configText(fs, dir), key, bare);
+  return configValues(await settings(fs, dir), key, bare).at(-1);
 }
 
 /** As git reads a boolean: a key without `=` is `true`. */
 export const getSwitch = (fs: GitFs, dir: string, key: string): Promise<string | undefined> =>
   getSetting(fs, dir, key, 'true');
+
+/** Never create an unsigned commit when the user requires a signature. */
+export function assertUnsignedCommit(value: string | undefined): void {
+  if (value !== undefined && configBoolean(value) !== false)
+    throw new NotImplementedError(
+      'git.commit.gpgSign',
+      'Signing is unavailable. To commit unsigned, use git config commit.gpgsign false or git commit --no-gpg-sign',
+    );
+}
 
 /** Off: a file of the target's text stands for a link. */
 export const tracksLinks = async (fs: GitFs, dir: string) =>
@@ -102,7 +144,7 @@ export const tracksFileMode = async (fs: GitFs, dir: string) =>
 
 /** All values of a key, in order. */
 export const getSettings = async (fs: GitFs, dir: string, key: string): Promise<string[]> =>
-  configValues(await configText(fs, dir), key);
+  configValues(await settings(fs, dir), key);
 
 /** Reads the config; the result writes the settings at once. */
 export async function setSettings(
@@ -131,16 +173,25 @@ export async function writeSetting(
   key: string,
   value: string,
   add = false,
+  file?: string,
 ): Promise<void> {
-  const { path, text } = await configFile(fs, dir);
+  const { path, text } = file === undefined ? await configFile(fs, dir) : await readFile(fs, file);
+  if (file !== undefined) configEntries(text, path);
   if (!add && configValues(text, key).length > 1) throw new SeveralValuesError(key, keyName(key));
   await writeConfig(fs, path, configWith(text, key, value, add));
 }
 
 /** Of several urls the last, as isomorphic-git's fetch and push take it. */
-export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]> {
+export const listRemotes = async (fs: GitFs, dir: string): Promise<RemoteEntry[]> =>
+  remotesOf(await settings(fs, dir));
+
+/** Of `.git/config` alone: a user file may set `remote.origin.prune` and leave the name free. */
+export const localRemotes = async (fs: GitFs, dir: string): Promise<RemoteEntry[]> =>
+  remotesOf(configEntries((await configFile(fs, dir)).text));
+
+function remotesOf(entries: ConfigEntry[]): RemoteEntry[] {
   const urls = new Map<string, string>();
-  for (const { section, subsection, name, value } of linkEntries(await configText(fs, dir))) {
+  for (const { section, subsection, name, value } of linkEntries(entries)) {
     if (section !== 'remote' || subsection === undefined) continue;
     urls.set(subsection, (name === 'url' ? value : urls.get(subsection)) ?? '');
   }
@@ -162,16 +213,16 @@ export async function addRemote(
   url: string,
 ): Promise<void> {
   if (!isRef(`x/${remote}/x`)) throw new Error(`'${remote}' is not a valid remote name`);
-  const names = (await listRemotes(fs, dir)).map((entry) => entry.remote);
+  const names = (await localRemotes(fs, dir)).map((entry) => entry.remote);
   if (names.includes(remote)) throw new RemoteError(`remote ${remote} already exists.`, 3);
-  assertFetchable([...names, remote]);
+  assertFetchable([...(await listRemotes(fs, dir)).map((entry) => entry.remote), remote]);
   const { path, text } = await configFile(fs, dir);
   const added = configWith(text, `remote.${remote}.url`, url);
   await writeConfig(fs, path, configWith(added, `remote.${remote}.fetch`, fetchOf(remote)));
 }
 
 export async function removeRemote(fs: GitFs, dir: string, remote: string): Promise<void> {
-  if (!(await listRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
+  if (!(await localRemotes(fs, dir)).some((entry) => entry.remote === remote)) {
     throw new RemoteError(`No such remote: '${remote}'`, 2);
   }
   const { path, text } = await configFile(fs, dir);
