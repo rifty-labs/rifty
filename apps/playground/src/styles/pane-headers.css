@@ -247,21 +247,6 @@
 }
 /* Reserve the hit area. Hover and focus reveal Close before it can be pressed. */
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  @media (min-width: 600px) {
-    .rf-tabs .rf-tab[data-active="false"] {
-      padding-inline: 13px 24px;
-    }
-    .rf-tabs .rf-tab[data-active="false"] .rf-tab__close {
-      position: absolute;
-      right: 0;
-    }
-    .rf-tabs[data-compact] .rf-tab[data-active="false"] {
-      padding-inline: 9px 23px;
-    }
-    .rf-tabs[data-compact] .rf-tab[data-active="true"] {
-      flex-grow: 0;
-    }
-  }
   .rf-tabs .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close,
   .rf-terminal-tabs
     .rf-terminal-tab[data-running="true"]:not(:hover, :focus-within)

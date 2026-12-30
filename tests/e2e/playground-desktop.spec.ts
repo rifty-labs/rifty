@@ -469,8 +469,14 @@ test('a late local font never leaves wrapped imports under the Monaco scrollbar'
     await page.keyboard.insertText(
       "import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';\n",
     );
+    const codeFont = '14px "JetBrains Mono"';
+    expect(await page.evaluate((font) => document.fonts.check(font), codeFont)).toBe(false);
     release();
-    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(
+      (font) => document.fonts.status === 'loaded' && document.fonts.check(font),
+      codeFont,
+    );
+    await expect(lines).toContainText('BrowserRouter');
     for (const width of [1024, 800, 1280]) {
       await page.setViewportSize({ width, height: 768 });
       await expect

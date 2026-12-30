@@ -372,7 +372,7 @@
   .rf-terminal-tabs .rf-terminal-tab {
     flex: 1 0 168px;
     min-width: 0;
-    max-width: min(190px, 100%);
+    max-width: min(210px, 100%);
     padding-inline: 0 6px;
   }
   .rf-terminal-tabs .rf-terminal-tab:only-child {
