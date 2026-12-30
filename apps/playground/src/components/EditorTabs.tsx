@@ -44,6 +44,8 @@ export function EditorTabs(props: {
     }
     return duplicates;
   });
+  const tabName = (tab: EditorTab) =>
+    repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title;
 
   function navigate(event: KeyboardEvent & { currentTarget: HTMLDivElement }, index: number) {
     if (event.target !== event.currentTarget) return;
@@ -86,6 +88,8 @@ export function EditorTabs(props: {
               data-active={props.activeId === tab.id}
               data-dirty={tab.dirty}
               data-persistence-risk={persistenceAtRisk(tab)}
+              aria-label={tabName(tab)}
+              aria-describedby={persistenceAtRisk(tab) ? `rf-tab-risk-${index()}` : undefined}
               aria-selected={props.activeId === tab.id}
               onClick={() => props.onSelect(tab.id)}
               onKeyDown={(e) => navigate(e, index())}
@@ -101,6 +105,7 @@ export function EditorTabs(props: {
               <span class="rf-tab__dot" data-dirty={tab.dirty} aria-hidden="true" />
               <Show when={persistenceAtRisk(tab)}>
                 <span
+                  id={`rf-tab-risk-${index()}`}
                   class="rf-tab__persistence-risk"
                   aria-label="Workspace persistence at risk"
                   title="Workspace persistence failed; retry before closing this tab"
@@ -113,7 +118,7 @@ export function EditorTabs(props: {
                 type="button"
                 class="rf-tab__close"
                 tabIndex={props.activeId === tab.id ? 0 : -1}
-                aria-label={`Close ${tab.title}`}
+                aria-label={`Close ${tabName(tab)}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   props.onClose(tab.id);
@@ -135,7 +140,7 @@ export function EditorTabs(props: {
             <For each={props.tabs}>
               {(tab) => (
                 <option value={tab.id} title={tab.path}>
-                  {repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title}
+                  {tabName(tab)}
                 </option>
               )}
             </For>

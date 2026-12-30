@@ -100,16 +100,16 @@ test('all four files stay reachable with normal type when entering and leaving S
   await expect(picker).toBeHidden();
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect(lines).toHaveCSS('font-size', '14px');
-  await expect(picker).toBeInViewport({ timeout: 1500 });
-  await expect(picker.getByRole('option')).toHaveCount(4);
+  await expect.soft(picker).toBeHidden({ timeout: 1500 });
+  await expect.configure({ soft: true }).poll(within, { timeout: 1500 }).toBe(true);
   for (const name of ['workspace.css', 'project.json', 'project-summary.js', 'main.js']) {
-    await picker.selectOption({ label: name });
     const selected = tabs.filter({ hasText: name });
-    await expect(selected).toHaveAttribute('aria-selected', 'true');
     await expect(selected).toBeInViewport({ ratio: 0.99 });
+    await selected.click();
+    await expect(selected).toHaveAttribute('aria-selected', 'true');
     await expect(selected.locator('.rf-tab__label')).toHaveText(name);
   }
-  for (const tab of (await tabs.all()).slice(0, 3)) {
+  for (const tab of await tabs.all()) {
     await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     const label = tab.locator('.rf-tab__label');
     const icon = (await tab.locator('.rf-file-glyph').boundingBox())!;
@@ -267,7 +267,12 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   }
   await expect(switcher).toBeInViewport();
   await expect(switcher.getByRole('option')).toHaveCount(8);
-  await switcher.selectOption({ label: 'main.js' });
+  for (const label of ['workspace.css', 'project.json', 'project-summary.js', 'main.js']) {
+    await switcher.selectOption({ label });
+    const selected = list.getByRole('tab', { name: label, exact: true });
+    await expect(selected).toHaveAttribute('aria-selected', 'true');
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+  }
   await expect(list.getByRole('tab', { name: /^main\.js/ })).toBeInViewport({ ratio: 0.99 });
   for (const width of [720, 760, 799]) {
     await page.setViewportSize({ width, height: 760 });

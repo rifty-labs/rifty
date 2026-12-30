@@ -33,7 +33,7 @@ export function PlaygroundHeader(props: {
   onToggleChat(): void;
   onShare(): void;
 }) {
-  const projectControl = () => (
+  const projectActions = () => (
     <>
       <Show when={props.showStop}>
         <button
@@ -62,6 +62,30 @@ export function PlaygroundHeader(props: {
           <span>Run again</span>
         </button>
       </Show>
+      <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
+      <button
+        type="button"
+        class="rf-btn rf-chat-toggle"
+        aria-label={props.chatOpen ? 'Close chat' : '+chat'}
+        title={props.chatOpen ? 'Close chat' : 'Open chat'}
+        disabled={!props.hasProject}
+        aria-pressed={props.chatOpen}
+        onClick={props.onToggleChat}
+      >
+        <Icon name="chat" size={17} />
+        <span>Chat</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Share"
+        title="Copy link to this playground"
+        class="rf-share"
+        data-action="share"
+        onClick={props.onShare}
+      >
+        <Icon name="share" size={16} />
+        <span>Share</span>
+      </button>
     </>
   );
 
@@ -108,7 +132,7 @@ export function PlaygroundHeader(props: {
             </Show>
           </span>
         </span>
-        <Show when={props.onSelectSidebar}>{projectControl()}</Show>
+        <Show when={props.onSelectSidebar}>{projectActions()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
         {(select) => <WorkspaceNavigation select={select()} drawer={props.drawer} />}
@@ -127,31 +151,7 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
-        <Show when={!props.onSelectSidebar}>{projectControl()}</Show>
-        <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
-        <button
-          type="button"
-          class="rf-btn rf-chat-toggle"
-          aria-label={props.chatOpen ? 'Close chat' : '+chat'}
-          title={props.chatOpen ? 'Close chat' : 'Open chat'}
-          disabled={!props.hasProject}
-          aria-pressed={props.chatOpen}
-          onClick={props.onToggleChat}
-        >
-          <Icon name="chat" size={17} />
-          <span>Chat</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Share"
-          title="Copy link to this playground"
-          class="rf-share"
-          data-action="share"
-          onClick={props.onShare}
-        >
-          <Icon name="share" size={16} />
-          <span>Share</span>
-        </button>
+        <Show when={!props.onSelectSidebar}>{projectActions()}</Show>
       </div>
     </header>
   );

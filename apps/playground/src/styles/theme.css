@@ -372,7 +372,7 @@ body {
   background: var(--rf-err-bg);
   color: var(--rf-err);
 }
-@media (min-width: 941px) and (max-width: 1159px), (max-width: 599px) {
+@media (max-width: 1159px) {
   .rf-stop span span {
     display: none;
   }
@@ -450,7 +450,7 @@ body {
     gap: 5px;
   }
 }
-@media (max-width: 619px), (min-width: 941px) and (max-width: 1159px) {
+@media (max-width: 744px), (min-width: 941px) and (max-width: 1159px) {
   .rf-project-save span {
     display: none;
   }
@@ -584,11 +584,6 @@ body {
     height: 24px;
     padding-left: 10px;
   }
-  .rf-header[data-tools="true"] {
-    grid-template-columns: auto 34px minmax(0, 1fr);
-    gap: 0 10px;
-    padding-inline: 12px;
-  }
 }
 .rf-header[data-tools="true"] + .rf-shell {
   --rf-tabbar-h: 40px;
@@ -599,13 +594,23 @@ body {
 }
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
-    --rf-header-h: 80px;
+    --rf-header-h: 76px;
     --rf-status-h: 28px;
   }
   .rf-header[data-tools="true"] {
-    padding-block: 3px;
-    row-gap: 4px;
-    grid-template-columns: auto 174px minmax(0, 1fr);
+    padding: 2px 12px;
+    gap: 2px 8px;
+    grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 420px, 324px) minmax(0, 1fr);
+  }
+  .rf-header .rf-header__actions {
+    margin-left: auto;
+  }
+  .rf-header .rf-header__actions .rf-views {
+    margin: 0;
+  }
+  .rf-header .rf-chip {
+    padding-inline: 3px;
+    gap: 5px;
   }
   .rf-header .rf-project-save {
     height: 28px;
@@ -628,10 +633,20 @@ body {
     display: inline;
   }
 }
-@media (min-width: 775px) and (max-width: 940px) {
-  .rf-header[data-tools="true"] {
-    grid-template-columns: auto 224px minmax(0, 1fr);
-    gap: 0 12px;
+@media (min-width: 600px) and (max-width: 744px) {
+  .rf-header__project {
+    gap: 5px;
+  }
+  .rf-header .rf-btn,
+  .rf-header .rf-share {
+    padding-inline: 5px;
+    gap: 5px;
+  }
+}
+@media (min-width: 600px) and (max-width: 693px) {
+  .rf-header .rf-wordmark,
+  .rf-header__slash {
+    display: none;
   }
 }
 @media (max-width: 470px) {
@@ -1033,10 +1048,13 @@ body {
   .rf-scm__open {
     min-height: 20px;
   }
-  /* Reserve both buttons even for Unstage. Wrap the pair together on long paths. */
+  /* Keep Stage and Unstage in the same column. Wrap the pair together on long paths. */
   .rf-scm__actions {
     display: grid;
-    grid-template-columns: 63px 49px;
+    grid-template-columns: 49px 63px;
+  }
+  .rf-scm__action:only-child {
+    grid-column: 2;
   }
   .rf-scm__action {
     height: 25px;
@@ -1050,6 +1068,18 @@ body {
   }
   .rf-scm__action--discard svg {
     display: none;
+  }
+}
+@container (min-width: 232px) and (max-width: 320px) {
+  .rf-scm__row {
+    column-gap: 10px;
+  }
+  .rf-scm__actions {
+    grid-template-columns: 56px 66px;
+  }
+  .rf-scm__action svg {
+    width: 12px;
+    height: 12px;
   }
 }
 @container (max-width: 194px) {

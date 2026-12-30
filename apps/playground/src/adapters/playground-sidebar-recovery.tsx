@@ -37,6 +37,7 @@ export function SidebarRecoveryAffordance(props: {
         onClick={props.onExpand}
       >
         <Icon name="folder" size={19} />
+        <span>Files</span>
       </button>
     </Show>
   );

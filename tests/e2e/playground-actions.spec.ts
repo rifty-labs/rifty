@@ -392,6 +392,22 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   const header = page.locator('header.rf-header');
   const files = header.getByRole('button', { name: 'Show files panel' });
   await expect(files).toBeInViewport({ timeout: 1500 });
+  const search = header.locator('.rf-cmdbar');
+  const searchBox = (await search.boundingBox())!;
+  const view = header.getByRole('group', { name: 'Workspace view' });
+  const original = await view.boundingBox();
+  expect.soft(searchBox.x + searchBox.width / 2).toBeCloseTo(360, 0);
+  expect.soft(await files.innerText()).toBe('Files');
+  const git = header.getByRole('button', { name: 'Show Git panel' });
+  for (const item of [files, git]) {
+    const icon = (await item.locator('svg').boundingBox())!;
+    const text = (await item.locator('span').boundingBox())!;
+    expect.soft(text.x - icon.x - icon.width).toBeGreaterThanOrEqual(4);
+    expect.soft(text.y + text.height / 2).toBeCloseTo(icon.y + icon.height / 2, 0);
+    await expect.soft(item.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 500 });
+  }
+  const share = (await header.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
+  expect.soft(share.y + share.height).toBeLessThan(searchBox.y);
   const editor = page.getByTestId('editor');
   expect(await editor.evaluate((el) => el.clientWidth)).toBe(720);
   const newTab = page
@@ -405,13 +421,15 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   const gitTab = tabs.getByRole('tab', { name: 'GIT', exact: true });
   await expect(filesTab).toHaveAttribute('aria-selected', 'true');
   await expect(filesTab).toBeFocused();
-  const git = header.getByRole('button', { name: 'Show Git panel' });
   await expect.soft(files).toBeHidden({ timeout: 1000 });
   await expect.soft(git).toBeHidden({ timeout: 1000 });
+  expect.soft(await view.boundingBox()).toEqual(original);
+  expect.soft(await search.boundingBox()).toEqual(searchBox);
   await gitTab.click();
   await expect(gitTab).toHaveAttribute('aria-selected', 'true');
   await expect(filesTab).toHaveAttribute('aria-selected', 'false');
   await expect(gitTab).toBeFocused();
+  expect.soft(await search.boundingBox()).toEqual(searchBox);
   await page.keyboard.press('Escape');
   await expect(git).toBeFocused();
   await git.click();

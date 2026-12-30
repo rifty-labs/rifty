@@ -102,6 +102,7 @@ export function WorkspaceNavigation(props: {
         onClick={() => props.select('scm')}
       >
         <Icon name="branch" size={19} />
+        <span>Git</span>
       </button>
     </nav>
   );

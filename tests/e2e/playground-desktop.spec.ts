@@ -253,7 +253,7 @@ test('Git keeps long filenames readable above actions at minimum sidebar width',
     if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
     expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     expect((await box(path)).bottom).toBeLessThan((await box(stage)).top);
-    expect.soft((await box(discard)).left - (await box(stage)).right).toBeGreaterThanOrEqual(12);
+    expect.soft((await box(stage)).left - (await box(discard)).right).toBeGreaterThanOrEqual(12);
   }
 });
 
