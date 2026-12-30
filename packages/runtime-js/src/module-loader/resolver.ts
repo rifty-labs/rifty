@@ -946,7 +946,7 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
 }
 
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
-  if (typeof pkg.main === 'string' && pkg.main) return pkg.main;
+  if (pkg.main) return typeof pkg.main === 'string' ? pkg.main : null;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
 }
