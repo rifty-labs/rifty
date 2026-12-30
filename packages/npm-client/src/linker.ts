@@ -363,6 +363,8 @@ export interface LockfileEntry {
   optional?: true;
   devOptional?: true;
   peer?: true;
+  /** Nobody asks for it: npm keeps none of the marks above. */
+  extraneous?: true;
   /** npm's flag: without it a replaying npm never runs the package's install scripts. */
   hasInstallScript?: true;
   cpu?: string[];

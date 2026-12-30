@@ -202,10 +202,15 @@ export async function runInstallScripts(
     const command = scripts[event];
     if (command === undefined || removed.has(installPath) || removed.has(owner)) continue;
     checkpoint();
-    const marks: LockfileEntry = lockfile.packages[isLink ? installPath : owner]!;
+    // npm: a bundled one's own marks; of a link, those of its directory.
+    const marks: LockfileEntry = lockfile.packages[installPath]!;
+    // What nobody asks for is of every kind.
+    const { optional, dev, peer } = marks.extraneous
+      ? { optional: true, dev: true, peer: true }
+      : marks;
     // npm: these have neither, and `null` reaches the environment as text.
     const none = bundled || isLink ? 'null' : undefined;
-    const { resolved = none, integrity = none } = lockfile.packages[installPath] ?? {};
+    const { resolved = none, integrity = none } = marks;
     const path = joinPath(cwd, installPath);
     const exit = await host.run({
       event,
@@ -215,15 +220,15 @@ export async function runInstallScripts(
       env: {
         ...(resolved === undefined ? {} : { npm_package_resolved: resolved }),
         ...(integrity === undefined ? {} : { npm_package_integrity: integrity }),
-        npm_package_optional: marks.optional ? '1' : '',
-        npm_package_dev: marks.dev ? '1' : '',
-        npm_package_peer: marks.peer ? '1' : '',
+        npm_package_optional: optional ? '1' : '',
+        npm_package_dev: dev ? '1' : '',
+        npm_package_peer: peer ? '1' : '',
         npm_package_dev_optional: marks.devOptional ? '1' : '',
       },
     });
     checkpoint();
     if (exit.code === 0) continue;
-    if (!marks.optional) throw new InstallScriptError({ command, path }, exit);
-    for (const gone of tree.optionalSet(owner)) removed.add(gone);
+    if (!optional) throw new InstallScriptError({ command, path }, exit);
+    for (const gone of tree.optionalSet(isLink ? owner : installPath)) removed.add(gone);
   }
 }

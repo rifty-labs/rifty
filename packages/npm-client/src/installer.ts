@@ -704,7 +704,15 @@ export async function install(
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,
-      lockfile,
+      // Not what left from inside a tarball, with all below it.
+      {
+        ...lockfile,
+        packages: Object.fromEntries(
+          Object.entries(lockfile.packages).filter(
+            ([path]) => ![...removed].some((gone) => `${path}/`.startsWith(`${gone}/`)),
+          ),
+        ),
+      },
       new Set([
         ...paths.filter((path) => !removed.has(path)),
         ...links
@@ -750,7 +758,10 @@ export async function install(
 
 /** What goes with an optional package whose script failed. */
 function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
-  const node = placedPackages(tree.root).find(({ location }) => location === path);
+  // One in a tarball is no place of its own: npm's tree has it all the same.
+  const node =
+    placedPackages(tree.root).find(({ location }) => location === path) ??
+    tree.root.inventory.get(path);
   if (!node) return [path];
   const gone = [...npm.dropOptional(node)].map(({ location }) => location);
   // Not the directory a link that goes leads to.

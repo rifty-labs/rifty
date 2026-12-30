@@ -1,0 +1,1 @@
+- `npm install` and `npm ci`: a package's optional dependency bundled in its tarball whose install script fails goes alone, as npm; the install, its lock and the required packages stay. Before, the whole install failed with the script's code and was undone.
