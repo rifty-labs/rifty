@@ -32,22 +32,24 @@
   the tree open.
   An explicit Split stays selected when narrowing down to a side rail.
 - Clicking a view focuses its pane. Keyboard navigation stays in the
-  view switcher. Chat and model setup focus their first input unless
-  you moved focus while loading.
+  view switcher. Chat focuses Set up model on first use and the message
+  field when a model is connected. Moving focus during loading keeps it
+  where you put it.
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. The Project tab and numbered
   terminals run independently. Hover over or focus a busy terminal
   to see the Ctrl+C shortcut at the empty prompt. With the panel hidden,
   the status bar shows whether the selected terminal is busy.
-  A picker lists sessions when tabs overflow. A tall compact panel gives
-  three or more sessions their own row and names the running session.
-  Tabs can show the running command name without arguments. After it
-  exits, hover over the tab to see the name. Closing a busy terminal
-  stops its command. Stop in the header keeps the terminal open.
+  A picker lists sessions when tabs overflow. In a tall compact panel
+  the first session stays beside Problems. Additional shells get their
+  own row. With one extra shell selected, its last command and exit
+  code appear there. Command names exclude arguments.
+  Closing a busy terminal stops its command. Stop in the header keeps
+  the terminal open.
 - Browser storage details show the site's current usage estimate when
-  available. At 600–940 px, open Storage & export to stop the project
-  and download its archive. At other widths, hover, focus or tap
-  an unavailable Export button for the reason.
+  available. At 600–940 px, Export opens this menu to stop the project
+  and download its archive. At other widths, hover, focus or tap an
+  unavailable Export button for the reason.
 - The default Git panel shows folders under filenames and moves actions
   below long names. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The

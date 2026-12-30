@@ -532,8 +532,10 @@ test('two terminal sessions fit below the page and the selected session stays cl
   await sessions.first().click();
   await expect(sessions.first()).toHaveAttribute('aria-selected', 'true');
   await shell.click();
-  for (const width of [1024, 1280, 1680, 720]) {
+  for (const width of [800, 896, 897, 941, 948, 990, 1024, 1039, 1040, 1280, 1680, 720]) {
     await page.setViewportSize({ width, height: 760 });
+    await expect.soft(sessions.first()).toBeInViewport({ ratio: 0.99, timeout: 800 });
+    await expect.soft(shell).toBeInViewport({ ratio: 0.99, timeout: 800 });
     const last = (await shell.locator('..').boundingBox())!;
     const create = (await add.boundingBox())!;
     expect.soft(Math.abs(create.x - last.x - last.width), String(width)).toBeLessThanOrEqual(1);
@@ -720,6 +722,14 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await openShellTerminal(page);
   await page.evaluate(() => document.fonts.ready);
   await runTerminalLineSettled(page, 'vite build', 60000);
+  const close = page.getByRole('button', {
+    name: 'Close Project and stop its running command',
+    exact: true,
+  });
+  const done = page.locator('.rf-terminal-result');
+  await expect.soft(close).toHaveText('Close & stop', { useInnerText: true, timeout: 650 });
+  await expect.soft(done).toHaveText(/vite.*Exit 0/, { useInnerText: true, timeout: 800 });
+  await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
   await expect.soft(rows.first()).toHaveCSS('font-size', '13px', { timeout: 1000 });
@@ -748,6 +758,14 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(rows.first()).toHaveCSS('font-family', /^"JetBrains Mono"/);
   await runTerminalLineSettled(page, 'echo still-working');
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
+  await page.getByRole('button', { name: 'Restore terminal layout' }).click();
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await runTerminalLineSettled(page, 'node -e "process.exit(7)"', 15000);
+  await expect(done).toBeInViewport({ ratio: 0.99 });
+  await expect.soft(done).toHaveText('node · Exit 7', { useInnerText: true, timeout: 1200 });
+  await expect(done).toHaveAttribute('data-ok', 'false');
+  await page.getByRole('tab', { name: 'Project', exact: true }).click();
+  await expect(done).toBeHidden({ timeout: 900 });
 });
 
 test('project actions and the tablet view switch frame the content', async ({ page }) => {
@@ -814,7 +832,7 @@ test('the footer explains export on demand and keeps the storage warning separat
   await expect(exportStatus).toBeDisabled({ timeout: 1200 });
   expect
     .soft((await exportStatus.innerText()).replace(/\s+/gu, ' '))
-    .toBe('Export · Stop project first');
+    .toBe('Export Stop project first');
   const reason = footer.getByText('Stop the project to export.', { exact: true });
   await expect(reason).toHaveCount(1);
   await expect(reason).toBeHidden();

@@ -134,8 +134,13 @@ export function AiChatPanel(
   let taskId: string | undefined;
   let list: HTMLDivElement | undefined;
   let message!: HTMLTextAreaElement;
+  let setup: HTMLButtonElement | undefined;
+  function focusChat() {
+    if (!input() && !attachments().length && setup?.isConnected) setup.focus();
+    else message.focus();
+  }
   onMount(() => {
-    if (document.activeElement === props.openedFrom) message.focus();
+    if (document.activeElement === props.openedFrom) focusChat();
   });
   let followOutput = true;
   const running = () => status() === 'running' || busy();
@@ -252,7 +257,7 @@ export function AiChatPanel(
   function toggleSettings() {
     setDraft({ ...settings() });
     setSettingsOpen((open) => !open);
-    if (!settingsOpen()) message.focus();
+    if (!settingsOpen()) focusChat();
   }
 
   function reset() {
@@ -520,7 +525,12 @@ export function AiChatPanel(
                 <>
                   <strong>Connect a model</strong>
                   <p>Choose an endpoint and model to start editing this project in chat.</p>
-                  <button type="button" class="rf-btn rf-btn--lime" onClick={toggleSettings}>
+                  <button
+                    ref={setup}
+                    type="button"
+                    class="rf-btn rf-btn--lime"
+                    onClick={toggleSettings}
+                  >
                     <Icon name="sliders" size={16} /> Set up model
                   </button>
                 </>

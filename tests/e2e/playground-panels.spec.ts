@@ -224,10 +224,10 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 900 });
   const initial = (await add.boundingBox())!;
   const closeProject = server.locator('..').getByRole('button', { name: /^Close / });
-  const projectAction = async (single = false) => {
+  const projectAction = async () => {
     await expect.soft(server.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
     await expect.soft(closeProject.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
-    expect.soft(await closeProject.innerText()).toBe(single ? 'Close & stop' : '');
+    expect.soft(await closeProject.innerText()).toBe('Close & stop');
     const end = await closeProject.locator('svg path').getAttribute('d');
     const closeFile = page.locator('.rf-tab__close svg path').first();
     expect.soft(end).toEqual(await closeFile.getAttribute('d'));
@@ -236,7 +236,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     const button = (await closeProject.boundingBox())!;
     const label = (await server.locator('.rf-terminal-tab__label').boundingBox())!;
     expect.soft(button.width).toBeGreaterThanOrEqual(24);
-    expect.soft(button.width).toBeLessThanOrEqual(single ? 115 : 30);
+    expect.soft(button.width).toBeLessThanOrEqual(115);
     expect
       .soft(await closeProject.evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -244,7 +244,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     expect.soft(tab.x + tab.width - button.x - button.width).toBeGreaterThanOrEqual(6);
     await expect.soft(closeProject).toHaveAttribute('title', 'Close and stop the running command');
   };
-  await projectAction(true);
+  await projectAction();
   await server.focus();
   await page.keyboard.press('Tab');
   await expect(closeProject).toBeFocused();
@@ -261,7 +261,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
     expect.soft(await add.boundingBox()).toEqual(initial);
     if (i === 0) {
-      await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
+      await expect(page.getByTestId('problems-tab')).toBeInViewport({ ratio: 0.99 });
+      await expect(page.getByTestId('problems-tab')).toHaveAccessibleName('Problems');
       await projectAction();
       await closeProject.hover();
       await expect.soft(tip).toBeInViewport({ ratio: 0.99, timeout: 700 });
@@ -276,6 +277,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     }
   }
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await picker.selectOption({ label: 'Project' });
+  await projectAction();
   await picker.selectOption({ label: 'Terminal 1' });
   const caption = picker.locator('..').locator(':scope > span');
   await expect(picker.getByRole('option')).toHaveCount(5);
@@ -289,11 +292,9 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   expect
     .soft(await row.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
     .toBeGreaterThanOrEqual(13);
-  await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(shell).toBeInViewport({ ratio: 0.99 });
   const closeShell = shell.locator('..').getByRole('button', { name: /^Close / });
   await expect(closeProject).toHaveAccessibleName(/stop its running command/);
-  await projectAction();
   await expect(closeShell.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect.soft(picker.locator('..')).not.toHaveCSS('box-shadow', 'none', { timeout: 700 });
   expect
@@ -329,7 +330,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   const expanded = (await add.boundingBox())!;
-  const busy = page.locator('.rf-terminal-activity');
+  const busy = tabs.locator('.rf-terminal-tab[data-running=true]');
   const strip = (await tabs.boundingBox())!;
   await expect.soft(picker).toBeHidden({ timeout: 600 });
   expect.soft(expanded.y + expanded.height).toBeLessThanOrEqual(strip.y);
@@ -340,12 +341,16 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     .toBeLessThanOrEqual(62);
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   await projectAction();
-  await expect.soft(busy).toHaveText('Project running', { useInnerText: true, timeout: 700 });
-  const terminalView = page.getByRole('tab', { name: 'Terminals', exact: true });
+  const pinned = (await server.boundingBox())!;
+  expect.soft(pinned.y + pinned.height).toBeLessThanOrEqual(strip.y);
+  expect.soft(pinned.y).toBe((await problems.boundingBox())!.y);
+  await expect(busy).toHaveCount(1);
+  await expect(busy.getByRole('tab')).toHaveAccessibleName('Project');
+  await expect.soft(server).toHaveAccessibleDescription(/running/i, { timeout: 700 });
   await problems.click();
   await expect(problems).toHaveAttribute('aria-selected', 'true');
-  await expect(terminalView).toBeInViewport({ ratio: 0.99, timeout: 900 });
-  await terminalView.click();
+  await expect(shell).toBeInViewport({ ratio: 0.99, timeout: 900 });
+  await shell.click();
   await expect(shell).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('terminal')).toBeInViewport();
   for (const session of await tabs.getByRole('tab').all()) {
@@ -363,10 +368,9 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   const last = tabs.getByRole('tab', { name: 'Terminal 4', exact: true });
   await last.click();
   await runTerminalLine(page, 'node -e "setInterval(()=>{}, 1000)"');
-  await expect(busy).toHaveText('2 of 5 running', {
-    useInnerText: true,
-    timeout: 5000,
-  });
+  await expect(busy).toHaveCount(2);
+  await expect.soft(last).toHaveAccessibleDescription(/running/i, { timeout: 750 });
+  expect.soft(await server.boundingBox()).toEqual(pinned);
   await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
   const end = last.locator('..').getByRole('button', { name: /^Close / });
@@ -377,10 +381,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect.soft(last).not.toContainText('Interval');
   expect.soft(await edges()).toEqual(empty);
   await page.keyboard.press('Control+c');
-  await expect(busy).toHaveText('Project running', {
-    useInnerText: true,
-    timeout: 15000,
-  });
+  await expect(busy).toHaveCount(1, { timeout: 15000 });
+  await expect(busy.getByRole('tab')).toHaveAccessibleName('Project');
   await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 700 });
   await expect(server).toBeInViewport({ ratio: 0.99 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
@@ -398,7 +400,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     expect.soft(await edges()).toEqual(empty);
   }
   await expect(picker).toBeHidden({ timeout: 600 });
-  await expect(busy).toHaveText('Project running');
+  await expect(busy.getByRole('tab')).toHaveAccessibleName('Project');
   for (const session of await tabs.getByRole('tab').all()) {
     await expect(session).toBeInViewport({ ratio: 0.99 });
     expect.soft(await session.innerText()).toBe(await session.getAttribute('aria-label'));
@@ -406,7 +408,14 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await add.click();
   await expect(picker).toBeInViewport({ ratio: 0.99 });
   await expect(picker.getByRole('option')).toHaveCount(6);
-  await picker.selectOption({ label: 'Terminal 1' });
+  for (const label of ['Terminal 5', 'Project', 'Terminal 1']) {
+    await picker.selectOption({ label });
+    await expect(tabs.getByRole('tab', { name: label, exact: true })).toBeInViewport({
+      ratio: 0.99,
+    });
+    await projectAction();
+    expect.soft(await server.boundingBox()).toEqual(pinned);
+  }
   await expect(shell).toHaveAttribute('aria-selected', 'true');
   await handle.press('Home');
   const consolePanel = page.getByTestId('terminal-panel');
@@ -595,7 +604,8 @@ test('terminal status follows the selected session until its foreground command 
       expect(await icon.locator('path').getAttribute('d')).toBe(await pulse.getAttribute('d'));
     }
     await expect(status).toHaveAccessibleName(`Toggle terminal · ${description}`);
-    await expect.soft(status).toHaveText('Terminal', { useInnerText: true, timeout: 650 });
+    const caption = visible ? 'Terminal' : running ? 'Terminal · Running' : 'Terminal · Ready';
+    await expect.soft(status).toHaveText(caption, { useInnerText: true, timeout: 650 });
     await expect(status).toHaveAttribute('aria-pressed', String(visible));
     const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').content);
     expect.soft(arrow).not.toBe('none');
@@ -661,7 +671,8 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
   expect.soft(revert.y).toBe(primary.y);
   const border = (el: Element) => getComputedStyle(el).borderColor;
-  expect.soft(await discard.evaluate(border)).not.toBe(await stage.evaluate(border));
+  expect.soft(await discard.evaluate(border)).toBe('rgba(0, 0, 0, 0)');
+  expect.soft(await stage.evaluate(border)).not.toBe('rgba(0, 0, 0, 0)');
   expect.soft(revert.x + revert.width).toBe(field.x + field.width);
   expect.soft(revert.height).toBeGreaterThanOrEqual(24);
   await expect.soft(discard.getByText('Discard')).toBeInViewport({ ratio: 0.99, timeout: 900 });

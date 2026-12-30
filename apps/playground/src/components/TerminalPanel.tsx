@@ -503,7 +503,7 @@ export function TerminalPanel(props: {
           <Icon name="help" size={15} /> <span>Help</span>
         </summary>
         <div class="rf-terminal-modehint__body">
-          <span class="rf-terminal-modehint__label">Terminal controls</span>
+          <span class="rf-terminal-modehint__label">Shell controls</span>
           <div class="rf-terminal-modehint__keys">
             <kbd>Enter</kbd>
             <span>Run a command</span>
@@ -516,7 +516,7 @@ export function TerminalPanel(props: {
             <span>Stop the project and keep its terminal</span>
             <strong>
               <Icon name="x" size={15} />
-              Close
+              Close &amp; stop
             </strong>
             <span>Close the terminal and stop its command</span>
           </div>
@@ -533,7 +533,7 @@ export function TerminalPanel(props: {
           <span class="rf-terminal-modehint__compact">
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <small>Input goes to the active command because running programs own stdin.</small>
+          <small>Input goes to the app because running programs own stdin.</small>
         </div>
       </details>
       <Show when={findOpen()}>

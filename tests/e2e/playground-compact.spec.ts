@@ -852,7 +852,11 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
       expect
         .soft(await storage.innerText(), String(width))
-        .toMatch(/^Storage & export · (may be cleared|persistent|status unknown)$/);
+        .toMatch(/^Storage (may be cleared|persistent|status unknown) Export$/);
+      const warning = await bounds(storage.locator('.rf-status__scope'));
+      const entry = await bounds(storage.locator('.rf-status__archive'));
+      expect.soft(entry.left - warning.right).toBeGreaterThan(50);
+      expect.soft(Math.abs(entry.center - warning.center)).toBeLessThanOrEqual(1);
       expect.soft(await terminal.innerText()).not.toContain('\n');
       expect.soft((await bounds(bar)).height).toBe(42);
       const rail = await bounds(views);
@@ -871,7 +875,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await expect(storage).toBeInViewport({ ratio: 0.99 });
     }
     await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
-    if (width >= 800) expect.soft(await terminal.innerText()).toBe('Terminal · Running');
+    expect.soft(await terminal.innerText()).toBe('Terminal · Running');
     await expect(terminal.locator('svg')).toBeVisible();
     await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeHidden({
       timeout: 800,
@@ -913,7 +917,7 @@ test('locked export explains its condition on desktop and phone, including besid
     if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
     expect
       .soft((await locked.innerText()).replace(/\s+/gu, ' '))
-      .toBe(width >= 941 ? 'Export · Stop project first' : 'Export');
+      .toBe(width >= 941 ? 'Export Stop project first' : 'Export');
     await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
       timeout: 1500,
     });

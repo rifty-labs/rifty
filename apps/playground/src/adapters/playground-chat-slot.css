@@ -34,9 +34,7 @@
 .rf-ai__head strong {
   display: inline-flex;
   align-items: center;
-  padding-inline: 16px 10px;
   height: 100%;
-  margin-left: -16px;
   font: 580 13.5px / 18px var(--rf-font-sans);
 }
 .rf-ai__notice,

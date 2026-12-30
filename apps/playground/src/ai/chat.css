@@ -243,6 +243,10 @@
   line-height: 1.55;
   text-wrap: balance;
 }
+.rf-app .rf-ai__empty button:focus-visible {
+  outline-color: var(--rf-accent-ink);
+  outline-offset: -4px;
+}
 .rf-ai__empty button {
   font-size: 13px;
   height: 34px;

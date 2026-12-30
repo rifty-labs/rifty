@@ -212,7 +212,7 @@ export function StatusBar(props: {
             <Icon name={locked() ? 'lock' : 'file-arrow-down'} size={14} />
             Export
             <Show when={locked()}>
-              <span aria-hidden="true">· Stop project first</span>
+              <span aria-hidden="true">Stop project first</span>
             </Show>
           </button>
           <Show when={locked()}>
@@ -240,9 +240,10 @@ export function StatusBar(props: {
               <Show when={!memory()} fallback="Memory">
                 <span class="rf-status__browser">Browser </span>storage
               </Show>
-              <span class="rf-status__archive"> &amp; export</span> ·{' '}
-            </span>
-            {memory() ? 'Session only' : durability()}
+              <span class="rf-status__separator"> ·</span>
+            </span>{' '}
+            {memory() ? 'Session only' : durability()}{' '}
+            <span class="rf-status__archive">Export</span>
           </span>
         </button>
         <section

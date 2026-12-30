@@ -40,6 +40,9 @@ test('shell help names the New terminal action and fits alongside the running pa
       .toContainText('Close the terminal and stop its command', { timeout: 700 });
     const keys = body.locator('.rf-terminal-modehint__keys');
     const close = page.locator('.rf-terminal-tab__close svg path').first();
+    const actionName = page.locator('.rf-terminal-tab__close').first();
+    await expect.soft(keys.locator('strong').last()).toHaveText('Close & stop', { timeout: 450 });
+    await expect(actionName).toHaveText('Close & stop', { useInnerText: true });
     await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
     expect
       .soft(await keys.locator('strong svg path').last().getAttribute('d'))
@@ -51,7 +54,23 @@ test('shell help names the New terminal action and fits alongside the running pa
         return Math.abs(box.y + box.height / 2 - copy.y - copy.height / 2);
       });
       expect.soft(offset).toBeLessThan(1);
+      expect
+        .soft(
+          await title.evaluate((el) => el.nextElementSibling!.getBoundingClientRect().height),
+          String(width),
+        )
+        .toBeLessThanOrEqual(20);
     }
+    const note = body.locator('small');
+    expect
+      .soft(
+        await note.evaluate(
+          (el) =>
+            el.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(el).paddingTop),
+        ),
+        String(width),
+      )
+      .toBeLessThanOrEqual(21);
     await expect(body).toContainText(`Choose ${label}`, { useInnerText: true });
     const instruction = body.locator('.rf-terminal-modehint__named');
     const line = await instruction.evaluate((el) => {
@@ -537,12 +556,17 @@ test('compact Split keeps the files, server and all preview actions on a single 
       const share = page.getByRole('button', { name: 'Share', exact: true });
       expect.soft((await share.boundingBox())!.y).toBeGreaterThanOrEqual(4);
     }
-    await preview.getByRole('combobox', { name: 'Preview server' }).focus();
-    const accent = await preview
-      .locator('.rf-preview__address')
-      .evaluate((el) => getComputedStyle(el).boxShadow);
-    expect.soft(accent).toContain('rgb(199, 240, 90)');
-    expect.soft(accent).toContain('0px -2px');
+    const server = preview.getByRole('combobox', { name: 'Preview server' });
+    await server.focus();
+    await page.keyboard.press('Tab');
+    await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeFocused();
+    const address = preview.locator('.rf-preview__address');
+    expect.soft(await address.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+    await page.keyboard.press('Shift+Tab');
+    await expect(server).toBeFocused();
+    await expect.soft(server).toHaveCSS('outline-color', 'rgb(199, 240, 90)', { timeout: 600 });
+    await expect.soft(server).toHaveCSS('outline-width', '2px', { timeout: 600 });
+    expect.soft(await address.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
     await expect
       .soft(preview.locator('.rf-preview__address'))
       .toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 400 });
@@ -685,7 +709,20 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     expect.soft(Math.abs(views.x + views.width / 2 - width / 2)).toBeLessThan(2);
     expect
       .soft(box.x - (await stop.boundingBox())!.x - (await stop.boundingBox())!.width)
-      .toBeGreaterThanOrEqual(8);
+      .toBeGreaterThanOrEqual(14);
+    const share = (await header.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
+    const openChat = (await chat.boundingBox())!;
+    expect.soft(share.x - openChat.x - openChat.width).toBeGreaterThanOrEqual(8);
+    const baselines = await page
+      .locator('.rf-cmdbar__hint,.rf-stop span,.rf-chat-toggle span,.rf-share span')
+      .evaluateAll((labels) =>
+        labels.map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el.firstChild!);
+          return range.getBoundingClientRect().bottom;
+        }),
+      );
+    expect.soft(Math.max(...baselines) - Math.min(...baselines)).toBeLessThanOrEqual(1);
     const project = (await header.locator('.rf-current-project').boundingBox())!;
     const process = (await header.locator('.rf-process').boundingBox())!;
     expect.soft(process.x - project.x - project.width).toBeGreaterThanOrEqual(12);
@@ -914,7 +951,9 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(condition).toBeHidden();
   await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
-  await expect.soft(action).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
+  await expect.soft(action).toHaveCSS('border-top-color', 'rgb(65, 72, 84)', { timeout: 600 });
+  await expect.soft(action.locator('span')).toHaveCSS('border-left-width', '1px', { timeout: 600 });
+  await expect.soft(action.locator('span')).toHaveText('Stop project first');
   await expect.soft(action).toHaveCSS('color', 'rgb(178, 185, 200)', { timeout: 600 });
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('box-shadow', 'none');

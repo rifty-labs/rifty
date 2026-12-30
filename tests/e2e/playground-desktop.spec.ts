@@ -813,11 +813,13 @@ test('the Files rail creates a file in one step and keeps typing in the name fie
   const field = page.getByLabel('File name', { exact: true });
   await expect(tree).toBeHidden();
   await expect(add).toBeInViewport({ ratio: 0.99, timeout: 1500 });
-  const label = await box(add.getByText('New file', { exact: true }));
+  await expect(add).toHaveAttribute('title', 'New file');
+  await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  const label = await box(add.locator('span'));
   const sidebar = await box(rail);
   expect
     .soft(Math.min(label.left - sidebar.left, sidebar.right - label.right))
-    .toBeGreaterThanOrEqual(4);
+    .toBeGreaterThanOrEqual(8);
   await page.setViewportSize({ width: 1136, height: 800 });
   await expect(page.getByTestId('preview')).toBeInViewport({ ratio: 0.99, timeout: 1500 });
   expect((await box(page.getByTestId('editor'))).width).toBeGreaterThanOrEqual(500);

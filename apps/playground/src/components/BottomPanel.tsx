@@ -55,12 +55,6 @@ export function BottomPanel(props: {
   onOpenProblem?(path: string, line: number, column: number): void;
 }) {
   const sessionIds = createMemo(() => props.sessions.map((session) => session.id));
-  const activity = () => {
-    const running = props.sessions.filter((session) => session.status === 'running');
-    if (!running.length) return 'All idle';
-    if (running.length === 1) return `${running[0]!.title} running`;
-    return `${running.length} of ${props.sessions.length} running`;
-  };
   const sessionById = (id: string) => props.sessions.find((session) => session.id === id);
 
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
@@ -154,7 +148,11 @@ export function BottomPanel(props: {
                           role="tab"
                           class="rf-terminal-tab__select"
                           ref={select}
-                          title={[current().title, current().lastCommand]
+                          title={[
+                            current().title,
+                            current().lastCommand,
+                            isRunning() && 'Command running',
+                          ]
                             .filter(Boolean)
                             .join(' · ')}
                           aria-label={current().title}
@@ -203,7 +201,7 @@ export function BottomPanel(props: {
                           }}
                         >
                           <Icon name="x" size={16} />
-                          <Show when={isRunning() && props.sessions.length === 1}>
+                          <Show when={isRunning()}>
                             <span>Close &amp; stop</span>
                           </Show>
                         </button>
@@ -233,17 +231,33 @@ export function BottomPanel(props: {
               </span>
               <Icon name="chevron-down" size={15} />
             </span>
-            <button
-              type="button"
-              class="rf-terminal-view"
-              role="tab"
-              aria-label="Terminals"
-              aria-selected={view() === 'terminal'}
-              onClick={() => selectTerminal(props.activeSessionId)}
+            <Show
+              when={
+                props.sessions.length === 2 &&
+                props.sessions[1]?.id === activeTerminal() &&
+                props.sessions[1]
+              }
             >
-              Terminals
-              <span class="rf-terminal-activity">{activity()}</span>
-            </button>
+              {(shell) => (
+                <Show
+                  when={
+                    shell().status === 'idle' &&
+                    shell().lastCommand &&
+                    shell().exitCode !== undefined
+                  }
+                >
+                  <span class="rf-terminal-result" data-ok={shell().exitCode === 0}>
+                    <Icon
+                      name={shell().exitCode === 0 ? 'check' : 'triangle-exclamation-fill'}
+                      size={14}
+                    />
+                    <span>
+                      <code>{shell().lastCommand}</code> · Exit {shell().exitCode}
+                    </span>
+                  </span>
+                </Show>
+              )}
+            </Show>
           </Show>
           <button
             type="button"

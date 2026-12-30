@@ -102,7 +102,13 @@ test('catalog and command search show the same starter details and a close butto
   expect.soft(await catalog.innerText()).toContain('Navigate');
   await catalog.getByRole('searchbox').fill('Express');
   const starter = catalog.getByRole('button', { name: /Express \+ SQLite/ });
-  await expect(starter.getByText('Replaces scratch')).toBeVisible({ timeout: 1500 });
+  const warning = starter.getByText('Replaces scratch');
+  await expect(warning).toBeVisible({ timeout: 1500 });
+  await expect
+    .soft(warning)
+    .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 700 });
+  const badge = (await warning.boundingBox())!;
+  expect.soft(badge.height).toBeLessThanOrEqual(20);
   const expected = await starter.innerText();
   const runtime = await catalog.getByText(/Node \d+ runtime/).innerText();
   await catalog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -872,17 +878,15 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
-  await expect
-    .soft(page.locator('.rf-ai__head strong'))
-    .toHaveCSS('box-shadow', /rgb\(199, 240, 90\)/, {
-      timeout: 800,
-    });
-  expect.soft(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
+  const chatTitle = page.locator('.rf-ai__head strong');
+  await expect.soft(chatTitle).toHaveCSS('box-shadow', 'none', { timeout: 650 });
+  expect.soft(await fill(chatTitle)).toBe('rgba(0, 0, 0, 0)');
+  await expect(page.locator('.rf-ai__compose')).toHaveCSS('outline-style', 'solid');
   await expect.soft(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', 'none', { timeout: 500 });
   expect.soft(await bottomInset(page.locator('.rf-ai__head strong'))).toBe(inset);
 });
 
-test('opening a pane sends typing to its input and settings return to the draft', async ({
+test('opening chat focuses setup until a model is ready and restores an existing draft', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -898,7 +902,15 @@ test('opening a pane sends typing to its input and settings return to the draft'
   const panel = page.getByTestId('ai-panel');
   const draft = panel.getByLabel('Message', { exact: true });
   await expect(draft).toBeVisible({ timeout: 30_000 });
-  await expect.soft(draft).toBeFocused({ timeout: 1500 });
+  const setup = panel.getByRole('button', { name: 'Set up model' });
+  await expect.soft(setup).toBeFocused({ timeout: 1000 });
+  await expect
+    .soft(panel.locator('.rf-ai__compose'))
+    .toHaveCSS('outline-style', 'none', { timeout: 600 });
+  await setup.press('Enter');
+  await expect(panel.getByLabel('Base URL', { exact: true })).toBeFocused();
+  await panel.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect.soft(setup).toBeFocused({ timeout: 650 });
   await draft.fill('Summarize this project');
   await panel.getByRole('button', { name: 'Set up model' }).click();
   await expect.soft(panel.getByLabel('Base URL', { exact: true })).toBeFocused({ timeout: 1500 });
@@ -907,6 +919,24 @@ test('opening a pane sends typing to its input and settings return to the draft'
   await expect(draft).toHaveValue('Summarize this project');
   await panel.getByRole('button', { name: 'Close chat' }).click();
   await expect(page.getByRole('button', { name: '+chat', exact: true })).toBeFocused();
+});
+
+test('chat with a saved model immediately accepts typing', async ({ page }) => {
+  await bootProjectFiles(page);
+  const open = page.getByRole('button', { name: '+chat', exact: true });
+  const panel = page.getByTestId('ai-panel');
+  await open.click();
+  await panel.getByRole('button', { name: 'Set up model' }).click();
+  await panel.getByLabel('Base URL', { exact: true }).fill('/playground-proxy/v1');
+  await panel.getByLabel('Model', { exact: true }).fill('local');
+  await panel.getByRole('button', { name: 'Apply and reset chat', exact: true }).click();
+  await expect(panel.getByLabel('Chat model', { exact: true })).toHaveValue('local');
+  await panel.getByRole('button', { name: 'Close chat' }).click();
+  await open.click();
+  const message = panel.getByLabel('Message', { exact: true });
+  await expect(message).toBeFocused();
+  await page.keyboard.insertText('Show the project');
+  await expect(message).toHaveValue('Show the project');
 });
 
 test('a delayed chat import leaves focus with a user who moved back to code', async ({ page }) => {
