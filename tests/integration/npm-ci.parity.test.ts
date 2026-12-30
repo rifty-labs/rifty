@@ -15,6 +15,7 @@ import {
   type Published,
   type Run,
   npmBesideRifty,
+  tarballOf,
 } from './fixtures/npm-beside-rifty.ts';
 
 // Hang guard: a row is up to five npm processes.
@@ -66,6 +67,8 @@ const PUBLISHED: Published = {
       ),
     },
   },
+  // Its tarball bundles a package the registry does not tell of.
+  silent: { '1.0.0': {} },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; for lightningcss from ^1.23.0.
@@ -92,6 +95,10 @@ beforeAll(async () => {
   beside = await npmBesideRifty(PUBLISHED, {
     'esbuild-wasm@0.28.0': wasm,
     'withdrawn@1.0.0': null,
+    'silent@1.0.0': await tarballOf({
+      ...{ name: 'silent', version: '1.0.0', bundleDependencies: ['unsaid'] },
+      bundled: { unsaid: { scripts: { postinstall: TELL } } },
+    }),
   });
   ({ origin, npm } = beside);
   rifty = beside.riftyOn('coi');
@@ -379,6 +386,22 @@ it.each(['npm install', 'npm ci'])(
     expect(told(real)).toEqual(['1|||\n', '1|1|1|\n']);
     expect(told(ours)).toEqual(told(real));
     expect(ours.own).toEqual(real.own);
+  },
+);
+
+it.each(['npm install', 'npm ci'])(
+  'no script runs of a bundled package neither the registry nor the lock tells of: %s',
+  async (line) => {
+    const fields = { dependencies: { silent: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    const unsaid = 'node_modules/silent/node_modules/unsaid';
+    expect(real.installed).toHaveProperty([`${unsaid}/package.json`]);
+    expect(real.installed).not.toHaveProperty([`${unsaid}/told`]);
+    expect(ours.installed).toEqual(real.installed);
+    expect(ours.own).toEqual(real.own);
+    expect(ours.record).toEqual(real.record);
   },
 );
 
