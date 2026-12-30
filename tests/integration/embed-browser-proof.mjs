@@ -9,6 +9,7 @@ import {
   trackProjectWorkers,
 } from './embed-dev-loop.mjs';
 import { proveEditorFaults } from './embed-editor-faults.mjs';
+import { terminalDisposal } from './embed-terminal-disposal.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -515,6 +516,7 @@ export async function proveEmbed(url, dev, proof) {
       await previewStyles(browser, url);
       return await invalidGate(browser, url);
     }
+    await terminalDisposal(browser, url);
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
