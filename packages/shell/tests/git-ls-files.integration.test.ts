@@ -568,10 +568,9 @@ it('a patch quotes a name with a tab, so that no other file is taken for it', as
   const patch = (rifty.said[0] as { out: string }).out;
   const applied = await session((r) => twins(r).write('p', patch), [['apply', 'p']]);
   expect(applied.git.said).toMatchObject([{ code: 0 }]);
-  expect(applied.rifty.said).toMatchObject([
-    { code: 128, err: expect.stringContaining('git.apply.path') },
-  ]);
-  expect(applied.rifty.files).toContain('file initial\n');
+  expect(applied.git.files).toContain('file initial\n');
+  expect(applied.git.files.filter((file) => file.startsWith('file\t'))).toEqual([]);
+  expect(applied.rifty).toEqual(applied.git);
 });
 
 it('a submodule that became a file still answers to its name with a slash', async () => {
@@ -989,17 +988,11 @@ it('git apply keeps the bytes far from the change', async () => {
       ],
     );
     expect(git.said).toMatchObject([{ code: 0 }, { code: 0 }]);
-    if (name === 'cp1251') {
-      expect(rifty.said[0]).toMatchObject({
-        code: 128,
-        err: expect.stringContaining('git.apply.'),
-      });
-      expect(rifty.index).toBe((await session(start, [['add', name]])).git.index);
-    } else expect(rifty).toEqual(git);
+    expect(rifty).toEqual(git);
   }
 });
 
-it('git apply refuses a patch that is not UTF-8', async () => {
+it('git apply keeps the bytes of a patch that is not UTF-8', async () => {
   const patch = Buffer.concat([
     Buffer.from(made('b/n').replace('+n\n', '+')),
     Buffer.from([0xcf, 0xf0, 10]),
@@ -1009,8 +1002,7 @@ it('git apply refuses a patch that is not UTF-8', async () => {
     [['apply', 'p']],
   );
   expect(git.said).toMatchObject([{ code: 0 }]);
-  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.') }]);
-  expect(rifty.files.filter((file) => file.startsWith('n '))).toEqual([]);
+  expect(rifty).toEqual(git);
 });
 
 const HEAD = '--- a/x\n+++ b/x\n';
@@ -1061,13 +1053,10 @@ it.each([
 it.each([
   ['lines further down', `${HEAD}@@ -2,3 +2,3 @@\n 4\n-5\n+five\n 6\n`, ''],
   ['added lines without context, which git puts at the end', `${HEAD}@@ -5,0 +6 @@\n+new\n`, ''],
-])('git apply refuses by name where git takes another place: %s', async (_, patch, cwd) => {
+])('git apply takes the same offset as git: %s', async (_, patch, cwd) => {
   const { git, rifty } = await appliedTo(counted(12), patch, cwd);
   expect(git.said).toMatchObject([{ code: 0 }]);
-  expect(rifty.said).toMatchObject([
-    { code: 128, err: expect.stringContaining('git.apply.offset') },
-  ]);
-  expect(rifty.files).toContain(`x ${counted(12)}`);
+  expect(rifty).toEqual(git);
 });
 
 it.each([

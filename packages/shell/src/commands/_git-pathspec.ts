@@ -12,7 +12,6 @@ import type { CommandContext } from '../types.ts';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
-import { escapeRegExp } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -41,14 +40,37 @@ export async function assertOnlyNamed(
   verb: string,
   typed: readonly string[],
   mapPathspec: PathspecMapper,
-  from: { readonly revisions?: readonly string[]; readonly disk?: true | 'ignored' } = {},
+  from: Known = {},
 ): Promise<void> {
+  const [other] = await alsoNamed(g, verb, typed, mapPathspec, from);
+  if (other)
+    throw new NotImplementedError(`git.${verb}.glob-pathspec`, `${other[0]} is also ${other[1]}`);
+}
+
+interface Known {
+  readonly revisions?: readonly string[];
+  readonly disk?: true | 'ignored';
+}
+
+/** The other files that the names with brackets take: the name as typed and the path from the root. */
+export async function alsoNamed(
+  g: Git,
+  verb: string,
+  typed: readonly string[],
+  mapPathspec: PathspecMapper,
+  from: Known = {},
+): Promise<[typed: string, other: string][]> {
   const bracketed = typed.filter((path) => hasGlobMeta(path) && !path.endsWith('/'));
-  if (bracketed.length === 0) return;
+  if (bracketed.length === 0) return [];
   const known = [await g.listNamed()];
   if (from.disk) {
     const status = await g.status({ ignored: from.disk === 'ignored' });
-    known.push(status.map(({ filepath }) => filepath));
+    // add matches the index and disk. The old name of a move may be in HEAD alone.
+    known.push(
+      status
+        .filter((row) => verb !== 'add' || row.kind !== 'supported' || row.status !== '100')
+        .map(({ filepath }) => filepath),
+    );
   }
   for (const revision of from.revisions ?? []) {
     // The command itself says what is wrong with a revision.
@@ -58,17 +80,16 @@ export async function assertOnlyNamed(
   }
   // A submodule has a `/` at its end.
   const all = known.flat().map((name) => name.replace(/\/$/, ''));
+  const others: [string, string][] = [];
   for (const each of bracketed) {
     const { path, level } = bracketsOf(each, mapPathspec, verb);
     const names = segmentsOf(path);
-    const source = names.map((name, at) =>
-      at < level ? escapeRegExp(name) : patternSource(name, { path: true, git: true }),
-    );
-    const pattern = new RegExp(`^${source.join('/')}$`, 'u');
-    const other = all.find((name) => name !== path && pattern.test(name));
-    if (other)
-      throw new NotImplementedError(`git.${verb}.glob-pathspec`, `${each} is also ${other}`);
+    const typedAt = names.slice(0, level).map((name) => `${name}/`);
+    const takes = readPathPattern(names.join('/'), typedAt.join(''), false);
+    for (const name of new Set(all))
+      if (!pathspecMatch(name, path) && takes(name)) others.push([each, name]);
   }
+  return others;
 }
 
 /** The first of its names with brackets. The directory the command runs in may have some too, and is no pattern. */

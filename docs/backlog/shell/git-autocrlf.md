@@ -16,6 +16,8 @@ and `switch` leave LF where git writes CRLF, and a file with LF in the index and
 unchanged, where git says ` M`: `git rm` takes it out, git refuses.
 `commit -a` and `commit <path>` rewrite a file whose blob has CRLF (git keeps it); so `-c core.autocrlf` takes `false` only.
 
+`.gitattributes` alone does it too: under `* text=auto eol=lf` a file written with CRLF is staged by `git add` with CRLF, by git with LF.
+
 ## Direction
 
 Convert at the one place the worktree is read and written, by git's `convert.c`. A first attempt is commit

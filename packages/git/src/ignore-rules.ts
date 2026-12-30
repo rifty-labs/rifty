@@ -33,7 +33,31 @@ function trimSpaces(line: string): string {
   return line.slice(0, escapes ? end + 1 : end);
 }
 
-/** `from`: length of the path, with its `/`, of the directory the file stands in. */
+/** `from`: length of the path, with its `/`, of the directory the file of the rules stands in. */
+function readName(
+  pattern: string,
+  from: number,
+  fold: boolean,
+): ((path: string) => boolean) | undefined {
+  const wholePath = pattern.includes('/');
+  const pieces = readPattern(pattern.replace(/^\//, ''), fold);
+  if (!pieces?.length) return undefined;
+  return (path) => take(pieces, path, wholePath ? from : path.lastIndexOf('/') + 1);
+}
+
+/** A pattern of the `.gitattributes` in `dir` ('' or with a `/` at its end), for paths of files below it.
+ * One that begins with `!` or names a directory takes none. */
+export function attributePattern(
+  pattern: string | Uint8Array,
+  dir: string,
+  fold: boolean,
+): ((path: string) => boolean) | undefined {
+  const text = byteText(pattern);
+  if (text.startsWith('!') || text.endsWith('/')) return undefined;
+  const matches = readName(text, byteText(dir).length, fold);
+  return matches && ((path) => matches(pathText(path, fold)));
+}
+
 function readRule(line: string, from: number, fold: boolean): Rule | undefined {
   if (line.startsWith('#')) return undefined;
   let pattern = trimSpaces(line);
@@ -41,15 +65,11 @@ function readRule(line: string, from: number, fold: boolean): Rule | undefined {
   if (restores) pattern = pattern.slice(1);
   const directoryOnly = pattern.endsWith('/');
   if (directoryOnly) pattern = pattern.slice(0, -1);
-  const wholePath = pattern.includes('/');
-  if (pattern.startsWith('/')) pattern = pattern.slice(1);
-  const pieces = readPattern(pattern, fold);
-  if (!pieces?.length) return undefined;
+  const matches = readName(pattern, from, fold);
+  if (!matches) return undefined;
   return {
     restores,
-    matches: (path, directory) =>
-      (directory || !directoryOnly) &&
-      take(pieces, path, wholePath ? from : path.lastIndexOf('/') + 1),
+    matches: (path, directory) => (directory || !directoryOnly) && matches(path),
   };
 }
 

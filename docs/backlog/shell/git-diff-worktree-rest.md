@@ -10,6 +10,15 @@ code: [packages/git/src/git.ts, packages/git/src/staged-names.ts, packages/shell
 
 ## Context
 
+- Plain `git diff` still uses `renderDiffEntries` like `show`. The worktree patch writer used for
+  `--binary` preserves both blob IDs and final line endings. Without `--binary`, `--patch` of a text with
+  `-diff` prints its lines, git `Binary files … differ`. `-U3` is refused.
+- Among equal lines git may mark another one as changed (about 2% of patches of random texts with many equal
+  lines). After a formatter `apply` then can put such a line elsewhere: 12 of 15,540, all of that kind.
+- Refused before lint-staged hides an edit, git goes on: `eol=crlf`, `ident`, `filter`; CRLF under `text`.
+- `.gitattributes`: a line over 2048 bytes or with a NUL is read otherwise than git reads it; `.git/info/attributes` through a link is
+  not read; `crlf` and `-crlf` are refused. `git add 'p/[x].js'` with `p/x.js` alone there answers 128, git adds it.
+
 Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/tests/_host-git.ts`).
 
 - Submodule `sub` just added (`git add sub`), or its HEAD moved: `git diff --name-only HEAD` and `--name-status HEAD` print

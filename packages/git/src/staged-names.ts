@@ -1,7 +1,7 @@
 import { basename } from '@riftydev/vfs/internal';
 import { byBytes } from './branch.ts';
 import { changedPairs } from './changed-files.ts';
-import { diffEntry } from './diff-entry.ts';
+import { diffEntry, readDiffSides } from './diff-entry.ts';
 import { isBinary } from './line-count.ts';
 import { selects } from './pathspec.ts';
 import type { BracketPath, ChangedName, DiffPaths, LogOptions } from './types.ts';
@@ -29,14 +29,9 @@ export async function diffPairs(
   pairs: ReturnType<typeof blobPairs>,
   read: (oid: string) => Promise<Uint8Array>,
 ) {
-  const side = async (blob?: BlobRef) =>
-    blob && blob.mode !== GITLINK ? { ...blob, bytes: await read(blob.oid) } : undefined;
-  const entries = [];
-  for (const pair of pairs) {
-    const [before, after] = [await side(pair.before), await side(pair.after)];
-    if (before || after) entries.push(diffEntry(pair.filepath, before, after));
-  }
-  return entries;
+  return (await readDiffSides({ pairs, read })).map(({ filepath, before, after }) =>
+    diffEntry(filepath, before, after),
+  );
 }
 
 // gitdiffcore(7), measured with repeated lines, CRLF, and edits on each side of byte 64.
@@ -99,14 +94,19 @@ export async function stagedNames(
     if (!before && after) added.add(after);
     else if (before && !after) {
       if (!renameEmpty && before.oid === 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391')
-        result.push({ filepath, status: 'D' });
+        result.push({ filepath, before, status: 'D' });
       else deleted.add(before);
     } else if (before && after)
-      result.push({ filepath, status: before.mode >> 12 === after.mode >> 12 ? 'M' : 'T' });
+      result.push({
+        filepath,
+        before,
+        after,
+        status: before.mode >> 12 === after.mode >> 12 ? 'M' : 'T',
+      });
   }
   function finish(skipped: number) {
-    for (const { filepath } of deleted) result.push({ filepath, status: 'D' });
-    for (const { filepath } of added) result.push({ filepath, status: 'A' });
+    for (const before of deleted) result.push({ filepath: before.filepath, before, status: 'D' });
+    for (const after of added) result.push({ filepath: after.filepath, after, status: 'A' });
     return { files: result.sort((a, b) => byBytes(a.filepath, b.filepath)), skipped };
   }
   if (limit === false || !added.size || !deleted.size) return finish(0);
@@ -114,6 +114,8 @@ export async function stagedNames(
     added.delete(dst);
     deleted.delete(src);
     result.push({
+      before: src,
+      after: dst,
       filepath: dst.filepath,
       oldPath: src.filepath,
       status: `R${String(Math.floor(score)).padStart(3, '0')}`,

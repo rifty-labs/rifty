@@ -2640,14 +2640,18 @@ function gitTerminal(h: ReturnType<typeof harness>) {
   return { shell, fs: ns.fileSystem, cwd };
 }
 
-it('checks aliased stamp targets before an ordinary patch hunk', async () => {
+// git 2.56.1 writes through no link of a directory: its own answer comes before the guard's.
+it.each([
+  ['node_modules', '/home/project/node_modules/.rifty-install-stamp.json'],
+  ['z', "error: affected file 'z/.rifty-install-stamp.json' is beyond a symbolic link"],
+])('keeps the stamp from a patch that names it below %s', async (dir, said) => {
   const h = harness();
   h.vfs.publishSnapshot();
   const { shell, fs, cwd } = gitTerminal(h);
   expect((await shell.run('git init')).exitCode).toBe(0);
   fs.mkdirSync(`${cwd}/node_modules`, {});
   fs.symlinkSync('node_modules', `${cwd}/z`);
-  const path = 'z/.rifty-install-stamp.json';
+  const path = `${dir}/.rifty-install-stamp.json`;
   fs.writeFileSync(
     `${cwd}/p`,
     encoder.encode(
@@ -2669,8 +2673,10 @@ it('checks aliased stamp targets before an ordinary patch hunk', async () => {
     ),
   );
   const result = await shell.run('git apply p');
-  expect(result.stderr).toContain('/home/project/node_modules/.rifty-install-stamp.json');
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr).toContain(said);
   expect(fs.existsSync(`${cwd}/a`)).toBe(false);
+  expect(fs.existsSync(`${cwd}/node_modules/.rifty-install-stamp.json`)).toBe(false);
 });
 
 it('a failed contents operation with only a claim transition does not mark the project dirty', async () => {
@@ -2694,7 +2700,11 @@ it('a failed contents operation with only a claim transition does not mark the p
   expect(h.emitted.length).toBe(before);
 });
 
-it('admits a patch against a final link at the manifest it writes', async () => {
+// git 2.56.1 takes a link for a file that holds its target: the patch fails and nothing is written.
+it.each([
+  ['package.json', 0, '{"name":"updated"}\n'],
+  ['alias', 1, '{}\n'],
+])('a patch of the manifest by the name %s', async (name, code, manifest) => {
   const h = harness();
   h.vfs.publishSnapshot();
   const { shell, fs, cwd } = gitTerminal(h);
@@ -2706,12 +2716,14 @@ it('admits a patch against a final link at the manifest it writes', async () => 
   fs.writeFileSync(
     `${cwd}/p`,
     encoder.encode(
-      'diff --git a/alias b/alias\n--- a/alias\n+++ b/alias\n@@ -1 +1 @@\n-{}\n+{"name":"updated"}\n',
+      `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-{}\n+{"name":"updated"}\n`,
     ),
   );
   const result = await shell.run('git apply p');
-  expect(result.exitCode, result.stderr).toBe(0);
-  expect(h.installStampClaims.read(ROOT)).toBeNull();
+  expect(result.exitCode, result.stderr).toBe(code);
+  expect(fs.readFileBytesSync(`${cwd}/package.json`)).toEqual(encoder.encode(manifest));
+  expect(fs.lstatSync(`${cwd}/alias`).isSymbolicLink).toBe(true);
+  expect(h.installStampClaims.read(ROOT)).toEqual(code ? encoder.encode('invalid') : null);
 });
 
 it.each(['restore --source HEAD -- package.json missing', 'checkout -- node_modules'])(
