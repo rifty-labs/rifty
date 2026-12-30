@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { Show, createResource, createSignal } from 'solid-js';
 import type { Mode } from '../adapters/useMode.ts';
 import { statusStorageChip } from '../glue/degraded-storage.ts';
 import { Icon } from './icons.tsx';
@@ -18,6 +18,17 @@ function storageSize(bytes: number): string {
   const unit = Math.min(Math.floor(Math.log2(bytes) / 10), 3);
   const value = (bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 });
   return `${value} ${['B', 'KiB', 'MiB', 'GiB'][unit]}`;
+}
+
+async function siteStorageUsage(): Promise<string> {
+  try {
+    const { usage, quota } = await navigator.storage.estimate();
+    if (usage !== undefined && quota !== undefined)
+      return `Site storage · ${storageSize(usage)} of ${storageSize(quota)} used`;
+  } catch {
+    // Blocked storage still leaves the project controls available.
+  }
+  return 'Site storage estimate unavailable';
 }
 
 export function StatusBar(props: {
@@ -54,6 +65,8 @@ export function StatusBar(props: {
       ? 'Stop the project and its servers to export the workspace.'
       : 'Download the editable workspace as a .json archive');
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
+  const [detailsOpen, setDetailsOpen] = createSignal(false);
+  const [usage] = createResource(() => detailsOpen() && !memory(), siteStorageUsage);
   const storageLabel = (): string => {
     if (memory()) return statusStorageChip('memory').label; // 'Memory · session only'
     if (props.storagePersisted === undefined) return 'OPFS · unknown';
@@ -181,6 +194,7 @@ export function StatusBar(props: {
         class="rf-browser-details"
         aria-label="Browser details"
         popover="auto"
+        onBeforeToggle={(event) => setDetailsOpen(event.newState === 'open')}
       >
         <strong>
           <Icon name="database" size={16} />
@@ -198,12 +212,9 @@ export function StatusBar(props: {
         <Show when={props.storageReason}>
           <p>{props.storageReason}</p>
         </Show>
-        <Show
-          when={!memory() && props.storageUsage !== undefined && props.storageQuota !== undefined}
-        >
-          <p class="rf-browser-details__usage">
-            Site storage at startup · {storageSize(props.storageUsage ?? 0)} of{' '}
-            {storageSize(props.storageQuota ?? 0)} used
+        <Show when={!memory() && detailsOpen()}>
+          <p class="rf-browser-details__usage" aria-live="polite">
+            {usage.loading ? 'Checking site storage…' : usage()}
           </p>
         </Show>
         <Show when={props.onExport}>

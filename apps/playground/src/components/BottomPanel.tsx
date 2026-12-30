@@ -191,7 +191,7 @@ export function BottomPanel(props: {
                   {(session) => <option value={session().id}>{session().title}</option>}
                 </Index>
               </select>
-              <span aria-hidden="true">All {props.sessions.length}</span>
+              <span aria-hidden="true">{props.sessions.length}</span>
               <span aria-hidden="true" class="rf-switcher__kind">
                 terminals
               </span>

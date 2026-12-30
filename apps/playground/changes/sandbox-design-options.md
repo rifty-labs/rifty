@@ -7,11 +7,11 @@
 - The project chooser searches saved projects, scratch projects and starters
   together and highlights matching text. Use the arrow keys and Enter to open a result or choose a
   project action. Escape returns to the project menu button.
-- Search commands, files and projects with Ctrl+K or Cmd+K. Save an edited
+- Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,
   use the tab list or arrow keys.
-- Select the current file next to its folded folder to reveal it in Files.
+- Use Reveal above the file tree to find the current file in a folded folder.
   Switching editors leaves manually folded directories closed. In narrow
   sidebars the row menu keeps actions available without covering the name.
 - Chat offers direct model setup. Edits to existing files can reveal the
@@ -23,8 +23,9 @@
 - The terminal adapts to window height until resized manually and keeps its
   scroll position when the window narrows. Extra shells have numbered tabs.
   A picker lists every session when there is no room for the whole row.
-- Export the active project's archive from its menu or browser storage
-  details once the project stops.
+- Browser storage details show the site's current usage estimate when
+  available. Export the active project's archive here or from its menu
+  once the project stops.
 - Git wraps long paths above the actions and shows when a commit needs
   staged changes or a message. The same requirements apply to the Commit
   button and Ctrl+Enter or Cmd+Enter.

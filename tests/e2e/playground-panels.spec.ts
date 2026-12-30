@@ -92,6 +92,46 @@ test('a partially typed command survives the transition from desktop to a compac
   expect(unowned).toEqual([]);
 });
 
+test('browser details refresh site usage on open and explain a missing estimate', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const badge = page.locator('[data-storage-badge]');
+  const details = page.getByRole('region', { name: 'Browser details' });
+  const usage = details.locator('.rf-browser-details__usage');
+  await badge.click();
+  await expect(usage).toContainText(/Site storage · [1-9]/, { timeout: 3000 });
+  const before = await usage.innerText();
+  await page.keyboard.press('Escape');
+  const file = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const name = crypto.randomUUID();
+    const entry = await root.getFileHandle(name, { create: true });
+    const stream = await entry.createWritable();
+    await stream.write(new Uint8Array(2 * 1024 * 1024));
+    await stream.close();
+    return name;
+  });
+  try {
+    await badge.click();
+    await expect(usage).toContainText(/Site storage · [1-9]/);
+    expect(await usage.innerText()).not.toBe(before);
+  } finally {
+    await page.evaluate(
+      async (name) => (await navigator.storage.getDirectory()).removeEntry(name),
+      file,
+    );
+  }
+  await page.keyboard.press('Escape');
+  await page.evaluate(() =>
+    Object.defineProperty(navigator.storage, 'estimate', { value: undefined }),
+  );
+  await badge.click();
+  await expect(details).toContainText('Site storage estimate unavailable');
+  await expect(details.getByRole('button', { name: 'Stop project' })).toBeEnabled();
+});
+
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await bootProjectFiles(page);
@@ -115,7 +155,8 @@ test('desktop search keeps its position and wording when Save appears', async ({
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
   const before = await search.boundingBox();
   const label = await search.innerText();
-  expect.soft(label).toContain('Find files & projects');
+  expect.soft(label).toContain('Search all');
+  await expect(search).toHaveAccessibleName(/commands, projects, files and starters/);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// first edit\n');
@@ -171,7 +212,7 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   for (let i = 0; i < 3; i++) await add.click();
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Shell 1' });
-  await expect.soft(picker.locator('..')).toContainText('All 5 terminals', {
+  await expect.soft(picker.locator('..')).toContainText('5 terminals', {
     useInnerText: true,
     timeout: 900,
   });
@@ -197,6 +238,7 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   await expect(shell).toHaveAttribute('aria-selected', 'true');
   const help = page.locator('.rf-terminal-slot[data-active=true] summary');
   await expect(help).toHaveAccessibleName('Shell input help');
+  expect.soft((await help.boundingBox())!.x - create.x - create.width).toBeGreaterThanOrEqual(16);
   await help.click();
   await expect(page.locator('.rf-terminal-modehint[open]')).toContainText('Ctrl+C');
   await page.keyboard.press('Escape');
@@ -300,7 +342,7 @@ test('the active file always has a discoverable close button before hover', asyn
   await expect(page.getByRole('tab', { name: /^main\.js/ })).toHaveCount(0);
 });
 
-test('Git aligns actions beneath mixed paths and keeps Discard separate in the narrow sidebar', async ({
+test('Git aligns actions across short and wrapped paths and keeps Discard separate', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -325,7 +367,8 @@ test('Git aligns actions beneath mixed paths and keeps Discard separate in the n
     const undo = (await unstage.boundingBox())!;
     const first = (await stage.boundingBox())!;
     const last = (await discard.boundingBox())!;
-    expect.soft(undo.y).toBeGreaterThan(file.y + file.height);
+    if (narrow) expect.soft(undo.y).toBeGreaterThan(file.y + file.height);
+    else expect.soft(undo.y + undo.height / 2).toEqual(file.y + file.height / 2);
     expect.soft(undo.x).toBe(first.x);
     expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
     await expect.soft(discard).toBeInViewport({ ratio: 0.99 });
@@ -352,10 +395,11 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const first = (await stage.boundingBox())!;
   const last = (await discard.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
-  expect.soft(row.height).toBeLessThanOrEqual(54);
+  expect.soft(row.height).toBeLessThanOrEqual(36);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
-  expect.soft(first.y).toBeGreaterThan(filename.y + filename.height);
-  expect.soft(first.x).toEqual(filename.x);
+  expect.soft(first.y + first.height / 2).toEqual(filename.y + filename.height / 2);
+  expect.soft(first.x - filename.x - filename.width).toBeGreaterThanOrEqual(6);
+  expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
   await stage.click();
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
@@ -369,6 +413,28 @@ test('in a compact Git panel the first file keeps its actions when another file 
   });
   expect.soft(await undo.boundingBox()).toEqual(position);
   await expect.soft(undo.locator('svg')).toBeVisible();
+});
+
+test('Git keeps ten short paths and history visible across both change groups', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await openShellTerminal(page);
+  await runTerminalLineSettled(
+    page,
+    `node -e "for(let i=0;i<10;++i)require('fs').writeFileSync('src/btn'+i+'.js','export default '+i)"`,
+    60_000,
+  );
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  await expect(page.locator('.rf-scm__row')).toHaveCount(10, { timeout: 15_000 });
+  for (const i of [0, 1, 2])
+    await page.getByRole('button', { name: `Stage src/btn${i}.js`, exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Unstage src\// })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^Stage src\// })).toHaveCount(7);
+  await expect(page.locator('.rf-scm__history')).toBeInViewport({ ratio: 0.99, timeout: 1500 });
+  await expect(page.getByLabel('Commit message')).toBeInViewport({ ratio: 0.99 });
 });
 
 test('Git explains what is missing and commits only staged changes by keyboard', async ({

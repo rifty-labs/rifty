@@ -71,7 +71,7 @@ test('the compact port and preview link stay legible with browser details a keyp
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel).toBeInViewport({ ratio: 0.99 });
-  await expect.soft(panel).toContainText(/Site storage at startup/i, { timeout: 1000 });
+  await expect.soft(panel).toContainText(/Site storage · [1-9]/i, { timeout: 2000 });
   const locked = panel.getByRole('button', { name: 'Export archive' });
   await expect(locked).toBeDisabled();
   await expect.soft(locked).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1000 });
@@ -232,8 +232,7 @@ test('compact overflow names the total tab count and Stop stays labeled', async 
   await expect(picker).toBeInViewport();
   await expect(tabs.getByRole('tab', { name: /workspace\.css/ })).not.toBeInViewport();
   await expect(picker).toHaveAttribute('title', 'All 4 tabs');
-  expect(await picker.locator('[aria-hidden="true"]').first().innerText()).toContain('4 tabs');
-  expect.soft(await picker.locator('[aria-hidden="true"]').first().innerText()).toBe('All 4 tabs');
+  expect.soft(await picker.locator('[aria-hidden="true"]').first().innerText()).toBe('4 tabs');
   await expect(picker.locator('svg')).toBeVisible();
   const second = tabs.getByRole('tab', { name: /^project-summary/ });
   const text = await second.locator('.rf-tab__label').boundingBox();
@@ -401,19 +400,24 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   await expect(newTab).toBeInViewport();
   await files.click();
   await expect(page.getByRole('tree')).toBeVisible();
-  await expect(files).toHaveAttribute('aria-expanded', 'true');
+  const tabs = page.getByRole('tablist', { name: 'Sidebar views' });
+  const filesTab = tabs.getByRole('tab', { name: 'Files' });
+  const gitTab = tabs.getByRole('tab', { name: 'GIT', exact: true });
+  await expect(filesTab).toHaveAttribute('aria-selected', 'true');
+  await expect(filesTab).toBeFocused();
   const git = header.getByRole('button', { name: 'Show Git panel' });
-  await expect(git).toHaveAttribute('aria-expanded', 'false');
-  await git.click();
-  await expect(git).toHaveAttribute('aria-expanded', 'true');
-  await expect(files).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('tab', { name: 'GIT', exact: true })).toBeFocused();
+  await expect.soft(files).toBeHidden({ timeout: 1000 });
+  await expect.soft(git).toBeHidden({ timeout: 1000 });
+  await gitTab.click();
+  await expect(gitTab).toHaveAttribute('aria-selected', 'true');
+  await expect(filesTab).toHaveAttribute('aria-selected', 'false');
+  await expect(gitTab).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(git).toBeFocused();
   await git.click();
-  await expect(git).toHaveAttribute('aria-expanded', 'true');
-  await files.click();
-  await expect(files).toHaveAttribute('aria-expanded', 'true');
+  await expect(gitTab).toHaveAttribute('aria-selected', 'true');
+  await filesTab.click();
+  await expect(filesTab).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await expect(files).toBeFocused();
   await expect(files).toHaveAttribute('aria-expanded', 'false');
@@ -621,9 +625,14 @@ test('the save dialog isolates its controls and returns focus to the projects li
 test('search keeps a visible label across the laptop and compact toolbars', async ({ page }) => {
   await bootProjectFiles(page);
   const search = page.locator('[data-action=open-palette]');
-  for (const width of [1280, 1081, 1080, 1024, 941, 940, 800, 720, 670]) {
+  await expect(search).toHaveAccessibleName('Search commands, projects, files and starters');
+  await expect(search).toHaveAttribute('title', 'Search commands, projects, files and starters');
+  for (const width of [1440, 1280, 1184, 1081, 1080, 1024, 941, 940, 800, 720, 670, 620]) {
     await page.setViewportSize({ width, height: 768 });
     expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
+    const hint = search.locator('.rf-cmdbar__hint');
+    expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    expect.soft(await hint.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(search).toBeInViewport({ ratio: 0.99 });
   }
 });

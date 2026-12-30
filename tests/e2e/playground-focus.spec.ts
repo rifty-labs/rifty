@@ -28,7 +28,8 @@ test('the active file is distinct from its parent, which keeps keyboard control 
   await expect(folder).toHaveAttribute('aria-expanded', 'true');
   const child = page.getByRole('treeitem', { name: /^main\.js/ });
   expect.soft(await box(child.locator('.rf-file-glyph'))).toBeCloseTo(glyph, 0);
-  expect.soft(await fill(child)).toBe(selected);
+  expect.soft(await fill(child)).not.toBe(selected);
+  expect.soft(await fill(child)).not.toBe('rgba(0, 0, 0, 0)');
   await expect(folder).toBeFocused({ timeout: 1500 });
   await page.keyboard.press('Enter');
   await expect(reveal).toBeVisible();
@@ -111,6 +112,9 @@ test('all four files stay reachable with normal type when entering and leaving S
   for (const tab of (await tabs.all()).slice(0, 3)) {
     await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     const label = tab.locator('.rf-tab__label');
+    const icon = (await tab.locator('.rf-file-glyph').boundingBox())!;
+    expect.soft(icon.x - (await tab.boundingBox())!.x).toBeGreaterThanOrEqual(6);
+    expect.soft((await label.boundingBox())!.x - icon.x - icon.width).toBeGreaterThanOrEqual(4);
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
   await expect(page.getByTestId('preview')).toBeInViewport();
@@ -187,7 +191,8 @@ test('a laptop header uses spare width to explain the search scope', async ({ pa
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
   const search = page.locator('[data-action=open-palette]');
-  expect(await search.innerText()).toContain('Find files & projects');
+  expect(await search.innerText()).toContain('Search all');
+  await expect(search).toHaveAccessibleName(/commands, projects, files and starters/);
   expect(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
   const name = page.locator('.rf-chip__name');
   expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -314,7 +319,8 @@ test('a single pane with room for search keeps its text prompt beside the files 
   await page.setViewportSize({ width: 620, height: 760 });
   await bootProjectFiles(page);
   const search = page.locator('.rf-cmdbar');
-  expect(await search.innerText()).toContain('Find files & projects');
+  expect(await search.innerText()).toContain('Search all');
+  await expect(search).toHaveAttribute('title', /commands, projects, files and starters/);
   await search.click();
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
 });
@@ -488,7 +494,8 @@ test('the terminal picker reaches hidden shells without scrolling the active one
   for (let i = 0; i < 3; i++) await add.click();
   await expect(picker).toBeInViewport({ timeout: 1200 });
   await expect(picker.getByRole('option')).toHaveCount(5);
-  const count = picker.locator('..').getByText('All 5', { exact: true });
+  await expect(picker.locator('..')).toHaveAttribute('title', 'All 5 terminals');
+  const count = picker.locator('..').getByText('5', { exact: true });
   const ids = await sessions.evaluateAll((items) => items.map((el) => el.dataset.sessionId!));
   for (const width of [720, 390, 320, 800]) {
     await page.setViewportSize({ width, height: 760 });
