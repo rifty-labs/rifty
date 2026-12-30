@@ -9,7 +9,8 @@ import {
 } from '../glue/layout-store.ts';
 import { clampSize } from '../glue/splitter-size.ts';
 
-type Surface = 'editor' | 'preview' | 'terminal' | 'work' | 'split';
+type WorkspaceMode = 'work' | 'split';
+type Maximized = 'editor' | 'preview' | 'terminal';
 export type LayoutController = ReturnType<typeof useLayout>;
 
 // Persist user preferences. The live bounds include banners, chat and compact navigation,
@@ -29,7 +30,10 @@ export function useLayout(
   const [view, setView] = createSignal<SidebarView>(initial.view);
   const [drawer, setDrawer] = createSignal(false);
   const [chatState, setChatState] = createSignal<'closed' | 'open' | 'background'>('closed');
-  const [focus, setFocus] = createSignal<Surface>();
+  const [workspaceMode, setWorkspaceMode] = createSignal<WorkspaceMode>();
+  const [maximized, setMaximized] = createSignal<Maximized>();
+  const focus = () => maximized() ?? workspaceMode();
+  const [problemsSelected, setProblemsSelected] = createSignal(false);
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const hasChat = () => chatState() === 'open' && hasProject();
   const chatOverlay = () => hasChat() && size().width < 740;
@@ -155,20 +159,27 @@ export function useLayout(
   });
   const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
   const terminalVisible = () =>
-    !chatOverlay() && mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed();
+    !problemsSelected() &&
+    !chatOverlay() &&
+    mode() !== 'preview' &&
+    mode() !== 'editor' &&
+    !consoleCollapsed();
   createEffect(() => {
     if (!compact()) setDrawer(false);
-    if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
+    if (!hasPreview()) {
+      setWorkspaceMode(undefined);
+      if (maximized() !== 'terminal') setMaximized(undefined);
+    }
     if (focus() === 'split' && !hasChat() && !geometry().splitWithRail && !geometry().optionalSplit)
-      setFocus(undefined);
-    if (focus() === 'work' && !hasChat()) setFocus(undefined);
+      setWorkspaceMode(undefined);
+    if (focus() === 'work' && !hasChat()) setWorkspaceMode(undefined);
   });
 
   function selectView(next: SidebarView) {
     const hide = !sidebarCollapsed() && view() === next;
     batch(() => {
       if (!compact() && !hide && hasChat() && mode() === 'split')
-        setFocus(geometry().canSplitWithSidebar ? 'split' : 'work');
+        setWorkspaceMode(geometry().canSplitWithSidebar ? 'split' : 'work');
       setView(next);
       if (compact()) setDrawer(!hide);
       else {
@@ -183,25 +194,28 @@ export function useLayout(
   }
   function revealEditor() {
     revealWork();
-    if (mode() === 'terminal' || mode() === 'preview') setFocus(undefined);
+    if (mode() === 'terminal' || mode() === 'preview') setMaximized(undefined);
     setDrawer(false);
   }
   function revealTerminal(source: 'user' | 'agent' = 'user') {
     if (source === 'user') revealWork();
-    if (mode() === 'preview' || mode() === 'editor') setFocus(undefined);
+    if (mode() === 'preview' || mode() === 'editor') setMaximized(undefined);
+    setProblemsSelected(false);
     if (consoleCollapsed()) toggleConsole();
     setDrawer(false);
   }
-  function toggleFocus(surface: Surface) {
+  function toggleFocus(surface: Maximized) {
     const restore = !chatOverlay() && focus() === surface;
     revealWork();
-    setFocus(restore ? undefined : surface);
+    setMaximized(restore ? undefined : surface);
   }
-  function showView(view: Exclude<Surface, 'terminal'>) {
+  function showView(view: WorkspaceMode | 'editor' | 'preview') {
     revealWork();
-    if (hasChat()) return setFocus(view);
+    if (view === 'editor' || view === 'preview') return setMaximized(view);
+    setMaximized(undefined);
+    if (hasChat()) return setWorkspaceMode(view);
     const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
-    setFocus(view === natural ? undefined : view);
+    setWorkspaceMode(view === natural ? undefined : view);
   }
   return {
     chatOpen: hasChat,
@@ -216,12 +230,16 @@ export function useLayout(
     inlineRun,
     drawer,
     mode,
+    problemsSelected,
+    showProblems() {
+      if (consoleCollapsed()) toggleConsole();
+      setProblemsSelected(true);
+    },
     terminalVisible,
     toggleTerminal() {
       setDrawer(false);
-      if (chatOverlay()) revealTerminal();
-      else if (mode() === 'terminal') setFocus(undefined);
-      else if (!terminalVisible()) revealTerminal();
+      if (!terminalVisible()) revealTerminal();
+      else if (mode() === 'terminal') setMaximized(undefined);
       else toggleConsole();
     },
     toggleFocus,
@@ -232,10 +250,12 @@ export function useLayout(
       if (focus() || !hasPreview()) return;
       // Make the result visible without overriding an explicit layout.
       if (kind === 'create' ? geometry().temporaryRail : geometry().splitWithRail)
-        setFocus('split');
+        setWorkspaceMode('split');
     },
     restore() {
-      setFocus(undefined);
+      setMaximized(undefined);
+      setWorkspaceMode(undefined);
+      setProblemsSelected(false);
       if (chatState() === 'background') setChatState('closed');
     },
     sidebarCollapsed,

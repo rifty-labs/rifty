@@ -38,7 +38,9 @@ export function CatalogSettings(props: {
     const current = selected();
     const next = { ...current, [field]: value };
     if (field === 'id' && (!current.name || current.name === current.id)) next.name = String(value);
-    select(props.value.models.with(row(), next), row());
+    const models = props.value.models.slice();
+    models[row()] = next;
+    select(models, row());
   }
   function editJson(text: string) {
     setCatalogText(text);

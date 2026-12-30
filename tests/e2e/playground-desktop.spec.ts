@@ -286,7 +286,9 @@ test('chat leaves room for code and offers a direct path to model setup', async 
   await expect(tree).toBeHidden({ timeout: 1500 });
   expect((await box(editor)).width).toBeGreaterThanOrEqual(600);
   expect((await box(preview)).width).toBeGreaterThanOrEqual(360);
-  const frame = await preview.locator('iframe').elementHandle({ timeout: 60_000 });
+  // The SW replaces the initial about:blank iframe once its route answers.
+  await expect(preview.locator('[data-phase=live]')).toBeVisible({ timeout: 60_000 });
+  const frame = await preview.locator('iframe').elementHandle();
   const terminal = await page.getByTestId('terminal').locator('.xterm-screen').elementHandle();
   await page.getByRole('button', { name: 'Show files panel' }).click();
   await expect(tree).toBeInViewport({ ratio: 0.99 });
@@ -1137,9 +1139,13 @@ test('typing a longer model ID keeps editing the new row when it shares a prefix
   await panel.getByRole('button', { name: 'Set up model' }).click();
   const url = panel.getByLabel('Base URL', { exact: true });
   const id = panel.getByLabel('Model', { exact: true });
+  // Model editing must work at the ES2022 browser floor (ADR-0469).
+  expect(await page.evaluate(() => Reflect.deleteProperty(Array.prototype, 'with'))).toBe(true);
   await url.fill('/first');
   await id.fill('local');
-  await panel.getByRole('button', { name: 'Add model', exact: true }).click();
+  const add = panel.getByRole('button', { name: 'Add model', exact: true });
+  await expect(add).toBeEnabled();
+  await add.click();
   await url.fill('/second');
   await id.fill('local');
   await expect.soft(url).toHaveValue('/second', { timeout: 500 });

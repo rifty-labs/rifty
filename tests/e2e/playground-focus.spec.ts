@@ -1284,3 +1284,101 @@ test('a compact chat yields to the page and terminal without losing its draft', 
   await panel.getByRole('button', { name: 'Close chat' }).click();
   await expect(panel).toHaveCount(0);
 });
+
+test('the Files drawer keeps focus on row actions and lets Escape close one layer at a time', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const files = page.getByRole('button', { name: 'Show files panel' });
+  const first = page.getByRole('tab', { name: 'Files', exact: true });
+  const last = page.getByRole('treeitem').last();
+  const more = last.getByRole('button', { name: /^More actions for / });
+  await files.click();
+  await expect(first).toBeFocused();
+  await last.focus();
+  await more.press('Tab');
+  await expect.soft(first).toBeFocused({ timeout: 1000 });
+  await first.press('Shift+Tab');
+  await expect(last).toBeFocused();
+  await more.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect.soft(first).toBeFocused({ timeout: 1000 });
+  await last.focus();
+  await more.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeFocused({ timeout: 1000 });
+  await expect(first).toBeHidden();
+  await files.click();
+  await last.press('F2');
+  const input = page.getByRole('textbox', { name: 'File name' });
+  await expect(input).toBeFocused();
+  await input.press('Escape');
+  await expect(input).toBeHidden();
+  await expect(last).toBeFocused();
+  await page.getByRole('button', { name: 'New file', exact: true }).click();
+  await input.press('Escape');
+  await expect(page.getByRole('tree', { name: 'Workspace files' })).toBeFocused();
+  await page.getByRole('treeitem', { name: 'src', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal src/main.js in Files' }).press('Escape');
+  await expect(files).toBeFocused();
+});
+
+for (const width of [720, 1220]) {
+  test(`restoring the terminal preserves an explicit Split at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await bootProjectFiles(page);
+    if (width === 1220) {
+      await page.getByRole('button', { name: '+chat', exact: true }).click();
+      await expect(page.getByTestId('ai-panel')).toBeInViewport();
+    }
+    const split = page.getByRole('button', { name: 'Split editor and preview' });
+    await split.click();
+    const heading = page.frameLocator('[data-testid=preview] iframe').getByRole('heading', {
+      name: 'Workspace anatomy',
+    });
+    await expect(heading).toBeInViewport({ timeout: 60_000 });
+    const live = await heading.elementHandle();
+    for (const name of ['Restore terminal layout', 'Toggle terminal']) {
+      await page.getByRole('button', { name: 'Maximize terminal' }).click();
+      await expect(page.getByTestId('preview')).toBeHidden();
+      await expect(page.getByTestId('editor')).toBeHidden();
+      await page.getByRole('button', { name }).click();
+      await expect(split).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 });
+      await expect(page.getByTestId('editor')).toBeInViewport();
+      await expect(heading).toBeInViewport();
+      expect(await live.evaluate((el) => el.isConnected)).toBe(true);
+    }
+  });
+}
+
+test('Toggle terminal returns from Problems to the same session, including from Preview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const { sessionId } = await openShellTerminal(page);
+  const shell = page.getByTestId('terminal').locator('.xterm-screen');
+  const screen = await shell.elementHandle();
+  const toggle = page.getByRole('button', { name: 'Toggle terminal' });
+  const problems = page.getByTestId('problems-tab');
+  const session = page.locator(`[role=tab][data-session-id="${sessionId}"]`);
+  for (const viaPreview of [true, false]) {
+    await problems.click();
+    await expect(problems).toHaveAttribute('aria-selected', 'true');
+    await expect.soft(toggle).toHaveAttribute('aria-pressed', 'false', { timeout: 700 });
+    if (viaPreview) await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+    await toggle.press('Enter');
+    await expect(session).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(shell).toBeInViewport();
+    expect(await screen.evaluate((el) => el.isConnected)).toBe(true);
+  }
+  await toggle.click();
+  await expect(shell).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});

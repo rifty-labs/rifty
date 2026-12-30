@@ -1,4 +1,4 @@
-import { type JSX, Show, createEffect } from 'solid-js';
+import { type JSX, Show, createEffect, onCleanup } from 'solid-js';
 import { Splitter } from '../components/Splitter.tsx';
 import { containTab } from '../components/contain-tab.ts';
 import { Icon } from '../components/icons.tsx';
@@ -151,6 +151,12 @@ export function PlaygroundWorkspace(props: {
 
   createEffect((previous: SidebarView | undefined) => {
     const current = drawerOpen() ? layout.view() : undefined;
+    if (current) {
+      // A menu can return focus to its row while dismissing on Tab. Check the
+      // resulting focus after Solid's delegated row and input handlers.
+      document.addEventListener('keydown', drawerKey);
+      onCleanup(() => document.removeEventListener('keydown', drawerKey));
+    }
     if (current !== previous)
       queueMicrotask(() => {
         if (current) sidebar.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
@@ -178,7 +184,7 @@ export function PlaygroundWorkspace(props: {
   }
 
   function drawerKey(e: KeyboardEvent) {
-    if (!drawerOpen() || e.defaultPrevented) return;
+    if (e.defaultPrevented || !sidebar.contains(document.activeElement)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       layout.closeDrawer();
@@ -216,7 +222,7 @@ export function PlaygroundWorkspace(props: {
           onClick={layout.closeDrawer}
         />
       </Show>
-      <aside ref={sidebar} class="rf-sidebar rf-card" onKeyDown={drawerKey}>
+      <aside ref={sidebar} class="rf-sidebar rf-card">
         <div class="rf-sidebar__nav" role="tablist" aria-label="Sidebar views">
           <button
             type="button"

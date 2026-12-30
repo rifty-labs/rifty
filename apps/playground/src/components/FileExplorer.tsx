@@ -227,6 +227,7 @@ export function FileExplorer(props: {
   function focusEntry(path: string) {
     queueMicrotask(() => {
       if (document.activeElement !== document.body) return;
+      if (path === root()) return tree.focus();
       tree.querySelector<HTMLElement>(`[data-entry="${CSS.escape(path)}"]`)?.focus();
     });
   }
@@ -636,7 +637,9 @@ export function FileExplorer(props: {
             void submitEdit();
           } else if (e.key === 'Escape') {
             e.preventDefault();
+            const current = edit();
             cancelEdit();
+            if (current) focusEntry(current.kind === 'rename' ? current.path : current.parent);
           }
         }}
       />
@@ -835,6 +838,7 @@ export function FileExplorer(props: {
           ref={tree}
           class="rf-explorer__scroll"
           role="tree"
+          tabIndex={-1}
           aria-label="Workspace files"
           onDragOver={(e) => dragOverMutableTarget(e)}
           onDrop={(e) => void dropOnTarget(e, root())}

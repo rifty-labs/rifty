@@ -9,7 +9,7 @@ import type {
   TerminalRewriteRule,
 } from '@riftydev/terminal';
 import type { Diagnostic } from '@riftydev/ts-language-service/lsp-types';
-import { For, Index, type JSX, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Index, type JSX, Show, createMemo } from 'solid-js';
 import type {
   TerminalCommandPresenter,
   TerminalSessionSnapshot,
@@ -31,12 +31,14 @@ function sessionDescription(session: TerminalSessionSnapshot): string {
 
 export function BottomPanel(props: {
   collapsed: boolean;
+  problemsSelected: boolean;
+  onShowProblems(): void;
   actions?: JSX.Element;
   maximized?: boolean;
   sessions: readonly TerminalSessionSnapshot[];
   activeSessionId: string;
   projectSessionId?: string;
-  terminalReveal?: { readonly focusId?: string };
+  terminalFocus?: { readonly focusId: string };
   onToggleCollapse(): void;
   onSelectSession(id: string): void;
   onCreateSession(): void;
@@ -69,21 +71,15 @@ export function BottomPanel(props: {
 
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
   // Problems tab. Terminal stays the default. The problem COUNT lives in the tab.
-  const [view, setView] = createSignal<'terminal' | 'problems'>('terminal');
-  const activeTerminal = () => (view() === 'terminal' ? props.activeSessionId : undefined);
+  const activeTerminal = () => (props.problemsSelected ? undefined : props.activeSessionId);
   const runningCount = () =>
     props.sessions.filter((session) => session.status === 'running').length;
-  function selectTerminal(id: string) {
-    if (props.collapsed) props.onToggleCollapse();
-    setView('terminal');
-    props.onSelectSession(id);
-  }
   function navigate(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
     const next = adjacentTab(event.key, index, sessionIds().length);
     if (next === undefined) return;
     event.preventDefault();
     const strip = event.currentTarget.closest('[role=tablist]');
-    selectTerminal(sessionIds()[next]!);
+    props.onSelectSession(sessionIds()[next]!);
     strip?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
   }
   const problemCount = createMemo(() => {
@@ -95,11 +91,8 @@ export function BottomPanel(props: {
   let terminalPane: HTMLDivElement | undefined;
   // Only a user action requests focus from outside the terminal pane.
   const focusRequest = createMemo(() => {
-    const id = props.terminalReveal?.focusId;
+    const id = props.terminalFocus?.focusId;
     return id ? { id, from: document.activeElement } : undefined;
-  });
-  createEffect(() => {
-    if (props.terminalReveal) setView('terminal');
   });
   return (
     <section
@@ -112,7 +105,7 @@ export function BottomPanel(props: {
         <div class="rf-terminal-tabsbar">
           <div
             class="rf-terminal-tab rf-terminal-tab--problems"
-            data-active={view() === 'problems'}
+            data-active={props.problemsSelected}
             data-running={false}
           >
             <button
@@ -122,11 +115,8 @@ export function BottomPanel(props: {
               data-testid="problems-tab"
               title="Problems"
               aria-label={problemCount() ? `Problems ${problemCount()}` : 'Problems'}
-              aria-selected={view() === 'problems'}
-              onClick={() => {
-                if (props.collapsed) props.onToggleCollapse();
-                setView('problems');
-              }}
+              aria-selected={props.problemsSelected}
+              onClick={() => props.onShowProblems()}
             >
               <Icon name={problemCount() ? 'triangle-exclamation-fill' : 'list-checks'} size={16} />
               <span class="rf-terminal-tab__label">Problems</span>
@@ -188,7 +178,7 @@ export function BottomPanel(props: {
                           data-session-id={id}
                           data-exit={exit()}
                           aria-selected={isActive()}
-                          onClick={() => selectTerminal(id)}
+                          onClick={() => props.onSelectSession(id)}
                         >
                           <span class="rf-terminal-status">
                             <Icon name={icon()} size={16} />
@@ -245,7 +235,7 @@ export function BottomPanel(props: {
                 aria-label="Switch terminal"
                 title={`${runningCount()} running`}
                 value={props.activeSessionId}
-                onChange={(event) => selectTerminal(event.currentTarget.value)}
+                onChange={(event) => props.onSelectSession(event.currentTarget.value)}
               >
                 <Index each={props.sessions}>
                   {(session) => (
@@ -273,10 +263,7 @@ export function BottomPanel(props: {
             class="rf-terminal-action"
             aria-label="New terminal"
             title="New terminal"
-            onClick={() => {
-              setView('terminal');
-              props.onCreateSession();
-            }}
+            onClick={() => props.onCreateSession()}
           >
             <Icon name="plus" size={17} />
             <span class="rf-new-terminal-label">
@@ -312,7 +299,7 @@ export function BottomPanel(props: {
           ref={terminalPane}
           class="rf-console__pane"
           data-view="terminal"
-          data-active={view() === 'terminal'}
+          data-active={!props.problemsSelected}
         >
           <For each={sessionIds()}>
             {(id) => (
@@ -351,7 +338,7 @@ export function BottomPanel(props: {
             )}
           </For>
         </div>
-        <Show when={view() === 'problems'}>
+        <Show when={props.problemsSelected}>
           <div class="rf-console__pane" data-view="problems" data-active={true}>
             <ProblemsPanel
               diagnostics={props.diagnostics ?? new Map()}

@@ -180,7 +180,7 @@ export function App(props: AppProps) {
   const [agentPreview, setAgentPreview] = createSignal<PreviewPanelTarget>();
   const [sessions, setSessions] = createSignal<readonly TerminalSessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = createSignal('');
-  const [terminalReveal, setTerminalReveal] = createSignal<{ focusId?: string }>();
+  const [terminalFocus, setTerminalFocus] = createSignal<{ focusId: string }>();
   const [terminalHistory, setTerminalHistory] = createSignal<readonly TerminalHistoryRecord[]>(
     props.terminalPersistence.initialHistory,
   );
@@ -507,7 +507,7 @@ export function App(props: AppProps) {
     setSessions([]);
     await project.terminal.dispose();
     project.mirror.dispose();
-    setTerminalReveal(undefined);
+    setTerminalFocus(undefined);
     setActiveSessionId('');
     setScmSnapshot({ history: [], changes: [] });
     setPreviewPorts([]);
@@ -563,7 +563,7 @@ export function App(props: AppProps) {
       if (bound() !== project || cannotRun()) return;
       const id = startProject(project);
       layout.revealTerminal();
-      setTerminalReveal({ focusId: id });
+      setTerminalFocus({ focusId: id });
     } catch (error) {
       if (bound() === project) flashError(`Could not run project: ${errorMessage(error)}`);
     }
@@ -1233,7 +1233,7 @@ export function App(props: AppProps) {
       return;
     }
     layout.revealTerminal();
-    setTerminalReveal({ focusId: project.terminal.createSession().id });
+    setTerminalFocus({ focusId: project.terminal.createSession().id });
   }
 
   async function stopPrimaryProject(): Promise<void> {
@@ -1666,20 +1666,23 @@ export function App(props: AppProps) {
               actions={<TerminalToggle layout={layout} />}
               maximized={layout.mode() === 'terminal'}
               collapsed={layout.consoleCollapsed()}
+              problemsSelected={layout.problemsSelected()}
+              onShowProblems={layout.showProblems}
               sessions={sessions()}
               projectSessionId={primaryTab()?.id}
               activeSessionId={activeSessionId()}
-              terminalReveal={terminalReveal()}
+              terminalFocus={terminalFocus()}
               onToggleCollapse={layout.toggleConsole}
               onSelectSession={(id) => {
+                layout.revealTerminal();
                 bound()?.terminal.select(id);
-                setTerminalReveal({ focusId: id });
+                setTerminalFocus({ focusId: id });
               }}
               onCreateSession={createTerminal}
               onCloseSession={(id, active) => {
                 terminalWriters.delete(id);
                 const closing = bound()?.terminal.closeSession(id);
-                if (active) setTerminalReveal({ focusId: activeSessionId() });
+                if (active) setTerminalFocus({ focusId: activeSessionId() });
                 void closing?.catch((error: unknown) => {
                   flashError(`Terminal close failed: ${errorMessage(error)}`);
                 });
@@ -1714,7 +1717,6 @@ export function App(props: AppProps) {
                   onFileChanged={layout.revealAgentChanges}
                   showTerminal={(signal) => {
                     layout.revealTerminal('agent');
-                    setTerminalReveal({});
                     return waitForTerminalPanel(signal);
                   }}
                   onClose={layout.closeChat}
