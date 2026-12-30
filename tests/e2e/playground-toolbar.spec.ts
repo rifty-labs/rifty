@@ -313,7 +313,7 @@ test('the saved row marks the current project once and separates storage from th
     .toHaveCount(1, { timeout: 1000 });
 });
 
-test('the shell list identifies its total while keeping two sessions directly accessible', async ({
+test('the shell list identifies its total and the active session at every pane width', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -328,10 +328,14 @@ test('the shell list identifies its total while keeping two sessions directly ac
   const sessions = page.getByRole('tablist', { name: 'Console tabs' });
   for (const width of [720, 600, 640, 679, 680, 760, 800, 1024, 1280]) {
     await page.setViewportSize({ width, height: 760 });
+    await expect(picker.getByRole('option').first()).toHaveAttribute('title', 'Running');
     for (const name of ['Project', 'Terminal 1']) {
-      await expect
-        .soft(sessions.getByRole('tab', { name, exact: true }), `${name} at ${width}`)
-        .toBeInViewport({ ratio: 0.99, timeout: 600 });
+      await picker.selectOption({ label: name });
+      const tab = sessions.getByRole('tab', { name, exact: true });
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await expect.soft(tab, `${name} at ${width}`).toBeInViewport({ ratio: 0.99, timeout: 600 });
+      const title = tab.locator('.rf-terminal-tab__label');
+      expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     }
     await expect.soft(picker).toBeInViewport({ ratio: 0.99, timeout: 800 });
   }

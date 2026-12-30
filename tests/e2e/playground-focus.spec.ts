@@ -595,7 +595,7 @@ test('the desktop launcher keeps the following starter icon clear of the footer'
   await expect(socket).toBeInViewport({ ratio: 0.99 });
 });
 
-test('two terminal sessions fit below the page and the selected session stays closable', async ({
+test('narrow Split keeps one readable session and restores adjacent tabs when the panel grows', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -610,7 +610,12 @@ test('two terminal sessions fit below the page and the selected session stays cl
   await add.click();
   await expect(sessions).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await expect(picker).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+  await expect(picker.getByRole('option')).toHaveCount(2);
+  await expect(sessions.first()).not.toBeInViewport();
   for (const session of await sessions.all()) {
+    await picker.selectOption({ label: (await session.getAttribute('aria-label'))! });
     await expect.soft(session).toBeInViewport({ ratio: 0.99, timeout: 800 });
     const text = session.locator('.rf-terminal-tab__label');
     expect.soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -621,12 +626,22 @@ test('two terminal sessions fit below the page and the selected session stays cl
   const shell = sessions.last();
   await expect(shell).toHaveAttribute('aria-selected', 'true');
   await expect(shell).toHaveText(/1$/);
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect(picker).toBeHidden();
   await sessions.first().click();
   await expect(sessions.first()).toHaveAttribute('aria-selected', 'true');
   await shell.click();
+  await page.getByRole('button', { name: 'Restore terminal layout' }).click();
   for (const width of [800, 896, 897, 941, 948, 990, 1024, 1039, 1040, 1280, 1680, 720]) {
     await page.setViewportSize({ width, height: 760 });
-    await expect.soft(sessions.first()).toBeInViewport({ ratio: 0.99, timeout: 800 });
+    const room = (await page.getByTestId('terminal-panel').boundingBox())!.width;
+    if (room >= 600) {
+      await expect.soft(sessions.first()).toBeInViewport({ ratio: 0.99, timeout: 800 });
+      await expect.soft(picker).toBeHidden({ timeout: 800 });
+    } else {
+      await expect.soft(picker).toBeInViewport({ ratio: 0.99, timeout: 800 });
+      await expect.soft(sessions.first()).not.toBeInViewport({ timeout: 800 });
+    }
     await expect.soft(shell).toBeInViewport({ ratio: 0.99, timeout: 800 });
     const last = (await shell.locator('..').boundingBox())!;
     const create = (await add.boundingBox())!;
@@ -653,7 +668,8 @@ test('the terminal picker reaches hidden shells without scrolling the active one
   const add = page.getByRole('button', { name: 'New terminal' });
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await add.click();
-  await expect(picker).toBeHidden();
+  await expect(picker).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+  await expect(picker.getByRole('option').first()).toHaveAttribute('title', 'Running');
   for (let i = 0; i < 3; i++) await add.click();
   await expect(picker).toBeInViewport({ timeout: 1200 });
   await expect(picker.getByRole('option')).toHaveCount(5);
@@ -820,7 +836,11 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   });
   const completedTab = page.getByRole('tab', { name: 'Terminal 1', exact: true });
   const done = completedTab.locator('.rf-terminal-result');
-  await expect.soft(close.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 650 });
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await expect(picker).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+  await expect(picker.getByRole('option').first()).toHaveAttribute('title', 'Running');
+  await expect(picker.getByRole('option').last()).toHaveAttribute('title', 'vite · Exit 0');
+  await expect.soft(close).not.toBeInViewport({ timeout: 650 });
   expect
     .soft((await page.locator('.rf-console__head').boundingBox())!.height)
     .toBeLessThanOrEqual(44);
@@ -836,11 +856,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   const project = (await close.locator('..').boundingBox())!;
   expect.soft(Math.abs(project.width - tab.width)).toBeLessThanOrEqual(18);
   expect.soft(await done.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  expect
-    .soft((await close.boundingBox())!.y)
-    .toBeLessThan(
-      (await completedTab.boundingBox())!.y + (await completedTab.boundingBox())!.height,
-    );
+  await expect.soft(done).toHaveCSS('font-size', '12.5px', { timeout: 700 });
   await expect.soft(done).toHaveText(/vite.*Exit 0/, { useInnerText: true, timeout: 800 });
   await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
   const help = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
@@ -881,6 +897,13 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
     .soft(rows.filter({ hasText: 'building client environment' }))
     .toContainText('production...', { timeout: 1200 });
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect(close.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  await expect(picker).toBeHidden();
+  expect
+    .soft((await close.boundingBox())!.y)
+    .toBeLessThan(
+      (await completedTab.boundingBox())!.y + (await completedTab.boundingBox())!.height,
+    );
   await expect.poll(complete).toBe(3);
   await expect(rows.first()).toHaveCSS('font-size', '13px');
   await expect(rows.first()).toHaveCSS('font-family', /^"JetBrains Mono"/);
@@ -892,8 +915,11 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(done).toBeInViewport({ ratio: 0.99 });
   await expect.soft(done).toHaveText('node · Exit 7', { useInnerText: true, timeout: 1200 });
   await expect(done).toHaveAttribute('data-ok', 'false');
-  await page.getByRole('tab', { name: 'Project', exact: true }).click();
+  await picker.selectOption({ label: 'Project' });
+  await expect(close).toBeInViewport({ ratio: 0.99 });
   await expect(completedTab).toHaveAttribute('aria-selected', 'false');
+  await expect(picker.getByRole('option').last()).toHaveAttribute('title', 'node · Exit 7');
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
   await expect(done).toHaveText('node · Exit 7', { useInnerText: true });
   await expect(done).toBeInViewport({ ratio: 0.99 });
 });

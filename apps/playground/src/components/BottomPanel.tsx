@@ -206,6 +206,9 @@ export function BottomPanel(props: {
                             </Show>
                           </span>
                           <span class="rf-terminal-tab__label">{current().title}</span>
+                          <Show when={isRunning()}>
+                            <span class="rf-terminal-caution">Stops on close</span>
+                          </Show>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button
@@ -260,7 +263,6 @@ export function BottomPanel(props: {
                 <span class="rf-switcher__prefix">All </span>
                 <span>{props.sessions.length}</span>
                 <span class="rf-switcher__kind"> terminals</span>
-                <span class="rf-switcher__short"> tabs</span>
               </span>
               <Icon name="chevron-down" size={15} />
             </span>
