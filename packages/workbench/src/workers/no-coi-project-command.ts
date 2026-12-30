@@ -198,12 +198,15 @@ export async function runNoCoiProjectCommand(
         cutShort = evaluating;
       }
     };
-    const abort = (): void => take('SIGINT');
-    ctx.signal?.addEventListener('abort', abort, { once: true });
-    const leaveForeground = ctx.foreground?.join((sent) => {
+    // A terminal's key reaches the whole group: its children, theirs, then this process.
+    const toGroup = (sent: SignalName): void => {
       invocation.signalChildren(sent);
       take(sent);
-    });
+    };
+    // Stop is Ctrl-C.
+    const abort = (): void => toGroup('SIGINT');
+    ctx.signal?.addEventListener('abort', abort, { once: true });
+    const leaveForeground = ctx.foreground?.join(toGroup);
     try {
       riftyProcess.env = { ...ctx.env };
       riftyProcess.argv = [riftyProcess.execPath, ...argv];

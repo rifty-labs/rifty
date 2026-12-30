@@ -1,3 +1,4 @@
+import { isSignalName } from '@riftydev/io';
 import { captureAsyncContext } from '@riftydev/io/internal';
 import { captureStackHook, isStackProjectionOf } from './error-stack-hook.ts';
 import { returnSpawnMethods } from './spawn-methods.ts';
@@ -136,9 +137,19 @@ export function captureNodeProcessIdentity(process: object) {
   const events: unknown = table?.value;
   if (table && events && typeof events === 'object') {
     const copy: Record<PropertyKey, unknown> = Object.assign(Object.create(null), events);
-    for (const key of ownKeys(copy)) if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
+    for (const key of ownKeys(copy)) {
+      // A signal listener is another process's (the page's): this one neither runs nor counts it.
+      if (isSignalName(key)) reflectDeletePropertyPrimordial(copy, key);
+      else if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
+    }
     table.value = copy;
     reflectDefinePropertyPrimordial(process, '_events', table);
+    // Restored with the other slots.
+    const count = descriptorOf(process, '_eventsCount');
+    if (count && typeof count.value === 'number') {
+      count.value = ownKeys(copy).length;
+      reflectDefinePropertyPrimordial(process, '_eventsCount', count);
+    }
   }
   const prototype = getPrototype(process);
   const chdir = descriptorOf(process, 'chdir')?.value;

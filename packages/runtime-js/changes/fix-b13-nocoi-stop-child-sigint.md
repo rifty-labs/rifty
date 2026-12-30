@@ -1,0 +1,1 @@
+- no-COI: a `node` run in place no longer sees or runs the signal listeners the page set through `runtime.eval`: Stop ends a program with no SIGINT listener of its own with 130, as in Node, and `process.listenerCount('SIGINT')` reads 0 there. The page keeps its listeners after the command.

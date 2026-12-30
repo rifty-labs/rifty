@@ -1,0 +1,1 @@
+- no-COI: Stop is a terminal's Ctrl-C for the whole command: a child whose parent catches SIGINT and waits for it hears SIGINT too and runs its own cleanup, instead of Stop waiting out its one second and replacing the Worker.
