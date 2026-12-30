@@ -3,10 +3,11 @@
  * answer stalls, from a request that came in during a program. In Node it is another process's socket.
  */
 import { once } from 'node:events';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { openProgramNet } from './builtins.ts';
 import { requestSiblingRealm } from './cross-realm/loopback.ts';
-import { createServer } from './http/index.ts';
+import http, { createServer, get } from './http/index.ts';
+import { type Socket, createServer as createByteServer } from './net.ts';
 import { handleNames } from './port-registrations.ts';
 import { dispatchToPort } from './registry.ts';
 
@@ -71,3 +72,72 @@ it("the program's own server's stalled answer holds it, and is open at its end",
   own.release();
   await slow.text();
 });
+
+/** Its socket is the program's, whoever serves it: `kept`, one an earlier request of it opened. */
+it.each(['fresh', 'kept'])(
+  "the program's own request to the page's server holds it until it is answered: a %s connection",
+  async (connection) => {
+    const page = await listening();
+    const program = openProgramNet();
+    const agent = new http.Agent({ keepAlive: connection === 'kept' });
+    onTestFinished(() => agent.destroy());
+    const ask = async (path: string) => {
+      const asked = get({ port: page.port, path, agent });
+      return ((await once(asked as never, 'response')) as [AsyncIterable<unknown>])[0];
+    };
+    const textOf = async (answer: AsyncIterable<unknown>) => {
+      let text = '';
+      for await (const chunk of answer) text += chunk;
+      return text;
+    };
+    if (connection === 'kept') expect(await textOf(await ask('/'))).toBe('page');
+    const slow = await ask('/slow');
+    expect(program.holdLoop()).toBe(true);
+    page.release();
+    expect(await textOf(slow)).toBe('head tail');
+    expect([program.holdLoop(), program.end()]).toEqual([false, false]);
+  },
+);
+
+it("the program's own request the page's server has not answered is open at its end", async () => {
+  const page = await listening();
+  const program = openProgramNet();
+  const asked = get({ port: page.port, path: '/slow', agent: false });
+  const [answer] = (await once(asked as never, 'response')) as [{ resume(): void }];
+  // Its listeners would run in the next program: only the realm's end stops them.
+  expect(program.end()).toBe(true);
+  page.release();
+  answer.resume();
+  await once(asked as never, 'close');
+});
+
+/** Another realm's client of `at`: what it read, once its connection closed. */
+async function dial(at: number): Promise<string> {
+  vi.resetModules();
+  const { connect } = await import('./net.ts');
+  const client = connect(at, '127.0.0.1');
+  let text = '';
+  client.on('data', (chunk: unknown) => {
+    text += chunk;
+  });
+  await once(client as never, 'close');
+  return text;
+}
+
+it.each(['before', 'during'])(
+  "a connection to the page's byte server, made %s a program, is none of its",
+  async (when) => {
+    const server = createByteServer();
+    server.listen(++port);
+    onTestFinished(() => void server.close());
+    const accepted = once(server as never, 'connection') as Promise<[Socket]>;
+    let read = when === 'before' ? dial(port) : undefined;
+    if (read) await accepted;
+    const program = openProgramNet();
+    read ??= dial(port);
+    const [socket] = await accepted;
+    expect([handleNames(), program.holdLoop(), program.end()]).toEqual([[], false, false]);
+    socket.end('bytes');
+    expect(await read).toBe('bytes');
+  },
+);

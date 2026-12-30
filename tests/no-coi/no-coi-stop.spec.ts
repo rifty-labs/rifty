@@ -380,10 +380,16 @@ const PAGE = `(q, s) => {
 /** Done once the page has written `go`. */
 const WAIT = `const fs = require('node:fs'); console.log('up');
 const wait = setInterval(() => { if (!fs.existsSync('go')) return; clearInterval(wait); console.log('done'); }, 5);`;
-type Which = 'ends' | 'stops';
+/** The command's own request to that server: nothing else holds it. */
+const ASK = `require('node:http').get({ port: process.argv[2], path: '/slow', agent: false }, (r) => {
+  let text = ''; console.log('up'); r.on('data', (d) => { text += d; }); r.on('end', () => console.log(text));
+});`;
+type Which = 'ends' | 'stops' | 'asks';
 interface Side {
   /** Of the page's server, with a `/`. */
   readonly base: string;
+  /** Its port, for the command. */
+  readonly port: number;
   run(line: string): {
     readonly up: Promise<void>;
     readonly completion: Promise<unknown>;
@@ -393,7 +399,7 @@ interface Side {
 }
 
 /** A request to the page's server opened during a command, then the command's end, of itself or by Stop. */
-const beside = async ({ base, run, go }: Side, which: Which) => {
+const beside = async ({ base, port, run, go }: Side, which: Which) => {
   const open = async (path: string) => {
     const reader = ((await fetch(base + path)).body as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
@@ -412,18 +418,23 @@ const beside = async ({ base, run, go }: Side, which: Which) => {
     return { rest };
   };
   const command = run(
-    which === 'ends' ? 'node wait.cjs' : `node -e "setInterval(() => {}, 1000); console.log('up')"`,
+    {
+      ends: 'node wait.cjs',
+      stops: `node -e "setInterval(() => {}, 1000); console.log('up')"`,
+      asks: `node ask.cjs ${port}`,
+    }[which],
   );
   await command.up;
   const asked = await open('slow');
-  // The page's answer ends after the command: one held by it never ends.
-  const ended = await (which === 'stops' ? command.stop() : go().then(() => command.completion));
   const ask = (path: string) =>
     fetch(base + path).then(
       (r) => r.text(),
       () => 'failed',
     );
-  const end = await ask('end');
+  // The page's answer ends after the command, one held by it never ends; its own ends before.
+  const own = which === 'asks' ? await ask('end') : undefined;
+  const ended = await (which === 'stops' ? command.stop() : go().then(() => command.completion));
+  const end = own ?? (await ask('end'));
   return { ended, end, body: await asked.rest, after: await ask('') };
 };
 
@@ -431,10 +442,11 @@ const beside = async ({ base, run, go }: Side, which: Which) => {
 async function besideOnNode(which: Which): Promise<unknown> {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-beside-'));
   await writeFile(join(cwd, 'wait.cjs'), WAIT);
+  await writeFile(join(cwd, 'ask.cjs'), ASK);
   const server = `require('node:http').createServer(${PAGE}).listen(0, function () { process.stdout.write(String(this.address().port)); })`;
   const page = spawn(process.execPath, ['-e', server], { stdio: ['ignore', 'pipe', 'inherit'] });
   try {
-    const [port] = (await once(page.stdout, 'data')) as [Buffer];
+    const port = Number(await once(page.stdout, 'data'));
     const run: Side['run'] = (line) => {
       const child = spawn(line, {
         cwd,
@@ -459,14 +471,14 @@ async function besideOnNode(which: Which): Promise<unknown> {
       return { up, completion, stop };
     };
     const base = `http://127.0.0.1:${port}/`;
-    return await beside({ base, run, go: () => writeFile(join(cwd, 'go'), '') }, which);
+    return await beside({ base, port, run, go: () => writeFile(join(cwd, 'go'), '') }, which);
   } finally {
     page.kill('SIGKILL');
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
-for (const which of ['ends', 'stops'] as const)
+for (const which of ['ends', 'stops', 'asks'] as const)
   test(`no-COI Stop: a request open to the page's server, the command ${which}; its Worker stays`, async ({
     page,
   }) => {
@@ -476,7 +488,7 @@ for (const which of ['ends', 'stops'] as const)
     const step = `rifty: the command ${which} while the page's answer is open`;
     const rifty = await test.step(step, () =>
       page.evaluate(
-        async ({ root, which, beside, PAGE, WAIT }) => {
+        async ({ root, which, beside, PAGE, WAIT, ASK }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -489,6 +501,7 @@ for (const which of ['ends', 'stops'] as const)
           try {
             const project = sandbox.project({ root: '/app' });
             await project.fs.writeFile('wait.cjs', WAIT);
+            await project.fs.writeFile('ask.cjs', ASK);
             const port = 4586;
             const told = new Promise<string>((resolve) =>
               sandbox.runtime.on(
@@ -526,16 +539,16 @@ for (const which of ['ends', 'stops'] as const)
               return { up, completion, stop };
             };
             const go = () => project.fs.writeFile('go', '');
-            const seen = await new Function(`return ${beside}`)()({ base, run, go }, which);
+            const seen = await new Function(`return ${beside}`)()({ base, port, run, go }, which);
             return { seen, worker };
           } finally {
             sandbox.dispose();
           }
         },
-        { root, which, beside: String(beside), PAGE, WAIT },
+        { root, which, beside: String(beside), PAGE, WAIT, ASK },
       ));
     expect(node).toEqual({
-      ended: which === 'ends' ? [0, 'up\ndone\n'] : 130,
+      ended: { ends: [0, 'up\ndone\n'], stops: 130, asks: [0, 'up\nhead tail\n'] }[which],
       end: 'page',
       body: 'head tail',
       after: 'page',
