@@ -797,6 +797,45 @@ test('the palette finds saved projects, with the same storage indication in the 
   await expect(page.locator('.rf-chip__name')).toHaveText('Saved notes');
 });
 
+test('the Files rail creates a file in one step and keeps typing in the name field', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await expect(page.getByTestId('ai-panel').getByLabel('Message', { exact: true })).toBeVisible({
+    timeout: 30000,
+  });
+  const rail = page.getByRole('navigation', { name: 'Workspace' });
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  const add = rail.getByRole('button', { name: 'New file', exact: true });
+  const field = page.getByLabel('File name', { exact: true });
+  await expect(tree).toBeHidden();
+  await expect(add).toBeInViewport({ ratio: 0.99, timeout: 1500 });
+  await add.press('Enter');
+  await expect(field).toBeFocused();
+  await page.keyboard.insertText('not-yet.js');
+  await expect(tree).toBeVisible();
+  await expect(field).toHaveValue('not-yet.js');
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(tree.getByRole('treeitem', { name: /not-yet\.js/ })).toHaveCount(0);
+  await page.getByTestId('ai-panel').getByRole('button', { name: 'Close chat' }).click();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await add.click();
+  await expect(field).toBeFocused();
+  await field.fill('from-rail.js');
+  await field.press('Enter');
+  await expect(page.getByRole('tab', { name: 'from-rail.js', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(tree.getByRole('treeitem', { name: /from-rail\.js/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New file', exact: true })).toHaveCount(1);
+});
+
 test('chat can make room to split code and preview using one visible action', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);

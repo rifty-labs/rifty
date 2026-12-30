@@ -25,7 +25,7 @@
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
 - At 1280 px opening chat folds Files to give code and the page more
-  room. The page keeps 360 px when Files returns at 1440 px. Reopen
+  room. New file stays available on the folded Files rail. The page keeps 360 px when Files returns at 1440 px. Reopen
   Files manually to see all four panes earlier. Chat offers direct model
   setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.

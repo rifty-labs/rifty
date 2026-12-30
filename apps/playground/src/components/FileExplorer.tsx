@@ -95,6 +95,7 @@ export function FileExplorer(props: {
     readonly present: boolean;
     readonly root: string;
   };
+  registerNewFile?(create: (() => void) | undefined): void;
   onOpenFile(path: string): void;
   onOpenLater(): (path: string) => void;
   onDownloadFile?(path: string): void;
@@ -326,6 +327,13 @@ export function FileExplorer(props: {
     setEdit({ kind, parent, depth });
     setEditName(kind === 'create-file' ? 'untitled.txt' : 'new-folder');
   }
+
+  const newFile = () => beginCreate('create-file', root(), 0);
+  createEffect(() => {
+    if (!canMutate() || busy()) return;
+    props.registerNewFile?.(newFile);
+    onCleanup(() => props.registerNewFile?.(undefined));
+  });
 
   function beginRename(row: Row): void {
     if (!canMutateRow(row) || busy()) return;
@@ -795,7 +803,7 @@ export function FileExplorer(props: {
               title="New file"
               aria-label="New file"
               disabled={busy()}
-              onClick={() => beginCreate('create-file', root(), 0)}
+              onClick={newFile}
             >
               <Icon name="file-plus" size={15} />
             </button>

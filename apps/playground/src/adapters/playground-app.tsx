@@ -182,6 +182,7 @@ export function App(props: AppProps) {
   const [storageMode, setStorageMode] = createSignal<'opfs' | 'memory'>(initialStorageMode);
   const [swBannerDismissed, setSwBannerDismissed] = createSignal(false);
   const [bannerDismissed, setBannerDismissed] = createSignal(false);
+  const [newFile, setNewFile] = createSignal<() => void>();
   const [activeFile, setActiveFile] = createSignal('');
   const [activeLang, setActiveLang] = createSignal('plaintext');
   const [toast, setToast] = createSignal<{ message: string; tone: 'error' | 'success' } | null>(
@@ -1568,6 +1569,7 @@ export function App(props: AppProps) {
           hasPreview={hasPreview()}
           hasChat={hasChat()}
           selectSidebarView={selectSidebarView}
+          newFile={newFile()}
           sidebar={
             <Show
               when={layout.view() === 'scm'}
@@ -1579,6 +1581,7 @@ export function App(props: AppProps) {
                       mutations={project.mutations}
                       root="/"
                       visible={!layout.sidebarCollapsed()}
+                      registerNewFile={(action) => setNewFile(() => action)}
                       activePath={project.editorTabs.activePath()}
                       gitStatus={gitStatus()}
                       onOpenFile={(path) => void openEditorFile(path)}

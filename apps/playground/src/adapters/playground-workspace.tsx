@@ -89,6 +89,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
 export function WorkspaceNavigation(props: {
   select(view: PlaygroundSelectableSidebarView): void;
   drawer?: SidebarView;
+  newFile?(): void;
   branch?: string;
 }) {
   return (
@@ -112,6 +113,21 @@ export function WorkspaceNavigation(props: {
           <span class="rf-rail__branch">{props.branch}</span>
         </Show>
       </button>
+      <Show when={props.newFile}>
+        <button
+          type="button"
+          class="rf-iconbtn rf-rail__new"
+          title="New file"
+          aria-label="New file"
+          onClick={() => {
+            props.select('explorer');
+            props.newFile?.();
+          }}
+        >
+          <Icon name="file-plus" size={18} />
+          <span>New file</span>
+        </button>
+      </Show>
     </nav>
   );
 }
@@ -120,6 +136,7 @@ export function PlaygroundWorkspace(props: {
   layout: LayoutController;
   hasPreview: boolean;
   hasChat: boolean;
+  newFile?(): void;
   selectSidebarView(view: PlaygroundSelectableSidebarView): void;
   sidebar: JSX.Element;
   editor: JSX.Element;
@@ -182,7 +199,7 @@ export function PlaygroundWorkspace(props: {
       }}
     >
       <Show when={layout.sidebarCollapsed() && !layout.bottomTools()}>
-        <WorkspaceNavigation select={props.selectSidebarView} />
+        <WorkspaceNavigation select={props.selectSidebarView} newFile={props.newFile} />
       </Show>
       <Show when={drawerOpen()}>
         <button

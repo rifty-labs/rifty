@@ -40,8 +40,27 @@
   width: 36px;
   height: 36px;
 }
-.rf-shell .rf-rail .rf-iconbtn span {
-  display: none;
+.rf-shell .rf-rail .rf-iconbtn {
+  width: 42px;
+  height: 46px;
+  gap: 5px;
+  white-space: nowrap;
+  justify-content: center;
+  display: flex;
+  flex-direction: column;
+  font: 500 11.5px / 13px var(--rf-font-sans);
+  font-variation-settings: "opsz" 32;
+}
+.rf-rail__new {
+  position: relative;
+  margin-top: 12px;
+  &::before {
+    content: "";
+    position: absolute;
+    top: -10px;
+    width: 24px;
+    border-top: 1px solid var(--rf-divider);
+  }
 }
 /* Tablet navigation joins the terminal toggle in the status bar. */
 .rf-statusbar .rf-rail {
