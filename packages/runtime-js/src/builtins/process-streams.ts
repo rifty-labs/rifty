@@ -2,7 +2,10 @@ import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from
 import { groupHooks } from '../internal/group-hooks.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { isFileHandle, kRef, kUnref, openForStreams } from './fs-filehandle.ts';
+import { globOf } from './fs-members.ts';
 import fsModule, { promises } from './fs.ts';
+import { wrapFunction } from './host-async-hold.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -37,12 +40,42 @@ function streamsFs(fs: Namespace) {
   );
 }
 
-export function processStreams(process: object, invoke?: (run: () => void) => void): ProcessCore {
+/**
+ * A same-realm child's fs functions run as its process whenever called: past an await the realm's
+ * active process is another's, and a request asked there joins that one's pool, a `writeSync(1)`
+ * its stdout (B04). One frame: each here pushes one of the program's out of an error's stack.
+ */
+function boundTo(enter: () => () => void, functions: PropertyDescriptorMap): PropertyDescriptorMap {
+  for (const [name, descriptor] of Object.entries(functions)) {
+    if (typeof descriptor.value !== 'function') continue;
+    if (/^[A-Z]/.test(name)) continue; // a class: `dirent.constructor === fs.Dirent`
+    descriptor.value = wrapFunction(descriptor.value, {
+      apply: (target, self, args) => {
+        const leave = enter();
+        try {
+          return Reflect.apply(target, self, args);
+        } finally {
+          leave();
+        }
+      },
+    });
+  }
+  return functions;
+}
+
+export function processStreams(
+  process: object,
+  invoke?: (run: () => void) => void,
+  enter?: () => () => void,
+): ProcessCore {
   const previous = cores.get(process);
   if (previous?.child) return previous;
+  const own = (functions: object) => {
+    const descriptors = Object.getOwnPropertyDescriptors(functions) as PropertyDescriptorMap;
+    return enter ? boundTo(enter, descriptors) : descriptors;
+  };
   const fs: Namespace =
-    previous?.fs ??
-    (invoke ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule)) : fsModule);
+    previous?.fs ?? (invoke ? Object.defineProperties({}, own(fsModule)) : fsModule);
   // Node's streams ask `fd instanceof FileHandle` only.
   const filePromises = { FileHandle: { [Symbol.hasInstance]: isFileHandle }, kRef, kUnref };
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
@@ -92,13 +125,9 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
     const childPromises = Object.defineProperties(
       {},
       {
-        ...Object.getOwnPropertyDescriptors(promises),
-        open: {
-          value: openForStreams(fs as { ReadStream: Class; WriteStream: Class }),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        },
+        ...own(promises), // descriptors: a getter its parent put there is not read
+        ...own({ open: openForStreams(fs as { ReadStream: Class; WriteStream: Class }) }),
+        ...Object.getOwnPropertyDescriptors({ glob: globOf(() => sameRealmCallbacks(process)) }),
       },
     );
     Object.defineProperty(fs, 'promises', { get: () => childPromises });
