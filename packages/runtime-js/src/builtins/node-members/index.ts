@@ -13,6 +13,7 @@ import { asyncContext, loopTime } from '@riftydev/io/internal';
 import { Parser } from 'acorn';
 import { errorSites } from '../../internal/error-stack-hook.ts';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
+import { addonRefusal } from '../../internal/native-addon.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { withCode } from '../../internal/primordial-error.ts';
@@ -28,6 +29,7 @@ import type { members as contents } from './members.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module; `util.ts` adds its own. */
 export const host: Record<string, unknown> = {
+  addonRefusal,
   NO_OWN_TLS,
   NotImplementedError,
   deferTick,
@@ -68,9 +70,14 @@ export function nodeMembers(): Members {
   return file;
 }
 
+/** For the start of `prisma`. */
+export const prismaEngines = () => nodeMembers().namePrismaEngines;
+
 export const coverProcess = (process: CoveredProcess): void => nodeMembers().coverProcess(process);
 /** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
 export const cluster = (): object => nodeMembers().cluster.cluster();
+export const missingExportError: Members['missingExportError'] = (...asked) =>
+  nodeMembers().missingExportError(...asked);
 
 /**
  * `names` of what `take` finds in the file, functions one factory call hands out: each the function itself for all a program

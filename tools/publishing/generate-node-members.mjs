@@ -117,6 +117,7 @@ return exports;
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
 const VALIDATORS = ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'];
 const HOST = {
+  '../../internal/native-addon.ts': ['addonRefusal'],
   '@riftydev/io': [
     'NO_OWN_TLS',
     'NotImplementedError',
@@ -180,7 +181,7 @@ const inputs = Object.keys(metafile.inputs).filter(
 );
 if (
   inputs.sort().join() !==
-  '../../v8-coverage/collect.ts,../../v8-coverage/process.ts,../../v8-coverage/profiler.ts,../../v8-coverage/ranges.ts,../../v8-coverage/session.ts,call-sites.ts,cluster.ts,file-handle.ts,histogram-handle.ts,members.ts,process-members.ts,system-errors.ts,tls-classes.ts'
+  '../../v8-coverage/collect.ts,../../v8-coverage/process.ts,../../v8-coverage/profiler.ts,../../v8-coverage/ranges.ts,../../v8-coverage/session.ts,call-sites.ts,cluster.ts,file-handle.ts,histogram-handle.ts,link-error.ts,members.ts,prisma-engines.ts,process-members.ts,system-errors.ts,tls-classes.ts'
 )
   throw new Error(`node-members.js would carry ${inputs.join(', ')}: add to HOST`);
 // The names are defined as the file runs, maybe under a program's own `Object.defineProperty`.

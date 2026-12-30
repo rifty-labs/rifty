@@ -37,7 +37,6 @@ export {
   isSymbolObject,
   isBigIntObject,
   isBoxedPrimitive,
-  isWeakRef,
   isProxy,
 } from '@riftydev/io/internal';
 import { types as valueTypes } from '@riftydev/io/internal';

@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
@@ -32,6 +33,8 @@ import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { moduleUrl } from './module-url.ts';
 import { guestFunction } from './realm-function.ts';
 import { moduleKey } from './resolved-module-read.ts';
+
+const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
 interface EvaluationDfs {
@@ -325,7 +328,7 @@ function factoryArguments(
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
-  const metaResolve = (given: string, ...parent: unknown[]): string => {
+  const resolve = (given: string, ...parent: unknown[]): string => {
     const specifier = `${given}`;
     if (deps.hooks?.active) return deps.hooks.resolveUrl(specifier, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
@@ -341,17 +344,22 @@ function factoryArguments(
       throw error;
     }
   };
+  const meta = {
+    __proto__: null,
+    // A module that is no file has neither.
+    ...(resolved.url === resolved.id
+      ? {}
+      : { dirname: dirname(resolved.id), filename: resolved.id }),
+    main: deps.isNodeMain?.(moduleKey(resolved)) === true,
+    resolve,
+    url: moduleUrl(resolved),
+  };
   return [
-    dynamicImport,
+    defineProperty(dynamicImport, 'meta', { __proto__: null, value: meta } as object),
     importStatic,
     job.record.slots,
     importStatic,
-    moduleUrl(resolved),
-    dirname(resolved.id),
-    resolved.id,
-    deps.isNodeMain?.(moduleKey(resolved)) === true,
     assetPath,
-    metaResolve,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),
     (site: number, value?: unknown): unknown => {
       job.awaitSite = site;

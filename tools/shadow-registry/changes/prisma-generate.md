@@ -1,0 +1,1 @@
+- `prisma` 6 and 7: `validate`, `format` and `generate` run; every command failed at the download of a native engine. A migration command refuses by name.

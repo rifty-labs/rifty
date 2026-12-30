@@ -43,16 +43,12 @@ export interface EsmEvaluationIterator {
 }
 
 export type EsmFactory = (
+  /** `import(…)`, and `import.meta` as its `meta`. */
   importer: (s: unknown, options?: unknown) => Promise<Record<string, unknown>>,
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,
-  importMetaUrl: string,
-  metaDirname: string,
-  metaFilename: string,
-  metaMain: boolean,
   assetPath: (s: string) => string,
-  metaResolve: (s: string, ...parent: unknown[]) => string,
   routedFunction: FunctionConstructor,
   topLevelAwait: (site: number, value?: unknown) => unknown,
   childGlobal?: object,

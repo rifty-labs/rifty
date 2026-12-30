@@ -1,0 +1,1 @@
+- `require('net')` has no `HttpFramedSocket`, as in Node; the package still exports the class.

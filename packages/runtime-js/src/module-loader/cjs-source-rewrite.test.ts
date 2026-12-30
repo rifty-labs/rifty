@@ -29,7 +29,7 @@ describe('module-loader helper name Unicode escape decoding', () => {
     const imports = Array.from({ length: 20 }, (_, i) => `import { v${i} } from './d${i}.mjs';`);
     const source = [
       ...imports,
-      'const __\\u0069mport = 1;',
+      'const \\u00AAmport = 1;',
       'const __\\u006d0 = 2;',
       `export const total = ${Array.from({ length: 20 }, (_, i) => `v${i}`).join(' + ')};`,
       'export default class {}',
@@ -40,24 +40,25 @@ describe('module-loader helper name Unicode escape decoding', () => {
     );
 
     expect(decodes).toBe(1);
-    expect(result.helpers.dynamicImport).toBe('__import1');
+    expect(result.helpers.dynamicImport).toBe('ªªmport');
     expect(result.instantiationBody).toContain('const __m01 =');
     expect(result.instantiationBody).toContain('const __m1 =');
   });
 
   it('decodes once per cjsHelperNames call and avoids escaped collisions', () => {
-    const source = ['const __rifty\\u0044ynamicImport = 1;', 'const \\u0024r000000 = 3;'].join(
-      '\n',
-    );
+    const source = ['const \\u00AAmport = 1;', 'const \\u{aa}unction = 3;'].join('\n');
 
     const { result, decodes } = countUnicodeEscapeDecodes(() => cjsHelperNames(source));
     expect(decodes).toBe(1);
-    expect(result).toEqual(['__riftyDynamicImport1', '$r000001']);
+    expect(result).toEqual(['ªªmport', 'ªªunction']);
   });
 
-  it('reserves each same-width helper for subsequent calls', () => {
-    const names = createSourceHelperNames('');
-    expect([names.sameLength(8), names.sameLength(8)]).toEqual(['$r000000', '$r000001']);
+  it('names a source word at its own length', () => {
+    const names = createSourceHelperNames('const xª = 1;');
+    expect([names.sourceWord('import'), names.sourceWord('Function')]).toEqual([
+      'ªmport',
+      'ªunction',
+    ]);
   });
 
   it('decodes once across the shared ESM Function routing and transform during module load', () => {
@@ -72,8 +73,8 @@ describe('module-loader helper name Unicode escape decoding', () => {
     }
     files['/work/entry.mjs'] = [
       ...imports,
-      'export const __rifty\\u0044ynamicImport = 11;',
-      'export const \\u0024r000000 = 22;',
+      'export const \\u00AAmport = 11;',
+      'export const \\u00AAunction = 22;',
       'export const runFn = () => new Function("return 42")();',
       'export const writeGlobal = (k) => { globalThis[k] = 1; };',
       `export const sum = ${Array.from({ length: 20 }, (_, i) => `v${i}`).join(' + ')};`,
@@ -86,8 +87,8 @@ describe('module-loader helper name Unicode escape decoding', () => {
     );
 
     expect(decodes).toBe(1);
-    expect(result.__riftyDynamicImport).toBe(11);
-    expect(result.$r000000).toBe(22);
+    expect(result.ªmport).toBe(11);
+    expect(result.ªunction).toBe(22);
     expect((result.runFn as () => number)()).toBe(42);
     const key = Symbol('global write');
     try {

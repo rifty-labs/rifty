@@ -1,0 +1,1 @@
+- `process.dlopen` is there: Node's errors for its arguments and a missing file, for any other file the refusal `require` of an addon gives. It was `undefined`.

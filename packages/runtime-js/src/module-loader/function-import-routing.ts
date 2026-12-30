@@ -7,6 +7,7 @@ import {
   installMark,
   parseNotingAsync,
 } from './async-context-rewrite.ts';
+import { createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
@@ -92,8 +93,7 @@ function compileRouted(
       baseId,
     );
   }
-  let helper = '__riftyDynamicImport';
-  for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;
+  const helper = createSourceHelperNames(text).sourceWord('import');
   const edits = collectRoutingEdits(program, { dynamicImport: helper, evalIn: text, sloppy: true });
   const { wraps } = collectAsyncContextWraps(suspending, text);
   if (edits.length === 0 && wraps.length === 0) return undefined;

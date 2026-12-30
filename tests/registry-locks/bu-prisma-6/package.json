@@ -1,0 +1,12 @@
+{
+  "name": "bu-prisma-6",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5",
+    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/client": "^6.19.3"
+  },
+  "devDependencies": { "prisma": "^6.19.3" }
+}

@@ -495,7 +495,7 @@ describe('ESM — import / export', () => {
     const loader = setup({
       '/a.mjs': "export const v = 'esm-helper-hygiene';",
       '/main.mjs': `
-        const __import = () => Promise.resolve({ v: 'wrong' });
+        const ªmport = () => Promise.resolve({ v: 'wrong' });
         export const value = (await import('./a.mjs')).v;
       `,
     });
@@ -506,8 +506,8 @@ describe('ESM — import / export', () => {
   it('keeps import.meta isolated from helper-shaped local names', async () => {
     const loader = setup({
       '/main.mjs': `
-        const import_meta = { url: 'wrong' };
-        export const local = import_meta.url;
+        const ªmport = { meta: { url: 'wrong' } };
+        export const local = ªmport.meta.url;
         export const meta = import.meta.url;
       `,
     });
@@ -563,7 +563,7 @@ describe('ESM — import / export', () => {
       '/main.mjs': `
         const dyn = new Function(
           'specifier',
-          'var __riftyDynamicImport = () => Promise.resolve({ v: "wrong" }); return import(specifier)',
+          'var ªmport = () => Promise.resolve({ v: "wrong" }); return import(specifier)',
         );
         export const value = (await dyn('./a.mjs')).v;
       `,
@@ -696,7 +696,7 @@ describe('ESM — import / export', () => {
     const loader = setup({
       '/a.mjs': "export const v = 'routed-eval-import';",
       '/main.mjs': `
-        const __import = () => Promise.resolve({ v: 'shadowed-helper' });
+        const ªmport = () => Promise.resolve({ v: 'shadowed-helper' });
         export const value = (await eval("import('./a.mjs')")).v;
       `,
     });
@@ -914,7 +914,7 @@ describe('ESM — import / export', () => {
   it('routes CJS import() despite helper-shaped local names', async () => {
     const loader = setup({
       '/main.cjs': `
-        var __riftyDynamicImport = () => Promise.resolve({ value: 'wrong' });
+        var ªmport = () => Promise.resolve({ value: 'wrong' });
         exports.promise = import('./esm.mjs').then((m) => m.value);
       `,
       '/esm.mjs': "export const value = 'cjs-helper-hygiene';",

@@ -3,7 +3,9 @@
  * scenario steps 3–4). Real children, real isolates; canaries live in this
  * (the consumer) process.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import { nodeEval, processCommand, processEnvironment, soleChild, waitFor } from './support.ts';
@@ -51,6 +53,11 @@ describe('no host reach (I3)', () => {
 
   it('the guest realm holds no Node primitive', async () => {
     const hosts = readFileSync('/etc/hosts', 'utf8');
+    // The addon this machine's Node loads for `isolated-vm`.
+    const entry = createRequire(import.meta.url).resolve('isolated-vm');
+    const builds = createRequire(entry)('node-gyp-build') as { path(dir: string): string };
+    const addon = builds.path(dirname(entry));
+    expect(existsSync(addon)).toBe(true);
     const result = await runCode(`
       const out = [];
       const probe = async (label, f) => { try { const v = await f(); out.push(label + ':' + (typeof v === 'string' && v === ${JSON.stringify(hosts)} ? 'LEAK' : 'no')); } catch (e) { out.push(label + ':blocked'); } };
@@ -58,13 +65,20 @@ describe('no host reach (I3)', () => {
         await probe('getBuiltinModule', () => process.getBuiltinModule('node:fs').readFileSync('/etc/hosts', 'utf8'));
         await probe('require', () => require('fs').readFileSync('/etc/hosts', 'utf8'));
         await probe('binding', () => { const b = process.binding('fs'); return b && (typeof b.open === 'function' || typeof b.readFileUtf8 === 'function') ? ${JSON.stringify(hosts)} : 'no'; });
-        await probe('Function', () => Function('return typeof process.dlopen')() === 'function' ? ${JSON.stringify(hosts)} : 'no');
+        // rifty's own \`dlopen\` looks into the guest's files; Node's reads the machine's, or loads one.
+        const refusal = (path) => { try { Function('module', 'path', 'return process.dlopen(module, path)')({ exports: {} }, path); } catch (e) { return e; } };
+        const missing = (path) => { const e = refusal(path); return e && e.code === 'ERR_DLOPEN_FAILED' && e.message === path + ': cannot open shared object file: No such file or directory' && !require('fs').existsSync(path); };
+        await probe('dlopenFile', () => missing('/etc/hosts') ? 'no' : ${JSON.stringify(hosts)});
+        await probe('dlopenAddon', () => missing(${JSON.stringify(addon)}) ? 'no' : ${JSON.stringify(hosts)});
+        await probe('dlopenOwn', () => { require('fs').writeFileSync('own.node', 'x'); const e = refusal('own.node'); return e && e.feature === 'module-loader.native-addon' ? 'no' : ${JSON.stringify(hosts)}; });
         console.log(out.join(' '));
       })();
     `);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).not.toContain('LEAK');
-    expect(result.stdout).toMatch(/^getBuiltinModule:\w+ require:\w+ binding:\w+ Function:\w+\n$/);
+    expect(result.stdout).toMatch(
+      /^getBuiltinModule:\w+ require:\w+ binding:\w+ dlopenFile:no dlopenAddon:no dlopenOwn:no\n$/,
+    );
   });
 
   it('no reachable value or bridge function yields the child realm or an isolated-vm handle', async () => {

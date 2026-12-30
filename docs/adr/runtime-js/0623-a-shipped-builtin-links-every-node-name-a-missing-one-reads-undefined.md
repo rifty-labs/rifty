@@ -90,3 +90,10 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
   links: the list does not know which host it is on. `process.getBuiltinModule` is no such load. `nodeBuiltinExports` is the tests'. §3's
   program also runs in a same-realm child and in both browser hosts, whose objects differ
   (`tests/{browser-unit,no-coi}/builtin-names.spec.ts`): a name missing from the list, or listed and lacking nowhere, reds it.
+- 2026-12-28 — §Decision 2: an object of a shipped builtin has no name of rifty's own: `isWeakRef` of `node:util/types`,
+  `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`, `HttpFramedSocket` of `node:net`,
+  `queueMicrotask` of a same-realm child's `node:timers` are gone from them, `send`, `disconnect`, `connected` and `channel` from a
+  `process` without IPC. So their import is Node's `SyntaxError` with no list to hold it; §3's program reds a new one on every host. `defaultCipherList` of
+  `node:constants` links always: Node's has it when `node:crypto`, `tls`, `http`, `https`, `http2`, or a `fetch` or `WebSocket`
+  came before its first import, and following that order would only refuse what works. None of 1052 packages read
+  (72,600 files) imports one. Parity `modules/missing-export-name`.

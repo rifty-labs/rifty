@@ -1,0 +1,2 @@
+- `dns.Resolver` and `dns.promises.Resolver`, `setServers` and `getServers` are Node's own. They were `undefined`, so `@grpc/grpc-js` ended in `dns.promises.Resolver is not a constructor`. No server can be asked: a name but `localhost` is refused by name, as by `dns.resolve4`.
+- `http2.getDefaultSettings()` gives the settings Node has: a gRPC client is refused by `http2.connect`.

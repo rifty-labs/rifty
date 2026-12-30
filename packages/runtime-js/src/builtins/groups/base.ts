@@ -31,7 +31,7 @@ import {
 import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
-import { cluster } from '../node-members/index.ts';
+import { cluster, prismaEngines } from '../node-members/index.ts';
 import { nodeSockets } from '../node-sockets/index.ts';
 import { dns, createHttp2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
@@ -137,6 +137,8 @@ export const baseBuiltins: BuiltinGroup = {
     zlib: undefined,
     // Not Node's: what the resolver gives `@parcel/watcher` for its binding (ADR-0730).
     'rifty:parcel-watcher': parcelWatcher,
+    // Asked for by shadow-registry as `prisma` starts.
+    'rifty:prisma-engines': prismaEngines,
   },
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no

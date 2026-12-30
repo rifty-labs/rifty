@@ -18,8 +18,9 @@ Found 2026-12-10 by PR `t3/isolate-structured-clone` (matrix rows `value/process
 | `typeof process._rawDebug` | `'function'` | `'undefined'` (absent, no loud throw) |
 | `structuredClone(process)` | `DataCloneError: function _rawDebug(...args) { … } could not be cloned.` | `DataCloneError: (event) => { if (!isSignalName(event)) … } could not be cloned.` (`_events.newListener`) |
 
-Browser hosts' `process` (same `process.ts`) not measured. Related, different: extra non-IPC members
-(`process-non-ipc-member-over-export`); the contents of `_events`, where that listener sits
+Browser hosts' `process` (same `process.ts`) not measured. Related, seen on it too (from `process-non-ipc-member-over-export`,
+closed 2026-12-29): seven own symbols `Symbol(rifty.runtime-js.process-*.v1)` that Node's has not, and a writable
+`versions` (Node: read-only). Different: the contents of `_events`, where that listener sits
 (`process-bootstrap-listeners`).
 
 ## Question
