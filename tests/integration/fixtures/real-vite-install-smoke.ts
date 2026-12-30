@@ -14,7 +14,7 @@ const realExit = process.exit.bind(process);
 const realEnv = { ...process.env };
 const ROOT = '/workspace';
 const VITE_VERSION = '8.0.16';
-const LIGHTNING_RECIPE = 'rifty.shadow-substitution.lightningcss.v2';
+const LIGHTNING_RECIPE = 'rifty.shadow-substitution.lightningcss.wasm.v1';
 const decoder = new TextDecoder();
 
 function log(message: string): void {

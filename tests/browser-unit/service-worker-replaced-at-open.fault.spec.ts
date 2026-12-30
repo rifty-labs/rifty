@@ -88,3 +88,56 @@ for (const { name, url, hardReload } of [
       site.close();
     }
   });
+
+/** Opens a Workbench and closes it; how it ended. */
+const openOnce = (page: Page): Promise<string> =>
+  page.evaluate(async () => {
+    const entryUrl: string = '/src/browser-unit/workbench-public-entry.ts';
+    const hostAssetsUrl: string = '/src/browser-unit/workbench-vite-host-assets.ts';
+    const [{ openWorkbench }, { workbenchViteHostAssets }] = await Promise.all([
+      import(/* @vite-ignore */ entryUrl),
+      import(/* @vite-ignore */ hostAssetsUrl),
+    ]);
+    try {
+      const workbench = await openWorkbench({
+        deployment: {
+          ...workbenchViteHostAssets,
+          serviceWorker: { url: '/sw.js', scope: '/' },
+        },
+        packageAcquisition: { mode: 'snapshot-only' },
+        storage: { persistence: 'ephemeral' },
+      });
+      await workbench.close();
+      return 'opened';
+    } catch (error) {
+      return String(error);
+    }
+  });
+
+test('[fault: silent-peer] a service worker script nobody answers: the open is refused by name and leaves the page free; beside an active one it goes on', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  let deploy: 'silent' | 2 = 'silent';
+  const site = await startSite(baseURL as string, () => deploy);
+  try {
+    await page.goto(`${site.url}/unit-harness.html`);
+    expect(await openOnce(page)).toBe(
+      `ServiceWorkerRegistrationTimeoutError: ${site.url}/sw.js did not answer its registration as a service worker within 30000ms`,
+    );
+    deploy = 2;
+    site.answer();
+    expect(await openOnce(page)).toBe('opened');
+
+    deploy = 'silent';
+    await page.reload();
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration('/');
+      void registration?.update().catch(() => {});
+    });
+    expect(await openOnce(page)).toBe('opened');
+  } finally {
+    site.close();
+  }
+});

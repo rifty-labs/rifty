@@ -1,0 +1,1 @@
+- `nyc` runs (10, 15, 17, 18): its table, `lcov.info` and counts are Node's. It replaces `ChildProcess.prototype.spawn` and `process.binding('spawn_sync').spawn`, which threw; every child of a program now starts through them, with Node's options. `new ChildProcess().spawn(options)` starts a process.

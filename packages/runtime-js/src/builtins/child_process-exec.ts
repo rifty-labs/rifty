@@ -39,7 +39,7 @@ import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { definePromisified } from './child_process-output.ts';
-import { type SameRealmParent, inProcess } from './child_process-owner.ts';
+import { type SameRealmParent, enterProcess, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
 import { cpuUsage } from './cpu-usage.ts';
 import { closeFdsOf } from './fs-fd.ts';
@@ -516,7 +516,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
     const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
-      processStreams(childProcess, invokeGuest),
+      processStreams(childProcess, invokeGuest, () =>
+        enterProcess(childProcess, { process: childProcess, federated: a.federated }),
+      ),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);

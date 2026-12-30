@@ -169,6 +169,10 @@ export function commandErrno(code: keyof typeof ERRNO): number {
   return ERRNO[code];
 }
 
+export const commandErrorCode = (errno: number): keyof typeof ERRNO =>
+  (Object.keys(ERRNO) as (keyof typeof ERRNO)[]).find((code) => ERRNO[code] === errno) ??
+  (`Unknown system error ${errno}` as keyof typeof ERRNO);
+
 /**
  * Resolve `file` on this machine; a form the executor cannot run throws its
  * refusal. With no executor only runtime-js's programs exist, by name or in

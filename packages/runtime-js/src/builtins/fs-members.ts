@@ -16,9 +16,11 @@ import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
+import { statfsPromise } from './fs-statfs.ts';
 import { setTimes, timeOf } from './fs-times.ts';
+import { hold } from './host-async-hold.ts';
 import { newGlob } from './node-glob/index.ts';
-import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 // A program may put a clock of its own over it later.
 const { now } = Date;
@@ -43,7 +45,7 @@ export const fchown = refuse('fs.fchown', MODES);
 export const fchownSync = refuse('fs.fchownSync', MODES);
 export const lchown = refuse('fs.lchown', MODES);
 export const lchownSync = refuse('fs.lchownSync', MODES);
-export const statfs = refuse('fs.statfs', 'no host filesystem statistics in a browser realm');
+export { statfs } from './fs-statfs.ts';
 
 // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
 /** Node 24's experimental `Utf8Stream` (a SonicBoom port): a named gap, constructed or called. */
@@ -126,8 +128,26 @@ export function glob(pattern: unknown, options: unknown, callback?: unknown): vo
   const owner = sameRealmCallbacks();
   const call: typeof cb = owner ? (...args) => owner.invoke(() => cb(...args)) : cb;
   // As Node: a throw in the callback is an unhandled rejection; a same-realm child's, its uncaught exception.
-  allOf(newGlob(pattern, o).glob()).then((found) => call(null, found), call);
+  // Its steps ask of the realm: a same-realm child's loop waits for the whole of it (B04).
+  const all = allOf(newGlob(pattern, o).glob());
+  (owner ? hold(all, false, owner) : all).then((found) => call(null, found), call);
 }
+/**
+ * `fs.promises.glob` of the process `ownerOf` names: a same-realm child's loop waits for each step.
+ * A method: a bundler renames a function called as this module's `glob` is, and its `name` shows.
+ */
+export const globOf = (ownerOf?: () => SameRealmCallbacks | undefined) =>
+  ({
+    async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
+      const found = newGlob(pattern, options).glob() as AsyncGenerator<unknown, void, unknown>;
+      const owner = ownerOf?.();
+      if (owner) {
+        const next = found.next.bind(found);
+        found.next = () => hold(next(), false, owner);
+      }
+      yield* found;
+    },
+  }).glob;
 /** `ArrayFromAsync`, which Chromium 108 lacks. */
 async function allOf(found: AsyncIterable<unknown>): Promise<unknown[]> {
   const all: unknown[] = [];
@@ -157,10 +177,8 @@ export const promisesMembers = {
       code: 'ERR_METHOD_NOT_IMPLEMENTED',
     });
   },
-  async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
-    yield* newGlob(pattern, options).glob();
-  },
-  statfs: refuseAsync('fs.promises.statfs', 'no host filesystem statistics in a browser realm'),
+  glob: globOf(),
+  statfs: statfsPromise,
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
   watch: refuse(
     'fs.promises.watch',
