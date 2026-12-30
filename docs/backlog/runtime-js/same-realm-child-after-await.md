@@ -19,14 +19,15 @@ held for the child, and `process.exit()` of the child stops no continuation. Lin
 | a chain of three `crypto.subtle.digest` | 3 | 1 |
 | a chain of three `WebAssembly.compile` or `instantiate` | 3 | 1 |
 | a chain of three `CompressionStream` | 3 | 1 |
-| `Promise.resolve().then(writeFile)`, then `process.exit()`; the same after a `Blob` read, `subtle`, `WebAssembly`, `timers/promises`, `dns.promises.lookup('127.0.0.1')` | no file | the file |
+| a loop of `await` over `fs.realpath.native`, `util.promisify(fs.exists)` or `(await fs.promises.mkdtempDisposable(p)).remove()` | all | can end early, exit 0 |
+| `Promise.resolve().then(writeFile)`, then `process.exit()`; the same after a `Blob` read, `subtle`, `WebAssembly`, `timers/promises`, `dns.promises.lookup('127.0.0.1')`, a step of `fs.promises.glob`, a buffered `dir.read(cb)` | no file | the file |
 
 `fs`, `zlib`, `exec`, `crypto.randomBytes`, `pbkdf2`, `generateKeyPair` and `dns` hold: each is bound to the child as a module of its
-own (parity `dns/same-realm-child`). Children with a Worker (Workbench, the SDK with a Service Worker) are not affected.
+own (parity `dns/same-realm-child`, `child_process/same-realm-fs-after-await`), a `FileHandle`, a `Dir` and a glob to the child that opened them. Children with a Worker (Workbench, the SDK with a Service Worker) are not affected.
 
 Beside it, not this cause: `globalThis.crypto.subtle` throws `ERR_INVALID_THIS` in such a child; the parent's
 `process.getActiveResourcesInfo()` names the child's `dns` requests.
 
 ## Next
 
-Not patched member by member: the cause goes with the shared realm, `kernel/process-equals-web-worker`.
+The rest is not patched member by member: the cause goes with the shared realm, `kernel/process-equals-web-worker`.
