@@ -57,7 +57,7 @@ import { theirSocket } from './http/their-socket.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
 import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';
-import { type AcceptConnection, kAccept } from './port-registrations.ts';
+import { type AcceptConnection, type PortHandler, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -144,6 +144,8 @@ export const portChanged = Symbol('portChanged');
 
 /** Connections `'close'` waits for: those whose answer is not given. */
 const kHolding = Symbol('holding');
+/** The handler of its port: its connections are of the program that listened. */
+const kServe = Symbol('serve');
 /** Of the raw exchanges in flight. Only its end tells a raw reply is whole: `close()` waits for none. */
 const kFramed = Symbol('framed');
 
@@ -156,6 +158,7 @@ export interface Server extends ServerEmitter {
   _pipeName?: string;
   _connections: number;
   [kHolding]: number;
+  [kServe]?: PortHandler;
   [kFramed]: Set<() => void>;
   _unref: boolean;
   allowHalfOpen: boolean;
@@ -277,6 +280,7 @@ function bind(server: Server, requested: number): void {
     ),
   );
   if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
+  server[kServe] = serve;
   const open = (): void => {
     handle.bound = true;
     registerPort(
@@ -396,7 +400,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   }
   server._connections++;
   server[kHolding]++;
-  const handle = new LoopHandle();
+  const handle = new LoopHandle(server[kServe]);
   let holds = true;
   const answered = (): void => {
     if (!holds) return;

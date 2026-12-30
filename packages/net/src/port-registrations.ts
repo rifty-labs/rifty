@@ -76,15 +76,28 @@ export interface KeptConnection {
 }
 export const keptConnections = new Set<KeptConnection>();
 
-const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
+interface Hold {
+  hasRef(): boolean;
+  readonly kind?: string;
+  /** The handler of the server it serves: a server the realm had before a program serves no hold of it. */
+  readonly server?: PortHandler | undefined;
+}
+const holds = new Set<Hold>();
 /** What the realm had open before its present program. */
 let earlier: ReadonlySet<unknown> | undefined;
+
+/** Neither open before the program nor served by a server that was. */
+const programs = (hold: Hold, before: ReadonlySet<unknown> | undefined): boolean =>
+  !before?.has(hold) && !(hold.server !== undefined && before?.has(hold.server));
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
   #held = true;
+  readonly server: PortHandler | undefined;
 
-  constructor() {
+  /** `server`: the handler of the server whose connection it is. */
+  constructor(server?: PortHandler) {
+    this.server = server;
     holds.add(this);
   }
 
@@ -107,10 +120,15 @@ export class LoopHandle {
 
 /**
  * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
- * `hasRef`: whether it does now. `kind`: Node's name for it, '' for what Node has none of.
+ * `hasRef`: whether it does now. `kind`: Node's name for it, '' for what Node has none of. `server`:
+ * the handler of the server whose answer it is.
  */
-export function holdLoop(hasRef: () => boolean = () => true, kind = 'TCPSocketWrap'): () => void {
-  const hold = { hasRef, kind };
+export function holdLoop(
+  hasRef: () => boolean = () => true,
+  kind = 'TCPSocketWrap',
+  server?: PortHandler,
+): () => void {
+  const hold = { hasRef, kind, server };
   holds.add(hold);
   return () => void holds.delete(hold);
 }
@@ -128,11 +146,16 @@ export function openHandles(): readonly unknown[] {
  * `before`: what the realm had open when the program started is not the program's.
  */
 export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
-  for (const hold of holds) if (!before?.has(hold) && hold.hasRef()) return true;
+  for (const hold of holds) if (programs(hold, before) && hold.hasRef()) return true;
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
+
+/** Something the program opened is still open, `unref()`ed too. */
+export const programHolds = (before: ReadonlySet<unknown>): boolean =>
+  [...holds].some((hold) => programs(hold, before)) ||
+  [...registrations.values()].some(({ handler }) => !before.has(handler));
 
 /** The program's own from here on. */
 export function startProgram(before: ReadonlySet<unknown>): void {
@@ -164,7 +187,7 @@ export const clientConnections = new Set<{ readonly timed: boolean }>();
 export function handleNames(): string[] {
   const names: string[] = [];
   for (const hold of holds)
-    if (!earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
+    if (programs(hold, earlier) && hold.hasRef() && hold.kind !== '')
       names.push(hold.kind ?? 'TCPSocketWrap');
   for (const { timed } of clientConnections) {
     names.push('TCPSocketWrap');

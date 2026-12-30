@@ -559,7 +559,7 @@ async function answer(
 ): Promise<void> {
   unanswered.add(frame.requestId);
   // The process stays until the answer is out; past it the open connection holds what Node's does.
-  const out = holdLoop(undefined, '');
+  const out = holdLoop(undefined, '', handler);
   const connection = new AbortController();
   const exchange = new RealmExchange(frame.requestId, true, (err) => connection.abort(err));
   // A server may answer an upload it stopped reading.

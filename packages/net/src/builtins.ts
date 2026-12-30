@@ -30,6 +30,7 @@ import {
   bindPortRegistrationOwner,
   openHandles,
   portsHoldLoop,
+  programHolds,
   refusePorts,
   unregisterPort,
 } from './registry.ts';
@@ -201,7 +202,7 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): 
         releasePort(port);
         unregisterPort(port);
       }
-      return asked || openHandles().some((handle) => !before.has(handle));
+      return asked || programHolds(before);
     },
     die: refusePorts,
   };

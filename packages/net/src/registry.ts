@@ -33,6 +33,7 @@ export {
   holdLoop,
   openHandles,
   portsHoldLoop,
+  programHolds,
 } from './port-registrations.ts';
 
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
