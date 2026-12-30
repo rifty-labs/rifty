@@ -378,14 +378,25 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   expect.soft((await marks()).every((mark) => mark.includes('↳'))).toBe(true);
   const continuation = lines.filter({ hasText: './project-summary.js' });
   await expect.soft(continuation).toHaveText(/^\s+'\.\/project-summary\.js';$/, { timeout: 1200 });
-  await expect
-    .soft(lines.filter({ hasText: '</code><span>' }))
-    .toHaveText(/^\s{6}<\/code>/, { timeout: 1200 });
+  const body = lines.filter({ hasText: '</code><span>' });
+  await expect.soft(body).toHaveText(/^\s{6}'<\/code><span>'/, { timeout: 1200 });
+  const wrapped = await lines.allTextContents();
+  const segment = wrapped.findIndex((row) => row.includes('</code><span>'));
+  expect
+    .soft(
+      wrapped
+        .slice(segment, segment + 2)
+        .map((row) => row.trim())
+        .join(' ')
+        .replaceAll('\u00a0', ' '),
+    )
+    .toContain("'</code><span>' + file.reason + '</span></li>')");
+  expect.soft(wrapped.some((row) => row.trimEnd().endsWith("+ '"))).toBe(false);
   for (const text of [
     "const app = document.getElementById('app');",
     "throw new Error('Missing #app root');",
     'const fileItems = formatFileList(project.files)',
-    "</code><span>' + file.reason + '</span></li>')",
+    "'</ul></section>'",
     'app.innerHTML = \'<main class="workspace-shell">\'',
   ]) {
     await expect.soft(lines.filter({ hasText: text })).toBeVisible({ timeout: 1000 });
@@ -451,6 +462,8 @@ test('compact Split keeps the files, server and all preview actions on a single 
     if (width >= 1024) await page.getByRole('separator', { name: 'Resize preview' }).press('End');
     await tabs.first().focus();
     await page.evaluate(() => document.fonts.ready);
+    // Slider input resizes the strip. Check the last tab after the resulting layout.
+    await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
     const cells = await tabs.evaluateAll((items) =>
       items.map((item) => {
         const cell = item.getBoundingClientRect();
@@ -542,20 +555,24 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
   for (const width of [720, 735, 749, 767, 768, 783, 784, 799]) {
     await page.setViewportSize({ width, height: 760 });
     await expect.poll(viewport).toBe(320);
+    // The inner viewport stays 320 px throughout the outer window resize.
+    const target = Math.min(320, width - 464);
+    await expect.poll(async () => (await frame.boundingBox())!.width).toBe(target);
     const fraction = (await frame.boundingBox())!.width / 320;
     expect.soft(fraction).toBeGreaterThanOrEqual(0.8);
-    expect.soft((await frame.boundingBox())!.width).toBe(Math.min(320, width - 464));
+    expect.soft(fraction * 320).toBe(target);
     expect.soft(fraction).toBeLessThanOrEqual(1);
-    const scale = page.locator('footer .rf-preview__scale');
+    const scale = preview.locator('.rf-preview__scale');
     if (width < 784) {
-      await expect
-        .soft(scale)
-        .toHaveText(`Preview ${Math.floor(fraction * 100)}%`, { timeout: 600 });
+      await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
       await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
       const address = (await preview.locator('.rf-switcher').boundingBox())!;
       const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
-      expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(10);
-      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(26);
+      await expect(scale).toHaveAttribute('title', /full size/i);
+      const zoom = (await scale.boundingBox())!;
+      expect.soft(zoom.x - address.x - address.width).toBeGreaterThanOrEqual(8);
+      expect.soft(reload.x - zoom.x - zoom.width).toBeGreaterThanOrEqual(8);
+      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(10);
     } else await expect(scale).toHaveCount(0);
   }
   await page.setViewportSize({ width: 720, height: 760 });
@@ -621,7 +638,9 @@ test('a two-row header groups the live project controls without moving Stop on e
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const chat = header.getByRole('button', { name: '+chat' });
   const before = (await stop.boundingBox())!;
-  expect.soft(await stop.innerText()).toBe('Stop project');
+  expect.soft(await stop.innerText()).toBe('Stop');
+  const live = (await header.locator('.rf-livepill').boundingBox())!;
+  expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
   expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -753,18 +772,19 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
 
 test('the locked Export command and its explanation are visually distinct', async ({ page }) => {
   await bootProjectFiles(page);
-  const action = page.getByRole('button', { name: 'Export when stopped', exact: true });
-  await expect(action).toBeDisabled({ timeout: 60000 });
-  const label = action.getByText('Export', { exact: true });
-  await expect(label).toBeVisible({ timeout: 1200 });
-  const condition = action.getByText('when stopped', { exact: true });
-  const edge = (await label.boundingBox())!;
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const action = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
+  await expect(action).toBeDisabled({ timeout: 1200 });
+  const condition = page.locator('footer').getByText('Stop project first', { exact: true });
+  await expect(action).toHaveAccessibleDescription('Stop project first');
+  const edge = (await action.boundingBox())!;
   const gap = (await condition.boundingBox())!.x - edge.x - edge.width;
-  expect(gap).toBeGreaterThanOrEqual(4);
-  expect(gap).toBeLessThanOrEqual(5);
-  await expect(label.locator('svg')).toBeVisible();
-  await expect.soft(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
-  await expect.soft(label).toHaveCSS('box-shadow', 'none', { timeout: 500 });
+  expect(gap).toBeGreaterThanOrEqual(6);
+  expect(gap).toBeLessThanOrEqual(12);
+  await expect(action.locator('svg')).toBeVisible();
+  await expect(action).toHaveCSS('border-top-width', '1px');
+  await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(action).toHaveCSS('box-shadow', 'none');
 });
 
 for (const moveAway of [false, true]) {

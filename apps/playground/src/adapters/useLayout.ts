@@ -97,9 +97,12 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
+    // Allow five terminal rows including the shell prompt at up to 24 px per row.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
+      : fullWidthConsole
+        ? clampSize(Math.floor(height * 0.24), 160, 256)
+        : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {
       chat,

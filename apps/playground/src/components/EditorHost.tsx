@@ -145,7 +145,7 @@ export function EditorHost(props: EditorHostProps) {
   });
 
   const lineHeight = () => (props.narrowSplit ? 18 : props.compact ? 20 : 23);
-  const inset = () => (props.narrowSplit ? 8 : props.compact ? 10 : 14);
+  const inset = () => (props.narrowSplit ? 4 : props.compact ? 10 : 14);
 
   onMount(() => {
     if (!container) return;
@@ -173,11 +173,11 @@ export function EditorHost(props: EditorHostProps) {
       fontLigatures: true,
       wordWrap: 'on',
       wrappingIndent: 'indent',
-      // Break at spaces or before tags, keeping paths, members and calls intact.
+      // Favor spaces over splitting paths, calls and quoted markup.
       wordWrapBreakAfterCharacters:
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
       wordWrapBreakBeforeCharacters:
-        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', '<'),
+        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', ''),
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',

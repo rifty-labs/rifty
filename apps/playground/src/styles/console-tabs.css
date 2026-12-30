@@ -82,13 +82,16 @@
   color: var(--rf-ok-text);
   stroke-width: 2.35;
 }
+.rf-terminal {
+  container-type: inline-size;
+}
 .rf-terminal__prompt-hint:not([hidden]) {
   display: flex;
   align-items: center;
   height: 100%;
-  gap: 6px;
+  gap: 7px;
   background: var(--rf-bg-0);
-  width: max-content;
+  width: calc(100cqw - 22px);
   white-space: nowrap;
   color: var(--rf-text-faint);
   font-family: var(--rf-font-sans);
@@ -96,6 +99,13 @@
   font-weight: 470;
   pointer-events: none;
   user-select: none;
+  &::before {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--rf-divider);
+    margin-right: 4px;
+  }
   & kbd {
     padding-inline: 4px;
     border-radius: var(--rf-r-xs);

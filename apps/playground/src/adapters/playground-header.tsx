@@ -45,9 +45,7 @@ export function PlaygroundHeader(props: {
           onClick={props.onStop}
         >
           <Icon name="stop" size={16} />
-          <span>
-            Stop<span> project</span>
-          </span>
+          <span>Stop</span>
         </button>
       </Show>
       <Show when={props.showRun}>
@@ -117,7 +115,7 @@ export function PlaygroundHeader(props: {
               disabled={props.saveDisabled}
               onClick={() => props.onSaveScratch?.()}
             >
-              Save<span> project</span>
+              Save
             </button>
           </Show>
         </div>

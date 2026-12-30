@@ -288,7 +288,8 @@
   flex: none;
 }
 .rf-preview__host {
-  font: 470 13px / 18px var(--rf-font-mono);
+  font: 510 13px / 18px var(--rf-font-sans);
+  font-variant-numeric: tabular-nums;
   padding-right: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -306,7 +307,7 @@
     width: 12px;
   }
   .rf-preview__host {
-    font-size: 12px;
+    font-size: 12.5px;
   }
   .rf-preview__chrome > .rf-iconbtn {
     width: 30px;
@@ -316,6 +317,26 @@
   .rf-preview__chrome > .rf-iconbtn {
     width: 27px;
   }
+}
+.rf-preview__address:has(.rf-preview__scale) {
+  flex: auto;
+  justify-content: space-between;
+  gap: 6px;
+  padding-inline: 10px;
+  & .rf-preview__status {
+    order: 0;
+    margin-right: 0;
+    flex: none;
+  }
+  & .rf-switcher {
+    gap: 2px;
+  }
+}
+.rf-preview__scale {
+  flex: none;
+  font: 540 11.5px / 18px var(--rf-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-text-dim);
 }
 .rf-switcher {
   display: inline-grid;

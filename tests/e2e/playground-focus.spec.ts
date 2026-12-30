@@ -74,7 +74,10 @@ test('all four files stay reachable with normal type when entering and leaving S
   const editor = page.getByTestId('editor');
   const lines = editor.locator('.view-lines').first();
   await expect(lines).toBeVisible({ timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
+    timeout: 60000,
+  });
+  expect(await page.evaluate(async () => (await document.fonts.ready).status)).toBe('loaded');
   await expect.soft(lines).toHaveCSS('font-size', '14px', { timeout: 1500 });
   const strip = page.getByRole('tablist', { name: 'Open editors' });
   const tabs = strip.getByRole('tab');
@@ -756,18 +759,22 @@ test('the footer states the export prerequisite once and keeps the storage warni
 }) => {
   await bootProjectFiles(page);
   const footer = page.locator('.rf-statusbar');
-  const exportStatus = footer.getByRole('button', { name: 'Export when stopped', exact: true });
-  await expect(exportStatus).toBeDisabled({ timeout: 60000 });
-  expect.soft(await exportStatus.innerText()).toBe('Export when stopped');
-  const label = footer.locator('.rf-status__export strong');
-  await expect.soft(label).toHaveCSS('box-shadow', 'none', { timeout: 1000 });
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
+  await expect(exportStatus).toBeDisabled({ timeout: 1200 });
+  expect.soft(await exportStatus.innerText()).toBe('Export');
+  const reason = footer.getByText('Stop project first', { exact: true });
+  await expect(reason).toHaveCount(1);
+  await expect(exportStatus).toHaveAccessibleDescription('Stop project first');
+  const inactive = await exportStatus.evaluate((el) => getComputedStyle(el).color);
   await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,
   );
   await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
-  await expect.soft(label).not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
+  await expect(reason).toHaveCount(0);
+  await expect(exportStatus).not.toHaveCSS('color', inactive, { timeout: 1000 });
 });
 
 test('the global reset stays with its warning and outside the active project menu', async ({

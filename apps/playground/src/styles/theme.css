@@ -233,7 +233,7 @@ body {
 .rf-header__divider {
   height: 18px;
   border-left: 1px solid var(--rf-line-strong);
-  margin-left: 4px;
+  margin-inline: 4px;
 }
 .rf-current-project {
   display: flex;
@@ -301,20 +301,22 @@ body {
 .rf-livepill {
   white-space: nowrap;
   font: 580 12px / 18px var(--rf-font-sans);
-  margin-left: auto;
+  margin-left: 12px;
   color: var(--rf-text-faint);
   gap: 7px;
 }
-.rf-livepill > span:last-child {
+.rf-livepill:not([data-state="running"]) > span:last-child {
   text-transform: lowercase;
 }
-.rf-livepill > span:last-child::first-letter {
+.rf-livepill:not([data-state="running"]) > span:last-child::first-letter {
   text-transform: uppercase;
 }
 .rf-livepill[data-state="running"] .rf-livepill__dot {
   background: var(--rf-ok-text);
 }
 .rf-livepill[data-state="running"] {
+  font-size: 11.5px;
+  font-weight: 620;
   color: var(--rf-ok-text);
 }
 .rf-livepill__port {
@@ -377,20 +379,12 @@ body {
   line-height: 16px;
   color: var(--rf-text-dim);
 }
-.rf-header__project .rf-stop {
-  border-left: 1px solid var(--rf-line-strong);
-  border-radius: 0;
-  height: 24px;
-  padding-left: 10px;
+.rf-header__project .rf-run {
+  margin-left: 7px;
 }
 .rf-header .rf-stop:hover {
   background: var(--rf-err-bg);
   color: var(--rf-err);
-}
-@media (max-width: 799px), (min-width: 941px) and (max-width: 1599px) {
-  .rf-stop span span {
-    display: none;
-  }
 }
 .rf-header .rf-chat-toggle[aria-pressed="true"] {
   background: var(--rf-line-strong);
@@ -461,22 +455,26 @@ body {
     gap: 8px;
   }
   .rf-header__actions {
-    gap: 5px;
+    gap: 9px;
   }
   .rf-header__actions :is(.rf-btn, .rf-share) {
     padding-inline: 7px;
   }
 }
 @media (min-width: 941px) and (max-width: 1184px) {
+  .rf-livepill {
+    margin-left: 4px;
+  }
+  .rf-header__actions {
+    gap: 6px;
+  }
+  .rf-header .rf-views {
+    margin-right: 9px;
+  }
   .rf-cmdbar {
     container-type: inline-size;
     padding-inline: 6px;
     gap: 5px;
-  }
-}
-@media (max-width: 880px), (min-width: 941px) and (max-width: 1599px) {
-  .rf-project-save span {
-    display: none;
   }
 }
 @media (max-width: 940px) {
@@ -504,7 +502,7 @@ body {
     gap: 9px;
   }
   .rf-header__divider {
-    margin-left: 0;
+    margin-inline: 5px 2px;
   }
   .rf-header__project {
     padding-left: 2px;
@@ -516,9 +514,6 @@ body {
   .rf-header .rf-chip {
     gap: 4px;
     padding-inline: 3px;
-  }
-  .rf-current-project:has(.rf-project-save) {
-    margin-right: 5px;
   }
   .rf-header .rf-btn,
   .rf-header .rf-share {
@@ -532,10 +527,9 @@ body {
 @media (min-width: 941px) and (max-width: 1080px) {
   .rf-header {
     --rf-search-width: clamp(102px, 100vw - 872px, 216px);
-    grid-template-columns: minmax(0, 1fr) var(--rf-search-width) max-content;
   }
-  .rf-header__actions {
-    gap: 4px;
+  .rf-header:has(.rf-views) {
+    grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(max-content, 0.83fr);
   }
   .rf-header .rf-views {
     margin-right: 4px;
@@ -544,6 +538,17 @@ body {
     .rf-cmdbar .rf-kbd {
       display: none;
     }
+  }
+}
+@media (min-width: 941px) and (max-width: 974px) {
+  .rf-header__actions {
+    gap: 4px;
+  }
+  .rf-views button {
+    padding-inline: 3px;
+  }
+  .rf-header .rf-btn {
+    padding-inline: 4px;
   }
 }
 @media (max-width: 470px) {
@@ -609,6 +614,9 @@ body {
   .rf-header__project {
     grid-column: 1 / -1;
   }
+  .rf-livepill {
+    margin-left: auto;
+  }
   .rf-cmdbar {
     margin-left: 0;
   }
@@ -624,7 +632,7 @@ body {
   --rf-consolehead-h: 36px;
 }
 .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
-  inset-block: 5px;
+  inset-block: 3px;
 }
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
@@ -648,11 +656,14 @@ body {
     gap: 5px;
   }
   .rf-header__divider {
-    margin-inline: 3px;
+    margin-inline: 5px 1px;
   }
   .rf-header__project :is(.rf-stop, .rf-run) {
-    margin-right: max(0px, 50vw - 370px);
-    margin-left: 6px;
+    margin-right: clamp(12px, 10vw - 56px, 36px);
+    margin-left: 0;
+  }
+  .rf-header__project .rf-stop {
+    padding-inline: 5px;
   }
   .rf-header .rf-project-save {
     height: 28px;
@@ -678,6 +689,7 @@ body {
 @media (min-width: 600px) and (max-width: 693px) {
   .rf-header__project {
     gap: 5px;
+    padding-left: 2px;
   }
   .rf-header .rf-btn,
   .rf-header .rf-share {
@@ -686,9 +698,6 @@ body {
   }
   .rf-brand {
     gap: 7px;
-  }
-  .rf-header__divider {
-    margin: 0;
   }
 }
 @media (min-width: 600px) and (max-width: 619px) {
@@ -2503,29 +2512,24 @@ button.rf-status__item:disabled {
 }
 .rf-status__export {
   height: 22px;
-  padding-inline: 0;
-  margin-inline: 4px 12px;
-}
-.rf-status__export strong {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
   gap: 5px;
-  padding: 0;
-  height: 22px;
+  padding-inline: 6px;
+  margin-inline: 4px 12px;
+  border: 1px solid var(--rf-line-strong);
   border-radius: var(--rf-r-xs);
   font-weight: 550;
-  color: inherit;
 }
-.rf-status__export span span {
-  margin-left: 1px;
-  vertical-align: middle;
+.rf-status__export:has(+ .rf-status__export-help) {
+  margin-right: 8px;
 }
-.rf-status__export:enabled strong {
+.rf-status__export-help {
+  white-space: nowrap;
+  margin-right: 12px;
+}
+.rf-status__export:enabled {
   color: var(--rf-text);
-  padding-inline: 7px;
   background: var(--rf-hover);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  border-color: var(--rf-control-line);
 }
 .rf-status__export:enabled svg {
   color: var(--rf-accent);
@@ -2587,10 +2591,6 @@ button.rf-status__item:disabled {
 .rf-status__spacer {
   flex: 1;
 }
-.rf-preview__scale {
-  padding-inline: 10px;
-  font-variant-numeric: tabular-nums;
-}
 .rf-status__terminal[aria-pressed="true"] {
   color: var(--rf-text-dim);
 }
@@ -2633,7 +2633,7 @@ button.rf-status__item:disabled {
     padding: 0 4px;
   }
 }
-@media (max-width: 679px) {
+@media (max-width: 800px) {
   .rf-status__scope span {
     display: none;
   }
@@ -2664,8 +2664,8 @@ button.rf-status__item:disabled {
   .rf-status__export {
     margin-inline: 0 4px;
   }
-  .rf-status__export:enabled strong {
-    padding-inline: 4px;
+  .rf-status__export-help {
+    margin-right: 6px;
   }
 }
 @media (max-width: 590px) {
@@ -2674,7 +2674,7 @@ button.rf-status__item:disabled {
   }
 }
 @media (max-width: 515px) {
-  .rf-status__export span span,
+  .rf-status__export-help,
   .rf-status__scope {
     display: none;
   }

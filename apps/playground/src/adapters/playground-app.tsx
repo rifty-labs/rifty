@@ -1775,7 +1775,6 @@ export function App(props: AppProps) {
             else if (!layout.terminalVisible()) layout.revealTerminal();
             else layout.toggleConsole();
           }}
-          previewScale={layout.geometry().previewScale}
           terminalVisible={layout.terminalVisible()}
           terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />

@@ -583,7 +583,7 @@ test('the status bar explains storage and the export prerequisite, including nar
     timeout: 60_000,
   });
   const bar = page.locator('.rf-statusbar');
-  await expect(bar.getByRole('button', { name: 'Export when stopped', exact: true })).toBeDisabled({
+  await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeDisabled({
     timeout: 1500,
   });
   await expect(bar.locator('[data-storage-badge]')).toContainText(

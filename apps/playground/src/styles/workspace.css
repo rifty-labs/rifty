@@ -144,6 +144,8 @@
 /* At 720–799 px the console spans both columns. Keep a phone-width page
    alongside the editor, with the same baseline across both toolbars. */
 .rf-editorarea[data-full-width-console="true"] {
+  --rf-tabbar-h: 40px;
+  --rf-consolehead-h: 34px;
   grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
   background: var(--rf-divider);
   & .rf-main {

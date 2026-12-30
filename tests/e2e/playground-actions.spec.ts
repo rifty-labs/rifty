@@ -553,10 +553,17 @@ for (const scale of [1, 1.5, 2]) {
       await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeAttached({
         timeout: 60000,
       });
+      const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+      for (const name of ['Split editor and preview', 'Show editor']) {
+        await page.getByRole('button', { name, exact: true }).click();
+        const first = rows.filter({ hasText: /VITE.*ready in/ });
+        await expect.soft(first).toBeInViewport({ ratio: 0.99, timeout: 1300 });
+        await expect(rows.filter({ hasText: /Local:.*localhost/ })).toBeInViewport({ ratio: 0.99 });
+        await expect(rows.filter({ hasText: /Network:.*host/ })).toBeInViewport({ ratio: 0.99 });
+      }
       await page.getByTestId('editor').locator('.view-line').first().click();
       await page.keyboard.press('Control+Home');
       await page.keyboard.insertText('// reflow\n');
-      const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
       const update = /hmr update \/src\/main\.js\s*>/;
       const output = async () => (await rows.allTextContents()).join('');
       await expect.poll(output, { timeout: 30000 }).toMatch(update);

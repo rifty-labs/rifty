@@ -57,7 +57,6 @@ export function StatusBar(props: {
   onGit?(): void;
   onTerminal?(): void;
   terminalVisible?: boolean;
-  previewScale?: number;
   terminalStatus?: 'idle' | 'running';
 }) {
   let details: HTMLElement | undefined;
@@ -151,14 +150,6 @@ export function StatusBar(props: {
         </button>
       </Show>
       <span class="rf-status__spacer" />
-      <Show when={props.previewScale && props.previewScale < 1}>
-        <span
-          class="rf-status__item rf-preview__scale"
-          title="Fitted preview. Select Preview for full size."
-        >
-          Preview {Math.floor(100 * (props.previewScale ?? 1))}%
-        </span>
-      </Show>
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
           <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
@@ -179,18 +170,16 @@ export function StatusBar(props: {
         onClick={() => props.onExport?.()}
         disabled={props.exportDisabled}
         title={exportTitle()}
+        aria-describedby={props.exportDisabled && props.onStop ? 'rf-export-help' : undefined}
       >
-        <span>
-          <strong>
-            <Icon name="file-arrow-down" size={14} />
-            Export
-          </strong>
-          <Show when={props.exportDisabled && props.onStop}>
-            {' '}
-            <span>when stopped</span>
-          </Show>
-        </span>
+        <Icon name="file-arrow-down" size={14} />
+        Export
       </button>
+      <Show when={props.exportDisabled && props.onStop}>
+        <span id="rf-export-help" class="rf-status__export-help">
+          Stop project first
+        </span>
+      </Show>
       <button
         type="button"
         popovertarget="rf-browser-details"

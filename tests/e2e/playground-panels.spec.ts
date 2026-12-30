@@ -371,6 +371,10 @@ test('the project prompt explains how to enter commands without changing termina
     const surface = await note.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect.soft(surface).toBe('rgb(23, 26, 33)');
     expect(box.x + box.width).toBeLessThanOrEqual(prompt.x + prompt.width);
+    const key = (await note.locator('kbd').boundingBox())!;
+    expect.soft(key.x - prompt.x).toBeGreaterThan(prompt.width / 2);
+    const rule = await note.evaluate((el) => getComputedStyle(el, '::before').height);
+    expect.soft(rule).toBe('1px');
     expect(await terminalBuffer(page)).not.toContain('Ctrl+C to interrupt');
   };
   await aligned();
@@ -760,4 +764,34 @@ test('chat reserves space for source while keeping the file tree usable on a lar
   await page.getByRole('button', { name: 'Set up model' }).click();
   const settings = page.getByTestId('ai-panel');
   expect.soft(await settings.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test('project controls stay together and leave a clear gap before workspace search', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const header = page.locator('header.rf-header');
+  const state = header.locator('.rf-livepill');
+  await expect(state).toContainText('LIVE', { timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  const stop = header.getByRole('button', { name: 'Stop project process' });
+  for (const width of [620, 720, 800, 1024, 1184, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 760 });
+    const button = (await stop.boundingBox())!;
+    const live = (await state.boundingBox())!;
+    const chat = (await header.getByRole('button', { name: '+chat' }).boundingBox())!;
+    const search = (await header.locator('.rf-cmdbar').boundingBox())!;
+    const brand = (await header.locator('.rf-brand').boundingBox())!;
+    const rule = (await header.locator('.rf-header__divider').boundingBox())!;
+    expect.soft(rule.x - brand.x - brand.width, String(width)).toBeGreaterThanOrEqual(9);
+    expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
+    expect.soft(await stop.innerText()).toBe('Stop');
+    if (width <= 940) expect.soft(chat.x - button.x - button.width).toBeGreaterThanOrEqual(16);
+    else {
+      const view = (await header.locator('.rf-views').boundingBox())!;
+      expect.soft(search.x - button.x - button.width).toBeGreaterThanOrEqual(32);
+      expect.soft(view.x - search.x - search.width).toBeGreaterThanOrEqual(28);
+      expect.soft(Math.abs(search.x + search.width / 2 - width / 2)).toBeLessThanOrEqual(42);
+    }
+  }
 });

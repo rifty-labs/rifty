@@ -268,12 +268,7 @@ export function PreviewPanel(props: {
         <div class="rf-preview__address">
           <Show
             when={selectedEntry() !== undefined}
-            fallback={
-              <>
-                <span class="rf-preview__host">Waiting for preview</span>
-                <PhasePill phase={phase} />
-              </>
-            }
+            fallback={<span class="rf-preview__host">Waiting for preview</span>}
           >
             <span class="rf-switcher" title={`Preview server · ${selectedEntry()?.label}`}>
               <span class="rf-preview__host">
@@ -295,8 +290,8 @@ export function PreviewPanel(props: {
               </select>
               <Icon name="chevron-down" size={16} />
             </span>
-            <PhasePill phase={phase} />
           </Show>
+          <PhasePill phase={phase} scale={props.scale} />
         </div>
         <Show when={selectedEntry() !== undefined}>
           <button
@@ -387,10 +382,13 @@ export function PreviewPanel(props: {
   );
 }
 
-function PhasePill(props: { phase: Accessor<Phase> }) {
+function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
+  const zoom = () => Math.floor((props.scale ?? 1) * 100);
   const title = (): string =>
     props.phase() === 'live'
-      ? 'Preview is live'
+      ? zoom() < 100
+        ? `Preview is live at ${zoom()}%. Select Preview for full size.`
+        : 'Preview is live'
       : props.phase() === 'error'
         ? 'The page has not loaded yet'
         : props.phase() === 'unreachable'
@@ -404,7 +402,11 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
       aria-label={title()}
     >
       <Show when={props.phase() === 'live'} fallback={<span class="rf-preview__status-dot" />}>
-        <Icon name="globe" size={15} />
+        <Show when={zoom() < 100} fallback={<Icon name="globe" size={15} />}>
+          <span class="rf-preview__scale" title={title()}>
+            {zoom()}%
+          </span>
+        </Show>
       </Show>
       <span class="rf-preview__status-label">
         {props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'Starting' : 'Offline'}

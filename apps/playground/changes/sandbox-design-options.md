@@ -2,7 +2,7 @@
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
   the full-width terminal. Below 784 px the page fits at the scale shown
-  in the status bar. Choose Preview for full size.
+  beside its address. Choose Preview for full size.
   Compact layouts move Files and Git to the toolbar or a side rail.
   Copy the link or open the selected server in a new tab from the
   preview toolbar, even with multiple ports live.
@@ -30,7 +30,7 @@
   terminals run independently. The empty prompt shows the Ctrl+C shortcut
   while the project runs. With the panel hidden, the status bar shows
   whether the selected terminal is busy.
-  A picker lists every session when there is no room for the whole row.
+  A picker lists every session when the tabs overflow.
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu
   once the project stops.

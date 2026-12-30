@@ -741,8 +741,9 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await page.setViewportSize({ width: 800, height: 768 });
   await bootProjectFiles(page);
   const bar = page.locator('.rf-statusbar');
-  const locked = bar.getByRole('button', { name: 'Export when stopped', exact: true });
-  await expect(locked).toBeDisabled({ timeout: 60_000 });
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const locked = bar.getByRole('button', { name: 'Export', exact: true });
+  await expect(locked).toBeDisabled({ timeout: 1200 });
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// edit\n');
@@ -751,7 +752,11 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   ).toBeVisible();
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    expect.soft(await locked.innerText()).toBe('Export when stopped');
+    expect.soft(await locked.innerText()).toBe('Export');
+    await expect(locked).toHaveAccessibleDescription('Stop project first');
+    await expect(bar.getByText('Stop project first', { exact: true })).toBeInViewport({
+      ratio: 0.99,
+    });
     const check = bar.locator('.rf-status__coi');
     if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
