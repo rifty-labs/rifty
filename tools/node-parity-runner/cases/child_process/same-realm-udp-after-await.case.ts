@@ -3,6 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // A same-realm child's UDP socket made after an await is its own: it holds the child, not the
 // parent, and goes with the child's exit, `process.exit()` or kill (B10). Made before the await,
 // by `connect` or `send`, unref'd, ref'd again, closed; fork and spawn. The parent then exits.
+// A `createSocket` error keeps the program's frames: the child's own one is in Node's frame.
 export default {
   cwd: '/project',
   stdin: [],
@@ -17,6 +18,11 @@ export default {
           let socket;
           if (when === 'before') socket = dgram.createSocket('udp4');
           await pause[when === 'before' ? 'after' : when]();
+          if (how === 'stack') {
+            const deep = (n) => n ? deep(n - 1) : dgram.createSocket('udp5');
+            try { deep(12); } catch (e) { console.log(e.code, e.stack.split('\\n').filter((l) => l.includes('child.js')).length); }
+            return;
+          }
           socket ??= dgram.createSocket('udp4');
           const ready = (done) => how === 'connect' ? socket.connect(8125, '127.0.0.1', done) : socket.send('x', 8125, '127.0.0.1', done);
           ready(() => {
@@ -67,6 +73,7 @@ export default {
         ['fork', ['after', 'connect', 'kill']],
         ['spawn', ['timer', 'connect', 'reref']],
         ['fork', ['before', 'connect', 'kill']],
+        ['spawn', ['after', 'stack', '']],
       ]) await run(via, args);
       console.log('parent done', resources());
     })();

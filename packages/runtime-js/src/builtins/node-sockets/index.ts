@@ -69,6 +69,38 @@ export function nodeSockets(): NodeSockets {
   return loaded;
 }
 
+const childModules = new primordials.SafeWeakMap<object, Record<string, unknown>>();
+/**
+ * A same-realm child's `node:dgram`: its `createSocket` runs as `process`, so a socket made after
+ * an await holds that child and goes with it, not with the parent (B10). Node's own body in Node's
+ * frame: a wrapper's would push one of the program's out of an error's stack.
+ */
+export function childDgram(
+  process: object,
+  enter: () => () => void,
+): Record<string, unknown> | undefined {
+  const realm = loadBuiltin('dgram');
+  const Socket = realm?.Socket as (new (...args: unknown[]) => object) | undefined;
+  if (typeof Socket !== 'function') return undefined;
+  let own = childModules.get(process);
+  if (own === undefined) {
+    own = {
+      ...realm,
+      // biome-ignore lint/complexity/useArrowFunction: Node's `createSocket` takes `new` too.
+      createSocket: function (type: unknown, listener: unknown) {
+        const leave = enter();
+        try {
+          return new Socket(type, listener);
+        } finally {
+          leave();
+        }
+      },
+    };
+    childModules.set(process, own);
+  }
+  return own;
+}
+
 /** Closes the UDP sockets opened after this call: a realm goes on to its next program. */
 export function captureDatagramSockets(): () => void {
   const before = loaded?.openSockets();

@@ -47,6 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { childDgram } from './node-sockets/index.ts';
 import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
@@ -515,10 +516,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
+    const enter = () =>
+      enterProcess(childProcess, { process: childProcess, federated: a.federated });
     const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
-      processStreams(childProcess, invokeGuest, () =>
-        enterProcess(childProcess, { process: childProcess, federated: a.federated }),
-      ),
+      processStreams(childProcess, invokeGuest, enter),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
@@ -653,6 +654,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             http2 ??= createHttp2();
             return http2;
           }
+          if (id === 'node:dgram') return childDgram(childProcess, enter);
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };

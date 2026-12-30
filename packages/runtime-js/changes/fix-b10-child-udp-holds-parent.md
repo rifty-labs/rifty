@@ -1,0 +1,1 @@
+- A `node` child run in its parent's realm (a host without a Worker route for children) owns a `node:dgram` socket it makes after an `await`: the socket holds that child, not the parent, and goes with its exit, `process.exit()` or kill (before: the parent never exited, held by the socket, and a child killed while it held a socket exited 0 by itself).
