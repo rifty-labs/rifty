@@ -13,7 +13,7 @@ import { pair } from './_git-config-pair.ts';
 
 afterEach(() => resetSyncMirror());
 
-const SETTINGS: Record<string, string[][]> = {
+const SETTINGS: Record<string, [string, string][]> = {
   none: [],
   'autocrlf=false': [['core.autocrlf', 'false']],
   'autocrlf=true': [['core.autocrlf', 'true']],

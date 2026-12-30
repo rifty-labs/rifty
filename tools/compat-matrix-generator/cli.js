@@ -599,8 +599,8 @@ const matrices = [
       ],
       [
         'CRLF / `.gitattributes` / clean-smudge filters',
-        '❌',
-        'No line-ending normalization — a known SHA-divergence source for repos that rely on it',
+        '⚠️',
+        "`add` and `stash push`/`pop` convert line ends as git 2.53 does, per path, from `core.autocrlf`, `core.eol` and the attributes `text`, `-text`, `text=auto`, `eol`, `binary` and the older `crlf` of `.gitattributes` and `.git/info/attributes` (`packages/shell/tests/git-line-ends.test.ts`, `git-attributes.test.ts`). ❌ Not yet (backlog `shell/git-autocrlf`): `checkout`, `switch`, `reset --hard`, `merge`, `cherry-pick`, `revert`, `restore`, `pull`, `clone` and `pop`/`apply` of an earlier isomorphic-git stash write files without conversion (LF where git writes CRLF); `status`, `diff`, `commit -a`, `ls-files -m` and `rm` read files by `core.autocrlf` alone, without attributes; `filter` (clean/smudge, LFS), `ident` and `working-tree-encoding` are not run; `core.safecrlf` and its warnings; `core.attributesFile` and the global attributes are not read; git's warning for an attribute line it refuses is not printed. `-c core.autocrlf` takes `false` only.",
       ],
       [
         'GPG commit signing',
