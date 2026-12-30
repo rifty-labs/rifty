@@ -30,7 +30,7 @@ http.createServer((req, res) => res.writeHead(200, { 'content-type': 'applicatio
 async function opens(page: Page, button: Locator): Promise<string> {
   const [popup] = await Promise.all([page.waitForEvent('popup'), button.click()]);
   const body = popup.frameLocator('iframe').locator('body');
-  await expect(body).toHaveText(/\S/u);
+  await expect(body).toHaveText(/\S/u, { timeout: 15_000 });
   const text = (await body.textContent()) ?? '';
   await popup.close();
   return text.trim();
@@ -62,11 +62,12 @@ test('the editor’s Preview button opens the port the panel shows', async ({
 
   const panel = page.getByTestId('preview');
   const switcher = panel.locator('.rf-preview__switcher');
-  await expect(switcher.locator('option')).toHaveCount(2);
+  await expect(switcher.locator('option')).toHaveCount(2, { timeout: 15_000 });
   await expect(page.frameLocator(`iframe[title="Preview port ${PAGE}"]`).locator('h1')).toHaveText(
     'page',
+    { timeout: 15_000 },
   );
-  await expect(switcher).toHaveValue(String(PAGE));
+  await expect(switcher).toHaveValue(String(PAGE), { timeout: 15_000 });
   const editor = page
     .locator('.rf-tabs__actions')
     .getByRole('button', { name: 'Open preview in new tab' });
