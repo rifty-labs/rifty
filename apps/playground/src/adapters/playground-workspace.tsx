@@ -160,7 +160,8 @@ export function PlaygroundWorkspace(props: {
       // resulting focus after Solid's delegated row and input handlers.
       document.addEventListener('keydown', drawerKey);
       onCleanup(() => document.removeEventListener('keydown', drawerKey));
-      recoverOverlayFocus(focusDrawer);
+      // File actions render through a portal outside the sidebar.
+      recoverOverlayFocus(document, focusDrawer);
     }
     if (current !== previous)
       queueMicrotask(() => {

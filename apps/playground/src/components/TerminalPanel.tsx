@@ -52,6 +52,23 @@ interface PaletteItem {
   readonly action?: () => void;
 }
 
+// Scroll just the menu. Scrolling its ancestors would also move the terminal.
+function followChoice(list: HTMLElement, index: () => number) {
+  function reveal() {
+    const item = list.querySelector('[data-active="true"]');
+    if (!item) return;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const row = item.getBoundingClientRect();
+    if (row.top < top) list.scrollTop -= Math.ceil(top - row.top);
+    else if (row.bottom > bottom) list.scrollTop += Math.ceil(row.bottom - bottom);
+  }
+  createEffect(on(index, () => queueMicrotask(reveal)));
+  const resize = new ResizeObserver(reveal);
+  resize.observe(list);
+  onCleanup(() => resize.disconnect());
+}
+
 export function TerminalPanel(props: {
   attach(write: (chunk: string, stream?: 'stdout' | 'stderr') => void): void;
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
@@ -633,14 +650,14 @@ export function TerminalPanel(props: {
               }}
             />
           </div>
-          <div class="rf-terminal-palette__list">
+          <div class="rf-terminal-palette__list" ref={(el) => followChoice(el, paletteIndex)}>
             <For each={paletteItems()}>
               {(item, idx) => (
                 <button
                   type="button"
                   class="rf-terminal-palette__item"
                   data-active={idx() === paletteIndex()}
-                  onMouseEnter={() => setPaletteIndex(idx())}
+                  onMouseMove={() => setPaletteIndex(idx())}
                   onClick={() => choosePaletteItem(item)}
                 >
                   <span class="rf-terminal-palette__cmd">{item.label}</span>
@@ -684,7 +701,7 @@ export function TerminalPanel(props: {
               }}
             />
           </div>
-          <div class="rf-terminal-history__list">
+          <div class="rf-terminal-history__list" ref={(el) => followChoice(el, historyIndex)}>
             <For each={historyItems()}>
               {(item, idx) => (
                 <button
@@ -692,7 +709,7 @@ export function TerminalPanel(props: {
                   class="rf-terminal-history__item"
                   data-active={idx() === historyIndex()}
                   data-exit={item.exitCode ?? 'running'}
-                  onMouseEnter={() => setHistoryIndex(idx())}
+                  onMouseMove={() => setHistoryIndex(idx())}
                   onClick={() => chooseHistoryItem(item)}
                 >
                   <span class="rf-terminal-history__cmd">{item.command}</span>
@@ -710,7 +727,7 @@ export function TerminalPanel(props: {
       </Show>
       <Show when={autocomplete()}>
         {(state) => (
-          <div class="rf-terminal-autocomplete">
+          <div class="rf-terminal-autocomplete" ref={(el) => followChoice(el, () => state().index)}>
             <For each={state().items}>
               {(item, idx) => (
                 <button
@@ -718,7 +735,9 @@ export function TerminalPanel(props: {
                   class="rf-terminal-autocomplete__item"
                   data-active={idx() === state().index}
                   onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setAutocomplete({ ...state(), index: idx() })}
+                  onMouseMove={() => {
+                    if (state().index !== idx()) setAutocomplete({ ...state(), index: idx() });
+                  }}
                   onClick={() => chooseAutocompleteItem({ ...state(), index: idx() })}
                 >
                   <span class="rf-terminal-autocomplete__label">{item.display ?? item.value}</span>

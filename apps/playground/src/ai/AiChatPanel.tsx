@@ -255,7 +255,7 @@ export function AiChatPanel(
   }
 
   function toggleSettings() {
-    setDraft({ ...settings() });
+    if (!settingsOpen()) setDraft({ ...settings() });
     setSettingsOpen((open) => !open);
     if (!settingsOpen()) focusChat();
   }

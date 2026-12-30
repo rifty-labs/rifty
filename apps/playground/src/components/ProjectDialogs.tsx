@@ -7,7 +7,7 @@
  */
 import { Show, onCleanup } from 'solid-js';
 import type { Dialog } from '../glue/page-store.ts';
-import { containTab } from './contain-tab.ts';
+import { containTab, recoverOverlayFocus } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 
 export function ProjectDialogs(props: {
@@ -39,7 +39,9 @@ export function ProjectDialogs(props: {
           <div class="rf-dialog__veil" onClick={() => props.onCancel()}>
             <div
               class="rf-dialog"
+              tabIndex={-1}
               ref={(el) => {
+                recoverOverlayFocus(el, () => el.focus({ preventScroll: true }));
                 const previous = document.activeElement;
                 const launcher = previous?.closest('.rf-launcher');
                 queueMicrotask(() =>

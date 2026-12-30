@@ -2181,8 +2181,13 @@ body {
 }
 .rf-terminal-palette,
 .rf-terminal-history {
+  /* Keep the input and at least one complete choice in a 120px console. */
+  --edge: clamp(0px, 50% - 42px, 14px);
   position: absolute;
-  top: 14px;
+  top: var(--edge);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: calc(100% - 2 * var(--edge));
   left: 50%;
   z-index: 4;
   transform: translateX(-50%);
@@ -2227,7 +2232,7 @@ body {
 .rf-terminal-palette__list {
   display: grid;
   max-height: 232px;
-  overflow: hidden;
+  overflow: auto;
   padding: 4px;
 }
 .rf-terminal-palette__item {
@@ -2309,7 +2314,7 @@ body {
   z-index: 3;
   display: grid;
   width: min(340px, calc(100% - 28px));
-  max-height: 190px;
+  max-height: min(190px, 100% - 40px);
   padding: 4px;
   overflow: auto;
   color: var(--rf-text);

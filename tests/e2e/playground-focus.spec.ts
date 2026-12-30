@@ -1572,3 +1572,126 @@ test('the editor picker still points to the edited file after a tab is marked di
     'true',
   );
 });
+
+test('Back dismisses a new connection row without applying it or losing the chat draft', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  const chat = page.getByTestId('ai-panel');
+  const message = chat.getByLabel('Message', { exact: true });
+  await message.fill('Keep this draft');
+  await chat.getByRole('button', { name: 'Set up model' }).click();
+  const endpoint = chat.getByLabel('Base URL', { exact: true });
+  const model = chat.getByLabel('Model', { exact: true });
+  await endpoint.fill('/draft');
+  await model.fill('one');
+  await chat.getByRole('button', { name: 'Add model' }).click();
+  await expect(model).toHaveValue('model-2');
+  const settings = chat.getByRole('button', { name: 'Settings', exact: true });
+  await settings.click();
+  await expect.soft(settings).toHaveAttribute('aria-expanded', 'false', { timeout: 1000 });
+  expect(errors).toEqual([]);
+  await expect(message).toHaveValue('Keep this draft');
+  await settings.click();
+  await expect(chat.getByLabel('Edit model', { exact: true })).toBeHidden();
+  await expect(endpoint).toHaveValue('');
+  await expect(model).toHaveValue('');
+});
+
+test('Tab in a project dialog stays there after clicking its title', async ({ page }) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  const save = launcher.getByRole('button', { name: 'Save as project' });
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Save as project' });
+  const title = dialog.getByRole('heading');
+  const name = dialog.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await title.click();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Save project', exact: true })).toBeFocused({
+    timeout: 1200,
+  });
+  await title.click();
+  await page.keyboard.press('Tab');
+  await expect(name).toBeFocused();
+  await name.fill('No background action');
+  await page.keyboard.press('Escape');
+  await expect(save).toBeFocused();
+  await expect(launcher.getByRole('searchbox')).toHaveValue('');
+});
+
+test('compact terminal menus keep the keyboard choice visible at default and minimum height', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await openShellTerminal(page);
+  for (const command of ['echo one', 'echo two', 'echo three'])
+    await runTerminalLineSettled(page, command);
+  const terminal = page.getByTestId('terminal');
+  const resize = page.getByRole('separator', { name: 'Resize console' });
+  for (const minimum of [false, true]) {
+    if (minimum) await resize.press('Home');
+    for (const [keys, menu] of [
+      ['Control+r', 'history'],
+      ['Control+Shift+p', 'palette'],
+    ] as const) {
+      await terminal.click();
+      await page.mouse.move(0, 0);
+      await page.keyboard.press(keys);
+      const list = page.locator(`.rf-terminal-${menu}`);
+      const input = list.locator('input');
+      await expect(input).toBeFocused();
+      const choices = list.getByRole('button');
+      const active = choices.nth(2);
+      await input.press('ArrowDown');
+      await input.press('ArrowDown');
+      await expect(active).toHaveAttribute('data-active', 'true');
+      await expect.soft(active).toBeInViewport({ ratio: 0.99, timeout: 700 });
+      await input.press('ArrowUp');
+      await input.press('ArrowUp');
+      await expect(choices.first()).toHaveAttribute('data-active', 'true');
+      await expect.soft(choices.first()).toBeInViewport({ ratio: 0.99, timeout: 700 });
+      await input.press('Escape');
+      await expect(input).toBeHidden();
+    }
+  }
+});
+
+test('the compact terminal keeps the selected completion inside the console', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await openShellTerminal(page);
+  await page.mouse.move(0, 0);
+  await page.keyboard.type('cat ');
+  await page.keyboard.press('Tab');
+  const list = page.locator('.rf-terminal-autocomplete');
+  const choices = list.getByRole('button');
+  await expect(choices.first()).toHaveAttribute('data-active', 'true');
+  const body = page.locator('.rf-console__body');
+  expect.soft((await list.boundingBox())!.y).toBeGreaterThanOrEqual((await body.boundingBox())!.y);
+  const count = await choices.count();
+  expect(count).toBeGreaterThan(3);
+  // Scrolling rows under a stationary pointer must not undo an arrow press.
+  await choices.first().hover();
+  for (let i = 1; i < count; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect(choices.nth(i)).toHaveAttribute('data-active', 'true', { timeout: 500 });
+  }
+  await expect(choices.last()).toHaveAttribute('data-active', 'true');
+  await expect(choices.last()).toBeInViewport({ ratio: 0.99, timeout: 1000 });
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+});

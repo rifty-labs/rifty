@@ -96,9 +96,7 @@ export function Launcher(props: {
   createEffect(() => {
     if (!props.open) return;
     const previous = document.activeElement;
-    const focusSearch = () => search?.focus({ preventScroll: true });
-    queueMicrotask(focusSearch);
-    recoverOverlayFocus(focusSearch);
+    queueMicrotask(() => search?.focus({ preventScroll: true }));
     onCleanup(() => {
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     });
@@ -151,6 +149,8 @@ export function Launcher(props: {
         </Show>
         <div
           class="rf-launcher"
+          ref={(el) => recoverOverlayFocus(el, () => search?.focus({ preventScroll: true }))}
+          tabIndex={-1}
           data-testid="launcher"
           role="dialog"
           aria-label="Project launcher"
