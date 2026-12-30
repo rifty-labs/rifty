@@ -20,7 +20,7 @@ test('shell help names the New terminal action and fits alongside the running pa
   const trigger = help.locator('summary');
   const action = page.getByRole('button', { name: 'New terminal', exact: true });
   for (const width of [1280, 1024, 800, 620]) {
-    const label = width === 800 ? 'Terminal' : 'New terminal';
+    const label = width === 800 ? 'New' : 'New terminal';
     await page.setViewportSize({ width, height: 760 });
     await expect.soft(action).toHaveText(label, { useInnerText: true, timeout: 650 });
     const plus = (await action.locator('svg').boundingBox())!;
@@ -101,7 +101,7 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   for (const [width, label] of [
     [1280, 'New terminal'],
     [720, 'New terminal'],
-    [800, 'Terminal'],
+    [800, 'New'],
     [390, ''],
     [1620, 'New terminal'],
   ] as const) {
@@ -335,6 +335,91 @@ test('the shell list identifies its total while keeping two sessions directly ac
     }
     await expect.soft(picker).toBeInViewport({ ratio: 0.99, timeout: 800 });
   }
+});
+
+test('the terminal menu shows live and completed commands and selects by keyboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  await add.click();
+  await page.keyboard.type('node -p 20+22');
+  await page.keyboard.press('Enter');
+  const first = page.getByRole('tab', { name: 'Terminal 1', exact: true });
+  await expect(first).toHaveAccessibleDescription('Terminal 1 · node · Exit 0');
+  for (let n = 0; n < 3; n++) await add.click();
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await picker.selectOption({ label: 'Terminal 1' });
+  const options = picker.getByRole('option');
+  for (const width of [720, 1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    await picker.click();
+    await expect(options.first()).toHaveAccessibleDescription('Running', { timeout: 1000 });
+    await expect(options.nth(1)).toHaveAccessibleDescription('node · Exit 0');
+    await expect(options.last()).toHaveAccessibleDescription('Idle');
+    const trigger = (await picker.boundingBox())!;
+    for (const item of await options.all()) {
+      const box = (await item.boundingBox())!;
+      expect.soft(box.height).toBeGreaterThanOrEqual(32);
+      expect.soft(box.x).toBeGreaterThanOrEqual(8);
+      expect.soft(box.x + box.width).toBeLessThanOrEqual(width - 8);
+      expect
+        .soft(box.y + box.height <= trigger.y || box.y >= trigger.y + trigger.height)
+        .toBe(true);
+      expect.soft(await item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab', { name: 'Terminal 2', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await picker.selectOption({ label: 'Terminal 1' });
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+  }
+  await page.getByRole('button', { name: 'Maximize terminal', exact: true }).click();
+  await picker.click();
+  const top = (await picker.boundingBox())!;
+  expect.soft((await options.first().boundingBox())!.y).toBeGreaterThanOrEqual(top.y + top.height);
+  await expect(options.last()).toBeInViewport({ ratio: 0.99, timeout: 700 });
+  await page.keyboard.press('Escape');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a real diagnostic leaves the shell result and terminal count readable in Split', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.goto('/?preset=typescript-ls');
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const problems = page.getByTestId('problems-tab');
+  const before = (await problems.boundingBox())!;
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText('\nexport const price: number = "12";\n');
+  await expect(page.getByTestId('problems-count')).toBeVisible({ timeout: 60000 });
+  expect.soft((await problems.boundingBox())!.width).toBeCloseTo(before.width, 0);
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  await add.click();
+  await runTerminalLine(page, 'node -p 2+2');
+  const result = page
+    .getByRole('tab', { name: 'Terminal 1', exact: true })
+    .locator('.rf-terminal-result');
+  await expect(result).toHaveText('node · Exit 0');
+  for (let i = 0; i < 3; i++) await add.click();
+  const list = page.getByRole('combobox', { name: 'Switch terminal' });
+  await list.selectOption({ label: 'Terminal 1' });
+  await expect
+    .soft(list.locator('..').locator(':scope > span'))
+    .toHaveText('All 5', { useInnerText: true, timeout: 600 });
+  await expect(result).toBeInViewport({ ratio: 0.99 });
+  expect.soft(await result.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await problems.click();
+  await expect(page.getByTestId('problem-row').first()).toContainText(/number|string/i);
 });
 
 test('a phone keeps the selected shell number visible beside its picker', async ({ page }) => {

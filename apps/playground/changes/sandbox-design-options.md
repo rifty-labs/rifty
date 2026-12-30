@@ -14,7 +14,8 @@
   workspace archive. Browser details show storage usage and retention.
 - Stop keeps the project's terminal for Run again. Closing a busy terminal
   stops its command. Wider tabs show the command and exit code beneath
-  the terminal name. CLI projects open with a taller terminal.
+  the terminal name. The terminal list shows the state of every session.
+  CLI projects open with a taller terminal.
 - See the focused pane and selected tab separately. Use the tab picker for
   overflow and Reveal for folded paths. Git shows the next commit step
   and asks before discarding changes.

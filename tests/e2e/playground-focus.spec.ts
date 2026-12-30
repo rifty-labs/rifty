@@ -845,9 +845,14 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect.soft(done).toBeInViewport({ ratio: 0.99, timeout: 800 });
   const help = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
   await help.locator('summary').click();
-  await expect
-    .soft(help)
-    .toContainText('Choose Terminal to open another shell', { useInnerText: true, timeout: 800 });
+  const visibleAction = await page
+    .getByRole('button', { name: 'New terminal', exact: true })
+    .innerText();
+  expect.soft(visibleAction).toBe('New');
+  await expect.soft(help).toContainText(`Choose ${visibleAction} to open another shell`, {
+    useInnerText: true,
+    timeout: 800,
+  });
   await page.keyboard.press('Escape');
   await expect.soft(completedTab).toBeInViewport({ ratio: 0.99 });
   expect

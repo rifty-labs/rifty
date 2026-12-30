@@ -162,7 +162,7 @@
 }
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: #efcea0;
+  color: #d4be9f;
   & svg {
     width: 17px;
     height: 17px;
@@ -476,13 +476,13 @@
     font-variation-settings: "opsz" 32;
   }
   .rf-terminal-tabsbar {
-    --project-width: 109px;
-    --tab-width: 127px;
+    --project-width: 97px;
+    --tab-width: 115px;
   }
   .rf-terminal-tabs .rf-terminal-tab,
   .rf-terminal-tabs .rf-terminal-tab[data-project="true"] {
     flex-grow: 0;
-    padding-inline: 0 4px;
+    padding-inline: 0 2px;
   }
   .rf-terminal-tabs .rf-terminal-tab[data-project="true"] {
     padding-right: 6px;
@@ -491,30 +491,62 @@
     flex-basis: var(--project-width);
   }
   .rf-terminal-tabs .rf-terminal-tab__select {
-    padding-inline: 7px 3px;
+    padding-inline: 5px 2px;
     font-size: 12.5px;
     line-height: 15px;
   }
   .rf-terminal-status {
-    gap: 3px;
+    gap: 2px;
   }
   .rf-terminal-tabs .rf-terminal-status svg {
-    width: 12px;
-  }
-  .rf-terminal-tabsbar .rf-switcher {
-    padding-inline: 3px;
-    gap: 0;
-    margin-inline: 8px 0;
-    grid-row: 1;
-    grid-column: 4;
-    justify-self: end;
-    height: 28px;
-  }
-  .rf-terminal-tabsbar .rf-switcher svg {
     width: 11px;
   }
-  .rf-terminal-tabsbar:not(:has(.rf-console__badge)) .rf-switcher__prefix {
+  .rf-terminal-result[data-ok="false"] {
+    letter-spacing: -.015em;
+  }
+  .rf-terminal-tabsbar .rf-switcher {
+    min-width: 50px;
+    height: 28px;
+    padding-inline: 5px;
+    gap: 3px;
+    margin-inline: 4px 0;
+    border-radius: 5px 0 0 5px;
+  }
+  .rf-terminal-tabsbar .rf-switcher svg {
+    width: 12px;
+  }
+  .rf-terminal-tabsbar .rf-switcher__prefix {
     display: inline;
+  }
+  .rf-terminal-tab--problems .rf-terminal-tab__select:has(.rf-console__badge) {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: 14px 13px;
+    gap: 0 3px;
+    & .rf-terminal-tab__label {
+      grid-area: 1 / 1 / 2 / 3;
+    }
+    & svg {
+      display: block;
+      grid-area: 2 / 1;
+      width: 12px;
+      height: 12px;
+      color: var(--rf-err);
+      fill: none;
+      stroke: currentColor;
+    }
+    & .rf-console__badge {
+      grid-area: 2 / 2;
+      min-width: 0;
+      height: 13px;
+      font-size: 11.5px;
+      line-height: 13px;
+      padding: 0;
+      color: var(--rf-err);
+      background: none;
+    }
   }
 }
 
@@ -534,59 +566,30 @@
     color: var(--rf-text-dim);
   }
 }
-/* Keep the plus fixed. The session list takes the space of its label. */
+/* Group the list and New in DOM order. The plus stays put as sessions open. */
 @container (475px <= width < 576px) {
-  .rf-terminal-tabsbar {
-    --rf-picker-space: 50px;
-    grid-template-columns: auto minmax(0, 1fr) 28px minmax(var(--rf-picker-space), max-content);
-    /* biome-ignore lint/correctness/noUnknownProperty: CSS Display 4, Chromium 137+ follows the visual order on Tab. */
-    reading-flow: grid-rows;
-  }
-  .rf-terminal-tabs {
-    margin-right: 6px;
-  }
   .rf-console__head .rf-terminal-action {
-    grid-row: 1;
-    grid-column: 3 / 5;
-    justify-content: flex-start;
-    margin: 0;
-    padding-inline: 5.5px;
+    min-width: 50px;
+    padding-inline: 4px;
+    height: 28px;
     gap: 3px;
     font-variation-settings: "opsz" 32;
     white-space: nowrap;
-  }
-  .rf-terminal-action svg {
-    flex: none;
+    box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   }
   .rf-terminal-tabs[data-rows] ~ .rf-terminal-action {
-    grid-column: 3;
-  }
-  .rf-console:has(.rf-terminal-tabs[data-rows]) {
-    & .rf-terminal-action > span,
-    & .rf-terminal-modehint__named {
-      display: none;
-    }
-    & .rf-terminal-modehint__compact {
-      display: inline;
-    }
+    border-radius: 0 5px 5px 0;
+    box-shadow: inset -1px 0 var(--rf-divider), inset 0 1px var(--rf-divider), inset 0 -1px
+      var(--rf-divider);
   }
 }
-@container (475px <= width < 528px) {
-  .rf-new-terminal-label {
-    text-transform: capitalize;
+@container (475px <= width < 532px) {
+  .rf-console__head .rf-terminal-action {
+    padding-inline: 3px;
+    width: 50px;
   }
   .rf-new-terminal-label > span {
     display: none;
-  }
-}
-@container (528px <= width < 576px) {
-  .rf-terminal-tabsbar {
-    --rf-picker-space: 78px;
-  }
-  .rf-terminal-tabsbar .rf-switcher {
-    gap: 4px;
-    padding-inline: 7px;
-    margin-right: 6px;
   }
 }
 
@@ -608,4 +611,85 @@
   color: var(--rf-err);
   background: var(--rf-err-bg);
   box-shadow: inset 0 0 0 1px var(--rf-err);
+}
+
+/* Keep native keyboard and selection behavior, including on hosts without a customizable picker. */
+@supports (appearance: base-select) {
+  .rf-terminal-tabsbar .rf-switcher select,
+  .rf-terminal-tabsbar .rf-switcher select::picker(select) {
+    appearance: base-select;
+  }
+  .rf-terminal-tabsbar .rf-switcher select {
+    background: none;
+    box-shadow: none;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    border: none;
+    padding: 0;
+  }
+  .rf-terminal-tabsbar .rf-switcher select::picker-icon {
+    display: none;
+  }
+  .rf-terminal-tabsbar .rf-switcher select::picker(select) {
+    width: min(280px, 100vw - 24px);
+    inset: auto;
+    bottom: anchor(top);
+    right: clamp(12px, anchor(right), 100vw - 292px);
+    /* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning. Remove the browser's inline alignment. */
+    position-area: none;
+    /* biome-ignore lint/correctness/noUnknownProperty: CSS Anchor Positioning. Open below a maximized console. */
+    position-try-fallbacks: flip-block;
+    padding: 5px;
+    max-height: min(330px, 45dvh);
+    margin-block: 7px;
+    background: var(--rf-pop);
+    border: 1px solid var(--rf-switch-line);
+    border-radius: 9px;
+    box-shadow: 0 20px 34px #05060a66;
+    color: var(--rf-text);
+    font: 500 13px / 18px var(--rf-font-sans);
+  }
+  .rf-terminal-tabsbar .rf-switcher option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 11px 0 8px;
+    height: 36px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .rf-terminal-tabsbar .rf-switcher option:checked {
+    background: var(--rf-current);
+  }
+  .rf-terminal-tabsbar .rf-switcher option:hover {
+    background: var(--rf-hover-2);
+  }
+  .rf-terminal-tabsbar .rf-switcher option::checkmark {
+    display: none;
+  }
+  .rf-terminal-tabsbar .rf-switcher option::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 100%;
+  }
+  .rf-terminal-tabsbar .rf-switcher option:checked::before {
+    background: var(--rf-accent);
+  }
+  .rf-terminal-tabsbar .rf-switcher option::after {
+    content: attr(title);
+    font-size: 12px;
+    margin-left: auto;
+    color: var(--rf-text-faint);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .rf-terminal-tabsbar .rf-switcher option[data-running="true"]::after {
+    color: var(--rf-ok-text);
+  }
+  .rf-terminal-tabsbar .rf-switcher option:focus-visible {
+    outline: 1px solid var(--rf-field-focus);
+  }
 }

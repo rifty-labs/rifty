@@ -53,7 +53,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   Use a distinct close icon with a warning on hover or keyboard focus.
   Keep Problems, sessions and tools on one row. At 475 px show the
   command or shell state under each name. Keep the project visible
-  while paging through whole tabs with the terminal picker.
+  while paging through whole tabs. The native terminal picker lists each
+  session's command and state. The New button stays under the pointer.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.

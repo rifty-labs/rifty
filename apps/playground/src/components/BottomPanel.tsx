@@ -20,6 +20,15 @@ import { TerminalSlot } from './TerminalSlot.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
+function sessionState(session: TerminalSessionSnapshot): string {
+  if (session.status === 'running') return 'Running';
+  return session.exitCode === undefined ? 'Idle' : `Exit ${session.exitCode}`;
+}
+
+function sessionDescription(session: TerminalSessionSnapshot): string {
+  return [session.lastCommand, sessionState(session)].filter(Boolean).join(' · ');
+}
+
 export function BottomPanel(props: {
   collapsed: boolean;
   actions?: JSX.Element;
@@ -179,11 +188,7 @@ export function BottomPanel(props: {
                               when={current().lastCommand}
                               fallback={
                                 <span class="rf-terminal-status__state">
-                                  {isRunning()
-                                    ? 'Running'
-                                    : exit() === undefined
-                                      ? 'Idle'
-                                      : `Exit ${exit()}`}
+                                  {sessionState(current())}
                                 </span>
                               }
                             >
@@ -239,7 +244,16 @@ export function BottomPanel(props: {
                 onChange={(event) => selectTerminal(event.currentTarget.value)}
               >
                 <Index each={props.sessions}>
-                  {(session) => <option value={session().id}>{session().title}</option>}
+                  {(session) => (
+                    <option
+                      value={session().id}
+                      aria-label={session().title}
+                      title={sessionDescription(session())}
+                      data-running={session().status === 'running'}
+                    >
+                      {session().title}
+                    </option>
+                  )}
                 </Index>
               </select>
               <span aria-hidden="true">
@@ -263,7 +277,7 @@ export function BottomPanel(props: {
           >
             <Icon name="plus" size={17} />
             <span class="rf-new-terminal-label">
-              <span>New </span>terminal
+              New<span> terminal</span>
             </span>
           </button>
         </div>

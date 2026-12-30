@@ -266,7 +266,7 @@ test('narrow Split pins controls and the project while paging through five sessi
   const problems = page.getByTestId('problems-tab');
   const plus = add.locator('svg');
   const initial = (await plus.boundingBox())!;
-  await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 600 });
+  await expect.soft(add).toHaveText('New', { useInnerText: true, timeout: 600 });
   const positions = async () =>
     page.locator('.rf-console__head').evaluate((head) => {
       const box = head.getBoundingClientRect();
@@ -277,7 +277,7 @@ test('narrow Split pins controls and the project while paging through five sessi
             'button[data-testid=problems-tab],button.rf-terminal-action,button.rf-console__toggle,button.rf-pane-toggle',
           ),
           (el) => {
-            // The plus stays under the pointer when its label gives way to sessions.
+            // Creating more sessions must leave the plus under the pointer.
             const anchor = el.matches('.rf-terminal-action') ? el.querySelector('svg')! : el;
             const r = anchor.getBoundingClientRect();
             return [anchor.textContent, r.left - box.left, r.width, r.top - box.top, r.height];
@@ -378,10 +378,13 @@ test('narrow Split pins controls and the project while paging through five sessi
   const create = (await add.boundingBox())!;
   const menu = (await picker.boundingBox())!;
   const active = (await shell.locator('..').boundingBox())!;
-  expect.soft(create.x - active.x - active.width).toBeGreaterThanOrEqual(6);
-  expect.soft(menu.x - create.x - create.width).toBeGreaterThanOrEqual(8);
-  await add.press('Tab');
-  await expect.soft(picker).toBeFocused({ timeout: 600 });
+  expect.soft(menu.x - active.x - active.width).toBeGreaterThanOrEqual(4);
+  expect.soft(menu.width).toBeGreaterThanOrEqual(50);
+  expect.soft(create.x).toBeGreaterThanOrEqual(menu.x + menu.width);
+  expect.soft(create.width).toBeGreaterThanOrEqual(48);
+  await expect.soft(add).toHaveText('New', { useInnerText: true, timeout: 500 });
+  await picker.press('Tab');
+  await expect.soft(add).toBeFocused({ timeout: 600 });
   expect.soft(create.y).toBeGreaterThanOrEqual(items.y);
   expect.soft(create.y + create.height).toBeLessThanOrEqual(items.y + items.height);
   expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(479);
@@ -482,6 +485,7 @@ test('narrow Split pins controls and the project while paging through five sessi
   await expect(server).toBeInViewport({ ratio: 0.99 });
   await expect(last).toBeInViewport({ ratio: 0.99 });
   await expect.soft(result).toContainText(/node · Exit \d+/, { useInnerText: true, timeout: 700 });
+  expect.soft(await result.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   await expect
     .soft(last)
     .toHaveAttribute('title', /^Terminal 4 · node · Exit \d+$/, { timeout: 700 });
