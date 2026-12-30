@@ -24,7 +24,7 @@ Reach: Node's `test/common/index.js` leak check (20 of 47 `test/parallel/test-zl
 `docs/backlog/epics/node-zlib-on-every-host/map.md` §Open questions).
 
 Dedup 2026-12-06: `browser-host-guest-navigator` (browser `navigator` only), `node-eval-bindings-assign-not-define` (eval
-bindings), `process-non-ipc-member-over-export` (process' members): none is the global set.
+bindings), `process-own-keys-node-order` (process' members): none is the global set.
 
 ## Challenge
 

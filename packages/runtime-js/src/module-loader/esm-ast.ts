@@ -71,16 +71,10 @@ export interface TransformResult {
 
 function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   return {
-    dynamicImport: names.unique('__import'),
+    dynamicImport: names.sourceWord('import'),
     importStatic: names.unique('__importStatic'),
     slots: names.unique('__slots'),
-    importMeta: names.unique('import_meta'),
-    importMetaUrl: names.unique('__importMetaUrl'),
-    metaDirname: names.unique('__metaDirname'),
-    metaFilename: names.unique('__metaFilename'),
-    metaMain: names.unique('__metaMain'),
     assetPath: names.unique('__assetPath'),
-    metaResolve: names.unique('__metaResolve'),
     runtimeObject: names.unique(RUNTIME_OBJECT_BINDING),
     topLevelAwait: names.unique('__tla'),
   };

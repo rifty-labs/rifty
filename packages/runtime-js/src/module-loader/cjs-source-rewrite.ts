@@ -5,12 +5,21 @@ import { type EsmEdit, type Undo, applyEdits } from './esm-edits.ts';
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
   primordials;
 const create = Object.create;
+const padStart = primordials.StringPrototypePadStart as (
+  text: string,
+  length: number,
+  fill: string,
+) => string;
 const indexOf: (text: string, search: string, from: number) => number =
   Function.prototype.call.bind(String.prototype.indexOf);
 
 export interface SourceHelperNames {
   unique(base: string): string;
-  sameLength(length: number): string;
+  /**
+   * The name for a word the rewrite takes over. As long as the word: columns after it stay the
+   * source's. `Function#toString` gives the word back (`internal/async-context-text.ts`).
+   */
+  sourceWord(word: 'import' | 'Function'): string;
 }
 
 /** `source` with `\u` escapes decoded: an escaped identifier names the same binding. */
@@ -100,19 +109,15 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
       used.add(candidate);
       return candidate;
     },
-    /**
-     * A helper name exactly `length` characters long, absent from `source`: a
-     * rewrite of an identifier that long keeps every column after it (Node's
-     * frames point there).
-     */
-    sameLength(length: number): string {
-      for (let n = 0; ; n += 1) {
-        const candidate = `$r${n.toString(36).padStart(length - 2, '0')}`;
-        if (!used.has(candidate) && !source.includes(candidate)) {
-          used.add(candidate);
-          return candidate;
-        }
+    sourceWord(word) {
+      const tail = StringPrototypeSlice(word, 1);
+      let longest = 0;
+      for (let at = indexOf(source, tail, 0); at !== -1; at = indexOf(source, tail, at + 1)) {
+        let from = at;
+        while (source[from - 1] === 'ª') from--;
+        if (at - from > longest) longest = at - from;
       }
+      return padStart(tail, longest + word.length, 'ª');
     },
   };
 }
@@ -147,5 +152,5 @@ export const CHILD_GLOBALS =
 /** The factory's helper parameters: dynamic import, the module's routed `Function`. */
 export function cjsHelperNames(source: string): [string, string] {
   const names = createSourceHelperNames(source);
-  return [names.unique('__riftyDynamicImport'), names.sameLength('Function'.length)];
+  return [names.sourceWord('import'), names.sourceWord('Function')];
 }

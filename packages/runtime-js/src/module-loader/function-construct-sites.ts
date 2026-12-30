@@ -279,13 +279,10 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
           });
         break;
       case 'CallExpression':
-        if (dynamicImport !== undefined) {
-          const edit = rewriteDirectEvalImportCallArgument(
-            node,
-            dynamicImport,
-            (bound & EVAL) !== 0,
-          );
-          if (edit !== null) ArrayPrototypePush(edits, edit);
+        if (dynamicImport !== undefined && evalIn !== undefined) {
+          const shadowed = (bound & EVAL) !== 0;
+          const words = rewriteDirectEvalImportCallArgument(node, dynamicImport, evalIn, shadowed);
+          if (words !== null) for (const edit of words) ArrayPrototypePush(edits, edit);
         }
         wrapEvalText(node, bound);
         if (sloppy && mayDeclareFunction(node)) evalMayDeclareFunction = true;

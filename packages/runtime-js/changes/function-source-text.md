@@ -1,0 +1,2 @@
+- `toString()` of a module's function gives `import(…)`, `import.meta` and `Function` as the source has them; it showed the loader's own names, and code built from that text threw `ReferenceError: __import is not defined`. Vite 8 compiles `.less` and `.styl` files so, in `vite build` and in dev.
+- `import.meta` has no prototype, as in Node.

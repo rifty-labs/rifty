@@ -31,6 +31,7 @@ import parseArgsUtils from './generated/internal-parse-args-utils.js';
 import nodeParseArgs from './generated/internal-parse-args.js';
 import tls from './generated/tls.js';
 import { type Repeat, performanceBinding } from './histogram-handle.ts';
+import { missingExportError } from './link-error.ts';
 import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
@@ -282,6 +283,7 @@ export const members = {
     };
   },
   cluster: { cluster },
+  missingExportError,
   /** One of the realm: `fs.promises.open`'s class. */
   fileHandles: createFileHandles,
   get util() {

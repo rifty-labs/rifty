@@ -215,8 +215,6 @@ export function isBoxedPrimitive(value: unknown): boolean {
   );
 }
 
-export const isWeakRef = isBrand<WeakRef<object>>('WeakRef');
-
 /**
  * Node reads V8's internal tag; a realm has none, so the runtime wraps the realm's `Proxy` before
  * guest code (`internal/proxy-identity.ts`) and answers from what it recorded: every Proxy the
@@ -270,7 +268,6 @@ export const types = {
   isSymbolObject,
   isBigIntObject,
   isBoxedPrimitive,
-  isWeakRef,
   isProxy,
 };
 

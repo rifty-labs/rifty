@@ -251,7 +251,7 @@ function detectKind(
   route: ModuleRoute,
   known: 'cjs' | 'esm' | undefined,
 ): ModuleKind {
-  if (safeEndsWith(filePath, '.json')) return 'json';
+  if (nodeExtname(filePath) === '.json') return 'json';
   for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TEXT_EXTENSIONS[index] as string)) return 'text';
   }
