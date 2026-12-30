@@ -669,6 +669,18 @@ test('a laptop header keeps search in place through the first edit', async ({ pa
   expect.soft(await search.boundingBox()).toEqual(before);
   const title = page.locator('.rf-chip__name');
   expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  for (const width of [1024, 1081, 1161, 1185, 1200, 1280, 1341, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    expect
+      .soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+      .toBe(0);
+    expect
+      .soft(
+        await search.locator('.rf-cmdbar__hint').evaluate((el) => el.scrollWidth - el.clientWidth),
+      )
+      .toBe(0);
+  }
 });
 
 test('the view switch pairs each label with its pane icon without wrapping Search', async ({
@@ -775,12 +787,24 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const action = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
   await expect(action).toBeDisabled({ timeout: 1200 });
-  const condition = page.locator('footer').getByText('Stop project first', { exact: true });
-  await expect(action).toHaveAccessibleDescription('Stop project first');
+  const editor = page.getByTestId('editor').locator('textarea.inputarea').first();
+  await editor.focus();
+  const condition = page.locator('footer').getByRole('tooltip');
+  await expect(action).toHaveAccessibleDescription('Stop the project to export.', {
+    timeout: 1500,
+  });
+  await expect(condition).toBeHidden();
+  await action.hover();
+  await expect(condition).toBeVisible();
   const edge = (await action.boundingBox())!;
-  const gap = (await condition.boundingBox())!.x - edge.x - edge.width;
-  expect(gap).toBeGreaterThanOrEqual(6);
-  expect(gap).toBeLessThanOrEqual(12);
+  const box = (await condition.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - edge.x - edge.width / 2)).toBeLessThan(2);
+  expect(edge.y - box.y - box.height).toBeGreaterThanOrEqual(4);
+  await condition.hover({ timeout: 2500 });
+  await expect(condition).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(condition).toBeHidden();
+  await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
   await expect(action).toHaveCSS('border-top-width', '1px');
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');

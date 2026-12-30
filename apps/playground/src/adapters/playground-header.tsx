@@ -23,7 +23,7 @@ export function PlaygroundHeader(props: {
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
-  inlineRun: boolean;
+  inlineStop: boolean;
   showRun: boolean;
   showStop: boolean;
   runDisabled: boolean;
@@ -34,20 +34,22 @@ export function PlaygroundHeader(props: {
   onToggleChat(): void;
   onShare(): void;
 }) {
-  const runActions = () => (
+  const stop = () => (
+    <Show when={props.showStop}>
+      <button
+        type="button"
+        class="rf-btn rf-stop"
+        aria-label="Stop project process"
+        title="Stop project"
+        onClick={props.onStop}
+      >
+        <Icon name="stop" size={16} />
+        <span>Stop</span>
+      </button>
+    </Show>
+  );
+  const projectActions = () => (
     <>
-      <Show when={props.showStop}>
-        <button
-          type="button"
-          class="rf-btn rf-stop"
-          aria-label="Stop project process"
-          title="Stop project"
-          onClick={props.onStop}
-        >
-          <Icon name="stop" size={16} />
-          <span>Stop</span>
-        </button>
-      </Show>
       <Show when={props.showRun}>
         <button
           type="button"
@@ -61,10 +63,6 @@ export function PlaygroundHeader(props: {
           <span>Run again</span>
         </button>
       </Show>
-    </>
-  );
-  const projectActions = () => (
-    <>
       <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
       <button
         type="button"
@@ -119,21 +117,23 @@ export function PlaygroundHeader(props: {
             </button>
           </Show>
         </div>
-        <span class="rf-livepill" data-state={props.state} title={props.detail}>
-          <Show
-            when={props.status === 'COMPLETED'}
-            fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
-          >
-            <Icon name="circle-check" size={15} />
-          </Show>
-          <span>
-            {props.status}
-            <Show when={props.status === 'LIVE' && props.port !== undefined}>
-              <span class="rf-livepill__port"> :{props.port}</span>
+        <span class="rf-process">
+          <span class="rf-livepill" data-state={props.state} title={props.detail}>
+            <Show
+              when={props.status === 'COMPLETED'}
+              fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+            >
+              <Icon name="circle-check" size={15} />
             </Show>
+            <span>
+              {props.status}
+              <Show when={props.status === 'LIVE' && props.port !== undefined}>
+                <span class="rf-livepill__port"> :{props.port}</span>
+              </Show>
+            </span>
           </span>
+          <Show when={props.inlineStop}>{stop()}</Show>
         </span>
-        <Show when={props.inlineRun}>{runActions()}</Show>
         <Show when={props.onSelectSidebar}>{projectActions()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
@@ -153,7 +153,7 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
-        <Show when={!props.inlineRun}>{runActions()}</Show>
+        <Show when={!props.inlineStop}>{stop()}</Show>
         <Show when={!props.onSelectSidebar}>{projectActions()}</Show>
       </div>
     </header>

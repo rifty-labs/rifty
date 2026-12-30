@@ -28,8 +28,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
-  const inlineRun = () => size().width >= 600;
-  const headerTools = createMemo(() => inlineRun() && size().width <= 940);
+  const inlineStop = () => size().width >= 600;
+  const headerTools = createMemo(() => inlineStop() && size().width <= 940);
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -176,7 +176,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     observe,
     compact,
     headerTools,
-    inlineRun,
+    inlineStop,
     drawer,
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),

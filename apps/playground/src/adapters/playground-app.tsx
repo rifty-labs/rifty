@@ -1551,7 +1551,7 @@ export function App(props: AppProps) {
           )
         }
         launcherOpen={store.launcherOpen()}
-        inlineRun={layout.inlineRun()}
+        inlineStop={layout.inlineStop()}
         status={livePillLabel()}
         port={activePreview()?.port}
         onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}

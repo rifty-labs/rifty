@@ -191,6 +191,12 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
   const search = await bounds(page.locator('[data-action=open-palette]'));
   expect(Math.abs((search.left + search.right) / 2 - 512)).toBeLessThan(1);
+  const completed = await bounds(page.locator('.rf-livepill'));
+  const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
+  const left = search.left - completed.right;
+  const right = run.left - search.right;
+  expect(Math.min(left, right)).toBeGreaterThanOrEqual(60);
+  expect(Math.abs(left - right)).toBeLessThan(90);
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');
@@ -750,13 +756,24 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await expect(
     page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
   ).toBeVisible();
-  for (const width of [800, 720, 620]) {
+  const explanation = bar.getByRole('tooltip');
+  for (const width of [800, 720, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
+    if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
     expect.soft(await locked.innerText()).toBe('Export');
-    await expect(locked).toHaveAccessibleDescription('Stop project first');
-    await expect(bar.getByText('Stop project first', { exact: true })).toBeInViewport({
-      ratio: 0.99,
+    await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
+      timeout: 1500,
     });
+    await locked.hover();
+    await expect(explanation).toBeInViewport({ ratio: 0.99 });
+    expect((await bounds(explanation)).bottom).toBeLessThanOrEqual((await bounds(locked)).top);
+    if (width === 320) {
+      const toast = page.locator('.rf-toast').filter({ hasText: /link/i });
+      await expect(toast).toBeVisible();
+      expect((await bounds(toast)).bottom).toBeLessThanOrEqual((await bounds(explanation)).top);
+    }
+    await page.mouse.move(0, 0);
+    await expect(explanation).toBeHidden();
     const check = bar.locator('.rf-status__coi');
     if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

@@ -32,8 +32,8 @@
   whether the selected terminal is busy.
   A picker lists every session when the tabs overflow.
 - Browser storage details show the site's current usage estimate when
-  available. Export the active project's archive here or from its menu
-  once the project stops.
+  available. Hover, focus or tap the locked Export button for the reason.
+  Export the active project's archive here or from its menu once it stops.
 - The default Git panel puts Discard and Stage at opposite ends of a row
   below the path. A single action fits beside short paths. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The

@@ -19,13 +19,29 @@ test('empty prompt UI follows scrollback and never decorates a program prompt or
       hint.textContent = 'Host hint';
       const term = new RiftyTerminal({ onInput: () => {}, webgl: false, promptHint: hint });
       term.mount(el);
-      term.write('output\n'.repeat(25));
+      term.write('first\n');
       return { term, el };
     },
     process.cwd().replaceAll('\\', '/'),
   );
   const hint = page.getByText('Host hint', { exact: true });
   try {
+    await expect(hint).toBeVisible();
+    const slot = hint.locator('..');
+    const rows = page.locator('.xterm-rows > div');
+    const bottom = () => slot.evaluate((el) => el.getBoundingClientRect().bottom);
+    await expect
+      .poll(bottom)
+      .toBe(await rows.last().evaluate((el) => el.getBoundingClientRect().bottom));
+    await host.evaluate(({ term }) => {
+      term.write('\n\nretained\n');
+      term.write('\x1b[2;1H\x1b[2K');
+    });
+    const retained = rows.filter({ hasText: 'retained' });
+    await expect(retained).toBeVisible();
+    await expect.poll(bottom).toBe(await retained.evaluate((el) => el.getBoundingClientRect().top));
+    await host.evaluate(({ term }) => term.write('output\n'.repeat(25)));
+    await expect(rows.first()).toHaveText('output');
     await expect(hint).toBeVisible();
     await host.evaluate(async ({ term }) => term.snapshotBufferSettled());
     const copy = await host.evaluate(({ term }) => [term.serializeText(), term.serializeHtml()]);
@@ -34,6 +50,7 @@ test('empty prompt UI follows scrollback and never decorates a program prompt or
       expect(text).not.toContain('Host hint');
     }
     const viewport = page.locator('.xterm-viewport');
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await viewport.evaluate((el) => {
       el.scrollTop = 0;
     });

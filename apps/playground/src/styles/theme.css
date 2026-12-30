@@ -186,7 +186,7 @@ body {
   outline-offset: -2px;
 }
 .rf-header {
-  --rf-search-width: clamp(148px, 100vw - 1040px, 310px);
+  --rf-search-width: clamp(148px, 100vw - 1072px, 310px);
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(0, 1fr);
@@ -201,6 +201,7 @@ body {
 .rf-header__project,
 .rf-header__actions,
 .rf-chip,
+.rf-process,
 .rf-livepill,
 .rf-share,
 .rf-cmdbar {
@@ -298,10 +299,21 @@ body {
 .rf-chip__dot {
   order: -1;
 }
+.rf-process {
+  flex: none;
+  margin-left: 10px;
+}
+.rf-process:has(.rf-stop) {
+  border-radius: var(--rf-r-sm);
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  background: var(--rf-inset);
+}
+.rf-process:has(.rf-stop) .rf-livepill {
+  padding-inline: 10px;
+}
 .rf-livepill {
   white-space: nowrap;
   font: 580 12px / 18px var(--rf-font-sans);
-  margin-left: 12px;
   color: var(--rf-text-faint);
   gap: 7px;
 }
@@ -379,8 +391,13 @@ body {
   line-height: 16px;
   color: var(--rf-text-dim);
 }
-.rf-header__project .rf-run {
-  margin-left: 7px;
+.rf-header .rf-process .rf-stop {
+  background: var(--rf-hover);
+  box-shadow: inset 1px 0 var(--rf-line-strong);
+  border-radius: 0 var(--rf-r-sm) var(--rf-r-sm) 0;
+  height: 32px;
+  padding-inline: 9px;
+  gap: 5px;
 }
 .rf-header .rf-stop:hover {
   background: var(--rf-err-bg);
@@ -442,9 +459,8 @@ body {
     padding-inline: 4px;
     gap: 6px;
   }
-  .rf-header .rf-stop {
-    gap: 4px;
-    padding-inline: 7px;
+  .rf-header__actions .rf-run {
+    margin-right: 12px;
   }
   .rf-header .rf-views {
     margin-right: 12px;
@@ -461,9 +477,23 @@ body {
     padding-inline: 7px;
   }
 }
-@media (min-width: 941px) and (max-width: 1184px) {
+@media (min-width: 600px) and (max-width: 1160px) {
   .rf-livepill {
+    gap: 5px;
+  }
+  .rf-header .rf-project-save {
+    padding-inline: 7px;
+  }
+}
+@media (min-width: 941px) and (max-width: 1235px) {
+  .rf-process {
     margin-left: 4px;
+  }
+  .rf-process:has(.rf-stop) .rf-livepill {
+    padding-inline: 6px;
+  }
+  .rf-header .rf-process .rf-stop {
+    padding-inline: 6px;
   }
   .rf-header__actions {
     gap: 6px;
@@ -475,6 +505,10 @@ body {
     container-type: inline-size;
     padding-inline: 6px;
     gap: 5px;
+  }
+  .rf-app:has(.rf-editorarea:is([data-surface="editor"], [data-surface="work"]))
+    .rf-header:has(.rf-views) {
+    grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(max-content, 0.83fr);
   }
 }
 @media (max-width: 940px) {
@@ -527,9 +561,6 @@ body {
 @media (min-width: 941px) and (max-width: 1080px) {
   .rf-header {
     --rf-search-width: clamp(102px, 100vw - 872px, 216px);
-  }
-  .rf-header:has(.rf-views) {
-    grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(max-content, 0.83fr);
   }
   .rf-header .rf-views {
     margin-right: 4px;
@@ -614,7 +645,7 @@ body {
   .rf-header__project {
     grid-column: 1 / -1;
   }
-  .rf-livepill {
+  .rf-process {
     margin-left: auto;
   }
   .rf-cmdbar {
@@ -658,12 +689,17 @@ body {
   .rf-header__divider {
     margin-inline: 5px 1px;
   }
-  .rf-header__project :is(.rf-stop, .rf-run) {
+  .rf-process:has(.rf-stop),
+  .rf-header__project .rf-run {
     margin-right: clamp(12px, 10vw - 56px, 36px);
-    margin-left: 0;
   }
-  .rf-header__project .rf-stop {
-    padding-inline: 5px;
+  .rf-process:has(.rf-stop) .rf-livepill {
+    padding-inline: 8px;
+  }
+  .rf-header .rf-process .rf-stop,
+  .rf-header__project .rf-run {
+    height: 28px;
+    padding-inline: 7px;
   }
   .rf-header .rf-project-save {
     height: 28px;
@@ -687,6 +723,12 @@ body {
   }
 }
 @media (min-width: 600px) and (max-width: 693px) {
+  .rf-process:has(.rf-stop) .rf-livepill {
+    padding-inline: 6px;
+  }
+  .rf-header .rf-process .rf-stop {
+    padding-inline: 5px;
+  }
   .rf-header__project {
     gap: 5px;
     padding-left: 2px;
@@ -2452,11 +2494,11 @@ body {
 button.rf-status__item {
   cursor: pointer;
 }
-button.rf-status__item:not(:disabled):hover {
+button.rf-status__item:not(:disabled, [aria-disabled="true"]):hover {
   background: var(--rf-hover);
   color: var(--rf-text);
 }
-button.rf-status__item:disabled {
+button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   cursor: not-allowed;
   color: var(--rf-disabled);
 }
@@ -2510,28 +2552,46 @@ button.rf-status__item:disabled {
 .rf-status__badge:has(+ :popover-open)::after {
   transform: translateY(-1px) rotate(135deg);
 }
+.rf-status__download {
+  position: relative;
+  display: flex;
+  flex: none;
+  margin-inline: 4px 12px;
+}
 .rf-status__export {
   height: 22px;
   gap: 5px;
   padding-inline: 6px;
-  margin-inline: 4px 12px;
   border: 1px solid var(--rf-line-strong);
   border-radius: var(--rf-r-xs);
   font-weight: 550;
 }
-.rf-status__export:has(+ .rf-status__export-help) {
-  margin-right: 8px;
-}
 .rf-status__export-help {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 8px);
+  left: 50%;
   white-space: nowrap;
-  margin-right: 12px;
+  translate: -50% 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rf-line-strong);
+  border-radius: var(--rf-r-sm);
+  color: var(--rf-text);
+  background: var(--rf-pop);
+  box-shadow: var(--rf-shadow-toast);
+  font: 480 12px / 16px var(--rf-font-sans);
 }
-.rf-status__export:enabled {
+.rf-status__export-help::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 -10px;
+}
+.rf-status__export:enabled:not([aria-disabled]) {
   color: var(--rf-text);
   background: var(--rf-hover);
   border-color: var(--rf-control-line);
 }
-.rf-status__export:enabled svg {
+.rf-status__export:enabled:not([aria-disabled]) svg {
   color: var(--rf-accent);
 }
 .rf-browser-details {
@@ -2661,11 +2721,8 @@ button.rf-status__item:disabled {
   .rf-status__item {
     padding-inline: 5px;
   }
-  .rf-status__export {
+  .rf-status__download {
     margin-inline: 0 4px;
-  }
-  .rf-status__export-help {
-    margin-right: 6px;
   }
 }
 @media (max-width: 590px) {
@@ -2674,7 +2731,6 @@ button.rf-status__item:disabled {
   }
 }
 @media (max-width: 515px) {
-  .rf-status__export-help,
   .rf-status__scope {
     display: none;
   }
@@ -2797,6 +2853,9 @@ button.rf-status__item:disabled {
   border-radius: var(--rf-r);
   box-shadow: var(--rf-shadow-toast);
   animation: rf-rise 0.2s var(--rf-ease) both;
+}
+.rf-statusbar:has(.rf-status__export-help:not([hidden])) ~ .rf-toast {
+  bottom: calc(var(--rf-status-h) + 52px);
 }
 .rf-toast[data-tone="success"] {
   border-color: rgba(199, 240, 90, 0.4);

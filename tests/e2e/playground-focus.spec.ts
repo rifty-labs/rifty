@@ -763,17 +763,31 @@ test('the footer states the export prerequisite once and keeps the storage warni
   const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 1200 });
   expect.soft(await exportStatus.innerText()).toBe('Export');
-  const reason = footer.getByText('Stop project first', { exact: true });
+  const reason = footer.getByText('Stop the project to export.', { exact: true });
   await expect(reason).toHaveCount(1);
-  await expect(exportStatus).toHaveAccessibleDescription('Stop project first');
+  await expect(reason).toBeHidden();
+  await expect(exportStatus).toHaveAccessibleDescription('Stop the project to export.');
   const inactive = await exportStatus.evaluate((el) => getComputedStyle(el).color);
-  await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(exportStatus).toBeFocused();
+  await expect(reason).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Escape');
+  await expect(reason).toBeHidden();
+  await expect(exportStatus).toBeFocused();
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE');
+  expect(downloads).toEqual([]);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,
   );
   await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
   await expect(reason).toHaveCount(0);
+  await expect(exportStatus).toHaveAttribute('title', /Download/);
   await expect(exportStatus).not.toHaveCSS('color', inactive, { timeout: 1000 });
 });
 

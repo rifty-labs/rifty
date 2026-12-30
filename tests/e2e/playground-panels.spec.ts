@@ -365,13 +365,16 @@ test('the project prompt explains how to enter commands without changing termina
       .filter({ hasText: /^>\s*$/u })
       .last()
       .boundingBox())!;
+    const last = (await term.locator('.xterm-rows > div').last().boundingBox())!;
     const box = (await note.boundingBox())!;
-    expect(Math.abs(prompt.y + prompt.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
+    expect(Math.abs(prompt.y - box.y)).toBeLessThan(2);
+    expect(Math.abs(last.y + last.height - box.y - box.height)).toBeLessThan(2);
     expect.soft(box.x).toBeCloseTo(prompt.x, 0);
     const surface = await note.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect.soft(surface).toBe('rgb(23, 26, 33)');
     expect(box.x + box.width).toBeLessThanOrEqual(prompt.x + prompt.width);
     const key = (await note.locator('kbd').boundingBox())!;
+    expect(Math.abs(last.y + last.height / 2 - key.y - key.height / 2)).toBeLessThan(2);
     expect.soft(key.x - prompt.x).toBeGreaterThan(prompt.width / 2);
     const rule = await note.evaluate((el) => getComputedStyle(el, '::before').height);
     expect.soft(rule).toBe('1px');
@@ -393,6 +396,15 @@ test('the project prompt explains how to enter commands without changing termina
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// refresh\n');
   await expect(term).toContainText('hmr update', { timeout: 30000 });
+  await aligned();
+  const height = () => term.evaluate((el) => el.clientHeight);
+  const initial = await height();
+  await page.getByRole('button', { name: 'Maximize terminal' }).click();
+  await expect.poll(height).toBeGreaterThan(initial * 2);
+  await aligned();
+  await page.getByRole('button', { name: 'Restore terminal layout' }).click();
+  await expect.poll(height).toBe(initial);
+  await aligned();
   await page.setViewportSize({ width: 800, height: 768 });
   await aligned();
   await openShellTerminal(page);
@@ -775,6 +787,9 @@ test('project controls stay together and leave a clear gap before workspace sear
   await expect(state).toContainText('LIVE', { timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   const stop = header.getByRole('button', { name: 'Stop project process' });
+  const paint = (el: Element) => getComputedStyle(el).backgroundColor;
+  expect.soft(await stop.evaluate(paint)).not.toBe('rgba(0, 0, 0, 0)');
+  expect.soft(await stop.evaluate(paint)).not.toBe(await state.evaluate(paint));
   for (const width of [620, 720, 800, 1024, 1184, 1280, 1440]) {
     await page.setViewportSize({ width, height: 760 });
     const button = (await stop.boundingBox())!;
@@ -791,7 +806,7 @@ test('project controls stay together and leave a clear gap before workspace sear
       const view = (await header.locator('.rf-views').boundingBox())!;
       expect.soft(search.x - button.x - button.width).toBeGreaterThanOrEqual(32);
       expect.soft(view.x - search.x - search.width).toBeGreaterThanOrEqual(28);
-      expect.soft(Math.abs(search.x + search.width / 2 - width / 2)).toBeLessThanOrEqual(42);
+      expect.soft(Math.abs(search.x + search.width / 2 - width / 2)).toBeLessThan(10);
     }
   }
 });

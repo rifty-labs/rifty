@@ -378,7 +378,7 @@ export interface RiftyTerminalOptions {
    * fresh terminal instance reprints it.
    */
   banner?: string;
-  /** Optional host decoration following the empty input prompt. */
+  /** Host decoration spanning the empty input prompt and blank rows below it. */
   promptHint?: HTMLElement;
   /** Called when xterm scrolls the viewport. */
   onViewportChange?(line: number): void;
