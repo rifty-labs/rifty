@@ -160,7 +160,9 @@ test('Split keeps the view switch, restores the tree and leaves the running page
   const preview = group.getByRole('button', { name: 'Show preview' });
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   const anchor = (await bounds(group)).right;
+  const switcher = await split.elementHandle();
   await split.press('Enter');
+  expect(await switcher.evaluate((el) => el.isConnected)).toBe(true);
   await expect(split).toHaveAttribute('aria-pressed', 'true');
   await expect(split).toBeFocused();
   expect((await bounds(group)).right).toBeCloseTo(anchor, 0);
@@ -239,6 +241,24 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await expect.poll(height).toBeGreaterThan(manual);
   await expect.poll(output).toContain('[cli] package report');
   expect(await output()).toContain(done);
+});
+
+test('keyboard navigation stays on the tablet view switch when the page replaces the editor', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const group = page.getByRole('group', { name: 'Workspace view' });
+  for (const label of ['Split editor and preview', 'Show preview', 'Show editor']) {
+    const control = group.getByRole('button', { name: label, exact: true });
+    const initial = await control.elementHandle();
+    await control.press('Space');
+    await expect(control).toHaveAttribute('aria-pressed', 'true');
+    expect(await initial.evaluate((el) => el.isConnected && el === document.activeElement)).toBe(
+      true,
+    );
+  }
 });
 
 test('compact status identifies the storage at risk and formats the language name', async ({

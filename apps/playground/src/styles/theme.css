@@ -872,6 +872,11 @@ body {
   .rf-shell .rf-terminal {
     inset-block: 3px;
   }
+  @container (min-height: 180px) {
+    .rf-shell .rf-terminal {
+      inset-block: 6px 4px;
+    }
+  }
 }
 @media (min-width: 600px) and (max-width: 779px) {
   .rf-header {

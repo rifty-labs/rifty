@@ -1497,9 +1497,9 @@ export function App(props: AppProps) {
     })().catch((error: unknown) => console.error('[playground] close failed', error));
   });
 
+  const showViews = createMemo(() => hasPreview() && layout.mode() !== 'terminal');
   const views = () =>
-    hasPreview() &&
-    layout.mode() !== 'terminal' && (
+    showViews() && (
       <WorkspaceViews
         layout={layout}
         focusEditor={() => (editorApi ?? document.getElementById('rf-editor'))?.focus()}
