@@ -150,12 +150,12 @@ describe('image analysis table', () => {
     );
   });
 
-  it('throws main’s compile error for a `}` that would close the wrapper, at an image path a record of other bytes names', () => {
+  it('throws V8’s compile error for a `}` that would close the wrapper, at an image path a record of other bytes names', () => {
     const path = `${ROOT}/a.js`;
     // Compiled inside the wrapper unchecked, its third line would run outside the module function.
     const files = { [path]: 'globalThis.__riftyRan = 1;\n}\nglobalThis.__riftyRan = 2;\n{\n' };
     const own = load(files, undefined, path).value;
-    expect(own).toMatch(/^ModuleLoadError: Failed to compile CJS module \/img\/lib\/a\.js: /);
+    expect(own).toBe("SyntaxError: Unexpected token '}'");
     const table = line([path, encode(TEXT), RECORD]);
     expect(load(files, table, path).value).toBe(own);
     expect(Reflect.get(globalThis, '__riftyRan')).toBeUndefined();

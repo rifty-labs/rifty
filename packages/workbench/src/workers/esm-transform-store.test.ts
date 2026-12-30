@@ -151,7 +151,7 @@ describe('ESM transform store (ADR-0631)', () => {
   it('a module that fails to transform throws as main, every time; nothing is stored', async () => {
     const data = { files: at(P, program()), entries: [`${P}/bad.mjs`, `${P}/throws.mjs`] };
     const main = await child(data);
-    expect(main[0]).toMatchObject({ message: expect.stringMatching(/Failed to parse ESM source/) });
+    expect(main[0]).toMatchObject({ message: expect.stringMatching(/^Unexpected /) });
     expect(main[1]).toMatchObject({ message: 'boom on line 3' });
     const o = owner();
     expect(await o.child(data)).toEqual(main);

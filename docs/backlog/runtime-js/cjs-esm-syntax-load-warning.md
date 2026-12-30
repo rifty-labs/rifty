@@ -19,6 +19,6 @@ Found by PR #440 (2026-11-24), outside its boundary
 Same for a typeless `.js` with ESM syntax under `node --no-require-module`; emitted on every such
 `require` (two requires → two warnings, the hint once). rifty: the isolate guest's stderr is empty
 (`runCode`, 2026-11-24); no source in `packages/*/src` contains the text (code read for the browser hosts).
-Neighbour: `module-compile-error-node-syntax-error` (the error itself). Compat ⚠️ isolate-host.md
+Compat ⚠️ isolate-host.md
 "`require()` of an ES module" row. Owner: runtime-js module loader; trigger: a user request or the
 compile-error unit's fix.

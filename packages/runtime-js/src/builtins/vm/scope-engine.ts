@@ -16,20 +16,14 @@ import { coverage } from '../../module-loader/coverage-edits.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
-import {
-  MAIN_HEAD_LENGTH,
-  functionHead,
-  mainFunction,
-  readArguments,
-  unknownBody,
-} from './compile-function.ts';
+import { MAIN_HEAD_LENGTH, mainFunction, readArguments } from './compile-function.ts';
 import {
   type ContextSource,
   rewriteContextFunction,
   rewriteContextScript,
   rewriteIndirectEval,
 } from './context-source.ts';
-import { checkSyntax, unknownSyntax } from './context-syntax.ts';
+import { checkSyntax, functionHead, unknownBody, unknownSyntax } from './context-syntax.ts';
 import { IMPORT, PREFIX, originalMessage, originalText } from './context-text.ts';
 import { type Importer, importer } from './import-callback.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';

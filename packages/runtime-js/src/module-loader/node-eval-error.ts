@@ -6,8 +6,8 @@ import {
 } from '../builtins/fatal-report.ts';
 import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
+import { nodeOptionsFile } from '../internal/node-options/index.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
-import { placeOf } from './source-place.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
 export type NodeEvalName = '[eval]' | '[stdin]' | '[worker eval]';
@@ -41,6 +41,15 @@ function sourceOffset(source: string, line: number, column: number): number | nu
 const CALLED_BY_LOOP =
   /^\s+at (?:(?:Timeout|Immediate)\.|runTicks \(|.*\/builtins\/timers\.[cm]?[jt]s:\d+:\d+\)?$)/mu;
 
+/** None where the syntax file did not come: the program's error is told without its place. */
+function scriptPlace(name: string, source: string, words: string) {
+  try {
+    return nodeOptionsFile().sourceSyntax.placeOf(name, source, 'script', words);
+  } catch {
+    return null;
+  }
+}
+
 /** What Node writes above the `stack` of an error of `-e`'s (stdin's) code, where the report cannot. */
 export function projectNodeEvalError(
   error: unknown,
@@ -67,7 +76,7 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const place = placeOf(name, source, 'script', error.message);
+    const place = scriptPlace(name, source, error.message);
     if (place !== null) {
       const head = refusal === undefined ? place.head : `${place.head.slice(0, -1)}${refusal}\n\n`;
       error.stack = `${head}${firstLine}`;

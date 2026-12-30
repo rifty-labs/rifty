@@ -7,9 +7,9 @@ import {
   installMark,
   parseNotingAsync,
 } from './async-context-rewrite.ts';
-import { ModuleLoadError } from './errors.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
+import { syntaxGap } from './source-error.ts';
 
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;
@@ -85,12 +85,7 @@ function compileRouted(
       sourceType: 'script',
     }));
   } catch (error) {
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      baseId,
-      `Failed to parse Function constructor body for ${baseId}: ${(error as Error).message}`,
-      baseId,
-    );
+    throw syntaxGap(baseId, error as Error);
   }
   let helper = '__riftyDynamicImport';
   for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;

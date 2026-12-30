@@ -202,10 +202,8 @@ export function outcomeToken(error: unknown, value?: unknown): string {
   if (missing) return `missing:${missing[1]}`;
   const thrown = message.match(/^(\w+)-fail$/);
   if (thrown) return `throw:${thrown[1]}`;
-  const nodeSyntax = message.match(/Unexpected identifier '(\w)\1'/);
-  if (nodeSyntax) return `syntax:${nodeSyntax[1]}`;
-  const riftySyntax = message.match(/Failed to parse ESM source for \/work\/(\w+)\./);
-  if (riftySyntax) return `syntax:${riftySyntax[1]}`;
+  const syntax = message.match(/Unexpected identifier '(\w)\1'/);
+  if (syntax) return `syntax:${syntax[1]}`;
   if (typeof e?.code === 'string' && e.code.startsWith('ERR_REQUIRE')) return e.code;
   // No spaces: a cell's answer is its tokens joined by spaces.
   return `other:${String(e?.code ?? e?.name)}:${message.slice(0, 80).replace(/\s+/g, '_')}`;

@@ -82,10 +82,9 @@ import {
   isTextFile,
   isTypeScriptFile,
   moduleKey,
-  nodeExtname,
   safeEndsWith,
 } from './resolved-module-read.ts';
-import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
+import { detectJavaScriptKind } from './resolver-profile.ts';
 import { type ResolvedModule, createResolver } from './resolver.ts';
 import { rewriteScript } from './script-rewrite.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
@@ -272,13 +271,10 @@ function createModuleLoaderCore(
       return true;
     },
     readTypeScript: (source, id, format) => compiledTypeScript(source, id, format, typeScript),
-    isEsmText: (text, module) => {
+    isEsmText: (text) => {
       const known = detected?.source === text ? detected.kind : undefined;
       detected = undefined;
-      if ((known ?? detectJavaScriptKind(undefined, text, true)) === 'esm') return true;
-      // A main broken past its module syntax: `import` refuses its extension before it reads the text.
-      if (module !== markedMain || mainId === undefined) return false;
-      return !['.js', ''].includes(nodeExtname(mainId)) && isBrokenEsModule(text);
+      return (known ?? detectJavaScriptKind(undefined, text, true)) === 'esm';
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
     registerHooks: (given) => hooks.loading.register(given),

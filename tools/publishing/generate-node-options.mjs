@@ -7,7 +7,13 @@ await generateHostScript({
   name: 'node-options.js',
   entry: 'internal/node-options/options.ts',
   exported: 'nodeOptions',
-  host: { '@riftydev/io': ['primordials'] },
+  host: {
+    '@riftydev/io': ['primordials', 'NotImplementedError'],
+    acorn: ['Parser', 'getLineInfo', 'parse', 'tokTypes', 'tokenizer'],
+    '../../internal/host-function.ts': ['HostFunction'],
+  },
+  // Pure functions of a text: `vm-engine.js` has its own.
+  copies: ['../../builtins/vm/context-syntax.ts', '../../builtins/vm/context-text.ts'],
   assetUrl: 'nodeOptionsAssetUrl',
   sourceURL: 'node:internal/options',
   generator: 'generate-node-options.mjs',

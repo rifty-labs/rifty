@@ -60,7 +60,7 @@ export const rec = (id, v) => { rows.push(id + ' ' + show(v)); };
 export const err = (id, e, named) => {
   let m = e instanceof Error ? e.constructor.name + ': ' + String(e.message).split('\\n')[0] : 'non-error ' + String(e);
   // A module rifty cannot compile: its path differs per host.
-  m = m.replace(/^(ModuleLoadError: Failed to wrap transformed ESM body for )\\S+(: )/, '$1<module>$2');
+  m = m.replace(/^(NotImplementedError: Not implemented: module-loader.syntax .)\\S+(: )/, '$1<module>$2');
   if (named) m = m.replace(/^(ReferenceError: Cannot access ')[^']*(' before initialization)$/, '$1<import>$2').replace(/^(TypeError: ).+?( is not a (?:function|constructor))$/, '$1<callee>$2');
   rows.push(id + ' !' + m);
 };

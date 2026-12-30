@@ -18,7 +18,9 @@ describe('CJS file start as Node reads it', () => {
     const loader = createModuleLoader(vfs);
     expect(loader.require('./bom.js', '/app/main.js')).toEqual({ ok: true });
     expect(loader.require('./close.js', '/app/main.js')).toEqual({ ok: true });
-    expect(() => loader.require('./bom-bang.js', '/app/main.js')).toThrow(/\/app\/bom-bang\.js/u);
+    expect(() => loader.require('./bom-bang.js', '/app/main.js')).toThrow(
+      expect.objectContaining({ stack: expect.stringMatching(/^\/app\/bom-bang\.js:1\n/) }),
+    );
     expect(Reflect.get(globalThis, '__riftyBomRan')).toBeUndefined();
   });
 });

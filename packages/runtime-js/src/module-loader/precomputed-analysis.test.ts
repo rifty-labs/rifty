@@ -164,7 +164,7 @@ describe('precomputed module analysis', () => {
       return 'no error';
     };
     const own = thrown(createModuleLoader(vfs, { cwd: '/work' }));
-    expect(own).toMatch(/^Failed to compile CJS module \/work\/aw\.cjs: /);
+    expect(own).toBe('await is only valid in async functions and the top level bodies of modules');
     const recorded = createModuleLoader(vfs, {
       cwd: '/work',
       precomputedAnalysis: (b) => (b === bytes ? record : undefined),
@@ -250,7 +250,7 @@ describe('precomputed module analysis', () => {
       precomputedAnalysis: (b) => (b === bytes ? { syntax: 'cjs' } : undefined),
     });
     expect(() => recorded.require('./esm.js', '/work/main.js')).toThrow(
-      /Failed to compile CJS module \/work\/esm\.js/,
+      "Unexpected token 'export'",
     );
   });
 });

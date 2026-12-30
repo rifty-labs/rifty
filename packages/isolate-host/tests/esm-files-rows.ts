@@ -674,17 +674,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'fatal',
-    pin: {
-      owner:
-        'backlog runtime-js/module-compile-error-node-syntax-error; compat process.md "Fatal error stderr bytes"',
-      node: { stdout: '', exitCode: 1, errorLine: "SyntaxError: Unexpected token '='" },
-      guest: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          'ModuleLoadError: Failed to parse ESM source for /workspace/bad.mjs: Unexpected token (1:13) {',
-      },
-    },
   },
   {
     name: 'a missing named export ends the run before any module runs',
@@ -1338,16 +1327,6 @@ for (const key of ['has', 'get']) {
     files: { cli: '\0asm\x01\0\0\0' },
     entry: 'cli',
     compare: 'fatal',
-    pin: {
-      owner: 'backlog runtime-js/module-compile-error-node-syntax-error',
-      node: { stdout: '', exitCode: 1, errorLine: 'SyntaxError: Invalid or unexpected token' },
-      guest: {
-        stdout: '',
-        exitCode: 1,
-        errorLine:
-          'ModuleLoadError: Failed to compile CJS module /workspace/cli: Invalid or unexpected token {',
-      },
-    },
   },
   {
     name: 'extensionless WebAssembly entry in a "type": "module" package',

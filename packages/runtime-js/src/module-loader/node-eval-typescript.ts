@@ -7,7 +7,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { NodeStartupOptions } from '../internal/node-startup-options.ts';
 import { stripModuleTypes } from '../typescript/strip.ts';
 import { parsesAsJavaScriptScript } from './node-eval-error.ts';
-import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
+import { isBrokenEsModule, isWholeEsModule } from './resolver-profile.ts';
 
 export interface NodeEvalProgram {
   readonly source: string;
@@ -50,8 +50,7 @@ export function nodeEvalProgram(
   if (inputType !== undefined || parsesAsJavaScriptScript(source)) return { source, module: false };
   // Node's detection for eval source has no CommonJS wrapper: a script that redeclares `module`
   // or `require` stays one.
-  const isWhole = (text: string) =>
-    esModule && detectJavaScriptKind(undefined, text, true) === 'esm';
+  const isWhole = (text: string) => esModule && isWholeEsModule(text);
   if (isWhole(source)) return { source, module: true };
   if (esModule && isBrokenEsModule(source))
     return { source, module: true, ...(stripTypes && { untried: true }) };

@@ -329,14 +329,15 @@ describe('ESM entries run as in Node (I2; ADR-0557)', () => {
 
 /**
  * Node's report as rifty prints it (process.md "Fatal error stderr bytes"): without the
- * `<file>:<line>` header (JS cannot read V8's message location) and Node's own `node:*`
- * frames, projected as `node-file.test.ts` does. The oracle ran
+ * `<file>:<line>` header but of a file that does not compile (JS cannot read V8's message location)
+ * and Node's own `node:*` frames, projected as `node-file.test.ts` does. The oracle ran
  * under a longer temp path: a string array util.inspect wrapped only for that length is
  * joined again where `/workspace` fits it on one line (80 columns).
  */
 function nodeReport(stderr: string): string {
   const lines = stderr.split('\n');
-  if (/^\/workspace\/\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
+  if (/^\/workspace\/\S+:\d+$/u.test(lines[0] ?? '') && !lines[4]?.startsWith('SyntaxError: '))
+    lines.splice(0, 4);
   return nodeFileExpected({
     stdout: '',
     stderr: lines.join('\n'),
@@ -439,13 +440,6 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     label: 'syntax error in the entry, then in a dependency',
     files: { 'a.js': 'const a = ;\n', 'b.js': "require('./dep')\n", 'dep.js': 'let x = {\n' },
     runs: [['a.js'], ['b.js']],
-    pinned: {
-      owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
-      stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js'\n}\n\nNode.js ${process.version}\n`,
-        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js'\n}\n\nNode.js ${process.version}\n`,
-      ],
-    },
   },
   {
     // Manager 2026-11-22: a regression on the diagnostics branch compiled this silently, exit 0.
@@ -455,12 +449,6 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
         'function a() {\n  console.log("a");\n}}\nconsole.log("top");\nfunction b() {\n  return 1;\n}\n',
     },
     runs: [['brace.js']],
-    pinned: {
-      owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
-      stderr: [
-        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js'\n}\n\nNode.js ${process.version}\n`,
-      ],
-    },
   },
   {
     // Codec review (manager 2026-11-22): a guest-made NaN/Infinity time or NUL name must

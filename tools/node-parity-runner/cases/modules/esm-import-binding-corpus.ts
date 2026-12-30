@@ -529,7 +529,7 @@ function receiverCases(): CorpusCase[] {
 
 // Seed: the forms the backlog table measured (2026-12-09), `n` read as `x`. Out of this corpus:
 // `arguments` mapping and a namespace member write (module code strictness,
-// `runtime-js/esm-module-code-sloppy-mode`), parse errors (`module-compile-error-node-syntax-error`),
+// `runtime-js/esm-module-code-sloppy-mode`), parse errors (`source-syntax-error.case.ts`),
 // a top-level write's fatal report (isolate-host `esm-files-rows.ts`).
 const SEED_OUT = `const out = (k, fn) => { try { rec('ID.' + k, fn()); } catch (e) { err('ID.' + k, e); } };`;
 const SEED: Readonly<Record<string, string>> = {

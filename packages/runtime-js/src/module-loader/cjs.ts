@@ -31,6 +31,7 @@ import type { RequireResolve } from './require-resolve.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 import { rewriteScript } from './script-rewrite.ts';
+import { cjsSyntaxError } from './source-error.ts';
 
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
@@ -106,25 +107,6 @@ export type CjsRequire = ((specifier: string) => unknown) & {
   extensions: CjsExtensions;
   main: CjsModule | undefined;
 };
-
-function snippetForSource(source: string, stack: string): string {
-  const m = /<anonymous>:(\d+):(\d+)/.exec(stack);
-  if (!m) return '';
-  const srcLine = Number(m[1]) - 2;
-  const lines = source.split('\n');
-  if (srcLine < 1 || srcLine > lines.length) return '';
-  const start = Math.max(0, srcLine - 3);
-  const end = Math.min(lines.length, srcLine + 2);
-  const numbered = lines
-    .slice(start, end)
-    .map((l, i) => {
-      const n = start + i + 1;
-      const marker = n === srcLine ? '>> ' : '   ';
-      return `${marker}${String(n).padStart(5, ' ')} | ${l.length > 200 ? `${l.slice(0, 200)}…` : l}`;
-    })
-    .join('\n');
-  return `\nNear line ${srcLine}:\n${numbered}`;
-}
 
 // `eval`: its literal text may spell `import` with an escape.
 const routingToken = /\b(?:Function|import|eval)\b/;
@@ -210,12 +192,12 @@ export function compiledCjs(
 
   // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
   const known = deps.precomputedCjs?.(sourceText);
-  const analysis = known ?? analyzeCjsSource(sourceText, filename);
-  const { helpers } = analysis;
-  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis, filename);
-  installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
+    const analysis = known ?? analyzeCjsSource(sourceText, filename);
+    const { helpers } = analysis;
+    const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis, filename);
+    installMark(sourceText, analysis.edits);
     fn = compileCjsFactory(
       helpers,
       source,
@@ -229,15 +211,7 @@ export function compiledCjs(
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),
     ) as CjsFactory;
   } catch (error) {
-    // `new Function` SyntaxError has no file context — surface a directed
-    // error naming the module (mirrors the ESM path in esm.ts).
-    const message = (error as Error).message ?? String(error);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      filename,
-      `Failed to compile CJS module ${filename}: ${message}${snippetForSource(sourceText, (error as Error).stack ?? '')}`,
-      filename,
-    );
+    throw cjsSyntaxError(error, sourceText, filename);
   }
 
   keepSourceMap(filename, sourceText, moduleObject);
