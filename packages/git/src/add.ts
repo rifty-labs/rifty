@@ -18,6 +18,58 @@ interface Repo {
   readonly cache: object;
 }
 
+/** A pathspec git refuses before it stages anything. */
+export class AddRefusal extends Error {
+  override readonly name = 'AddRefusal';
+  constructor(
+    readonly pathspec: string,
+    readonly submodule?: string,
+  ) {
+    super(
+      submodule === undefined
+        ? `pathspec '${pathspec}' is beyond a symbolic link`
+        : `Pathspec '${pathspec}' is in submodule '${submodule}'`,
+    );
+  }
+}
+
+async function indexModes(fs: GitFs, gitdir: string, cache: object): Promise<Map<string, number>> {
+  const index = new Map<string, number>();
+  await GitIndexManager.acquire(
+    { fs: new FileSystem(fs), gitdir, cache, allowUnmerged: true },
+    async (stage) => {
+      // Of a conflict the mode of ours counts, else of the first side there is.
+      for (const entry of stage.entries) index.set(entry.path, (entry.stages[2] ?? entry).mode);
+    },
+  );
+  return index;
+}
+
+/** As git, every path is asked before one is staged: beyond a link, then inside a submodule. */
+export async function assertAddable(
+  fs: GitFs,
+  dir: string,
+  specs: readonly string[],
+  index?: ReadonlyMap<string, number>,
+): Promise<void> {
+  const paths = specs.map((spec) => (spec === '.' ? '.' : normalizePath(spec)));
+  for (const [at, path] of paths.entries()) {
+    let parent = dir;
+    for (const part of path.split('/').slice(0, -1)) {
+      parent = joinPath(parent, part);
+      const entry = await fs.promises.lstat(parent).catch(absentOnProbe);
+      if (!entry) break;
+      if (entry.isSymbolicLink()) throw new AddRefusal(specs[at] as string);
+    }
+  }
+  const modes = index ?? (await indexModes(fs, await gitdirOf(fs, dir), {}));
+  const gitlinks = [...modes].filter(([, mode]) => mode === 0o160000).map(([path]) => path);
+  for (const [at, path] of paths.entries()) {
+    const submodule = gitlinks.find((gitlink) => path.startsWith(`${gitlink}/`));
+    if (submodule !== undefined) throw new AddRefusal(specs[at] as string, submodule);
+  }
+}
+
 // isomorphic-git reads the rules otherwise than git: they are asked here, and it is told to add.
 export async function addPaths(
   fs: GitFs,
@@ -28,14 +80,8 @@ export async function addPaths(
   const repo: Repo = { fs, dir, cache: {} };
   const gitdir = await gitdirOf(fs, dir);
   const track = await tracksFileMode(fs, dir);
-  const index = new Map<string, number>();
-  await GitIndexManager.acquire(
-    { fs: new FileSystem(fs), gitdir, cache: repo.cache, allowUnmerged: true },
-    async (stage) => {
-      // Of a conflict the mode of ours counts, else of the first side there is.
-      for (const entry of stage.entries) index.set(entry.path, (entry.stages[2] ?? entry).mode);
-    },
-  );
+  const index = await indexModes(fs, gitdir, repo.cache);
+  await assertAddable(fs, dir, specs, index);
   const rules = new IgnoreRules({ fs, dir, gitdir });
   const directories = new Set([...index.keys()].flatMap(parentsOf));
   const [gone, there] = [new Set<string>(), new Set<string>()];
@@ -45,13 +91,6 @@ export async function addPaths(
     if (filepath.startsWith('/') || parts.includes('..'))
       throw new Error(`invalid git path '${spec}'`);
     if (parts.includes('.git')) continue;
-    let parent = dir;
-    for (const part of parts.slice(0, -1)) {
-      parent = joinPath(parent, part);
-      const entry = await fs.promises.lstat(parent).catch(absentOnProbe);
-      if (!entry) break;
-      if (entry.isSymbolicLink()) throw new Error(`pathspec '${spec}' is beyond a symbolic link`);
-    }
     const entry = await fs.promises.lstat(joinPath(dir, filepath)).catch(absentOnProbe);
     // The index may have a directory that is gone.
     if (directories.has(filepath) || (entry !== false && entry.isDirectory())) {

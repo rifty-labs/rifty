@@ -1,5 +1,6 @@
 /** Paths that git may read as patterns. */
 import {
+  AddRefusal,
   type BracketPath,
   type PathPicker,
   type makeGit,
@@ -11,6 +12,7 @@ import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
+import { GitUsageError } from './_git-options.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
 import { escapeRegExp } from './_shared.ts';
 
@@ -69,6 +71,15 @@ export async function assertOnlyNamed(
     if (other)
       throw new NotImplementedError(`git.${verb}.glob-pathspec`, `${each} is also ${other}`);
   }
+}
+
+/** What git refuses before `add` stages any of `paths`, named as typed. */
+export async function assertAddable(g: Git, typed: readonly string[], paths: readonly string[]) {
+  await g.assertAddable(paths).catch((error: unknown) => {
+    if (!(error instanceof AddRefusal)) throw error;
+    const as = new AddRefusal(typed[paths.indexOf(error.pathspec)] ?? '', error.submodule);
+    throw new GitUsageError(as.message, 128);
+  });
 }
 
 /** The first of its names with brackets. The directory the command runs in may have some too, and is no pattern. */

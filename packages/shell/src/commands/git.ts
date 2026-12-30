@@ -56,6 +56,7 @@ import {
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
 import {
+  assertAddable,
   assertNoPattern,
   assertOnlyNamed,
   assertRepoPaths,
@@ -319,6 +320,7 @@ async function doAdd(
     await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
       disk: plan.force ? 'ignored' : true,
     });
+    await assertAddable(g, plan.pathspecs, pathspecs);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -381,12 +383,8 @@ async function doAdd(
       !plan.update &&
       (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))),
   );
-  if (others.length > 0) {
-    await g.add(
-      others.map(({ spec }) => spec),
-      { force: plan.force },
-    );
-  }
+  const named = others.map(({ spec }) => spec);
+  if (named.length > 0) await g.add(named, { force: plan.force });
   if (ignored.length === 0) return 0;
   ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
   ctx.stderr.write(`${[...new Set(ignored)].sort().join('\n')}\n`);
