@@ -26,7 +26,7 @@ export interface RiftyProviderProps {
   project: ProjectDefinition<PreviewHandle>;
   /** Optional local display of untrusted terminal output when startup fails. */
   onStartupFailureOutput?: (output: string) => void;
-  /** `false` opens files only: no install, dev server, terminal or preview. Default `true`. */
+  /** `false` opens files only: no dev server, terminal or preview. Opening may still install packages. Default `true`. */
   run?: boolean;
   children: ReactNode;
 }

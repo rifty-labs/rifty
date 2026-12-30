@@ -30,7 +30,7 @@ async function failedStartup(page) {
   await expect(page.locator('.xterm,iframe')).toHaveCount(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await button(alert, 'Edit files').click();
-  // Files only: no install, no dev server, no preview.
+  // Files only: no terminal, no preview.
   await expect(page.getByRole('region', { name: 'Project files' })).toBeVisible({
     timeout: 60_000,
   });
