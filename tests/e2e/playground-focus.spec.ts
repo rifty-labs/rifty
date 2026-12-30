@@ -809,6 +809,7 @@ test('the footer states the export prerequisite once and keeps the storage warni
   await expect(reason).toBeHidden();
   await expect(exportStatus).toHaveAccessibleDescription('Stop the project to export.');
   const inactive = await exportStatus.evaluate((el) => getComputedStyle(el).color);
+  const lockedIcon = await exportStatus.locator('svg path').getAttribute('d');
   const downloads: string[] = [];
   page.on('download', (download) => downloads.push(download.suggestedFilename()));
   await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
@@ -829,6 +830,7 @@ test('the footer states the export prerequisite once and keeps the storage warni
   await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
   await expect(reason).toHaveCount(0);
   await expect(exportStatus).toHaveAttribute('title', /Download/);
+  expect(await exportStatus.locator('svg path').getAttribute('d')).not.toBe(lockedIcon);
   await expect(exportStatus).not.toHaveCSS('color', inactive, { timeout: 1000 });
 });
 

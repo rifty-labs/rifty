@@ -20,18 +20,19 @@ test('shell help names the New terminal action and fits alongside the running pa
   const trigger = help.locator('summary');
   const action = page.getByRole('button', { name: 'New terminal', exact: true });
   for (const width of [1280, 1024, 800, 620]) {
+    const label = width === 800 ? 'Terminal' : 'New terminal';
     await page.setViewportSize({ width, height: 760 });
-    await expect(action).toHaveText('New terminal', { useInnerText: true });
+    await expect(action).toHaveText(label, { useInnerText: true });
     await trigger.click();
     const body = help.locator('.rf-terminal-modehint__body');
     await expect
-      .soft(body.getByText('New terminal', { exact: true }))
+      .soft(body.locator('.rf-terminal-modehint__named strong'))
       .toBeVisible({ timeout: 600 });
     await expect
-      .soft(body.getByText('New terminal', { exact: true }).locator('svg'))
+      .soft(body.locator('.rf-terminal-modehint__named strong').locator('svg'))
       .toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
-    await expect(body).toContainText('Choose New terminal', { useInnerText: true });
+    await expect(body).toContainText(`Choose ${label}`, { useInnerText: true });
     const instruction = body.locator('.rf-terminal-modehint__named');
     const line = await instruction.evaluate((el) => {
       const word = document.createRange();
@@ -54,7 +55,7 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
   await hint.locator('summary').click();
   for (const [width, named] of [
-    [1280, false],
+    [1280, true],
     [720, true],
     [390, false],
     [1620, true],
@@ -341,7 +342,7 @@ test('external preview uses one line beside all four files with or without chat'
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
     }
     const caption = open.locator(':scope > span:visible');
-    expect.soft(await caption.innerText()).toBe(width < 700 ? 'Preview' : 'Preview in new tab');
+    expect.soft(await caption.innerText()).toBe(width < 700 ? 'in new tab' : 'Preview in new tab');
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const lines = await caption.evaluate((node) => {
       const label = document.createRange();
@@ -647,6 +648,16 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   await page.evaluate(() => document.fonts.ready);
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const chat = header.getByRole('button', { name: '+chat' });
+  for (const width of [720, 760, 800, 860, 940]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const element of ['.rf-process', '.rf-cmdbar']) {
+      const box = (await header.locator(element).boundingBox())!;
+      expect
+        .soft(Math.abs(box.x + box.width / 2 - width / 2), `${element} at ${width}`)
+        .toBeLessThan(8);
+    }
+  }
+  await page.setViewportSize({ width: 800, height: 760 });
   const before = (await stop.boundingBox())!;
   const chip = (await header.locator('.rf-chip').boundingBox())!;
   const git = (await header.getByRole('button', { name: 'Show Git panel' }).boundingBox())!;
@@ -736,7 +747,12 @@ test('desktop search keeps its position and wording when Save appears', async ({
   await bootProjectFiles(page);
   const search = page.locator('[data-action=open-palette]');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const stop = page.getByRole('button', { name: 'Stop project process' });
+  const title = page.locator('.rf-chip__name');
   const before = await search.boundingBox();
+  const processPosition = await stop.boundingBox();
+  const namePosition = await title.boundingBox();
   const label = await search.innerText();
   expect.soft(label).toContain('Search all');
   await expect(search).toHaveAccessibleName(/commands, projects, files and starters/);
@@ -746,6 +762,8 @@ test('desktop search keeps its position and wording when Save appears', async ({
   await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
   expect.soft(await search.boundingBox()).toEqual(before);
   expect.soft(await search.innerText()).toEqual(label);
+  expect.soft(await stop.boundingBox()).toEqual(processPosition);
+  expect.soft(await title.boundingBox()).toEqual(namePosition);
   const project = page.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });

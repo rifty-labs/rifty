@@ -102,14 +102,20 @@
   border-top: 1px solid var(--rf-divider);
   padding-top: 12px;
 }
-.rf-ai__settings .rf-ai__instructions {
-  margin-bottom: 4px;
+.rf-ai__settings details:first-of-type {
+  padding-top: 12px;
+  border-top: 1px solid var(--rf-divider);
+}
+.rf-ai__settings details + details {
+  margin-top: -6px;
 }
 .rf-ai .rf-ai__settings summary {
   display: flex;
   align-items: center;
   gap: 6px;
   list-style: none;
+  min-height: 24px;
+  font-weight: 510;
   font-size: 13px;
   color: var(--rf-text-dim);
   line-height: 1.5;
@@ -128,11 +134,17 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.rf-ai__settings p.rf-ai__instructions {
+  line-height: 18px;
+}
 .rf-ai__settings p[role="alert"] {
   color: #f2a3a3;
 }
 .rf-ai__settings textarea {
   font: 12px / 1.5 var(--rf-font-mono);
+}
+.rf-ai__settings input {
+  padding-block: 7px;
 }
 .rf-ai__settings input::placeholder {
   color: var(--rf-placeholder);
@@ -183,7 +195,13 @@
 .rf-ai__limits {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(128px, 1fr);
-  gap: 8px;
+  gap: 12px;
+  & label {
+    font-size: 12.5px;
+  }
+  & input {
+    font-size: 13px;
+  }
 }
 .rf-ai small {
   color: var(--rf-text-faint);

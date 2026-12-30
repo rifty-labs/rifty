@@ -193,7 +193,7 @@ body {
   outline-offset: -2px;
 }
 .rf-header {
-  --rf-search-width: clamp(148px, 100vw - 1072px, 310px);
+  --rf-search-width: clamp(208px, 100vw - 1000px, 310px);
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(0, 1fr);
@@ -305,6 +305,32 @@ body {
 }
 .rf-chip__dot {
   order: -1;
+}
+/* Reserve the action and replace the divider with the unsaved mark on edit. */
+.rf-chip[data-dirty="false"] + .rf-project-save {
+  visibility: hidden;
+}
+@media (max-width: 940px) {
+  .rf-chip[data-dirty="false"] + .rf-project-save {
+    display: none;
+  }
+}
+@media (min-width: 941px) and (max-width: 1199px) {
+  .rf-header:has(.rf-run) .rf-chip[data-dirty="false"] + .rf-project-save {
+    display: none;
+  }
+}
+@media (min-width: 600px) {
+  .rf-header .rf-chip {
+    position: relative;
+  }
+  .rf-header__divider:has(+ .rf-current-project .rf-chip__dot) {
+    visibility: hidden;
+  }
+  .rf-chip__dot {
+    position: absolute;
+    left: -10px;
+  }
 }
 .rf-process {
   flex: none;
@@ -493,6 +519,21 @@ body {
     padding-inline: 7px;
   }
 }
+@media (min-width: 1081px) {
+  .rf-header:has(.rf-run) {
+    --rf-search-width: clamp(192px, 100vw - 1148px, 310px);
+  }
+}
+@media (min-width: 941px) and (max-width: 1340px) {
+  .rf-header .rf-process .rf-run {
+    padding-inline: 6px;
+    font-size: 13px;
+    gap: 3px;
+  }
+  .rf-run__again {
+    display: none;
+  }
+}
 @media (min-width: 941px) and (max-width: 1235px) {
   .rf-process {
     margin-left: 4px;
@@ -502,14 +543,6 @@ body {
   }
   .rf-header .rf-process .rf-stop {
     padding-inline: 6px;
-  }
-  .rf-header .rf-process .rf-run {
-    padding-inline: 6px;
-    font-size: 13px;
-    gap: 3px;
-  }
-  .rf-run__again {
-    display: none;
   }
   .rf-header__actions {
     gap: 6px;
@@ -521,10 +554,6 @@ body {
     container-type: inline-size;
     padding-inline: 6px;
     gap: 5px;
-  }
-  .rf-app:has(.rf-editorarea:is([data-surface="editor"], [data-surface="work"]))
-    .rf-header:has(.rf-views) {
-    grid-template-columns: minmax(0, 1fr) var(--rf-search-width) minmax(max-content, 0.83fr);
   }
 }
 @media (max-width: 940px) {
@@ -689,6 +718,11 @@ body {
     inset-block: 4px 0;
   }
   @container (min-height: 180px) {
+    .rf-console__head,
+    .rf-console__pane {
+      --rf-consolehead-h: 36px;
+      --rf-control-h: 30px;
+    }
     .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
       inset-block: 6px 4px;
     }
@@ -723,9 +757,6 @@ body {
     grid-template-rows: 34px 32px;
     grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 484px, 308px) minmax(0, 1fr);
   }
-  .rf-header[data-tools="true"]:has(.rf-views[data-split]) {
-    grid-template-columns: minmax(0, 1fr) clamp(210px, 100vw - 484px, 308px) minmax(0, 1.4fr);
-  }
   .rf-header .rf-header__actions {
     margin-left: auto;
   }
@@ -737,7 +768,7 @@ body {
   }
   /* Keep room for Save and keep the running project beside its name. */
   .rf-current-project {
-    width: clamp(214px, 50vw - 166px, 260px);
+    width: max(201px, 50vw - 162px);
   }
   .rf-process {
     margin-inline: 8px auto;
@@ -754,6 +785,11 @@ body {
   .rf-header .rf-cmdbar__hint,
   .rf-header .rf-cmdbar .rf-kbd {
     display: inline;
+  }
+}
+@media (min-width: 881px) and (max-width: 940px) {
+  .rf-current-project {
+    width: calc(50vw - 176px);
   }
 }
 @media (min-width: 600px) and (max-width: 693px) {
@@ -1290,8 +1326,6 @@ body {
 }
 @container (min-width: 232px) and (max-width: 295px) {
   .rf-scm__row {
-    flex-wrap: nowrap;
-    gap: 18px;
     padding-block: 2px;
   }
   .rf-scm__row + .rf-scm__row {
@@ -1300,7 +1334,6 @@ body {
   .rf-scm__open {
     gap: 8px;
     min-height: 32px;
-    flex-basis: 0;
   }
   .rf-scm__path {
     font-size: 12.5px;
@@ -1324,33 +1357,29 @@ body {
     }
   }
   .rf-scm__actions {
-    grid-template-columns: 60px 44px;
+    grid-template-columns: 56px 44px;
     gap: 14px;
   }
   .rf-scm__action {
     height: 28px;
     font-size: 12.5px;
   }
-  .rf-scm__action:only-child {
-    grid-column: 1 / -1;
-    gap: 5px;
-    & svg {
-      display: block;
-      width: 14px;
-      height: 14px;
-    }
-  }
   .rf-scm__action:first-child {
     font-weight: 560;
     border-color: var(--rf-switch-line);
+  }
+  .rf-scm__action:only-child {
+    grid-column: 1 / -1;
+    gap: 5px;
+    background: transparent;
+    border-color: var(--rf-line-strong);
+    color: var(--rf-text-dim);
+    font-weight: 510;
   }
   .rf-scm__action--discard {
     color: #e4bdc4;
     background: transparent;
     border: 0;
-  }
-  .rf-scm__action:not(:only-child) svg {
-    display: none;
   }
 }
 @container (max-width: 194px) {
@@ -1965,7 +1994,7 @@ body {
 /* The disclosure belongs to the active shell and sits with its panel controls. */
 .rf-terminal-modehint {
   position: absolute;
-  top: calc((var(--rf-consolehead-h) + var(--rf-control-h)) / -2 - var(--rf-session-row, 0px));
+  top: calc((var(--rf-consolehead-h) + var(--rf-control-h)) / -2);
   right: calc(var(--rf-tools-pad) + var(--rf-tools-width) + 9px);
   z-index: 2;
   font: 400 13px / 1.5 var(--rf-font-sans);
@@ -3498,9 +3527,9 @@ button.rf-status__export[aria-disabled="true"] {
 }
 .rf-scratch[data-active="true"] > button:first-of-type:enabled,
 .rf-pcard .rf-pcard__return {
-  background: var(--rf-accent-sel);
+  background: var(--rf-inset);
   border-color: var(--rf-accent-border);
-  color: var(--rf-accent-text-2);
+  color: var(--rf-accent);
   font-weight: 550;
 }
 .rf-scratch[data-active="true"] > button:first-of-type:enabled:hover,

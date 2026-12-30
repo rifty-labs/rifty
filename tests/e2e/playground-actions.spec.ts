@@ -65,7 +65,7 @@ test('the compact port and preview link stay legible with browser details a keyp
       .soft(await port.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
-    expect.soft(await open.innerText()).toMatch(width >= 700 ? /preview in new tab/i : /Preview/);
+    expect.soft(await open.innerText()).toMatch(/:5174.*in new tab/is);
     await expect.soft(open).not.toHaveCSS('box-shadow', 'none', { timeout: 500 });
     await expect.soft(port).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
     const storage = page.locator('[data-storage-badge]');

@@ -207,7 +207,7 @@ test('hover keeps the extension and Close visible without moving the filename or
   );
 });
 
-test('narrow Split keeps the server and shell together and separates controls in a tall terminal', async ({
+test('narrow Split keeps the server, shell and controls on one row as sessions open', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -220,10 +220,14 @@ test('narrow Split keeps the server and shell together and separates controls in
   const tabs = page.getByRole('tablist', { name: 'Console tabs' });
   const server = tabs.getByRole('tab', { name: 'Project', exact: true });
   const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
-  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
-  await add.click();
-  await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
-  for (let i = 0; i < 3; i++) await add.click();
+  await page.evaluate(() => document.fonts.ready);
+  await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 900 });
+  const initial = (await add.boundingBox())!;
+  for (let i = 0; i < 4; i++) {
+    await add.click();
+    await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
+    expect.soft(await add.boundingBox()).toEqual(initial);
+  }
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Terminal 1' });
   const caption = picker.locator('..').locator(':scope > span');
@@ -275,10 +279,16 @@ test('narrow Split keeps the server and shell together and separates controls in
   await handle.press('Shift+ArrowUp');
   const expanded = (await add.boundingBox())!;
   const list = (await picker.boundingBox())!;
-  expect.soft((await tabs.boundingBox())!.y).toBeGreaterThanOrEqual(expanded.y + expanded.height);
-  expect.soft(expanded.x - list.x - list.width).toBeGreaterThanOrEqual(10);
-  await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 700 });
-  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 700 });
+  const strip = (await tabs.boundingBox())!;
+  for (const control of [list, expanded]) {
+    expect.soft(control.y).toBeGreaterThanOrEqual(strip.y);
+    expect.soft(control.y + control.height).toBeLessThanOrEqual(strip.y + strip.height);
+  }
+  expect.soft(strip.height).toBeGreaterThanOrEqual(34);
+  expect.soft(expanded.x).toBe(initial.x);
+  expect.soft(expanded.x - list.x - list.width).toBeGreaterThanOrEqual(6);
+  await expect.soft(caption).toHaveText('5 tabs', { useInnerText: true, timeout: 700 });
+  await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 700 });
   await expect(server).toBeInViewport({ ratio: 0.99 });
   await expect(shell).toBeInViewport({ ratio: 0.99 });
   await handle.press('Home');
@@ -653,6 +663,35 @@ test('in a compact Git panel the first file keeps its actions when another file 
   });
   expect.soft(await undo.boundingBox()).toEqual(position);
   expect.soft(await undo.innerText()).toBe('Unstage');
+});
+
+test('Git gives a long filename the row before placing its actions below', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await openShellTerminal(page);
+  const file = 'preview-toolbar-controls.js';
+  await runTerminalLineSettled(
+    page,
+    `node -e "require('fs').writeFileSync('src/${file}','export default 1')"`,
+    60_000,
+  );
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  const open = page.getByRole('button', { name: `src/${file}`, exact: true });
+  await expect(open).toBeVisible({ timeout: 15_000 });
+  const name = open.getByText(file, { exact: true });
+  const stage = page.getByRole('button', { name: `Stage src/${file}`, exact: true });
+  await page.evaluate(() => document.fonts.ready);
+  for (const action of [stage, page.getByRole('button', { name: `Unstage src/${file}` })]) {
+    await expect(action).toBeVisible({ timeout: 15_000 });
+    const label = (await name.boundingBox())!;
+    expect.soft(label.height).toBeLessThanOrEqual(18);
+    const target = (await action.boundingBox())!;
+    const path = (await open.boundingBox())!;
+    expect.soft(target.y).toBeGreaterThanOrEqual(path.y + path.height + 4);
+    expect.soft(target.x + target.width).toBeLessThanOrEqual(path.x + path.width);
+    await action.click();
+  }
+  await expect(stage).toBeEnabled();
 });
 
 test('Git keeps ten short paths and history visible across both change groups', async ({

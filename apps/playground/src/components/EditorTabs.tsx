@@ -20,7 +20,7 @@ function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }
     >
       <code class="rf-tab-action__port">{props.port !== undefined && `:${props.port}`}</code>
       <span>
-        Preview<span class="rf-tab-action__detail"> in new tab</span>
+        <span class="rf-tab-action__detail">Preview </span>in new tab
       </span>
       <Icon name="external-link" size={14} />
     </button>

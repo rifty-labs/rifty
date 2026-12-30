@@ -21,7 +21,7 @@
   .rf-terminal-tabsbar {
   margin-right: calc(var(--rf-help-width) + 12px);
 }
-@container (max-width: 465px) {
+@container (max-width: 599px) {
   .rf-console__head,
   .rf-console__pane {
     --rf-tool-size: 26px;
@@ -49,9 +49,6 @@
   align-items: center;
   min-width: 0;
   flex: 1;
-}
-.rf-terminal-choices {
-  display: contents;
 }
 .rf-terminal-tab {
   height: 100%;
@@ -135,50 +132,38 @@
 .rf-terminal-tab--problems svg {
   display: none;
 }
-.rf-terminal-action span,
+.rf-terminal-action {
+  margin-left: auto;
+}
+.rf-terminal-action > span,
 .rf-terminal-modehint__named,
 .rf-terminal-tabsbar .rf-switcher__short,
 .rf-terminal-tabsbar .rf-switcher__kind {
   display: none;
 }
-@container (max-width: 545px) {
-  .rf-terminal-tabs:has(> :nth-child(2)) {
-    & .rf-terminal-tab {
-      padding-inline: 7px 3px;
-    }
-    & .rf-terminal-tab__close {
-      width: 19px;
-      margin-left: 3px;
-    }
-    & .rf-terminal-tab__select svg {
-      display: none;
-    }
-    & .rf-terminal-tab__select {
-      gap: 5px;
-    }
-    & .rf-terminal-tab__select::before {
-      content: "";
-      flex: none;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      box-shadow: inset 0 0 0 1px var(--rf-text-faint);
-    }
-    & [data-running="true"] .rf-terminal-tab__select::before {
-      box-shadow: none;
-      background: var(--rf-ok-text);
-    }
-  }
-}
-@container (max-width: 465px) {
+@container (max-width: 599px) {
   .rf-terminal-tab--problems {
-    padding-inline: 0 6px;
+    padding-inline: 0 7px;
+    margin-right: 0;
   }
   .rf-terminal-tab--problems .rf-terminal-tab__select {
     padding-left: 6px;
   }
+  .rf-terminal-tabs .rf-terminal-tab {
+    padding-inline: 5px 1px;
+  }
+  .rf-terminal-tab__close {
+    margin-left: 2px;
+  }
+  .rf-terminal-tab__select {
+    font-size: 12.5px;
+    gap: 4px;
+  }
+  .rf-terminal-tabs .rf-terminal-tab__select svg {
+    width: 14px;
+  }
 }
-@container (max-width: 356px) {
+@container (max-width: 545px) {
   .rf-terminal-tab--problems .rf-terminal-tab__label {
     display: none;
   }
@@ -186,7 +171,11 @@
     display: block;
     fill: none;
     stroke: currentColor;
+    width: 17px;
+    height: 17px;
   }
+}
+@container (max-width: 356px) {
   .rf-terminal-tab__select {
     gap: 4px;
     font-size: 12px;
@@ -195,14 +184,11 @@
   .rf-console__pane {
     --rf-tool-size: 24px;
   }
-  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab {
-    padding-inline: 5px 2px;
-  }
   .rf-terminal-tab--problems:has(.rf-console__badge) svg {
     display: none;
   }
-  .rf-terminal-tab {
-    padding-inline: 4px;
+  .rf-terminal-tabs .rf-terminal-tab {
+    padding-inline: 4px 1px;
   }
 }
 @container (max-width: 310px) {
@@ -225,18 +211,15 @@
   .rf-terminal-tabsbar .rf-switcher svg {
     width: 12px;
   }
-  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab__select {
+  .rf-terminal-tabs .rf-terminal-tab__select {
     gap: 3px;
   }
-  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab__close {
+  .rf-terminal-tabs .rf-terminal-tab__close {
     width: 17px;
     margin-left: 2px;
   }
 }
 @container (min-width: 680px) {
-  .rf-terminal-tabsbar {
-    padding-right: 16px;
-  }
   .rf-terminal-tabsbar .rf-switcher {
     gap: 4px;
     padding-inline: 7px;
@@ -272,122 +255,36 @@
     gap: 4px;
     font: 500 12px / 18px var(--rf-font-sans);
     color: var(--rf-text-dim);
-    & span {
+    & > span {
       display: inline;
     }
   }
 }
+
+/* One row for sessions and tools, even when the console grows taller. */
 @container (min-width: 475px) and (max-width: 679px) {
-  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-modehint__named {
-    display: none;
+  .rf-terminal-tabsbar .rf-switcher {
+    margin-inline: 6px;
+    padding-inline: 4px;
+    height: 24px;
+    box-shadow: none;
+    background: transparent;
+    & svg {
+      width: 13px;
+    }
   }
-  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-modehint__compact {
+  .rf-terminal-tabsbar .rf-switcher__short {
     display: inline;
   }
-  .rf-console__head:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-action {
-    width: var(--rf-tool-size);
-    padding: 0;
+}
+@container (min-width: 475px) and (max-width: 599px) {
+  .rf-console__head .rf-terminal-action {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .rf-terminal-action__label {
+    text-transform: capitalize;
     & span {
-      display: none;
-    }
-  }
-}
-
-@container (min-width: 475px) and (max-width: 545px) and (height < 218px) {
-  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
-    & .rf-console__head,
-    & .rf-console__pane {
-      --rf-tools-pad: 4px;
-      --rf-tool-size: 26px;
-      --rf-help-width: 26px;
-    }
-    & .rf-terminal-modehint summary span {
-      display: none;
-    }
-    & .rf-terminal-tab--problems {
-      padding-inline: 0 7px;
-      margin-right: 0;
-    }
-    & .rf-terminal-tab--problems .rf-terminal-tab__select {
-      padding-left: 6px;
-    }
-    & .rf-terminal-tabs .rf-terminal-tab {
-      padding-inline: 6px 2px;
-    }
-    & .rf-terminal-tab__select {
-      font-size: 12.5px;
-    }
-    & .rf-switcher {
-      margin-inline: 8px;
-      padding-inline: 3px;
-      box-shadow: none;
-      background: transparent;
-    }
-    & .rf-switcher__short {
-      display: inline;
-    }
-    & .rf-terminal-action {
-      width: 24px;
-      height: 24px;
-    }
-  }
-}
-
-/* Make room for actions above the tabs when the console is narrow but tall enough. */
-@container (min-width: 380px) and (max-width: 545px) and (min-height: 218px) {
-  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
-    & .rf-console__head,
-    & .rf-console__pane {
-      --rf-session-row: 38px;
-      --rf-help-width: 62px;
-      --rf-tools-pad: 7px;
-    }
-    & .rf-console__head {
-      height: calc(var(--rf-consolehead-h) + var(--rf-session-row));
-      padding-bottom: var(--rf-session-row);
-      position: relative;
-    }
-    & .rf-terminal-choices {
-      display: flex;
-      position: absolute;
-      inset: calc(var(--rf-consolehead-h) - 1px) 0 auto;
-      height: var(--rf-session-row);
-      border-top: 1px solid var(--rf-divider);
-    }
-    & .rf-terminal-tabs {
-      flex: 1;
-    }
-    & .rf-terminal-tabs .rf-terminal-tab {
-      padding-inline: 12px 7px;
-    }
-    & .rf-terminal-tabs .rf-terminal-tab__close {
-      width: 24px;
-      margin-left: 5px;
-    }
-    & .rf-terminal-tab--problems {
-      padding-inline: 6px 10px;
-      margin-right: 0;
-    }
-    & .rf-switcher {
-      gap: 4px;
-      padding-inline: 7px;
-      margin-inline: 0 12px;
-    }
-    & .rf-terminal-action {
-      gap: 4px;
-      width: auto;
-      margin-left: 3px;
-      padding-inline: 7px;
-      font: 500 12px / 18px var(--rf-font-sans);
-      color: var(--rf-text-dim);
-    }
-    & .rf-terminal-action span,
-    & .rf-terminal-modehint__named,
-    & .rf-terminal-modehint summary span,
-    & .rf-switcher__kind {
-      display: inline;
-    }
-    & .rf-terminal-modehint__compact {
       display: none;
     }
   }

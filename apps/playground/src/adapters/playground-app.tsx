@@ -566,7 +566,9 @@ export function App(props: AppProps) {
   }
 
   const primaryTab = () => sessions().find((tab) => tab.id === bound()?.terminal.projectTabId());
-  const showStop = () => runState() === 'running' && !projectBusy() && !isCli();
+  // A published server can outlive failed readiness. Only the primary run is ours to stop.
+  const showStop = () =>
+    runState() !== 'stopped' && effectiveRunState() === 'running' && !projectBusy() && !isCli();
   const showRun = () => !!primaryTab() && effectiveRunState() === 'stopped' && !projectBusy();
   const cannotRun = () =>
     !showRun() || projectAdmissionBlocked() || primaryTab()?.status !== 'idle';
@@ -1375,8 +1377,8 @@ export function App(props: AppProps) {
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
+    if (previewPorts().length > 0) return 'LIVE';
     if (runState() === 'starting') return 'STARTING';
-    if (previewPorts()[0] !== undefined) return 'LIVE';
     if (runState() === 'running') return 'RUNNING';
     if (isCli() && lastProjectExit() !== undefined) {
       return lastProjectExit() === 0 ? 'COMPLETED' : `EXIT ${lastProjectExit()}`;

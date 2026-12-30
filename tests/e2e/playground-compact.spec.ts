@@ -699,7 +699,7 @@ test('the port follows the preview and the external action names a separate tab'
     await expect(external).toBeInViewport({ ratio: 0.99 });
     await expect
       .soft(external)
-      .toContainText(/:5174.*preview/is, { useInnerText: true, timeout: 1200 });
+      .toContainText(/:5174.*in new tab/is, { useInnerText: true, timeout: 1200 });
   }
 });
 
@@ -769,9 +769,7 @@ test('compact file extensions sit inside names and the new tab action names the 
       .toBeGreaterThanOrEqual(4);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
-      expect
-        .soft(await action.innerText())
-        .toMatch(width >= 700 ? /preview in new tab/i : /:5174.*Preview/s);
+      expect.soft(await action.innerText()).toMatch(/:5174.*in new tab/is);
       expect
         .soft(width - (await bounds(action.locator(':scope > span:visible'))).right)
         .toBeGreaterThanOrEqual(10);

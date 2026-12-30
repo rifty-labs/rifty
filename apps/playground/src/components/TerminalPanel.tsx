@@ -512,7 +512,10 @@ export function TerminalPanel(props: {
           <span class="rf-terminal-modehint__named">
             Choose{' '}
             <strong>
-              <Icon name="plus" size={15} /> New terminal
+              <Icon name="plus" size={15} />
+              <span class="rf-terminal-action__label">
+                <span>New </span>terminal
+              </span>
             </strong>{' '}
             to open a shell while your program keeps running.
           </span>
