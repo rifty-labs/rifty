@@ -55,3 +55,26 @@ it('leaves the next case a default stack after vm/script-assigns-hook', async ()
     riftyStdout: 'string',
   });
 });
+
+it.each([
+  ['the hook', `Error.prepareStackTrace = () => 'mine';`],
+  ['no hook', 'Error.prepareStackTrace = undefined;'],
+  ['the limit', 'Error.stackTraceLimit = 3;'],
+])('names a case that leaves Error changed: %s', async (_, code) => {
+  const { prepareStackTrace, stackTraceLimit } = Error;
+  try {
+    await expect(runCase('leaky', { code })).rejects.toThrow('leaky leaked a shared intrinsic');
+  } finally {
+    Object.assign(Error, { prepareStackTrace, stackTraceLimit });
+  }
+});
+
+it('takes a case that gives the hook back', async () => {
+  const code = `
+    const { prepareStackTrace } = Error;
+    Error.prepareStackTrace = () => 'mine';
+    console.log(new Error().stack);
+    Error.prepareStackTrace = prepareStackTrace;
+  `;
+  expect(await runCase('tidy', { code })).toMatchObject({ match: true, riftyStdout: 'mine' });
+});
