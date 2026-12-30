@@ -108,7 +108,7 @@ export function BottomPanel(props: {
                 setView('problems');
               }}
             >
-              <Icon name="triangle-exclamation-fill" size={15} />
+              <Icon name={problemCount() ? 'triangle-exclamation-fill' : 'list-checks'} size={16} />
               <span class="rf-terminal-tab__label">Problems</span>
               <Show when={problemCount() > 0}>
                 <span class="rf-console__badge" data-testid="problems-count">
@@ -169,7 +169,7 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name="x" size={14} />
+                          <Icon name={isRunning() ? 'square-x' : 'x'} size={14} />
                         </button>
                       </div>
                     )}

@@ -240,4 +240,20 @@ test('the issue tracker keeps navigation, filters and details inside a narrow Sp
   await nav.getByRole('link', { name: 'Settings' }).click();
   await expect(frame.locator('.settings form')).toBeVisible();
   await fits('Settings');
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.evaluate(() => document.fonts.ready);
+  const title = page.locator('.rf-chip__name');
+  await expect(title).toHaveText('Real npm project scratch');
+  const process = page.locator('.rf-process');
+  const before = (await process.boundingBox())!;
+  const search = (await page.locator('.rf-cmdbar').boundingBox())!;
+  expect.soft(search.x - before.x - before.width).toBeGreaterThanOrEqual(24);
+  expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// Track the selected project\n');
+  await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  expect.soft(await process.boundingBox()).toEqual(before);
+  expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });

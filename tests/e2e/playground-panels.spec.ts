@@ -223,10 +223,14 @@ test('narrow Split keeps the server, shell and controls on one row as sessions o
   await page.evaluate(() => document.fonts.ready);
   await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 900 });
   const initial = (await add.boundingBox())!;
+  const problemsLabel = page.getByTestId('problems-tab').getByText('Problems', { exact: true });
+  await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
+  expect.soft((await tabs.boundingBox())!.height).toBeGreaterThanOrEqual(29);
   for (let i = 0; i < 4; i++) {
     await add.click();
     await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
     expect.soft(await add.boundingBox()).toEqual(initial);
+    if (i === 0) await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   }
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Terminal 1' });
@@ -245,6 +249,12 @@ test('narrow Split keeps the server, shell and controls on one row as sessions o
   await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(shell).toBeInViewport({ ratio: 0.99 });
   const stopServer = server.locator('..').getByRole('button', { name: /^Close / });
+  const closeShell = shell.locator('..').getByRole('button', { name: /^Close / });
+  await expect(stopServer).toHaveAccessibleName(/stop its running command/);
+  expect
+    .soft(await stopServer.locator('path').getAttribute('d'))
+    .not.toBe(await closeShell.locator('path').getAttribute('d'));
+  await expect.soft(picker.locator('..')).not.toHaveCSS('box-shadow', 'none', { timeout: 700 });
   expect
     .soft(await stopServer.evaluate((node) => Number(getComputedStyle(node).opacity)))
     .toBeGreaterThanOrEqual(0.6);
@@ -935,8 +945,9 @@ test('project controls stay together and leave a clear gap before workspace sear
     const chat = (await header.getByRole('button', { name: '+chat' }).boundingBox())!;
     const search = (await header.locator('.rf-cmdbar').boundingBox())!;
     const brand = (await header.locator('.rf-brand').boundingBox())!;
-    const rule = (await header.locator('.rf-header__divider').boundingBox())!;
-    expect.soft(rule.x - brand.x - brand.width, String(width)).toBeGreaterThanOrEqual(9);
+    const project = (await header.locator('.rf-chip').boundingBox())!;
+    expect.soft(project.x - brand.x - brand.width, String(width)).toBeGreaterThanOrEqual(10);
+    expect.soft(live.x - project.x - project.width, String(width)).toBeLessThanOrEqual(24);
     expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
     expect.soft(await stop.innerText()).toBe('Stop');
     if (width <= 940) expect.soft(chat.x - button.x - button.width).toBeGreaterThanOrEqual(16);

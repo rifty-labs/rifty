@@ -271,7 +271,9 @@ export function StatusBar(props: {
         </Show>
         <Show when={props.onExport}>
           <Show when={props.exportDisabled}>
-            <p>{props.onStop ? 'Stop the project first to export your files.' : exportTitle()}</p>
+            <p class="rf-browser-details__prerequisite">
+              {props.onStop ? 'Stop the project first to export your files.' : exportTitle()}
+            </p>
           </Show>
           <div class="rf-browser-details__export">
             <Show when={props.onStop}>

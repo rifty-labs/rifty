@@ -19,14 +19,20 @@
 }
 .rf-console[data-collapsed="false"]:has(.rf-console__pane[data-active="true"] .rf-terminal-modehint)
   .rf-terminal-tabsbar {
-  margin-right: calc(var(--rf-help-width) + 12px);
+  margin-right: calc(var(--rf-help-width) + 15px);
+}
+@container (max-width: 699px) {
+  .rf-console__head,
+  .rf-console__pane {
+    --rf-tool-size: 26px;
+    --rf-help-width: 56px;
+    --rf-tools-pad: 4px;
+  }
 }
 @container (max-width: 599px) {
   .rf-console__head,
   .rf-console__pane {
-    --rf-tool-size: 26px;
     --rf-help-width: var(--rf-tool-size);
-    --rf-tools-pad: 4px;
   }
   .rf-terminal-modehint summary span {
     display: none;
@@ -122,6 +128,10 @@
 .rf-terminal-tab__close {
   margin-left: 4px;
 }
+.rf-terminal-tab[data-running="true"] .rf-terminal-tab__close:is(:hover, :focus-visible) {
+  color: var(--rf-err);
+  background: var(--rf-err-bg);
+}
 .rf-console__pane {
   --rf-tools-width: calc(var(--rf-tools-count) * (var(--rf-tool-size) + 3px));
 }
@@ -141,7 +151,7 @@
 .rf-terminal-tabsbar .rf-switcher__kind {
   display: none;
 }
-@container (max-width: 599px) {
+@container (max-width: 699px) {
   .rf-terminal-tab--problems {
     padding-inline: 0 7px;
     margin-right: 0;
@@ -173,6 +183,16 @@
     stroke: currentColor;
     width: 17px;
     height: 17px;
+  }
+}
+@container (min-width: 475px) and (max-width: 545px) {
+  .rf-terminal-tabsbar:not(:has(.rf-terminal-tabs > :nth-child(3))) .rf-terminal-tab--problems {
+    & .rf-terminal-tab__label {
+      display: block;
+    }
+    & svg {
+      display: none;
+    }
   }
 }
 @container (max-width: 356px) {
@@ -219,7 +239,7 @@
     margin-left: 2px;
   }
 }
-@container (min-width: 680px) {
+@container (min-width: 700px) {
   .rf-terminal-tabsbar .rf-switcher {
     gap: 4px;
     padding-inline: 7px;
@@ -229,7 +249,7 @@
     display: inline;
   }
 }
-@container (min-width: 680px) and (max-width: 760px) {
+@container (min-width: 700px) and (max-width: 760px) {
   .rf-terminal-tabs:has(> :nth-child(2)) {
     & .rf-terminal-tab {
       padding-inline: 6px 3px;
@@ -262,13 +282,12 @@
 }
 
 /* One row for sessions and tools, even when the console grows taller. */
-@container (min-width: 475px) and (max-width: 679px) {
+@container (min-width: 475px) and (max-width: 699px) {
   .rf-terminal-tabsbar .rf-switcher {
-    margin-inline: 6px;
-    padding-inline: 4px;
+    margin-inline: 4px 6px;
+    padding-inline: 3px;
+    gap: 1px;
     height: 24px;
-    box-shadow: none;
-    background: transparent;
     & svg {
       width: 13px;
     }

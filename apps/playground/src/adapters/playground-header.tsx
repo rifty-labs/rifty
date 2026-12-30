@@ -101,10 +101,9 @@ export function PlaygroundHeader(props: {
           <span class="rf-brand__mark" aria-hidden="true" />
           <strong class="rf-wordmark">rifty</strong>
         </span>
-        <span class="rf-header__divider" aria-hidden="true" />
         <div class="rf-current-project">
           <ProjectSwitcherChip name={props.name} dirty={props.dirty} onOpen={props.onOpen} />
-          <Show when={props.onSaveScratch}>
+          <Show when={props.dirty && props.onSaveScratch}>
             <button
               type="button"
               class="rf-project-save"
@@ -114,10 +113,11 @@ export function PlaygroundHeader(props: {
                   ? 'Save as a project for this session only'
                   : 'Save as a project in this browser'
               }
-              disabled={!props.dirty || props.saveDisabled}
+              disabled={props.saveDisabled}
               onClick={() => props.onSaveScratch?.()}
             >
-              Save
+              <Icon name="save" size={16} />
+              <span>Save</span>
             </button>
           </Show>
         </div>

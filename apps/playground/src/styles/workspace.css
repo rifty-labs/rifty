@@ -179,7 +179,11 @@
     grid-template-rows: minmax(0, 1fr) 4px var(--rf-console-h);
   }
   & .rf-main > .rf-splitter {
-    background: linear-gradient(var(--rf-bg-0) 1px, var(--rf-divider) 1px 2px, var(--rf-panel) 2px);
+    background: linear-gradient(
+      var(--rf-bg-0) 1px,
+      var(--rf-divider) 1px 2px,
+      var(--rf-toolbar) 2px
+    );
   }
   & .rf-main > .rf-splitter .rf-splitter__grip {
     inset-block: 0;

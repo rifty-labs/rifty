@@ -261,8 +261,14 @@ test('the shell list identifies its total while keeping two sessions directly ac
   const caption = picker.locator('..').locator(':scope > span');
   await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 750 });
   const sessions = page.getByRole('tablist', { name: 'Console tabs' });
-  for (const name of ['Project', 'Terminal 1']) {
-    await expect(sessions.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 0.99 });
+  for (const width of [720, 600, 640, 679, 680, 760, 800, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const name of ['Project', 'Terminal 1']) {
+      await expect
+        .soft(sessions.getByRole('tab', { name, exact: true }), `${name} at ${width}`)
+        .toBeInViewport({ ratio: 0.99, timeout: 600 });
+    }
+    await expect.soft(picker).toBeInViewport({ ratio: 0.99, timeout: 800 });
   }
 });
 
