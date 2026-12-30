@@ -296,7 +296,11 @@ export async function makeCommit(
   const branch = await git.currentBranch({ ...repo, fullname: true });
   const oid = await git.writeCommit({ ...repo, commit: { ...words, tree, parent: parents } });
   try {
-    if (index) await io.writeFile(beside, index);
+    if (index) {
+      // Rifty's own name: what is there (a left-over, a link) goes, and the index is a new file.
+      await io.unlink(beside).catch(absentOnProbe);
+      await io.writeFile(beside, index, { flag: 'wx' });
+    }
     await git.writeRef({ ...repo, ref: branch || 'HEAD', value: oid, force: true });
   } catch (error) {
     if (index) await io.unlink(beside).catch(() => undefined);
