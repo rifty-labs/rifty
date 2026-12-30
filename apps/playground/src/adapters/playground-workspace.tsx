@@ -165,7 +165,6 @@ export function PlaygroundWorkspace(props: {
       }}
       data-sidebar={layout.sidebarCollapsed() ? 'collapsed' : 'open'}
       data-compact={layout.compact()}
-      data-compact-split={layout.mode() === 'split' && sizes().compactSplit}
       data-chat={props.hasChat ? 'open' : 'closed'}
       style={{
         '--rf-sidebar-w': `${sizes().side}px`,

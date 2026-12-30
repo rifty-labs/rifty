@@ -6,6 +6,28 @@ test.beforeEach(({ browserName }) => {
   test.setTimeout(120_000);
 });
 
+test('shell help names the New terminal action and fits alongside the running page', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const help = page.getByTestId('terminal-mode-hint').first();
+  const trigger = help.locator('summary');
+  const action = page.getByRole('button', { name: 'New terminal', exact: true });
+  for (const width of [1280, 1024, 800, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(action).toHaveText('New terminal', { useInnerText: true });
+    await trigger.click();
+    const body = help.locator('.rf-terminal-modehint__body');
+    await expect
+      .soft(body.getByText('New terminal', { exact: true }))
+      .toBeVisible({ timeout: 600 });
+    await expect(body).toBeInViewport({ ratio: 0.99 });
+    expect.soft(await body.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1);
+    await trigger.press('Escape');
+    await expect(body).toBeHidden();
+  }
+});
+
 test('closing a file keeps the tree, first code line, page and preview actions in place', async ({
   page,
 }) => {
@@ -101,7 +123,10 @@ test('the saved row marks the current project once and separates storage from th
   await expect(current.getByText('Return to editor')).toBeVisible({ timeout: 60_000 });
   await expect.soft(current).toHaveAttribute('aria-current', 'true', { timeout: 750 });
   await expect.soft(current.getByTitle('Active project')).toBeVisible({ timeout: 750 });
-  await expect.soft(current.getByText('ACTIVE', { exact: true })).toBeHidden({ timeout: 750 });
+  const state = current.getByText('ACTIVE', { exact: true });
+  await expect.soft(state).toHaveCount(1, { timeout: 750 });
+  await expect.soft(state).toBeInViewport({ ratio: 0.99, timeout: 750 });
+  await expect.soft(current.locator('.rf-pcard__row1')).not.toContainText('ACTIVE');
   const location = current.locator('.rf-pcard__location');
   await expect(location).toContainText('This browser');
   const spacing = await location.evaluate((node) => {
@@ -187,7 +212,8 @@ test('the initial split gives four files one line on a laptop and preserves expl
   await page.reload();
   await expect(host).toContainText('5174', { timeout: 60_000 });
   expect(await paneWidth()).toBe(manual);
-  await expect.poll(rows).toBe(2);
+  await expect.poll(rows).toBe(1);
+  await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
   await separator.press('Enter');
   await expect.poll(paneWidth).toBe(initial);
   await expect.poll(rows).toBe(1);
@@ -253,7 +279,7 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   await expect.poll(() => visibleLine(21)).toBe(true);
 });
 
-test('compact Split lines up two rows of file tabs with the address and preview actions', async ({
+test('compact Split keeps the files, server and all preview actions on a single baseline', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -270,46 +296,57 @@ test('compact Split lines up two rows of file tabs with the address and preview 
     if (width >= 1024) await page.getByRole('separator', { name: 'Resize preview' }).press('End');
     const cells = await tabs.evaluateAll((items) =>
       items.map((item) => {
-        const { x, y, width, height } = item.getBoundingClientRect();
+        const cell = item.getBoundingClientRect();
+        const label = item.querySelector('.rf-tab__label')!;
+        const text = label.getBoundingClientRect();
+        const type = label.querySelector('.rf-tab__extension');
         const glyph = item.querySelector('.rf-file-glyph')!.getBoundingClientRect();
-        const text = item.querySelector('.rf-tab__label')!.getBoundingClientRect();
         const close = item.querySelector('button')!.getBoundingClientRect();
         return {
-          x,
-          y,
-          width,
-          height,
-          icon: glyph.width,
+          y: cell.top + cell.height / 2,
+          height: cell.height,
+          type:
+            glyph.width > 0 ||
+            (!!type && getComputedStyle(type).color !== getComputedStyle(label).color),
+          clipped: label.scrollWidth - label.clientWidth,
+          start: text.left - cell.left,
           gap: close.left - text.right,
-          edge: x + width - close.right,
+          close: close.height,
         };
       }),
     );
     expect(cells).toHaveLength(4);
-    expect.soft(cells[0]!.x).toEqual(cells[2]!.x);
-    expect.soft(cells[1]!.x).toEqual(cells[3]!.x);
-    expect.soft(cells[0]!.y + cells[0]!.height).toEqual(cells[2]!.y);
-    for (const cell of cells) {
-      expect.soft(cell.icon).toBeGreaterThanOrEqual(14);
-      expect.soft(cell.gap).toBeGreaterThanOrEqual(6);
-      expect.soft(cell.edge).toBeGreaterThanOrEqual(6);
-    }
     const host = (await preview.locator('.rf-preview__host').boundingBox())!;
-    expect.soft(host.y + host.height / 2).toBeCloseTo(cells[0]!.y + cells[0]!.height / 2, 0);
+    const baseline = host.y + host.height / 2;
+    for (const cell of cells) {
+      expect.soft(cell.y).toBeCloseTo(baseline, 0);
+      expect.soft(cell.height).toBeGreaterThanOrEqual(38);
+      expect.soft(cell.type).toBe(true);
+      expect.soft(cell.clipped).toBe(0);
+      expect.soft(cell.start).toBeGreaterThanOrEqual(6);
+      expect.soft(cell.gap).toBeGreaterThanOrEqual(4);
+      expect.soft(cell.close).toBeGreaterThanOrEqual(24);
+    }
+    const strip = page.getByRole('tablist', { name: 'Open editors' });
+    const frame = await strip.screenshot();
+    const full = await strip.screenshot({ style: '.rf-tab__label {overflow:visible;}' });
+    expect.soft(frame.equals(full), String(width)).toBe(true);
+    if (width <= 800) {
+      const share = page.getByRole('button', { name: 'Share', exact: true });
+      expect.soft((await share.boundingBox())!.y).toBeGreaterThanOrEqual(4);
+    }
     await preview.getByRole('combobox', { name: 'Preview server' }).focus();
     const accent = await preview
       .locator('.rf-preview__address')
       .evaluate((el) => getComputedStyle(el).boxShadow);
     expect.soft(accent).toContain('rgb(199, 240, 90)');
-    for (const [name, label] of [
-      ['Reload preview', 'Reload'],
-      ['Copy preview URL', 'Copy URL'],
-      ['Open preview in new tab', 'New tab'],
-    ] as const) {
+    for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       const action = preview.getByRole('button', { name });
       const box = (await action.boundingBox())!;
-      expect.soft(await action.innerText()).toBe(label);
-      expect.soft(box.y + box.height / 2).toBeCloseTo(cells[2]!.y + cells[2]!.height / 2, 0);
+      await expect(action).toHaveAttribute('title', name);
+      await expect(action.locator('svg')).toBeVisible();
+      expect.soft(box.y + box.height / 2).toBeCloseTo(baseline, 0);
+      expect.soft(box.height).toBeGreaterThanOrEqual(28);
     }
   }
 });
@@ -466,7 +503,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
     .toBeGreaterThanOrEqual(0.8);
   const first = page.getByRole('tab', { name: 'main.js', exact: true });
   const last = page.getByRole('tab', { name: 'workspace.css', exact: true });
-  expect.soft((await last.boundingBox())!.y).toBeGreaterThan((await first.boundingBox())!.y);
+  expect.soft((await last.boundingBox())!.y).toEqual((await first.boundingBox())!.y);
   await aligned();
   await page.getByRole('tab', { name: 'GIT', exact: true }).click();
   await aligned();

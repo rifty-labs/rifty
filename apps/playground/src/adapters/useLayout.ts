@@ -100,7 +100,6 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       maxConsole,
       defaultConsole,
       preview,
-      compactSplit: available - preview < 560,
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
       optionalSplit,

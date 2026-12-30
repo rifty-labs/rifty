@@ -4,9 +4,23 @@
  */
 import { For, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
+import { fileCategory } from '../glue/file-tree.ts';
 import { FileGlyph } from './FileGlyph.tsx';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
+
+function fileLabel(name: string) {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return name;
+  return (
+    <>
+      {name.slice(0, dot)}
+      <span class="rf-tab__extension" data-cat={fileCategory(name)}>
+        {name.slice(dot)}
+      </span>
+    </>
+  );
+}
 
 function PreviewTabAction(props: { ready: boolean; open(): void }) {
   return (
@@ -113,7 +127,7 @@ export function EditorTabs(props: {
                   !
                 </span>
               </Show>
-              <span class="rf-tab__label">{tab.title}</span>
+              <span class="rf-tab__label">{fileLabel(tab.title)}</span>
               <button
                 type="button"
                 class="rf-tab__close"

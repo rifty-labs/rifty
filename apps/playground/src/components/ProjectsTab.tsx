@@ -145,16 +145,6 @@ export function ProjectsTab(props: {
                   <span class="rf-pcard__name" title={p.name}>
                     {searchMatch(p.name, props.query)}
                   </span>
-                  <Show when={active()}>
-                    <Show
-                      when={showReturn()}
-                      fallback={<span class="rf-badge rf-badge--active">ACTIVE</span>}
-                    >
-                      <span class="rf-pcard__current" title="Active project">
-                        <Icon name="circle-check" size={15} />
-                      </span>
-                    </Show>
-                  </Show>
                   <button
                     ref={trigger}
                     type="button"
@@ -170,8 +160,15 @@ export function ProjectsTab(props: {
                   </button>
                 </div>
                 <div class="rf-pcard__meta">
-                  {searchMatch(g.label, props.query)}
-                  {g.port ? ` · Port ${g.port}` : ''}
+                  <span>
+                    {searchMatch(g.label, props.query)}
+                    {g.port ? ` · Port ${g.port}` : ''}
+                  </span>
+                  <Show when={active()}>
+                    <span class="rf-badge rf-badge--active" title="Active project">
+                      ACTIVE
+                    </span>
+                  </Show>
                 </div>
                 <Show when={showReturn()}>
                   <span class="rf-pcard__return rf-btn rf-btn--outline">Return to editor</span>

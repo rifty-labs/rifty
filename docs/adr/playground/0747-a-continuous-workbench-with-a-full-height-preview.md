@@ -15,8 +15,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   share a column. The page gets its own full-height column while serving.
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
-  same height as files open and close. Compact Split fits two rows of files
-  and labeled preview actions inside that height.
+  same height as files open and close. Keep tabs and preview controls on
+  one baseline. In a narrow manual split, use colour on file extensions in
+  place of duplicate type glyphs. The tab list reaches overflow files.
 - Keep the lime mark. Inter for controls and compact file lists, JetBrains Mono
   for the project switcher, code and terminal. Cascadia Mono supplies single-cell symbols.
   All fonts are local.

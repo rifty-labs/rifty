@@ -196,47 +196,64 @@
   }
 }
 
-/* Selection must not move neighbouring tabs. Reserve the close slot and share spare width. */
-.rf-tabs[data-packed] .rf-tab {
-  flex-grow: 1;
-  justify-content: center;
-  min-width: 0;
-  padding-inline: 9px 5px;
-  gap: 4px;
-  font-variation-settings: "opsz" 32;
-  letter-spacing: -.01em;
+/* Use the current strip width immediately, including the first frame of a
+   splitter drag. Only the overflow menu needs a layout measurement. */
+@container (max-width: 592px) {
+  .rf-tabs:has(> :nth-child(3)) {
+    & .rf-tab {
+      flex-grow: 1;
+      justify-content: center;
+      min-width: 0;
+      padding-inline: 9px 5px;
+      gap: 4px;
+      font-variation-settings: "opsz" 32;
+      letter-spacing: -.01em;
+    }
+    & .rf-tab__close {
+      width: 17px;
+    }
+    & .rf-file-glyph {
+      width: 14px;
+      margin-right: 1px;
+      font-variation-settings: normal;
+      font-size: 11px;
+    }
+    & .rf-tab__label {
+      padding: 0;
+    }
+  }
 }
-.rf-tabs[data-packed] .rf-tab__close {
-  width: 17px;
-}
-.rf-tabs[data-packed] .rf-file-glyph {
-  width: 14px;
-  margin-right: 1px;
-  font-variation-settings: normal;
-  font-size: 11px;
-}
-.rf-tabs[data-packed] .rf-tab__label {
-  padding: 0;
+@container (min-width: 593px) and (max-width: 735px) {
+  .rf-tabs:has(> :nth-child(5)) .rf-tab {
+    padding-inline: 8px 4px;
+    gap: 5px;
+    min-width: 0;
+    flex-grow: 1;
+    justify-content: center;
+    font-variation-settings: "opsz" 32;
+    letter-spacing: -.01em;
+  }
+  .rf-tabs:has(> :nth-child(5)) .rf-tab__close {
+    width: 16px;
+  }
 }
 @container (max-width: 520px) {
-  .rf-tabs[data-packed] .rf-tab {
+  .rf-tabs:has(> :nth-child(3)) .rf-tab {
     padding-inline: 7px 4px;
     letter-spacing: -.02em;
     font-weight: 475;
   }
-  .rf-tabs[data-packed] .rf-tab__close {
+  .rf-tabs:has(> :nth-child(3)) .rf-tab__close {
     width: 14px;
   }
-  .rf-tabs[data-packed] .rf-file-glyph {
+  .rf-tabs:has(> :nth-child(3)) .rf-file-glyph {
     width: 13px;
   }
 }
-@container (max-width: 479px) {
-  .rf-tabs[data-packed] .rf-tab {
+@container (max-width: 475px) {
+  .rf-tabs:has(> :nth-child(3)) .rf-tab {
     padding-inline: 6px 2px;
   }
-}
-@container (max-width: 475px) {
   .rf-tabsbar .rf-switcher__kind {
     display: none;
   }
@@ -253,16 +270,29 @@
   }
 }
 @container (max-width: 360px) {
-  .rf-tabs[data-packed] .rf-tab {
+  .rf-tabs:has(> :nth-child(3)) .rf-tab {
     padding-inline: 6px 3px;
-    letter-spacing: -.02em;
   }
-  .rf-tabs[data-packed] .rf-file-glyph {
+  .rf-tabs:has(> :nth-child(3)) .rf-file-glyph {
     width: 12px;
     margin-right: 0;
   }
-  .rf-tabs[data-packed] .rf-tab__close {
+  .rf-tabs:has(> :nth-child(3)) .rf-tab__close {
     width: 13px;
+  }
+}
+
+/* A narrow manual split can carry the type on the filename itself.
+   Keep the glyph on extensionless files. */
+.rf-editorarea[data-full-width-console="true"] .rf-tabs:has(> :nth-child(4)) {
+  & .rf-tab:has(.rf-tab__extension) .rf-file-glyph {
+    display: none;
+  }
+  & .rf-tab {
+    padding-inline: 6px 4px;
+  }
+  & .rf-tab__extension {
+    color: var(--rf-file-ink, inherit);
   }
 }
 
@@ -418,76 +448,5 @@
   .rf-preview__chrome {
     padding-inline: 0 6px;
     gap: 0;
-  }
-}
-
-/* A fixed header holds either a strip or two 24px rows. Closing a file must
-   not move the tree, the editor, the running page or its controls. */
-.rf-shell[data-compact-split="true"] {
-  --rf-tabbar-h: 49px;
-  .rf-tabs:has(> :nth-child(4)),
-  .rf-preview__chrome:has(> .rf-iconbtn) {
-    display: grid;
-    grid-auto-rows: 24px;
-    background-image: linear-gradient(
-      transparent 23px,
-      var(--rf-divider) 23px 24px,
-      transparent 24px
-    );
-  }
-  .rf-tabs:has(> :nth-child(4)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    & .rf-tab {
-      border-right: 1px solid var(--rf-divider);
-      max-width: none;
-      justify-content: start;
-      &::before {
-        display: none;
-      }
-    }
-    &:not([data-rows]) .rf-tab {
-      padding-inline: 10px 6px;
-      gap: 6px;
-      letter-spacing: normal;
-      font-variation-settings: normal;
-      font-weight: 510;
-    }
-    & .rf-file-glyph {
-      width: 16px;
-      margin: 0;
-    }
-    & .rf-tab__close {
-      margin-left: auto;
-      width: 20px;
-    }
-  }
-  .rf-preview__chrome:has(> .rf-iconbtn) {
-    grid-template-columns: max-content max-content 1fr;
-    padding: 0;
-    gap: 0;
-    & .rf-preview__address {
-      grid-column: 1 / -1;
-      width: 100%;
-    }
-    & .rf-preview__address .rf-switcher {
-      flex: 1;
-      justify-content: space-between;
-      height: 100%;
-    }
-    & > .rf-iconbtn {
-      display: flex;
-      justify-content: flex-start;
-      width: fit-content;
-      padding-inline: 12px;
-      height: 24px;
-      gap: 6px;
-      font: 500 12px / 18px var(--rf-font-sans);
-      &::before {
-        display: none;
-      }
-      & span {
-        display: inline;
-      }
-    }
   }
 }

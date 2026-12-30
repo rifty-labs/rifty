@@ -491,15 +491,16 @@ export function TerminalPanel(props: {
           <Icon name="help" size={15} /> <span>Help</span>
         </summary>
         <div class="rf-terminal-modehint__body">
-          <span class="rf-terminal-modehint__label">Terminal · Shell input</span>
+          <span class="rf-terminal-modehint__label">Shell input</span>
           <span>
             Press <kbd>Enter</kbd> to run a command.
           </span>
           <span>
-            Use <strong>+</strong> to open another shell while a program is running.
-          </span>
-          <span>
             Press <kbd>Ctrl+C</kbd> to interrupt a command.
+          </span>
+          <span class="rf-terminal-modehint__label">New terminal</span>
+          <span>
+            Use <strong>+</strong> to open another shell while a program is running.
           </span>
           <small>Typing goes to the active command (running programs own stdin).</small>
         </div>
