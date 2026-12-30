@@ -361,6 +361,7 @@ export async function install(
   const priorLockfile = usesLock ? await readExistingLockfile(opts.vfs, opts.cwd) : null;
   if (isFrozen) await assertFrozenLockfile(opts.vfs, opts.cwd, priorLockfile);
   let existingLockfile = priorLockfile;
+  const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
 
   // ADR-0182 opt-in fast path: when a resolver is configured AND no covering
   // lockfile already gives the zero-network fast path, fetch + verify eddy's
@@ -382,7 +383,9 @@ export async function install(
     opts.npmOptions === undefined &&
     !isFrozen &&
     isForEddy(request) &&
-    !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
+    !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile)))) &&
+    // npm keeps what is installed, and only the lock it does not read would say so.
+    !(!usesLock && record !== null)
   ) {
     const staged = await tryEddyFastPath(
       opts,
@@ -416,7 +419,6 @@ export async function install(
     }
   });
   const replacesTree = isFrozen || opts.replacesTree === true;
-  const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
   const recorded = (await withoutUnlinked(
     ...([opts.vfs, opts.cwd] as const),
     parseTreeRecord(record) as Lockfile | null,
@@ -494,7 +496,7 @@ export async function install(
     currentBinSources,
     replacesTree ? null : before,
     lockfile,
-    recorded,
+    replacesTree ? null : recorded,
   );
   const { scripts } = opts;
   const linkedToRun =
@@ -702,8 +704,13 @@ export async function install(
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
   );
-  // A binding is in no lock: the record alone tells it is there.
-  if (scripts || isFrozen || resolved.bindings.length + resolved.absentBuilds.length > 0)
+  // A binding is in no lock: the record alone tells it is there. Without a lock it alone tells of all.
+  if (
+    scripts ||
+    isFrozen ||
+    !usesLock ||
+    resolved.bindings.length + resolved.absentBuilds.length > 0
+  )
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,

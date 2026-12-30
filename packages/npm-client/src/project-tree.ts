@@ -110,6 +110,7 @@ export function openProject({
       ...(onManifest && { onManifest }),
       ...(opts.npmOptions && { options: opts.npmOptions }),
       ...(opts.frozenLockfile && { save: false }),
+      ...(opts.packageLock === false && { packageLock: false }),
       warn: (heading, text) => {
         for (const line of text.split('\n')) opts.onWarning?.(`${heading} ${line}`.trim());
       },

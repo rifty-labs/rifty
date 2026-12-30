@@ -90,18 +90,30 @@ export function savesExact(config: NpmSettings): boolean {
 export const usesPackageLock = (config: NpmSettings, ci = false): boolean =>
   ci || config.get('package-lock') !== false;
 
-/** What npm leaves out: `buildOmitList` of its `definitions.js`, which the bundle has not. */
-function omitted(config: NpmSettings): readonly string[] {
-  const include = [...((config.get('include') as string[] | undefined) ?? [])];
-  const omit = [...((config.get('omit') as string[] | undefined) ?? [])];
-  const production = config.get('production');
-  if (/^prod(uction)?$/.test(String(config.get('only'))) || production) omit.push('dev');
-  else if (production === false) include.push('dev');
-  if (/^dev/.test(String(config.get('also'))) || config.get('dev')) include.push('dev');
-  const optional = config.get('optional');
-  if (optional === false) omit.push('optional');
-  else if (optional === true) include.push('optional');
-  return omit.filter((type) => !include.includes(type));
+const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', 'optional'];
+
+/**
+ * What npm leaves out, and the setting that says so: `buildOmitList` of its `definitions.js`, which the
+ * bundle has not. npm works it out at each source that has one of these, from the weakest up, and the
+ * next inherits the result: `include` below a `production` above still puts back.
+ */
+function omitted(config: NpmSettings): ReadonlyMap<string, string> {
+  let omit = new Map<string, string>();
+  let include: string[] = [];
+  for (const { data } of config.data.values()) {
+    if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
+    if (Object.hasOwn(data, 'omit'))
+      omit = new Map((data.omit as string[]).map((type) => [type, 'omit']));
+    if (Object.hasOwn(data, 'include')) include = [...(data.include as string[])];
+    const isOnly = /^prod(uction)?$/.test(String(data.only));
+    if (isOnly || data.production) omit.set('dev', isOnly ? 'only' : 'production');
+    else if (data.production === false) include.push('dev');
+    if (/^dev/.test(String(data.also)) || data.dev) include.push('dev');
+    if (data.optional === false) omit.set('optional', 'optional');
+    else if (data.optional === true) include.push('optional');
+    for (const type of include) omit.delete(type);
+  }
+  return omit;
 }
 
 /**
@@ -109,17 +121,13 @@ function omitted(config: NpmSettings): readonly string[] {
  * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
  */
 export function refusedInstallSetting(config: NpmSettings): string | undefined {
-  const from = (key: string) => {
-    const where = config.find(key);
-    return where === null || where === 'default' || where === 'cli' ? undefined : where;
-  };
-  const refuse = (key: string) => {
-    const source = config.data.get(from(key)!)?.source;
+  for (const key of omitted(config).values()) {
+    const from = config.find(key);
+    if (from === null || from === 'cli') continue;
+    const { source } = config.data.get(from)!;
     return `npm: rifty's npm does not do the setting '${key}', set in ${source}\n`;
-  };
-  const omitBy =
-    omitted(config).length > 0 ? ['omit', 'production', 'only', 'optional'].find(from) : undefined;
-  return omitBy && refuse(omitBy);
+  }
+  return undefined;
 }
 
 /** npm takes no key that does not say whose it is. */
