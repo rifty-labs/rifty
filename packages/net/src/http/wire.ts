@@ -294,14 +294,17 @@ class Decoder {
 class Exchange {
   readonly #abort: AbortController;
   readonly head: Head;
+  readonly #left: () => void;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
   /** Whether the server answers is known: what it did not take of the upload is dropped. */
   #known = false;
 
-  constructor(head: Head, abort: AbortController) {
+  /** `left`: the server's side of it is closed before it had the upload. */
+  constructor(head: Head, abort: AbortController, left: () => void) {
     this.head = head;
     this.#abort = abort;
+    this.#left = left;
   }
 
   get signal(): AbortSignal {
@@ -319,6 +322,7 @@ class Exchange {
         // The server wants no more of it: the rest is read and dropped, once it is known to answer.
         cancel: () => {
           this.#upload = undefined;
+          this.#left();
           if (this.#known) this.#release();
         },
       },
@@ -354,14 +358,12 @@ class Exchange {
     return this.#room !== undefined;
   }
 
-  /** Whether the server still reads the upload. */
-  async give(part: Uint8Array): Promise<boolean> {
+  async give(part: Uint8Array): Promise<void> {
     this.#upload?.enqueue(part);
     if (this.#upload ? (this.#upload.desiredSize ?? 1) <= 0 : !this.#known)
       await new Promise<void>((resolve) => {
         this.#room = resolve;
       });
-    return this.#upload !== undefined;
   }
 
   uploaded(): void {
@@ -448,7 +450,8 @@ export class Wire {
         } else if (part instanceof Uint8Array) {
           activity();
           start();
-          if (await this.#uploading?.give(part)) this.#arrived();
+          await this.#uploading?.give(part);
+          this.#arrived();
           if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
           if (this.#exchange) throw refusal('pipelining');
@@ -456,7 +459,12 @@ export class Wire {
           due =
             this.#exchange =
             this.#uploading =
-              new Exchange(part, new this.#tools.AbortController());
+              new Exchange(part, new this.#tools.AbortController(), () => {
+                // Past its answer: the connection's end.
+                if (this.#due !== 'next') return;
+                this.#shut = true;
+                this.#settle();
+              });
           this.#settle();
         }
       }
