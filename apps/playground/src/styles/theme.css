@@ -606,7 +606,7 @@ body {
     width: 13px;
   }
 }
-@media (max-width: 880px) {
+@media (max-width: 1060px) {
   .rf-wordmark {
     font-size: 18px;
   }

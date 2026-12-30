@@ -241,15 +241,25 @@ test('the issue tracker keeps navigation, filters and details inside a narrow Sp
   await expect(frame.locator('.settings form')).toBeVisible();
   await fits('Settings');
 
-  await page.setViewportSize({ width: 1024, height: 768 });
   await page.evaluate(() => document.fonts.ready);
   const title = page.locator('.rf-chip__name');
   await expect(title).toHaveText('Real npm project scratch');
+  for (const width of [720, 800, 880, 881, 940, 941, 1060, 1061, 1080, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    const overflow = await title.evaluate((el) => {
+      const label = document.createRange();
+      label.selectNodeContents(el.firstChild!);
+      return label.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    });
+    expect.soft(overflow, String(width)).toBeLessThanOrEqual(0);
+  }
   const process = page.locator('.rf-process');
   const before = (await process.boundingBox())!;
   const search = (await page.locator('.rf-cmdbar').boundingBox())!;
-  expect.soft(search.x - before.x - before.width).toBeGreaterThanOrEqual(24);
-  expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const project = (await page.locator('.rf-current-project').boundingBox())!;
+  expect.soft(search.x - project.x - project.width).toBeGreaterThanOrEqual(16);
+  expect.soft(before.x - search.x - search.width).toBeGreaterThanOrEqual(16);
+  expect.soft(search.width).toBeGreaterThanOrEqual(190);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// Track the selected project\n');
