@@ -1,0 +1,4 @@
+- Finish a merge left by Git with `git commit` or `git merge --continue`, or cancel it with `git merge --abort`. The proposed merge message is accepted without opening an editor.
+- `git reset` and `git stash push` end a merge, as in git: the commit after them has one parent. `git reset --soft` stops during a merge. `git checkout` alone lists the changed files.
+- `git add` resolves a conflict in a file that has the content of HEAD.
+- `git switch` now stops during a merge, cherry-pick, revert or rebase and warns during a bisect.

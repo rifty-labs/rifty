@@ -12,6 +12,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { clearOperation, pendingOperation } from './merge-state.ts';
 import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
 import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
@@ -43,6 +44,7 @@ export interface NextCommitInput {
 export interface NextCommit {
   readonly tree: string;
   readonly parents: string[];
+  readonly mergeHead?: string;
   /** The parent has the same tree, and the commit is no merge. */
   readonly empty: boolean;
   /** The index that goes with it, where the commit changes the one on the disk. */
@@ -94,7 +96,10 @@ async function treeWith(
 }
 
 /** `fs` with one file in memory: what is written to it is `held()`, and the disk keeps its own. */
-function holding(fs: GitFs, file: string): { fs: GitFs; held: () => Uint8Array | undefined } {
+export function holding(
+  fs: GitFs,
+  file: string,
+): { fs: GitFs; held: () => Uint8Array | undefined } {
   const io = fs.promises;
   let bytes: Uint8Array | undefined;
   const readFile: typeof io.readFile = async (path, opts) =>
@@ -120,7 +125,7 @@ function isUtf8(bytes: Uint8Array): boolean {
  * gitformat-index`): isomorphic-git reads past it, and the commit would lose files. A name that is
  * not UTF-8 it would write back as another one.
  */
-function assertWholeIndex(bytes: Uint8Array): void {
+export function assertWholeIndex(bytes: Uint8Array): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 12) return;
   let at = 12;
@@ -161,10 +166,9 @@ export async function nextCommit(
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  // The commit would lose the other parents, or the author of the one picked.
-  for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD'])
-    if (await io.lstat(joinPath(gitdir, state)).catch(absentOnProbe))
-      throw new NotImplementedError(`git.commit.${state}`);
+  const pending = await pendingOperation(repo, 'commit');
+  if (pending?.kind === 'cherry-pick') throw new NotImplementedError('git.commit.CHERRY_PICK_HEAD');
+  if (pending && (amend || only)) throw new NotImplementedError('git.commit.partial-merge');
   const oid = await git.resolveRef({ ...repo, ref: 'HEAD' }).catch((error: unknown) => {
     if (isGitNotFound(error)) return undefined;
     throw error;
@@ -240,6 +244,19 @@ export async function nextCommit(
   const first = head && (await shallowCommits(repo)).has(head.oid);
   const kept = first ? [] : (head?.commit.parent ?? []);
   const parents = amend ? kept : head ? [head.oid] : [];
+  if (pending) {
+    if (!head) throw new NotImplementedError('git.commit.unborn-merge');
+    const other = await git.readCommit({ ...repo, oid: pending.oid }).catch((error: unknown) => {
+      if (!isGitNotFound(error)) throw error;
+      throw new CorruptMergeHead(pending.oid);
+    });
+    if (head.commit.parent.slice(1).includes(other.oid))
+      throw new NotImplementedError(
+        'git.commit.already-merged',
+        'the merge is committed, git reset ends it and keeps the files',
+      );
+    parents.push(other.oid);
+  }
   const [parent, ...others] = parents;
   const from =
     parent === undefined
@@ -251,6 +268,7 @@ export async function nextCommit(
   return {
     tree,
     parents,
+    ...(pending ? { mergeHead: pending.oid } : {}),
     empty: others.length === 0 && tree === from,
     ...(after ? { index: after } : {}),
     ...(forHook ? { hookIndex: held() ?? (before || initial) } : {}),
@@ -260,6 +278,12 @@ export async function nextCommit(
 /** The branch has moved: the caller must not take the failure for one of the commit. */
 export const madeBut = (oid: string, error: unknown): Error =>
   new Error(`the commit ${oid} is made, what follows it failed: ${error}`, { cause: error });
+
+export class CorruptMergeHead extends Error {
+  constructor(oid: string) {
+    super(`Corrupt MERGE_HEAD file (${oid})`);
+  }
+}
 
 export class IndexPublicationError extends Error {
   constructor(oid: string, file: string, cause: unknown) {
@@ -274,9 +298,6 @@ To keep staged changes outside commit ${oid}, recover the prepared index from '$
   }
 }
 
-/** What git takes away after a commit: the state of a revert or a merge that ended with it. */
-const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MERGE'];
-
 /**
  * Writes the commit and the index beside the one there is, moves the branch, and puts the index in
  * its place: until the branch moves, a write that fails changes nothing.
@@ -284,12 +305,16 @@ const ENDED = ['REVERT_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'SQUASH_MSG', 'AUTO_MER
 export async function makeCommit(
   fs: GitFs,
   dir: string,
-  { tree, parents, index, hookIndex }: NextCommit,
+  { tree, parents, index, hookIndex, mergeHead }: NextCommit,
   words: CommitWords,
 ): Promise<string> {
   const repo = { fs, dir };
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
+  // A hook can end a merge without moving HEAD.
+  const pending = await pendingOperation(repo, 'commit');
+  if (pending?.kind === 'cherry-pick' || pending?.oid !== mergeHead)
+    throw new NotImplementedError('git.commit.operation-changed');
   // An index prepared by hooks may contain work not in the commit. Keep it recoverable on rename failure.
   const file = joinPath(gitdir, 'index');
   const beside = joinPath(gitdir, hookIndex ? `index.rifty-${crypto.randomUUID()}` : 'index.rifty');
@@ -309,7 +334,7 @@ export async function makeCommit(
     throw madeBut(oid, error);
   }
   try {
-    for (const state of ENDED) await io.unlink(joinPath(gitdir, state)).catch(absentOnProbe);
+    await clearOperation(repo);
   } catch (error) {
     throw madeBut(oid, error);
   }

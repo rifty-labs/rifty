@@ -60,6 +60,10 @@ export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal:
     return 1;
   }
   if (e instanceof MergeStoppedError) {
+    if (e.reason === 'operation') {
+      ctx.stderr.write(`${e.message}\n`);
+      return 128;
+    }
     const say = (kind: string, text: string) =>
       ctx.stderr.write(`${text.replace(/^/gm, `${kind}: `).replace(/ +$/gm, '')}\n`);
     const hint = HINTS[e.reason];

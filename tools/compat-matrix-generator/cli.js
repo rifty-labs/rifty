@@ -403,7 +403,7 @@ const matrices = [
       [
         '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
         '⚠️',
-        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was, but for what a hook staged; one that is made and fails after that says so. Hooks run as below. `-n` / `--no-verify` skip only `pre-commit` and `commit-msg`. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished merge or cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
+        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was, but for what a hook staged; one that is made and fails after that says so. Hooks run as below. `-n` / `--no-verify` skip only `pre-commit` and `commit-msg`. Without `-m` or `-F`, `--amend` keeps the message and a merge uses `MERGE_MSG`. Other new commits need a message. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
       ],
       [
         'Author identity from config',
@@ -618,6 +618,11 @@ const matrices = [
         'Out of the current browser/VFS-backed subset — throw `NotImplementedError`; `am` needs a real mailbox engine, never a fake patch applier',
       ],
       ['gc / repack / prune / reflog / bisect / blame', '❌', 'Out of the v1 subset'],
+      [
+        'Finishing a merge left by Git',
+        '⚠️',
+        'After `add` or `rm`, `commit` and `merge --continue` record both parents. They accept `MERGE_MSG` without launching `core.editor` or `EDITOR`, as with `GIT_EDITOR=true`. `--no-edit` keeps comment lines. Unsupported cleanup, automatic or conflicting comment prefixes and other explicit Git editors refuse as `git.commit.cleanup`, `git.commit.commentChar`, `git.commit.editor`. `merge --abort` restores HEAD files while retaining unrelated work. Replacing a directory or a submodule refuses by name. Caught write failures trigger restoration on abort. A killed process can leave a partial update. Autostash, sequencer and octopus state refuse before writes. `switch` stops during a merge. A successful branch checkout (even `checkout -b new` with unmerged paths), `reset` without paths and `stash push` clear the operation, so the next commit has one parent. `reset --soft` stops during a merge. A nested cherry-pick is refused (`git.cherry-pick.in-progress`).',
+      ],
       [
         'Uncommitted work under `merge`, `cherry-pick`, `pull`; their result',
         '⚠️',

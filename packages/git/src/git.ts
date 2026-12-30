@@ -41,7 +41,9 @@ import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
+import { abortMerge } from './merge-abort.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
+import { assertNoSoftReset, clearOperation, pendingOperation } from './merge-state.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch, specMatches } from './pathspec.ts';
@@ -131,6 +133,7 @@ export interface Git {
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
+  pendingOperation(verb: 'commit' | 'switch'): ReturnType<typeof pendingOperation>;
   commit(args: CommitArgs): Promise<string>;
   /**
    * What changed from one commit, or from nothing, to another; `paths`: files or directories.
@@ -220,6 +223,7 @@ export interface Git {
   addRemote(remote: string, url: string): Promise<void>;
   deleteRemote(remote: string): Promise<void>;
   lsRemote(args: { url: string; prefix?: string; forPush?: boolean }): Promise<ServerRef[]>;
+  abortMerge(cwd?: string): Promise<void>;
   merge(input: MergeInput): Promise<MergeSummary>;
   cherryPick(input: CherryPickInput): Promise<string>;
   /** `ref`: list position or object id. `index` restores the staged version too. */
@@ -519,6 +523,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           : { kind: 'unsupported', filepath, rawStatusMatrixCode };
       });
     },
+    pendingOperation: (verb) => pendingOperation(repo, verb),
     async commit({ message, author, committer, parents, amend }) {
       return git.commit({
         fs,
@@ -643,16 +648,19 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     },
     async reset(input) {
       // Before a write: a broken branch cannot be moved.
-      await readHead(repo);
-      const oid = await resolveRevision(input.target);
-      if (input.mode === 'hard') {
+      const head = await readHead(repo);
+      if (input.mode === 'soft') await assertNoSoftReset(repo);
+      // Before the first commit there is no HEAD to move.
+      const unborn = input.mode === 'mixed' && input.target === 'HEAD' && !head.oid;
+      const oid = unborn ? undefined : await resolveRevision(input.target);
+      if (oid && input.mode === 'hard') {
         await preflightTreeUnion([oid], oid);
-        const cwd = insideOf(dir, input.cwd);
-        const move = { ...repo, from: undefined, to: oid, force: true, cwd, recurses: false };
-        await switchTree(move);
+        const move = { ...repo, from: undefined, to: oid, force: true, recurses: false };
+        await switchTree({ ...move, cwd: insideOf(dir, input.cwd) });
       }
       if (input.mode === 'mixed') await resetIndex(repo, oid);
-      await moveHeadTo(oid);
+      if (oid) await moveHeadTo(oid);
+      await clearOperation(repo);
     },
     async show(rev) {
       const colon = rev.indexOf(':');
@@ -727,9 +735,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async lsRemote(args) {
       return (await network(args.url)).serverRefs(args);
     },
-    async merge(input) {
-      return mergeRef(mergeRepo, input);
-    },
+    abortMerge: (cwd) => abortMerge(mergeRepo, bound.fs, cwd),
+    merge: (input) => mergeRef(mergeRepo, input),
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);
     },

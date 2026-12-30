@@ -1,4 +1,5 @@
 import {
+  CorruptMergeHead,
   EMPTY_COMMIT_MESSAGE_ERROR,
   type FileStat,
   type GitIdentity,
@@ -106,6 +107,7 @@ const isSwitch = (name: string): name is Switch => (SWITCHES as readonly string[
 export interface CommitPlan {
   readonly on: Readonly<Partial<Record<Switch, boolean>>>;
   readonly messages: readonly string[];
+  readonly continuing?: boolean;
   readonly file?: string;
   readonly author?: string;
   readonly operands: readonly string[];
@@ -246,6 +248,13 @@ async function* commit(
   await index.admit();
   const { on, operands } = plan;
   const amend = on.amend ?? false;
+  const pending = await g.pendingOperation('commit');
+  if (plan.continuing && pending?.kind !== 'merge')
+    throw new GitUsageError('There is no merge in progress (MERGE_HEAD missing).', 128);
+  if (pending && amend)
+    throw new GitUsageError(`You are in the middle of a ${pending.kind} -- cannot amend.`, 128);
+  if (pending && operands.length && !on.include)
+    throw new GitUsageError(`cannot do a partial commit during a ${pending.kind}.`, 128);
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
   if (amend && prior === undefined) throw new GitUsageError('You have nothing to amend.', 128);
   const specs = operands.map((operand) => {
@@ -275,6 +284,19 @@ async function* commit(
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
     throw lacking(COMMIT, 'cleanup');
+  const merging = pending?.kind === 'merge' && !plan.messages.length && plan.file === undefined;
+  const editMerge = merging && on.edit !== false;
+  let comment = '#';
+  if (editMerge) {
+    if (cleanup && cleanup !== 'default') throw lacking(COMMIT, 'cleanup');
+    if (ctx.env.GIT_EDITOR && !['true', ':'].includes(ctx.env.GIT_EDITOR))
+      throw lacking(COMMIT, 'editor');
+    const char = await g.getConfig('core.commentChar', '');
+    const prefix = await g.getConfig('core.commentString', '');
+    comment = prefix ?? char ?? '#';
+    if (!comment || comment === 'auto' || (char !== undefined && char !== comment))
+      throw lacking(COMMIT, 'commentChar');
+  }
   // Before anything is written: the summary shortens the new name by it.
   abbrevOf(await g.getConfig('core.abbrev'));
   const encoding = await g.getConfig('i18n.commitEncoding');
@@ -308,7 +330,14 @@ async function* commit(
 
   const given = await messageFrom(plan, ctx);
   const kept = prior ? tidy(prior.message) : on.edit === false ? '' : undefined;
+  const fs = commandFileSystem(ctx);
   let message = given ?? kept;
+  if (merging) {
+    const file = joinPath(root, '.git/MERGE_MSG');
+    const stat = lstatOrNull(fs, file);
+    if (stat?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
+    message = stat ? tidy(utf8(fs.readFileBytesSync(file))) : '';
+  }
   if (empty && !on['allow-empty']) {
     if (amend) ctx.stderr.write(NOTHING_LEFT);
     const { after } = priorStatus ?? (await read());
@@ -326,13 +355,12 @@ async function* commit(
     const staged = await index.staged(g, amend);
     next = { ...next, tree: staged.tree };
   }
-  const fs = commandFileSystem(ctx);
   const msg = '.git/COMMIT_EDITMSG';
   const path = joinPath(root, msg);
   const prepare = hook(
     'prepare-commit-msg',
     msg,
-    ...(given !== undefined ? ['message'] : amend ? ['commit', 'HEAD'] : []),
+    ...(given !== undefined ? ['message'] : merging ? ['merge'] : amend ? ['commit', 'HEAD'] : []),
   );
   if (!lstatOrNull(fs, path)?.isSymbolicLink)
     fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
@@ -350,6 +378,13 @@ async function* commit(
     await headStands();
   }
   if (prepare || check) message = tidy(utf8(fs.readFileBytesSync(path)));
+  if (editMerge)
+    message = tidy(
+      message
+        .split('\n')
+        .filter((line) => !line.startsWith(comment))
+        .join('\n'),
+    );
   if (isEmptyMessage(message)) {
     ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
     return 1;
@@ -387,10 +422,12 @@ export async function doCommit(
 ): Promise<number> {
   const index = commitIndex(ctx, root);
   try {
-    const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, index, programs);
+    const plan =
+      args[0] === 'merge' ? { ...parseCommit(['commit']), continuing: true } : parseCommit(args);
+    const steps = commit(g, plan, ctx, root, mapPathspec, index, programs);
     return await commitTurns(steps, ctx, root, vfs, index);
   } catch (error) {
-    if (error instanceof IndexPublicationError)
+    if (error instanceof IndexPublicationError || error instanceof CorruptMergeHead)
       return renderCheckoutError(new GitUsageError(error.message, 128), ctx);
     if (!(error instanceof UnmergedIndexError)) return renderCheckoutError(error, ctx);
     ctx.stdout.write(error.files.map((path) => `U\t${path}\n`).join(''));

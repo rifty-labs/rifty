@@ -19,6 +19,18 @@ Implement only when the state model is real and parity-tested:
 
 ## Delivered Boundary
 
+- A two-parent merge left by Git can be finished with `commit` or `merge --continue`, or cancelled with `merge --abort`.
+  Starting a conflicting merge or pull still refuses. Nested cherry-pick, sequencer, octopus and autostash state refuse by name.
+  Without an editor a merge accepts its proposed message. Other imported operations can still need an explicit message.
+  A process killed during writes can leave partial state. No recovery journal.
+- `git status` does not say that a merge is in progress; with the tree of HEAD it says `working tree clean`.
+- `merge --abort` refuses where git goes on: an ignored file in the place of a deleted one, an empty directory or a file against a directory,
+  an index of version 3 or 4 or split, with `core.autocrlf` or `eol=crlf` a merged file with CRLF (`not uptodate`). With them it writes LF, git CRLF.
+  With `core.symlinks=false` it makes a link, git a file. A 0600 file keeps its mode, git makes it 0644.
+- `merge --quit`, `checkout --ours`/`--theirs` and options beside `--abort`/`--continue` are refused by name.
+- `reset --soft` and a plain `checkout` refuse an index of version 3, as other verbs do. `checkout` is refused during a row of cherry-picks (`git.checkout.sequencer`), git cancels the pick.
+- With both `SQUASH_MSG` and `MERGE_MSG` git joins the texts, rifty takes `MERGE_MSG`. A `merge` that finds nothing to do leaves an old `MERGE_MSG`.
+
 - `git revert <commit>` supports the clean single-parent case only: clean worktree, touched paths still match the reverted commit's post-image, then an inverse `Revert "<subject>"` commit is written. Dirty worktrees, merge commits/mainline, multiple commits, `--no-commit`, sequencer modes, and content conflicts throw directed `NotImplementedError('git.revert.<x>')` before mutation.
 - `git revert` of a commit that adds, moves or removes a submodule throws `git.revert.submodule`; git 2.53 reverts it.
   A submodule a file takes the place of is reverted as in git.

@@ -8,8 +8,10 @@
  */
 import { StartPointError, type makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { commitExists, renderCheckoutOrFatal, renderSwitch } from './_git-checkout.ts';
+import { commandFileSystem, lstatOrNull } from './_shared.ts';
 
 /**
  * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
@@ -88,7 +90,12 @@ function parseSwitch(args: string[]): SwitchPlan {
  * is a commit (not a branch) is real git's `fatal: a branch is expected, got
  * commit '<arg>'` (exit 128).
  */
-export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+export async function doSwitch(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  root: string,
+): Promise<number> {
   let plan: SwitchPlan;
   try {
     plan = parseSwitch(args);
@@ -97,8 +104,29 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
   }
 
   try {
+    const checkout: Git['checkout'] = async (input) => {
+      const state = await g.pendingOperation('switch');
+      const fs = commandFileSystem(ctx);
+      const has = (name: string) => lstatOrNull(fs, joinPath(root, '.git', name));
+      const stop = (verb: string, action: string) => {
+        throw new Error(
+          `cannot switch branch while ${action}\nConsider "git ${verb} --quit" or "git worktree add".`,
+        );
+      };
+      if (state) stop(state.kind, state.kind === 'merge' ? 'merging' : 'cherry-picking');
+      if (has('REVERT_HEAD')) stop('revert', 'reverting');
+      if (has('rebase-apply')?.isDirectory && has('rebase-apply/applying'))
+        throw new Error(
+          'cannot switch branch in the middle of an am session\nConsider "git am --quit" or "git worktree add".',
+        );
+      if (has('rebase-merge')?.isDirectory || has('rebase-apply')?.isDirectory)
+        stop('rebase', 'rebasing');
+      if (has('BISECT_LOG'))
+        ctx.stderr.write('warning: you are switching branch while bisecting\n');
+      return g.checkout(input);
+    };
     if (plan.kind === 'create') {
-      const res = await g.checkout({
+      const res = await checkout({
         op: 'switch',
         ref: plan.name,
         create: plan.reset ? 'reset' : true,
@@ -116,7 +144,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
     if (plan.kind === 'detach') {
       const commit = plan.commit ?? 'HEAD';
       if (!(await commitExists(g, commit))) return renderInvalidReference(commit, ctx);
-      const res = await g.checkout({
+      const res = await checkout({
         op: 'switch',
         ref: commit,
         detach: true,
@@ -141,7 +169,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
       }
       const startPoint = await g.guessRemoteBranch(plan.ref);
       if (startPoint !== undefined) {
-        const res = await g.checkout({
+        const res = await checkout({
           op: 'switch',
           ref: plan.ref,
           create: true,
@@ -155,7 +183,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
       // (exit 128), never a leaked iso-git plumbing error.
       return renderInvalidReference(plan.ref, ctx);
     }
-    const res = await g.checkout({ op: 'switch', ref: plan.ref, cwd: ctx.cwd });
+    const res = await checkout({ op: 'switch', ref: plan.ref, cwd: ctx.cwd });
     if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, 'switch');
     return 0;
   } catch (e) {

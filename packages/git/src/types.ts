@@ -246,6 +246,8 @@ export type CheckoutInput =
 export type CheckoutResult =
   | {
       op: 'switch';
+      /** Was in progress, and is no more. */
+      cancelled?: 'cherry picking' | 'revert';
       target: string | undefined;
       /** None on an unborn branch. */
       oid: string | undefined;

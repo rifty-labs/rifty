@@ -8,6 +8,7 @@ import { isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
+import { clearOperation } from './merge-state.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import {
   type Conflicts,
@@ -161,6 +162,8 @@ export async function stashChanges(
     await syncStash(repo, saved, head, index);
     if (op === 'create') return saved;
     await logStash(logRepo, saved, subject);
+    // Before the files: a clean tree has nothing for the command to do when repeated.
+    await clearOperation(repo);
   } else {
     const entries = await manager.readStashReflogs({});
     if (op === 'store' && typeof ref !== 'string')

@@ -791,24 +791,22 @@ it('--no-verify asks for no pre-commit and no commit-msg; post-commit still runs
   expect(rifty.refs).toBe(git.refs);
 });
 
-it.each(['merge', 'cherry-pick'])(
-  'a commit that ends a %s is refused, and nothing is staged',
-  async (verb) => {
-    const { rifty } = await both(
-      (r) => {
-        r.git('checkout', '-qb', 's', 'HEAD~').write('a', 's\n').git('commit', '-qam', 's');
-        r.fails(verb, 'main').write('a', 'both\n').git('add', 'a').write('b', '2\n');
-      },
-      [x('-a'), x()],
-    );
-    const err = expect.stringMatching(/git\.commit\.(MERGE|CHERRY_PICK)_HEAD/);
-    expect(rifty.said).toMatchObject([
-      { code: 128, out: '', err },
-      { code: 128, err },
-    ]);
-    expect(rifty.status).toBe('M  a\n M b\n');
-  },
-);
+it.each(['merge', 'cherry-pick'])('a commit that ends a %s', async (verb) => {
+  const { git, rifty } = await both(
+    (r) => {
+      r.git('checkout', '-qb', 's', 'HEAD~').write('a', 's\n').git('commit', '-qam', 's');
+      r.fails(verb, 'main').write('a', 'both\n').git('add', 'a').write('b', '2\n');
+    },
+    [x('-a'), x()],
+  );
+  if (verb === 'merge') return expect(rifty).toEqual(git);
+  const err = expect.stringContaining('git.commit.CHERRY_PICK_HEAD');
+  expect(rifty.said).toMatchObject([
+    { code: 128, out: '', err },
+    { code: 128, err },
+  ]);
+  expect(rifty.status).toBe('M  a\n M b\n');
+});
 
 it('a merge of several branches not finished is refused, a branch of that name is none', async () => {
   const { rifty } = await both(
@@ -819,7 +817,7 @@ it('a merge of several branches not finished is refused, a branch of that name i
     [x()],
   );
   expect(rifty.said).toMatchObject([
-    { code: 128, err: expect.stringContaining('git.commit.MERGE_HEAD') },
+    { code: 128, err: expect.stringContaining('git.commit.octopus') },
   ]);
   const { git, rifty: free } = await both((r) => edits(r).git('branch', 'MERGE_HEAD'), [x()]);
   expect(free).toEqual(git);
