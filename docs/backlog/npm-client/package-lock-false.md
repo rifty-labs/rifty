@@ -36,10 +36,15 @@ on main (6812e6bc14), 2026-12-31:
 | C. Lock deleted, `node_modules/.bin` or a nested `node_modules` now a link; `npm uninstall` or `npm install` | exit 0 | exit 0 | exit 1, `EUNSAFEREMOVAL`. With the lock there main refuses too (`linked-directory-gaps`) |
 | D. The record replaced by an older one, then off, `npm uninstall tool` | clean | clean | a dependency and a command stay |
 | E. An unread lock with a number for `resolved`, no record | exit 0 | exit 1 | exit 1 |
+| F. Off, no lock; `node_modules/lib`, a link to `../lib`, nobody asks for; `npm install` | exit 0, the link stays | as npm | exit 1 each time, `Missing target in lock file` |
+| G. Off, no lock; a package put in by hand; `tool` leaves package.json; `npm install` | `tool` and what it needs stay | they go | they go |
 
 "Off" is `package-lock=false`. On main the setting is ignored, so there A, B and D are installs with a lock.
 
-A was run by deleting the record, not by a cut. The fault row of that branch hides it: in
+A was run by deleting the record, not by a cut; a review saw the same of `npm uninstall` cancelled right after that
+step (a dependency stays for good), so "the next one finishes it" of the compat row does not hold there. F and G
+have one cause: the record is out of date, npm's tree comes from the disk without `resolved`, and `fillBareEntries`
+(`install-tree.ts`) has npm read it again as a lock, which loses a link's target and what nobody asks for. The fault row of that branch hides it: in
 `npm-replaced-packages.parity.test.ts` the filter `isAsked` leaves `lone` and `under` out, and its comment says
 npm leaves them. It does not there: the row changes a version, and then npm removes both. (npm leaves them where
 package.json only lost a name.)
@@ -48,7 +53,8 @@ package.json only lost a name.)
 
 Where does the installer learn what stood before? Reviews point at the disk, as npm: Arborist's `loadActual`, in
 the bundle and used for an install without a lock, takes the record while it is valid and reads `node_modules` else. By
-reading the code, with no prototype: one source for A, B, D and E; C is open. A record that is always written and
+reading the code, with no prototype: one source for A, B, D and E; C is open, and F and G are of that very way
+through the disk: the second reading as a lock has to keep all of the tree. A record that is always written and
 the only source does not cover A (the install removes it first), C and D, and trees earlier riftys made at an open
 have none. Two things to settle first:
 
