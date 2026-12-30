@@ -578,20 +578,24 @@ test('a saved project offers the active workspace export and keeps reset outside
   await launcher.getByRole('button', { name: /^Projects/ }).click();
   await launcher.getByRole('button', { name: 'Save as project' }).click();
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const actions = launcher.getByRole('button', { name: 'Project actions', exact: true });
+  await expect(actions).toBeVisible({ timeout: 60_000 });
   const manage = launcher.getByText('Manage browser data', { exact: true });
   await expect(launcher.getByRole('button', { name: 'Reset sandbox' })).toBeHidden({
     timeout: 700,
   });
   await manage.click({ timeout: 1200 });
-  await launcher
-    .getByRole('button', { name: 'Project actions', exact: true })
-    .click({ timeout: 60000 });
+  await actions.click();
   const archive = launcher.getByRole('button', { name: 'Export archive', exact: true });
   await expect(archive).toBeEnabled();
   await expect(archive).toHaveAttribute('title', /Download/);
   const menu = launcher.locator('.rf-projects__rowmenu');
   const replace = menu.getByRole('button', { name: 'Reset to starter…' });
   const remove = menu.getByRole('button', { name: 'Delete', exact: true });
+  // Compare adjacent edges after the menu has finished moving into place.
+  await menu.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
   const rule = menu.locator('.rf-rowmenu__divider');
   expect.soft((await box(archive)).bottom).toBeLessThan((await box(rule)).top);
   expect.soft((await box(replace)).top).toBeGreaterThan((await box(rule)).bottom);
@@ -606,16 +610,14 @@ test('a saved project offers the active workspace export and keeps reset outside
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'running', {
     timeout: 60_000,
   });
-  await expect(
-    launcher.getByRole('button', { name: 'Project actions', exact: true }),
-  ).toBeFocused();
+  await expect(actions).toBeFocused();
   await page.keyboard.press('Escape');
   await page.locator('[data-action=open-palette]').click();
   await page.getByRole('button', { name: 'Stop project', exact: true }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
   await openLauncher(page);
   await launcher.getByRole('button', { name: /^Projects/ }).click();
-  await launcher.getByRole('button', { name: 'Project actions', exact: true }).click();
+  await actions.click();
   await expect(archive).toBeEnabled();
   const download = page.waitForEvent('download');
   await archive.click();
