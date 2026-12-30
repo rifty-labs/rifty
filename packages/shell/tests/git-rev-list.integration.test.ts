@@ -75,9 +75,14 @@ it('--grep: any line of the message, the blank one above it too', async () => {
       rl('--grep=W\\(I\\)P', 'HEAD'),
       rl('--grep=one\\|three', 'HEAD'),
       rl('--grep=W(I)P', 'HEAD'),
+      // Each line of the argument is a pattern of its own, an empty one too.
+      rl('--grep=one\nthree', 'HEAD'),
+      rl('-n', '1', '--grep', '^WIP\n^fixup', 'HEAD'),
+      rl('--count', '--grep=zzz\n', 'HEAD'),
     ],
   );
   expect(git.said[3]).toMatchObject({ out: expect.stringMatching(/^(\w{40}\n){3}$/) });
+  expect(git.said[9]).toMatchObject({ out: expect.stringMatching(/^(\w{40}\n){2}$/) });
   expect(rifty).toEqual(git);
   // `rev-list` reads no `grep.*` setting: basic, whatever they say (`log` reads them).
   const settings = [

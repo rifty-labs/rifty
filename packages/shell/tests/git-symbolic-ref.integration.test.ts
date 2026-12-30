@@ -89,6 +89,31 @@ it('a detached HEAD, a ref that is no symbolic one, a name git reads no ref by',
   expect(rifty).toEqual(git);
 });
 
+it('a broken ref on the way: git reads none by the first name', async () => {
+  const broken = {
+    dots: 'ref: bad..name',
+    none: 'ref: ',
+    blank: 'ref: refs/heads/main x',
+    out: 'ref: ../file',
+    config: 'ref: config',
+    text: 'garbage',
+    empty: '',
+    leads: 'ref: refs/heads/text',
+  };
+  const names = Object.keys(broken).map((name) => `refs/heads/${name}`);
+  const { rifty, git } = await session(
+    (r) => {
+      r.write('file', 'ref: refs/heads/main\n');
+      for (const [name, text] of Object.entries(broken))
+        r.write(`.git/refs/heads/${name}`, `${text}\n`);
+      return r;
+    },
+    [...names.flatMap((name) => [sr(name), sr('-q', '--short', name)]), sr('-q', 'config')],
+  );
+  for (const said of git.said) expect(said).toMatchObject({ code: 128, out: '' });
+  expect(rifty.said).toEqual(git.said);
+});
+
 it('an unborn branch', async () => {
   const { rifty, git } = await session(
     (r) => r.git('checkout', '-q', '--orphan', 'new'),
