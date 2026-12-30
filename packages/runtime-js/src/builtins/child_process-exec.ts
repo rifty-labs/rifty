@@ -24,6 +24,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
+import { afterBeforeExitTurns } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import {
@@ -62,6 +63,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  emitProcessBeforeExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -764,12 +766,22 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const drainGuestMicrotasks = (): Promise<void> =>
       new Promise((resolve) => hostSetTimeout(resolve, 0));
     await drainGuestMicrotasks();
-    while (holdsLoop()) {
-      await new Promise<void>((resolve) => {
-        wakeLifecycle = resolve;
+    // Node's run loop: drain, `'beforeExit'`, again while it left work or threw a handled error.
+    for (let again = true; again && !retired(); ) {
+      while (holdsLoop()) {
+        await new Promise<void>((resolve) => {
+          wakeLifecycle = resolve;
+        });
+        wakeLifecycle = () => {};
+        if (!retired()) await drainGuestMicrotasks();
+      }
+      invokeGuest(() => {
+        again = true; // a throw: Node's handled uncaught error holds the loop for one turn
+        emitProcessBeforeExit();
+        again = false;
       });
-      wakeLifecycle = () => {};
-      if (!retired()) await drainGuestMicrotasks();
+      await new Promise<void>((resolve) => afterBeforeExitTurns(resolve));
+      again ||= holdsLoop();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
     invokeGuest(() => life.beginNatural());
