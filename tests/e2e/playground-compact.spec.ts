@@ -809,7 +809,9 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   for (const width of [800, 720, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
-    expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export');
+    expect
+      .soft((await locked.innerText()).replace(/\s+/gu, ' '))
+      .toBe(width >= 620 ? 'Export after stop' : 'Export');
     await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
       timeout: 1500,
     });
@@ -831,8 +833,8 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();
   const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
   await expect(terminal).toContainText('Running');
-  expect.soft((await locked.innerText()).trim()).toBe('Export');
-  expect.soft((await bounds(locked)).right - (await bounds(locked)).left).toBeLessThan(90);
+  expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export after stop');
+  expect.soft((await bounds(locked)).right - (await bounds(locked)).left).toBeLessThan(128);
   expect
     .soft((await bounds(locked)).left - (await bounds(terminal)).right)
     .toBeGreaterThanOrEqual(32);

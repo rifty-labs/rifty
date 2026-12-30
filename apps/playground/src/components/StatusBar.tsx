@@ -199,6 +199,9 @@ export function StatusBar(props: {
         >
           <Icon name={locked() ? 'file' : 'file-arrow-down'} size={14} />
           Export
+          <Show when={locked()}>
+            <span aria-hidden="true">after stop</span>
+          </Show>
         </button>
         <Show when={locked()}>
           <span

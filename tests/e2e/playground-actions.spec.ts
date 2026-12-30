@@ -605,6 +605,15 @@ for (const scale of [1, 1.5, 2]) {
       const update = /hmr update \/src\/main\.js\s*>/;
       const output = async () => (await rows.allTextContents()).join('');
       await expect.poll(output, { timeout: 30000 }).toMatch(update);
+      const editorKey = (await page
+        .locator('.rf-terminal__prompt-hint kbd')
+        .first()
+        .boundingBox())!;
+      expect
+        .soft(
+          (await page.locator('.rf-statusbar').boundingBox())!.y - editorKey.y - editorKey.height,
+        )
+        .toBeGreaterThanOrEqual(5);
       await page.getByRole('button', { name: 'Split editor and preview' }).click();
       await expect(page.getByTestId('preview')).toBeInViewport();
       await expect(rows.first()).toContainText('hmr update /src/main.js');

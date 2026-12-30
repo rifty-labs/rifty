@@ -32,6 +32,12 @@ test('shell help names the New terminal action and fits alongside the running pa
       .soft(body.locator('.rf-terminal-modehint__named strong').locator('svg'))
       .toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
+    await expect
+      .soft(body)
+      .toContainText('Stop the project and keep its terminal', { timeout: 700 });
+    await expect
+      .soft(body)
+      .toContainText('Close the terminal and stop its command', { timeout: 700 });
     await expect(body).toContainText(`Choose ${label}`, { useInnerText: true });
     const instruction = body.locator('.rf-terminal-modehint__named');
     const line = await instruction.evaluate((el) => {
@@ -729,6 +735,7 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
   const views = page.getByRole('group', { name: 'Workspace view' });
   const search = page.locator('.rf-cmdbar');
   await expect(views).toBeVisible();
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   for (const width of [620, 720, 799, 800, 877, 878, 940, 1024, 1184, 1280, 1440]) {
     await page.setViewportSize({ width, height: 760 });
@@ -755,6 +762,7 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     const project = (await page.locator('.rf-chip').boundingBox())!;
     const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
     expect.soft(share.height).toBe(project.height);
+    expect.soft((await page.locator('.rf-process').boundingBox())!.height).toBe(project.height);
     expect.soft(box.height).toBe(project.height);
     if (width >= 941) expect.soft(box.y).toBe(project.y);
   }

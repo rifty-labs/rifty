@@ -132,6 +132,7 @@ export function BottomPanel(props: {
           >
             <For each={sessionIds()}>
               {(id) => {
+                let select: HTMLButtonElement | undefined;
                 const session = () => sessionById(id);
                 const isActive = () => id === activeTerminal();
                 const isRunning = () => session()?.status === 'running';
@@ -147,7 +148,10 @@ export function BottomPanel(props: {
                           type="button"
                           role="tab"
                           class="rf-terminal-tab__select"
-                          title={current().title}
+                          ref={select}
+                          title={[current().title, current().lastCommand]
+                            .filter(Boolean)
+                            .join(' · ')}
                           aria-label={current().title}
                           data-session-id={id}
                           aria-selected={isActive()}
@@ -166,6 +170,11 @@ export function BottomPanel(props: {
                                 </>
                               )}
                             </Show>
+                            <Show when={current().lastCommand}>
+                              {(command) => (
+                                <span class="rf-terminal-tab__command"> · {command()}</span>
+                              )}
+                            </Show>
                           </span>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
@@ -178,17 +187,17 @@ export function BottomPanel(props: {
                               : `Close ${current().title}`
                           }
                           title={isRunning() ? 'Close and stop the running command' : undefined}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Escape' || !isRunning()) return;
+                            event.stopPropagation();
+                            select?.focus();
+                          }}
                           onClick={(event) => {
                             event.stopPropagation();
                             props.onCloseSession(id, isActive());
                           }}
                         >
                           <Icon name="x" size={14} />
-                          <Show when={isRunning()}>
-                            <span>
-                              End<span> session</span>
-                            </span>
-                          </Show>
                         </button>
                       </div>
                     )}
@@ -216,9 +225,17 @@ export function BottomPanel(props: {
               </span>
               <Icon name="chevron-down" size={15} />
             </span>
-            <span class="rf-terminal-activity">
-              <Icon name="activity" size={15} /> {running()} running
-            </span>
+            <button
+              type="button"
+              class="rf-terminal-view"
+              role="tab"
+              aria-label="Terminals"
+              aria-selected={view() === 'terminal'}
+              onClick={() => selectTerminal(props.activeSessionId)}
+            >
+              Terminals
+              <span class="rf-terminal-activity">{running()} running</span>
+            </button>
           </Show>
           <button
             type="button"
@@ -251,6 +268,9 @@ export function BottomPanel(props: {
         {props.actions}
       </div>
       <div class="rf-console__body">
+        <span aria-hidden="true" class="rf-terminal-close-hint">
+          Closing this terminal stops its command.
+        </span>
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +
             the live attach); only its visibility toggles. The Problems body is
             mounted only when its tab is active. */}

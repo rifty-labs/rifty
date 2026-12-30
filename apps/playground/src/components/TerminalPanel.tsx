@@ -501,14 +501,23 @@ export function TerminalPanel(props: {
           <Icon name="help" size={15} /> <span>Help</span>
         </summary>
         <div class="rf-terminal-modehint__body">
-          <span class="rf-terminal-modehint__label">Shell input</span>
-          <span>
-            Press <kbd>Enter</kbd> to run a command.
-          </span>
-          <span>
-            Press <kbd>Ctrl+C</kbd> to interrupt a command.
-          </span>
-          <span class="rf-terminal-modehint__label">Run another command</span>
+          <span class="rf-terminal-modehint__label">Terminal controls</span>
+          <div class="rf-terminal-modehint__keys">
+            <kbd>Enter</kbd>
+            <span>Run a command</span>
+            <kbd>Ctrl+C</kbd>
+            <span>Interrupt the current command</span>
+            <strong>
+              <Icon name="stop" size={13} />
+              Stop
+            </strong>
+            <span>Stop the project and keep its terminal</span>
+            <strong>
+              <Icon name="x" size={15} />
+              Close
+            </strong>
+            <span>Close the terminal and stop its command</span>
+          </div>
           <span class="rf-terminal-modehint__named">
             Choose{' '}
             <strong>
@@ -517,14 +526,12 @@ export function TerminalPanel(props: {
                 <span>New </span>terminal
               </span>
             </strong>{' '}
-            to open a shell while your program keeps running.
+            to open another shell.
           </span>
           <span class="rf-terminal-modehint__compact">
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
-          <small>
-            What you type goes to the active command because running programs own stdin.
-          </small>
+          <small>Input goes to the active command because running programs own stdin.</small>
         </div>
       </details>
       <Show when={findOpen()}>

@@ -41,8 +41,9 @@
   A picker lists every session when the tabs overflow. The new terminal
   action follows the tabs. Narrow panels show numbered shells by
   their icon and number. In a tall compact panel, three or more
-  sessions get a separate row. End session closes a terminal and
-  stops its command. Stop in the header keeps the terminal open.
+  sessions get a separate row. Tabs can show the last command name
+  without its arguments. Close stops a terminal's command. Stop in
+  the header keeps the terminal open. Help explains both actions.
 - Browser storage details show the site's current usage estimate when
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.

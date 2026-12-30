@@ -809,7 +809,7 @@ test('the footer explains export on demand and keeps the storage warning separat
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 1200 });
-  expect.soft((await exportStatus.innerText()).replace(/\s+/gu, ' ')).toBe('Export');
+  expect.soft((await exportStatus.innerText()).replace(/\s+/gu, ' ')).toBe('Export after stop');
   const reason = footer.getByText('Stop the project to export.', { exact: true });
   await expect(reason).toHaveCount(1);
   await expect(reason).toBeHidden();

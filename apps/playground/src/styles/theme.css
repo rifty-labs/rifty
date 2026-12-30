@@ -374,6 +374,9 @@ body {
   .rf-chip__name {
     font-variation-settings: "opsz" 32;
   }
+  .rf-chip:has(+ .rf-project-save) .rf-chip__dot {
+    display: none;
+  }
   .rf-chip__dot {
     position: absolute;
     inset: 0;
@@ -791,7 +794,7 @@ body {
     height: 30px;
   }
   .rf-header .rf-process .rf-btn {
-    height: 28px;
+    height: 30px;
     padding-inline: 7px;
   }
   .rf-header .rf-project-save {
@@ -2073,7 +2076,7 @@ body {
   position: absolute;
   top: 35px;
   right: 0;
-  width: min(296px, 100cqw - 95px);
+  width: min(362px, 100cqw - 95px);
   padding: 12px;
   background: var(--rf-pop);
   border: 1px solid var(--rf-line-strong);
@@ -2089,7 +2092,7 @@ body {
 .rf-console[data-maximized="false"] .rf-terminal-modehint__body {
   top: auto;
   bottom: calc(100% + 11px);
-  max-height: min(236px, 45vh);
+  max-height: min(300px, 45vh);
 }
 .rf-console[data-maximized="false"] .rf-terminal-modehint[open]::before {
   content: "";
@@ -2114,8 +2117,17 @@ body {
   color: var(--rf-text);
   font-weight: 600;
 }
-.rf-terminal-modehint__label:not(:first-child) {
-  margin-top: 5px;
+.rf-terminal-modehint__keys {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  justify-items: start;
+  align-items: baseline;
+  gap: 7px 14px;
+  padding-block: 4px 10px;
+  border-bottom: 1px solid var(--rf-line-strong);
+}
+.rf-terminal-modehint__keys svg {
+  align-self: center;
 }
 
 .rf-terminal-modehint__body small {
@@ -2705,8 +2717,15 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
 }
 button.rf-status__export[aria-disabled="true"] {
   color: var(--rf-disabled);
+  gap: 4px;
+  font-variation-settings: "opsz" 25;
   border-color: transparent;
   font-weight: 460;
+}
+@media (max-width: 619px) {
+  .rf-status__export span {
+    display: none;
+  }
 }
 .rf-status__export {
   height: 22px;
@@ -2805,9 +2824,7 @@ button.rf-status__export[aria-disabled="true"] {
 .rf-status__terminal[aria-pressed="false"][data-running="true"] svg {
   color: var(--rf-ok-text);
 }
-.rf-pcard__store[data-tone="warn"] svg {
-  color: var(--rf-warn);
-}
+.rf-pcard__store[data-tone="warn"] svg,
 .rf-status__badge[data-tone="warn"] svg {
   color: #dbbf94;
 }
@@ -3358,8 +3375,10 @@ button.rf-status__export[aria-disabled="true"] {
 }
 .rf-launcher mark,
 .rf-palette__item mark {
-  color: #ffedbd;
-  background: #684f22;
+  color: var(--rf-accent-text-2);
+  background: var(--rf-accent-sel);
+  text-decoration: underline var(--rf-accent);
+  text-underline-offset: 2px;
   border-radius: 2px;
 }
 /* The first available result is what Enter opens from search. */

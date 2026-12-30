@@ -122,15 +122,43 @@
   }
 }
 /* Leave room below the shortcut when the prompt has spare rows. */
-.rf-editorarea[data-narrow-split="true"] .rf-terminal__prompt-hint:not([hidden]) {
-  height: max(18px, 100% - 5px);
+@media (min-width: 720px) and (max-width: 799px) {
+  .rf-terminal__prompt-hint:not([hidden]) {
+    height: max(18px, 100% - 5px);
+  }
 }
 .rf-terminal-tab__close {
   margin-left: 4px;
 }
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: #f0c7c8;
+  color: #e6b8b5;
+  background: #ff94a00d;
+}
+.rf-terminal-close-hint {
+  display: none;
+}
+.rf-console__head:has(.rf-terminal-tab[data-running="true"] .rf-terminal-tab__close:focus-visible)
+  + .rf-console__body
+  .rf-terminal-close-hint {
+  display: block;
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 3;
+  max-width: calc(100% - 16px);
+  padding: 7px 10px;
+  font: 480 12px / 16px var(--rf-font-sans);
+  background: var(--rf-pop);
+  border: 1px solid var(--rf-line-strong);
+  border-radius: var(--rf-r-sm);
+  box-shadow: var(--rf-shadow-toast);
+  color: var(--rf-text);
+  pointer-events: none;
+}
+.rf-terminal-tabs[data-compact] .rf-terminal-tab[data-active="false"] .rf-terminal-tab__command,
+.rf-terminal-tabs[data-rows] .rf-terminal-tab__command {
+  display: none;
 }
 .rf-console__pane {
   --rf-tools-width: calc(var(--rf-tools-count) * (var(--rf-tool-size) + 3px));
@@ -145,8 +173,7 @@
 .rf-terminal-action {
   margin-left: auto;
 }
-.rf-terminal-tab__close span,
-.rf-terminal-activity,
+.rf-terminal-view,
 .rf-terminal-action > span,
 .rf-terminal-modehint__named,
 .rf-terminal-tabsbar .rf-switcher__short,
@@ -268,31 +295,10 @@
 }
 @container (min-width: 475px) {
   .rf-terminal-tabs .rf-terminal-tab {
-    padding-inline: 10px;
+    padding-inline: 11px 9px;
     & .rf-terminal-tab__close {
       width: 24px;
-    }
-    &[data-running="true"] .rf-terminal-tab__close {
-      margin-left: 9px;
-      width: 86px;
-      background: #ff94a008;
-      box-shadow: inset 0 0 0 1px #ea9aa74f;
-      & svg {
-        display: none;
-      }
-      & span {
-        display: inline;
-        font: 520 12px / 16px var(--rf-font-sans);
-        font-variation-settings: "opsz" 24;
-        white-space: nowrap;
-      }
-    }
-  }
-  .rf-terminal-tabs .rf-terminal-tab[data-running="true"]:only-child .rf-terminal-tab__close {
-    width: 102px;
-    gap: 3px;
-    & svg {
-      display: block;
+      margin-left: 8px;
     }
   }
   .rf-terminal-modehint__named {
@@ -315,9 +321,8 @@
 
 @container (min-width: 475px) and (max-width: 699px) {
   .rf-terminal-tabs .rf-terminal-tab {
-    padding-inline: 6px;
-    &[data-running="true"] .rf-terminal-tab__close {
-      width: 80px;
+    padding-inline: 9px 7px;
+    & .rf-terminal-tab__close {
       margin-left: 6px;
     }
   }
@@ -334,41 +339,20 @@
     display: inline;
   }
 }
-/* Numbered terminals keep their glyph and number when the strip is crowded. */
+/* Only abbreviate numbered sessions once full titles no longer fit. */
 @container (min-width: 475px) {
-  .rf-terminal-tabs[data-rows]:has(> :nth-child(3))
-    .rf-terminal-tab[data-running="true"]
-    .rf-terminal-tab__close {
-    width: 36px;
-    & span span {
+  .rf-terminal-tabs[data-compact] .rf-terminal-tab:has(.rf-terminal-tab__prefix) {
+    min-width: 78px;
+    padding-inline: 5px;
+    & .rf-terminal-tab__prefix {
       display: none;
     }
-  }
-}
-@container (min-width: 475px) and (max-width: 760px) {
-  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab {
-    padding-inline: 3px 6px;
     & .rf-terminal-tab__select {
-      gap: 3px;
+      font: 550 13px / 16px var(--rf-font-sans);
+      gap: 4px;
     }
-    &[data-running="true"] .rf-terminal-tab__close {
-      width: 78px;
-    }
-    &:has(.rf-terminal-tab__prefix) {
-      padding-inline: 3px;
-      & .rf-terminal-tab__prefix {
-        display: none;
-      }
-      & .rf-terminal-tab__select {
-        font: 550 13px / 16px var(--rf-font-sans);
-      }
-      & .rf-terminal-tab__close {
-        width: 31px;
-        margin-left: 3px;
-        & span span {
-          display: none;
-        }
-      }
+    & .rf-terminal-tab__close {
+      margin-left: 4px;
     }
   }
 }
@@ -405,8 +389,30 @@
       height: var(--rf-session-row);
       border-top: 1px solid var(--rf-divider);
     }
-    & .rf-terminal-tabs .rf-terminal-tab:has(.rf-terminal-tab__prefix) {
-      min-width: 74px;
+    & .rf-terminal-tabs[data-compact] .rf-terminal-tab {
+      flex-grow: 0;
+      padding-inline: 7px 6px;
+      &:has(.rf-terminal-tab__prefix) {
+        flex: 1 0 78px;
+        padding-inline: 3px 2px;
+        & .rf-terminal-tab__select {
+          gap: 3px;
+          font: 520 12.5px / 16px var(--rf-font-sans);
+          font-variation-settings: "opsz" 32;
+        }
+        & .rf-terminal-tab__label {
+          display: flex;
+        }
+        & .rf-terminal-tab__command {
+          display: block;
+          white-space: pre;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        & .rf-terminal-tab__close {
+          margin-left: 3px;
+        }
+      }
     }
     & .rf-terminal-tabsbar .rf-terminal-action {
       margin-left: auto;
@@ -417,17 +423,27 @@
     & .rf-terminal-tab--problems svg {
       display: none;
     }
-    & .rf-terminal-activity {
+    & .rf-terminal-tabs:not([data-rows]) ~ .rf-terminal-view {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      margin-left: 12px;
-      font: 480 12px / 16px var(--rf-font-sans);
+      gap: 9px;
+      padding: 0 9px;
+      height: 100%;
+      border: 0;
+      background: transparent;
+      font: 510 12.5px / 16px var(--rf-font-sans);
       color: var(--rf-text-faint);
       white-space: nowrap;
+      cursor: pointer;
+      &[aria-selected="true"],
+      &:hover {
+        color: var(--rf-text);
+        background: var(--rf-hover);
+      }
     }
-    & .rf-terminal-tabs[data-rows] ~ .rf-terminal-activity {
-      display: none;
+    & .rf-terminal-activity {
+      font: 460 12px / 16px var(--rf-font-sans);
+      color: var(--rf-text-faint);
     }
     & .rf-terminal-tabsbar .rf-switcher {
       padding-inline: 7px;

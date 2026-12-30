@@ -18,6 +18,7 @@ export interface TerminalSessionSnapshot {
   readonly env: Record<string, string>;
   readonly status: 'idle' | 'running';
   readonly exitCode?: number;
+  readonly lastCommand?: string;
 }
 
 const MAX_PENDING_CHARS = 1_000_000;
@@ -43,6 +44,7 @@ interface UiTerminal {
   pendingChars: number;
   status: 'idle' | 'running';
   exitCode?: number;
+  lastCommand?: string;
   activeRun: ActiveRun | null;
   closed: boolean;
   presenter?: TerminalCommandPresenter;
@@ -129,6 +131,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       env: { ...ownerState.env },
       status: terminal.status,
       ...(terminal.exitCode === undefined ? {} : { exitCode: terminal.exitCode }),
+      ...(terminal.lastCommand ? { lastCommand: terminal.lastCommand } : {}),
     };
   };
 
@@ -275,6 +278,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
           : add(run.terminal, title ?? 'Project', initialOutput);
       if (state === previous && initialOutput) buffer(state, initialOutput, 'stdout');
       primaryId = state.id;
+      state.lastCommand = undefined;
       state.exitCode = undefined;
       state.status = 'running';
       state.activeRun = run;
@@ -341,6 +345,8 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       void run.unread.then((unread) => typeahead?.hand(unread));
       state.activeRun = run;
       state.status = 'running';
+      // A tab can name a simple command without exposing arguments or assignments.
+      state.lastCommand = /^\s*([A-Za-z][\w.+-]{0,31})(?=\s|$)/u.exec(line)?.[1];
       state.exitCode = undefined;
       publish();
       await settle(
