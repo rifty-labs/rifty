@@ -294,17 +294,14 @@ class Decoder {
 class Exchange {
   readonly #abort: AbortController;
   readonly head: Head;
-  readonly #left: () => void;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
   /** Whether the server answers is known: what it did not take of the upload is dropped. */
   #known = false;
 
-  /** `left`: the server's side of it is closed before it had the upload. */
-  constructor(head: Head, abort: AbortController, left: () => void) {
+  constructor(head: Head, abort: AbortController) {
     this.head = head;
     this.#abort = abort;
-    this.#left = left;
   }
 
   get signal(): AbortSignal {
@@ -322,7 +319,6 @@ class Exchange {
         // The server wants no more of it: the rest is read and dropped, once it is known to answer.
         cancel: () => {
           this.#upload = undefined;
-          this.#left();
           if (this.#known) this.#release();
         },
       },
@@ -428,7 +424,8 @@ export class Wire {
         activity();
         tunnel.write(this.#tools.copy(chunk), () => resolve());
       });
-    this.#arrived();
+    // What arrives starts the server's wait again.
+    if (this.#due === 'next') this.#due = undefined;
     if (this.#due === 'fin') {
       if (this.#reset) throw this.#tools.systemError('write', 'EPIPE', -32);
       this.#reset = true;
@@ -451,20 +448,16 @@ export class Wire {
           activity();
           start();
           await this.#uploading?.give(part);
-          this.#arrived();
           if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
+          // `#due` is forgotten above, its timer is not: it would end the connection under this request.
+          clearTimeout(this.#timer);
           due =
             this.#exchange =
             this.#uploading =
-              new Exchange(part, new this.#tools.AbortController(), () => {
-                // Past its answer: the connection's end.
-                if (this.#due !== 'next') return;
-                this.#shut = true;
-                this.#settle();
-              });
+              new Exchange(part, new this.#tools.AbortController());
           this.#settle();
         }
       }
@@ -474,13 +467,6 @@ export class Wire {
       this.#abort();
       throw error;
     }
-  }
-
-  /** What arrives starts the server's wait again. */
-  #arrived(): void {
-    if (this.#due !== 'next') return;
-    this.#due = undefined;
-    this.#settle();
   }
 
   #abort(): void {
