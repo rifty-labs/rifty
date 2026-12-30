@@ -12,6 +12,7 @@ import {
   type NpmWords,
   npmSettings,
   npmWords,
+  refusedInstallSetting,
   validateSettings,
 } from './npm-config.ts';
 import { NPM_VERSION } from './npm-entry.ts';
@@ -262,6 +263,11 @@ async function installProject(
 ): Promise<ShellCommandResult> {
   refuseMember(ctx);
   refuseOtherPackages(ctx, command);
+  const refused = refusedInstallSetting(ctx.config, command);
+  if (refused) {
+    ctx.stderr.write(refused);
+    return 1;
+  }
   const installed = await install([...words.flags, ...words.operands], ctx, command);
   if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
     return installed;

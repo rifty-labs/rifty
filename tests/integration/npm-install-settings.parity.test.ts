@@ -26,7 +26,18 @@ describe('save-exact', () => {
     ['the flag', {}, 'npm install --save-exact plain@1.0.0'],
     ['-E', {}, 'npm install -E plain'],
     ['-D -E', {}, 'npm install -D -E dev'],
-    ['the flag over .npmrc', { '.npmrc': 'save-exact=true\n' }, 'npm i --no-save-exact plain'],
+    // npm: one below stays.
+    [
+      '--no-save-exact over .npmrc',
+      { '.npmrc': 'save-exact=true\n' },
+      'npm i --no-save-exact plain',
+    ],
+    [
+      'false in the environment over .npmrc',
+      { '.npmrc': 'save-exact=true\n' },
+      'npm_config_save_exact=false npm install plain',
+    ],
+    ['the flag over false', { '.npmrc': 'save-exact=false\n' }, 'npm install --save-exact plain'],
     ['false in .npmrc', { '.npmrc': 'save-exact=false\n' }, 'npm install plain@1.0.0'],
   ])('%s', ROW, async (_, files, line) => {
     const project = { 'package.json': manifest(), ...files };

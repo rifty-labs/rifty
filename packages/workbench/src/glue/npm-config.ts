@@ -44,6 +44,7 @@ const READ = new Set([
   // Of no address, it opens nothing.
   '_auth',
   ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
+  'save-exact',
 ]);
 const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
 /** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
@@ -68,6 +69,57 @@ export function npmWords(config: NpmSettings): NpmWords {
     else for (const one of [value].flat()) flags.push(`--${name}=${String(one)}`);
   }
   return { operands: config.parsedArgv.remain.slice(1), flags };
+}
+
+/**
+ * Whether npm saves a version exact. Its `save-prefix` flatten, over the sources from the weakest up,
+ * writes `''` back into one that has `save-exact`: a `--no-save-exact` above does not undo it.
+ */
+export function savesExact(config: NpmSettings): boolean {
+  let prefix: unknown;
+  for (const { data } of config.data.values()) {
+    const ownPrefix = Object.hasOwn(data, 'save-prefix');
+    if (!ownPrefix && !Object.hasOwn(data, 'save-exact')) continue;
+    // Each inherits from the one below.
+    prefix = data['save-exact'] ? '' : ownPrefix ? data['save-prefix'] : prefix;
+  }
+  return prefix === '';
+}
+
+/** What npm leaves out: `buildOmitList` of its `definitions.js`, which the bundle has not. */
+function omitted(config: NpmSettings): readonly string[] {
+  const include = [...((config.get('include') as string[] | undefined) ?? [])];
+  const omit = [...((config.get('omit') as string[] | undefined) ?? [])];
+  const production = config.get('production');
+  if (/^prod(uction)?$/.test(String(config.get('only'))) || production) omit.push('dev');
+  else if (production === false) include.push('dev');
+  if (/^dev/.test(String(config.get('also'))) || config.get('dev')) include.push('dev');
+  const optional = config.get('optional');
+  if (optional === false) omit.push('optional');
+  else if (optional === true) include.push('optional');
+  return omit.filter((type) => !include.includes(type));
+}
+
+/**
+ * Of an install: a setting from a file or the environment that npm would act on and rifty's npm does
+ * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
+ */
+export function refusedInstallSetting(config: NpmSettings, command: string): string | undefined {
+  const from = (key: string) => {
+    const where = config.find(key);
+    return where === null || where === 'default' || where === 'cli' ? undefined : where;
+  };
+  const refuse = (key: string) => {
+    const source = config.data.get(from(key)!)?.source;
+    return `npm: setting '${key}' (${source}) not supported (M9 scope)\n`;
+  };
+  const omitBy =
+    omitted(config).length > 0 ? ['omit', 'production', 'only', 'optional'].find(from) : undefined;
+  if (omitBy) return refuse(omitBy);
+  // `npm ci` reads and keeps the lock whatever it says.
+  if (command !== 'ci' && config.get('package-lock') === false && from('package-lock'))
+    return refuse('package-lock');
+  return undefined;
 }
 
 /** npm takes no key that does not say whose it is. */
