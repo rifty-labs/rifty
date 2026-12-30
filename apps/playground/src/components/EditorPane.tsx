@@ -15,8 +15,7 @@ export function EditorPane(props: EditorHostProps) {
         activeId={props.tabState.activeId()}
         onSelect={props.tabState.select}
         onClose={props.tabState.close}
-        previewUrl={props.preview?.()?.url}
-        previewPort={props.preview?.()?.port}
+        previewUrl={props.previewUrl?.()}
         onOpenPreviewTab={props.onOpenPreviewTab}
         persistenceAtRisk={props.persistenceAtRisk?.()}
       />

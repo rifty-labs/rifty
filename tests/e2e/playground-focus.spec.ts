@@ -223,7 +223,7 @@ test('a laptop header uses spare width to explain the search scope', async ({ pa
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
   const search = page.locator('[data-action=open-palette]');
-  expect(await search.innerText()).toContain('Search all');
+  expect(await search.innerText()).toMatch(/Search .*projects.*files/);
   await expect(search).toHaveAccessibleName(/commands, projects, files and starters/);
   expect(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
   const name = page.locator('.rf-chip__name');
@@ -830,7 +830,7 @@ test('starting the server reserves the preview action without moving file tabs o
 }) => {
   await page.setViewportSize({ width: 620, height: 740 });
   await bootProjectFiles(page);
-  const link = page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' });
+  const link = page.locator('.rf-process').getByRole('button', { name: 'Open preview in new tab' });
   await expect(link).toBeEnabled({ timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole('button', { name: 'Stop project' }).click();
@@ -840,7 +840,7 @@ test('starting the server reserves the preview action without moving file tabs o
     const observer = new MutationObserver(() => {
       if (!document.querySelector('.rf-livepill[data-state=starting]')) return;
       const tabs = document.querySelector('.rf-tabs')!;
-      const action = document.querySelector<HTMLButtonElement>('.rf-tabsbar .rf-tab-action');
+      const action = document.querySelector<HTMLButtonElement>('.rf-process .rf-tab-action');
       samples.push({ width: tabs.clientWidth, disabled: action?.disabled === true });
     });
     observer.observe(document.querySelector('.rf-app')!, {
@@ -998,7 +998,7 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   await page.setViewportSize({ width: 620, height: 720 });
   await bootProjectFiles(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' });
-  const link = page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' });
+  const link = page.locator('.rf-process').getByRole('button', { name: 'Open preview in new tab' });
   await expect(link).toBeEnabled({ timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   const last = tabs.getByRole('tab').last();
@@ -1007,10 +1007,11 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   const button = (await link.boundingBox())!;
   await expect.soft(link).toHaveCSS('font-size', '12.5px', { timeout: 1000 });
   expect.soft(620 - button.x - button.width).toBeGreaterThanOrEqual(10);
-  expect.soft(button.x - tab.x - tab.width).toBeGreaterThanOrEqual(8);
   const bar = (await page.locator('.rf-tabsbar').boundingBox())!;
-  expect.soft(button.y - bar.y).toBeGreaterThanOrEqual(6);
-  expect.soft(bar.y + bar.height - button.y - button.height).toBeGreaterThanOrEqual(6);
+  expect.soft(bar.x + bar.width - tab.x - tab.width).toBeGreaterThanOrEqual(8);
+  expect.soft(button.y).toBeGreaterThanOrEqual(6);
+  expect.soft(bar.y - button.y - button.height).toBeGreaterThanOrEqual(6);
+  expect.soft((await tabs.boundingBox())!.width).toBe(bar.width);
   for (const label of await tabs.locator('.rf-tab__label').all()) {
     await expect.soft(label).toBeInViewport({ ratio: 0.99 });
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

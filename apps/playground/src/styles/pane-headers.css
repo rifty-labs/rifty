@@ -165,50 +165,9 @@
   box-shadow: inset 0 0 0 1px var(--rf-line-strong);
 }
 .rf-tab-action__port {
-  /* Reserve a five-digit server port while the preview starts. */
-  min-width: 6ch;
-  font: 550 12.5px / 16px var(--rf-font-mono);
-  margin-right: 3px;
-}
-.rf-tab-action__port:empty {
-  visibility: hidden;
-}
-@container (max-width: 830px) {
-  .rf-tab-action {
-    padding-inline: 6px;
-    gap: 4px;
-    font-variation-settings: "opsz" 25;
-  }
-  .rf-tab-action__port {
-    font-size: 12px;
-    margin-right: 0;
-  }
-}
-@container (max-width: 699px) {
-  .rf-tabsbar > .rf-tabs__actions:last-child {
-    margin-inline: 1px 10px;
-    padding-left: 5px;
-  }
-  .rf-tab-action__detail {
-    display: none;
-  }
-  .rf-tab-action {
-    padding: 0 5px;
-    gap: 3px;
-    font-variation-settings: "opsz" 28;
-  }
+  font: 550 12px / 16px var(--rf-font-mono);
 }
 @container (max-width: 559px) {
-  .rf-tabsbar > .rf-tabs__actions:last-child {
-    margin-inline: 3px 7px;
-    padding-left: 0;
-  }
-  .rf-tab-action {
-    gap: 4px;
-  }
-  .rf-tab-action > span {
-    display: none;
-  }
   .rf-tabsbar .rf-switcher__kind {
     display: none;
   }
@@ -225,16 +184,31 @@
 }
 
 .rf-header .rf-tab-action {
-  margin-left: 4px;
-  padding-inline: 2px;
+  height: 32px;
+  gap: 4px;
+  padding-inline: 3px;
+  box-shadow: inset 0 0 0 1px var(--rf-line-inner);
+  background: transparent;
+}
+.rf-tab-action__address {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
 }
-.rf-header .rf-tab-action__port {
-  font-size: 12px;
-  margin: 0;
+.rf-tab-action .rf-livepill {
+  /* The whole address has one tooltip, including over its status. */
+  pointer-events: none;
 }
-.rf-header .rf-tab-action > span {
-  display: none;
+@media (min-width: 600px) {
+  .rf-header .rf-tab-action {
+    flex-direction: column;
+    align-items: start;
+    padding-inline: 5px;
+    gap: 0;
+  }
+  .rf-tab-action .rf-livepill {
+    line-height: 14px;
+  }
 }
 .rf-tabs[data-compact] .rf-tab {
   min-width: 0;
@@ -272,6 +246,21 @@
 }
 /* Reserve the hit area. Hover and focus reveal Close before it can be pressed. */
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  @media (min-width: 600px) {
+    .rf-tabs .rf-tab[data-active="false"] {
+      padding-inline: 13px 24px;
+    }
+    .rf-tabs .rf-tab[data-active="false"] .rf-tab__close {
+      position: absolute;
+      right: 0;
+    }
+    .rf-tabs[data-compact] .rf-tab[data-active="false"] {
+      padding-inline: 9px 23px;
+    }
+    .rf-tabs[data-compact] .rf-tab[data-active="true"] {
+      flex-grow: 0;
+    }
+  }
   .rf-tabs .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close,
   .rf-terminal-tabs
     .rf-terminal-tab[data-running="true"]:not(:hover, :focus-within)

@@ -125,7 +125,7 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   const glyph = (await link.locator('svg').boundingBox())!;
   expect.soft(glyph.x - port.x - port.width).toBeGreaterThanOrEqual(4);
   expect.soft(glyph.y + glyph.height / 2).toBeCloseTo(port.y + port.height / 2, 0);
-  expect.soft((await link.boundingBox())!.height).toBeLessThanOrEqual(30);
+  expect.soft((await link.boundingBox())!.height).toBe(32);
   await expect(page.getByRole('tab', { name: 'workspace.css' })).toBeInViewport({ ratio: 0.99 });
   await expect(action).toHaveText('New terminal', { useInnerText: true, timeout: 1000 });
   await hint.locator('summary').click();
@@ -547,7 +547,7 @@ test('the initial split gives four files one line on a laptop and preserves expl
   await expect.poll(rows).toBe(1);
 });
 
-test('external preview uses one line beside all four files with or without chat', async ({
+test('the external preview stays with the process and leaves four editor tabs with or without chat', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 620, height: 720 });
@@ -561,8 +561,11 @@ test('external preview uses one line beside all four files with or without chat'
       await page.getByRole('button', { name: '+chat', exact: true }).click();
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
     }
-    const caption = open.locator(':scope > span:visible');
-    expect.soft(await caption.innerText()).toBe(width < 700 ? 'in new tab' : 'Open in new tab');
+    const caption = open.locator('code');
+    expect.soft(await caption.innerText()).toBe(':5174');
+    await expect(open).toHaveAttribute('title', 'Open preview in new tab');
+    await expect(open.locator('svg')).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator('.rf-process .rf-tab-action')).toBeVisible();
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const lines = await caption.evaluate((node) => {
       const label = document.createRange();
@@ -893,7 +896,8 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     const share = (await header.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
     const openChat = (await chat.boundingBox())!;
     expect.soft(share.x - openChat.x - openChat.width).toBeGreaterThanOrEqual(8);
-    if (width < 800) expect.soft(share.width).toBe(openChat.width);
+    if (width < 800)
+      for (const item of [share, openChat]) expect.soft(item.width).toBeGreaterThan(40);
     else for (const item of [share, openChat]) expect.soft(item.width).toBeGreaterThan(60);
     expect.soft(openChat.x - box.x - box.width).toBeGreaterThanOrEqual(16);
     const baselines = await page.locator('.rf-cmdbar__hint,.rf-stop > span').evaluateAll((labels) =>
@@ -955,7 +959,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect.soft(save).toEqual(saveBefore);
   expect.soft(save.x).toBeCloseTo(edited.x + edited.width, 0);
   const chevron = (await header.locator('.rf-chip__chev').boundingBox())!;
-  const caption = (await header.locator('.rf-project-save svg').boundingBox())!;
+  const caption = (await header.locator('.rf-project-save span').boundingBox())!;
   expect.soft(caption.x - chevron.x - chevron.width).toBeGreaterThanOrEqual(12);
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -965,6 +969,8 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   await expect(header.locator('.rf-livepill__port')).toBeHidden();
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(await stop.boundingBox()).toEqual(before);
+  expect(await stop.innerText()).toBe('Stop project');
+  await expect(stop).toHaveAccessibleName('Stop project process');
 });
 
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {
@@ -1036,8 +1042,8 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
       const tool = page.locator(`.rf-header ${selector}`);
       const button = (await tool.boundingBox())!;
       const label = tool.locator('span');
-      expect.soft(await label.isVisible(), String(width)).toBe(width >= 800);
-      const ink = await tool.locator(width >= 800 ? 'span' : 'svg').boundingBox();
+      expect.soft(await label.isVisible(), String(width)).toBe(width >= 720);
+      const ink = await tool.locator(width >= 720 ? 'span' : 'svg').boundingBox();
       expect.soft(ink, String(width)).not.toBeNull();
       if (ink) {
         expect

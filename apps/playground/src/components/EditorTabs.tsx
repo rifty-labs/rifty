@@ -8,28 +8,6 @@ import { fileCategory } from '../glue/file-tree.ts';
 import { adjacentTab, followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
-export function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }) {
-  return (
-    <button
-      type="button"
-      class="rf-tab-action"
-      aria-label="Open preview in new tab"
-      disabled={!props.ready}
-      title={props.ready ? 'Open preview in new tab' : 'Waiting for a preview address'}
-      onClick={() => props.open()}
-    >
-      <code class="rf-tab-action__port">{props.port !== undefined && `:${props.port}`}</code>
-      <span>
-        <span class="rf-tab-action__detail">
-          {props.ready && props.port === undefined ? 'Preview ' : 'Open '}
-        </span>
-        in new tab
-      </span>
-      <Icon name="external-link" size={14} />
-    </button>
-  );
-}
-
 function fileLabel(tab: EditorTab) {
   const { title } = tab;
   const dot = title.lastIndexOf('.');
@@ -50,7 +28,6 @@ export function EditorTabs(props: {
   onSelect(id: string): void;
   onClose(id: string): void;
   previewUrl?: string;
-  previewPort?: number;
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
 }) {
@@ -170,13 +147,18 @@ export function EditorTabs(props: {
           <Icon name="chevron-down" class="rf-switcher__arrow" size={13} />
         </span>
       </Show>
-      <Show when={props.onOpenPreviewTab}>
+      <Show when={props.previewUrl && props.onOpenPreviewTab}>
         <div class="rf-tabs__actions">
-          <PreviewTabAction
-            ready={!!props.previewUrl}
-            port={props.previewPort}
-            open={() => props.onOpenPreviewTab?.()}
-          />
+          <button
+            type="button"
+            class="rf-tab-action"
+            aria-label="Open preview in new tab"
+            title="Open preview in new tab"
+            onClick={() => props.onOpenPreviewTab?.()}
+          >
+            <Icon name="external-link" size={14} />
+            <span>Preview</span>
+          </button>
         </div>
       </Show>
     </div>

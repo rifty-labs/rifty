@@ -699,7 +699,7 @@ test('switching a single pane keeps code and the running page at the same top ed
   const top = (await editor.boundingBox())!.y;
   const link = page.getByRole('button', { name: 'Open preview in new tab' });
   expect.soft(top).toBeLessThanOrEqual(120);
-  expect.soft((await link.boundingBox())!.height).toBeLessThanOrEqual(28);
+  expect.soft((await link.boundingBox())!.height).toBe(32);
   const opened = page.waitForEvent('popup');
   await link.press('Enter');
   const tab = await opened;
@@ -1428,10 +1428,13 @@ test('the project and run groups leave clear gaps on either side of workspace se
     const process = (await header.locator('.rf-process').boundingBox())!;
     expect.soft(search.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
     expect.soft(process.x - search.x - search.width, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(live.x).toBeCloseTo(process.x, 0);
-    expect.soft(button.x - live.x - live.width).toBeGreaterThanOrEqual(8);
+    const link = header.locator('.rf-tab-action');
+    expect.soft(await link.isVisible()).toBe(width < 800);
+    const last = width < 800 ? (await link.boundingBox())! : live;
+    expect.soft(last.x).toBeCloseTo(process.x, 0);
+    expect.soft(button.x - last.x - last.width).toBeGreaterThanOrEqual(8);
     expect.soft(process.x + process.width).toBeCloseTo(button.x + button.width, 1);
-    expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
+    expect.soft(button.x - last.x - last.width).toBeLessThanOrEqual(10);
     expect.soft(await stop.innerText()).toBe('Stop project');
     const caption = (await stop.locator(':scope > span').boundingBox())!;
     expect

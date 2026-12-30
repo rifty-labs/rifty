@@ -687,12 +687,19 @@ test('the scratch can be saved before editing and keeps the edited file after re
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect.soft(save.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
+      await expect.soft(save.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 600 });
+      if (width >= 941) await expect(save.locator('svg')).toBeInViewport({ ratio: 0.99 });
+      const selected = page
+        .getByRole('group', { name: 'Workspace view' })
+        .locator('[aria-pressed=true]');
+      expect(await fill()).not.toBe(
+        await selected.evaluate((el) => getComputedStyle(el).backgroundColor),
+      );
       await expect(save).toHaveAttribute('title', /Save as a project/);
-      expect.soft(await save.innerText(), String(width)).toBe(width >= 941 ? 'Save' : '');
+      expect.soft(await save.innerText(), String(width)).toBe('Save');
       expect.soft(await save.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       if (width >= 720) {
-        const caption = await bounds(save.locator('svg'));
+        const caption = await bounds(save.locator(width >= 941 ? 'svg' : 'span'));
         const saved = await bounds(save);
         expect
           .soft(Math.min(caption.left - saved.left, saved.right - caption.right))
@@ -779,10 +786,11 @@ test('a maximized editor names the port and distinguishes a new tab from Preview
   await page.getByRole('button', { name: 'Maximize editor' }).click();
   const action = page.getByRole('button', { name: 'Open preview in new tab', exact: true });
   await expect(action).toBeInViewport({ ratio: 0.99 });
-  await expect
-    .soft(action)
-    .toContainText(/:5174\s*Open in new tab/i, { useInnerText: true, timeout: 700 });
+  await expect(action).toHaveText(/LIVE\s*:5174/, { useInnerText: true });
+  await expect(action).toHaveAttribute('title', 'Open preview in new tab');
+  await expect(action.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect(action).toHaveAccessibleName('Open preview in new tab');
+  await expect(action).toHaveAccessibleDescription(/LIVE.*:5174/);
   const popup = page.waitForEvent('popup');
   await action.click();
   const tab = await popup;
@@ -882,9 +890,15 @@ test('the port follows the preview and the external action names a separate tab'
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
     await expect(external).toBeInViewport({ ratio: 0.99 });
-    await expect
-      .soft(external)
-      .toContainText(/:5174.*in new tab/is, { useInnerText: true, timeout: 1200 });
+    await expect(external).toHaveText(/LIVE\s*:5174/, { useInnerText: true });
+    await expect(external).toHaveAttribute('title', 'Open preview in new tab');
+    const status = await bounds(header);
+    const target = await bounds(external);
+    const code = await bounds(external.locator('code'));
+    expect.soft(code.top).toBeGreaterThanOrEqual(status.bottom);
+    expect.soft(code.left).toBeCloseTo(status.left, 0);
+    expect.soft(code.bottom).toBeLessThanOrEqual(target.bottom);
+    expect.soft(target.height).toBe(32);
   }
 });
 
@@ -954,10 +968,9 @@ test('compact file extensions sit inside names and the new tab action names the 
       .toBeGreaterThanOrEqual(4);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
-      expect.soft(await action.innerText()).toMatch(/:5174.*in new tab/is);
-      expect
-        .soft(width - (await bounds(action.locator(':scope > span:visible'))).right)
-        .toBeGreaterThanOrEqual(10);
+      expect.soft(await action.innerText()).toMatch(/LIVE\s*:5174/);
+      await expect(action).toHaveAttribute('title', 'Open preview in new tab');
+      expect.soft(width - (await bounds(action.locator('svg'))).right).toBeGreaterThanOrEqual(10);
     }
   }
 });

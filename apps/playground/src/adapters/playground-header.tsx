@@ -1,6 +1,5 @@
 import { type JSX, Show } from 'solid-js';
 import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
-import { PreviewTabAction } from '../components/EditorTabs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
@@ -65,26 +64,46 @@ export function PlaygroundHeader(props: {
     </>
   );
 
+  const status = () => (
+    <span id="rf-run-state" class="rf-livepill" data-state={props.state} title={props.detail}>
+      <Show
+        when={props.status === 'COMPLETED'}
+        fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+      >
+        <Icon name="circle-check" size={15} />
+      </Show>
+      <span>
+        {props.status}
+        <Show when={props.status === 'LIVE' && props.port !== undefined}>
+          <span class="rf-livepill__port"> :{props.port}</span>
+        </Show>
+      </span>
+    </span>
+  );
   const processControls = () => (
     <span class="rf-process">
-      <span class="rf-livepill" data-state={props.state} title={props.detail}>
-        <Show
-          when={props.status === 'COMPLETED'}
-          fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+      <Show when={props.onOpenPreviewTab} fallback={status()}>
+        <button
+          class="rf-tab-action"
+          type="button"
+          aria-label="Open preview in new tab"
+          aria-describedby={props.port !== undefined ? 'rf-run-state rf-open-port' : 'rf-run-state'}
+          disabled={props.port === undefined}
+          title={
+            props.port === undefined ? 'Waiting for a preview address' : 'Open preview in new tab'
+          }
+          onClick={() => props.onOpenPreviewTab?.()}
         >
-          <Icon name="circle-check" size={15} />
-        </Show>
-        <span>
-          {props.status}
-          <Show when={props.status === 'LIVE' && props.port !== undefined}>
-            <span class="rf-livepill__port"> :{props.port}</span>
+          {status()}
+          <Show when={props.port !== undefined}>
+            <span class="rf-tab-action__address">
+              <code id="rf-open-port" class="rf-tab-action__port">
+                :{props.port}
+              </code>
+              <Icon name="external-link" size={14} />
+            </span>
           </Show>
-        </span>
-      </span>
-      <Show when={props.onOpenPreviewTab}>
-        {(open) => (
-          <PreviewTabAction ready={props.port !== undefined} port={props.port} open={open()} />
-        )}
+        </button>
       </Show>
       <Show when={props.inlineRun}>{runActions()}</Show>
     </span>
@@ -136,7 +155,9 @@ export function PlaygroundHeader(props: {
       >
         <Icon name="search" size={16} />
         <span class="rf-cmdbar__hint">
-          Search<span> all</span>
+          Search<span class="rf-cmdbar__all"> all</span>
+          <span class="rf-cmdbar__topics"> projects &amp; files</span>
+          <span class="rf-cmdbar__commands"> commands, projects &amp; files</span>
         </span>
         <span class="rf-cmdbar__scope">{COMMAND_SEARCH}</span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>

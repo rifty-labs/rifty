@@ -1554,7 +1554,7 @@ export function App(props: AppProps) {
         onStop={() => void stopPrimaryProject()}
         onOpen={openLauncher}
         onSearch={openPalette}
-        onOpenPreviewTab={!layout.inlineRun() && offerDetached() ? openDetached : undefined}
+        onOpenPreviewTab={offerDetached() ? openDetached : undefined}
         onToggleChat={toggleChat}
         onShare={() => void share()}
       />
@@ -1647,10 +1647,6 @@ export function App(props: AppProps) {
                     readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
                   }
                   gitStatus={gitStatus}
-                  preview={activePreview}
-                  onOpenPreviewTab={
-                    layout.inlineRun() && offerDetached() ? openDetached : undefined
-                  }
                   onError={flashError}
                 />
               )}

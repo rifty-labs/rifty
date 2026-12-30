@@ -142,7 +142,9 @@ test('the compact port and preview link stay legible with browser details a keyp
       .soft(await port.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
-    expect.soft(await open.innerText()).toMatch(/:5174.*in new tab/is);
+    expect.soft(await open.innerText()).toMatch(/LIVE\s*:5174/);
+    await expect(open).toHaveAttribute('title', 'Open preview in new tab');
+    await expect(open.locator('svg')).toBeInViewport({ ratio: 0.99 });
     await expect.soft(open).not.toHaveCSS('box-shadow', 'none', { timeout: 500 });
     await expect.soft(port).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
     const storage = page.locator('[data-storage-badge]');
@@ -221,7 +223,7 @@ test('view modes stay in the workspace controls, separate from files and externa
     expect.soft(await views.evaluate((el) => el.closest('header, footer')?.tagName)).toBe('FOOTER');
     expect.soft(await previewLink.locator('svg').isVisible()).toBe(true);
     await expect(
-      page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' }),
+      page.locator('.rf-process').getByRole('button', { name: 'Open preview in new tab' }),
     ).toBeVisible({ timeout: 1000 });
     await expect(views).toBeInViewport({ ratio: 0.99 });
     await expect(previewLink).toBeInViewport({ ratio: 0.99 });
@@ -576,8 +578,8 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   }
   for (const item of [chat, share]) {
     await expect(item).toHaveAttribute('title', /\S/);
-    await expect.soft(item.locator('span')).toBeHidden({ timeout: 500 });
-    await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    await expect(item.locator('span')).toHaveText(item === chat ? 'Chat' : 'Share');
+    await expect.soft(item.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 500 });
     const button = (await item.boundingBox())!;
     expect.soft(button.width).toBeGreaterThanOrEqual(32);
     expect.soft(button.height).toBeGreaterThanOrEqual(32);
@@ -590,6 +592,9 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   await page.keyboard.press('Tab');
   await expect(search).toBeFocused();
   await page.keyboard.press('Tab');
+  const newTab = header.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(newTab).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(stop).toBeFocused();
   await page.keyboard.press('Tab');
   if (await header.getByRole('link').count()) await page.keyboard.press('Tab');
@@ -601,10 +606,8 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   }
   const editor = page.getByTestId('editor');
   expect(await editor.evaluate((el) => el.clientWidth)).toBe(720);
-  const newTab = page
-    .locator('.rf-tabsbar')
-    .getByRole('button', { name: 'Open preview in new tab' });
   await expect(newTab).toBeInViewport();
+  await expect(page.locator('.rf-tabsbar .rf-tab-action')).toHaveCount(0);
   await files.click();
   await expect(page.getByRole('tree')).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Sidebar views' });
@@ -675,7 +678,8 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
       await expect(control.locator('span').first()).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     }
     for (const control of [chat, share]) {
-      await expect(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+      await expect(control.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+      if (width >= 800) await expect(control.locator('svg')).toBeInViewport({ ratio: 0.99 });
     }
     expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
     await expect(preview).toBeInViewport({ ratio: 0.99 });
@@ -1006,7 +1010,11 @@ test('search keeps a useful prompt at each width and opens the palette from the 
       expect
         .soft(await search.innerText())
         .toContain('Search commands, projects, files and starters');
-    } else if (width >= 720) expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    } else if (width >= 720) {
+      const label = await search.innerText();
+      expect.soft(label, String(width)).toMatch(/Search (all|.*projects)/);
+      if (width >= 1024) expect.soft(label).toMatch(/projects.*files/);
+    }
     const clipped = await hint.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
