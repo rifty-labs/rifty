@@ -256,13 +256,28 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
     expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
-    // CLI and Split leave search in the same column, even without preview controls.
+    // In a CLI project search can use the space to its right.
+    const actionsRow = page.locator('.rf-header__actions');
+    for (const action of ['.rf-chat-toggle', '.rf-share']) {
+      const label = actionsRow.locator(`${action} span`);
+      expect.soft(await label.isVisible(), String(width)).toBe(true);
+    }
+    expect
+      .soft(
+        (await bounds(actionsRow.locator(':is(button,a)').first())).left - search.right,
+        String(width),
+      )
+      .toBeLessThanOrEqual(76);
+    if (width >= 1280)
+      expect
+        .soft(await page.locator('.rf-cmdbar').innerText())
+        .toContain('Search commands, projects, files and starters');
     const gap = width < 1024 ? 12 : width < 1216 ? 24 : 32;
     expect.soft(search.left - run.right).toBeGreaterThanOrEqual(gap);
     const position = { left: search.left, width: search.width };
     if (positions.has(width)) expect.soft(position).toEqual(positions.get(width));
     positions.set(width, position);
-    expect.soft(search.width).toBeGreaterThanOrEqual(width < 1024 ? 100 : 160);
+    expect.soft(search.width).toBeGreaterThanOrEqual(width < 1024 ? 190 : 238);
     expect.soft(search.right).toBeGreaterThan(width / 2);
   };
   for (const width of [941, 1184, 1024]) {
@@ -553,7 +568,13 @@ test('header search stays centred between the project group and the view switch'
   for (const [width, position] of positions) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
-    expect.soft({ left: bar.left, width: bar.width }, String(width)).toEqual(position);
+    expect.soft(bar.left, String(width)).toEqual(position.left);
+    expect.soft(bar.width - position.width, String(width)).toBeGreaterThanOrEqual(100);
+    const last = await bounds(page.locator('.rf-cmdbar .rf-kbd'));
+    expect.soft(last.right).toBeLessThan(bar.right);
+    expect
+      .soft(await page.locator('.rf-cmdbar').evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBe(0);
   }
 });
 

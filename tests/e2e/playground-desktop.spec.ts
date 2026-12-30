@@ -972,9 +972,10 @@ test('chat can make room to split code and preview using one visible action', as
   await expect(split).toBeHidden();
 });
 
-test('model setup groups model actions above limits and applies the complete form', async ({
+test('model setup applies the connection and limits before offering another catalog entry', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   const panel = page.getByTestId('ai-panel');
@@ -984,7 +985,11 @@ test('model setup groups model actions above limits and applies the complete for
   const apply = panel.locator('button[type=submit]:visible');
   const add = panel.getByRole('button', { name: 'Add model', exact: true });
   const limits = panel.getByRole('heading', { name: 'Run limits' });
-  expect.soft((await box(add)).bottom).toBeLessThan((await box(limits)).top);
+  expect.soft((await box(limits)).bottom).toBeLessThan((await box(apply)).top);
+  expect.soft((await box(add)).top - (await box(apply)).bottom).toBeGreaterThanOrEqual(24);
+  await expect.soft(add).toBeInViewport({ ratio: 0.99, timeout: 750 });
+  const catalog = panel.getByRole('heading', { name: 'Model catalog', exact: true });
+  await expect.soft(catalog).toBeInViewport({ ratio: 0.99, timeout: 750 });
   expect
     .soft(
       (await box(apply)).top - (await box(panel.getByLabel('Tool limit', { exact: true }))).bottom,
@@ -1002,14 +1007,33 @@ test('model setup groups model actions above limits and applies the complete for
   await expect
     .soft(apply)
     .toHaveAccessibleDescription('Starts a new chat with local.', { timeout: 800 });
-  await expect.soft(add).toContainText('Optional', { useInnerText: true, timeout: 700 });
+  await expect.soft(add).toHaveText('Add model', { useInnerText: true, timeout: 700 });
   await expect
     .soft(add)
-    .toHaveAccessibleDescription('Keep this entry and configure another model', { timeout: 600 });
+    .toHaveAccessibleDescription(/Keep this model and set up another/, { timeout: 600 });
+  await expect
+    .soft(panel.getByText(/Keep this model and set up another/))
+    .toBeInViewport({ ratio: 0.99, timeout: 700 });
   const field = await box(panel.getByLabel('Model', { exact: true }));
-  expect.soft((await box(add)).left).toBe(field.left);
+  expect.soft((await box(apply)).left).toBe(field.left);
+  expect.soft((await box(apply)).right).toBe(field.right);
   expect.soft((await box(add)).right).toBe(field.right);
-  await expect.soft(add).toHaveCSS('justify-content', 'center', { timeout: 650 });
+  expect.soft((await box(add)).width).toBeLessThan(field.width / 2);
+  expect.soft((await box(catalog)).left).toBe(field.left);
+  expect.soft((await box(add)).left - (await box(catalog)).right).toBeGreaterThanOrEqual(8);
+  const advanced = panel.getByText('Advanced catalog', { exact: true });
+  await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 700 });
+  const settings = panel.locator('form.rf-ai__settings');
+  for (const height of [800, 768]) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 600 });
+    expect
+      .soft(await settings.evaluate((el) => el.scrollHeight - el.clientHeight), String(height))
+      .toBe(0);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.soft(apply).toBeInViewport({ ratio: 0.99, timeout: 600 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(panel.getByLabel('Time limit (seconds)', { exact: true })).toHaveValue('600');
   const limitsRow = panel.locator('.rf-ai__limits label');
   expect.soft((await box(limitsRow.first())).width).toEqual((await box(limitsRow.last())).width);
@@ -1018,6 +1042,23 @@ test('model setup groups model actions above limits and applies the complete for
   const selected = panel.getByLabel('Edit model', { exact: true });
   await expect(selected).toBeVisible();
   await expect(selected).toHaveValue('model-2');
+  await expect
+    .soft(panel.getByRole('heading', { name: 'Connection' }))
+    .toBeInViewport({ ratio: 0.99, timeout: 750 });
+  expect.soft(await settings.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect.soft(advanced).toBeInViewport({ ratio: 0.99, timeout: 750 });
+  await page.setViewportSize({ width: 620, height: 720 });
+  await expect(advanced).toBeInViewport({ ratio: 0.99, timeout: 750 });
+  expect.soft(await settings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const model = panel.getByLabel('Model', { exact: true });
+  await expect(model).toBeFocused({ timeout: 1200 });
+  await expect(model).toBeInViewport({ ratio: 0.99 });
+  expect(
+    await model.evaluate((el: HTMLInputElement) =>
+      el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+    ),
+  ).toBe('model-2');
   await expect
     .soft(apply)
     .toHaveAccessibleDescription('Starts a new chat with model-2.', { timeout: 800 });

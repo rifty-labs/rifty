@@ -12,6 +12,7 @@ export function CatalogSettings(props: {
   const [catalogText, setCatalogText] = createSignal(JSON.stringify(props.value.models, null, 2));
   const [error, setError] = createSignal('');
   let endpoint!: HTMLInputElement;
+  let modelId!: HTMLInputElement;
   onMount(() => endpoint.focus({ preventScroll: true }));
   // Catalog parsed from the textarea: its exact text stays; other sources re-serialize.
   let typed: readonly ChatModel[] | undefined;
@@ -61,6 +62,8 @@ export function CatalogSettings(props: {
     const model = newModel(`model-${index}`, selected().baseUrl);
     setError('');
     props.onChange({ ...props.value, models: [...props.value.models, model], model: model.id });
+    modelId.focus();
+    modelId.select();
   }
   return (
     <form
@@ -73,13 +76,14 @@ export function CatalogSettings(props: {
       <fieldset disabled={props.disabled}>
         <div>
           <h3>Connection</h3>
-          <p class="rf-ai__instructions">
-            Enter your OpenAI-compatible provider’s full base URL or proxy path and the model ID.
-          </p>
-        </div>
-        <Show when={props.value.models.length > 1}>
-          <label>
-            Edit model
+          <Show
+            when={props.value.models.length > 1}
+            fallback={
+              <p class="rf-ai__instructions">
+                Use an OpenAI-compatible provider URL or proxy path.
+              </p>
+            }
+          >
             <select
               aria-label="Edit model"
               value={props.value.model}
@@ -93,8 +97,8 @@ export function CatalogSettings(props: {
                 )}
               </For>
             </select>
-          </label>
-        </Show>
+          </Show>
+        </div>
         <label>
           <span class="rf-ai__field-heading">
             Base URL <small>Required</small>
@@ -113,6 +117,7 @@ export function CatalogSettings(props: {
             Model <small>Required</small>
           </span>
           <input
+            ref={modelId}
             aria-label="Model"
             value={selected().id}
             placeholder="Enter model ID"
@@ -159,44 +164,6 @@ export function CatalogSettings(props: {
             under 8 characters.
           </p>
         </details>
-        <details>
-          <summary>
-            <Icon name="chevron-right" size={15} />
-            Advanced catalog
-          </summary>
-          <label>
-            Model catalog (JSON)
-            <textarea
-              rows={10}
-              value={catalogText()}
-              onInput={(event) => editJson(event.currentTarget.value)}
-              spellcheck={false}
-            />
-          </label>
-          <p>
-            Set request defaults with thinking, temperature and samplingParams. This form uses the
-            OpenAI-compatible protocol.
-          </p>
-        </details>
-        <Show when={error()}>
-          <p role="alert">{error()}</p>
-        </Show>
-        <div class="rf-ai__more-models">
-          <button
-            type="button"
-            class="rf-btn rf-ai__add"
-            aria-describedby={complete() ? undefined : 'rf-apply-hint'}
-            disabled={!complete()}
-            title={
-              complete()
-                ? 'Keep this entry and configure another model'
-                : 'Enter the current model and base URL first'
-            }
-            onClick={addModel}
-          >
-            <Icon name="plus" size={15} /> Add model <span aria-hidden="true">· Optional</span>
-          </button>
-        </div>
         <h3 class="rf-ai__limits-heading">Run limits</h3>
         <div class="rf-ai__limits">
           <label>
@@ -255,6 +222,43 @@ export function CatalogSettings(props: {
                 : `Starts a new chat with ${selected().id}.`}
           </span>
         </div>
+        <section class="rf-ai__more-models" aria-labelledby="rf-catalog-heading">
+          <div>
+            <h3 id="rf-catalog-heading">Model catalog</h3>
+            <button
+              type="button"
+              class="rf-btn rf-ai__add"
+              aria-describedby={complete() ? 'rf-add-hint' : 'rf-apply-hint rf-add-hint'}
+              disabled={!complete()}
+              onClick={addModel}
+            >
+              <Icon name="plus" size={15} /> Add model
+            </button>
+          </div>
+          <p id="rf-add-hint">Keep this model and set up another.</p>
+          <details>
+            <summary>
+              <Icon name="chevron-right" size={15} />
+              Advanced catalog
+            </summary>
+            <label>
+              Model catalog (JSON)
+              <textarea
+                rows={10}
+                value={catalogText()}
+                onInput={(event) => editJson(event.currentTarget.value)}
+                spellcheck={false}
+              />
+            </label>
+            <p>
+              Set request defaults with thinking, temperature and samplingParams. This form uses the
+              OpenAI-compatible protocol.
+            </p>
+          </details>
+          <Show when={error()}>
+            <p role="alert">{error()}</p>
+          </Show>
+        </section>
       </fieldset>
     </form>
   );

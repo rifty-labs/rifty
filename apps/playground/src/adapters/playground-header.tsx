@@ -135,6 +135,7 @@ export function PlaygroundHeader(props: {
         <span class="rf-cmdbar__hint">
           Search<span> all</span>
         </span>
+        <span class="rf-cmdbar__scope">{COMMAND_SEARCH}</span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">
