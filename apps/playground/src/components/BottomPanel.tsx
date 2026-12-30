@@ -239,7 +239,7 @@ export function BottomPanel(props: {
                 </Index>
               </select>
               <span aria-hidden="true">
-                <span class="rf-switcher__kind">All </span>
+                <span class="rf-switcher__prefix">All </span>
                 <span>{props.sessions.length}</span>
                 <span class="rf-switcher__kind"> terminals</span>
                 <span class="rf-switcher__short"> tabs</span>

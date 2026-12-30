@@ -472,23 +472,39 @@ test('terminal keyboard focus clears tab captions, icons and the pane focus line
   await expect(project).toBeFocused();
   for (const width of [1440, 1280, 1024, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 760 });
+    const session = project.locator('..');
     for (const tab of [project, problems]) {
       await tab.focus();
-      const margins = await tab.evaluate((el) => {
+      const ring = tab === project ? session : tab;
+      if (tab === project)
+        await expect.soft(tab).toHaveCSS('outline-style', 'none', { timeout: 400 });
+      const margins = await ring.evaluate((el) => {
         const box = el.getBoundingClientRect();
-        const border = el.closest('.rf-console__head')!.getBoundingClientRect();
-        const bounds = Array.from(el.querySelectorAll('svg path,.rf-terminal-tab__label'))
+        const bounds = Array.from(
+          el.querySelectorAll('svg path,.rf-terminal-tab__label,.rf-terminal-status'),
+        )
           .map((node) => node.getBoundingClientRect())
           .filter((b) => b.width);
         return [
           Math.min(...bounds.map((b) => b.left)) - box.left,
           box.right - Math.max(...bounds.map((b) => b.right)),
-          border.bottom - box.bottom,
+          Math.min(...bounds.map((b) => b.top)) - box.top,
+          box.bottom - Math.max(...bounds.map((b) => b.bottom)),
         ];
       });
-      await expect.soft(tab).toHaveCSS('outline-style', 'solid', { timeout: 400 });
+      await expect.soft(ring).toHaveCSS('outline-style', 'solid', { timeout: 400 });
+      await expect.soft(ring).toHaveCSS('outline-width', '2px', { timeout: 400 });
       expect.soft(Math.min(...margins), String(width)).toBeGreaterThanOrEqual(4);
+      await expect
+        .soft(page.locator('.rf-console__head'))
+        .toHaveCSS('border-bottom-color', 'rgb(52, 57, 68)', { timeout: 400 });
     }
+    await project.focus();
+    await page.keyboard.press('Tab');
+    const close = session.getByRole('button', { name: /^Close/ });
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-width', '2px');
+    await expect(session).toHaveCSS('outline-style', 'none');
   }
 });
 

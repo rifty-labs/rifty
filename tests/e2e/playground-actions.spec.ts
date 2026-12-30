@@ -483,7 +483,11 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
     expect.soft(box.width).toBeGreaterThanOrEqual(28);
     await expect(item).toBeInViewport({ ratio: 0.99 });
   }
-  await expect(search.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  const searchIcon = search.locator('svg');
+  await expect(searchIcon).toBeInViewport({ ratio: 0.99 });
+  expect.soft((await searchIcon.boundingBox())!.x - searchBox.x).toBeGreaterThanOrEqual(8);
+  const hint = (await search.locator('.rf-cmdbar__hint').boundingBox())!;
+  expect.soft(searchBox.x + searchBox.width - hint.x - hint.width).toBeGreaterThanOrEqual(8);
   await expect(search).toHaveAttribute('title', /\S/);
   for (const [item, text] of [
     [files, 'Files'],
@@ -891,12 +895,13 @@ test('the focus accent follows the keyboard between editor, terminal and files',
     page.locator('.rf-terminal-tab[data-active=true]'),
     files,
   ];
+  const focusLine = 'rgb(104, 118, 140)';
   const accented = () =>
     Promise.all(
       ['.rf-tabsbar', '.rf-console__head', '.rf-sidebar__nav'].map((selector) =>
         page
           .locator(selector)
-          .evaluate((el) => getComputedStyle(el).borderBottomColor === 'rgb(199, 240, 90)'),
+          .evaluate((el, line) => getComputedStyle(el).borderBottomColor === line, focusLine),
       ),
     );
   const fill = (tab: (typeof tabs)[number]) =>
@@ -930,27 +935,31 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   expect.soft(await bottomInset(tabs[1]!)).toBe(inset);
   expect.soft(await fill(tabs[0]!)).toBe(focused);
   await files.focus();
-  await expect.poll(accented).toEqual([false, false, true]);
+  await expect.poll(accented).toEqual([false, false, false]);
   expect.soft(await fill(files)).toBe(focused);
   expect.soft(await bottomInset(files)).toBe(inset);
+  const git = page.getByRole('tab', { name: 'GIT', exact: true });
+  await git.click();
+  await page.getByRole('textbox', { name: 'Commit message' }).focus();
+  await expect.poll(accented).toEqual([false, false, true]);
+  expect.soft(await fill(git)).toBe(focused);
+  await files.click();
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await expect(files).toBeHidden();
   await page.getByRole('button', { name: 'Show files panel' }).click();
   await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
+  expect.soft(await fill(page.locator('.rf-chat-toggle'))).toBe(focused);
+  expect.soft(await fill(page.locator('.rf-views [aria-pressed=true]'))).toBe(focused);
   const chatTitle = page.locator('.rf-ai__head strong');
   const titleInk = () => chatTitle.evaluate((el) => getComputedStyle(el).color);
   const activeInk = await titleInk();
   const chatBar = page.locator('.rf-ai__head');
-  await expect
-    .soft(chatBar)
-    .toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
+  await expect.soft(chatBar).toHaveCSS('border-bottom-color', focusLine, { timeout: 500 });
   await editor.locator('.view-line').first().click();
   expect.soft(await titleInk()).toBe(activeInk);
-  await expect
-    .soft(chatBar)
-    .not.toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
+  await expect.soft(chatBar).not.toHaveCSS('border-bottom-color', focusLine, { timeout: 500 });
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await titleInk()).toBe(activeInk);
   await expect.soft(chatTitle).toHaveCSS('box-shadow', 'none', { timeout: 650 });

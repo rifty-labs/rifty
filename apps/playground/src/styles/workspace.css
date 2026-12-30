@@ -76,7 +76,7 @@
   gap: 5px;
   width: auto;
   height: 28px;
-  padding-inline: 5px;
+  padding-inline: 3px;
   font: 510 12.5px / 16px var(--rf-font-sans);
   color: var(--rf-text-dim);
   & svg {
@@ -84,7 +84,7 @@
     height: 16px;
   }
   &[aria-expanded="true"] {
-    background: var(--rf-hover-2);
+    background: var(--rf-current);
     color: var(--rf-text);
   }
 }
@@ -285,12 +285,13 @@ body.rf-resizing iframe {
 .rf-header .rf-chat-toggle:focus {
   outline-offset: 1px;
 }
-.rf-sidebar:focus-within .rf-sidebar__nav,
-.rf-editorslot:focus-within .rf-tabsbar,
-.rf-console:focus-within .rf-console__head,
-.rf-pane:focus-within .rf-preview__chrome,
-.rf-ai:focus-within .rf-ai__head {
-  border-bottom-color: var(--rf-accent);
+/* A control in the header already carries its own focus ring. */
+.rf-sidebar:focus-within .rf-sidebar__nav:not(:focus-within),
+.rf-editorslot:focus-within .rf-tabsbar:not(:focus-within),
+.rf-console:focus-within .rf-console__head:not(:focus-within),
+.rf-pane:focus-within .rf-preview__chrome:not(:focus-within),
+.rf-ai:focus-within .rf-ai__head:not(:focus-within) {
+  border-bottom-color: var(--rf-pane-focus);
 }
 
 .rf-file-glyph {
@@ -357,7 +358,7 @@ body.rf-resizing iframe {
   color: var(--rf-text);
 }
 .rf-views button[aria-pressed="true"] {
-  background: #363d49;
+  background: var(--rf-current);
   color: var(--rf-text);
   font-weight: 600;
   cursor: default;

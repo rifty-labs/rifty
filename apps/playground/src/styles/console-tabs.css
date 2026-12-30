@@ -5,6 +5,7 @@
   --rf-tool-size: 30px;
   --rf-tools-count: 2;
   --rf-help-width: 64px;
+  --rf-help-gap: 9px;
 }
 .rf-console[data-maximized="true"] {
   --rf-tools-count: 1;
@@ -19,7 +20,7 @@
 }
 .rf-console[data-collapsed="false"]:has(.rf-console__pane[data-active="true"] .rf-terminal-modehint)
   .rf-terminal-tabsbar {
-  margin-right: calc(var(--rf-help-width) + 15px);
+  margin-right: calc(var(--rf-help-width) + var(--rf-help-gap) + 6px);
 }
 @container (max-width: 699px) {
   .rf-console__head,
@@ -224,6 +225,7 @@
 .rf-terminal-result,
 .rf-terminal-action > span,
 .rf-terminal-modehint__named,
+.rf-terminal-tabsbar .rf-switcher__prefix,
 .rf-terminal-tabsbar .rf-switcher__short,
 .rf-terminal-tabsbar .rf-switcher__kind {
   display: none;
@@ -324,6 +326,7 @@
     padding-inline: 7px;
     margin-inline: 6px;
   }
+  .rf-terminal-tabsbar .rf-switcher__prefix,
   .rf-terminal-tabsbar .rf-switcher__kind {
     display: inline;
   }
@@ -376,11 +379,14 @@
     width: 24px;
     margin: 0;
   }
-  .rf-terminal-tabs .rf-terminal-tab__select:focus-visible {
-    height: calc(100% - 6px);
-    margin-inline: 3px;
-    padding-inline: 5px 1px;
-    outline-offset: 0;
+  .rf-terminal-tabs .rf-terminal-tab:has(.rf-terminal-tab__select:focus-visible) {
+    outline: 2px solid var(--rf-accent);
+    outline-offset: -2px;
+    border-radius: var(--rf-r-xs);
+  }
+  .rf-terminal-tabs .rf-terminal-tab .rf-terminal-tab__select:focus-visible {
+    height: 100%;
+    outline: none;
   }
   .rf-terminal-status {
     display: flex;
@@ -442,7 +448,7 @@
   }
 }
 
-@container (min-width: 475px) and (max-width: 699px) {
+@container (min-width: 576px) and (max-width: 699px) {
   .rf-terminal-tabsbar .rf-switcher__short {
     display: inline;
   }
@@ -454,6 +460,7 @@
   .rf-console__head,
   .rf-console__pane {
     --rf-tool-size: 24px;
+    --rf-help-gap: 5px;
   }
   .rf-terminal-tab--problems {
     padding-right: 5px;
@@ -482,9 +489,6 @@
     font-size: 12.5px;
     line-height: 15px;
   }
-  .rf-terminal-tabs .rf-terminal-tab__select:focus-visible {
-    padding-inline: 4px 0;
-  }
   .rf-terminal-status {
     gap: 3px;
   }
@@ -492,17 +496,21 @@
     width: 12px;
   }
   .rf-terminal-tabsbar .rf-switcher {
-    padding-inline: 2px;
+    padding-inline: 3px;
     gap: 0;
-    margin-inline: 3px;
+    margin-inline: 6px 8px;
   }
-  .rf-terminal-tabsbar:has(.rf-console__badge) .rf-switcher__short {
-    display: none;
+  .rf-terminal-tabsbar .rf-switcher svg {
+    width: 11px;
+  }
+  .rf-terminal-tabsbar:not(:has(.rf-console__badge)) .rf-switcher__prefix {
+    display: inline;
   }
 }
 
-@container (min-width: 576px) {
-  .rf-terminal-modehint__named {
+@container (min-width: 475px) {
+  .rf-terminal-modehint__named,
+  .rf-terminal-action > span {
     display: inline;
   }
   .rf-terminal-modehint__compact {
@@ -514,9 +522,29 @@
     gap: 4px;
     font: 500 12px / 18px var(--rf-font-sans);
     color: var(--rf-text-dim);
-    & > span {
-      display: inline;
+  }
+}
+@container (475px <= width < 576px) {
+  /* Let the caption grow to the left. Repeated clicks still hit the plus. */
+  .rf-console__head .rf-terminal-action {
+    flex-direction: row-reverse;
+    padding-inline: 5.5px;
+  }
+  .rf-console:has(.rf-terminal-tabs > :nth-child(2)) {
+    & .rf-terminal-action > span,
+    & .rf-terminal-modehint__named {
+      display: var(--rf-add-label, none);
     }
+    & .rf-terminal-modehint__compact {
+      display: var(--rf-add-symbol, inline);
+    }
+  }
+}
+@container (528px <= width < 576px) {
+  .rf-console:has(.rf-terminal-tabs > :nth-child(2):last-child):not(:has(.rf-console__badge))
+    :is(.rf-console__head, .rf-console__body) {
+    --rf-add-label: inline;
+    --rf-add-symbol: none;
   }
 }
 

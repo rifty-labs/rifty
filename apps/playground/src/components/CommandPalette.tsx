@@ -302,7 +302,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                                 inputEl?.select();
                               }}
                             >
-                              <Icon name="search" size={14} /> {ARCHIVE_SECTION}
+                              <Icon name="package" size={14} /> {ARCHIVE_SECTION}
                             </button>
                           )}
                         </Show>

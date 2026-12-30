@@ -264,7 +264,9 @@ test('narrow Split pins controls and the project while paging through five sessi
   const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
   await page.evaluate(() => document.fonts.ready);
   const problems = page.getByTestId('problems-tab');
-  const initial = (await add.boundingBox())!;
+  const plus = add.locator('svg');
+  const initial = (await plus.boundingBox())!;
+  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 600 });
   const positions = async () =>
     page.locator('.rf-console__head').evaluate((head) => {
       const box = head.getBoundingClientRect();
@@ -275,8 +277,10 @@ test('narrow Split pins controls and the project while paging through five sessi
             'button[data-testid=problems-tab],button.rf-terminal-action,button.rf-console__toggle,button.rf-pane-toggle',
           ),
           (el) => {
-            const r = el.getBoundingClientRect();
-            return [el.innerText, r.left - box.left, r.width, r.top - box.top, r.height];
+            // The plus stays under the pointer when its label gives way to sessions.
+            const anchor = el.matches('.rf-terminal-action') ? el.querySelector('svg')! : el;
+            const r = anchor.getBoundingClientRect();
+            return [anchor.textContent, r.left - box.left, r.width, r.top - box.top, r.height];
           },
         ),
       ];
@@ -323,7 +327,8 @@ test('narrow Split pins controls and the project while paging through five sessi
   for (let i = 0; i < 4; i++) {
     await add.click();
     await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
-    expect.soft(await add.boundingBox()).toEqual(initial);
+    expect.soft(await plus.boundingBox()).toEqual(initial);
+    expect.soft((await add.boundingBox())!.width).toBeGreaterThanOrEqual(28);
     expect.soft(await positions()).toEqual(controls);
     if (i === 0) {
       await expect(page.getByTestId('problems-tab')).toBeInViewport({ ratio: 0.99 });
@@ -350,7 +355,7 @@ test('narrow Split pins controls and the project while paging through five sessi
   await picker.selectOption({ label: 'Terminal 1' });
   const caption = picker.locator('..').locator(':scope > span');
   await expect(picker.getByRole('option')).toHaveCount(5);
-  await expect.soft(caption).toHaveText('5 tabs', {
+  await expect.soft(caption).toHaveText('All 5', {
     useInnerText: true,
     timeout: 900,
   });
@@ -371,6 +376,10 @@ test('narrow Split pins controls and the project while paging through five sessi
   const items = (await tabs.boundingBox())!;
   expect.soft((await problems.boundingBox())!.y).toEqual(items.y);
   const create = (await add.boundingBox())!;
+  const menu = (await picker.boundingBox())!;
+  const active = (await shell.locator('..').boundingBox())!;
+  expect.soft(menu.x - active.x - active.width).toBeGreaterThanOrEqual(6);
+  expect.soft(create.x - menu.x - menu.width).toBeGreaterThanOrEqual(8);
   expect.soft(create.y).toBeGreaterThanOrEqual(items.y);
   expect.soft(create.y + create.height).toBeLessThanOrEqual(items.y + items.height);
   expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(479);
@@ -401,7 +410,8 @@ test('narrow Split pins controls and the project while paging through five sessi
   const strip = (await tabs.boundingBox())!;
   await expect(picker).toBeInViewport({ ratio: 0.99, timeout: 1100 });
   expect.soft(await positions()).toEqual(controls);
-  expect.soft(expanded.x).toBe(initial.x);
+  expect.soft(expanded.x).toBe(create.x);
+  expect.soft((await plus.boundingBox())!.x).toBe(initial.x);
   expect.soft(expanded.y).toBeGreaterThanOrEqual(strip.y);
   expect.soft(expanded.y + expanded.height).toBeLessThanOrEqual(strip.y + strip.height);
   expect.soft(strip.height).toBeGreaterThanOrEqual(30);
@@ -781,11 +791,12 @@ test('terminal status follows the selected session until its foreground command 
       expect(await icon.locator('path').getAttribute('d')).toBe(await pulse.getAttribute('d'));
     }
     await expect(status).toHaveAccessibleName(`Toggle terminal · ${description}`);
-    await expect.soft(status).toHaveText('Terminal', { useInnerText: true, timeout: 650 });
+    const caption = visible ? 'Terminal' : running ? 'Terminal · Running' : 'Terminal · Ready';
+    await expect.soft(status).toHaveText(caption, { useInnerText: true, timeout: 650 });
     if (!visible && running) await expect(icon).toHaveCSS('color', 'rgb(91, 215, 155)');
     await expect(status).toHaveAttribute('aria-pressed', String(visible));
-    const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').content);
-    expect.soft(arrow).not.toBe('none');
+    const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').display);
+    expect.soft(arrow !== 'none').toBe(visible);
   };
   await check(true, true);
   await openShellTerminal(page);

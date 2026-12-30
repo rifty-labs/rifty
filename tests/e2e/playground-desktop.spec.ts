@@ -524,11 +524,21 @@ test('model setup starts with the endpoint and preserves an unsent draft', async
   const message = chat.getByLabel('Message', { exact: true });
   const draft = chat.locator('.rf-ai__compose');
   await expect(chat.getByRole('button', { name: 'Set up model' })).toBeVisible();
-  expect.soft((await draft.boundingBox())!.height).toBeLessThanOrEqual(52);
-  await expect(chat.getByText('Attach files', { exact: true })).toBeInViewport();
-  await expect
-    .soft(chat.getByText('Connect a model to send', { exact: true }))
-    .toBeVisible({ timeout: 700 });
+  const input = await box(message);
+  const attach = chat.getByText('Attach files', { exact: true });
+  await expect(attach).toBeInViewport();
+  const button = await box(attach);
+  const form = await box(draft);
+  expect.soft(form.height).toBeLessThanOrEqual(90);
+  expect.soft(input.width).toBeGreaterThanOrEqual(form.width - 4);
+  expect.soft(button.top - input.bottom).toBeGreaterThanOrEqual(4);
+  const hint = chat.locator('#rf-send-hint');
+  await expect.soft(hint).toHaveText('Connect to send', { timeout: 700 });
+  const instruction = await box(hint);
+  expect.soft(instruction.left - button.right).toBeGreaterThanOrEqual(8);
+  expect.soft(instruction.bottom).toBeLessThan(form.bottom);
+  expect.soft(instruction.height).toBeLessThanOrEqual(20);
+  await expect(message).toBeEditable();
   await expect
     .soft(chat.getByRole('button', { name: 'Send', exact: true }))
     .toBeHidden({ timeout: 700 });

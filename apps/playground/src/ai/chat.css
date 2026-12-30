@@ -224,8 +224,8 @@
   height: 44px;
   display: grid;
   place-items: center;
-  background: var(--rf-accent-sel);
-  color: var(--rf-accent);
+  background: var(--rf-hover);
+  color: var(--rf-text-dim);
   border-radius: 13px;
   margin-bottom: 16px;
 }
@@ -325,25 +325,32 @@
     :has(textarea:placeholder-shown):not(:has(.rf-ai__attachments span))
   ) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  margin-bottom: 14px;
   & .rf-ai__keys {
-    color: var(--rf-text-faint);
+    position: static;
+    padding-right: 10px;
+    margin-bottom: 5px;
+    color: var(--rf-text-muted);
+    text-align: right;
+    line-height: 16px;
   }
   & .rf-ai__attachments,
   & .rf-btn {
     display: none;
   }
   & textarea {
-    min-height: 44px;
-    height: 44px;
+    grid-column: 1 / -1;
+    min-height: 46px;
+    width: 100%;
     min-width: 0;
-    padding: 12px 0 12px 11px;
+    padding: 13px 12px;
     font-size: 13px;
     line-height: 20px;
   }
   & .rf-ai__sendbar {
-    padding: 0 5px 0 0;
+    padding: 0 2px 5px 5px;
   }
   & .rf-ai__attach {
     font: 500 12.5px / 18px var(--rf-font-sans);

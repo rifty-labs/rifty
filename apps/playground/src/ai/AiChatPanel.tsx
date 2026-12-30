@@ -694,7 +694,7 @@ export function AiChatPanel(
             ? 'Enter to send · Shift+Enter for a new line'
             : input().trim() || attachments().length
               ? 'Connect a model to send your draft'
-              : 'Connect a model to send'}
+              : 'Connect to send'}
         </small>
       </form>
     </>

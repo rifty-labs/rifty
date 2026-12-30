@@ -673,7 +673,9 @@ test('wrapped code keeps a continuation indent and room for two-digit line numbe
   expect(left).toBeGreaterThanOrEqual(6);
 });
 
-test('a maximized editor names the page the external action opens', async ({ page }) => {
+test('a maximized editor names the port and distinguishes a new tab from Preview', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 800, height: 768 });
   await bootProjectFiles(page);
   await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
@@ -682,7 +684,10 @@ test('a maximized editor names the page the external action opens', async ({ pag
   await page.getByRole('button', { name: 'Maximize editor' }).click();
   const action = page.getByRole('button', { name: 'Open preview in new tab', exact: true });
   await expect(action).toBeInViewport({ ratio: 0.99 });
-  await expect(action.getByText(/Preview/i)).toBeVisible();
+  await expect
+    .soft(action)
+    .toContainText(/:5174\s*Open in new tab/i, { useInnerText: true, timeout: 700 });
+  await expect(action).toHaveAccessibleName('Open preview in new tab');
   const popup = page.waitForEvent('popup');
   await action.click();
   const tab = await popup;
@@ -916,7 +921,7 @@ test('the tablet footer keeps navigation and storage on one line with a working 
       await expect(storage).toBeInViewport({ ratio: 0.99 });
     }
     await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
-    expect.soft(await terminal.innerText()).toBe(width >= 800 ? 'Terminal · Running' : 'Terminal');
+    expect.soft(await terminal.innerText()).toBe('Terminal · Running');
     await expect(terminal.locator('svg')).toBeVisible();
     await expect(terminal.locator('svg')).toHaveCSS('color', 'rgb(91, 215, 155)');
     const exportAction = bar.getByRole('button', { name: 'Export', exact: true });

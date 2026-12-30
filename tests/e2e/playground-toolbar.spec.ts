@@ -20,18 +20,14 @@ test('shell help names the New terminal action and fits alongside the running pa
   const trigger = help.locator('summary');
   const action = page.getByRole('button', { name: 'New terminal', exact: true });
   for (const width of [1280, 1024, 800, 620]) {
-    const label = width === 800 ? '' : 'New terminal';
+    const label = 'New terminal';
     await page.setViewportSize({ width, height: 760 });
-    await expect(action).toHaveText(label, { useInnerText: true });
+    await expect.soft(action).toHaveText(label, { useInnerText: true, timeout: 650 });
     await trigger.click();
     const body = help.locator('.rf-terminal-modehint__body');
-    const instruction = body.locator(
-      label ? '.rf-terminal-modehint__named' : '.rf-terminal-modehint__compact',
-    );
+    const instruction = body.locator('.rf-terminal-modehint__named');
     await expect.soft(instruction.locator('strong')).toBeVisible({ timeout: 600 });
-    await expect
-      .soft(label ? instruction.locator('strong svg') : action.locator('svg'))
-      .toBeVisible({ timeout: 600 });
+    await expect.soft(instruction.locator('strong svg')).toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
     await expect
       .soft(body)
@@ -78,10 +74,9 @@ test('shell help names the New terminal action and fits alongside the running pa
         String(width),
       )
       .toBeLessThanOrEqual(21);
-    await expect(body).toContainText(
-      label ? 'Choose New terminal' : 'Use + to open another shell',
-      { useInnerText: true },
-    );
+    await expect
+      .soft(body)
+      .toContainText('Choose New terminal', { useInnerText: true, timeout: 600 });
     const line = await instruction.evaluate((el) => {
       const word = document.createRange();
       word.selectNodeContents(el.firstChild!);
@@ -105,11 +100,15 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   for (const [width, named] of [
     [1280, true],
     [720, true],
+    [800, false],
     [390, false],
     [1620, true],
   ] as const) {
     await page.setViewportSize({ width, height: 760 });
-    await expect(action).toHaveText(named ? 'New terminal' : '', { useInnerText: true });
+    await expect(action).toHaveText(named ? 'New terminal' : '', {
+      useInnerText: true,
+      timeout: 1200,
+    });
     await expect(hint.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
     await expect(hint).toContainText(
       named ? 'Choose New terminal' : 'Use + to open another shell while a program is running.',
@@ -117,6 +116,16 @@ test('each terminal names the visible new shell control in Help', async ({ page 
     );
     await expect(hint).toContainText('running programs own stdin', { useInnerText: true });
   }
+  // The same tablet gives two sessions 479px in Split and 532px beside chat.
+  const panel = page.getByTestId('terminal-panel');
+  await page.setViewportSize({ width: 800, height: 760 });
+  await expect(panel).toHaveCSS('width', '479px');
+  await hint.locator('summary').press('Escape');
+  await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await expect(panel).toHaveCSS('width', '532px');
+  await expect(action).toHaveText('New terminal', { useInnerText: true, timeout: 1000 });
+  await hint.locator('summary').click();
+  await expect(hint).toContainText('Choose New terminal', { useInnerText: true });
 });
 
 test.describe('touch tabs', () => {
@@ -417,7 +426,7 @@ test('external preview uses one line beside all four files with or without chat'
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
     }
     const caption = open.locator(':scope > span:visible');
-    expect.soft(await caption.innerText()).toBe(width < 700 ? 'in new tab' : 'Preview in new tab');
+    expect.soft(await caption.innerText()).toBe(width < 700 ? 'in new tab' : 'Open in new tab');
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const lines = await caption.evaluate((node) => {
       const label = document.createRange();
@@ -594,7 +603,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
     expect.soft(await hostName.evaluate((el) => getComputedStyle(el).color)).toBe(idleInk);
     await expect
       .soft(preview.locator('.rf-preview__chrome'))
-      .toHaveCSS('border-bottom-color', 'rgb(199, 240, 90)', { timeout: 500 });
+      .toHaveCSS('border-bottom-color', 'rgb(52, 57, 68)', { timeout: 500 });
     await page.keyboard.press('Tab');
     await expect(preview.getByRole('button', { name: 'Reload preview' })).toBeFocused();
     const address = preview.locator('.rf-preview__address');
@@ -841,7 +850,9 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     const buttons = views.getByRole('button');
     await expect(buttons).toHaveCount(width < 720 ? 2 : 3);
     await expect(page.locator('.rf-header .rf-brand__mark')).toBeVisible();
-    if (width >= 720) await expect(page.locator('.rf-header .rf-wordmark')).toBeVisible();
+    expect
+      .soft(await page.locator('.rf-header .rf-wordmark').isVisible(), String(width))
+      .toBe(width >= 800);
     expect
       .soft(await buttons.locator('span:visible').allTextContents())
       .toEqual(width < 720 ? ['Editor', 'Preview'] : ['Editor', 'Split', 'Preview']);

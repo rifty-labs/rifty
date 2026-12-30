@@ -113,9 +113,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Six terminal rows plus the header and insets. Taller windows show more history.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : bottomTools()
-        ? clampSize(Math.floor(height / 5), 150, 256)
-        : clampSize(Math.floor(height * 0.23), 166, 256);
+      : clampSize(Math.floor(height * 0.23), 166, 256);
     const preferred = consoleH();
     return {
       chat,
