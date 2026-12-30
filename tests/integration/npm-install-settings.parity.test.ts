@@ -1,13 +1,13 @@
 /**
  * `save-exact`, `omit` and `package-lock` of npm 11.21.3, from a flag, `npm_config_*`, the project's
- * and the user's `.npmrc`: rifty's install does what npm does, or refuses the setting by its name.
+ * and the user's `.npmrc`: rifty's install does what npm does; `omit` it refuses by name.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Files, type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
 
 let both: NpmBesideRifty;
 beforeAll(async () => {
-  both = await npmBesideRifty({ plain: { '1.0.0': {} }, dev: { '1.0.0': {} } });
+  both = await npmBesideRifty({ plain: { '1.0.0': {}, '1.1.0': {} }, dev: { '1.0.0': {} } });
 });
 afterAll(() => both.close());
 
@@ -65,7 +65,7 @@ async function riftyRefuses(files: Files, line: string, name: string, from: RegE
   for (const tier of TIERS) {
     const rifty = await both.riftyOn(tier)(files, line);
     expect(rifty, tier).toMatchObject({ code: 1, own: files, installed: {} });
-    expect(rifty.output, tier).toMatch(new RegExp(`setting '${name}'.*not supported`));
+    expect(rifty.output, tier).toMatch(new RegExp(`does not do the setting '${name}', set in`));
     expect(rifty.output, tier).toMatch(from);
   }
 }
@@ -104,41 +104,60 @@ describe('omit', () => {
   });
 });
 
-describe('package-lock', () => {
-  const project = manifest({ dependencies: { plain: '1.0.0' } });
-  it.each<[string, Files, string, RegExp]>([
-    ['project .npmrc', { '.npmrc': 'package-lock=false\n' }, 'npm install', /\/project\/\.npmrc/],
-    ['user .npmrc', { 'user.npmrc': 'package-lock=false\n' }, `${USER} npm install`, /user/],
-    ['environment', {}, 'npm_config_package_lock=false npm install', /environment/],
-    ['a package', { '.npmrc': 'package-lock=false\n' }, 'npm install dev', /\.npmrc/],
-  ])('%s', ROW, async (_, settings, line, from) => {
-    const files = { 'package.json': project, ...settings };
-    await npmHonors(files, line, { 'package.json': project });
-    await riftyRefuses(files, line, 'package-lock', from);
-  });
-
-  it('npm uninstall', ROW, async () => {
-    const npm = await both.npmProject();
-    await npm.write({ 'package.json': project });
-    const { own: locked } = await npm.run('npm install --package-lock-only');
-    const files = { ...locked, '.npmrc': 'package-lock=false\n' };
-    expect((await both.npm(files, 'npm uninstall plain')).own).toHaveProperty(
-      'package-lock.json',
-      locked['package-lock.json'],
-    );
-    await riftyRefuses(files, 'npm uninstall plain', 'package-lock', /\.npmrc/);
-  });
-
-  it('npm ci reads the lock whatever it says: as npm', ROW, async () => {
-    const npm = await both.npmProject();
-    await npm.write({ 'package.json': project });
-    const { own: locked } = await npm.run('npm install --package-lock-only');
-    const files = { ...locked, '.npmrc': 'package-lock=false\n' };
-    const { code, own, installed } = await both.npm(files, 'npm ci');
-    expect(installed).toHaveProperty(['node_modules/plain/package.json']);
-    for (const tier of TIERS)
-      expect(await both.riftyOn(tier)(files, 'npm ci'), tier).toMatchObject({
-        ...{ code, own, installed },
+/** Each line in turn over the same files; after each, all that both leave. */
+async function sameAsNpm(files: Files, lines: readonly string[]): Promise<void> {
+  const theirs = await both.npmProject();
+  await theirs.write(files);
+  const tiers = await Promise.all(TIERS.map((tier) => both.riftyProject(tier)));
+  for (const ours of tiers) await ours.write(files);
+  for (const line of lines) {
+    const { code, own, installed, record } = await theirs.run(line);
+    for (const [at, ours] of tiers.entries())
+      expect(await ours.run(line), `${TIERS[at]}: ${line}`).toMatchObject({
+        ...{ code, own, installed, record },
       });
+  }
+}
+
+describe('package-lock=false', () => {
+  const project = manifest({ dependencies: { plain: '^1.0.0' } });
+  const OFF = { '.npmrc': 'package-lock=false\n' };
+  /** The lock npm makes of `plain@1.0.0`. */
+  const locked = async () => {
+    const npm = await both.npmProject();
+    await npm.write({ 'package.json': manifest({ dependencies: { plain: '1.0.0' } }) });
+    const { own } = await npm.run('npm install --package-lock-only');
+    return { ...own, 'package.json': project };
+  };
+
+  it.each<[string, Files, readonly string[]]>([
+    [
+      'project .npmrc',
+      OFF,
+      ['npm install', 'npm install', 'npm install dev', 'npm uninstall dev', 'npm ci'],
+    ],
+    ['the flag', {}, ['npm install --no-package-lock', 'npm i dev --package-lock=false']],
+    ['user .npmrc', { 'user.npmrc': OFF['.npmrc'] }, [`${USER} npm i`, `${USER} npm i -D dev`]],
+    [
+      'environment',
+      {},
+      ['npm_config_package_lock=false npm i', 'npm_config_package_lock=false npm i dev'],
+    ],
+  ])('%s', ROW, async (_, settings, lines) => {
+    await sameAsNpm({ 'package.json': project, ...settings }, lines);
+  });
+
+  it('a lock that is there is neither read nor written', ROW, async () => {
+    const files = { ...(await locked()), ...OFF };
+    await sameAsNpm(files, ['npm install', 'npm install dev', 'npm uninstall plain']);
+  });
+
+  it('npm ci reads the lock whatever it says', ROW, async () => {
+    const files = {
+      ...(await locked()),
+      'package.json': manifest({ dependencies: { plain: '1.0.0' } }),
+      ...OFF,
+    };
+    await sameAsNpm(files, ['npm ci', 'npm install']);
   });
 });
