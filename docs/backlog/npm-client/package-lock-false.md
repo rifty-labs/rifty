@@ -42,12 +42,14 @@ on main (6812e6bc14), 2026-12-31:
 "Off" is `package-lock=false`. On main the setting is ignored, so there A, B and D are installs with a lock.
 
 A was run by deleting the record, not by a cut; a review saw the same of `npm uninstall` cancelled right after that
-step (a dependency stays for good), so "the next one finishes it" of the compat row does not hold there. F and G
-have one cause: the record is out of date, npm's tree comes from the disk without `resolved`, and `fillBareEntries`
-(`install-tree.ts`) has npm read it again as a lock, which loses a link's target and what nobody asks for. The fault row of that branch hides it: in
-`npm-replaced-packages.parity.test.ts` the filter `isAsked` leaves `lone` and `under` out, and its comment says
-npm leaves them. It does not there: the row changes a version, and then npm removes both. (npm leaves them where
-package.json only lost a name.)
+step (a dependency stays for good), so "the next one finishes it" of the compat row does not hold there. The fault
+row of that branch hides A: in `npm-replaced-packages.parity.test.ts` the filter `isAsked` leaves `lone` and `under`
+out, and its comment says npm leaves them. It does not there: the row changes a version, and then npm removes both.
+(npm leaves them where package.json only lost a name.)
+
+F and G have one cause: the record is out of date, npm's tree comes from the disk without `resolved`, and
+`fillBareEntries` (`install-tree.ts`) has npm read it again as a lock, which loses a link's target and what nobody
+asks for.
 
 ## Question
 
