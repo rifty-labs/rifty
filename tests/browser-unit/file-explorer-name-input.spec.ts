@@ -241,6 +241,29 @@ test.describe('FileExplorer keeps the name being typed', () => {
     expect(await renames(page)).toEqual([['/workspace/main.ts', '/workspace/abに.ts']]);
   });
 
+  test('while an IME composition is open: Escape drops the candidate, not the name', async ({
+    page,
+  }) => {
+    await mount(page);
+    await row(page, 'main.ts').focus();
+    await page.keyboard.press('F2');
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.type('ab');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...escape });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+    await expect(input(page)).toBeFocused();
+    await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await expect(input(page)).toHaveValue('ab');
+
+    await page.keyboard.press('Escape');
+    await expect(input(page)).toHaveCount(0);
+    await expect(row(page, 'main.ts')).toBeVisible();
+    expect(await renames(page)).toEqual([]);
+  });
+
   test('after an upload, without taking the focus from where the user went', async ({ page }) => {
     await mount(page);
     await typeName(page, 'main.ts', 'half');
