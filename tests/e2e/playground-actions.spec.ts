@@ -216,9 +216,7 @@ test('view modes stay in the workspace controls, separate from files and externa
   await views.getByRole('button', { name: 'Maximize editor' }).click();
   for (const width of [1440, 1280, 1081, 1024, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    expect
-      .soft(await views.evaluate((el) => el.closest('header, footer')?.tagName))
-      .toBe(width <= 940 ? 'FOOTER' : 'HEADER');
+    expect.soft(await views.evaluate((el) => el.closest('header, footer')?.tagName)).toBe('FOOTER');
     expect.soft(await previewLink.locator('svg').isVisible()).toBe(true);
     await expect(
       page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' }),
@@ -271,7 +269,7 @@ test('the project name stays readable above file tabs on small screens', async (
       .soft(await views.evaluate((el) => el.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(
         await page
-          .locator(width >= 600 && width <= 940 ? '.rf-statusbar' : 'header.rf-header')
+          .locator(width >= 600 ? '.rf-statusbar' : 'header.rf-header')
           .evaluate((el) => el.getBoundingClientRect().bottom),
       );
   }
@@ -551,7 +549,7 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   const bottom = (await bar.boundingBox())!;
   expect(bottom.y + bottom.height).toBe(760);
   expect(bottom.height).toBeLessThanOrEqual(44);
-  expect.soft(searchBox.x - stopBox.x - stopBox.width).toBeGreaterThanOrEqual(8);
+  expect.soft(stopBox.x - searchBox.x - searchBox.width).toBeGreaterThanOrEqual(8);
   expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
   for (const item of [stop, files, git, search, terminal, view, chat, share]) {
     const box = (await item.boundingBox())!;
@@ -584,8 +582,13 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   }
   const weight = (el: Element) => getComputedStyle(el).boxShadow;
   expect.soft(await share.evaluate(weight)).toBe('none');
-  expect.soft(await header.locator('.rf-project-save').evaluate(weight)).not.toBe('none');
-  await search.focus();
+  const save = header.getByRole('button', { name: 'Save scratch project' });
+  expect.soft(await save.evaluate(weight)).toBe('none');
+  await save.focus();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(stop).toBeFocused();
   await page.keyboard.press('Tab');
   if (await header.getByRole('link').count()) await page.keyboard.press('Tab');
   await expect(chat).toBeFocused();
@@ -977,14 +980,18 @@ test('search keeps a useful prompt at each width and opens the palette from the 
       await expect
         .soft(search)
         .toHaveAttribute('aria-keyshortcuts', /Control\+k/i, { timeout: 500 });
-      if (width >= 800 && !(await page.locator('header.rf-header a').count()))
+      if (width >= 720 && !(await page.locator('header.rf-header a').count()))
         expect.soft(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
     }
     if (width >= 720 || !(await page.locator('header.rf-header a').count()))
       expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
     const hint = search.locator('.rf-cmdbar__hint');
-    if (width >= 800 || (width === 720 && !(await page.locator('header.rf-header a').count())))
-      expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    if (width >= 1280) {
+      await expect(search.locator('.rf-cmdbar__scope')).toBeVisible({ timeout: 750 });
+      expect
+        .soft(await search.innerText())
+        .toContain('Search commands, projects, files and starters');
+    } else if (width >= 720) expect.soft(await hint.innerText(), String(width)).toBe('Search all');
     const clipped = await hint.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);

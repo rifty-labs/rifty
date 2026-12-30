@@ -61,7 +61,10 @@ test('compact storage always states the risk and the command search stays on one
   const heading = page.locator('.rf-cmdbar__hint');
   for (const width of [1200, 1081, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
-    if (width > 1080) expect((await bounds(heading)).height).toBeLessThan(20);
+    if (width > 1080) {
+      const prompt = (await heading.isVisible()) ? heading : page.locator('.rf-cmdbar__scope');
+      expect((await bounds(prompt)).height).toBeLessThan(20);
+    }
     const risk = /may be cleared|persistent|unknown/i;
     await expect.soft(badge).toHaveAccessibleName(risk);
     await expect.soft(badge).toHaveText(risk, { useInnerText: true, timeout: 700 });
@@ -234,10 +237,11 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const projectName = await bounds(page.locator('.rf-chip'));
     expect.soft(saveBox.left, String(width)).toBeCloseTo(projectName.right, 0);
     const process = await bounds(page.locator('.rf-process'));
-    expect.soft(process.left - saveBox.right, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(process.left - saveBox.right, String(width)).toBeLessThanOrEqual(20);
-    expect.soft(completed.left - process.left).toBeGreaterThanOrEqual(8);
-    expect.soft(await save.innerText()).toBe('Save as project');
+    expect.soft(search.left - saveBox.right, String(width)).toBeGreaterThanOrEqual(14);
+    expect.soft(process.left - search.right, String(width)).toBeGreaterThanOrEqual(14);
+    expect.soft(completed.left).toBeCloseTo(process.left, 0);
+    expect.soft(await save.innerText()).toBe('Save');
+    await expect(save.locator('svg')).toBeInViewport({ ratio: 0.99 });
     if (width >= 1024) {
       expect.soft(await control.innerText()).toBe('Run again');
       await expect.soft(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
@@ -249,32 +253,22 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const actions = await bounds(page.locator('.rf-header__actions'));
     const run = await bounds(control);
     const group = await bounds(page.locator('.rf-header__project'));
-    expect.soft(process.right).toBeLessThanOrEqual(group.right);
+    expect.soft(process.left).toBeGreaterThanOrEqual(actions.left);
+    expect.soft(process.right).toBeCloseTo(run.right, 0);
     expect
       .soft(Math.abs(actions.left - search.right - (search.left - group.right)), String(width))
       .toBeLessThanOrEqual(2);
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(8);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
-    const project = await bounds(page.locator('.rf-current-project'));
-    expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
-    // In a CLI project search can use the space to its right.
-    const actionsRow = page.locator('.rf-header__actions');
     for (const action of ['.rf-chat-toggle', '.rf-share']) {
-      const label = actionsRow.locator(`${action} span`);
+      const label = page.locator(`.rf-header__actions ${action} span`);
       expect.soft(await label.isVisible(), String(width)).toBe(true);
     }
-    expect
-      .soft(
-        (await bounds(actionsRow.locator(':is(button,a)').first())).left - search.right,
-        String(width),
-      )
-      .toBeLessThanOrEqual(76);
+    expect.soft(process.left - actions.left, String(width)).toBeLessThan(20);
     if (width >= 1280)
       expect
         .soft(await page.locator('.rf-cmdbar').innerText())
         .toContain('Search commands, projects, files and starters');
-    const gap = width < 1024 ? 12 : width < 1216 ? 24 : 32;
-    expect.soft(search.left - run.right).toBeGreaterThanOrEqual(gap);
     const position = { left: search.left, width: search.width };
     if (positions.has(width)) expect.soft(position).toEqual(positions.get(width));
     positions.set(width, position);
@@ -541,38 +535,46 @@ test('unsaved edits never push the browser warning behind the isolation indicato
   }
 });
 
-test('header search stays centred between the project group and the view switch', async ({
+test('header search stays centred between project and run controls in web and CLI projects', async ({
   page,
 }) => {
   await bootProjectFiles(page);
   const status = page.locator('.rf-livepill');
   await expect(status).toContainText('LIVE', { timeout: 60_000 });
   const positions = new Map<number, { left: number; width: number }>();
-  for (const width of [1440, 1280, 1201, 1200, 1184, 1160, 1081, 1024]) {
+  for (const width of [1440, 1280, 1216, 1201, 1200, 1184, 1160, 1081, 1024, 941, 940, 800, 720]) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
-    const process = await bounds(page.locator('.rf-header__project'));
+    const project = await bounds(page.locator('.rf-header__project'));
     const controls = await bounds(page.locator('.rf-header__actions'));
     expect
-      .soft(Math.abs(bar.left - process.right - (controls.left - bar.right)), String(width))
+      .soft(Math.abs(bar.left - project.right - (controls.left - bar.right)), String(width))
       .toBeLessThan(2);
     positions.set(width, { left: bar.left, width: bar.width });
-    expect.soft(bar.width).toBeGreaterThanOrEqual(160);
-    expect(bar.left - (await bounds(status)).right).toBeGreaterThanOrEqual(6);
+    expect.soft(bar.width).toBeGreaterThanOrEqual(width >= 941 ? 160 : 104);
+    expect((await bounds(status)).left - bar.right).toBeGreaterThanOrEqual(14);
     expect(
       (await bounds(page.locator('.rf-header__actions'))).left - bar.right,
     ).toBeGreaterThanOrEqual(6);
   }
-  await page.locator('[data-action=open-launcher]').click();
-  await page.locator('[data-preset=cli-report]').click();
+  await openPresetForLane(page, 'cli-report');
   await expect(page.locator('header.rf-header .rf-run')).toBeVisible({ timeout: 60000 });
+  await expect(status).toHaveText(/completed/i, { timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
   for (const [width, position] of positions) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
     expect.soft(bar.left, String(width)).toEqual(position.left);
-    expect.soft(bar.width - position.width, String(width)).toBeGreaterThanOrEqual(100);
-    const last = await bounds(page.locator('.rf-cmdbar .rf-kbd'));
-    expect.soft(last.right).toBeLessThan(bar.right);
+    expect.soft(bar.width, String(width)).toBe(position.width);
+    if (width >= 1280) expect.soft(bar.width).toBeGreaterThanOrEqual(412);
+    if (width >= 1280 && !(await page.locator('header.rf-header a').count()))
+      expect.soft(bar.left + bar.width / 2).toBeCloseTo(width / 2, 0);
+    const key = page.locator('.rf-cmdbar .rf-kbd');
+    if (bar.width >= 148) {
+      const last = await bounds(key);
+      expect.soft(last.right).toBeLessThan(bar.right);
+      await expect(key).toBeVisible();
+    }
     expect
       .soft(await page.locator('.rf-cmdbar').evaluate((el) => el.scrollWidth - el.clientWidth))
       .toBe(0);
@@ -681,17 +683,16 @@ test('the scratch can be saved before editing and keeps the edited file after re
   expect(await bounds(save)).toEqual(original);
   expect(await fill()).not.toBe(quiet);
   await expect.soft(project).toHaveAccessibleName(/Scratch.*Edited/i, { timeout: 500 });
-  for (const width of [320, 390, 620, 720, 800]) {
+  for (const width of [320, 390, 620, 720, 800, 940, 941, 1024]) {
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect.soft(save).toHaveText('Save as project', {
-        useInnerText: true,
-        timeout: 500,
-      });
+      await expect.soft(save.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
+      await expect(save).toHaveAttribute('title', /Save as a project/);
+      expect.soft(await save.innerText(), String(width)).toBe(width >= 941 ? 'Save' : '');
       expect.soft(await save.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       if (width >= 720) {
-        const caption = await bounds(save.locator('.rf-save-title'));
+        const caption = await bounds(save.locator('svg'));
         const saved = await bounds(save);
         expect
           .soft(Math.min(caption.left - saved.left, saved.right - caption.right))
@@ -720,8 +721,9 @@ test('the scratch can be saved before editing and keeps the edited file after re
     await page.setViewportSize({ width, height: 760 });
     const arrow = await bounds(header.locator('.rf-chip__chev'));
     const state = await bounds(header.locator('.rf-livepill'));
-    expect.soft(state.left - arrow.right, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(state.left - arrow.right, String(width)).toBeLessThanOrEqual(36);
+    const search = await bounds(header.locator('.rf-cmdbar'));
+    expect.soft(search.left - arrow.right, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(state.left - search.right, String(width)).toBeGreaterThanOrEqual(12);
   }
   await expect(editor.locator('.view-lines').first()).toContainText('saved-from-header');
   await page.reload();

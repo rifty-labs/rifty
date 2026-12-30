@@ -884,13 +884,12 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     const box = (await header.locator('.rf-cmdbar').boundingBox())!;
     const views = (await page.locator('.rf-statusbar .rf-views').boundingBox())!;
     expect.soft(Math.abs(views.x + views.width / 2 - width / 2)).toBeLessThan(2);
-    expect
-      .soft(box.x - (await stop.boundingBox())!.x - (await stop.boundingBox())!.width)
-      .toBeGreaterThanOrEqual(14);
+    expect.soft((await stop.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(14);
     const share = (await header.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
     const openChat = (await chat.boundingBox())!;
     expect.soft(share.x - openChat.x - openChat.width).toBeGreaterThanOrEqual(8);
-    expect.soft(share.width).toBe(openChat.width);
+    if (width < 800) expect.soft(share.width).toBe(openChat.width);
+    else for (const item of [share, openChat]) expect.soft(item.width).toBeGreaterThan(60);
     expect.soft(openChat.x - box.x - box.width).toBeGreaterThanOrEqual(16);
     const baselines = await page.locator('.rf-cmdbar__hint,.rf-stop > span').evaluateAll((labels) =>
       labels.map((el) => {
@@ -902,8 +901,8 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     expect.soft(Math.max(...baselines) - Math.min(...baselines)).toBeLessThanOrEqual(1);
     const project = (await header.locator('.rf-current-project').boundingBox())!;
     const process = (await header.locator('.rf-process').boundingBox())!;
-    expect.soft(process.x - project.x - project.width).toBeGreaterThanOrEqual(12);
-    expect.soft(process.x - project.x - project.width).toBeLessThanOrEqual(20);
+    expect.soft(box.x - project.x - project.width).toBeGreaterThanOrEqual(12);
+    expect.soft(process.x - box.x - box.width).toBeGreaterThanOrEqual(12);
     const name = header.locator('.rf-chip__name');
     const label = await name.evaluate((el) => {
       const range = document.createRange();
@@ -937,8 +936,9 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
   const group = (await header.locator('.rf-process').boundingBox())!;
-  expect.soft(live.x - group.x).toBeGreaterThanOrEqual(8);
-  expect.soft(group.x - saveBefore.x - saveBefore.width).toBeLessThanOrEqual(20);
+  expect.soft(live.x).toBeCloseTo(group.x, 0);
+  expect.soft(search.x - saveBefore.x - saveBefore.width).toBeGreaterThanOrEqual(12);
+  expect.soft(group.x - search.x - search.width).toBeGreaterThanOrEqual(12);
   expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -950,7 +950,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect.soft(save).toEqual(saveBefore);
   expect.soft(save.x).toBeCloseTo(edited.x + edited.width, 0);
   const chevron = (await header.locator('.rf-chip__chev').boundingBox())!;
-  const caption = (await header.locator('.rf-save-title').boundingBox())!;
+  const caption = (await header.locator('.rf-project-save svg').boundingBox())!;
   expect.soft(caption.x - chevron.x - chevron.width).toBeGreaterThanOrEqual(12);
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -1021,11 +1021,9 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
       .toBe(0);
     const box = (await search.boundingBox())!;
     const view = (await views.boundingBox())!;
-    if (width >= 941) expect.soft(view.x - box.x - box.width).toBeGreaterThanOrEqual(8);
-    else {
-      expect.soft(Math.abs(view.x + view.width / 2 - width / 2)).toBeLessThan(2);
-      expect.soft(view.y).toBeGreaterThanOrEqual(716);
-    }
+    expect.soft(Math.abs(view.x + view.width / 2 - width / 2)).toBeLessThan(2);
+    expect.soft(view.y).toBeGreaterThanOrEqual(716);
+    expect.soft(view.y + view.height).toBeLessThan(760);
     expect.soft(view.height).toBe(box.height);
     const project = (await page.locator('.rf-chip').boundingBox())!;
     const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
@@ -1033,14 +1031,14 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
       const tool = page.locator(`.rf-header ${selector}`);
       const button = (await tool.boundingBox())!;
       const label = tool.locator('span');
-      expect.soft(await label.isVisible(), String(width)).toBe(width >= 1216);
-      const ink = await tool.locator(width >= 1216 ? 'span' : 'svg').boundingBox();
+      expect.soft(await label.isVisible(), String(width)).toBe(width >= 800);
+      const ink = await tool.locator(width >= 800 ? 'span' : 'svg').boundingBox();
       expect.soft(ink, String(width)).not.toBeNull();
       if (ink) {
         expect
           .soft(button.x + button.width - ink.x - ink.width, String(width))
           .toBeGreaterThanOrEqual(8);
-        if (width < 1216) expect.soft(ink.x - button.x, String(width)).toBeGreaterThanOrEqual(8);
+        if (width < 800) expect.soft(ink.x - button.x, String(width)).toBeGreaterThanOrEqual(8);
       }
     }
     expect.soft(share.height).toBe(project.height);
@@ -1063,7 +1061,7 @@ test('desktop search keeps its position and wording when Save gains emphasis', a
   const processPosition = await stop.boundingBox();
   const namePosition = await title.boundingBox();
   const label = await search.innerText();
-  expect.soft(label).toContain('Search all');
+  expect.soft(label).toContain('Search commands, projects, files and starters');
   await expect(search).toHaveAccessibleName(/commands, projects, files and starters/);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -1073,7 +1071,8 @@ test('desktop search keeps its position and wording when Save gains emphasis', a
   expect.soft(await search.innerText()).toEqual(label);
   expect.soft(await stop.boundingBox()).toEqual(processPosition);
   const save = page.getByRole('button', { name: 'Save scratch project' });
-  await expect.soft(save).toHaveText('Save as project', { useInnerText: true, timeout: 750 });
+  await expect.soft(save).toHaveText('Save', { useInnerText: true, timeout: 750 });
+  await expect.soft(save.locator('svg')).toBeVisible({ timeout: 600 });
   expect.soft(await title.boundingBox()).toEqual(namePosition);
   expect
     .soft((await save.boundingBox())!.height)

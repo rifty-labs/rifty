@@ -1539,7 +1539,7 @@ export function App(props: AppProps) {
         saveDisabled={projectAdmissionBlocked()}
         sessionOnly={storageMode() === 'memory'}
         hasProject={!!bound()}
-        views={!layout.bottomTools() && views()}
+        views={!layout.inlineRun() && views()}
         launcherOpen={store.launcherOpen()}
         inlineRun={layout.inlineRun()}
         status={livePillLabel()}
@@ -1771,7 +1771,7 @@ export function App(props: AppProps) {
               />
             )
           }
-          views={layout.bottomTools() && views()}
+          views={layout.inlineRun() && views()}
           gitBranch={!layout.bottomTools() ? scmSnapshot().branch : undefined}
           onGit={() => selectSidebarView('scm')}
           onTerminal={layout.toggleTerminal}

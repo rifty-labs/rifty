@@ -1109,8 +1109,12 @@ test('both download actions are keyboard accessible while running and after stop
   await expect(badge).toContainText(/persistent|may be cleared|unknown/i);
   await expect.soft(badge).toHaveAccessibleDescription(/export/i, { timeout: 500 });
   await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
-  await page.keyboard.press('Tab');
-  await expect(archive).toBeFocused();
+  const viewButtons = footer.getByRole('group', { name: 'Workspace view' }).getByRole('button');
+  await expect(viewButtons).toHaveCount(3, { timeout: 1000 });
+  for (const item of [...(await viewButtons.all()), archive]) {
+    await page.keyboard.press('Tab');
+    await expect(item).toBeFocused();
+  }
   await page.keyboard.press('Tab');
   await expect.soft(badge).toBeFocused({ timeout: 500 });
   await badge.press('Enter');

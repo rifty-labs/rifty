@@ -339,11 +339,9 @@ body.rf-resizing iframe {
   align-items: center;
   flex: none;
   margin: 0 4px 0 0;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  background: var(--rf-inset);
-  border: 1px solid var(--rf-line-inner);
-  border-radius: 7px;
+  border: 0;
 }
 .rf-views button {
   display: inline-flex;
@@ -369,8 +367,7 @@ body.rf-resizing iframe {
   color: var(--rf-text);
 }
 .rf-views button[aria-pressed="true"] {
-  background: var(--rf-choice);
-  box-shadow: inset 0 0 0 1px var(--rf-choice-line);
+  background: var(--rf-current);
   color: var(--rf-text);
   font-weight: 600;
   cursor: default;

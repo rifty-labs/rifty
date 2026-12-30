@@ -65,6 +65,31 @@ export function PlaygroundHeader(props: {
     </>
   );
 
+  const processControls = () => (
+    <span class="rf-process">
+      <span class="rf-livepill" data-state={props.state} title={props.detail}>
+        <Show
+          when={props.status === 'COMPLETED'}
+          fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+        >
+          <Icon name="circle-check" size={15} />
+        </Show>
+        <span>
+          {props.status}
+          <Show when={props.status === 'LIVE' && props.port !== undefined}>
+            <span class="rf-livepill__port"> :{props.port}</span>
+          </Show>
+        </span>
+      </span>
+      <Show when={props.onOpenPreviewTab}>
+        {(open) => (
+          <PreviewTabAction ready={props.port !== undefined} port={props.port} open={open()} />
+        )}
+      </Show>
+      <Show when={props.inlineRun}>{runActions()}</Show>
+    </span>
+  );
+
   return (
     <header class="rf-header rf-card">
       <div class="rf-header__project">
@@ -94,33 +119,11 @@ export function PlaygroundHeader(props: {
               onClick={() => props.onSaveScratch?.()}
             >
               <Icon name="save" size={16} />
-              <span class="rf-save-title">Save as project</span>
-              <span class="rf-save-short">Save</span>
+              <span>Save</span>
             </button>
           </Show>
         </div>
-        <span class="rf-process">
-          <span class="rf-livepill" data-state={props.state} title={props.detail}>
-            <Show
-              when={props.status === 'COMPLETED'}
-              fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
-            >
-              <Icon name="circle-check" size={15} />
-            </Show>
-            <span>
-              {props.status}
-              <Show when={props.status === 'LIVE' && props.port !== undefined}>
-                <span class="rf-livepill__port"> :{props.port}</span>
-              </Show>
-            </span>
-          </span>
-          <Show when={props.onOpenPreviewTab}>
-            {(open) => (
-              <PreviewTabAction ready={props.port !== undefined} port={props.port} open={open()} />
-            )}
-          </Show>
-          <Show when={props.inlineRun}>{runActions()}</Show>
-        </span>
+        <Show when={!props.inlineRun}>{processControls()}</Show>
       </div>
       <button
         type="button"
@@ -140,7 +143,9 @@ export function PlaygroundHeader(props: {
       </button>
       <div class="rf-header__actions">
         {props.views}
-        <Show when={!props.inlineRun}>{runActions()}</Show>
+        <Show when={props.inlineRun} fallback={runActions()}>
+          {processControls()}
+        </Show>
         <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button
           type="button"

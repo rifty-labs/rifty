@@ -1383,7 +1383,7 @@ test('chat reserves space for source while keeping the file tree usable on a lar
   expect.soft(await settings.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
-test('project controls stay together and leave a clear gap before workspace search', async ({
+test('the project and run groups leave clear gaps on either side of workspace search', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -1409,9 +1409,10 @@ test('project controls stay together and leave a clear gap before workspace sear
     const action = (await save.boundingBox())!;
     expect.soft(action.x).toBeCloseTo(project.x + project.width, 0);
     const process = (await header.locator('.rf-process').boundingBox())!;
-    expect.soft(process.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(process.x - action.x - action.width, String(width)).toBeLessThanOrEqual(20);
-    expect.soft(live.x - process.x).toBeGreaterThanOrEqual(8);
+    expect.soft(search.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(process.x - search.x - search.width, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(live.x).toBeCloseTo(process.x, 0);
+    expect.soft(button.x - live.x - live.width).toBeGreaterThanOrEqual(8);
     expect.soft(process.x + process.width).toBeCloseTo(button.x + button.width, 1);
     expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
     expect.soft(await stop.innerText()).toBe('Stop project');
@@ -1419,16 +1420,11 @@ test('project controls stay together and leave a clear gap before workspace sear
     expect
       .soft(button.x + button.width - caption.x - caption.width, String(width))
       .toBeGreaterThanOrEqual(8);
-    if (width <= 940) expect.soft(chat.x - button.x - button.width).toBeGreaterThanOrEqual(16);
-    else {
-      const view = (await header.locator('.rf-views').boundingBox())!;
-      const gap = width < 1236 ? 24 : 32;
-      expect.soft(search.x - button.x - button.width).toBeGreaterThanOrEqual(gap);
-      expect.soft(view.x - search.x - search.width).toBeGreaterThanOrEqual(gap);
-      const group = (await header.locator('.rf-header__project').boundingBox())!;
-      expect.soft(group.x + group.width - button.x - button.width).toBeLessThan(48);
-      expect.soft(group.x + group.width).toBeGreaterThanOrEqual(button.x + button.width);
-    }
+    expect.soft(chat.x - button.x - button.width).toBeGreaterThanOrEqual(16);
+    const group = (await header.locator('.rf-header__actions').boundingBox())!;
+    expect.soft(process.x - group.x).toBeLessThan(48);
+    expect.soft(process.x).toBeGreaterThanOrEqual(group.x);
+    expect.soft(chat.x + chat.width).toBeLessThanOrEqual(group.x + group.width);
   }
 });
 
