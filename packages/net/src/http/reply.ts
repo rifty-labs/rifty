@@ -67,6 +67,8 @@ export class Reply {
   #given = 0;
   #broken: Error | undefined;
   #ready: ((err?: Error) => void) | undefined;
+  /** The waiting write whose bytes the reader took. */
+  #taken: ((err?: Error) => void) | undefined;
 
   constructor(method: string, highWaterMark: number, hooks: ReplyHooks) {
     this.#method = method;
@@ -88,7 +90,9 @@ export class Reply {
           const ready = this.#ready;
           // In a turn of its own: the stream would keep what the program's callback throws. The
           // reader may pull again before it, the program then write again in it.
-          if (ready) deferTask(() => this.#ready === ready && this.settle());
+          if (!ready) return;
+          this.#taken = ready;
+          deferTask(() => this.#ready === ready && this.settle());
         },
         cancel: () => {
           this.#framing = 'done';
@@ -120,6 +124,11 @@ export class Reply {
   /** A write waits for the reader. */
   get blocked(): boolean {
     return this.#ready !== undefined;
+  }
+
+  /** The reader took all a waiting write gave: it is done in a turn of its own. */
+  get settling(): boolean {
+    return this.#ready !== undefined && this.#ready === this.#taken;
   }
 
   write(bytes: Uint8Array): void {

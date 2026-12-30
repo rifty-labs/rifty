@@ -95,7 +95,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
         // Written past the response, whose end would close it: closed as by a client that left.
         if (!this._httpMessage?._headerSent) afterLeaving(() => ServerSocket.release(this));
       },
-      gone: () => this.destroy(),
+      gone: () => ServerSocket.#leave(this),
       interim: request.interim,
     });
   }
@@ -115,12 +115,18 @@ export class ServerSocket extends Duplex implements MessageSocket {
       // A parked upload observes the reset at its next read or reply; past the reply, behind what came.
       else if (req && socket[demand] && (!reply.started || socket.#released))
         req.once('close', () => socket.destroy());
-      else socket.destroy();
+      else ServerSocket.#leave(socket);
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
     if (signal.aborted) left();
     else signal.addEventListener('abort', left, { once: true });
     return socket.#reply.response;
+  }
+
+  /** The client left. A write its reader took is done first, as one Node's kernel took: `'drain'`, an `end()` in it. */
+  static #leave(socket: ServerSocket): void {
+    if (socket.#reply.settling) afterLeaving(() => socket.destroy());
+    else socket.destroy();
   }
 
   /**

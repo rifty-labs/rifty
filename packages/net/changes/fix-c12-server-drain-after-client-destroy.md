@@ -1,0 +1,1 @@
+- `node:http` server: a client that leaves as soon as it took a write past the mark (`res.destroy()` on the head, a page's cancelled fetch) no longer takes the write's `'drain'` and an `end()` in it with it: the server gets `'drain'`, the callback, `'finish'`, then `'close'`, as Node does with a body its kernel takes. A handler that waited for `'drain'` waited for ever (C12).
