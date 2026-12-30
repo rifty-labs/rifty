@@ -30,7 +30,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
-import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
+import { type Admitted, DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
   type Fds,
@@ -241,7 +241,7 @@ export class Shell {
           () => this.activeFileSystem(),
           () => syncVfs(this.activeFileSystem()),
           (given) => inherited(given, false, () => this.activeFileSystem()),
-          this.execBin,
+          (...run) => this.runFile(...run),
           this.assertCommand,
           this.npxOptions,
         )(args, ctx);
@@ -765,29 +765,28 @@ export class Shell {
         this.bashStart ? [] : this.commandResolver.names(state.cwd),
       );
     }
-    const { execBin } = this;
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
-    return (args, ctx) =>
-      runFile(
-        fs,
-        execBin,
-        this.execSh,
-        {
-          node: this.commands.get('node'),
-          sh: this.commands.get('sh')!,
-          bash: this.commands.get('bash')!,
-        },
-        cmd,
-        found,
-        args,
-        ctx,
-        !this.commands.has('npx'),
-        {
-          where: call.where,
-          name: this.bashStart ? this.name : undefined,
-        },
-      );
+    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined };
+    return (args, ctx) => this.runFile(cmd, found, args, ctx, diagnostic);
+  }
+
+  /** A file by its `#!` line: typed, or the program npx starts. */
+  private runFile(
+    cmd: string,
+    file: Admitted,
+    args: string[],
+    ctx: CommandContext,
+    diagnostic?: { where: string; name?: string },
+  ): Promise<ShellCommandResult> {
+    const own = {
+      node: this.commands.get('node'),
+      sh: this.commands.get('sh')!,
+      bash: this.commands.get('bash')!,
+    };
+    const fs = this.activeFileSystem();
+    const npx = !this.commands.has('npx');
+    return runFile(fs, this.execBin, this.execSh, own, cmd, file, args, ctx, npx, diagnostic);
   }
 }
 

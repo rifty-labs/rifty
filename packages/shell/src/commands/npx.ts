@@ -3,8 +3,9 @@ import { normalizePackageBin } from '@riftydev/npm-client/installed';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
-import type { BinExecutor, ShellOptions } from '../shell.ts';
-import type { CommandContext, ShellCommand } from '../types.ts';
+import type { Admitted } from '../executable-file.ts';
+import type { ShellOptions } from '../shell.ts';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export type NpxContext = (
   vfs: Vfs,
@@ -15,6 +16,14 @@ export type NpxContext = (
 ) => Promise<Started | number>;
 
 type Started = Pick<CommandContext, 'cwd' | 'env'>;
+
+/** The shell's start of a file by its `#!` line, as a typed name starts it. */
+type RunFile = (
+  cmd: string,
+  file: Admitted,
+  args: string[],
+  ctx: CommandContext,
+) => Promise<ShellCommandResult>;
 
 /** A package's name alone: no version, no path, no URL. */
 const PACKAGE_NAME = /^(?:@[^/@:\\]+\/)?[^./@:\\][^/@:\\]*$/u;
@@ -70,7 +79,7 @@ export function npx(
   fileSystem: () => FsSync,
   asyncFileSystem: () => Vfs,
   asSh: (given: Started) => Started,
-  execute: BinExecutor | undefined,
+  run: RunFile,
   assertCommand: ShellOptions['assertCommand'],
   { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
 ): ShellCommand {
@@ -121,10 +130,6 @@ export function npx(
       ctx.stderr.write(`sh: 1: ${bin}: not found\n`);
       return 127;
     }
-    if (!execute) {
-      ctx.stderr.write(`${bin}: cannot execute ${selected.path}: no Node executor configured\n`);
-      return 126;
-    }
     // npm prepends the bin directory only on a direct hit, before package-name lookup.
     const binDir = name === bin ? dirname(selected.path) : undefined;
     const noInstall = args[0] === '--no-install';
@@ -132,6 +137,7 @@ export function npx(
       ? await npxContext(asyncFileSystem(), ctx, bin, binDir, noInstall)
       : { cwd, env: ctx.env };
     if (typeof script === 'number') return script;
-    return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
+    // npm's sh starts it: by its `#!` line, node options included.
+    return run(bin, selected, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
   };
 }
