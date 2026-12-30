@@ -155,8 +155,13 @@ export function EditorHost(props: EditorHostProps) {
       fontSize: 14,
       lineHeight: lineHeight(),
       lineNumbersMinChars: 3,
-      lineDecorationsWidth: props.compact ? 4 : 10,
-      scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
+      // Monaco reserves the fold control in addition to the decorations gutter.
+      lineDecorationsWidth: props.narrowSplit ? 0 : props.compact ? 4 : 10,
+      wrappingIndent: props.narrowSplit ? 'same' : 'indent',
+      scrollbar: {
+        verticalScrollbarSize: props.narrowSplit ? 5 : props.compact ? 8 : 10,
+        horizontalScrollbarSize: 10,
+      },
       padding: { top: inset(), bottom: inset() },
     });
     editor = monaco.editor.create(container, {
@@ -168,7 +173,6 @@ export function EditorHost(props: EditorHostProps) {
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
       wordWrap: 'on',
-      wrappingIndent: 'indent',
       // Break at spaces or before tags, keeping paths, members and calls intact.
       wordWrapBreakAfterCharacters:
         monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),

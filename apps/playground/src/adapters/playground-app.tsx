@@ -1778,6 +1778,7 @@ export function App(props: AppProps) {
             else layout.toggleConsole();
           }}
           terminalVisible={layout.terminalVisible()}
+          terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />
       </Show>
 

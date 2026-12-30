@@ -57,8 +57,13 @@ export function StatusBar(props: {
   onGit?(): void;
   onTerminal?(): void;
   terminalVisible?: boolean;
+  terminalStatus?: 'idle' | 'running';
 }) {
   let details: HTMLElement | undefined;
+  const terminalLabel = () => {
+    if (!props.terminalVisible || !props.terminalStatus) return 'Terminal';
+    return props.terminalStatus === 'running' ? 'Command running' : 'Shell ready';
+  };
   const exportTitle = () =>
     props.exportTitle ??
     (props.exportDisabled
@@ -125,12 +130,13 @@ export function StatusBar(props: {
           type="button"
           class="rf-status__item rf-status__terminal"
           aria-pressed={props.terminalVisible}
-          title="Toggle terminal"
-          aria-label="Toggle terminal"
+          data-running={props.terminalStatus === 'running'}
+          title={`Toggle terminal · ${terminalLabel()}`}
+          aria-label={`Toggle terminal · ${terminalLabel()}`}
           onClick={props.onTerminal}
         >
           <Icon name="terminal" size={16} />
-          <span>Terminal</span>
+          <span>{terminalLabel()}</span>
         </button>
       </Show>
       <span class="rf-status__spacer" />

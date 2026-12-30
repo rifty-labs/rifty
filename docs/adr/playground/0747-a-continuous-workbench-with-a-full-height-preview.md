@@ -16,8 +16,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
   same height as files open and close. Tab names, icons, Close and the
-  server address share a baseline. If tabs overflow, reuse the icon slot
-  for Close on the current or hovered file before offering the tab list.
+  server address share a baseline. When tabs overflow, share the trailing
+  Close slot with the file icon before offering the tab list.
 - Keep the lime mark. Inter for controls and file tabs, JetBrains Mono
   for the project switcher, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
@@ -27,8 +27,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   optional Split keeps the page beside code above a full-width terminal.
   Below 768 px, fit a 320 px page at 85–100% and show its scale to leave
   447 px for code. Preview restores full scale. From 800 px the page gets
-  its own column by default. Grow the editor to 600 px
-  before widening the page past 320 px. An explicit preview size overrides
+  its own column by default. Grow the editor to 600 px before widening
+  the page past 320 px, then to 640 px before widening past 368 px.
+  An explicit preview size overrides
   that preference within the splitter bounds. An open chat reserves 500 px for
   the editor before splitting with the page. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps

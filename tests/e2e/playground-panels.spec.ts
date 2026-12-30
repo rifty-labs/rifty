@@ -3,6 +3,7 @@ import {
   bootProjectFiles,
   expectFileTabClearance,
   openShellTerminal,
+  runTerminalLine,
   runTerminalLineSettled,
 } from './helpers/playground.ts';
 
@@ -347,6 +348,28 @@ test('the active file always has a discoverable close button before hover', asyn
   await expect(page.getByRole('tab', { name: /^main\.js/ })).toHaveCount(0);
 });
 
+test('terminal status follows the selected session until its foreground command exits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const status = page.getByRole('button', { name: 'Toggle terminal' });
+  await expect(status).toHaveText('Command running', { useInnerText: true, timeout: 1000 });
+  await openShellTerminal(page);
+  await expect(status).toHaveText('Shell ready', { useInnerText: true });
+  await runTerminalLine(page, 'node -e "setInterval(() => {}, 1000)"');
+  await expect(status).toHaveText('Command running', { useInnerText: true });
+  await page.keyboard.press('Control+c');
+  await expect(status).toHaveText('Shell ready', { useInnerText: true });
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  await expect(status).toHaveText('Command running', { useInnerText: true });
+  await status.click();
+  await expect(status).toHaveText('Terminal', { useInnerText: true });
+  await status.click();
+  await expect(status).toHaveText('Command running', { useInnerText: true });
+});
+
 test('Git aligns actions across short and wrapped paths and keeps Discard separate', async ({
   page,
 }) => {
@@ -367,6 +390,20 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   await expect(stage).toBeVisible({ timeout: 30000 });
   const short = page.locator('.rf-scm__path').filter({ hasText: 'src/main.js' });
   const long = page.locator('.rf-scm__path').filter({ hasText: 'src/project-summary.js' });
+  const field = (await page.getByLabel('Commit message').boundingBox())!;
+  expect.soft(field.x).toBe(16);
+  expect.soft((await page.locator('.rf-scm__oid').first().boundingBox())!.x).toBe(field.x);
+  const filename = (await long.getByText('project-summary.js', { exact: true }).boundingBox())!;
+  expect.soft(filename.height).toBeLessThanOrEqual(18);
+  expect.soft(filename.x - field.x).toBeGreaterThanOrEqual(18);
+  const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
+  expect
+    .soft((await discard.boundingBox())!.y - folder.y - folder.height)
+    .toBeGreaterThanOrEqual(4);
+  expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
+  const sidebar = page.getByRole('separator', { name: 'Resize sidebar' });
+  await sidebar.press('Shift+ArrowRight');
+  await sidebar.press('ArrowRight');
   for (const narrow of [false, true]) {
     if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
     const file = (await short.boundingBox())!;

@@ -281,7 +281,10 @@
   outline-offset: -1px;
 }
 .rf-ai__compose[data-draft="true"]:focus-within {
-  outline-color: var(--rf-text-muted);
+  outline-color: color-mix(in srgb, var(--rf-control-line) 50%, var(--rf-text-muted));
+}
+.rf-ai .rf-ai__compose[data-draft="true"] .rf-ai__attach {
+  color: var(--rf-text-faint);
 }
 .rf-ai__compose[data-draft="true"] textarea {
   min-height: 58px;

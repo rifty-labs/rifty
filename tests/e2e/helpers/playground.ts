@@ -262,9 +262,9 @@ export async function expectFileTabClearance(tab: Locator): Promise<void> {
     const mark = node.querySelector('button path')!.getBoundingClientRect();
     return {
       baseline: label.top + label.height / 2 - (close.top + close.height / 2),
-      clearance: Math.max(mark.left - label.right, label.left - mark.right),
+      clearance: mark.left - label.right,
       height: close.height,
-      gap: Math.max(close.left - label.right, label.left - close.right),
+      gap: close.left - label.right,
     };
   });
   expect.soft(box.baseline).toBeCloseTo(0, 0);

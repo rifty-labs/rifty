@@ -904,7 +904,12 @@ body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 10px 7px;
+  padding: 0 16px 7px;
+}
+@container (max-width: 263px) {
+  .rf-scm__scroll {
+    padding-inline: 10px;
+  }
 }
 .rf-scm__commit-form {
   display: grid;
@@ -1123,15 +1128,13 @@ body {
 }
 @container (min-width: 232px) and (max-width: 320px) {
   .rf-scm__row {
-    flex-wrap: nowrap;
     padding-block: 1px;
-    column-gap: 10px;
+    gap: 5px 18px;
   }
   .rf-scm__open {
-    flex: 1;
     min-height: 30px;
     padding-inline: 0;
-    gap: 6px;
+    gap: 10px;
   }
   .rf-scm__badge {
     width: 8px;
@@ -2419,14 +2422,14 @@ button.rf-status__item:disabled {
   align-items: center;
   vertical-align: middle;
   gap: 5px;
-  padding: 0 2px;
+  padding: 0;
   height: 22px;
   border-radius: var(--rf-r-xs);
   font-weight: 550;
   color: inherit;
 }
 .rf-status__export span span {
-  margin-left: 4px;
+  margin-left: 1px;
   vertical-align: middle;
 }
 .rf-status__export:enabled strong {
@@ -2496,7 +2499,10 @@ button.rf-status__item:disabled {
   flex: 1;
 }
 .rf-status__terminal[aria-pressed="true"] {
-  color: var(--rf-text);
+  color: var(--rf-text-dim);
+}
+.rf-status__terminal[data-running="true"] svg {
+  color: var(--rf-ok-text);
 }
 .rf-pcard__store[data-tone="warn"] svg,
 .rf-status__badge[data-tone="warn"] svg {
@@ -2530,13 +2536,15 @@ button.rf-status__item:disabled {
     padding: 0 4px;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 679px) {
   .rf-status__scope span {
     display: none;
   }
   .rf-status__badge > span::first-letter {
     text-transform: uppercase;
   }
+}
+@media (max-width: 760px) {
   .rf-status__item {
     padding-inline: 5px;
   }
@@ -2558,7 +2566,7 @@ button.rf-status__item:disabled {
   .rf-status__export {
     margin-inline: 0 4px;
   }
-  .rf-status__export strong {
+  .rf-status__export:enabled strong {
     padding-inline: 4px;
   }
 }

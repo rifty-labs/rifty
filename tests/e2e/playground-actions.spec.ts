@@ -750,7 +750,10 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
-  expect(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
+  await expect(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', /rgb\(199, 240, 90\)/, {
+    timeout: 800,
+  });
+  expect(await fill(page.locator('.rf-ai__head strong'))).toBe('rgba(0, 0, 0, 0)');
   expect.soft(await bottomInset(page.locator('.rf-ai__head strong'))).toBe(inset);
 });
 

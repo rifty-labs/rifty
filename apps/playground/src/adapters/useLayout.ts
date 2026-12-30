@@ -83,8 +83,9 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
     const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
-    // Reserve one strip of tabs before growing the page beyond phone width.
-    const fitted = clampSize(available - 600, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
+    // Grow the editor to about 72 columns alongside a phone-sized page.
+    const code = clampSize(available - 368, 600, 640);
+    const fitted = clampSize(available - code, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
     // Fit a phone viewport in manual Split while leaving space for a 50-column editor.
     const phone = LAYOUT_BOUNDS.previewW[0];
     const preview = fullWidthConsole

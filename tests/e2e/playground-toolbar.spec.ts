@@ -138,14 +138,22 @@ test('file and shell close marks stay legible and separated from the next file a
           const path = icon.querySelector('path')!;
           const rect = path.getBoundingClientRect();
           const tab = icon.closest('.rf-tab');
-          const next =
-            tab?.nextElementSibling?.querySelector('.rf-file-glyph') ??
-            tab?.closest('.rf-tabsbar')?.querySelector('.rf-tabs__actions');
-          const target = next?.getBoundingClientRect();
+          const next = tab?.nextElementSibling;
+          const target = next
+            ? Math.min(
+                ...Array.from(
+                  next.querySelectorAll('.rf-file-glyph, .rf-tab__label'),
+                  (n) => n.getBoundingClientRect().left,
+                ),
+              )
+            : tab
+                ?.closest('.rf-tabsbar')
+                ?.querySelector('.rf-tabs__actions')
+                ?.getBoundingClientRect().left;
           return {
             width: rect.width,
             stroke: Number.parseFloat(getComputedStyle(path).strokeWidth) * scale,
-            gap: target && target.left > rect.right ? target.left - rect.right : null,
+            gap: target && target > rect.right ? target - rect.right : null,
           };
         }),
       );
@@ -291,6 +299,16 @@ test('the initial split gives four files one line on a laptop and preserves expl
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
     expect.soft(await rows(), String(width)).toBe(1);
     expect.soft(await paneWidth()).toBeGreaterThanOrEqual(360);
+    if (width >= 1280) {
+      await expect
+        .soft(
+          page
+            .getByTestId('editor')
+            .locator('.view-line')
+            .filter({ hasText: 'describeProject, formatFileList' }),
+        )
+        .toContainText("from './project-summary.js';", { timeout: 1500 });
+    }
     expect.soft(await host.evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
     await expect
       .soft(page.getByRole('button', { name: 'New terminal', exact: true }))
@@ -362,6 +380,8 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     "const app = document.getElementById('app');",
     "throw new Error('Missing #app root');",
     'const fileItems = formatFileList(project.files)',
+    "</code><span>' + file.reason + '</span></li>')",
+    'app.innerHTML = \'<main class="workspace-shell">\'',
   ]) {
     await expect.soft(lines.filter({ hasText: text })).toBeVisible({ timeout: 1000 });
   }
@@ -376,14 +396,14 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     }, n);
   await expect
     .configure({ soft: true })
-    .poll(() => visibleLine(18), { timeout: 1000 })
+    .poll(() => visibleLine(20), { timeout: 1000 })
     .toBe(true);
   const handle = page.getByRole('separator', { name: 'Resize console' });
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   await expect
     .configure({ soft: true })
-    .poll(() => visibleLine(14), { timeout: 1000 })
+    .poll(() => visibleLine(16), { timeout: 1000 })
     .toBe(true);
   await handle.press('Enter');
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
@@ -703,7 +723,9 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(label).toBeVisible({ timeout: 1200 });
   const condition = action.getByText('when stopped', { exact: true });
   const edge = (await label.boundingBox())!;
-  expect((await condition.boundingBox())!.x - edge.x - edge.width).toBeGreaterThanOrEqual(4);
+  const gap = (await condition.boundingBox())!.x - edge.x - edge.width;
+  expect(gap).toBeGreaterThanOrEqual(4);
+  expect(gap).toBeLessThanOrEqual(5);
   await expect(label.locator('svg')).toBeVisible();
   await expect.soft(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
   await expect.soft(label).toHaveCSS('box-shadow', 'none', { timeout: 500 });
