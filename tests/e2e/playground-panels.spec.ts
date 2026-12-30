@@ -225,6 +225,18 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   const initial = (await add.boundingBox())!;
   const closeProject = server.locator('..').getByRole('button', { name: /^Close / });
   await expect.soft(closeProject).toHaveText('End session', { useInnerText: true, timeout: 700 });
+  const projectAction = async () => {
+    await expect.soft(closeProject).toHaveText('End session', { useInnerText: true, timeout: 600 });
+    await expect.soft(server.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
+    const tab = (await server.locator('..').boundingBox())!;
+    const button = (await closeProject.boundingBox())!;
+    const label = (await server.locator('.rf-terminal-tab__label').boundingBox())!;
+    expect.soft(button.width).toBeGreaterThanOrEqual(78);
+    expect.soft(button.x - label.x - label.width).toBeGreaterThanOrEqual(6);
+    expect.soft(tab.x + tab.width - button.x - button.width).toBeGreaterThanOrEqual(6);
+    await expect.soft(closeProject).not.toHaveCSS('box-shadow', 'none', { timeout: 600 });
+  };
+  await projectAction();
   const problemsLabel = page.getByTestId('problems-tab').getByText('Problems', { exact: true });
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   expect.soft((await tabs.boundingBox())!.height).toBeGreaterThanOrEqual(29);
@@ -234,8 +246,12 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     expect.soft(await add.boundingBox()).toEqual(initial);
     if (i === 0) {
       await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
-      await expect.soft(closeProject).toHaveText('End', { useInnerText: true, timeout: 600 });
-      expect.soft((await closeProject.boundingBox())!.width).toBeGreaterThanOrEqual(28);
+      await projectAction();
+      expect
+        .soft((await shell.locator('..').boundingBox())!.x)
+        .toBeGreaterThan(
+          (await closeProject.boundingBox())!.x + (await closeProject.boundingBox())!.width,
+        );
     }
   }
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
@@ -302,7 +318,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     .soft((await page.locator('.rf-console__head').boundingBox())!.height)
     .toBeLessThanOrEqual(62);
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
-  await expect.soft(closeProject).toHaveText('End', { useInnerText: true, timeout: 600 });
+  await projectAction();
   await expect.soft(busy).toHaveText('1 running', { useInnerText: true, timeout: 700 });
   for (const session of await tabs.getByRole('tab').all()) {
     await expect.soft(session).toBeInViewport({ ratio: 0.99, timeout: 700 });
@@ -604,13 +620,13 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     return contents.getBoundingClientRect().width;
   });
   expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(10);
-  expect.soft(single.width).toBe(primary.width);
+  expect.soft(single.width).toBeGreaterThanOrEqual(primary.width);
+  expect.soft(single.x + single.width).toBe(revert.x + revert.width);
   for (const action of [stage, discard, unstage]) {
     expect.soft(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
   const shortFile = (await short.boundingBox())!;
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
-  expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
   const sidebar = page.getByRole('separator', { name: 'Resize sidebar' });
   await sidebar.press('Shift+ArrowRight');
   await sidebar.press('ArrowRight');
@@ -696,13 +712,22 @@ test('in a compact Git panel the first file keeps its actions when another file 
   await dialog.dismiss();
   await discarding;
   await expect(stage).toBeEnabled();
+  const save = page.getByRole('button', { name: 'Save scratch project' });
+  const paint = () =>
+    save.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [css.color, css.backgroundColor, css.boxShadow];
+    });
+  await page.getByLabel('Commit message').fill('Document the entry');
+  const scratch = await paint();
   await stage.click();
+  await expect(page.locator('.rf-scm__commitbtn')).toBeEnabled();
+  expect.soft(await paint()).toEqual(scratch);
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
-  expect.soft(position.x).toBe(first.x);
-  expect.soft(position.x + position.width).toBe(first.x + first.width);
-  expect.soft(position.width).toBe(first.width);
+  expect.soft(position.x + position.width).toBe(last.x + last.width);
+  expect.soft(position.width).toBeGreaterThanOrEqual(first.width);
   expect.soft(Math.abs(position.y - first.y)).toBeLessThanOrEqual(6);
   const staged = (await path.boundingBox())!;
   expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);

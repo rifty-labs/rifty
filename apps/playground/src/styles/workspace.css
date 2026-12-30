@@ -57,7 +57,7 @@
 @media (min-width: 600px) and (max-width: 940px) {
   .rf-header .rf-rail {
     width: 146px;
-    border: 1px solid var(--rf-switch-line);
+    border: 1px solid var(--rf-line-inner);
     border-radius: 7px;
     gap: 0;
     background: var(--rf-inset);
@@ -333,14 +333,14 @@ body.rf-resizing iframe {
   padding: 2px;
   gap: 2px;
   background: var(--rf-inset);
-  border: 1px solid var(--rf-switch-line);
+  border: 1px solid var(--rf-line-inner);
   border-radius: 7px;
 }
 .rf-views button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 26px;
   padding: 0 6px;
   gap: 4px;
   color: var(--rf-text-faint);
@@ -361,7 +361,6 @@ body.rf-resizing iframe {
 }
 .rf-views button[aria-pressed="true"] {
   background: #363d49;
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   color: var(--rf-text);
   font-weight: 600;
   cursor: default;

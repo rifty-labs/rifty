@@ -548,6 +548,7 @@ test('the edited scratch has a direct save action and keeps the edited file afte
     expect(button.left).toBeGreaterThanOrEqual(trigger.right);
     expect(button.left - trigger.right).toBeLessThanOrEqual(12);
     expect(Math.abs(button.top + button.bottom - trigger.top - trigger.bottom)).toBeLessThan(2);
+    if (width >= 620) expect.soft(button.bottom - button.top).toBe(trigger.bottom - trigger.top);
     expect(button.bottom).toBeLessThanOrEqual((await bounds(header)).bottom);
     expect(await status.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }

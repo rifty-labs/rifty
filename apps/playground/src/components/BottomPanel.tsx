@@ -148,12 +148,25 @@ export function BottomPanel(props: {
                           role="tab"
                           class="rf-terminal-tab__select"
                           title={current().title}
+                          aria-label={current().title}
                           data-session-id={id}
                           aria-selected={isActive()}
                           onClick={() => selectTerminal(id)}
                         >
                           <Icon name={isRunning() ? 'activity' : 'terminal'} size={16} />
-                          <span class="rf-terminal-tab__label">{current().title}</span>
+                          <span class="rf-terminal-tab__label">
+                            <Show
+                              when={/^Terminal (\d+)$/.exec(current().title)}
+                              fallback={current().title}
+                            >
+                              {(match) => (
+                                <>
+                                  <span class="rf-terminal-tab__prefix">Terminal </span>
+                                  {match()[1]}
+                                </>
+                              )}
+                            </Show>
+                          </span>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button

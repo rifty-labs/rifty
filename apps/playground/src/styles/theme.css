@@ -321,7 +321,6 @@ body {
     padding-inline: 8px 6px;
     gap: 6px;
     background: var(--rf-hover);
-    box-shadow: inset 0 0 0 1px var(--rf-line-strong);
   }
   .rf-header .rf-chip:hover {
     background: var(--rf-hover-2);
@@ -333,6 +332,7 @@ body {
   .rf-current-project .rf-project-save {
     container-type: inline-size;
     flex: 0 1 106px;
+    height: 32px;
     font-variation-settings: "opsz" 32;
     display: grid;
     place-items: center;
@@ -343,7 +343,6 @@ body {
   .rf-project-save:enabled {
     background: var(--rf-accent-sel);
     color: var(--rf-accent-text);
-    box-shadow: inset 0 0 0 1px var(--rf-accent-border);
   }
   .rf-current-project .rf-project-save:enabled:hover {
     background: var(--rf-accent);
@@ -406,7 +405,7 @@ body {
 }
 .rf-process:has(button) {
   border-radius: var(--rf-r-sm);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  box-shadow: inset 0 0 0 1px var(--rf-line-inner);
   background: var(--rf-inset);
 }
 .rf-process:has(button) .rf-livepill {
@@ -454,10 +453,10 @@ body {
 }
 .rf-cmdbar {
   gap: 9px;
-  height: 34px;
+  height: 32px;
   width: var(--rf-search-width);
   background: var(--rf-inset);
-  border: 1px solid var(--rf-switch-line);
+  border: 1px solid var(--rf-divider);
   color: var(--rf-text-faint);
   border-radius: 7px;
   padding: 0 8px 0 12px;
@@ -487,7 +486,7 @@ body {
 .rf-header .rf-chat-toggle {
   background: none;
   border: 0;
-  height: 34px;
+  height: 32px;
   font-size: 13.5px;
   line-height: 16px;
   color: var(--rf-text-dim);
@@ -533,11 +532,11 @@ body {
 }
 .rf-share {
   background: var(--rf-hover);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  box-shadow: inset 0 0 0 1px var(--rf-line-inner);
   border: none;
   border-radius: var(--rf-r-sm);
   color: var(--rf-text);
-  height: 34px;
+  height: 32px;
   gap: 8px;
   padding: 0 14px;
   cursor: pointer;
@@ -796,7 +795,7 @@ body {
     padding-inline: 7px;
   }
   .rf-header .rf-project-save {
-    height: 28px;
+    height: 30px;
   }
   .rf-header :is(.rf-cmdbar, .rf-share, .rf-chat-toggle),
   .rf-header .rf-rail .rf-iconbtn {
@@ -1162,14 +1161,6 @@ body {
 .rf-scm__commitbtn:enabled:hover {
   background: var(--rf-accent-hover);
 }
-.rf-app:has([data-sidebar="open"] .rf-scm__commitbtn:enabled) .rf-project-save:enabled {
-  color: var(--rf-text);
-  background: var(--rf-hover);
-  box-shadow: inset 0 0 0 1px var(--rf-control-line);
-}
-.rf-app:has([data-sidebar="open"] .rf-scm__commitbtn:enabled) .rf-project-save:enabled:hover {
-  background: var(--rf-hover-2);
-}
 .rf-scm__hint {
   text-align: center;
   color: var(--rf-text-dim);
@@ -1417,6 +1408,9 @@ body {
   .rf-scm__actions {
     grid-template-columns: 58px 58px;
     gap: 8px;
+    &:has(> :only-child) {
+      grid-template-columns: 86px;
+    }
   }
   .rf-scm__action {
     height: 28px;
@@ -2710,7 +2704,7 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   margin-inline: 2px 14px;
 }
 button.rf-status__export[aria-disabled="true"] {
-  color: var(--rf-text-faint);
+  color: var(--rf-disabled);
   border-color: transparent;
   font-weight: 460;
 }
@@ -2746,9 +2740,6 @@ button.rf-status__export[aria-disabled="true"] {
   color: var(--rf-text);
   background: var(--rf-hover);
   border-color: var(--rf-control-line);
-}
-.rf-status__export:enabled:not([aria-disabled]) svg {
-  color: var(--rf-accent);
 }
 .rf-browser-details {
   position: fixed;
@@ -2814,9 +2805,18 @@ button.rf-status__export[aria-disabled="true"] {
 .rf-status__terminal[aria-pressed="false"][data-running="true"] svg {
   color: var(--rf-ok-text);
 }
-.rf-pcard__store[data-tone="warn"] svg,
-.rf-status__badge[data-tone="warn"] svg {
+.rf-pcard__store[data-tone="warn"] svg {
   color: var(--rf-warn);
+}
+.rf-status__badge[data-tone="warn"] svg {
+  color: #dbbf94;
+}
+.rf-status__badge > span {
+  color: var(--rf-text-muted);
+}
+.rf-status__badge:is(:hover, :focus-visible, :has(+ :popover-open)) > span,
+.rf-statusbar[data-storage-mode="memory"] .rf-status__badge > span {
+  color: inherit;
 }
 .rf-statusbar[data-storage-mode="memory"] .rf-status__badge {
   color: #dbbf94;

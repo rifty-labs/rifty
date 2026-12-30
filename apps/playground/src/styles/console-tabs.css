@@ -251,60 +251,48 @@
     display: inline;
   }
 }
-@container (min-width: 700px) and (max-width: 760px) {
+/* With multiple sessions the last tab ends where New terminal begins. */
+.rf-terminal-tabs:has(> :nth-child(2)) {
+  & ~ .rf-terminal-action {
+    margin-left: 0;
+  }
+}
+@container (max-width: 760px) {
   .rf-terminal-tabs:has(> :nth-child(2)) {
+    flex: 1 1 auto;
     & .rf-terminal-tab {
-      padding-inline: 6px 3px;
-    }
-    & .rf-terminal-tab__select {
-      gap: 4px;
-    }
-    & .rf-terminal-tab__close {
-      margin-left: 1px;
+      flex-grow: 1;
+      justify-content: center;
     }
   }
 }
 @container (min-width: 475px) {
-  .rf-terminal-tabs .rf-terminal-tab:only-child {
-    padding-inline: 10px 7px;
-    & .rf-terminal-tab__select {
-      font-size: 13px;
-      gap: 6px;
-    }
+  .rf-terminal-tabs .rf-terminal-tab {
+    padding-inline: 10px;
     & .rf-terminal-tab__close {
-      margin-left: 12px;
+      width: 24px;
     }
     &[data-running="true"] .rf-terminal-tab__close {
-      color: var(--rf-text-dim);
-      gap: 3px;
-      width: auto;
-      padding-inline: 4px;
+      margin-left: 9px;
+      width: 86px;
+      background: #ff94a008;
+      box-shadow: inset 0 0 0 1px #ea9aa74f;
       & svg {
-        color: #e6b8b5;
+        display: none;
       }
       & span {
         display: inline;
-        font: 510 12.5px / 16px var(--rf-font-sans);
+        font: 520 12px / 16px var(--rf-font-sans);
+        font-variation-settings: "opsz" 24;
         white-space: nowrap;
       }
     }
   }
-  .rf-terminal-tabs .rf-terminal-tab:not(:only-child) {
-    & .rf-terminal-tab__close {
-      width: 29px;
-      margin-left: 4px;
-    }
-    &[data-running="true"] .rf-terminal-tab__close {
-      background: #f19eaa12;
-      box-shadow: inset 0 0 0 1px #e7a9a836;
-      & svg {
-        display: none;
-      }
-      & > span {
-        display: inline;
-        font: 530 12px / 16px var(--rf-font-sans);
-        font-variation-settings: "opsz" 28;
-      }
+  .rf-terminal-tabs .rf-terminal-tab[data-running="true"]:only-child .rf-terminal-tab__close {
+    width: 102px;
+    gap: 3px;
+    & svg {
+      display: block;
     }
   }
   .rf-terminal-modehint__named {
@@ -326,8 +314,12 @@
 }
 
 @container (min-width: 475px) and (max-width: 699px) {
-  .rf-terminal-tabs .rf-terminal-tab:not(:first-child) .rf-terminal-tab__select svg {
-    display: none;
+  .rf-terminal-tabs .rf-terminal-tab {
+    padding-inline: 6px;
+    &[data-running="true"] .rf-terminal-tab__close {
+      width: 80px;
+      margin-left: 6px;
+    }
   }
   .rf-terminal-tabsbar .rf-switcher {
     margin-inline: 4px 6px;
@@ -340,6 +332,44 @@
   }
   .rf-terminal-tabsbar .rf-switcher__short {
     display: inline;
+  }
+}
+/* Numbered terminals keep their glyph and number when the strip is crowded. */
+@container (min-width: 475px) {
+  .rf-terminal-tabs[data-rows]:has(> :nth-child(3))
+    .rf-terminal-tab[data-running="true"]
+    .rf-terminal-tab__close {
+    width: 36px;
+    & span span {
+      display: none;
+    }
+  }
+}
+@container (min-width: 475px) and (max-width: 760px) {
+  .rf-terminal-tabs:has(> :nth-child(2)) .rf-terminal-tab {
+    padding-inline: 3px 6px;
+    & .rf-terminal-tab__select {
+      gap: 3px;
+    }
+    &[data-running="true"] .rf-terminal-tab__close {
+      width: 78px;
+    }
+    &:has(.rf-terminal-tab__prefix) {
+      padding-inline: 3px;
+      & .rf-terminal-tab__prefix {
+        display: none;
+      }
+      & .rf-terminal-tab__select {
+        font: 550 13px / 16px var(--rf-font-sans);
+      }
+      & .rf-terminal-tab__close {
+        width: 31px;
+        margin-left: 3px;
+        & span span {
+          display: none;
+        }
+      }
+    }
   }
 }
 @container (min-width: 475px) and (width < 576px) {
@@ -375,16 +405,16 @@
       height: var(--rf-session-row);
       border-top: 1px solid var(--rf-divider);
     }
-    & .rf-terminal-tabs .rf-terminal-tab {
-      flex-grow: 1;
-      justify-content: center;
-      padding-inline: 3px 1px;
-      font-variation-settings: "opsz" 32;
+    & .rf-terminal-tabs .rf-terminal-tab:has(.rf-terminal-tab__prefix) {
+      min-width: 74px;
+    }
+    & .rf-terminal-tabsbar .rf-terminal-action {
+      margin-left: auto;
     }
     & .rf-terminal-tab--problems .rf-terminal-tab__label {
       display: inline;
     }
-    & .rf-terminal-tab__select svg {
+    & .rf-terminal-tab--problems svg {
       display: none;
     }
     & .rf-terminal-activity {

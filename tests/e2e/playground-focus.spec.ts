@@ -531,6 +531,12 @@ test('two terminal sessions fit below the page and the selected session stays cl
   await sessions.first().click();
   await expect(sessions.first()).toHaveAttribute('aria-selected', 'true');
   await shell.click();
+  for (const width of [1024, 1280, 1680, 720]) {
+    await page.setViewportSize({ width, height: 760 });
+    const last = (await shell.locator('..').boundingBox())!;
+    const create = (await add.boundingBox())!;
+    expect.soft(Math.abs(create.x - last.x - last.width), String(width)).toBeLessThanOrEqual(1);
+  }
   await add.click();
   await expect(sessions).toHaveCount(3);
   const current = tabs.locator('[data-active=true]');

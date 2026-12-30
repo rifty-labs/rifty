@@ -749,7 +749,14 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
       )
       .toBe(0);
     const box = (await search.boundingBox())!;
-    expect.soft((await views.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(8);
+    const view = (await views.boundingBox())!;
+    expect.soft(view.x - box.x - box.width).toBeGreaterThanOrEqual(8);
+    expect.soft(view.height).toBe(box.height);
+    const project = (await page.locator('.rf-chip').boundingBox())!;
+    const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
+    expect.soft(share.height).toBe(project.height);
+    expect.soft(box.height).toBe(project.height);
+    if (width >= 941) expect.soft(box.y).toBe(project.y);
   }
 });
 
@@ -777,6 +784,9 @@ test('desktop search keeps its position and wording when Save appears', async ({
   const save = page.getByRole('button', { name: 'Save scratch project' });
   await expect.soft(save).toHaveText('Save as project', { useInnerText: true, timeout: 750 });
   expect.soft(await title.boundingBox()).toEqual(namePosition);
+  expect
+    .soft((await save.boundingBox())!.height)
+    .toBe((await page.locator('.rf-chip').boundingBox())!.height);
   const project = page.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
@@ -864,15 +874,18 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
   await expect.soft(action).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
-  await expect
-    .soft(action)
-    .toHaveCSS(
-      'color',
-      await page.locator('.rf-statusbar').evaluate((el) => getComputedStyle(el).color),
-      { timeout: 600 },
-    );
+  await expect.soft(action).toHaveCSS('color', 'rgb(139, 146, 161)', { timeout: 600 });
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('box-shadow', 'none');
+  await page.getByRole('button', { name: 'Stop project process' }).click();
+  await expect(action).toBeEnabled();
+  const available = await action.evaluate((el) => [
+    getComputedStyle(el).color,
+    getComputedStyle(el).borderColor,
+    getComputedStyle(el.querySelector('svg')!).color,
+  ]);
+  expect.soft(available[0]).toBe(available[2]);
+  expect.soft(available[1]).not.toBe('rgb(199, 240, 90)');
 });
 
 for (const moveAway of [false, true]) {
