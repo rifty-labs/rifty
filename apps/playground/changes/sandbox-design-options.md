@@ -1,19 +1,21 @@
 - Switch between Editor, Split and a full-height Preview without restarting
   the project. Resize panes or double-click the preview divider to restore
-  automatic sizing. Open the selected port in a new tab from either view.
+  automatic sizing. Open the selected port in a new tab from the address bar
+  or, with preview hidden, the live port beside Stop.
   At 720–799 px Split is optional and renders the page at 240–319 px.
   From 600 px the view controls stay at the bottom. Files and Git join
   them at 600–940 px.
 - Search starters, scratch work and saved projects together. Use Ctrl+K or
   Cmd+K for commands, files, projects and starters. Save a scratch from
-  the header even before the first edit. Saving before switching starts
+  the header even before the first edit. Save has a text label from 600 px,
+  Chat and Share from 720 px. Saving before switching starts
   only the chosen project. Find Reset sandbox under Manage browser data
   in Projects.
 - Export current files and Git history to a .rifty.json archive from the status
   bar, project menu or command palette while the project runs. If only a
   separate server is running, stop it in Terminal. Import requires a stopped
-  workspace. Open browser storage to import and check how files are kept.
-  Below 600 px Export is there too. Search for Export archive or its former name,
+  workspace. Open browser storage for both archive actions and storage details.
+  From 600 px Export also has a shortcut beside storage. Search for Export archive or its former name,
   Download workspace archive.
 - Stop keeps the project's terminal for Run again. Closing a busy terminal
   stops its command and asks for confirmation on touchscreens. Wider tabs

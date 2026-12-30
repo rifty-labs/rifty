@@ -390,6 +390,11 @@ test('the terminal menu shows live and completed commands and selects by keyboar
     await expect(options.first()).toHaveAccessibleDescription('Running', { timeout: 1000 });
     await expect(options.nth(1)).toHaveAccessibleDescription('node · Exit 0');
     await expect(options.last()).toHaveAccessibleDescription('Idle');
+    const selected = options.nth(1);
+    expect.soft(await selected.evaluate((el) => getComputedStyle(el).boxShadow)).toContain('3px');
+    expect
+      .soft(await options.first().evaluate((el) => getComputedStyle(el).boxShadow))
+      .toBe('none');
     const trigger = (await picker.boundingBox())!;
     for (const item of await options.all()) {
       const box = (await item.boundingBox())!;

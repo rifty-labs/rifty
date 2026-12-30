@@ -14,8 +14,9 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
 - Center Editor, Split and Preview in the status bar from 600 px.
-  When the page is hidden, put the port and new tab action by the editor tabs.
-  Below 600 px use the header for both groups to leave room for filenames.
+  Open the page in a new tab from its address bar. When hidden, use its
+  live port beside Stop in the header. Keep the file strip for documents.
+  Below 600 px move view controls to the header.
   Keep pane headers aligned as files open and close. Color the extension
   like its icon in the tree. Keep Close visible on the active document and
   on touchscreens. A mouse or keyboard reveals it on inactive files and
@@ -48,9 +49,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   Below 740 px chat covers the work area. Switching to code, terminal or
   preview keeps the conversation and draft mounted. Closing ends the session.
   CLI projects give their output more space until the user resizes the terminal.
-- Keep Save beside the scratch name before and after editing. Place search
-  between project and run controls. Reserve the same space across web and
-  CLI projects. Label Chat and Share from 800 px.
+- Keep Save beside the scratch name before and after editing. Search names
+  projects, files and commands as space allows between project and run
+  controls. Label Save from 600 px and Chat and Share from 720 px.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
   Warn on hover or keyboard focus and confirm a touch on a busy close.
   Keep Problems, sessions and tools on one row. At 475 px show the
@@ -60,8 +61,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.
-  From 600 px put Export next to browser storage. On narrower screens put Export
-  inside the storage popover. Import replaces the tree. Recheck the stopped
+  From 600 px put Export next to browser storage. Opening storage groups
+  Export with Import at all widths. Import replaces the tree. Recheck the stopped
   workspace after selection and before handing the archive to the owner.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.

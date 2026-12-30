@@ -462,7 +462,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
     .soft(server.locator('..'))
     .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 700 });
   const slot = (await server.boundingBox())!;
-  expect.soft((await server.locator('..').boundingBox())!.width).toBeGreaterThanOrEqual(160);
+  expect.soft((await server.locator('..').boundingBox())!.width).toBe(first.width);
   expect.soft(slot.y).toBe((await problems.boundingBox())!.y);
   await picker.selectOption({ label: 'Terminal 1' });
   expect.soft(slot.y).toBe((await shell.boundingBox())!.y);
@@ -924,9 +924,9 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
     .locator('.rf-scm__badge')
     .boundingBox())!;
   expect.soft(badge.x).toBe(field.x);
-  expect.soft(Math.abs(badge.y - filename.y)).toBeLessThanOrEqual(1);
-  expect.soft(filename.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
-  expect.soft(folder.x).toBe(filename.x);
+  expect.soft(badge.y + badge.height / 2).toBeCloseTo(filename.y + filename.height / 2, 0);
+  expect.soft(folder.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
+  expect.soft(folder.x + folder.width).toBeCloseTo(filename.x, 0);
   const section = page.locator('.rf-scm__group-title').first();
   await expect.soft(section).toHaveCSS('text-transform', 'uppercase', { timeout: 600 });
   await expect
@@ -935,13 +935,14 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
   await expect
     .soft(page.locator('.rf-scm__branch:visible,.rf-status__branch:visible'))
     .toHaveCount(1, { timeout: 600 });
-  expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
+  expect.soft(folder.y).toBe(filename.y);
   const primary = (await stage.boundingBox())!;
   const revert = (await discard.boundingBox())!;
-  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(14);
+  expect.soft(primary.x).toBe(folder.x);
+  expect.soft(primary.y - filename.y - filename.height).toBeGreaterThanOrEqual(3);
   expect.soft(primary.width).toBeGreaterThanOrEqual(44);
   expect.soft(revert.width).toBeGreaterThanOrEqual(44);
-  expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
+  expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(12);
   expect.soft(revert.y).toBe(primary.y);
   const border = (el: Element) => getComputedStyle(el).borderColor;
   const warningBorder = await discard.evaluate(border);
@@ -960,7 +961,7 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
     space.push(inset);
   }
   expect.soft(Math.max(...space) - Math.min(...space)).toBeLessThanOrEqual(1);
-  expect.soft(revert.x + revert.width).toBe(field.x + field.width);
+  expect.soft(revert.x + revert.width).toBeLessThanOrEqual(field.x + field.width);
   expect.soft(revert.height).toBeGreaterThanOrEqual(24);
   await expect.soft(discard.getByText('Discard')).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await stage.focus();
@@ -983,7 +984,7 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
   const longRow = page.locator('.rf-scm__row', { has: stage });
   expect.soft((await shortRow.boundingBox())!.height).toBeLessThanOrEqual(44);
   const wrapped = (await longRow.boundingBox())!;
-  expect.soft(wrapped.height).toBe((await shortRow.boundingBox())!.height);
+  expect.soft(wrapped.height).toBeLessThanOrEqual(66);
   expect.soft(primary.y + primary.height).toBeLessThanOrEqual(wrapped.y + wrapped.height);
   expect.soft(primary.x).toBeGreaterThanOrEqual(field.x);
   const single = (await unstage.boundingBox())!;
@@ -993,8 +994,7 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
     return contents.getBoundingClientRect().width;
   });
   expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(10);
-  expect.soft(single.width).toBeGreaterThanOrEqual(primary.width);
-  expect.soft(single.x + single.width).toBe(revert.x + revert.width);
+  expect.soft(single.x + single.width).toBe(field.x + field.width);
   for (const action of [stage, discard, unstage]) {
     expect.soft(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
@@ -1068,15 +1068,13 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const first = (await stage.boundingBox())!;
   const last = (await discard.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
-  expect.soft(row.height).toBeLessThanOrEqual(44);
+  expect.soft(row.height).toBeLessThanOrEqual(66);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
-  expect
-    .soft((first.y + last.y + last.height) / 2)
-    .toBeCloseTo(filename.y + filename.height / 2, 0);
-  expect.soft(first.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
-  expect.soft(first.width).toBeGreaterThanOrEqual(24);
+  expect.soft(first.y - filename.y - filename.height).toBeGreaterThanOrEqual(3);
+  expect.soft(first.x).toBe(filename.x);
+  expect.soft(first.width).toBeGreaterThanOrEqual(44);
   expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(8);
+  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
   expect.soft(last.y).toBe(first.y);
   const confirmation = page.waitForEvent('dialog');
   const discarding = discard.click();
@@ -1099,9 +1097,9 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
-  expect.soft(position.x + position.width).toBe(last.x + last.width);
-  expect.soft(position.width).toBeGreaterThanOrEqual(first.width);
-  expect.soft(Math.abs(position.y - first.y)).toBeLessThanOrEqual(6);
+  expect.soft(position.x + position.width).toBe(row.x + row.width);
+  expect.soft(position.width).toBeGreaterThanOrEqual(44);
+  expect.soft(position.y).toBeLessThan(first.y);
   const staged = (await path.boundingBox())!;
   expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);
   await page.getByRole('tab', { name: 'project-summary.js' }).click();
@@ -1159,9 +1157,15 @@ test('Git gives long paths the filename column and keeps file actions aligned', 
     timeout: 15000,
   });
   const label = (await name.boundingBox())!;
-  expect.soft(label.height).toBeLessThanOrEqual(34);
+  expect.soft(label.height).toBeLessThanOrEqual(18);
   expect.soft(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   const path = (await open.boundingBox())!;
+  const shortRow = page.locator('.rf-scm__row', {
+    has: page.getByRole('button', { name: 'Discard src/main.js', exact: true }),
+  });
+  expect
+    .soft((await open.locator('..').boundingBox())!.height)
+    .toBe((await shortRow.boundingBox())!.height);
   for (const action of ['Stage', 'Discard']) {
     const short = (await page
       .getByRole('button', { name: `${action} src/main.js`, exact: true })
@@ -1169,8 +1173,8 @@ test('Git gives long paths the filename column and keeps file actions aligned', 
     const long = (await command(action).boundingBox())!;
     expect.soft(long.x).toBe(short.x);
     expect.soft(long.width).toBe(short.width);
-    expect.soft(long.x - label.x - label.width).toBeGreaterThanOrEqual(12);
-    expect.soft(long.y + long.height / 2).toBeCloseTo(path.y + path.height / 2, 0);
+    expect.soft(long.y - path.y - path.height).toBeGreaterThanOrEqual(3);
+    expect.soft(long.x + long.width).toBeLessThanOrEqual(path.x + path.width);
   }
   await name.click();
   await expect(
