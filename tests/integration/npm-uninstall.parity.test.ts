@@ -819,7 +819,7 @@ it.each(MISSES)('not fetched: $line: $name', async (row) => {
   expect(node.tree[at] === version, JSON.stringify(node)).toBe(!row.isGivenUp);
   expect(rifty.ok, rifty.output).toBe(true);
   expect(rifty.tree).toEqual(node.tree);
-  // Without a lock the launcher of a package that left stays (docs/public/compat/package-tooling.md).
+  // With neither lock nor record the launcher of a package that left stays (docs/public/compat/package-tooling.md).
   if (!options.lockDeleted) expect(rifty.commands).toEqual(node.commands);
   expectLock(rifty.lock, node.lock, row);
 });
