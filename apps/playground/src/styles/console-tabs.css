@@ -109,6 +109,8 @@
   stroke-width: 2.35;
 }
 .rf-terminal {
+  /* xterm paints prompt decorations above its rows, inside this pane. */
+  isolation: isolate;
   container-type: inline-size;
 }
 .rf-terminal__prompt-hint:not([hidden]) {
@@ -332,10 +334,14 @@
   }
 }
 /* A full session tab pairs its name and command. Problems and tools stay put. */
-@container (min-width: 475px) {
-  .rf-console[data-collapsed="false"] :is(.rf-console__head, .rf-console__pane) {
-    --rf-consolehead-h: 42px;
+@media (width < 600px), (width > 940px) {
+  @container (min-width: 475px) {
+    .rf-console[data-collapsed="false"] :is(.rf-console__head, .rf-console__pane) {
+      --rf-consolehead-h: 42px;
+    }
   }
+}
+@container (min-width: 475px) {
   .rf-terminal-tabsbar {
     --project-width: 116px;
     --tab-width: 134px;
@@ -545,6 +551,17 @@
     :is(.rf-console__head, .rf-console__body) {
     --rf-add-label: inline;
     --rf-add-symbol: none;
+  }
+}
+
+/* Leave six 18px rows below the tablet toolbar even at fractional density. */
+@media (600px <= width <= 940px) {
+  .rf-terminal-tabs .rf-terminal-tab__select {
+    line-height: 14px;
+    gap: 0;
+  }
+  .rf-terminal-tabs .rf-terminal-status {
+    line-height: 13px;
   }
 }
 

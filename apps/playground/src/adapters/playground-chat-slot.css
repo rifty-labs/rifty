@@ -8,6 +8,9 @@
   overflow: hidden;
   font-size: 13px;
 }
+.rf-ai[hidden] {
+  display: none;
+}
 .rf-ai__head {
   background: var(--rf-toolbar);
   display: flex;
@@ -51,6 +54,9 @@
   color: #f2a3a3;
 }
 @media (max-width: 739px) {
+  .rf-shell[data-chat="open"] > .rf-rail {
+    visibility: hidden;
+  }
   .rf-ai {
     position: absolute;
     inset: 0;

@@ -177,7 +177,6 @@ export function App(props: AppProps) {
   const [bound, setBound] = createSignal<BoundProject>();
   // An in-place save briefly unbinds the editor, but the chooser stays in its current mode.
   const firstRun = createMemo<boolean>((was) => (projectBusy() ? was : !bound()), true);
-  const [chatOpen, setChatOpen] = createSignal(false);
   const [agentPreview, setAgentPreview] = createSignal<PreviewPanelTarget>();
   const [sessions, setSessions] = createSignal<readonly TerminalSessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = createSignal('');
@@ -195,10 +194,9 @@ export function App(props: AppProps) {
   const [previewPorts, setPreviewPorts] = createSignal<readonly PlaygroundPreview[]>([]);
   const [runState, setRunState] = createSignal<'stopped' | 'starting' | 'running'>('stopped');
   const [lastProjectExit, setLastProjectExit] = createSignal<number>();
-  const hasChat = () => chatOpen() && bound() !== undefined;
-  const toggleChat = () => setChatOpen((open) => !open);
   const isCli = () => bound()?.context.plan.kind === 'node-cli';
-  const layout = useLayout(hasPreview, hasChat, isCli);
+  const layout = useLayout(hasPreview, () => !!bound(), isCli);
+  const { chatOpen, toggleChat } = layout;
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
   const [pendingSwitch, setPendingSwitch] = createSignal<{
@@ -1490,7 +1488,9 @@ export function App(props: AppProps) {
     })().catch((error: unknown) => console.error('[playground] close failed', error));
   });
 
-  const showViews = createMemo(() => hasPreview() && layout.mode() !== 'terminal');
+  const showViews = createMemo(
+    () => hasPreview() && (layout.chatOverlay() || layout.mode() !== 'terminal'),
+  );
   const views = () =>
     showViews() && (
       <WorkspaceViews
@@ -1561,7 +1561,6 @@ export function App(props: AppProps) {
         <PlaygroundWorkspace
           layout={layout}
           hasPreview={hasPreview()}
-          hasChat={hasChat()}
           selectSidebarView={selectSidebarView}
           newFile={newFile()}
           sidebar={
@@ -1705,19 +1704,20 @@ export function App(props: AppProps) {
             />
           }
           chat={
-            <Show when={chatOpen() && bound()} keyed>
+            <Show when={layout.chatMounted() && bound()} keyed>
               {(project) => (
                 <ChatPanelSlot
+                  visible={chatOpen()}
                   context={project.context}
                   terminalUi={project.terminal}
                   preview={() => (bound() === project ? agentPreview() : undefined)}
                   onFileChanged={layout.revealAgentChanges}
                   showTerminal={(signal) => {
-                    layout.revealTerminal();
+                    layout.revealTerminal('agent');
                     setTerminalReveal({});
                     return waitForTerminalPanel(signal);
                   }}
-                  onClose={() => setChatOpen(false)}
+                  onClose={layout.closeChat}
                 />
               )}
             </Show>

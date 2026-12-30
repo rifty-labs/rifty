@@ -980,7 +980,7 @@ body {
     }
   }
   .rf-shell .rf-terminal {
-    inset-block: 3px;
+    inset-block: 2px;
   }
   @container (min-height: 180px) {
     .rf-shell .rf-terminal {

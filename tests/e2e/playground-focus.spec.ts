@@ -1087,3 +1087,52 @@ test('the global reset stays with its warning and outside the active project men
     expect.soft(text.x + text.width).toBeLessThan((await menu.boundingBox())!.x);
   }
 });
+
+test('a compact chat yields to the page and terminal without losing its draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  const open = page.getByRole('button', { name: '+chat', exact: true });
+  const panel = page.getByTestId('ai-panel');
+  const message = panel.getByLabel('Message', { exact: true });
+  const views = page.getByRole('group', { name: 'Workspace view' });
+  const terminal = page.getByRole('button', { name: /Toggle terminal/ });
+  await open.click();
+  await message.fill('Explain this file');
+  await expect.soft(views.locator('[aria-pressed=true]')).toHaveCount(0, { timeout: 600 });
+  await expect.soft(terminal).toHaveAttribute('aria-pressed', 'false', { timeout: 600 });
+  await page
+    .getByTestId('editor')
+    .locator('textarea.inputarea')
+    .first()
+    .evaluate((el) => el.focus());
+  await expect.soft(message).toBeFocused({ timeout: 700 });
+  await views.getByRole('button', { name: 'Show preview', exact: true }).click();
+  await expect(panel).toBeHidden({ timeout: 1000 });
+  const heading = page
+    .frameLocator('[data-testid=preview] iframe')
+    .getByRole('heading', { name: 'Workspace anatomy' });
+  await expect(heading).toBeInViewport();
+  const live = await heading.elementHandle();
+  await open.click();
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('Explain this file');
+  await terminal.click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('terminal')).toBeVisible();
+  await open.click();
+  await views.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await open.click();
+  await expect(message).toHaveValue('Explain this file');
+  await page.setViewportSize({ width: 800, height: 760 });
+  await expect(message).toBeInViewport();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await expect(page.getByTestId('editor').locator('textarea.inputarea').first()).toBeFocused();
+  expect(await live.evaluate((el) => el.isConnected)).toBe(true);
+  await panel.getByRole('button', { name: 'Close chat' }).click();
+  await expect(panel).toHaveCount(0);
+});

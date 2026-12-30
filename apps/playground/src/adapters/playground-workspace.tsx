@@ -28,7 +28,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
   const offerSplit = () =>
     geometry().splitWithRail || geometry().canSplit || geometry().optionalSplit;
   const maximize = () => geometry().canSplit && !geometry().chat;
-  const view = () => (mode() === 'work' ? 'editor' : mode());
+  const view = () => (props.layout.chatOverlay() ? 'chat' : mode() === 'work' ? 'editor' : mode());
   const editorLabel = () => (maximize() ? 'Maximize editor' : 'Show editor');
   const previewLabel = () => (maximize() ? 'Maximize preview' : 'Show preview');
   const splitLabel = () =>
@@ -135,7 +135,6 @@ export function WorkspaceNavigation(props: {
 export function PlaygroundWorkspace(props: {
   layout: LayoutController;
   hasPreview: boolean;
-  hasChat: boolean;
   newFile?(): void;
   selectSidebarView(view: PlaygroundSelectableSidebarView): void;
   sidebar: JSX.Element;
@@ -196,7 +195,7 @@ export function PlaygroundWorkspace(props: {
       }}
       data-sidebar={layout.sidebarCollapsed() ? 'collapsed' : 'open'}
       data-compact={layout.compact()}
-      data-chat={props.hasChat ? 'open' : 'closed'}
+      data-chat={layout.chatOpen() ? 'open' : 'closed'}
       style={{
         '--rf-sidebar-w': `${sizes().side}px`,
         '--rf-workspace-w': `${sizes().workspace}px`,
@@ -265,6 +264,7 @@ export function PlaygroundWorkspace(props: {
       </Show>
       <main
         class="rf-editorarea"
+        inert={layout.chatOverlay()}
         data-preview={props.hasPreview ? 'on' : 'off'}
         data-surface={layout.mode()}
         data-narrow-split={sizes().narrowSplit}

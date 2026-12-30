@@ -43,6 +43,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   or a tree folded temporarily for Split. Agent edits to existing files reveal the
   page when folding the tree suffices and the user hasn't chosen a view.
   A newly created file leaves the tree available.
+  Below 740 px chat covers the work area. Switching to code, terminal or
+  preview keeps the conversation and draft mounted. Closing ends the session.
   CLI projects give their output more space until the user resizes the terminal.
   Group status and Run or Stop with the project. Center search between
   that group and the view controls. CLI uses the extra space for search and Save.

@@ -1,7 +1,7 @@
 // +chat's slot. The chat is a lazy chunk (ADR-0427) with no latency bound (on CI's dev server a
 // ~45-module import chain, 4.9 s): the click opens the panel at once, `loading` until the chunk
 // arrives, and a chunk that fails to load is named there — never a click answered by nothing.
-import { type JSX, Suspense, createSignal, lazy } from 'solid-js';
+import { type JSX, Suspense, createEffect, createSignal, lazy } from 'solid-js';
 import type { AiChatPanel as LoadedPanel } from '../ai/AiChatPanel.tsx';
 import { Icon } from '../components/icons.tsx';
 import './playground-chat-slot.css';
@@ -57,8 +57,15 @@ function ChatShell(props: {
   );
 }
 
-export function ChatPanelSlot(props: Omit<ChatPanelProps, 'openedFrom' | 'onStatus'>) {
+export function ChatPanelSlot(
+  props: Omit<ChatPanelProps, 'openedFrom' | 'onStatus'> & { visible: boolean },
+) {
   const openedFrom = document.activeElement;
+  let previous: HTMLElement | undefined;
+  createEffect((visible: boolean | undefined) => {
+    if (props.visible && visible === false) previous?.focus({ preventScroll: true });
+    return props.visible;
+  });
   const [status, setStatus] = createSignal('loading');
   function close() {
     props.onClose();
@@ -68,6 +75,10 @@ export function ChatPanelSlot(props: Omit<ChatPanelProps, 'openedFrom' | 'onStat
   return (
     <section
       class="rf-ai rf-card"
+      hidden={!props.visible}
+      onFocusIn={(e) => {
+        if (e.target instanceof HTMLElement) previous = e.target;
+      }}
       data-testid="ai-panel"
       data-status={status()}
       aria-busy={status() === 'loading' ? 'true' : undefined}

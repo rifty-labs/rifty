@@ -12,12 +12,13 @@
   workspace. Search for Export archive or its former name, Download
   workspace archive. Browser details show storage usage and retention.
 - Stop keeps the project's terminal for Run again. Closing a busy terminal
-  stops its command. The selected shell shows its command and exit code in
-  a tall compact panel. CLI projects open with a taller terminal.
+  stops its command. Wider tabs show the command and exit code beneath
+  the terminal name. CLI projects open with a taller terminal.
 - See the focused pane and selected tab separately. Use the tab picker for
   overflow and Reveal for folded paths. Git shows the next commit step
   and asks before discarding changes.
-- Chat offers model setup on first use. Files can fold to a rail to keep
-  code and the page in view. Explicit layout choices survive viewport changes.
+- Chat offers model setup on first use. On small screens, switch to code,
+  the terminal or the page and return to chat with the draft intact.
+  Files can fold to a rail. Explicit layout choices survive viewport changes.
 - New Project files, Node worker map and React + Vite starters fit narrow
   previews. Existing project files stay unchanged.

@@ -33,7 +33,7 @@ export function panelItems(
 }
 
 export function previewAction(layout: LayoutController, hasPreview: () => boolean): PaletteItem {
-  const restore = layout.mode() === 'preview';
+  const restore = !layout.chatOverlay() && layout.mode() === 'preview';
   return {
     id: 'act:preview',
     section: 'Commands',

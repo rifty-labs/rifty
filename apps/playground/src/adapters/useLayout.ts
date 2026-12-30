@@ -14,7 +14,11 @@ export type LayoutController = ReturnType<typeof useLayout>;
 
 // Persist user preferences. The live bounds include banners, chat and compact navigation,
 // none of which should overwrite a desktop size (ADR-0747).
-export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isCli: () => boolean) {
+export function useLayout(
+  hasPreview: () => boolean,
+  hasProject: () => boolean,
+  isCli: () => boolean,
+) {
   const storage = browserLocalStorage();
   const initial = loadLayout(storage);
   const [sidebarW, setSidebarW] = createSignal(initial.sidebarW);
@@ -24,8 +28,15 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [preferCollapsed, setConsoleCollapsed] = createSignal(initial.consoleCollapsed);
   const [view, setView] = createSignal<SidebarView>(initial.view);
   const [drawer, setDrawer] = createSignal(false);
+  const [chatState, setChatState] = createSignal<'closed' | 'open' | 'background'>('closed');
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
+  const hasChat = () => chatState() === 'open' && hasProject();
+  const chatOverlay = () => hasChat() && size().width < 740;
+  // Switching away from a full-width chat keeps its draft and running session.
+  function revealWork() {
+    if (chatOverlay()) setChatState('background');
+  }
   const compact = createMemo(() => size().width < 1160);
   const inlineRun = () => size().width >= 600;
   const bottomTools = createMemo(() => inlineRun() && size().width <= 940);
@@ -61,7 +72,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const geometry = createMemo(() => {
     const { width, height } = size();
     const rail = compact() || collapsed();
-    const chat = !hasChat() || width < 740 ? 0 : clampSize(width / 5, 268, 348);
+    const chat = !hasChat() || chatOverlay() ? 0 : clampSize(width / 5, 268, 348);
     const pageTarget = chat ? 360 : 368;
     const codeTarget = chat ? 580 : 600;
     const minEditor = !chat && bottomTools() ? 479 : 500;
@@ -113,7 +124,9 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Six terminal rows plus the header and insets. Taller windows show more history.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : clampSize(Math.floor(height * 0.23), 166, 256);
+      : bottomTools()
+        ? clampSize(Math.floor(height / 5), 150, 256)
+        : clampSize(Math.floor(height * 0.23), 166, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -141,7 +154,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     return focus() ?? (geometry().canSplit ? 'split' : 'work');
   });
   const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
-  const terminalVisible = () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed();
+  const terminalVisible = () =>
+    !chatOverlay() && mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed();
   createEffect(() => {
     if (!compact()) setDrawer(false);
     if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
@@ -168,23 +182,33 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     persist();
   }
   function revealEditor() {
+    revealWork();
     if (mode() === 'terminal' || mode() === 'preview') setFocus(undefined);
     setDrawer(false);
   }
-  function revealTerminal() {
+  function revealTerminal(source: 'user' | 'agent' = 'user') {
+    if (source === 'user') revealWork();
     if (mode() === 'preview' || mode() === 'editor') setFocus(undefined);
     if (consoleCollapsed()) toggleConsole();
     setDrawer(false);
   }
   function toggleFocus(surface: Surface) {
-    setFocus((f) => (f === surface ? undefined : surface));
+    const restore = !chatOverlay() && focus() === surface;
+    revealWork();
+    setFocus(restore ? undefined : surface);
   }
   function showView(view: Exclude<Surface, 'terminal'>) {
+    revealWork();
     if (hasChat()) return setFocus(view);
     const natural = geometry().canSplit && !geometry().temporaryRail ? 'split' : 'work';
     setFocus(view === natural ? undefined : view);
   }
   return {
+    chatOpen: hasChat,
+    chatMounted: () => chatState() !== 'closed',
+    chatOverlay,
+    toggleChat: () => setChatState(hasChat() ? 'closed' : 'open'),
+    closeChat: () => setChatState('closed'),
     geometry,
     observe,
     compact,
@@ -195,7 +219,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     terminalVisible,
     toggleTerminal() {
       setDrawer(false);
-      if (mode() === 'terminal') setFocus(undefined);
+      if (chatOverlay()) revealTerminal();
+      else if (mode() === 'terminal') setFocus(undefined);
       else if (!terminalVisible()) revealTerminal();
       else toggleConsole();
     },
@@ -209,7 +234,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       if (kind === 'create' ? geometry().temporaryRail : geometry().splitWithRail)
         setFocus('split');
     },
-    restore: () => setFocus(undefined),
+    restore() {
+      setFocus(undefined);
+      if (chatState() === 'background') setChatState('closed');
+    },
     sidebarCollapsed,
     consoleCollapsed,
     view,
