@@ -412,7 +412,7 @@ const matrices = [
       [
         'Other verbs git 2.53 runs (`hash-object`, `cat-file`, `update-index`, `write-tree`, `show-ref`, `for-each-ref` …)',
         '❌',
-        "`git: '<verb>' is not implemented in rifty (…)`, 128. A hook that takes one's output with `$(…)` and no `set -e` gets nothing and goes on: a check that stops on output passes, the line on stderr says what it missed (backlog `shell/git-verbs-tools-call`). git's own `pre-push.sample` needs `hash-object` and `tr`: without them its WIP check passes on a new branch. A word git runs no verb for: `is not a git command`, 1, without git's `. See 'git --help'.` and its list of similar verbs.",
+        "`git: '<verb>' is not implemented in rifty (…)`, 128. A hook that takes one's output with `$(…)` and no `set -e` gets nothing and goes on: a check that stops on output passes, the line on stderr says what it missed (backlog `shell/git-verbs-tools-call`). git's own `pre-push.sample` needs `hash-object` and `tr`: without them its WIP check passes on a new branch or tag. A word git runs no verb for: `is not a git command`, 1, without git's `. See 'git --help'.` and its list of similar verbs.",
       ],
       [
         '`remote` list / `-v` / add / remove / `ls-remote <url|remote>`',
@@ -550,7 +550,7 @@ const matrices = [
       [
         '`git push` with `pre-push`',
         '⚠️',
-        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench. A check on `rev-list` or `symbolic-ref` stops the send as in git; one that reads a verb rifty lacks with `$(…)` can pass, with its name on stderr (row «Other verbs git 2.53 runs»). Skipped in silence: a hook that `core.hooksPath` in `~/.gitconfig` or an `[include]`d file names, and `reference-transaction`.',
+        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench. A check on `rev-list` or `symbolic-ref` stops the send as in git. One that reads with `$(…)` a verb rifty lacks (row «Other verbs git 2.53 runs») or a form it refuses (`rev-list … --not --remotes=origin`) can pass; stderr names what it missed. Skipped in silence: a hook that `core.hooksPath` in `~/.gitconfig` or an `[include]`d file names, and `reference-transaction`.',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',

@@ -21,10 +21,11 @@ refuse it by name with 128.
 
 Missing verbs (A15, git 2.53): `symbolic-ref` reads, `rev-list` takes `A`, `^A`, `A..B`, `-n`, `--grep`,
 `--count`; their other forms are refused by name. Every other verb of `git --list-cmds=main` rifty lacks answers
-`git: '<verb>' is not implemented in rifty`, 128. A hook that reads one with `$(…)` and no `set -e`
-gets empty output and goes on: a check that stops on output passes where git's stops.
+`git: '<verb>' is not implemented in rifty`, 128. A hook that reads one, or a refused form
+(`rev-list … --not --remotes=origin`), with `$(…)` and no `set -e` gets empty output
+and goes on: a check that stops on output passes where git's stops.
 git's own `pre-push.sample` builds its zero id so and needs `tr` too (`shell/stdin-filter-modes-for-builtins`):
-on a new branch its WIP check passes. Named in the hook's stderr; compat ❌ row «Other verbs git 2.53 runs».
+on a new branch or tag its WIP check passes. Named in the hook's stderr; compat ❌ row «Other verbs git 2.53 runs».
 A word git has no verb for: rifty prints `git: 'nope' is not a git command`, git adds
 `. See 'git --help'.` and, from its list of verbs, `The most similar command is` (`git foo` → `hook`).
 

@@ -1,6 +1,6 @@
 /**
  * Every verb git 2.53 and 2.56.1 run (`git --list-cmds=main`; 2.56.1 adds `format-rev`, `history`,
- * `url-parse`). One rifty does not answer is rifty's gap, named so (ADR-0167): a hook's
+ * `url-parse`) and those packages of their own bring (`send-email` …). One rifty does not answer is rifty's gap, named so (ADR-0167): a hook's
  * `$(git <verb>)` then says what it missed.
  */
 export const GIT_VERBS: ReadonlySet<string> = new Set(
@@ -23,5 +23,6 @@ export const GIT_VERBS: ReadonlySet<string> = new Set(
   submodule submodule--helper subtree switch symbolic-ref tag unpack-file unpack-objects
   update-index update-ref update-server-info upload-archive upload-archive--writer upload-pack var
   verify-commit verify-pack verify-tag version web--browse whatchanged worktree write-tree
-  format-rev history url-parse`.split(/\s+/),
+  format-rev history url-parse archimport citool cvsexportcommit cvsimport cvsserver gui p4
+  send-email svn`.split(/\s+/),
 );

@@ -2,23 +2,10 @@
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { isRef } from './ref-name.ts';
-import { refsMeant, withoutEnd } from './refs.ts';
+import { MOST_READ, RULES, refsMeant, withoutEnd } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
 
 type Repo = { fs: GitFs; dir: string };
-
-/** git's `SYMREF_MAXDEPTH`: reads of one name, the fifth still symbolic is none. */
-const MOST_READ = 5;
-
-/** git's `ref_rev_parse_rules`: what stands before a short name and after it. */
-const RULES = [
-  ['', ''],
-  ['refs/', ''],
-  ['refs/tags/', ''],
-  ['refs/heads/', ''],
-  ['refs/remotes/', ''],
-  ['refs/remotes/', '/HEAD'],
-] as const;
 
 /** `refs_shorten_unambiguous_ref(…, 0)`: no ref of a rule before its own answers to the short name. */
 async function shortened(repo: Repo, ref: string): Promise<string> {
@@ -36,21 +23,24 @@ async function shortened(repo: Repo, ref: string): Promise<string> {
 
 /**
  * The last ref of the row `name` starts, `short` as `--short` prints it. `undefined`: `name` is no
- * symbolic ref; `null`: git reads no ref by that name (a bad name, a row too long).
+ * symbolic ref; `null`: git reads no ref by that name (a bad name or a broken ref on the way, a row
+ * too long).
  */
 export async function symbolicRef(
   repo: Repo,
   name: string,
   short: boolean,
 ): Promise<string | undefined | null> {
-  if (name !== 'HEAD' && !isRef(name)) return null;
   const gitdir = await gitdirOf(repo.fs, repo.dir);
   let ref = name;
   for (let read = 0; read < MOST_READ; read++) {
+    if (ref !== 'HEAD' && !isRef(ref)) return null;
     const file = await repo.fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
+    const value = file === false ? undefined : withoutEnd(String(file));
     // Not `\s` and `.`: a name may have U+2028 in it.
-    const [, target] = /^ref:[ \t\r\n]*([^\r\n]*)$/.exec(withoutEnd(String(file || ''))) ?? [];
+    const [, target] = /^ref:[ \t\r\n]*([^\r\n]*)$/.exec(value ?? '') ?? [];
     if (target === undefined) {
+      if (value !== undefined && !/^[0-9a-f]{40}(?=\s|$)/i.test(value)) return null;
       if (read === 0) return undefined;
       return short ? shortened(repo, ref) : ref;
     }

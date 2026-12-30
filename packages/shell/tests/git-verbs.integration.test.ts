@@ -8,7 +8,9 @@ import { native, newer } from './_host-git.ts';
 const GAP = (verb: string) =>
   `git: '${verb}' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)\n`;
 /** git's own programs that packages of their own bring: a host may lack them. */
-const APART = 'archimport citool cvsexportcommit cvsimport cvsserver gui p4 send-email svn'.split(' ');
+const APART = 'archimport citool cvsexportcommit cvsimport cvsserver gui p4 send-email svn'.split(
+  ' ',
+);
 
 it('every verb of git is answered or named as a gap; a word git runs nothing for is no command', async () => {
   const listed = native('/', ['--list-cmds=main']).out.split('\n').filter(Boolean);

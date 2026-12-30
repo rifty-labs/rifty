@@ -57,6 +57,7 @@ const USAGE = `usage: git rev-list [<options>] <commit>... [--] [<path>...]
 
 interface Plan {
   words: string[];
+  /** One a line of a `--grep`. */
   greps: string[];
   /** Below zero: all. */
   most: number;
@@ -88,7 +89,7 @@ function parse(args: readonly string[]): Plan {
     if (arg === '--end-of-options') ended = true;
     else if (arg === '--count') plan.count = true;
     else if (name === 'max-count') plan.most = integer(value());
-    else if (name === 'grep') plan.greps.push(value());
+    else if (name === 'grep') plan.greps.push(...value().split('\n'));
     else if (/^-\d+$/.test(arg)) plan.most = integer(arg.slice(1));
     else if (arg.startsWith('-n')) {
       const given = arg.slice(2) || rest.shift();
@@ -110,10 +111,9 @@ function patternOf(source: string): RegexNode {
   }
 }
 
-/** A full id of no object; a tree or a blob, which rifty does not list. */
+/** A tree or a blob, which rifty does not list. */
 async function checkSides(g: Git, word: string): Promise<void> {
-  const sides = word.replace(/^\^/, '').split('..');
-  for (const side of sides) {
+  for (const side of word.replace(/^\^/, '').split('..')) {
     const known = await g.resolveObjectRevision(side || 'HEAD').then(
       () => true,
       (error: unknown) => {
@@ -122,13 +122,8 @@ async function checkSides(g: Git, word: string): Promise<void> {
         return error instanceof NotCommitError;
       },
     );
-    if (!known && /^[0-9a-f]{40}$/i.test(side))
-      throw new GitUsageError(
-        sides.length > 1 ? `Invalid revision range ${word}` : `bad object ${side}`,
-        128,
-      );
-    if (!known) continue;
     // Any other failure the walk names as git does.
+    if (!known) continue;
     await g.resolveRevision(side || 'HEAD').catch((error: unknown) => {
       throwIfStorageFailure(error);
       if (error instanceof NotCommitError)
