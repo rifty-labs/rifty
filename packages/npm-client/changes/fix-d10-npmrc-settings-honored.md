@@ -1,2 +1,0 @@
-- `InstallOptions.packageLock: false` (npm `package-lock=false`): `package-lock.json` is neither read nor written; the tree comes from `node_modules`, as with no lock, and where the project has a lock each version is asked for anew, as npm does.
-- With the lock deleted or replaced, launchers of packages that left go by npm's record of the last install (`node_modules/.package-lock.json`) instead of staying in `.bin`.

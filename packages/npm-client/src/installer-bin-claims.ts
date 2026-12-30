@@ -76,8 +76,7 @@ export function installPackageBinSources(
   return sources;
 }
 
-/** The launchers an install writes, and those of the prior lock and of npm's record no installed
- * package claims now. */
+/** The launchers an install writes, and the prior lock's launchers no installed package claims now. */
 export interface SettledPackageBins {
   readonly links: readonly PackageBinClaim[];
   readonly removed: readonly string[];
@@ -128,14 +127,9 @@ export async function settlePackageBins(
     }
     links.push(owner);
   }
-  // Where a link goes now, the package went whole: below it is what the link leads to.
-  const linked = sources.flatMap(({ isLink, nodeModulesDir, package: { name } }) =>
-    isLink ? [`${nodeModulesDir}/${name}/`] : [],
-  );
-  const removed = [prior, record]
-    .flatMap(lockfilePackageBins)
+  const removed = lockfilePackageBins(prior)
     .map(packageBinPath)
-    .filter((path) => !claimed.has(path) && !linked.some((dir) => path.startsWith(dir)));
+    .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
 }
 
@@ -207,12 +201,10 @@ function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClai
     const isInstalled = isPlace(installPath) && normalizePath(installPath) === installPath;
     if (!isInstalled || bin === undefined) return [];
     const name = lockfilePathBareName(installPath);
-    const nodeModulesDir = packageNodeModulesDir(installPath, name);
-    try {
-      return normalizePackageBinSource({ package: { name, bin }, nodeModulesDir });
-    } catch {
-      return []; // names no launcher rifty has written
-    }
+    return normalizePackageBinSource({
+      package: { name, bin },
+      nodeModulesDir: packageNodeModulesDir(installPath, name),
+    });
   });
 }
 

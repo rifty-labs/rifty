@@ -44,7 +44,7 @@ const READ = new Set([
   // Of no address, it opens nothing.
   '_auth',
   ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
-  ...['save-exact', 'package-lock'],
+  'save-exact',
 ]);
 const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
 /** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
@@ -85,10 +85,6 @@ export function savesExact(config: NpmSettings): boolean {
   }
   return prefix === '';
 }
-
-/** Whether an install reads and writes package-lock.json; `npm ci` reads it whatever `package-lock` says. */
-export const usesPackageLock = (config: NpmSettings, ci = false): boolean =>
-  ci || config.get('package-lock') !== false;
 
 const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', 'optional'];
 

@@ -22,8 +22,6 @@ export interface NpmHost {
   readonly options?: NpmTreeOptions;
   /** `npm ci` saves nothing: a wrong optional peer in its lock stays. */
   readonly save?: boolean;
-  /** npm `package-lock=false`: no lock is given, and npm sees whether the project has one. */
-  readonly packageLock?: false;
   /** Of a version in `node_modules`: false makes it as if it were not there. */
   canStay(at: string, name: unknown, version: string): boolean;
   /** `wanted` is the version, range or tag asked for. */
@@ -128,10 +126,7 @@ export function createNpm(host: NpmHost): Npm {
   let isMuted = false;
   const arboristOver = (lock: string | null, isOwn = false) => {
     isMuted = isOwn;
-    // npm reads nothing of it, but with one there it asks for every version anew (`Shrinkwrap.reset`).
-    const isUnread = lock === null && host.packageLock === false;
-    if (isUnread) overlay.delete(joinPath(cwd, 'package-lock.json'));
-    else overlay.set(joinPath(cwd, 'package-lock.json'), lock);
+    overlay.set(joinPath(cwd, 'package-lock.json'), lock);
     return new npm.Arborist({
       path: cwd,
       registry,
@@ -140,7 +135,6 @@ export function createNpm(host: NpmHost): Npm {
       ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
-      ...(isUnread && { packageLock: false }),
       ...(isOwn && { strictPeerDeps: false }),
       packumentCache: new Map(), // pacote's; the registry client has its own
     });

@@ -50,11 +50,7 @@ import {
   packageLinkTargets,
   settlePackageBins,
 } from './installer-bin-claims.ts';
-import {
-  readExistingLockfile,
-  readUnusedLockfile,
-  writeLockfileIfChanged,
-} from './installer-lockfile-reader.ts';
+import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import { installScriptRefusal, isForEddy, normalizeInstallArgs } from './installer-request.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -111,8 +107,6 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
-  /** npm `package-lock=false`: package-lock.json is neither read nor written. Not with `frozenLockfile`. */
-  packageLock?: false;
   /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
   npmOptions?: NpmTreeOptions;
   /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
@@ -361,11 +355,9 @@ export async function install(
   const { openProject } = await import('./project-tree.ts');
   const project = openProject(request);
   const isFrozen = opts.frozenLockfile === true;
-  const usesLock = isFrozen || opts.packageLock !== false;
-  const priorLockfile = usesLock ? await readExistingLockfile(opts.vfs, opts.cwd) : null;
+  const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
   if (isFrozen) await assertFrozenLockfile(opts.vfs, opts.cwd, priorLockfile);
   let existingLockfile = priorLockfile;
-  const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
 
   // ADR-0182 opt-in fast path: when a resolver is configured AND no covering
   // lockfile already gives the zero-network fast path, fetch + verify eddy's
@@ -387,9 +379,7 @@ export async function install(
     opts.npmOptions === undefined &&
     !isFrozen &&
     isForEddy(request) &&
-    !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile)))) &&
-    // npm keeps what is installed, and only the lock it does not read would say so.
-    !(!usesLock && record !== null)
+    !(priorLockfile && (opts.updateNames?.length || (await project.keeps(priorLockfile))))
   ) {
     const staged = await tryEddyFastPath(
       opts,
@@ -423,14 +413,12 @@ export async function install(
     }
   });
   const replacesTree = isFrozen || opts.replacesTree === true;
+  const record = isFrozen ? null : await readTreeRecord(opts.vfs, opts.cwd);
   const recorded = (await withoutUnlinked(
     ...([opts.vfs, opts.cwd] as const),
     parseTreeRecord(record) as Lockfile | null,
   )) as Lockfile | null;
-  // npm reads the disk. Here what has to go is known by the record, else by the lock, read or not.
-  const placedBy =
-    usesLock || recorded ? priorLockfile : await readUnusedLockfile(opts.vfs, opts.cwd);
-  const before = await withoutUnlinked(opts.vfs, opts.cwd, placedBy);
+  const before = await withoutUnlinked(opts.vfs, opts.cwd, priorLockfile);
   let resolved: ResolvedProject;
   try {
     resolved = await project.resolve(
@@ -503,7 +491,7 @@ export async function install(
     currentBinSources,
     replacesTree ? null : before,
     lockfile,
-    replacesTree ? null : recorded,
+    recorded,
   );
   const { scripts } = opts;
   const linkedToRun =
@@ -706,18 +694,13 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen && usesLock) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
+  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),
   );
-  // A binding is in no lock: the record alone tells it is there. Without a lock it alone tells of all.
-  if (
-    scripts ||
-    isFrozen ||
-    !usesLock ||
-    resolved.bindings.length + resolved.absentBuilds.length > 0
-  )
+  // A binding is in no lock: the record alone tells it is there.
+  if (scripts || isFrozen || resolved.bindings.length + resolved.absentBuilds.length > 0)
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,

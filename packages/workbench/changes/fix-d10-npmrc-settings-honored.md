@@ -1,3 +1,2 @@
 - `save-exact` from the project's or the user's `.npmrc` or `npm_config_save_exact` now saves the exact version, as npm 11.21.3 does; `--no-save-exact` is taken too, and like npm does not undo a `save-exact` below it.
-- `package-lock=false` (`--no-package-lock`, `npm_config_package_lock`, an `.npmrc`) is now done as npm does it: `npm install` and `npm uninstall`, and the install of an opened project, neither read nor write `package-lock.json`; `npm ci` reads it all the same.
 - `omit` (`production`, `only`, `optional=false`) from `npm_config_*` or an `.npmrc` is refused by name with exit 1, naming the file, instead of being ignored without a word.

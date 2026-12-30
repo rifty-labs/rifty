@@ -17,12 +17,7 @@ import {
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-  type InstallOptions,
-  RegistryClient,
-  computeIntegrity,
-  install,
-} from '@riftydev/npm-client';
+import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -260,9 +255,7 @@ async function npmProject(): Promise<Project> {
   };
 }
 
-async function riftyProject(
-  options: Pick<InstallOptions, 'packageLock'> = {},
-): Promise<Project & { readonly vfs: Vfs }> {
+async function riftyProject(): Promise<Project & { readonly vfs: Vfs }> {
   const { vfs: store, fsSync, backend } = createMemoryFs();
   // As a program has it: paths go through links.
   const vfs = new LinkResolvingVfs(store, new LinkResolvingFsSync(fsSync));
@@ -291,14 +284,7 @@ async function riftyProject(
       await vfs.writeFile('/project/package.json', manifest(dependencies));
       const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
       const updateNames = named === undefined ? {} : { updateNames: [named] };
-      await install({
-        vfs,
-        cwd: '/project',
-        registry,
-        runtimeTier: 'coi',
-        ...updateNames,
-        ...options,
-      });
+      await install({ vfs, cwd: '/project', registry, runtimeTier: 'coi', ...updateNames });
     },
   };
 }
@@ -661,45 +647,38 @@ it('the link of a workspace the lock names and package.json does not goes, its t
   expect(targets.rifty).toEqual(targets.npm);
 });
 
-it.each([{}, { packageLock: false as const }])(
-  '[fault: torn-state] an install cut short is finished by the next: %j',
-  async (options) => {
-    const lockOf = (project: Project) => project.read('package-lock.json').catch(() => null);
-    // With no lock npm leaves what package.json no longer names, and so does an install that is not cut.
-    const isAsked = (path: string) =>
-      options.packageLock !== false || !/\/(?:lone|under|\.package-lock\.json)(?:\/|$)/.test(path);
-    let cuts = 0;
-    for (;;) {
-      const project = await riftyProject(options);
-      await project.install(OLD);
-      const lock = await lockOf(project);
-      const { vfs } = project;
-      // The n-th change to the disk fails, for every n the install makes.
-      let left = cuts;
-      const cut = () => {
-        if (left-- === 0) throw new Error('cut');
-      };
-      const spies = (['rm', 'writeFile', 'mkdir'] as const).map((method) => {
-        const real = vfs[method].bind(vfs) as (...args: unknown[]) => Promise<void>;
-        return vi.spyOn(vfs, method).mockImplementation(async (...args: unknown[]) => {
-          if (args[0] !== '/project/package.json') cut();
-          return real(...args);
-        });
+it('[fault: torn-state] an install cut short is finished by the next', async () => {
+  let cuts = 0;
+  for (;;) {
+    const project = await riftyProject();
+    await project.install(OLD);
+    const lock = await project.read('package-lock.json');
+    const { vfs } = project;
+    // The n-th change to the disk fails, for every n the install makes.
+    let left = cuts;
+    const cut = () => {
+      if (left-- === 0) throw new Error('cut');
+    };
+    const spies = (['rm', 'writeFile', 'mkdir'] as const).map((method) => {
+      const real = vfs[method].bind(vfs) as (...args: unknown[]) => Promise<void>;
+      return vi.spyOn(vfs, method).mockImplementation(async (...args: unknown[]) => {
+        if (args[0] !== '/project/package.json') cut();
+        return real(...args);
       });
-      const failed = await project.install(NEW).then(
-        () => false,
-        () => true,
-      );
-      for (const spy of spies) spy.mockRestore();
-      if (!failed) break;
-      cuts += 1;
-      expect(await lockOf(project)).toBe(lock);
-      await project.install(NEW);
-      expect((await project.files()).filter(isAsked), `cut ${cuts}`).toEqual(NEW_TREE);
-    }
-    expect(cuts).toBeGreaterThan(10);
-  },
-);
+    });
+    const failed = await project.install(NEW).then(
+      () => false,
+      () => true,
+    );
+    for (const spy of spies) spy.mockRestore();
+    if (!failed) break;
+    cuts += 1;
+    expect(await project.read('package-lock.json')).toBe(lock);
+    await project.install(NEW);
+    expect(await project.files(), `cut ${cuts}`).toEqual(NEW_TREE);
+  }
+  expect(cuts).toBeGreaterThan(10);
+});
 
 it('[fault: torn-state] a tarball that does not come leaves the tree as it was', async () => {
   const project = await riftyProject();

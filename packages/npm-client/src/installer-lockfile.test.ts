@@ -388,56 +388,6 @@ describe('install — partial lockfile reuse', () => {
     }
   });
 
-  it('asks no resolver, which knows only package.json, for a tree installed with no lock', async () => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0')]]));
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const eddyFetch = vi.fn(async () => {
-      throw new Error('expected Eddy probe failure');
-    });
-    vi.stubGlobal('fetch', eddyFetch);
-    try {
-      const again = (options: object = {}) =>
-        install(
-          'root',
-          '1.0.0',
-          { foo: '^1.0.0' },
-          {
-            ...{ vfs, cwd: '/proj', registry: new CountingFakeRegistry(db), packageLock: false },
-            ...options,
-          },
-        );
-      await again();
-      db.get('foo')!.set('1.1.0', await makeEntry('foo', '1.1.0'));
-      const { lockfile } = await again({ resolverUrl: 'https://eddy.invalid/resolve' });
-      expect(lockfile.packages['node_modules/foo']?.version).toBe('1.0.0');
-      expect(eddyFetch).not.toHaveBeenCalled();
-      expect(await vfs.exists('/proj/package-lock.json')).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  // An install without scripts writes npm's record only where it writes no lock.
-  it.each([
-    ['installed without a lock', { packageLock: false }],
-    ['installed with one, which is not read now', {}],
-  ] as const)('packageLock false: an uninstall takes all it leaves alone: %s', async (_, first) => {
-    const db = new Map<string, Map<string, FakeRegistryEntry>>();
-    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
-    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/proj', { recursive: true });
-    const options = { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) };
-    await install('root', '1.0.0', { foo: '1.0.0' }, { ...options, ...first });
-    const lock = await vfs.readFileText('/proj/package-lock.json').catch(() => null);
-    await install('root', '1.0.0', {}, { ...options, packageLock: false, uninstall: ['foo'] });
-    expect(await vfs.exists('/proj/node_modules/foo')).toBe(false);
-    expect(await vfs.exists('/proj/node_modules/bar')).toBe(false);
-    expect(await vfs.readFileText('/proj/package-lock.json').catch(() => null)).toBe(lock);
-  });
-
   it('retries a failed root optional without re-resolving the retained required graph', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('stable', new Map([['1.0.0', await makeEntry('stable', '1.0.0')]]));

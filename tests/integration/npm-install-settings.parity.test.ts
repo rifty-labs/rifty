@@ -1,6 +1,6 @@
 /**
- * `save-exact`, `omit` and `package-lock` of npm 11.21.3, from a flag, `npm_config_*`, the project's
- * and the user's `.npmrc`: rifty's install does what npm does; `omit` it refuses by name.
+ * `save-exact` and `omit` of npm 11.21.3, from a flag, `npm_config_*`, the project's and the user's
+ * `.npmrc`: the first rifty's install does as npm, the second it refuses by name.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -12,13 +12,7 @@ import {
 
 let both: NpmBesideRifty;
 beforeAll(async () => {
-  both = await npmBesideRifty({
-    plain: { '1.0.0': {}, '1.1.0': {} },
-    dev: { '1.0.0': {} },
-    tool: { '1.0.0': { bin: 'index.js', dependencies: { plain: '^1.0.0' } } },
-    cmd: { '1.0.0': { bin: 'index.js' }, '2.0.0': { bin: 'index.js' } },
-    holder: { '1.0.0': { dependencies: { cmd: '^1.0.0' } } },
-  });
+  both = await npmBesideRifty({ plain: { '1.0.0': {}, '1.1.0': {} }, dev: { '1.0.0': {} } });
 });
 afterAll(() => both.close());
 
@@ -131,162 +125,5 @@ describe('omit', () => {
     const { code, output } = await both.riftyOn('coi')(flag, 'npm install --omit=dev');
     expect(code).toBe(1);
     expect(output).toContain("flag '--omit' not supported");
-  });
-});
-
-/** Each line in turn over the same files; after each, all that both leave. */
-async function sameAsNpm(files: Files, lines: readonly string[]): Promise<void> {
-  const theirs = await both.npmProject();
-  await theirs.write(files);
-  const tiers = await Promise.all(TIERS.map((tier) => both.riftyProject(tier)));
-  for (const ours of tiers) await ours.write(files);
-  for (const line of lines) {
-    const npm = left(await theirs.run(line));
-    for (const [at, ours] of tiers.entries())
-      expect(left(await ours.run(line)), `${TIERS[at]}: ${line}`).toEqual(npm);
-  }
-}
-
-const lockWith = (packages: object) => `${JSON.stringify({ lockfileVersion: 3, packages })}\n`;
-
-describe('package-lock=false', () => {
-  const project = manifest({ dependencies: { plain: '^1.0.0' } });
-  const OFF = { '.npmrc': 'package-lock=false\n' };
-  /** The lock npm makes of `plain@1.0.0`. */
-  const locked = async () => {
-    const npm = await both.npmProject();
-    await npm.write({ 'package.json': manifest({ dependencies: { plain: '1.0.0' } }) });
-    const { own } = await npm.run('npm install --package-lock-only');
-    return { ...own, 'package.json': project };
-  };
-
-  it.each<[string, Files, readonly string[]]>([
-    [
-      'project .npmrc',
-      OFF,
-      ['npm install', 'npm install', 'npm install dev', 'npm uninstall dev', 'npm ci'],
-    ],
-    ['the flag', {}, ['npm install --no-package-lock', 'npm i dev --package-lock=false']],
-    ['user .npmrc', { 'user.npmrc': OFF['.npmrc'] }, [`${USER} npm i`, `${USER} npm i -D dev`]],
-    [
-      'environment',
-      {},
-      ['npm_config_package_lock=false npm i', 'npm_config_package_lock=false npm i dev'],
-    ],
-  ])('%s', ROW, async (_, settings, lines) => {
-    await sameAsNpm({ 'package.json': project, ...settings }, lines);
-  });
-
-  it('a lock that is there is neither read nor written', ROW, async () => {
-    const files = { ...(await locked()), ...OFF };
-    await sameAsNpm(files, ['npm install', 'npm install dev', 'npm uninstall plain']);
-  });
-
-  it(
-    'with a lock there npm asks for each version anew, without one it keeps what is installed',
-    ROW,
-    async () => {
-      const lines = ['npm install plain@1.0.0', 'npm install', 'npm install dev'];
-      await sameAsNpm({ ...(await locked()), ...OFF }, lines);
-      await sameAsNpm({ 'package.json': project, ...OFF }, lines);
-    },
-  );
-
-  it('the command of a package that goes goes with it', ROW, async () => {
-    await sameAsNpm({ 'package.json': manifest(), ...OFF }, [
-      'npm install tool',
-      'npm uninstall tool',
-    ]);
-  });
-
-  it.each([
-    ['npm uninstall tool', {}],
-    ['npm install', { 'package.json': manifest() }],
-  ])('a tree of a lock, without a record of it: %s', ROW, async (line, edited: Files) => {
-    const projects = [await both.npmProject()];
-    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
-    const outcomes = [];
-    for (const one of projects) {
-      await one.write({ 'package.json': manifest() });
-      await one.run('npm install tool');
-      await one.run('rm node_modules/.package-lock.json');
-      await one.write({ ...OFF, ...edited });
-      outcomes.push(left(await one.run(line)));
-    }
-    const [npm, ...ours] = outcomes;
-    expect(npm!.installed).toEqual({});
-    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
-  });
-
-  // `holder` had a `cmd` of its own, with its command; now a link goes there.
-  it.each<[string, Files, readonly string[]]>([
-    ['the lock changed too', {}, []],
-    ['the lock is gone', {}, ['rm package-lock.json']],
-    ['only package.json changed', {}, []],
-    ['package-lock=false', OFF, []],
-    ['package-lock=false, no record', OFF, ['rm node_modules/.package-lock.json']],
-  ])('a package becomes a member: %s', ROW, async (name, settings, before) => {
-    const dependencies = { cmd: '^2.0.0', holder: '1.0.0' };
-    const edited = {
-      'package.json': manifest({ dependencies, workspaces: ['pkgs/*'] }),
-      'pkgs/holder/package.json': '{"name":"holder","version":"1.0.0"}\n',
-      ...settings,
-    };
-    const projects = [await both.npmProject()];
-    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
-    if (name === 'the lock changed too') {
-      const other = await both.npmProject();
-      await other.write(edited);
-      const { own } = await other.run('npm install --package-lock-only');
-      Object.assign(edited, { 'package-lock.json': own['package-lock.json'] });
-    }
-    const outcomes = [];
-    for (const one of projects) {
-      await one.write({ 'package.json': manifest({ dependencies }) });
-      await one.run('npm install');
-      for (const line of before) await one.run(line);
-      await one.write(edited);
-      outcomes.push(left(await one.run('npm install')));
-    }
-    const [npm, ...ours] = outcomes;
-    expect(npm!.code).toBe(0);
-    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
-  });
-
-  // [fault: corrupt-input]
-  const bad = { version: '1.0.0', bin: [1] };
-  it.each<[string, Files]>([
-    ['null', { 'package-lock.json': 'null\n' }],
-    ['of version 1', { 'package-lock.json': '{"lockfileVersion":1,"dependencies":{}}\n' }],
-    ['with no entry', { 'package-lock.json': lockWith({ 'node_modules/plain': null }) }],
-    ['with a command that is none', { 'package-lock.json': lockWith({ 'node_modules/x': bad }) }],
-    ['a directory', { 'package-lock.json/file': '' }],
-  ])('a lock not read stops nothing: %s', ROW, async (_, lock) => {
-    await sameAsNpm({ 'package.json': project, ...OFF, ...lock }, ['npm install']);
-  });
-
-  it('back over a lock older than the tree, commands go with their packages', ROW, async () => {
-    const files = { ...(await locked()), ...OFF, 'package.json': manifest() };
-    const projects = [await both.npmProject()];
-    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
-    const outcomes = [];
-    for (const one of projects) {
-      await one.write(files);
-      await one.run('npm install tool');
-      await one.write({ '.npmrc': '', 'package.json': manifest() });
-      outcomes.push(left(await one.run('npm install')));
-    }
-    const [npm, ...ours] = outcomes;
-    expect(npm!.installed).toEqual({});
-    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
-  });
-
-  it('npm ci reads the lock whatever it says', ROW, async () => {
-    const files = {
-      ...(await locked()),
-      'package.json': manifest({ dependencies: { plain: '1.0.0' } }),
-      ...OFF,
-    };
-    await sameAsNpm(files, ['npm ci', 'npm install']);
   });
 });
