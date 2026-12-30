@@ -297,6 +297,7 @@ function parseAdd(args: string[]): AddPlan {
       pathspecs.push(t);
     }
   }
+  if (all && update) throw new GitUsageError("options '-A' and '-u' cannot be used together", 128);
   return { all, update, force, pathspecs };
 }
 
@@ -313,6 +314,12 @@ async function doAdd(
   } catch (e) {
     return renderCheckoutError(e, ctx); // unknown flag → loud exit 128
   }
+  if (!plan.all && !plan.update && plan.pathspecs.length === 0) {
+    // Real git: advisory to stderr, exit 0 (NOT an error).
+    ctx.stderr.write('Nothing specified, nothing added.\n');
+    ctx.stderr.write("hint: Maybe you wanted to say 'git add .'?\n");
+    return 0;
+  }
   let pathspecs: string[];
   try {
     for (const path of plan.pathspecs) assertNoPattern(path, 'add');
@@ -320,7 +327,7 @@ async function doAdd(
     await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
       disk: plan.force ? 'ignored' : true,
     });
-    await assertAddable(g, plan.pathspecs, pathspecs);
+    await assertAddable(g, plan.pathspecs, mapPathspec);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -338,12 +345,6 @@ async function doAdd(
     await stageTrackedChanges(g);
     return 0;
   }
-  if (pathspecs.length === 0) {
-    // Real git: advisory to stderr, exit 0 (NOT an error).
-    ctx.stderr.write('Nothing specified, nothing added.\n');
-    ctx.stderr.write("hint: Maybe you wanted to say 'git add .'?\n");
-    return 0;
-  }
 
   // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
   // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
@@ -352,25 +353,26 @@ async function doAdd(
   const resolved: { spec: string; exists: boolean }[] = [];
   const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
   const ignored: string[] = [];
+  const unknown: string[] = [];
   const namespace = commandFileSystem(ctx);
-  for (const spec of pathspecs) {
+  for (const [at, spec] of pathspecs.entries()) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
     const exists = stands(namespace, root, spec);
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
-    if (plan.update && !isTracked) {
-      ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
-      return 128;
-    }
     if (!exists && !isTracked) {
-      ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
+      ctx.stderr.write(`fatal: pathspec '${plan.pathspecs[at]}' did not match any files\n`);
       return 128;
     }
+    if (plan.update && !isTracked) unknown.push(plan.pathspecs[at] as string);
     if (exists && !isTracked && covered.has(spec)) {
       ignored.push(pathOf(spec));
       continue;
     }
     resolved.push({ spec, exists });
   }
+  for (const typed of unknown)
+    ctx.stderr.write(`error: pathspec '${typed}' did not match any file(s) known to git\n`);
+  if (unknown.length > 0) return 128;
   const toStage = changed.filter((e) => {
     if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
     return !plan.update || isIndexed(e);

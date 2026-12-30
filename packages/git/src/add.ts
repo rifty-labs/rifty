@@ -18,17 +18,19 @@ interface Repo {
   readonly cache: object;
 }
 
-/** A pathspec git refuses before it stages anything. */
+/** What git refuses before it stages anything: a pathspec, or none where it runs inside a submodule. */
 export class AddRefusal extends Error {
   override readonly name = 'AddRefusal';
   constructor(
-    readonly pathspec: string,
+    readonly pathspec: string | undefined,
     readonly submodule?: string,
   ) {
     super(
-      submodule === undefined
-        ? `pathspec '${pathspec}' is beyond a symbolic link`
-        : `Pathspec '${pathspec}' is in submodule '${submodule}'`,
+      pathspec === undefined
+        ? `in unpopulated submodule '${submodule}'`
+        : submodule === undefined
+          ? `pathspec '${pathspec}' is beyond a symbolic link`
+          : `Pathspec '${pathspec}' is in submodule '${submodule}'`,
     );
   }
 }
@@ -45,28 +47,35 @@ async function indexModes(fs: GitFs, gitdir: string, cache: object): Promise<Map
   return index;
 }
 
-/** As git, every path is asked before one is staged: beyond a link, then inside a submodule. */
+/**
+ * As git, all is asked before a path is staged: is one beyond a link, is `from` (where the command
+ * runs) inside a submodule, is a path. `link/` is beyond it too; `submodule/` is the submodule.
+ */
 export async function assertAddable(
   fs: GitFs,
   dir: string,
   specs: readonly string[],
+  from = '.',
   index?: ReadonlyMap<string, number>,
 ): Promise<void> {
-  const paths = specs.map((spec) => (spec === '.' ? '.' : normalizePath(spec)));
-  for (const [at, path] of paths.entries()) {
+  for (const spec of specs) {
     let parent = dir;
-    for (const part of path.split('/').slice(0, -1)) {
+    const parts = normalizePath(spec).split('/');
+    for (const part of spec.endsWith('/') ? parts : parts.slice(0, -1)) {
       parent = joinPath(parent, part);
       const entry = await fs.promises.lstat(parent).catch(absentOnProbe);
       if (!entry) break;
-      if (entry.isSymbolicLink()) throw new AddRefusal(specs[at] as string);
+      if (entry.isSymbolicLink()) throw new AddRefusal(spec);
     }
   }
   const modes = index ?? (await indexModes(fs, await gitdirOf(fs, dir), {}));
   const gitlinks = [...modes].filter(([, mode]) => mode === 0o160000).map(([path]) => path);
-  for (const [at, path] of paths.entries()) {
-    const submodule = gitlinks.find((gitlink) => path.startsWith(`${gitlink}/`));
-    if (submodule !== undefined) throw new AddRefusal(specs[at] as string, submodule);
+  const here = `${normalizePath(from)}/`;
+  for (const gitlink of gitlinks)
+    if (here.startsWith(`${gitlink}/`)) throw new AddRefusal(undefined, gitlink);
+  for (const gitlink of gitlinks) {
+    const inside = specs.find((spec) => normalizePath(spec).startsWith(`${gitlink}/`));
+    if (inside !== undefined) throw new AddRefusal(inside, gitlink);
   }
 }
 
@@ -81,7 +90,7 @@ export async function addPaths(
   const gitdir = await gitdirOf(fs, dir);
   const track = await tracksFileMode(fs, dir);
   const index = await indexModes(fs, gitdir, repo.cache);
-  await assertAddable(fs, dir, specs, index);
+  await assertAddable(fs, dir, specs, '.', index);
   const rules = new IgnoreRules({ fs, dir, gitdir });
   const directories = new Set([...index.keys()].flatMap(parentsOf));
   const [gone, there] = [new Set<string>(), new Set<string>()];

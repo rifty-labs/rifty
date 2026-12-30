@@ -73,12 +73,14 @@ export async function assertOnlyNamed(
   }
 }
 
-/** What git refuses before `add` stages any of `paths`, named as typed. */
-export async function assertAddable(g: Git, typed: readonly string[], paths: readonly string[]) {
-  await g.assertAddable(paths).catch((error: unknown) => {
+/** What git refuses before `add` stages any of `typed`, named so. */
+export async function assertAddable(g: Git, typed: readonly string[], map: PathspecMapper) {
+  const paths = typed.map(map);
+  await g.assertAddable(paths, map('.')).catch((error: unknown) => {
     if (!(error instanceof AddRefusal)) throw error;
-    const as = new AddRefusal(typed[paths.indexOf(error.pathspec)] ?? '', error.submodule);
-    throw new GitUsageError(as.message, 128);
+    const { pathspec, submodule } = error;
+    const named = pathspec === undefined ? undefined : typed[paths.indexOf(pathspec)];
+    throw new GitUsageError(new AddRefusal(named, submodule).message, 128);
   });
 }
 

@@ -1,4 +1,5 @@
 /** A pathspec git refuses stops `git add` before the index changes: links first, then submodules. */
+import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { expect, it } from 'vitest';
 import { indexOf, pair } from './_git-pair.ts';
 
@@ -70,4 +71,17 @@ it.each([
     index: r.oracle('ls-files', '-s').stdout,
   });
   if (host.status !== 0) expect(r.state().index).toEqual(before);
+});
+
+it('the facade refuses as the command does, and leaves the index', async () => {
+  const r = await laidOut();
+  const before = r.state().index;
+  const g = makeGit({ fs: vfsToGitFs(r.disk), dir: '/r' });
+  for (const [path, message] of [
+    ['s/file', "Pathspec 's/file' is in submodule 's'"],
+    ['l/f', "pathspec 'l/f' is beyond a symbolic link"],
+  ] as const) {
+    await expect(g.add(['n', path])).rejects.toMatchObject({ name: 'AddRefusal', message });
+    expect(r.state().index).toEqual(before);
+  }
 });
