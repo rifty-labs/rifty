@@ -2,11 +2,11 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
-import { afterAll, describe, expect, it } from 'vitest';
-import { buildChildExecutionPlan } from '../../packages/runtime-js/src/internal/node-entry-path.ts';
-import { classifyNodeInvocation } from '../../packages/runtime-js/src/node-cli-invocation.ts';
-import { Shell } from '../../packages/shell/src/index.ts';
+import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runNoCoiProjectCommand } from '../../packages/workbench/src/workers/no-coi-project-command.ts';
+import '@riftydev/runtime-js';
 
 /**
  * `npx` of an installed package whose program's `#!` line carries node options
@@ -34,7 +34,8 @@ const link = (x: string, t: string) => {
   view.symlinkSync(t, join(root, x));
 };
 const cli = (line: string) =>
-  `${line}\nconsole.log('setup', globalThis.SETUP ?? false, 'argv', ...process.argv.slice(2));\n`;
+  // Without COI the next command has the same globals.
+  `${line}\nconsole.log('setup', globalThis.SETUP ?? false, ...process.execArgv, 'argv', ...process.argv.slice(1), require.main.filename);\ndelete globalThis.SETUP;\n`;
 const pkg = (name: string, bin: string, line: string) => {
   file(
     `node_modules/${name}/package.json`,
@@ -75,42 +76,30 @@ const native = (line: string) =>
     ),
   );
 
-/** Node as runtime-js starts it: its own parse of the argv and plan of the entry, run by Node. */
-const runNode = (argv: readonly string[], cwd: string) =>
-  new Promise<[number, string, string]>((resolve) => {
-    const invocation = classifyNodeInvocation(argv);
-    if (invocation.kind !== 'entry') throw new Error(`no entry: ${invocation.kind}`);
-    const plan = buildChildExecutionPlan(cwd, undefined, invocation.arg);
-    const args = [...(invocation.execArgv ?? []), plan.entryPath!, ...invocation.scriptArgs];
-    execFile(process.execPath, args, { cwd: plan.cwd, env: { PATH: P } }, (error, stdout, stderr) =>
-      resolve([error ? Number(error.code) : 0, stdout, stderr]),
-    );
-  });
-
+// The no-COI host as shipped: its shell, npx environment and Node runtime.
+const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process')!;
+beforeAll(() => installProcessGlobals());
 async function rifty(line: string): Promise<string> {
-  const shell = new Shell({
-    cwd: root,
-    env,
-    fileSystem: view,
-    // The Workbench's execBin: the file as node's entry, no node options (execArgv []).
-    execBin: async (path, args, ctx) => {
-      const [code, out, err] = await runNode([path, ...args], ctx.cwd);
-      ctx.stdout.write(out);
-      ctx.stderr.write(err);
-      return code;
-    },
-  });
-  shell.registerCommand('node', async (argv, ctx) => {
-    const [code, out, err] = await runNode(argv, ctx.cwd);
-    ctx.stdout.write(out);
-    ctx.stderr.write(err);
-    return code;
-  });
+  const out = { stdout: '', stderr: '' };
+  setSyncMirror(fs);
+  Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
   try {
-    const { exitCode, stdout, stderr } = await shell.run(line);
-    return shown(exitCode, stdout, stderr);
+    const { exitCode } = await runNoCoiProjectCommand(
+      { project: { root }, command: line, cwd: root, env: {} },
+      new AbortController().signal,
+      {
+        fs,
+        flush: async () => 'memory',
+        effects: () => 'unknown',
+        onOutput(chunk, stream) {
+          out[stream] += chunk;
+        },
+      },
+    );
+    return shown(exitCode ?? -1, out.stdout, out.stderr);
   } finally {
-    await shell.dispose();
+    Object.defineProperty(globalThis, 'process', nativeProcess);
+    resetSyncMirror();
   }
 }
 

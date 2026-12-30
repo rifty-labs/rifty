@@ -31,10 +31,8 @@ Linux (WSL 6.18, bash 5.2, GNU env, Node v24.16.0, 2026-12-09), `node_modules/.b
 | `#!/usr/bin/env node` + CR (CRLF file) | `/usr/bin/env: 'node\r': No such file or directory` | runs as node |
 | `#!/usr/bin/python3` | python | `NotImplementedError('runtime-js.bin-launcher')` (loud) |
 
-`npx` never reads the line, so it drops more: `npx --no-install task` and `spawn('npx', …)` for a local
-bin with `#!/usr/bin/env -S node --check` run the program (`ran`; Linux: exit 0, silent), `-r` is
-dropped too. `./node_modules/.bin/task` in the shell is right. `shell/src/commands/npx.ts` hands the
-path to `execBin` in `shell/src/child-commands.ts`, past the shebang classification (#1040 review).
+The shell reads the line itself, for a typed name and for `npx`: only a plain node program reaches
+this loader from there.
 
 `\b` treats `-` and `/` as boundaries, so any name or path segment `node` matches; with `ts-node` or
 `vite-node` installed Linux runs that program (its own loader), rifty runs plain node.

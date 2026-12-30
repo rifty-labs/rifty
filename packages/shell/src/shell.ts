@@ -244,6 +244,7 @@ export class Shell {
           (...run) => this.runFile(...run),
           this.assertCommand,
           this.npxOptions,
+          this.oneProcess,
         )(args, ctx);
       });
   }

@@ -71,7 +71,8 @@ function packageBin(name: string, bins: Readonly<Record<string, string>>): strin
 
 /**
  * Local npm exec subset; resolution and execution keep their existing owners. `asSh`: the cwd and
- * environment a sh started with these has, npm's sh being what starts the program.
+ * environment a sh started with these has, npm's sh being what starts the program. `oneProcess`: the
+ * host's Ctrl-C comes as `ctx.signal`; elsewhere that is the whole command's cancellation.
  * Loaded by the first `npx`: an import of the shell's own modules here would split its first chunk.
  */
 export function npx(
@@ -82,6 +83,7 @@ export function npx(
   run: RunFile,
   assertCommand: ShellOptions['assertCommand'],
   { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
+  oneProcess: boolean,
 ): ShellCommand {
   /** What this project has no program for: npm's own npx where the host has it. */
   const other = (feature: string, args: string[], ctx: CommandContext) => {
@@ -138,6 +140,9 @@ export function npx(
       : { cwd, env: ctx.env };
     if (typeof script === 'number') return script;
     // npm's sh starts it: by its `#!` line, node options included.
-    return run(bin, selected, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
+    const own = { ...ctx, cwd: script.cwd, env: asSh(script).env };
+    const exit = await run(bin, selected, argv, own);
+    // Ctrl-C ends npx itself, whatever the program it runs made of it.
+    return oneProcess && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;
   };
 }
