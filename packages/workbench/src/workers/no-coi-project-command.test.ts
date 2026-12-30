@@ -586,8 +586,10 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     '#!/bin/sh',
     '#!/usr/bin/env bash',
   ])('Stop ends npx itself: %s', async (line) => {
-    const listens = `process.on('SIGINT', () => process.exit(5));
-require('node:timers').setInterval(() => {}, 1000); console.log('up');`;
+    const listens = `const { clearInterval, setInterval } = require('node:timers');
+const running = setInterval(() => {}, 1000);
+process.on('SIGINT', () => { clearInterval(running); process.exitCode = 5; });
+console.log('up');`;
     const { fs } = fixture({
       '/project/main.cjs': listens,
       '/project/node_modules/tool/cli': `${line}\n${line.includes('node') ? listens : 'node main.cjs'}\n`,
