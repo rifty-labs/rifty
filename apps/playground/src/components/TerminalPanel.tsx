@@ -498,10 +498,15 @@ export function TerminalPanel(props: {
           <span>
             Press <kbd>Ctrl+C</kbd> to interrupt a command.
           </span>
-          <span class="rf-terminal-modehint__label">
-            <Icon name="plus" size={17} /> New terminal
+          <span class="rf-terminal-modehint__label">Run another command</span>
+          <span class="rf-terminal-modehint__named">
+            Choose{' '}
+            <strong>
+              <Icon name="plus" size={15} /> New terminal
+            </strong>{' '}
+            to open a shell while your program keeps running.
           </span>
-          <span>
+          <span class="rf-terminal-modehint__compact">
             Use <strong>+</strong> to open another shell while a program is running.
           </span>
           <small>

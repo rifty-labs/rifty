@@ -16,9 +16,10 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
   same height as files open and close. Tab names, icons, Close and the
-  server address share a baseline. The tab list reaches overflow files.
-- Keep the lime mark. Inter for controls, variable-width Open Sans for crowded
-  file tabs, JetBrains Mono for the project switcher, code and terminal.
+  server address share a baseline. If tabs overflow, reuse the icon slot
+  for Close on the current or hovered file before offering the tab list.
+- Keep the lime mark. Inter for controls and file tabs, JetBrains Mono
+  for the project switcher, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px move Files/Git into a

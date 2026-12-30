@@ -4,24 +4,6 @@
 @import "./console-tabs.css";
 
 @font-face {
-  font-family: "Open Sans";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 300 800;
-  font-stretch: 75% 100%;
-  src: url("/fonts/open-sans.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Open Sans";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 300 800;
-  font-stretch: 75% 100%;
-  src: url("/fonts/open-sans-cyr.woff2") format("woff2");
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-
-@font-face {
   font-family: "Inter";
   src: url("/fonts/inter.woff2") format("woff2");
   font-weight: 100 900;
@@ -985,6 +967,18 @@ body {
   padding: 12px 0 9px;
   border-top: 1px solid var(--rf-line-inner);
 }
+/* Reserve room for History as the lists fill up. */
+.rf-scm__scroll:has(.rf-scm__row:nth-child(4)) {
+  & .rf-scm__group {
+    padding-block: 8px 5px;
+  }
+  & .rf-scm__group-title {
+    margin-bottom: 5px;
+  }
+  & .rf-scm__rows {
+    row-gap: 0;
+  }
+}
 .rf-scm__group-title {
   display: flex;
   align-items: center;
@@ -1009,7 +1003,7 @@ body {
 }
 .rf-scm__rows {
   display: grid;
-  row-gap: 6px;
+  row-gap: 3px;
   container-type: inline-size;
 }
 .rf-scm__row {
@@ -1841,9 +1835,12 @@ body {
   font-size: 12px;
 }
 .rf-terminal-modehint__body strong {
-  font: 450 17px / 1 var(--rf-font-sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 580;
   color: var(--rf-text);
-  vertical-align: -1px;
+  vertical-align: bottom;
 }
 .rf-terminal-find {
   position: absolute;

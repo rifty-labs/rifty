@@ -18,7 +18,7 @@ test('the last editor stays visible when the tab font arrives after layout', asy
   const ready = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(/\/fonts\/(?:inter|open-sans)\.woff2$/, async (route) => {
+  await page.route('**/fonts/inter.woff2', async (route) => {
     await ready;
     await route.continue();
   });
@@ -312,17 +312,6 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   await page.keyboard.press('Enter');
   await expect(launcher).toBeHidden();
   await expect(page.locator('.rf-project-save')).toHaveCount(0);
-});
-
-test('each terminal shows its own shell controls in Help', async ({ page }) => {
-  await bootProjectFiles(page);
-  await page.getByRole('button', { name: 'New terminal', exact: true }).click();
-  const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
-  await hint.locator('summary').click();
-  await expect(hint.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
-  await expect(hint.getByText('+', { exact: true })).toBeVisible();
-  await expect(hint).toContainText('Use + to open another shell while a program is running.');
-  await expect(hint).toContainText('running programs own stdin');
 });
 
 test('at 800px a named view switch opens either pane and Split restores both', async ({ page }) => {

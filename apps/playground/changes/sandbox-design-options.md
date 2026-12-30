@@ -13,8 +13,9 @@
   project action. Escape returns to the project menu button.
 - Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
-  switching starts only the selected project. When editor tabs overflow,
-  use the tab list or arrow keys.
+  switching starts only the selected project. On crowded tabs the current
+  file has a close button in place of its icon. Use the tab list or arrow
+  keys to reach overflow files.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.

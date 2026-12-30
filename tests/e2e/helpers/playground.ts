@@ -262,13 +262,13 @@ export async function expectFileTabClearance(tab: Locator): Promise<void> {
     const mark = node.querySelector('button path')!.getBoundingClientRect();
     return {
       baseline: label.top + label.height / 2 - (close.top + close.height / 2),
-      clearance: mark.left - label.right,
+      clearance: Math.max(mark.left - label.right, label.left - mark.right),
       height: close.height,
-      after: close.left - label.right,
+      gap: Math.max(close.left - label.right, label.left - close.right),
     };
   });
   expect.soft(box.baseline).toBeCloseTo(0, 0);
-  expect.soft(box.after).toBeGreaterThanOrEqual(4);
+  expect.soft(box.gap).toBeGreaterThanOrEqual(4);
   expect.soft(box.clearance).toBeGreaterThanOrEqual(10);
   expect.soft(box.height).toBeGreaterThanOrEqual(24);
 }

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
+  expectFileTabClearance,
   openShellTerminal,
   runTerminalLineSettled,
 } from './helpers/playground.ts';
@@ -170,7 +171,7 @@ test('marking a file dirty never sends its neighbours to the tab picker', async 
   expect(marked).toEqual(clean);
 });
 
-test('hover emphasizes the visible close button without moving the filename or its neighbours', async ({
+test('hover trades the file icon for Close without moving the filename or its neighbours', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
@@ -185,11 +186,15 @@ test('hover emphasizes the visible close button without moving the filename or i
       .locator('.rf-tab__label')
       .evaluateAll((nodes) => nodes.map((item) => item.getBoundingClientRect().x));
   const before = await labels();
-  const idle = await close.evaluate((node) => Number(getComputedStyle(node).opacity));
-  expect.soft(idle).toBeGreaterThanOrEqual(0.6);
-  expect.soft(idle).toBeLessThan(1);
+  const glyph = css.locator('.rf-file-glyph');
+  await expect.soft(glyph).toHaveCSS('opacity', '1', { timeout: 750 });
+  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 750 });
+  const icon = (await glyph.boundingBox())!;
   await css.hover();
   await expect(close).toHaveCSS('opacity', '1');
+  await expect.soft(glyph).toHaveCSS('opacity', '0', { timeout: 750 });
+  const button = (await close.boundingBox())!;
+  expect.soft(button.x + button.width / 2).toBeCloseTo(icon.x + icon.width / 2, 0);
   expect(await labels()).toEqual(before);
   await close.click();
   await expect(css).toHaveCount(0);
@@ -332,16 +337,7 @@ test('the active file always has a discoverable close button before hover', asyn
   for (const width of [1024, 800, 620, 490, 390]) {
     await page.setViewportSize({ width, height: 768 });
     await expect.soft(close).toHaveCSS('opacity', '1', { timeout: 800 });
-    // Read both edges together: a resize can move the entire tab between browser calls.
-    const [end, start] = await close.evaluate(
-      (button) =>
-        [
-          button.closest('[role=tab]')!.querySelector('.rf-tab__label')!.getBoundingClientRect()
-            .right,
-          button.getBoundingClientRect().left,
-        ] as const,
-    );
-    expect.soft(start, `${width}px`).toBeGreaterThanOrEqual(end);
+    await expectFileTabClearance(active);
   }
   await page.setViewportSize({ width: 1024, height: 768 });
   await active.focus();

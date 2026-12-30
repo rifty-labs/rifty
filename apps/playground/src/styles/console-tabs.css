@@ -95,6 +95,7 @@
   display: none;
 }
 .rf-terminal-action span,
+.rf-terminal-modehint__named,
 .rf-terminal-tabsbar .rf-switcher__kind {
   display: none;
 }
@@ -235,9 +236,13 @@
       color: var(--rf-text-dim);
     }
     & .rf-terminal-action span,
+    & .rf-terminal-modehint__named,
     & .rf-terminal-modehint summary span,
     & .rf-switcher__kind {
       display: inline;
+    }
+    & .rf-terminal-modehint__compact {
+      display: none;
     }
   }
 }
@@ -255,6 +260,12 @@
   }
 }
 @container (min-width: 475px) {
+  .rf-terminal-modehint__named {
+    display: inline;
+  }
+  .rf-terminal-modehint__compact {
+    display: none;
+  }
   .rf-console__head .rf-terminal-action {
     width: auto;
     padding-inline: 7px;
@@ -267,6 +278,12 @@
   }
 }
 @container (min-width: 475px) and (max-width: 679px) {
+  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-modehint__named {
+    display: none;
+  }
+  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-modehint__compact {
+    display: inline;
+  }
   .rf-console__head:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-action {
     width: var(--rf-tool-size);
     padding: 0;

@@ -31,11 +31,63 @@ test('shell help names the New terminal action and fits alongside the running pa
       .soft(body.getByText('New terminal', { exact: true }).locator('svg'))
       .toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
+    await expect(body).toContainText('Choose New terminal', { useInnerText: true });
+    const instruction = body.locator('.rf-terminal-modehint__named');
+    const line = await instruction.evaluate((el) => {
+      const word = document.createRange();
+      word.selectNodeContents(el.firstChild!);
+      const control = el.querySelector('strong')!.getBoundingClientRect();
+      return control.top < word.getBoundingClientRect().bottom;
+    });
+    expect.soft(line).toBe(true);
     await expect(body).toBeInViewport({ ratio: 0.99 });
     expect.soft(await body.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1);
     await trigger.press('Escape');
     await expect(body).toBeHidden();
   }
+});
+
+test('each terminal names the visible new shell control in Help', async ({ page }) => {
+  await bootProjectFiles(page);
+  const action = page.getByRole('button', { name: 'New terminal', exact: true });
+  await action.click();
+  const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
+  await hint.locator('summary').click();
+  for (const [width, named] of [
+    [1280, false],
+    [720, true],
+    [390, false],
+    [1620, true],
+  ] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(action).toHaveText(named ? 'New terminal' : '', { useInnerText: true });
+    await expect(hint.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
+    await expect(hint).toContainText(
+      named ? 'Choose New terminal' : 'Use + to open another shell while a program is running.',
+      { useInnerText: true },
+    );
+    await expect(hint).toContainText('running programs own stdin', { useInnerText: true });
+  }
+});
+
+test.describe('touch tabs', () => {
+  test.use({ hasTouch: true });
+  test('tapping an inactive type icon selects the file and its visible Close button closes it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 800, height: 768 });
+    await bootProjectFiles(page);
+    const tab = page.getByRole('tab', { name: 'workspace.css', exact: true });
+    const icon = tab.locator('.rf-file-glyph');
+    await expect(icon).toBeInViewport({ ratio: 0.99 });
+    const box = (await icon.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 1200 });
+    const close = tab.getByRole('button', { name: 'Close workspace.css' });
+    await expect(close).toHaveCSS('opacity', '1');
+    await close.tap({ timeout: 1500 });
+    await expect(tab).toHaveCount(0, { timeout: 1200 });
+  });
 });
 
 test('closing a file keeps the tree, first code line, page and preview actions in place', async ({
@@ -297,6 +349,15 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   await page.keyboard.insertText('// Project overview\n');
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const lines = editor.locator('.view-line');
+  const left = await editor.evaluate((el) => {
+    const ten = Array.from(el.querySelectorAll('.line-numbers')).find(
+      (n) => n.textContent === '10',
+    )!;
+    const number = document.createRange();
+    number.selectNodeContents(ten);
+    return number.getBoundingClientRect().left - el.getBoundingClientRect().left;
+  });
+  expect.soft(left).toBeGreaterThanOrEqual(6);
   for (const text of [
     "const app = document.getElementById('app');",
     "throw new Error('Missing #app root');",
@@ -353,16 +414,19 @@ test('compact Split keeps the files, server and all preview actions on a single 
         const text = label.getBoundingClientRect();
         const glyph = item.querySelector('.rf-file-glyph')!.getBoundingClientRect();
         const close = item.querySelector('button')!.getBoundingClientRect();
+        const mark = item.querySelector('button path')!.getBoundingClientRect();
         return {
           y: cell.top + cell.height / 2,
           height: cell.height,
           icon: glyph.width,
           tracking: getComputedStyle(label).letterSpacing,
+          font: getComputedStyle(label).fontFamily,
+          stretch: getComputedStyle(label).fontStretch,
           clipped: label.scrollWidth - label.clientWidth,
           start: text.left - cell.left,
           nameCenter: text.top + text.height / 2,
-          gap: close.left - text.right,
-          markGap: item.querySelector('button path')!.getBoundingClientRect().left - text.right,
+          gap: Math.max(close.left - text.right, text.left - close.right),
+          markGap: Math.max(mark.left - text.right, text.left - mark.right),
           target: close.width,
           close: close.height,
         };
@@ -376,6 +440,8 @@ test('compact Split keeps the files, server and all preview actions on a single 
       expect.soft(cell.height).toBeGreaterThanOrEqual(38);
       expect.soft(cell.icon).toBeGreaterThanOrEqual(14);
       expect.soft(cell.tracking).toBe('normal');
+      expect.soft(cell.font).toMatch(/^"?Inter/);
+      expect.soft(cell.stretch).toBe('100%');
       expect.soft(cell.clipped).toBe(0);
       expect.soft(cell.start).toBeGreaterThanOrEqual(6);
       expect.soft(cell.nameCenter).toBeCloseTo(baseline, 0);
@@ -398,7 +464,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       const action = preview.getByRole('button', { name });
       if (name === 'Copy preview URL' && width >= 779)
-        expect.soft(await action.innerText()).toContain('Copy');
+        expect.soft(await action.innerText()).toBe('Copy URL');
       const box = (await action.boundingBox())!;
       await expect(action).toHaveAttribute('title', name);
       await expect(action.locator('svg')).toBeVisible();
@@ -431,6 +497,9 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
     if (width < 768) {
       await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
       await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
+      const badge = (await scale.boundingBox())!;
+      const address = (await preview.locator('.rf-preview__host').boundingBox())!;
+      expect.soft(address.x - badge.x - badge.width).toBeGreaterThanOrEqual(6);
     } else await expect(scale).toHaveCount(0);
   }
   await page.setViewportSize({ width: 720, height: 760 });
@@ -593,7 +662,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
     expect.soft(Math.min(...edges)).toBeGreaterThan(0);
     expect.soft(new Set(edges).size).toBe(1);
   };
-  const close = page.getByRole('button', { name: 'Close workspace.css', exact: true });
+  const close = page.getByRole('button', { name: 'Close main.js', exact: true });
   await expect(close).toBeInViewport({ ratio: 0.99 });
   await page.mouse.move(0, 0);
   expect

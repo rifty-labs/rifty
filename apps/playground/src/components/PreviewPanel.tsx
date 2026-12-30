@@ -317,9 +317,7 @@ export function PreviewPanel(props: {
             onClick={() => void copyUrl()}
           >
             <Icon name="copy" size={16} />
-            <span>
-              Copy<span> URL</span>
-            </span>
+            <span>Copy URL</span>
           </button>
           <button
             type="button"
