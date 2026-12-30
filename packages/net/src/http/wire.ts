@@ -354,12 +354,14 @@ class Exchange {
     return this.#room !== undefined;
   }
 
-  async give(part: Uint8Array): Promise<void> {
+  /** Whether the server still reads the upload. */
+  async give(part: Uint8Array): Promise<boolean> {
     this.#upload?.enqueue(part);
     if (this.#upload ? (this.#upload.desiredSize ?? 1) <= 0 : !this.#known)
       await new Promise<void>((resolve) => {
         this.#room = resolve;
       });
+    return this.#upload !== undefined;
   }
 
   uploaded(): void {
@@ -424,11 +426,7 @@ export class Wire {
         activity();
         tunnel.write(this.#tools.copy(chunk), () => resolve());
       });
-    // What arrives starts the server's wait again; a request ends it.
-    if (this.#due === 'next') {
-      this.#due = undefined;
-      clearTimeout(this.#timer);
-    }
+    this.#arrived();
     if (this.#due === 'fin') {
       if (this.#reset) throw this.#tools.systemError('write', 'EPIPE', -32);
       this.#reset = true;
@@ -450,7 +448,7 @@ export class Wire {
         } else if (part instanceof Uint8Array) {
           activity();
           start();
-          await this.#uploading?.give(part);
+          if (await this.#uploading?.give(part)) this.#arrived();
           if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
           if (this.#exchange) throw refusal('pipelining');
@@ -468,6 +466,13 @@ export class Wire {
       this.#abort();
       throw error;
     }
+  }
+
+  /** What arrives starts the server's wait again. */
+  #arrived(): void {
+    if (this.#due !== 'next') return;
+    this.#due = undefined;
+    this.#settle();
   }
 
   #abort(): void {
