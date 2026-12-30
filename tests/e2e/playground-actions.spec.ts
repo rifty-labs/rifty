@@ -534,18 +534,18 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   for (const [item, text] of [
     [files, 'Files'],
     [git, 'Git'],
-    [chat, 'Chat'],
-    [share, 'Share'],
   ] as const) {
     expect.soft(await item.innerText()).toBe(text);
-    if (item === share || item === chat) {
-      await expect.soft(item.locator('svg')).toBeHidden({ timeout: 500 });
-      const button = (await item.boundingBox())!;
-      const label = (await item.locator('span').boundingBox())!;
-      expect.soft(label.x - button.x).toBeGreaterThanOrEqual(8);
-      expect.soft(button.x + button.width - label.x - label.width).toBeGreaterThanOrEqual(8);
-    } else await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
     await expect(item).toHaveAttribute('title', /\S/);
+  }
+  for (const item of [chat, share]) {
+    await expect(item).toHaveAttribute('title', /\S/);
+    await expect.soft(item.locator('span')).toBeHidden({ timeout: 500 });
+    await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
+    const button = (await item.boundingBox())!;
+    expect.soft(button.width).toBeGreaterThanOrEqual(32);
+    expect.soft(button.height).toBeGreaterThanOrEqual(32);
   }
   const weight = (el: Element) => getComputedStyle(el).boxShadow;
   expect.soft(await share.evaluate(weight)).toBe('none');
@@ -631,8 +631,11 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
   const initial = await heading.elementHandle();
   for (const width of [720, 740, 800, 880, 940]) {
     await page.setViewportSize({ width, height: 768 });
-    for (const control of [files, git, chat, share]) {
+    for (const control of [files, git]) {
       await expect(control.locator('span').first()).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+    }
+    for (const control of [chat, share]) {
+      await expect(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     }
     expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
     await expect(preview).toBeInViewport({ ratio: 0.99 });

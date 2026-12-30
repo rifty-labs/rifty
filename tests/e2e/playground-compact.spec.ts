@@ -221,7 +221,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await expect
     .soft(projectTab.locator('svg'))
     .toHaveCSS('color', 'rgb(91, 215, 155)', { timeout: 600 });
-  const positions = new Map<number, number>();
+  const positions = new Map<number, { left: number; width: number }>();
   const balanced = async (width: number) => {
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
@@ -232,8 +232,10 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const saveBox = await bounds(save);
     const projectName = await bounds(page.locator('.rf-chip'));
     expect.soft(saveBox.left, String(width)).toBeCloseTo(projectName.right, 0);
-    expect.soft(completed.left - saveBox.right, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(completed.left - saveBox.right, String(width)).toBeLessThanOrEqual(20);
+    const process = await bounds(page.locator('.rf-process'));
+    expect.soft(process.left - saveBox.right, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(process.left - saveBox.right, String(width)).toBeLessThanOrEqual(20);
+    expect.soft(completed.left - process.left).toBeGreaterThanOrEqual(8);
     expect.soft(await save.innerText()).toBe('Save as project');
     if (width >= 1024) {
       expect.soft(await control.innerText()).toBe('Run again');
@@ -245,21 +247,22 @@ test('CLI shows the entire report by default and respects a manual console heigh
       .toBe(0);
     const actions = await bounds(page.locator('.rf-header__actions'));
     const run = await bounds(control);
+    const group = await bounds(page.locator('.rf-header__project'));
+    expect.soft(process.right).toBeLessThanOrEqual(group.right);
     expect
-      .soft(Math.abs(actions.left - search.right - (search.left - run.right)), String(width))
+      .soft(Math.abs(actions.left - search.right - (search.left - group.right)), String(width))
       .toBeLessThanOrEqual(2);
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(8);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
     expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
-    // Reserve the same gutters as Split. Project controls can reach the midpoint on laptops.
-    const gap = width < 1024 ? 12 : width < 1236 ? 24 : 32;
+    // CLI and Split leave search in the same column, even without preview controls.
+    const gap = width < 1024 ? 12 : width < 1216 ? 24 : 32;
     expect.soft(search.left - run.right).toBeGreaterThanOrEqual(gap);
-    expect.soft(search.left).toBeLessThanOrEqual(Math.max(width / 2, run.right + gap));
-    // CLI has no view switcher. Search uses the space between process and actions.
-    if (positions.has(width)) expect.soft(search.left).toBe(positions.get(width));
-    positions.set(width, search.left);
-    expect.soft(search.width).toBeGreaterThanOrEqual(Math.min(300, Math.max(160, width - 842)));
+    const position = { left: search.left, width: search.width };
+    if (positions.has(width)) expect.soft(position).toEqual(positions.get(width));
+    positions.set(width, position);
+    expect.soft(search.width).toBeGreaterThanOrEqual(width < 1024 ? 100 : 160);
     expect.soft(search.right).toBeGreaterThan(width / 2);
   };
   for (const width of [941, 1184, 1024]) {
@@ -393,6 +396,8 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   await launcher.getByRole('button', { name: /^Projects/ }).click();
   const toolbar = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
   const start = launcher.getByRole('button', { name: 'New from starter' });
+  const search = page.locator('.rf-cmdbar');
+  const searchBefore = await bounds(search);
   const before = await bounds(start);
   const tile = await bounds(launcher.locator('.rf-scratch__tile'));
   const reset = await bounds(toolbar);
@@ -421,6 +426,7 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   await page.keyboard.press('Enter');
   await expect(launcher).toBeHidden();
   await expect(page.locator('.rf-project-save')).toHaveCount(0);
+  expect.soft(await bounds(search)).toEqual(searchBefore);
 });
 
 test('at 800px a named view switch opens either pane and Split restores both', async ({ page }) => {
@@ -515,25 +521,35 @@ test('unsaved edits never push the browser warning behind the isolation indicato
   }
 });
 
-test('header search stays centred between the project controls and the view switch', async ({
+test('header search stays centred between the project group and the view switch', async ({
   page,
 }) => {
   await bootProjectFiles(page);
   const status = page.locator('.rf-livepill');
   await expect(status).toContainText('LIVE', { timeout: 60_000 });
-  for (const width of [1440, 1280, 1201, 1200, 1184, 1160, 1081]) {
+  const positions = new Map<number, { left: number; width: number }>();
+  for (const width of [1440, 1280, 1201, 1200, 1184, 1160, 1081, 1024]) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
-    const process = await bounds(page.locator('.rf-process'));
+    const process = await bounds(page.locator('.rf-header__project'));
     const controls = await bounds(page.locator('.rf-header__actions'));
     expect
       .soft(Math.abs(bar.left - process.right - (controls.left - bar.right)), String(width))
       .toBeLessThan(2);
+    positions.set(width, { left: bar.left, width: bar.width });
     expect.soft(bar.width).toBeGreaterThanOrEqual(160);
     expect(bar.left - (await bounds(status)).right).toBeGreaterThanOrEqual(6);
     expect(
       (await bounds(page.locator('.rf-header__actions'))).left - bar.right,
     ).toBeGreaterThanOrEqual(6);
+  }
+  await page.locator('[data-action=open-launcher]').click();
+  await page.locator('[data-preset=cli-report]').click();
+  await expect(page.locator('header.rf-header .rf-run')).toBeVisible({ timeout: 60000 });
+  for (const [width, position] of positions) {
+    await page.setViewportSize({ width, height: 768 });
+    const bar = await bounds(page.locator('.rf-cmdbar'));
+    expect.soft({ left: bar.left, width: bar.width }, String(width)).toEqual(position);
   }
 });
 

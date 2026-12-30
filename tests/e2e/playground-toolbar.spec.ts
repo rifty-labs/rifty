@@ -852,15 +852,15 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     const share = (await header.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
     const openChat = (await chat.boundingBox())!;
     expect.soft(share.x - openChat.x - openChat.width).toBeGreaterThanOrEqual(8);
-    const baselines = await page
-      .locator('.rf-cmdbar__hint,.rf-stop > span,.rf-chat-toggle span,.rf-share span')
-      .evaluateAll((labels) =>
-        labels.map((el) => {
-          const range = document.createRange();
-          range.selectNodeContents(el.firstChild!);
-          return range.getBoundingClientRect().bottom;
-        }),
-      );
+    expect.soft(share.width).toBe(openChat.width);
+    expect.soft(openChat.x - box.x - box.width).toBeGreaterThanOrEqual(16);
+    const baselines = await page.locator('.rf-cmdbar__hint,.rf-stop > span').evaluateAll((labels) =>
+      labels.map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild!);
+        return range.getBoundingClientRect().bottom;
+      }),
+    );
     expect.soft(Math.max(...baselines) - Math.min(...baselines)).toBeLessThanOrEqual(1);
     const project = (await header.locator('.rf-current-project').boundingBox())!;
     const process = (await header.locator('.rf-process').boundingBox())!;
@@ -898,7 +898,9 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect.soft(await stop.innerText()).toBe('Stop project');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
-  expect.soft(live.x - saveBefore.x - saveBefore.width).toBeLessThanOrEqual(20);
+  const group = (await header.locator('.rf-process').boundingBox())!;
+  expect.soft(live.x - group.x).toBeGreaterThanOrEqual(8);
+  expect.soft(group.x - saveBefore.x - saveBefore.width).toBeLessThanOrEqual(20);
   expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -989,10 +991,20 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     expect.soft(view.height).toBe(box.height);
     const project = (await page.locator('.rf-chip').boundingBox())!;
     const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
-    const text = (await page.locator('.rf-header .rf-share span').boundingBox())!;
-    expect
-      .soft(share.x + share.width - text.x - text.width, String(width))
-      .toBeGreaterThanOrEqual(8);
+    for (const selector of ['.rf-share', '.rf-chat-toggle']) {
+      const tool = page.locator(`.rf-header ${selector}`);
+      const button = (await tool.boundingBox())!;
+      const label = tool.locator('span');
+      expect.soft(await label.isVisible(), String(width)).toBe(width >= 1216);
+      const ink = await tool.locator(width >= 1216 ? 'span' : 'svg').boundingBox();
+      expect.soft(ink, String(width)).not.toBeNull();
+      if (ink) {
+        expect
+          .soft(button.x + button.width - ink.x - ink.width, String(width))
+          .toBeGreaterThanOrEqual(8);
+        if (width < 1216) expect.soft(ink.x - button.x, String(width)).toBeGreaterThanOrEqual(8);
+      }
+    }
     expect.soft(share.height).toBe(project.height);
     expect.soft((await page.locator('.rf-process').boundingBox())!.height).toBe(project.height);
     expect.soft(box.height).toBe(project.height);

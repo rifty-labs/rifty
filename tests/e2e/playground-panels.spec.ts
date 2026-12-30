@@ -1319,8 +1319,11 @@ test('project controls stay together and leave a clear gap before workspace sear
     await expect(save).toBeVisible({ timeout: 1000 });
     const action = (await save.boundingBox())!;
     expect.soft(action.x).toBeCloseTo(project.x + project.width, 0);
-    expect.soft(live.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
-    expect.soft(live.x - action.x - action.width, String(width)).toBeLessThanOrEqual(24);
+    const process = (await header.locator('.rf-process').boundingBox())!;
+    expect.soft(process.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(process.x - action.x - action.width, String(width)).toBeLessThanOrEqual(20);
+    expect.soft(live.x - process.x).toBeGreaterThanOrEqual(8);
+    expect.soft(process.x + process.width).toBeCloseTo(button.x + button.width, 1);
     expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
     expect.soft(await stop.innerText()).toBe('Stop project');
     const caption = (await stop.locator(':scope > span').boundingBox())!;
@@ -1333,9 +1336,9 @@ test('project controls stay together and leave a clear gap before workspace sear
       const gap = width < 1236 ? 24 : 32;
       expect.soft(search.x - button.x - button.width).toBeGreaterThanOrEqual(gap);
       expect.soft(view.x - search.x - search.width).toBeGreaterThanOrEqual(gap);
-      expect
-        .soft(Math.abs(search.x - button.x - button.width - (view.x - search.x - search.width)))
-        .toBeLessThanOrEqual(1);
+      const group = (await header.locator('.rf-header__project').boundingBox())!;
+      expect.soft(group.x + group.width - button.x - button.width).toBeLessThan(48);
+      expect.soft(group.x + group.width).toBeGreaterThanOrEqual(button.x + button.width);
     }
   }
 });
