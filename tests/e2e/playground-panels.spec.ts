@@ -944,7 +944,9 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
   expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
   expect.soft(revert.y).toBe(primary.y);
   const border = (el: Element) => getComputedStyle(el).borderColor;
-  expect.soft(await discard.evaluate(border)).toBe('rgba(0, 0, 0, 0)');
+  const warningBorder = await discard.evaluate(border);
+  expect.soft(warningBorder).not.toBe('rgba(0, 0, 0, 0)');
+  expect.soft(warningBorder).not.toBe(await stage.evaluate(border));
   expect.soft(await unstage.evaluate(border)).toBe(await stage.evaluate(border));
   expect.soft(await stage.evaluate(border)).not.toBe('rgba(0, 0, 0, 0)');
   const space = [];

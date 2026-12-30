@@ -1163,7 +1163,7 @@ body {
 }
 .rf-scm__action--discard {
   color: #ffb9c3;
-  border-color: #ff889241;
+  border-color: #ff88924d;
   background: #ff889209;
   padding-inline: 4px;
 }
@@ -1295,8 +1295,10 @@ body {
   .rf-scm__action {
     height: 28px;
     font-size: 12px;
-    background: var(--rf-hover-2);
-    border-color: var(--rf-control-line);
+    &:not(.rf-scm__action--discard) {
+      background: var(--rf-hover-2);
+      border-color: var(--rf-control-line);
+    }
     & svg {
       display: none;
     }
@@ -1305,8 +1307,6 @@ body {
     }
   }
   .rf-scm__action--discard {
-    color: #ffb9c3;
-    border-color: transparent;
     background: transparent;
     &:enabled:hover {
       background: var(--rf-err-bg);
