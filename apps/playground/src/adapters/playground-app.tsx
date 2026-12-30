@@ -1780,6 +1780,20 @@ export function App(props: AppProps) {
 
       <Launcher
         open={store.launcherOpen()}
+        notice={
+          <Show when={store.toast()} keyed>
+            {(message) => (
+              <output class="rf-toast" data-tone={message.kind === 'error' ? 'error' : 'success'}>
+                {message.text}
+                <Show when={message.undo}>
+                  <button type="button" class="rf-toast__undo" onClick={undoDelete}>
+                    Undo
+                  </button>
+                </Show>
+              </output>
+            )}
+          </Show>
+        }
         firstRun={firstRun()}
         tab={store.launcherTab()}
         presets={PRESETS}
@@ -1844,18 +1858,6 @@ export function App(props: AppProps) {
               </span>
             </Show>
             {message.message}
-          </output>
-        )}
-      </Show>
-      <Show when={store.toast()} keyed>
-        {(message) => (
-          <output class="rf-toast" data-tone={message.kind === 'error' ? 'error' : 'success'}>
-            {message.text}
-            <Show when={message.undo}>
-              <button type="button" class="rf-toast__undo" onClick={undoDelete}>
-                Undo
-              </button>
-            </Show>
           </output>
         )}
       </Show>

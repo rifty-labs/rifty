@@ -129,12 +129,11 @@ export function EditorTabs(props: {
         <span class="rf-switcher" title={`All ${props.tabs.length} tabs`}>
           <select
             aria-label="Switch editor"
-            value={props.activeId}
             onChange={(e) => props.onSelect(e.currentTarget.value)}
           >
             <For each={props.tabs}>
               {(tab) => (
-                <option value={tab.id} title={tab.path}>
+                <option value={tab.id} selected={tab.id === props.activeId} title={tab.path}>
                   {tabName(tab)}
                 </option>
               )}

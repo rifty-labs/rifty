@@ -1476,3 +1476,99 @@ test('storage and both exports work without the Popover API', async ({ page }) =
   expect((await fromPanel).suggestedFilename()).toMatch(/\.rifty\.json$/);
   await expect(details).toBeHidden();
 });
+
+test('clearing a first-run search from a result restores the search keyboard controls', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const launcher = page.getByTestId('launcher');
+  const search = launcher.getByRole('searchbox');
+  await search.fill('express');
+  await search.press('ArrowDown');
+  await expect(launcher.locator('[data-preset]:focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused({ timeout: 1200 });
+  await page.keyboard.press('ArrowDown');
+  await expect(launcher.locator('[data-preset]:focus')).toHaveCount(1);
+});
+
+test('Undo stays in the project chooser keyboard order after deleting a project', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.getByLabel('Project name', { exact: true }).fill('Keyboard undo');
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const card = launcher.getByRole('button', { name: 'Keyboard undo', exact: true });
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await card.getByRole('button', { name: 'Project actions' }).press('Enter');
+  await launcher.getByRole('button', { name: 'Delete', exact: true }).press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Delete project' })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .press('Enter');
+  await expect(card).toBeHidden();
+  const undo = launcher.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused({ timeout: 1200 });
+  await page.keyboard.press('Tab');
+  const search = launcher.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(undo).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(card).toHaveAttribute('data-active', 'true');
+});
+
+test('the terminal picker follows the active session when an earlier shell closes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  for (let index = 0; index < 3; index++) await add.click();
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  const active = page.getByRole('tab', { name: 'Terminal 2', exact: true });
+  await picker.selectOption({ label: 'Terminal 2' });
+  await expect(active).toHaveAttribute('aria-selected', 'true');
+  const session = await picker.inputValue();
+  await page.getByRole('button', { name: 'Close Terminal 1', exact: true }).press('Enter');
+  await expect(picker.locator('option')).toHaveCount(3);
+  await expect(active).toHaveAttribute('aria-selected', 'true');
+  await expect(picker).toHaveValue(session, { timeout: 1200 });
+  await expect(picker.locator('option:checked')).toHaveText('Terminal 2');
+  await picker.selectOption({ label: 'Terminal 3' });
+  await expect(page.getByRole('tab', { name: 'Terminal 3', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('the editor picker still points to the edited file after a tab is marked dirty', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await page.getByRole('button', { name: 'Show files panel' }).click();
+  await page.getByRole('treeitem', { name: /^README\.md/ }).click();
+  const picker = page.getByRole('combobox', { name: 'Switch editor' });
+  await picker.selectOption({ label: 'workspace.css' });
+  const tab = page.getByRole('tab', { name: 'workspace.css', exact: true });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('/* change */\n');
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(picker.locator('option:checked')).toHaveText('workspace.css', { timeout: 1200 });
+  await picker.selectOption({ label: 'main.js' });
+  await expect(page.getByRole('tab', { name: 'main.js', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});

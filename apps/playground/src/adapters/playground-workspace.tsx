@@ -1,6 +1,6 @@
 import { type JSX, Show, createEffect, onCleanup } from 'solid-js';
 import { Splitter } from '../components/Splitter.tsx';
-import { containTab } from '../components/contain-tab.ts';
+import { containTab, recoverOverlayFocus } from '../components/contain-tab.ts';
 import { Icon } from '../components/icons.tsx';
 import { LAYOUT_BOUNDS, LAYOUT_DEFAULTS, type SidebarView } from '../glue/layout-store.ts';
 import { SidebarRecoveryAffordance } from './playground-sidebar-recovery.tsx';
@@ -153,26 +153,14 @@ export function PlaygroundWorkspace(props: {
     sidebar.querySelector<HTMLElement>('.rf-sidebar__tab[aria-selected="true"]')?.focus();
   }
 
-  function recoverFocus(event: FocusEvent) {
-    if (event.relatedTarget !== null) return;
-    // Stage, rename and menu commands can remove the focused control. Let a
-    // more specific focus handoff (e.g. the renamed row) take precedence.
-    requestAnimationFrame(() => {
-      if (drawerOpen() && document.activeElement === document.body) focusDrawer();
-    });
-  }
-
   createEffect((previous: SidebarView | undefined) => {
     const current = drawerOpen() ? layout.view() : undefined;
     if (current) {
       // A menu can return focus to its row while dismissing on Tab. Check the
       // resulting focus after Solid's delegated row and input handlers.
       document.addEventListener('keydown', drawerKey);
-      document.addEventListener('focusout', recoverFocus);
-      onCleanup(() => {
-        document.removeEventListener('keydown', drawerKey);
-        document.removeEventListener('focusout', recoverFocus);
-      });
+      onCleanup(() => document.removeEventListener('keydown', drawerKey));
+      recoverOverlayFocus(focusDrawer);
     }
     if (current !== previous)
       queueMicrotask(() => {

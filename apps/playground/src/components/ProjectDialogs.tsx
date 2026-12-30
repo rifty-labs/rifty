@@ -48,12 +48,12 @@ export function ProjectDialogs(props: {
                 onCleanup(() => {
                   queueMicrotask(() => {
                     if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-                    // Saving replaces the scratch row, including the button that opened us.
+                    // Save and Delete replace the row that opened the dialog.
                     else if (launcher?.isConnected) {
-                      const saved = launcher.querySelector<HTMLElement>(
-                        '[data-project][data-active=true]',
+                      const target = launcher.querySelector<HTMLElement>(
+                        is('delete') ? '.rf-toast__undo' : '[data-project][data-active=true]',
                       );
-                      (saved ?? launcher.querySelector('input'))?.focus();
+                      (target ?? launcher.querySelector('input'))?.focus();
                     }
                   });
                 });

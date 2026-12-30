@@ -234,13 +234,13 @@ export function BottomPanel(props: {
               <select
                 aria-label="Switch terminal"
                 title={`${runningCount()} running`}
-                value={props.activeSessionId}
                 onChange={(event) => props.onSelectSession(event.currentTarget.value)}
               >
                 <Index each={props.sessions}>
                   {(session) => (
                     <option
                       value={session().id}
+                      selected={session().id === props.activeSessionId}
                       aria-label={session().title}
                       title={sessionDescription(session())}
                       data-running={session().status === 'running'}

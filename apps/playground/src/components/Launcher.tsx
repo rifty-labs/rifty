@@ -1,17 +1,18 @@
 /** One chooser for project management and searchable starters (ADR-0165/0747). */
-import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { type JSX, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { scratchDisplayName, starterAction } from '../glue/project-display-name.ts';
 import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import type { StarterGroup } from '../glue/starter.ts';
 import type { Preset } from '../presets.ts';
 import { ProjectsTab, type RowAction } from './ProjectsTab.tsx';
 import { StartersTab, matchesStarter, starterGroups } from './StartersTab.tsx';
-import { containTab } from './contain-tab.ts';
+import { containTab, recoverOverlayFocus } from './contain-tab.ts';
 import { Icon } from './icons.tsx';
 import { trackListScroll } from './list-scroll.ts';
 
 export function Launcher(props: {
   open: boolean;
+  notice?: JSX.Element;
   firstRun?: boolean;
   tab: 'starters' | 'projects';
   presets: readonly Preset[];
@@ -95,16 +96,20 @@ export function Launcher(props: {
   createEffect(() => {
     if (!props.open) return;
     const previous = document.activeElement;
-    queueMicrotask(() => search?.focus({ preventScroll: true }));
+    const focusSearch = () => search?.focus({ preventScroll: true });
+    queueMicrotask(focusSearch);
+    recoverOverlayFocus(focusSearch);
     onCleanup(() => {
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     });
   });
-  createEffect(() => {
+  createEffect((previousQuery: string | undefined) => {
     props.tab;
-    props.q;
     props.cat;
     list?.scrollTo(0, 0);
+    // Escape can remove the focused result. The next key belongs to search.
+    if (previousQuery && !props.q && props.open && props.firstRun) search?.focus();
+    return props.q;
   });
   function move(e: KeyboardEvent & { currentTarget: HTMLElement }) {
     containTab(e, e.currentTarget);
@@ -134,7 +139,7 @@ export function Launcher(props: {
     else (current === -1 ? rows.at(-1) : (rows[current - 1] ?? search))?.focus();
   }
   return (
-    <Show when={props.open}>
+    <Show when={props.open} fallback={props.notice}>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: backdrop close — the veil is not an interactive control. Keyboard close is the header Close button (a real <button>) + Escape (handled window-level in App, closes dialog → launcher). */}
       <div class="rf-launcher__veil" data-first={props.firstRun} onClick={() => props.onClose()}>
         <Show when={props.firstRun}>
@@ -324,6 +329,7 @@ export function Launcher(props: {
               </button>
             </Show>
           </footer>
+          {props.notice}
         </div>
       </div>
     </Show>
