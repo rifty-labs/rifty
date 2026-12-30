@@ -588,6 +588,14 @@ test('a saved project offers the active workspace export and keeps reset outside
   await expect(archive).toBeEnabled();
   await expect(archive).toHaveAttribute('title', /Download/);
   const menu = launcher.locator('.rf-projects__rowmenu');
+  const replace = menu.getByRole('button', { name: 'Reset to starter…' });
+  const remove = menu.getByRole('button', { name: 'Delete', exact: true });
+  const rule = menu.locator('.rf-rowmenu__divider');
+  expect.soft((await box(archive)).bottom).toBeLessThan((await box(rule)).top);
+  expect.soft((await box(replace)).top).toBeGreaterThan((await box(rule)).bottom);
+  expect.soft((await box(replace)).bottom).toBeLessThanOrEqual((await box(remove)).top);
+  await expect.soft(replace).toHaveCSS('color', 'rgb(255, 206, 132)', { timeout: 600 });
+  await expect.soft(remove).not.toHaveCSS('color', 'rgb(255, 206, 132)', { timeout: 600 });
   const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
   expect((await box(reset)).right).toBeLessThan((await box(menu)).left);
   const liveDownload = page.waitForEvent('download');

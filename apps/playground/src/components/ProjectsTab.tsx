@@ -71,7 +71,7 @@ export function ProjectsTab(props: {
                   <span>
                     {sc.dirty
                       ? 'edited just now · not yet saved'
-                      : 'Save before choosing another starter.'}
+                      : 'Replaced when you choose another starter.'}
                   </span>
                   <Show when={scratchActive()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
@@ -93,6 +93,7 @@ export function ProjectsTab(props: {
                 type="button"
                 title={scratchAction()}
                 class="rf-btn rf-project-open"
+                classList={{ 'rf-btn--lime': scratchActive() }}
                 disabled={props.ownerBlocked}
                 onClick={() => props.onSwitch('scratch')}
               >
@@ -174,7 +175,7 @@ export function ProjectsTab(props: {
                   </Show>
                 </div>
                 <Show when={showReturn()}>
-                  <span class="rf-pcard__return rf-btn rf-project-open">
+                  <span class="rf-pcard__return rf-btn rf-btn--lime rf-project-open">
                     Return to editor <Icon name="corner-down-left" size={15} />
                   </span>
                 </Show>
@@ -246,13 +247,6 @@ export function ProjectsTab(props: {
                     >
                       <Icon name="pencil-to-square" size={13} /> Rename…
                     </button>
-                    <button
-                      type="button"
-                      class="rf-rowmenu__item"
-                      onClick={() => props.onMenuAction(p.id, 'reset')}
-                    >
-                      <Icon name="history" size={15} /> Reset to starter…
-                    </button>
                     <Show
                       when={active()}
                       fallback={
@@ -291,6 +285,13 @@ export function ProjectsTab(props: {
                       </button>
                     </Show>
                     <div class="rf-rowmenu__divider" />
+                    <button
+                      type="button"
+                      class="rf-rowmenu__item rf-rowmenu__item--warn"
+                      onClick={() => props.onMenuAction(p.id, 'reset')}
+                    >
+                      <Icon name="history" size={15} /> Reset to starter…
+                    </button>
                     <button
                       type="button"
                       class="rf-rowmenu__item rf-rowmenu__item--danger"

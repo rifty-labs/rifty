@@ -696,6 +696,13 @@ test('the active saved row has the same direct return action as its scratch', as
   await expect(originalReturn).toBeVisible();
   const paint = (el: Element) => getComputedStyle(el).backgroundColor;
   const primary = await originalReturn.evaluate(paint);
+  expect.soft(primary).toBe('rgb(199, 240, 90)');
+  await expect
+    .soft(picker.locator('.rf-scratch__sub'))
+    .toContainText('Replaced when you choose another starter.', { timeout: 600 });
+  const font = (el: Element) => getComputedStyle(el).fontFamily;
+  const projectFace = await page.locator('.rf-chip__name').evaluate(font);
+  expect.soft(await picker.locator('.rf-scratch__title').evaluate(font)).toBe(projectFace);
   const save = picker.getByRole('button', { name: 'Save as project' });
   await expect.soft(originalReturn.locator('svg')).toBeInViewport({ timeout: 750 });
   await expect(picker.locator('footer')).toContainText('Return to editor');
@@ -715,10 +722,14 @@ test('the active saved row has the same direct return action as its scratch', as
   await expect(picker).toBeHidden();
   await page.locator('[data-action=open-launcher]').click();
   await picker.getByRole('button', { name: /^Projects/ }).click();
-  for (const width of [1280, 800, 720, 651, 510, 480, 390, 320]) {
+  for (const width of [1280, 800, 760, 761, 720, 651, 510, 480, 390, 320]) {
     await page.setViewportSize({ width, height: 740 });
     const left = (await save.boundingBox())!;
     const right = (await originalReturn.boundingBox())!;
+    if (width >= 510) {
+      const detail = (await picker.locator('.rf-scratch__sub').boundingBox())!;
+      expect.soft(detail.height, String(width)).toBeLessThanOrEqual(20);
+    }
     expect.soft(left.height, String(width)).toBe(right.height);
     expect.soft(right.height, String(width)).toBeLessThanOrEqual(34);
     expect.soft(right.y, String(width)).toBe(left.y);
@@ -740,6 +751,7 @@ test('the active saved row has the same direct return action as its scratch', as
   expect.soft(await saved.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await page.setViewportSize({ width: 651, height: 740 });
   const name = saved.getByText('Shared notes', { exact: true });
+  expect.soft(await name.evaluate(font)).toBe(projectFace);
   expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   const port = saved.getByText(/Project files · Port 5174/);
   expect(await port.evaluate((node) => node.offsetHeight)).toBeLessThanOrEqual(20);
