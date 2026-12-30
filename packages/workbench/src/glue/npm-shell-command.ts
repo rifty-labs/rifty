@@ -1,4 +1,4 @@
-import { type NpmContext, npmTreeOptions, savesExact } from './npm-config.ts';
+import { type NpmContext, npmTreeOptions, savesExact, usesPackageLock } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
@@ -470,6 +470,7 @@ export async function executeNpmInstallOperation(
   };
 
   const ignoreScripts = !!config.get('ignore-scripts');
+  const usesLock = usesPackageLock(config, request.ci);
   const npmOptions = npmTreeOptions(config);
   const nothingToInstall =
     !request.ci &&
@@ -546,6 +547,7 @@ export async function executeNpmInstallOperation(
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(usesLock ? {} : { packageLock: false as const }),
       ...(npmOptions ? { npmOptions } : {}),
       ...(deps.packageScripts === undefined
         ? {}
@@ -633,7 +635,7 @@ export async function executeNpmInstallOperation(
           root[section] = sortedDependencies(lockMaps[section]);
         else delete root[section];
       }
-      await writeLockfileIfChanged(deps.vfs, ctx.cwd, result.lockfile);
+      if (usesLock) await writeLockfileIfChanged(deps.vfs, ctx.cwd, result.lockfile);
       // An edited one was not what the tree was made of: the text of then stays its identity.
       if (!edited) packageJsonTextAtInstall = intendedSave;
     }

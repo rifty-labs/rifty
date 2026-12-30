@@ -44,7 +44,7 @@ const READ = new Set([
   // Of no address, it opens nothing.
   '_auth',
   ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
-  'save-exact',
+  ...['save-exact', 'package-lock'],
 ]);
 const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
 /** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
@@ -86,6 +86,10 @@ export function savesExact(config: NpmSettings): boolean {
   return prefix === '';
 }
 
+/** Whether an install reads and writes package-lock.json; `npm ci` reads it whatever `package-lock` says. */
+export const usesPackageLock = (config: NpmSettings, ci = false): boolean =>
+  ci || config.get('package-lock') !== false;
+
 /** What npm leaves out: `buildOmitList` of its `definitions.js`, which the bundle has not. */
 function omitted(config: NpmSettings): readonly string[] {
   const include = [...((config.get('include') as string[] | undefined) ?? [])];
@@ -104,22 +108,18 @@ function omitted(config: NpmSettings): readonly string[] {
  * Of an install: a setting from a file or the environment that npm would act on and rifty's npm does
  * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
  */
-export function refusedInstallSetting(config: NpmSettings, command: string): string | undefined {
+export function refusedInstallSetting(config: NpmSettings): string | undefined {
   const from = (key: string) => {
     const where = config.find(key);
     return where === null || where === 'default' || where === 'cli' ? undefined : where;
   };
   const refuse = (key: string) => {
     const source = config.data.get(from(key)!)?.source;
-    return `npm: setting '${key}' (${source}) not supported (M9 scope)\n`;
+    return `npm: rifty's npm does not do the setting '${key}', set in ${source}\n`;
   };
   const omitBy =
     omitted(config).length > 0 ? ['omit', 'production', 'only', 'optional'].find(from) : undefined;
-  if (omitBy) return refuse(omitBy);
-  // `npm ci` reads and keeps the lock whatever it says.
-  if (command !== 'ci' && config.get('package-lock') === false && from('package-lock'))
-    return refuse('package-lock');
-  return undefined;
+  return omitBy && refuse(omitBy);
 }
 
 /** npm takes no key that does not say whose it is. */

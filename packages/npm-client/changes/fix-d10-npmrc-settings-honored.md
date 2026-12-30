@@ -1,0 +1,1 @@
+- `InstallOptions.packageLock: false` (npm `package-lock=false`): `package-lock.json` is neither read nor written; the tree comes from `node_modules`, as with no lock.

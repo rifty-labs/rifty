@@ -107,6 +107,8 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /** npm `package-lock=false`: package-lock.json is neither read nor written. Not with `frozenLockfile`. */
+  packageLock?: false;
   /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
   npmOptions?: NpmTreeOptions;
   /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
@@ -355,7 +357,8 @@ export async function install(
   const { openProject } = await import('./project-tree.ts');
   const project = openProject(request);
   const isFrozen = opts.frozenLockfile === true;
-  const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  const usesLock = isFrozen || opts.packageLock !== false;
+  const priorLockfile = usesLock ? await readExistingLockfile(opts.vfs, opts.cwd) : null;
   if (isFrozen) await assertFrozenLockfile(opts.vfs, opts.cwd, priorLockfile);
   let existingLockfile = priorLockfile;
 
@@ -694,7 +697,7 @@ export async function install(
     throw error;
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (!isFrozen) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
+  if (!isFrozen && usesLock) await writeLockfileIfChanged(opts.vfs, opts.cwd, saved);
   await changes?.done();
   const installedPackages = preparedPackages.filter(
     ({ relativePath }) => !removed.has(relativePath),

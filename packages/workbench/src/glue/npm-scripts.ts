@@ -263,7 +263,7 @@ async function installProject(
 ): Promise<ShellCommandResult> {
   refuseMember(ctx);
   refuseOtherPackages(ctx, command);
-  const refused = refusedInstallSetting(ctx.config, command);
+  const refused = refusedInstallSetting(ctx.config);
   if (refused) {
     ctx.stderr.write(refused);
     return 1;

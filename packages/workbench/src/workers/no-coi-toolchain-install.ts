@@ -36,7 +36,7 @@ export async function installToolchainPackages(
   let packageJsonText: string | undefined;
   if (npm === undefined) {
     const { projectRegistry } = await import('../glue/npm-registries.ts');
-    const { npmTreeOptions } = await import('../glue/npm-config.ts');
+    const { npmTreeOptions, usesPackageLock } = await import('../glue/npm-config.ts');
     const { npmLog } = await import('../glue/npm-log.ts');
     const { untypedInstall } = await import('../glue/npm-scripts.ts');
     const { cwd } = input;
@@ -49,6 +49,7 @@ export async function installToolchainPackages(
       ...{ vfs, cwd, registry: own, runtimeTier: 'no-coi' },
       onWarning: (line) => npmLog(ctx).warn(`npm warn ${line}`),
       ...(npmOptions && { npmOptions }),
+      ...(!usesPackageLock(ctx.config) && { packageLock: false as const }),
     });
   } else {
     // The project command that parsed the request loaded this module: no request here.
