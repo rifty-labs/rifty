@@ -1,8 +1,8 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
-  the full-width terminal. In Split, crowded tabs use two rows beside
-  labeled preview actions. Compact layouts move Files and Git
+  the full-width terminal. In compact Split, crowded tabs use two rows
+  without moving code or preview actions. Compact layouts move Files and Git
   to the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters

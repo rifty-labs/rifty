@@ -112,6 +112,7 @@ export function ProjectsTab(props: {
             let trigger!: HTMLButtonElement;
             const g = props.glyphFor(p.starter);
             const active = (): boolean => props.activeId === p.id;
+            const showReturn = () => active() && props.inEditor && !props.ownerBlocked;
             return (
               // a11y: the card surface is clickable yet nests its own <button>s (ellipsis menu + row-menu items), so a real <button> would be invalid; role=button + tabindex + keydown is the accessible equivalent (useSemanticElements off for this file, biome.json override — same as FileExplorer/Splitter).
               <div
@@ -122,6 +123,7 @@ export function ProjectsTab(props: {
                 data-switch-disabled={props.ownerBlocked}
                 data-project={p.id}
                 data-active={active()}
+                aria-current={active() ? 'true' : undefined}
                 onClick={() => {
                   if (!props.ownerBlocked) props.onSwitch(p.id);
                 }}
@@ -143,7 +145,7 @@ export function ProjectsTab(props: {
                   <span class="rf-pcard__name" title={p.name}>
                     {searchMatch(p.name, props.query)}
                   </span>
-                  <Show when={active()}>
+                  <Show when={active() && !showReturn()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
                   </Show>
                   <button
@@ -164,7 +166,7 @@ export function ProjectsTab(props: {
                   {searchMatch(g.label, props.query)}
                   {g.port ? ` · Port ${g.port}` : ''}
                 </div>
-                <Show when={active() && props.inEditor && !props.ownerBlocked}>
+                <Show when={showReturn()}>
                   <span class="rf-pcard__return rf-btn rf-btn--outline">Return to editor</span>
                 </Show>
                 <div class="rf-pcard__foot">
@@ -185,7 +187,8 @@ export function ProjectsTab(props: {
                     >
                       <Icon name="database" size={14} /> {storeLabel()}
                     </span>
-                    · {props.storage === 'opfs' ? 'This browser' : 'This session'}
+                    <span aria-hidden="true">·</span>
+                    {props.storage === 'opfs' ? 'This browser' : 'This session'}
                   </span>
                 </div>
                 <Show when={props.menuFor === p.id}>

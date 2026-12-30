@@ -6,6 +6,124 @@ test.beforeEach(({ browserName }) => {
   test.setTimeout(120_000);
 });
 
+test('closing a file keeps the tree, first code line, page and preview actions in place', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const bounds = () =>
+    page
+      .locator(
+        '.rf-sidebar__nav, .rf-editorslot .view-line:first-child, .rf-preview__frame, .rf-preview__chrome > button',
+      )
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { x, y, height } = node.getBoundingClientRect();
+          return [x, y, height];
+        }),
+      );
+  const before = await bounds();
+  expect(before).toHaveLength(6);
+  expect.soft(before[0]![2]).toBeLessThanOrEqual(50);
+  await page.getByRole('button', { name: 'Close workspace.css', exact: true }).click();
+  await expect(page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab')).toHaveCount(3);
+  await expect.poll(bounds, { timeout: 1200 }).toEqual(before);
+});
+
+test('file and shell close marks stay legible and separated from the next file and preview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  await expect(page.getByRole('button', { name: 'Open preview in new tab' })).toBeEnabled({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [620, 720, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 768 });
+    if (width === 1280) await page.getByRole('button', { name: '+chat', exact: true }).click();
+    const marks = await page
+      .locator('.rf-tab__close svg, .rf-terminal-tab__close svg')
+      .evaluateAll((icons) =>
+        icons.map((icon) => {
+          const scale = icon.getBoundingClientRect().width / 24;
+          const path = icon.querySelector('path')!;
+          const rect = path.getBoundingClientRect();
+          const tab = icon.closest('.rf-tab');
+          const next =
+            tab?.nextElementSibling?.querySelector('.rf-file-glyph') ??
+            tab?.closest('.rf-tabsbar')?.querySelector('.rf-tabs__actions');
+          const target = next?.getBoundingClientRect();
+          return {
+            width: rect.width,
+            stroke: Number.parseFloat(getComputedStyle(path).strokeWidth) * scale,
+            gap: target && target.left > rect.right ? target.left - rect.right : null,
+          };
+        }),
+      );
+    expect(marks).toHaveLength(5);
+    for (const mark of marks) {
+      expect.soft(mark.width).toBeGreaterThanOrEqual(8);
+      expect.soft(mark.stroke).toBeGreaterThanOrEqual(1.35);
+      if (mark.gap !== null) expect.soft(mark.gap, String(width)).toBeGreaterThanOrEqual(14);
+    }
+  }
+});
+
+test('widening the compact editor never sends a visible file to the picker', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const last = page.getByRole('tab', { name: 'workspace.css', exact: true });
+  for (const width of [600, 605, 610, 615, 620, 689, 690, 720]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.soft(last, String(width)).toBeInViewport({ ratio: 0.99, timeout: 750 });
+  }
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  expect((await page.getByTestId('editor').boundingBox())!.height).toBeGreaterThanOrEqual(430);
+});
+
+test('the saved row marks the current project once and separates storage from the scope', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await page.locator('[data-action=open-launcher]').click();
+  const launcher = page.getByTestId('launcher');
+  await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByRole('button', { name: 'Save as project' }).click();
+  await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const current = launcher.locator('.rf-pcard[data-active=true]');
+  await expect(current.getByText('Return to editor')).toBeVisible({ timeout: 60_000 });
+  await expect.soft(current).toHaveAttribute('aria-current', 'true', { timeout: 750 });
+  await expect.soft(current.getByText('ACTIVE', { exact: true })).toBeHidden({ timeout: 750 });
+  const location = current.locator('.rf-pcard__location');
+  await expect(location).toContainText('This browser');
+  const spacing = await location.evaluate((node) => {
+    const box = (part: string) => {
+      const words = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) {
+        const text = words.currentNode;
+        const offset = text.textContent!.indexOf(part);
+        if (offset < 0) continue;
+        const range = document.createRange();
+        range.setStart(text, offset);
+        range.setEnd(text, offset + part.length);
+        return range.getBoundingClientRect();
+      }
+      throw new Error(`Missing ${part}`);
+    };
+    const mark = box('·');
+    return [mark.left - box('OPFS').right, box('This browser').left - mark.right];
+  });
+  expect(spacing[0]).toBeGreaterThanOrEqual(4);
+  expect(spacing[0]).toBeCloseTo(spacing[1]!, 0);
+});
+
 test('compact Split lines up two rows of file tabs with the address and preview actions', async ({
   page,
 }) => {

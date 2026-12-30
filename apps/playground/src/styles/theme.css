@@ -1,5 +1,6 @@
 /* Rifty workbench, ADR-0747. */
 @import "./workspace.css";
+@import "./pane-headers.css";
 @import "./console-tabs.css";
 
 @font-face {
@@ -124,7 +125,7 @@
   --rf-pad: 0px;
   --rf-header-h: 56px;
   --rf-status-h: 30px;
-  --rf-tabbar-h: 44px;
+  --rf-tabbar-h: 49px;
   --rf-consolehead-h: 40px;
 
   --rf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -598,7 +599,6 @@ body {
   }
 }
 .rf-header[data-tools="true"] + .rf-shell {
-  --rf-tabbar-h: 40px;
   --rf-consolehead-h: 36px;
 }
 .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
@@ -606,12 +606,12 @@ body {
 }
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
-    --rf-header-h: 76px;
+    --rf-header-h: 71px;
     --rf-status-h: 28px;
   }
   .rf-header[data-tools="true"] {
-    padding: 2px 12px;
-    gap: 2px 8px;
+    padding: 1px 12px;
+    gap: 1px 8px;
     grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 480px, 324px) minmax(0, 1fr);
   }
   .rf-header .rf-header__actions {
