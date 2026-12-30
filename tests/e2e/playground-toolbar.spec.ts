@@ -1162,8 +1162,9 @@ test('the direct Export action leaves the storage menu in place', async ({ page 
   const direct = (await action.boundingBox())!;
   await badge.click();
   const info = page.getByRole('region', { name: 'Browser details' });
-  await expect(info.getByRole('button', { name: 'Export archive' })).toBeHidden();
-  await expect(action).toBeEnabled();
+  await expect(info.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+  await expect(action).toBeHidden();
+  expect(await badge.boundingBox()).toEqual(stored);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop project process', exact: true }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {

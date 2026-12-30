@@ -1122,8 +1122,12 @@ test('export and storage are keyboard accessible while running and after stop', 
   await expect.soft(badge).toBeFocused({ timeout: 500 });
   await badge.press('Enter');
   await page.keyboard.press('Tab');
+  const menuExport = footer.getByRole('button', { name: 'Export archive', exact: true });
+  await expect(menuExport).toBeFocused();
+  await expect(menuExport).toBeEnabled();
+  await expect(archive).toBeHidden();
+  await page.keyboard.press('Tab');
   await expect(footer.getByText('Browser capabilities', { exact: true })).toBeFocused();
-  await expect(archive).toBeEnabled();
   await expect(footer.getByRole('button', { name: 'Import archive' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(badge).toBeFocused();

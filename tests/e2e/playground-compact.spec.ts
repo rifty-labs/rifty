@@ -1034,7 +1034,8 @@ test('the tablet footer keeps navigation, export and storage on one line', async
     await expect.soft(archive).toHaveAccessibleDescription(/download/i, { timeout: 500 });
     await expect.soft(storage).toHaveAccessibleDescription(/import/i, { timeout: 500 });
     const button = await bounds(archive);
-    expect.soft(button.width).toBeGreaterThanOrEqual(28);
+    expect.soft(await archive.innerText(), String(width)).toBe('Export');
+    expect.soft(button.width).toBeGreaterThanOrEqual(44);
     expect.soft(button.height).toBeGreaterThanOrEqual(28);
     expect.soft(button.left - (await bounds(views)).right).toBeGreaterThanOrEqual(8);
     expect.soft((await bounds(storage)).left).toBeCloseTo(button.right, 0);
@@ -1044,12 +1045,12 @@ test('the tablet footer keeps navigation, export and storage on one line', async
     await storage.press('Enter');
     await expect(details).toBeInViewport({ ratio: 0.99 });
     await expect(details).toContainText(/Git history/);
-    await expect(details.getByRole('button', { name: /Export/ })).toBeHidden({ timeout: 700 });
-    await expect(archive).toBeEnabled();
+    await expect(archive).toBeHidden();
+    await expect(details.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+    await expect(details.getByRole('button', { name: 'Import archive' })).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(storage).toBeFocused();
   }
-  await storage.click();
   await storage.press('Shift+Tab');
   await expect(archive).toBeFocused();
   await expect(archive).toBeEnabled({ timeout: 30000 });
@@ -1090,7 +1091,10 @@ test('storage explains archive contents at every width, including beside a toast
     const download = bar.getByRole('button', { name: /^Export/ });
     await expect(download).toHaveCount(1, { timeout: 700 });
     await expect(download).toBeEnabled();
-    expect.soft(await download.evaluate((el) => !!el.closest('[popover]'))).toBe(width < 600);
+    await expect(shortcut).toBeHidden();
+    await expect(panel.getByRole('button', { name: 'Export archive' })).toBeInViewport({
+      ratio: 0.99,
+    });
     const restore = panel.getByRole('button', { name: 'Import archive', exact: true });
     await expect.soft(restore).toBeDisabled({ timeout: 500 });
     await expect
@@ -1105,8 +1109,10 @@ test('storage explains archive contents at every width, including beside a toast
     expect.soft(hint.top - target.bottom).toBeGreaterThanOrEqual(3);
     expect.soft(hint.top - target.bottom).toBeLessThanOrEqual(8);
     expect.soft(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    // Pointerdown outside the popover dismisses it, including Playwright's trial click.
-    if (width < 600) await download.click({ trial: true });
+    const copy = await bounds(download);
+    expect.soft(copy.top).toBe(target.top);
+    expect.soft(target.left - copy.right).toBeGreaterThanOrEqual(8);
+    await download.click({ trial: true });
     await page.keyboard.press('Escape');
     await expect(badge).toBeFocused();
     await expect(panel).toBeHidden();

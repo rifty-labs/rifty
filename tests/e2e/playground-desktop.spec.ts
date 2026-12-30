@@ -757,7 +757,7 @@ test('the status bar explains storage and live export, including narrow screens'
     .toHaveAttribute('title', /Download/, { timeout: 700 });
   await bar.locator('[data-storage-badge]').click();
   await expect(bar.getByRole('button', { name: /^Export/ })).toHaveCount(1, { timeout: 700 });
-  await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: 'Export archive', exact: true })).toBeEnabled();
   await expect(bar.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(

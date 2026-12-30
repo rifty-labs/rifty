@@ -2945,8 +2945,15 @@ button.rf-status__item:disabled {
     padding-inline: 8px;
     border-radius: 0 var(--rf-r-xs) var(--rf-r-xs) 0;
   }
-  .rf-browser-details__export {
-    display: none;
+  /* The expanded storage controls own both actions. Keep the trigger still. */
+  .rf-status__info:has(:popover-open) .rf-status__export {
+    visibility: hidden;
+  }
+  .rf-status__badge:has(+ :popover-open) {
+    border-radius: var(--rf-r-xs);
+    &::before {
+      content: none;
+    }
   }
   @container (width < 380px) {
     .rf-status__archive,
@@ -2955,7 +2962,7 @@ button.rf-status__item:disabled {
     }
   }
   @container (width < 260px) {
-    .rf-status__export span {
+    .rf-status__export svg {
       display: none;
     }
   }
@@ -2977,7 +2984,7 @@ button.rf-status__item:disabled {
     }
   }
   @container (width < 420px) {
-    .rf-status__unsaved ~ .rf-status__export span {
+    .rf-status__unsaved ~ .rf-status__export svg {
       display: none;
     }
   }
@@ -3029,6 +3036,8 @@ button.rf-status__item:disabled {
   @container (width < 272px) {
     .rf-status__unsaved ~ .rf-status__badge {
       font-size: 12px;
+      gap: 4px;
+      padding-inline: 5px 0;
     }
     .rf-status__unsaved ~ .rf-status__badge svg {
       display: none;
