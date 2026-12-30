@@ -4,7 +4,11 @@ import {
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
+  type SocketRef,
+  answeredAddress,
   browserGlobals,
+  corsProxyAddress,
+  corsProxyHint,
   exchangeOver,
   isLoopbackUrl,
   primordials,
@@ -319,6 +323,7 @@ function noAnswer(
   url: URL,
   asked: { redirect: string; integrity: string } | undefined,
   owner: (run: () => void) => void,
+  proxied?: string,
 ): Error {
   if (!/^https?:$/.test(url.protocol)) return new Error(NO_SITE[url.protocol] ?? 'unknown scheme');
   const mixed =
@@ -329,7 +334,10 @@ function noAnswer(
     asked && (asked.redirect === 'error' || asked.integrity)
       ? ", or its answer is not what the request's `redirect` or `integrity` lets through"
       : '';
-  const why = `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which`;
+  const hint = corsProxyHint(url);
+  const why = proxied
+    ? `no answer for ${url.origin} came through the host's proxy (\`corsProxy\`)${own}; the browser does not say why`
+    : `no answer from ${url.origin} can be read here: usually it, or where it redirects, does not allow this request from other sites (CORS), or cannot be reached${mixed}${own}; the browser does not say which${hint && `; ${hint}`}`;
   owner(() => warnOnce(`no answer ${url.origin}`, `fetch: ${why}`, 'RIFTY_FETCH_FAILED'));
   return new Error(why);
 }
@@ -370,7 +378,8 @@ export function createGuestFetch(
       return loopbackFetch(requestObject, undefined, over);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(url, request.headersList.entriesList);
-    const referrer = transportReferrer(request);
+    const proxied = corsProxyAddress(url, request.method, headers);
+    const referrer = proxied ? '' : transportReferrer(request);
     return holdNetwork(async (release, holdRead, end, owner) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
@@ -380,7 +389,7 @@ export function createGuestFetch(
       if (request.keepalive && body !== undefined && body.byteLength > 65536) {
         throw new NotImplementedError('fetch.keepalive');
       }
-      const response = await nativeFetch(url.href, {
+      const response = await nativeFetch(proxied ?? url.href, {
         method: request.method,
         headers,
         body,
@@ -398,10 +407,14 @@ export function createGuestFetch(
         // An abort rejects with the caller's reason, whatever it is.
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
         throw refused
-          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })
+          ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner, proxied) })
           : error;
       });
-      return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
+      return responseFromHost(response, url, signal, classes, release, {
+        processEnd: end,
+        holdRead,
+        proxied: proxied !== undefined,
+      });
     }, requestObject);
   };
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
@@ -411,6 +424,24 @@ export function createGuestFetch(
 // Only the Request owns Undici's controller strongly. Even the upload producer can
 // disappear during a stalled read, leaving no other root for the abort listener.
 const activeRequests = new (primordials.SafeSet as SetConstructor)<Request>();
+
+/** `socket.unref()` lets the process end before the answer, `ref()` waits for it again. */
+function holdWhileRefed(socket: SocketRef | undefined, hold: () => () => void): () => void {
+  let release: (() => void) | undefined = !socket || socket.refed ? hold() : undefined;
+  let over = false;
+  const drop = (): void => {
+    release?.();
+    release = undefined;
+  };
+  socket?.follow(() => {
+    if (!socket.refed) drop();
+    else if (!over) release ??= hold();
+  });
+  return () => {
+    over = true;
+    drop();
+  };
+}
 
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
 function holdNetwork(
@@ -422,13 +453,17 @@ function holdNetwork(
     owner: (run: () => void) => void,
   ) => Promise<Response>,
   request?: Request,
-  lifetime?: 'socket',
+  lifetime?: 'socket' | SocketRef,
 ): Promise<Response> {
   assertGuestAlive();
-  let child = lifetime ? undefined : sameRealmCallbacks();
-  const root = !lifetime && !child;
+  const own = lifetime === 'socket';
+  const socket = own ? undefined : lifetime;
+  let child = own ? undefined : sameRealmCallbacks();
+  const root = !own && !child;
   const end = child?.end;
-  if (root) ref('TCPSocketWrap');
+  const letGo = root
+    ? holdWhileRefed(socket, () => holdHostIo(undefined, 'TCPSocketWrap'))
+    : undefined;
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
   const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
@@ -441,7 +476,7 @@ function holdNetwork(
       end?.removeEventListener('abort', release);
       headers?.();
       child = undefined;
-      if (root) unref('TCPSocketWrap');
+      letGo?.();
     }
   };
   end?.addEventListener('abort', release, { once: true });
@@ -470,12 +505,21 @@ function responseFromHost(
   signal: AbortSignal,
   classes: FetchClasses,
   release: () => void,
-  type: 'basic' | 'cors' = 'basic',
-  processEnd?: AbortSignal,
-  holdRead?: HoldRead,
+  {
+    type = 'basic',
+    processEnd,
+    holdRead,
+    proxied,
+  }: {
+    readonly type?: 'basic' | 'cors';
+    readonly processEnd?: AbortSignal | undefined;
+    readonly holdRead?: HoldRead | undefined;
+    readonly proxied?: boolean;
+  },
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
+  const answered = new URL(proxied ? answeredAddress(response) : response.url);
   const stream =
     response.body === null
       ? null
@@ -486,7 +530,7 @@ function responseFromHost(
       type,
       status: response.status,
       statusText: response.statusText,
-      urlList: response.redirected ? [url, new URL(response.url)] : [new URL(response.url)],
+      urlList: response.redirected ? [url, answered] : [answered],
       headersList: classes.getHeadersList(new classes.Headers(response.headers)),
       body: stream === null ? null : { stream, source: null, length: null },
     }),
@@ -517,14 +561,14 @@ export function createNodeNetworkFetch(
           ? {
               ...asked,
               headers: outsideHeaders(
-                lifetime ? 'net.Socket' : 'http.request',
+                lifetime === 'socket' ? 'net.Socket' : 'http.request',
                 new URL(url),
                 headerPairs(asked.headers),
               ),
             }
           : asked;
         // A socket (net, `http/socket.ts`) owns both the loop ref and the exchange abort controller.
-        const end = lifetime ? undefined : commandHttpEnd();
+        const end = lifetime === 'socket' ? undefined : commandHttpEnd();
         const receive = (response: Response, finish: () => void) =>
           responseFromHost(
             response,
@@ -532,9 +576,11 @@ export function createNodeNetworkFetch(
             init.signal ?? new AbortController().signal,
             classes,
             finish,
-            response.type === 'cors' ? 'cors' : 'basic',
-            end ?? childEnd,
-            holdRead,
+            {
+              type: response.type === 'cors' ? 'cors' : 'basic',
+              processEnd: end ?? childEnd,
+              holdRead,
+            },
           );
         if (!end) return receive(await send(url, init), release);
         const controller = new AbortController();

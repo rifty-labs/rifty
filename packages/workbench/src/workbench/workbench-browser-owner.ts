@@ -536,6 +536,7 @@ export function startBrowserWorkspaceOwner(
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
     ...(npmImageUrl && { npmImageUrl, npmImageMode: input.npmImageMode }),
+    ...(input.corsProxy && { corsProxy: input.corsProxy }),
     ...(input.maxCpus && { maxCpus: input.maxCpus }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),

@@ -1,0 +1,1 @@
+- `fetch` to a site the host lists goes through its `corsProxy` (ADR-0742); the refusal of a site without CORS names the option.

@@ -1,0 +1,1 @@
+- `installCorsProxy`, `corsProxyAddress`, `answeredAddress`, `throughCorsProxy`: the host's proxy for sites without CORS (ADR-0742).

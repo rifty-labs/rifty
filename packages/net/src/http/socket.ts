@@ -98,7 +98,6 @@ export class Socket extends ClientSocket {
   #remote: ConnectionEnds | undefined;
   #closed: (() => void) | undefined;
   #over = false;
-  #refed = true;
   #held = false;
   /** The program looks the name up: what that waits for holds the process, not this. */
   #asks = false;
@@ -328,7 +327,7 @@ export class Socket extends ClientSocket {
       channel,
       tcp: this.#ends !== undefined,
       frame: asyncContext.c,
-      refed: () => this.#refed,
+      refed: () => this.refed,
       activity: () => this.activity(),
       retire: () => {
         this.#over = true;
@@ -527,7 +526,7 @@ export class Socket extends ClientSocket {
   /** As libuv's connect request: past `unref()` too. A pipe holds the process itself. */
   #hold(): void {
     const holds =
-      (this.#refed || this.connecting) &&
+      (this.refed || this.connecting) &&
       this.#peer !== undefined &&
       !this.#asks &&
       !this.#pipe &&
@@ -540,14 +539,14 @@ export class Socket extends ClientSocket {
     else this.#loop?.unref(kind);
   }
 
-  ref(): this {
-    this.#refed = true;
+  override ref(): this {
+    super.ref();
     this.#hold();
     return this;
   }
 
-  unref(): this {
-    this.#refed = false;
+  override unref(): this {
+    super.unref();
     this.#hold();
     return this;
   }
@@ -786,7 +785,7 @@ export class Socket extends ClientSocket {
         return askHandler(this.#server.handler, sent);
       }
       await this.#still(port);
-      return askPort(port, asked, sent, () => this.#refed);
+      return askPort(port, asked, sent, this);
     }
     const body = request.body && (await wholeBody(request.body, signal));
     const headers = request.headers as [string, string][];

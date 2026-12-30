@@ -101,8 +101,15 @@ export function createHostResponse(body: BodyInit, init?: ResponseInit) {
 /** Browser resource I/O, independent of the guest's Node Fetch globals. */
 export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
+/** `net.Socket.ref()`/`unref()` for whoever holds the loop for the socket's request. */
+export interface SocketRef {
+  readonly refed: boolean;
+  /** `change`: called after each `ref()` and `unref()`; one at a time, the last given. */
+  follow(change: () => void): void;
+}
 export interface NodeNetworkFetch {
-  (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  /** `lifetime`: `'socket'` holds the loop itself; a request's socket says whether the request does. */
+  (url: string, init: RequestInit, lifetime?: 'socket' | SocketRef): Promise<Response>;
   /** Tells the program which headers of its WebSocket upgrade stay behind. */
   readonly upgradeHeaders?: (url: string, headers: Readonly<Record<string, string>>) => void;
   readonly loop?: {
@@ -177,7 +184,7 @@ export async function wholeBody(body: BodyInit, signal?: AbortSignal | null): Pr
 export function fetchNodeNetwork(
   url: string,
   init: RequestInit,
-  lifetime?: 'socket',
+  lifetime?: 'socket' | SocketRef,
 ): Promise<Response> {
   const transport = nodeNetwork();
   return transport === undefined

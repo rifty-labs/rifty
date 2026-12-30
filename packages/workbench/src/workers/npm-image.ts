@@ -7,8 +7,8 @@ import { sha256Identity } from '../glue/dep-snapshot.ts';
 import { readonlyMount } from './readonly-mount.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
-const decodedSize = 13_103_076;
-const digest = 'sha256:08b18c5648d656964ecdab01a848ba21200a9f15c936821d5953719c8720dc46';
+const decodedSize = 13_103_108;
+const digest = 'sha256:eafa76e3812447d6933af80d800417eee8b9722d045a005636fd251d85297a5f';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';

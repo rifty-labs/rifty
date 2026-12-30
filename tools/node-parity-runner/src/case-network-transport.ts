@@ -11,9 +11,9 @@ export function installCaseNetworkTransport(): () => void {
   if (Object.hasOwn(realmRecord, NODE_NETWORK_FETCH)) return () => {};
   const hostFetch = globalThis.fetch.bind(globalThis);
   let transport: NodeNetworkFetch | undefined;
-  const value: NodeNetworkFetch = (url, init) => {
+  const value: NodeNetworkFetch = (...asked) => {
     transport ??= createNodeNetworkTransport(hostFetch);
-    return transport(url, init);
+    return transport(...asked);
   };
   Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, { configurable: true, value });
   return () => Reflect.deleteProperty(realmRecord, NODE_NETWORK_FETCH);

@@ -222,6 +222,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0737 | A no-COI child gets its owner's answers by a private file |
 | 0739 | TLS between a project's programs, and to its pages, is Node's own over OpenSSL |
 | 0740 | A page hears its previews' servers through a small Worker |
+| 0742 | A host names one proxy for the sites that let no page read them |
 
 ### service-worker
 

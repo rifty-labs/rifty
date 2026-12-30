@@ -1,7 +1,7 @@
 /** What isomorphic-git's `fetch` writes, so that a repository stays whole where it breaks off. */
 import git, { type FetchResult, type FsClient } from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
-import { isGitNotFound } from './errors.ts';
+import { brokenOff, cutPack, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
@@ -74,7 +74,9 @@ export async function fetchWhole(
     },
   };
   const to = { promises: Object.assign(Object.create(inner), own) } as unknown as FsClient;
-  const result = await git.fetch({ ...args, remote: remote ?? nowhere, fs: to, dir });
+  const result = await git
+    .fetch({ ...args, remote: remote ?? nowhere, fs: to, dir })
+    .catch(cutPack);
 
   const cache = {};
   const here = async (oid: string) => {
@@ -121,9 +123,6 @@ const isHere = (repo: Repo, oid: string, cache = {}): Promise<boolean> =>
       return false;
     },
   );
-
-const brokenOff = () =>
-  new Error('fetch-pack: unexpected disconnect while reading sideband packet');
 
 /** A pack ends with the SHA-1 of all before. */
 async function isWholePack(pack: Uint8Array): Promise<boolean> {

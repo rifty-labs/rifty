@@ -1,0 +1,1 @@
+- `toolchain.corsProxy: { url, origins }`: programs, git and the original npm reach the listed `https:` sites, which let no page read them (GitHub's archives and git), through the host's own proxy. Off by default; reads only, without logins (ADR-0742).

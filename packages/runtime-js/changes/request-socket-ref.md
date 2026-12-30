@@ -1,0 +1,1 @@
+- A `node:http` request to the outside holds the process only while its socket is `ref()`ed.

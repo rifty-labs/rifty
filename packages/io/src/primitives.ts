@@ -83,6 +83,14 @@ export {
   takePort,
 } from './port-table.ts';
 export {
+  answeredAddress,
+  corsProxyAddress,
+  corsProxyHint,
+  installCorsProxy,
+  throughCorsProxy,
+  type CorsProxy,
+} from './cors-proxy.ts';
+export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
   bindHostFetch,
@@ -93,6 +101,7 @@ export {
   fetchNodeNetwork,
   nodeNetwork,
   type NodeNetworkFetch,
+  type SocketRef,
   uploadingFetch,
   wholeBody,
 } from './host-fetch.ts';

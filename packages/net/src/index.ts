@@ -1,4 +1,5 @@
 export { isLoopbackHost } from '@riftydev/io';
+export { corsProxyOption } from './http/cors-proxy-option.ts';
 export { connectedRegistry, installHttpRegistry, registryOrigin } from './http/registry-route.ts';
 export {
   default as net,
