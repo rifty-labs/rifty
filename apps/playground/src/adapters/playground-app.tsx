@@ -532,6 +532,7 @@ export function App(props: AppProps) {
       },
       (error: unknown) => {
         releaseBoot?.();
+        if (run.stoppedDuringStartup(error)) return;
         flashSessionError(project, run.id, `Project start failed: ${errorMessage(error)}`);
       },
     );
@@ -549,8 +550,7 @@ export function App(props: AppProps) {
 
   const primaryTab = () => sessions().find((tab) => tab.id === bound()?.terminal.projectTabId());
   // A published server can outlive failed readiness. Only the primary run is ours to stop.
-  const showStop = () =>
-    runState() !== 'stopped' && effectiveRunState() === 'running' && !projectBusy() && !isCli();
+  const showStop = () => runState() !== 'stopped' && !projectBusy() && !isCli();
   const showRun = () => !!primaryTab() && effectiveRunState() === 'stopped' && !projectBusy();
   const cannotRun = () =>
     !showRun() || projectAdmissionBlocked() || primaryTab()?.status !== 'idle';

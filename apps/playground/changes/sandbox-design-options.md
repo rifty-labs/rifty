@@ -17,14 +17,15 @@
   workspace. Open browser storage for both archive actions and storage details.
   From 600 px Export also has a shortcut beside storage. Search for Export archive or its former name,
   Download workspace archive.
-- Stop keeps the project's terminal for Run again. Closing a busy terminal
+- Stop works during startup and keeps the project's terminal for Run again.
+  Closing a busy terminal
   stops its command and asks for confirmation on touchscreens. Wider tabs
   show the command or exit code beside the name. Move between tabs with
   arrow keys or choose from the session list. CLI projects open with a
   taller terminal.
 - See the focused pane and selected tab separately. Use the tab picker for
-  overflow and Reveal for folded paths. Git shows the next commit step
-  and asks before discarding changes.
+  overflow and Reveal for folded paths. Git keeps paths in directory order
+  when staging, shows the next commit step and asks before discarding changes.
 - Chat offers model setup on first use. Draft several connections and
   apply them together. Typing a model ID that starts with another model's
   ID keeps editing the correct row. On small screens, switch to code,

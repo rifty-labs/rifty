@@ -902,7 +902,12 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   expect.soft(outcome.x - label.x - label.width).toBeGreaterThanOrEqual(6);
   expect.soft(tab.y + tab.height - outcome.y - outcome.height).toBeGreaterThanOrEqual(7);
   const project = (await close.locator('..').boundingBox())!;
-  expect.soft(Math.abs(project.width - tab.width)).toBeLessThanOrEqual(18);
+  // The slot stays fixed. Only sessions with a result need space for its text.
+  expect.soft(project.x).toBe(tab.x);
+  expect.soft(project.width).toBeLessThanOrEqual(118);
+  expect.soft(tab.width).toBeGreaterThanOrEqual(156);
+  const switcher = (await picker.boundingBox())!;
+  expect.soft(switcher.x - tab.x - tab.width).toBeGreaterThanOrEqual(8);
   expect.soft(await done.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await expect.soft(done).toHaveCSS('font-size', '12.5px', { timeout: 700 });
   await expect.soft(done).toHaveText('Exit 0', { useInnerText: true, timeout: 800 });
@@ -947,6 +952,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
   await expect(close.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect(picker).toBeHidden();
+  expect.soft((await close.locator('..').boundingBox())!.width).toBe(project.width);
   expect
     .soft((await close.boundingBox())!.y)
     .toBeLessThan(
@@ -965,6 +971,8 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(done).toHaveAttribute('data-ok', 'false');
   await picker.selectOption({ label: 'Project' });
   await expect(close).toBeInViewport({ ratio: 0.99 });
+  expect.soft(await picker.boundingBox()).toEqual(switcher);
+  expect.soft((await close.locator('..').boundingBox())!.width).toBe(project.width);
   await expect(completedTab).toHaveAttribute('aria-selected', 'false');
   await expect(picker.getByRole('option').last()).toHaveAttribute('title', 'node · Exit 7');
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
@@ -1025,6 +1033,39 @@ test('the compact preview link and laptop layout leave space for the editor tabs
       .toBeGreaterThanOrEqual(500);
     await expect.soft(last).toBeInViewport({ ratio: 0.99, timeout: 1000 });
   }
+});
+
+test('Stop during startup cancels the project without reporting a failed start', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const live = page.locator('.rf-preview__status[data-phase=live]');
+  await expect(live).toBeAttached({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Stop project process' }).click();
+  const run = page.getByRole('button', { name: 'Run again', exact: true });
+  await expect(run).toBeEnabled();
+  // Take the first starting frame, even if the server is ready by the next paint.
+  const stopped = await run.evaluate(
+    (button) =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!document.querySelector('.rf-livepill[data-state="starting"]')) return;
+          observer.disconnect();
+          const stop = document.querySelector<HTMLButtonElement>('.rf-header .rf-stop');
+          stop?.click();
+          resolve(!!stop && !stop.disabled);
+        });
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        (button as HTMLButtonElement).click();
+      }),
+  );
+  expect(stopped).toBe(true);
+  await expect(run).toBeEnabled({ timeout: 30000 });
+  await expect(page.locator('.rf-toast[data-tone=error]')).toHaveCount(0, { timeout: 500 });
+  await run.click();
+  await expect(live).toBeAttached({ timeout: 60000 });
+  await expect(page.getByRole('tab', { name: 'Project', exact: true })).toHaveCount(1);
 });
 
 test('resizing during a project stop leaves the terminal ready for another run', async ({

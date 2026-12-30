@@ -7,6 +7,7 @@ import type {
 import {
   ClosedHandleError,
   type ProjectRun,
+  ProjectRunExitedBeforeReadyError,
   type ProjectSession,
   type ProjectTerminal,
   type ProjectTerminalRun,
@@ -54,6 +55,7 @@ interface UiTerminal {
 
 export interface PlaygroundProjectRunUi {
   readonly id: string;
+  stoppedDuringStartup(error: unknown): boolean;
   readonly ready: Promise<unknown>;
   readonly exited: Promise<ProcessExit>;
 }
@@ -121,7 +123,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
   let activeId = '';
   let disposed = false;
   let disposePromise: Promise<void> | null = null;
-  let primaryRun: ProjectRun<unknown> | null = null;
+  let primaryRun: { run: ProjectRun<unknown>; stopRequested: boolean } | null = null;
   let primaryId = '';
 
   const snapshot = (terminal: UiTerminal): TerminalSessionSnapshot => {
@@ -272,8 +274,9 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       assertOpen();
       const previous = terminals.get(primaryId);
       if (previous?.activeRun) throw new Error(`Terminal ${primaryId} is busy`);
-      const run: ProjectRun<unknown> = session.run();
-      primaryRun = run;
+      const run = session.run();
+      const primary = { run, stopRequested: false };
+      primaryRun = primary;
       const initialOutput =
         lifecycle?.kind === 'node-cli' ? `cli: running ${lifecycle.displayName}\n` : '';
       // A session reuses its primary terminal across runs. Keep its writer and scrollback.
@@ -291,12 +294,26 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       publish();
       const exited = settle(state, run, run.exited, lifecycle);
       void exited.catch(() => {});
-      return Object.freeze({ id: state.id, ready: run.ready, exited });
+      return Object.freeze({
+        id: state.id,
+        ready: run.ready,
+        exited,
+        stoppedDuringStartup(error: unknown) {
+          // Before admission Stop closes the handle. After admission it ends the process.
+          return (
+            primary.stopRequested &&
+            (error instanceof ClosedHandleError ||
+              error instanceof ProjectRunExitedBeforeReadyError)
+          );
+        },
+      });
     },
 
     stopProject() {
       assertOpen();
-      return primaryRun === null ? Promise.resolve(undefined) : primaryRun.stop();
+      if (!primaryRun) return Promise.resolve(undefined);
+      primaryRun.stopRequested = true;
+      return primaryRun.run.stop();
     },
 
     createSession(title, terminal) {

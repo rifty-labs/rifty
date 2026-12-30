@@ -21,8 +21,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   like its icon in the tree. Keep Close visible on the active document and
   on touchscreens. A mouse or keyboard reveals it on inactive files and
   busy terminals without moving the tab. Offer a list when tabs overflow.
-- A cut in the lime diamond forms a prompt. Inter for controls, project names
-  and file tabs, JetBrains Mono for code and terminal. Cascadia Mono supplies
+- A cut in the lime diamond forms a prompt. Inter for controls and file tabs,
+  JetBrains Mono for project names, code and terminal. Cascadia Mono supplies
   single-cell symbols. All fonts are local. Use a lime underline for selected
   tabs, neutral fill for active views and a light outline for keyboard focus.
   Supersedes ADR-0140 for chrome only.
@@ -52,12 +52,17 @@ with chat open. The terminal shortened the page even when only code needed more 
 - Keep Save beside the scratch name before and after editing. Search names
   projects, files and commands as space allows between project and run
   controls. Label Save from 600 px and Chat and Share from 720 px.
-- Stop keeps the primary terminal. Closing a busy tab hangs up its command.
+- Stop is available through startup and keeps the primary terminal.
+  Closing a busy tab hangs up its command.
   Warn on hover or keyboard focus and confirm a touch on a busy close.
   Keep Problems, sessions and tools on one row. At 475 px show the
-  command or exit code beside the name. Below 600 px show one whole tab.
+  command or exit code beside the name. From 475 to 599 px keep one stable
+  slot. The Project tab fits its name and close target. A shell with a result
+  takes more of the slot. Keep the underline and hit area the same width.
   Pin the project from 850 px when tabs overflow. Arrow keys move between
   sessions. The native picker lists each command and state. New stays put.
+- Read Git paths in directory order before and after staging. In the default
+  sidebar keep one action beside the path and two below it.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.

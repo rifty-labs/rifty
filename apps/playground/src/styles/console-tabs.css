@@ -177,6 +177,12 @@
 .rf-terminal-close-hint strong {
   font-weight: 580;
 }
+.rf-console[data-maximized="false"] .rf-terminal-close-hint {
+  bottom: calc(100% + var(--rf-consolehead-h) + 8px);
+}
+.rf-console[data-maximized="true"] .rf-terminal-close-hint {
+  top: 6px;
+}
 .rf-app:has(.rf-stop)
   .rf-console__head:has(
     .rf-terminal-tab[data-project="true"] .rf-terminal-tab__close:is(:hover, :focus-visible)
@@ -195,7 +201,6 @@
   .rf-terminal-close-hint {
   display: block;
   position: absolute;
-  top: 6px;
   left: 8px;
   z-index: 3;
   max-width: calc(100% - 16px);
@@ -373,9 +378,8 @@
   .rf-terminal-tabs .rf-terminal-tab:only-child {
     flex: 0 0 156px;
   }
-  .rf-terminal-tabs
-    .rf-terminal-tab[data-project="true"]:only-child:not(:has(.rf-terminal-result)) {
-    flex-basis: 112px;
+  .rf-terminal-tabs .rf-terminal-tab[data-project="true"]:not(:has(.rf-terminal-result)) {
+    max-width: min(112px, 100%);
     & .rf-terminal-tab__select {
       padding-left: 10px;
     }
@@ -485,6 +489,9 @@
 /* Pin the server only when both it and the selected shell have room. */
 @container console (min-width: 850px) {
   .rf-terminal-tabs[data-rows] {
+    &:has([data-project="true"] .rf-terminal-status svg:only-child) {
+      --project-width: 112px;
+    }
     margin-left: var(--project-width);
     & .rf-terminal-tab[data-project="true"],
     &:not(:has([data-project="true"])) .rf-terminal-tab:first-child {
@@ -562,12 +569,6 @@
   .rf-terminal-tabs .rf-terminal-tab {
     flex-basis: 100%;
     max-width: 100%;
-  }
-  .rf-terminal-tabs .rf-terminal-tab[data-project="true"]:not(:has(.rf-terminal-result)) {
-    max-width: min(112px, 100%);
-    & .rf-terminal-tab__select {
-      padding-left: 10px;
-    }
   }
 }
 @container console (475px <= width < 532px) {

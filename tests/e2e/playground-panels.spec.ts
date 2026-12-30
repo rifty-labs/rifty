@@ -347,6 +347,8 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   await expect.soft(tip).toContainText('Close terminal and stop command');
   await expect.soft(tip).toContainText('Stop project', { useInnerText: true, timeout: 550 });
   await expect.soft(tip).toContainText('keeps the terminal open');
+  const warning = (await tip.boundingBox())!;
+  expect.soft(warning.y + warning.height).toBeLessThan((await tabs.boundingBox())!.y);
   await page.keyboard.press('Escape');
   await expect.soft(tip).toBeHidden({ timeout: 700 });
   await expect.soft(server).toBeFocused({ timeout: 700 });
@@ -596,6 +598,12 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   await page.getByRole('button', { name: 'Maximize terminal' }).click();
   await expect(server).toBeInViewport({ ratio: 0.99 });
   const pinned = (await server.boundingBox())!;
+  await picker.selectOption({ label: 'Project' });
+  await server.press('Tab');
+  await expect(closeProject).toBeFocused();
+  await expect(tip).toBeInViewport({ ratio: 0.99 });
+  expect.soft((await tip.boundingBox())!.y).toBeGreaterThan(pinned.y + pinned.height);
+  await page.keyboard.press('Escape');
   for (const label of ['Terminal 5', 'Project', 'Terminal 1']) {
     await picker.selectOption({ label });
     await expect(tabs.getByRole('tab', { name: label, exact: true })).toBeInViewport({
@@ -999,6 +1007,11 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
     expect.soft(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
   const shortFile = (await short.boundingBox())!;
+  expect.soft(shortFile.height).toBeLessThanOrEqual(18);
+  const parent = (await short.getByText('src/', { exact: true }).boundingBox())!;
+  const entry = (await short.getByText('main.js', { exact: true }).boundingBox())!;
+  expect.soft(parent.y).toBe(entry.y);
+  expect.soft(parent.x + parent.width).toBeCloseTo(entry.x, 0);
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
   const sidebar = page.getByRole('separator', { name: 'Resize sidebar' });
   await sidebar.press('Shift+ArrowRight');
@@ -1096,6 +1109,13 @@ test('in a compact Git panel the first file keeps its actions when another file 
   expect.soft(await paint()).toEqual(scratch);
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
+  const commit = page.locator('.rf-scm__commitbtn');
+  const [saveText, saveFill, saveOutline] = await paint();
+  expect
+    .soft(saveFill)
+    .not.toBe(await commit.evaluate((el) => getComputedStyle(el).backgroundColor));
+  expect.soft(saveOutline).not.toBe('none');
+  expect.soft(saveText).not.toBe(saveFill);
   const position = (await undo.boundingBox())!;
   expect.soft(position.x + position.width).toBe(row.x + row.width);
   expect.soft(position.width).toBeGreaterThanOrEqual(44);
