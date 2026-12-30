@@ -35,11 +35,11 @@ on main (6812e6bc14), 2026-12-31:
 | B. `cmdb` installed with a lock; off: `cmda`, then `cmdb@2`, both with the command `shared`; on again, `npm install` | `shared` is `cmdb`'s | as npm | exit 0, `shared` is `cmda`'s |
 | C. Lock deleted, `node_modules/.bin` or a nested `node_modules` now a link; `npm uninstall` or `npm install` | exit 0 | exit 0 | exit 1, `EUNSAFEREMOVAL`. With the lock there main refuses too (`linked-directory-gaps`) |
 | D. The record replaced by an older one, then off, `npm uninstall tool` | clean | clean | a dependency and a command stay |
-| E. An unread lock with a number for `resolved`, no record | exit 0 | exit 1 | exit 1 |
+| E. An unread lock with a number for `resolved` of a link (`"link": true`), no record | exit 0 | exit 1 | exit 1 (exit 0 where it is a package's) |
 | F. Off, no lock; `node_modules/lib`, a link to `../lib`, nobody asks for; `npm install` | exit 0, the link stays | as npm | exit 1 each time, `Missing target in lock file` |
 | G. Off, no lock; a package put in by hand; `tool` leaves package.json; `npm install` | `tool` and what it needs stay | they go | they go |
 
-"Off" is `package-lock=false`. On main the setting is ignored, so there A, B and D are installs with a lock.
+"Off" is `package-lock=false`. On main the setting is ignored, so there A, B, D, F and G are installs with a lock.
 
 A was run by deleting the record, not by a cut; a review saw the same of `npm uninstall` cancelled right after that
 step (a dependency stays for good), so "the next one finishes it" of the compat row does not hold there. The fault

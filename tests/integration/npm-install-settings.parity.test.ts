@@ -50,6 +50,7 @@ describe('save-exact', () => {
     ],
     ['the flag over false', { '.npmrc': 'save-exact=false\n' }, 'npm install --save-exact plain'],
     ['false in .npmrc', { '.npmrc': 'save-exact=false\n' }, 'npm install plain@1.0.0'],
+    ['an empty save-prefix', { '.npmrc': 'save-prefix=\n' }, 'npm install plain@1.0.0'],
   ])('%s', ROW, async (_, files, line) => {
     const project = { 'package.json': manifest(), ...files };
     const npm = left(await both.npm(project, line));
@@ -89,6 +90,8 @@ describe('omit', () => {
     ['user .npmrc', { 'user.npmrc': 'omit=dev\n' }, `${USER} npm install`, 'omit', /user\.npmrc/],
     ['environment', {}, 'npm_config_omit=dev npm install', 'omit', /environment/],
     ['a package', { '.npmrc': 'omit=dev\n' }, 'npm install plain', 'omit', /\.npmrc/],
+    ['only', { '.npmrc': 'only=prod\n' }, 'npm install', 'only', /\.npmrc/],
+    ['uninstall', { '.npmrc': 'omit=dev\n' }, 'npm uninstall plain', 'omit', /\.npmrc/],
   ])('%s', ROW, async (_, settings, line, name, from) => {
     const files = { 'package.json': project, ...settings };
     await npmHonors(files, line, { 'package.json': project });
