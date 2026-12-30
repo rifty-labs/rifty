@@ -23,6 +23,10 @@ try { console.log('import', (await import('hidden')).default); } catch (e) { con
   'project/d/node_modules/hidden/package.json': broken,
   'project/d/node_modules/hidden/index.js': "module.exports = 'its index.js';",
   'project/d/main.cjs': tell('index'),
+  // A `main` that is no string is none: the search goes on.
+  'project/e/sub/node_modules/hidden/package.json': '{"name":"hidden","main":["dist/index.js"]}',
+  'project/e/sub/main.cjs': tell('no string'),
+  'project/e/node_modules/hidden/index.js': "module.exports = 'other copy (parent node_modules)';",
 };
 const runs: [string, string, Record<string, string>?][] = [
   ['a', 'main.cjs', { NODE_PATH: '<cwd>/global' }],
@@ -30,6 +34,7 @@ const runs: [string, string, Record<string, string>?][] = [
   ['b/sub', 'main.mjs'],
   ['c', 'main.cjs'],
   ['d', 'main.cjs'],
+  ['e/sub', 'main.cjs'],
 ];
 
 export default {
