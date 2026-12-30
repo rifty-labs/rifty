@@ -123,8 +123,15 @@ export interface FileHandle extends InstanceType<typeof events.EventEmitter> {
   createWriteStream(options?: object): unknown;
 }
 
+export type InProcess = <T>(run: () => T) => T;
+
 export interface FileHandles {
-  readonly FileHandle: new (fd: number, streams?: StreamClasses) => FileHandle;
+  /** `inProcess`: runs a request as the process that opened it (a same-realm child's, whenever asked). */
+  readonly FileHandle: new (
+    fd: number,
+    streams?: StreamClasses,
+    inProcess?: InProcess,
+  ) => FileHandle;
   /** `fs.promises.readFile(handle)` and its two writers: no `fsCall`. */
   readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string>;
   writeFile(handle: FileHandle, data: unknown, options?: unknown): Promise<void>;
@@ -243,6 +250,12 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     }
   }
 
+  const direct: InProcess = (run) => run();
+  let inProcessOf: (handle: FileHandle) => InProcess = () => direct;
+  /** A handle's request, as its opener's: its loop waits for it, after an await too (B04). */
+  const turn = <T>(handle: FileHandle, operation: () => T): Promise<T> =>
+    inProcessOf(handle)(() => ioTurn(operation));
+
   let checkFileHandleBrand: (value: unknown) => boolean = () => false;
   let checkUnmodifiedIdleOpenFileHandle: (value: unknown) => boolean = () => false;
   let runFileHandleDefaultTransfer: (
@@ -254,11 +267,13 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
   class FileHandle extends EventEmitter {
     #fd: number;
     readonly #streams: StreamClasses | undefined;
+    readonly #inProcess: InProcess;
     [kRefs] = 1;
     #closePromise: Promise<void> | null | undefined = null;
     #closeResolve: (() => void) | undefined;
     #closeReject: ((error: unknown) => void) | undefined;
     static {
+      inProcessOf = (handle) => handle.#inProcess;
       checkFileHandleBrand = (value: unknown): boolean =>
         typeof value === 'object' && value !== null && #fd in value;
       checkUnmodifiedIdleOpenFileHandle = (value: unknown): boolean => {
@@ -284,9 +299,10 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       };
     }
 
-    constructor(fd: number, streams: StreamClasses | undefined = undefined) {
+    constructor(fd: number, streams: StreamClasses | undefined = undefined, inProcess = direct) {
       super();
       this.#streams = streams;
+      this.#inProcess = inProcess;
       this.#fd = fd;
       unclosed.register(this, fd, this);
       // Node's `FileHandle` is transferable, not cloneable (read by the isolate guest's structuredClone).
@@ -365,7 +381,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
         const fd = this.#fd;
         this.#fd = -1;
         unclosed.unregister(this);
-        this.#closePromise = ioTurn(() => closeSync(fd)).finally(() => {
+        this.#closePromise = turn(this, () => closeSync(fd)).finally(() => {
           this.#closePromise = undefined;
         });
       } else {
@@ -408,7 +424,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
         const fd = this.#fd;
         this.#fd = -1;
         unclosed.unregister(this);
-        ioTurn(() => closeSync(fd)).then(this.#closeResolve, this.#closeReject);
+        turn(this, () => closeSync(fd)).then(this.#closeResolve, this.#closeReject);
       }
     }
   }
@@ -460,7 +476,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     checkReadArguments(view, from, count, at);
     if (count === 0) return { __proto__: null, bytesRead: 0, buffer } as unknown as ReadResult;
     const bytes = heldAtCall(view, from, count, 'fs.FileHandle.read');
-    const bytesRead = await ioTurn(() => readSync(fd, bytes(), 0, count, at));
+    const bytesRead = await turn(handle, () => readSync(fd, bytes(), 0, count, at));
     return { __proto__: null, bytesRead, buffer } as unknown as ReadResult;
   }
 
@@ -468,7 +484,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
   async function readv(handle: FileHandle, buffers: unknown, position?: unknown) {
     const fd = handle.fd;
     const views = heldViews(viewsOf(buffers), 'fs.FileHandle.readv');
-    const bytesRead = await ioTurn(() => readViewsSync(fd, views(), position));
+    const bytesRead = await turn(handle, () => readViewsSync(fd, views(), position));
     return { __proto__: null, bytesRead, buffers } as unknown as { bytesRead: number };
   }
 
@@ -499,13 +515,13 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       const view = jsViewBytes(buffer);
       checkedSliceBounds(view, from, count);
       const bytes = heldAtCall(view, from, count, 'fs.FileHandle.write');
-      bytesWritten = await ioTurn(() => writeSync(fd, bytes(), 0, count, at));
+      bytesWritten = await turn(handle, () => writeSync(fd, bytes(), 0, count, at));
     } else {
       if (typeof buffer !== 'string') throw notBytes('buffer', buffer);
       // fh.write(string, position, encoding): encoded at the call, natively (`binding.writeString`: no pool).
       const at = (offsetOrOptions ?? null) as number | null;
       const bytes = unpooledFromString(buffer, (lengthArg ?? 'utf8') as Encoding);
-      bytesWritten = await ioTurn(() => writeSync(fd, bytes, 0, bytes.byteLength, at));
+      bytesWritten = await turn(handle, () => writeSync(fd, bytes, 0, bytes.byteLength, at));
     }
     return { __proto__: null, bytesWritten, buffer } as unknown as WriteResult;
   }
@@ -516,36 +532,36 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     if (list.length === 0)
       return { __proto__: null, bytesWritten: 0, buffers } as unknown as { bytesWritten: number };
     const views = heldViews(list, 'fs.FileHandle.writev');
-    const bytesWritten = await ioTurn(() => writeViewsSync(fd, views(), position));
+    const bytesWritten = await turn(handle, () => writeViewsSync(fd, views(), position));
     return { __proto__: null, bytesWritten, buffers } as unknown as { bytesWritten: number };
   }
 
   async function fstat(handle: FileHandle, options?: unknown): Promise<Stats> {
     const { bigint } = (options ?? { bigint: false }) as { bigint?: boolean };
     const fd = handle.fd;
-    return ioTurn(() => fstatSync(fd, { bigint }));
+    return turn(handle, () => fstatSync(fd, { bigint }) as Stats);
   }
 
   async function ftruncate(handle: FileHandle, len: unknown = 0): Promise<void> {
     const size = Math.max(0, validatedInteger(len, 'len'));
     const fd = handle.fd;
-    return ioTurn(() => ftruncateSync(fd, size));
+    return turn(handle, () => ftruncateSync(fd, size));
   }
 
   async function futimes(handle: FileHandle, atime: unknown, mtime: unknown): Promise<void> {
     const times = utimesArgs(atime as number, mtime as number);
     const fd = handle.fd;
-    return ioTurn(() => futimesAt(fd, times));
+    return turn(handle, () => futimesAt(fd, times));
   }
 
   const callbackPromise = (call: (cb: (error: unknown) => void) => void): Promise<void> =>
     new Promise<void>((resolve, reject) => call((error) => (error ? reject(error) : resolve())));
   async function fsyncOp(handle: FileHandle): Promise<void> {
-    return callbackPromise((cb) => fsync(handle.fd, cb));
+    return callbackPromise((cb) => inProcessOf(handle)(() => fsync(handle.fd, cb)));
   }
   ObjectDefineProperty(fsyncOp, 'name', { __proto__: null, value: 'fsync' } as PropertyDescriptor);
   async function fdatasyncOp(handle: FileHandle): Promise<void> {
-    return callbackPromise((cb) => fdatasync(handle.fd, cb));
+    return callbackPromise((cb) => inProcessOf(handle)(() => fdatasync(handle.fd, cb)));
   }
   ObjectDefineProperty(fdatasyncOp, 'name', {
     __proto__: null,
@@ -555,7 +571,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
   async function fchmod(handle: FileHandle, mode: unknown): Promise<void> {
     const fd = handle.fd;
     const bits = parseFileMode(mode, 'mode');
-    return ioTurn(() => fchmodSync(fd, bits));
+    return turn(handle, () => fchmodSync(fd, bits));
   }
   async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promise<void> {
     throw new NotImplementedError('fs.FileHandle.chown', 'only path-based chown is supported');
@@ -580,7 +596,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     };
     stop();
     const statFd = handle.fd;
-    const st = await ioTurn(() => fstatSync(statFd) as Stats);
+    const st = await turn(handle, () => fstatSync(statFd) as Stats);
     stop();
     const size = st.isFile() ? st.size : 0;
     let length = (encoding ? Math.min(size, CHUNK) : size) || UNKNOWN_CHUNK;
@@ -599,7 +615,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       const into = buffer;
       const at = offset;
       const want = length;
-      const n = await ioTurn(() => readSync(fd, into, at, want, null));
+      const n = await turn(handle, () => readSync(fd, into, at, want, null));
       total += n;
       if (n === 0 || total === size || (n !== buffer.length && !chunked && !noSize)) {
         const single = n === total;
@@ -653,7 +669,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
         const from = done;
         const want = Math.min(CHUNK, size - done);
         const fd = handle.fd;
-        done += await ioTurn(() => writeSync(fd, whole(), from, want, null));
+        done += await turn(handle, () => writeSync(fd, whole(), from, want, null));
         if (!checkBefore) stop();
       }
     };

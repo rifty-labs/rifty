@@ -16,6 +16,7 @@ import {
   primordials,
 } from '@riftydev/io';
 import { AbortController } from '@riftydev/io/internal/web-classes';
+import { invalidArgType } from '../../internal/node-received.ts';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';
@@ -81,6 +82,24 @@ export function createTransport(
 
 /** Undici's `client-h1.js`: a zero length is sent only where a payload is expected. */
 const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'PROPPATCH']);
+
+/**
+ * Undici's `AsyncWriter.write`: a piece of a streamed body is as long as `Buffer.byteLength` counts
+ * (which refuses what is not a string or bytes) and goes out as `socket.write` takes it.
+ */
+function bytesOf(piece: unknown): Uint8Array {
+  if (Buffer.byteLength(piece as string) === 0) return new Uint8Array(0);
+  if (typeof piece === 'string') return Buffer.from(piece);
+  if (primordials.ArrayBufferIsView(piece)) {
+    const { buffer, byteOffset, byteLength } = piece as ArrayBufferView;
+    return new Uint8Array(buffer, byteOffset, byteLength);
+  }
+  throw invalidArgType(
+    '"chunk" argument',
+    'of type string or an instance of Buffer, TypedArray, or DataView',
+    piece,
+  );
+}
 
 /** Undici's, for the head and between two pieces of the body. */
 const TIMEOUT_MS = 300_000;
@@ -180,7 +199,15 @@ class Exchange {
       let chunk: Uint8Array | undefined;
       do {
         const { done, value } = await chunks.next();
-        chunk = done ? undefined : value;
+        if (done) chunk = undefined;
+        else
+          try {
+            chunk = bytesOf(value);
+          } catch (error) {
+            // As undici's `for await`: the source is closed before the refusal goes on.
+            await Promise.resolve(chunks.return?.()).catch(() => {});
+            throw error;
+          }
       } while (chunk?.byteLength === 0);
       written += chunk?.byteLength ?? 0;
       if (length !== null && (chunk === undefined ? written !== length : written > length))

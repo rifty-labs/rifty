@@ -80,4 +80,15 @@ describe('the fd table', () => {
     expect([code, fs.existsSync('/f'), seen.held, fdTable.size]).toEqual([status, false, 1, 1]);
     expect(fs.readFileSync(mine, 'utf8')).toBe('AAAA');
   });
+
+  it('a same-realm child that opens after an await closes its fd too', async () => {
+    const seen = store();
+    fs.writeFileSync(
+      '/child.js',
+      "const fs = require('fs'); (async () => { await fs.promises.stat('/'); fs.openSync('/f', 'w'); })();",
+    );
+    const child = spawn('node', ['/child.js']);
+    const code = await new Promise((done) => child.on('close', done));
+    expect([code, fs.existsSync('/f'), seen.held, fdTable.size]).toEqual([0, true, 0, 0]);
+  });
 });
