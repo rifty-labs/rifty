@@ -65,6 +65,10 @@ test('a late Cyrillic font preserves terminal cell widths and word selection', a
 test('a partially typed command survives the transition from desktop to a compact header', async ({
   page,
 }) => {
+  const unowned: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('computations created outside')) unowned.push(message.text());
+  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
@@ -85,6 +89,7 @@ test('a partially typed command survives the transition from desktop to a compac
   await expect(rows.filter({ hasText: '> echo before-resize-after' })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(rows.filter({ hasText: /^before-resize-after$/ })).toBeVisible();
+  expect(unowned).toEqual([]);
 });
 
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {
@@ -110,6 +115,7 @@ test('desktop search keeps its position and wording when Save appears', async ({
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
   const before = await search.boundingBox();
   const label = await search.innerText();
+  expect.soft(label).toContain('Find files & projects');
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// first edit\n');
@@ -345,6 +351,9 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const filename = (await path.boundingBox())!;
   const first = (await stage.boundingBox())!;
   const last = (await discard.boundingBox())!;
+  const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
+  expect.soft(row.height).toBeLessThanOrEqual(54);
+  expect.soft(first.height).toBeGreaterThanOrEqual(24);
   expect.soft(first.y).toBeGreaterThan(filename.y + filename.height);
   expect.soft(first.x).toEqual(filename.x);
   expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
@@ -427,8 +436,13 @@ test('both output panes have room for content and a shared resize handle in narr
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const area = (await page.locator('main.rf-editorarea').boundingBox())!;
   const content = page.getByTestId('preview').locator('iframe');
+  await expect(
+    content.contentFrame().getByRole('heading', { name: 'Workspace anatomy' }),
+  ).toBeVisible({ timeout: 60_000 });
   await expect(content).toBeVisible({ timeout: 60_000 });
-  expect((await content.boundingBox())!.height).toBeGreaterThanOrEqual(area.height * 0.5);
+  expect((await content.boundingBox())!.height).toBeGreaterThanOrEqual(area.height * 0.55);
+  const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
+  expect.soft(terminal.height).toBeLessThanOrEqual(area.height * 0.28);
   const separator = page.getByRole('separator', { name: /^Resize console/ });
   await expect(separator).toBeInViewport();
   const grip = separator.locator('.rf-splitter__grip');
@@ -447,6 +461,7 @@ test('the output resize grip does not cover text in the editor', async ({ page }
   expect.soft(grip.height).toBeGreaterThanOrEqual(4);
   const code = (await page.getByTestId('editor').boundingBox())!;
   const preview = (await page.getByTestId('preview').boundingBox())!;
+  expect.soft(Math.abs(grip.x + grip.width / 2 - preview.x)).toBeLessThanOrEqual(1);
   expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
   expect.soft(grip.y).toBeGreaterThanOrEqual(preview.y + preview.height);
   const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
@@ -461,6 +476,9 @@ test('manual Split shares the available height evenly between source and output 
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const source = page.getByTestId('editor');
   const output = page.getByTestId('preview').locator('iframe');
+  await expect(
+    output.contentFrame().getByRole('heading', { name: 'Workspace anatomy' }),
+  ).toBeVisible({ timeout: 60_000 });
   await expect(output).toBeVisible({ timeout: 60000 });
   await expect(source).toBeVisible();
   const src = await source.boundingBox();

@@ -108,6 +108,11 @@ test('all four files stay reachable with normal type when entering and leaving S
     await expect(selected).toBeInViewport({ ratio: 0.99 });
     await expect(selected.locator('.rf-tab__label')).toHaveText(name);
   }
+  for (const tab of (await tabs.all()).slice(0, 3)) {
+    await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+    const label = tab.locator('.rf-tab__label');
+    expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
   await expect(page.getByTestId('preview')).toBeInViewport();
   await expect(page.getByTestId('terminal')).toBeInViewport();
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
@@ -182,7 +187,7 @@ test('a laptop header uses spare width to explain the search scope', async ({ pa
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
   const search = page.locator('[data-action=open-palette]');
-  expect(await search.innerText()).toContain('Search workspace');
+  expect(await search.innerText()).toContain('Find files & projects');
   expect(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
   const name = page.locator('.rf-chip__name');
   expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -309,7 +314,7 @@ test('a single pane with room for search keeps its text prompt beside the files 
   await page.setViewportSize({ width: 620, height: 760 });
   await bootProjectFiles(page);
   const search = page.locator('.rf-cmdbar');
-  expect(await search.innerText()).toContain('Search workspace');
+  expect(await search.innerText()).toContain('Find files & projects');
   await search.click();
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
 });
@@ -322,6 +327,9 @@ test('a folded path identifies the open document separately from the folder cont
   const current = directory.getByRole('button', { name: 'Reveal src/main.js in Files' });
   const name = directory.locator('.rf-row__name');
   await expect(current).toBeVisible();
+  const sidebar = (await page.locator('.rf-sidebar').boundingBox())!;
+  const pinned = (await current.boundingBox())!;
+  expect.soft(pinned.width).toBe(sidebar.width);
   expect.soft((await current.boundingBox())!.y).toBeLessThan((await name.boundingBox())!.y);
   await expect.soft(current.getByText('Open', { exact: true })).toBeVisible({ timeout: 1200 });
   await name.click();
@@ -687,11 +695,17 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   await expect(last).toBeInViewport({ ratio: 0.99 });
   const tab = (await last.boundingBox())!;
   const button = (await link.boundingBox())!;
+  await expect.soft(link).toHaveCSS('font-size', '12.5px', { timeout: 1000 });
+  expect.soft(620 - button.x - button.width).toBeGreaterThanOrEqual(10);
   expect.soft(button.x - tab.x - tab.width).toBeGreaterThanOrEqual(8);
   const bar = (await page.locator('.rf-tabsbar').boundingBox())!;
   expect.soft(button.y - bar.y).toBeGreaterThanOrEqual(6);
   expect.soft(bar.y + bar.height - button.y - button.height).toBeGreaterThanOrEqual(6);
-  for (const width of [620, 941, 1024, 1280]) {
+  for (const label of await tabs.locator('.rf-tab__label').all()) {
+    await expect.soft(label).toBeInViewport({ ratio: 0.99 });
+    expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  for (const width of [650, 941, 1024, 1280]) {
     await page.setViewportSize({ width, height: 768 });
     await expect.soft(tabs).toBeInViewport({ ratio: 0.99 });
     await expect

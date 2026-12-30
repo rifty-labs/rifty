@@ -75,8 +75,8 @@ export function StatusBar(props: {
       : props.storagePersisted === false
         ? 'Browser storage (OPFS) can be cleared when disk space runs low'
         : 'Origin private file system (OPFS) in this browser';
-    if (props.storageUsage !== undefined && props.storageQuota !== undefined) {
-      return `${scope} · ${props.storageUsage} / ${props.storageQuota} bytes`;
+    if (!memory() && props.storageUsage !== undefined && props.storageQuota !== undefined) {
+      return `${scope} · Site storage at startup · ${props.storageUsage} / ${props.storageQuota} bytes`;
     }
     return scope;
   };
@@ -202,7 +202,7 @@ export function StatusBar(props: {
           when={!memory() && props.storageUsage !== undefined && props.storageQuota !== undefined}
         >
           <p class="rf-browser-details__usage">
-            At startup · {storageSize(props.storageUsage ?? 0)} of{' '}
+            Site storage at startup · {storageSize(props.storageUsage ?? 0)} of{' '}
             {storageSize(props.storageQuota ?? 0)} used
           </p>
         </Show>

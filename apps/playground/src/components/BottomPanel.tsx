@@ -60,6 +60,7 @@ export function BottomPanel(props: {
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
   // Problems tab. Terminal stays the default. The problem COUNT lives in the tab.
   const [view, setView] = createSignal<'terminal' | 'problems'>('terminal');
+  const activeTerminal = () => (view() === 'terminal' ? props.activeSessionId : undefined);
   function selectTerminal(id: string) {
     if (props.collapsed) props.onToggleCollapse();
     setView('terminal');
@@ -121,7 +122,7 @@ export function BottomPanel(props: {
               ref={(el) =>
                 followActiveTab(
                   el,
-                  () => (view() === 'terminal' ? props.activeSessionId : ''),
+                  () => activeTerminal() ?? '',
                   () => props.sessions.length,
                 )
               }
@@ -132,7 +133,7 @@ export function BottomPanel(props: {
               <For each={sessionIds()}>
                 {(id) => {
                   const session = () => sessionById(id);
-                  const isActive = () => view() === 'terminal' && id === props.activeSessionId;
+                  const isActive = () => id === activeTerminal();
                   const isRunning = () => session()?.status === 'running';
                   return (
                     <Show when={session()}>
@@ -244,7 +245,7 @@ export function BottomPanel(props: {
               >
                 <TerminalSlot
                   testId={id === props.activeSessionId ? 'terminal' : undefined}
-                  active={view() === 'terminal' && id === props.activeSessionId}
+                  active={id === activeTerminal()}
                   attach={(write) => props.attach(id, write)}
                   bindPresenter={(presenter) => props.bindPresenter?.(id, presenter) ?? (() => {})}
                   onSignal={(signal) => props.onSignal?.(id, signal)}

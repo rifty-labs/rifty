@@ -85,9 +85,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : fullWidthConsole
-        ? clampSize(Math.floor(height * 0.3), 162, 280)
-        : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
+      : clampSize(Math.floor(height / 4), fullWidthConsole ? 180 : headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {
       chat,

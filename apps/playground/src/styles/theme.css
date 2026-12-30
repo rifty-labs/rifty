@@ -350,6 +350,7 @@ body {
   font: 500 11px / 18px var(--rf-font-sans);
 }
 .rf-cmdbar__hint {
+  letter-spacing: -.006em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -448,12 +449,12 @@ body {
   container-type: inline-size;
 }
 @container (max-width: 267px) {
-  .rf-cmdbar__hint span:last-child {
+  .rf-cmdbar__hint span span {
     display: none;
   }
 }
 @container (max-width: 193px) {
-  .rf-cmdbar__hint span:first-child {
+  .rf-cmdbar__hint > span {
     display: none;
   }
 }
@@ -635,7 +636,7 @@ body {
     gap: 7px;
   }
   .rf-header .rf-cmdbar__hint,
-  .rf-header .rf-cmdbar__hint span:first-child {
+  .rf-header .rf-cmdbar__hint > span {
     display: inline;
   }
 }
@@ -754,6 +755,9 @@ body {
   min-height: 0;
   padding-top: 10px;
 }
+.rf-explorer:has(.rf-reveal-file) {
+  padding-top: 0;
+}
 .rf-explorer__head {
   display: flex;
   align-items: center;
@@ -824,7 +828,7 @@ body {
   min-height: 0;
 }
 .rf-explorer__body:has(.rf-reveal-file) {
-  padding-top: 37px;
+  padding-top: 46px;
 }
 .rf-explorer__scroll {
   height: 100%;
@@ -922,7 +926,7 @@ body {
   cursor: not-allowed;
 }
 .rf-scm__group {
-  padding: 13px 0 10px;
+  padding: 10px 0 8px;
   border-top: 1px solid var(--rf-line-inner);
 }
 .rf-scm__group-title {
@@ -1051,9 +1055,16 @@ body {
   }
 }
 @container (max-width: 320px) {
+  .rf-scm__row {
+    padding-block: 3px;
+    row-gap: 2px;
+  }
   .rf-scm__open {
     flex-basis: 100%;
-    min-height: 22px;
+    min-height: 20px;
+  }
+  .rf-scm__action {
+    height: 25px;
   }
   .rf-scm__actions {
     display: grid;
@@ -1195,8 +1206,8 @@ body {
 /* Owned by the folded folder for keyboard and context actions, pinned above the tree. */
 .rf-reveal-file {
   position: absolute;
-  inset: 0 7px auto;
-  height: 31px;
+  inset: 0 0 auto;
+  height: 39px;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -1204,9 +1215,9 @@ body {
   text-align: left;
   color: var(--rf-text-dim);
   background: var(--rf-current);
-  border-radius: var(--rf-r-sm);
+  box-shadow: inset 0 -1px var(--rf-divider);
   border: 0;
-  padding-inline: 8px;
+  padding-inline: 15px;
   font: 460 13px / 18px var(--rf-font-sans);
   cursor: pointer;
 }
@@ -1233,16 +1244,16 @@ body {
 }
 .rf-reveal-file > :last-child {
   margin-left: auto;
-  color: var(--rf-text-dim);
+  color: var(--rf-text);
   font-size: 12px;
   font-weight: 540;
-  text-decoration: underline;
-  text-decoration-color: var(--rf-text-muted);
-  text-underline-offset: 3px;
+  padding: 2px 6px;
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  border-radius: var(--rf-r-xs);
 }
 .rf-reveal-file:hover > :last-child {
   color: var(--rf-accent-text);
-  text-decoration-color: currentColor;
+  background: var(--rf-hover);
 }
 .rf-row__name {
   flex: 1;
@@ -2352,6 +2363,13 @@ button.rf-status__export:disabled {
   gap: 8px 12px;
   font-size: 12px;
 }
+.rf-browser-details__export .rf-btn:disabled {
+  opacity: 1;
+  color: var(--rf-disabled);
+  background: transparent;
+  border-color: transparent;
+  padding-inline: 0;
+}
 .rf-app:has(.rf-editorarea:is([data-surface="preview"], [data-surface="terminal"]))
   .rf-status__language {
   display: none;
@@ -2601,8 +2619,7 @@ button.rf-status__export:disabled {
   background: var(--rf-accent-hover);
 }
 .rf-scm__commitbtn:disabled,
-.rf-btn--lime:disabled,
-.rf-browser-details__export .rf-btn:disabled {
+.rf-btn--lime:disabled {
   opacity: 1;
   color: var(--rf-disabled);
   background: var(--rf-hover);

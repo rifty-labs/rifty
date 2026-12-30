@@ -71,6 +71,10 @@ test('the compact port and preview link stay legible with browser details a keyp
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel).toBeInViewport({ ratio: 0.99 });
+  await expect.soft(panel).toContainText(/Site storage at startup/i, { timeout: 1000 });
+  const locked = panel.getByRole('button', { name: 'Export archive' });
+  await expect(locked).toBeDisabled();
+  await expect.soft(locked).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 1000 });
   await page.keyboard.press('ControlOrMeta+KeyK');
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
   await expect(panel).toBeHidden({ timeout: 1500 });
