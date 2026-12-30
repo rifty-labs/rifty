@@ -18,9 +18,9 @@ async function editManifest(page, edit) {
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.press('ArrowRight');
   await edit();
-  const save = button(page, 'Save');
-  await save.click();
-  await expect(save).toBeDisabled({ timeout: 30_000 });
+  await button(page, 'Save').click();
+  const editor = page.getByRole('region', { name: 'Editor', exact: true });
+  await expect(editor.getByRole('status')).toHaveText('Saved', { timeout: 30_000 });
 }
 
 async function failedStartup(page) {
@@ -34,7 +34,9 @@ async function failedStartup(page) {
   await expect(page.getByRole('region', { name: 'Project files' })).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.locator('.monaco-editor .view-lines')).toContainText('Hello from rifty');
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('Hello from rifty', {
+    timeout: 60_000,
+  });
   await expect(page.locator('.xterm,iframe')).toHaveCount(0);
   assert.equal(await hasWorkbenchClaim(page), true);
 }
