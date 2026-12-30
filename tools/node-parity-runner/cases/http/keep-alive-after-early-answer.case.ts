@@ -30,21 +30,25 @@ const c: ParityCase = {
       await heard('early');
       return { s, over, heard, served: (what) => text.includes(what), close: () => { s.destroy(); server.close(); server.closeAllConnections(); } };
     };
-    const silent = async () => {
+    // The rest goes on in 'pieces' writes; 'then': a whole upload, and a request behind it.
+    const silent = async (pieces, then) => {
+      const served = [];
       const c = await open(1500, (req, res) => {
+        served.push(req.url);
         req.on('error', () => {});
         req.on('data', () => req.pause());
         res.end('early');
-      }, 900000);
+      }, then ? 301000 : 900000);
       await wait(300);
       const wrote = performance.now();
-      c.s.write('b'.repeat(300000));
+      for (let i = 0; i < pieces; i++) c.s.write('b'.repeat(300000 / pieces));
+      if (then) c.s.write('GET /next HTTP/1.1\r\nHost: own.test\r\n\r\n');
       let late;
       const tooLate = new Promise((r) => { late = setTimeout(r, 2800, 'still open after it'); });
       const how = await Promise.race([c.over.then(() => (performance.now() - wrote < 1350 ? 'over before it' : 'over')), tooLate]);
       clearTimeout(late);
       c.close();
-      return how;
+      return how + ', served ' + served.join(' ');
     };
     const slowlyRead = async () => {
       const c = await open(2200, (req, res) => {
@@ -60,10 +64,13 @@ const c: ParityCase = {
       c.close();
       return served ? 'served' : 'lost';
     };
-    Promise.all([silent(), slowlyRead()]).then(([a, b]) => {
-      console.log('silent for one wait: ' + a);
-      console.log('slowly read: ' + b);
-    });
+    const rows = {
+      'silent for one wait': silent(1),
+      'silent for one wait, two writes': silent(2),
+      'unread, a request behind it': silent(2, true),
+      'slowly read': slowlyRead(),
+    };
+    Promise.all(Object.values(rows)).then((told) => Object.keys(rows).forEach((name, i) => console.log(name + ': ' + told[i])));
   `,
 };
 export default c;
