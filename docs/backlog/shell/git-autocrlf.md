@@ -1,28 +1,35 @@
 ---
 area: shell
 status: draft
-title: core.autocrlf converts one way only
+title: Line ends are converted in add and stash only
 created: 2026-12-24
-why: `git stash` gives a CRLF file back with LF, so with `core.autocrlf` set files change without a word
-sources: [review of PR 1440, reviews of PR 1463]
-code: [packages/git/src/isomorphic-config.ts, packages/git/src/git-stash.ts, packages/shell/src/commands/git.ts]
+why: with `core.autocrlf`, `core.eol` or `.gitattributes` `text`/`eol`, `checkout`, `switch`, `reset --hard`, `merge`, `restore` and `clone` write LF where git writes CRLF, and `status` reads a file through `core.autocrlf` alone
+sources: [review of PR 1440, reviews of PR 1463, audit 2026-12-29 A11]
+code: [packages/git/src/line-ends.ts, packages/git/src/attributes.ts, packages/git/src/switch-tree.ts, packages/git/src/git.ts, packages/git/src/status.ts, packages/git/src/worktree-pairs.ts, packages/git/src/commit-tree.ts, packages/git/src/ls-files.ts]
 ---
 
 ## Context
 
-isomorphic-git takes the CR out on `add` with `core.autocrlf = true`, not of a binary file nor of one whose
-blob has it already, and puts none back; `input` it takes for `true`. So `git stash push` and `pop`, `restore`
-and `switch` leave LF where git writes CRLF, and a file with LF in the index and CRLF on the disk counts as
-unchanged, where git says ` M`: `git rm` takes it out, git refuses.
-`commit -a` and `commit <path>` rewrite a file whose blob has CRLF (git keeps it); so `-c core.autocrlf` takes `false` only.
+`line-ends.ts` decides once per path from `core.autocrlf`, `core.eol` and the attributes `text`, `eol`, `crlf`
+(`binary` included; `attributes.ts` reads `.gitattributes` and `info/attributes`). It converts in `git add` and
+in `git stash push`/`pop`, reads and writes alike, compared with git 2.53 over setting × attribute × endings
+(`shell/tests/git-line-ends.test.ts`, `shell/tests/git-attributes.test.ts`). Elsewhere, still:
+
+- `checkout`, `switch`, `reset --hard`, `merge`, `cherry-pick`, `revert`, `restore`, `pull`, `clone` write the
+  blob as it is (`switch-tree.ts`, `placeEntry` in `git.ts`): a file with `autocrlf=true`, `eol=crlf` or
+  `text eol=crlf` comes out LF, where git converts on write as on `add` (`git help gitattributes`).
+- `status`, `diff`, `commit -a`/`<path>`, `ls-files -m` and `rm` read files through isomorphic-git's own
+  `core.autocrlf` conversion, which knows no attributes: with `-text` and `autocrlf=true` an edit in line ends
+  alone counts as none; with `* text=auto eol=lf` a CRLF file `add` normalized counts as changed once its
+  stat is stale. `commit -a` stages such a file without the attributes.
+- `filter` (clean/smudge, LFS), `ident` and `working-tree-encoding` are not run; the file goes in as it is.
+- `core.safecrlf`: no refusal, and none of git's `CRLF will be replaced by LF` warnings on `add`.
+- `core.attributesFile`, `~/.config/git/attributes` and the system file are not read; git's warning for an
+  attribute line it refuses is not printed (the line is passed over as in git).
+- A dirty file that differs from the index in line ends alone: git's verdict depends on its stat (racy git);
+  not compared.
 
 ## Direction
 
-Convert at the one place the worktree is read and written, by git's `convert.c`. A first attempt is commit
-7952eac1d (`line-ends.ts`), taken back from PR 1463. Both its reviews, beside git, ask for:
-
-- `.gitattributes` (`text`, `-text`, `binary`, `eol`) decides first: else `run.sh` with `eol=lf` gets CRLF;
-- `git apply` and the Source Control panel read and write through the same place;
-- a dirty file that differs in line ends alone is not overwritten without force: git compares its size with the index;
-- `core.safecrlf = true` refuses a conversion that cannot be undone;
-- the setting is read once per command, not per file.
+Route each worktree read and write through `LineEnds` (one decision point), each verb with its parity row
+beside git. `-c core.autocrlf` takes `false` only until then (`shell/src/commands/_git-settings.ts`).

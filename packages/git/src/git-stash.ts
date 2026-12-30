@@ -8,6 +8,7 @@ import { isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
+import { LineEnds } from './line-ends.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import {
   type Conflicts,
@@ -32,6 +33,40 @@ async function same(a: Entry, b: Entry, track = true) {
   if (!a || !b) return !a && !b;
   const mode = await a.mode();
   return mode === worktreeMode(await b.mode(), mode, track) && (await a.oid()) === (await b.oid());
+}
+
+/** The file as git reads it into a blob ({@link LineEnds.toGit}); `stage`: its index entry. */
+function asStored(ends: LineEnds, path: string, work: Entry, stage: Entry): Entry {
+  if (!work) return work;
+  const isFile = async () => (await work.type()) === 'blob' && (await work.mode()) !== 0o120000;
+  const stored = once(async () => {
+    const bytes = (await work.content()) || undefined;
+    return bytes && (await isFile()) ? ends.toGit(path, bytes) : bytes;
+  });
+  return {
+    type: () => work.type(),
+    mode: () => work.mode(),
+    stat: () => work.stat(),
+    content: stored,
+    oid: once(async () => {
+      const raw = await work.oid();
+      if (!(await isFile())) return raw;
+      // Not read again where the index has it unchanged, or byte for byte.
+      if (stage && (await stage.type()) === 'blob' && raw === (await stage.oid())) return raw;
+      const kept = await stored();
+      return !kept || kept === (await work.content())
+        ? raw
+        : (await git.hashBlob({ object: kept })).oid;
+    }),
+  };
+}
+
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => {
+    made ??= make();
+    return made;
+  };
 }
 
 // Walk only tracked names. Settle each child before another can fail the operation.
@@ -80,7 +115,8 @@ export async function stashChanges(
     await clearStashes(logRepo);
     return;
   }
-  const fs = stashWrites(withShownConfig(fileFs, dir, author));
+  // isomorphic-git reads the files as they are: `ends` converts them.
+  const fs = stashWrites(withShownConfig(fileFs, dir, author, true));
   const io = fs.promises;
   const repo = { ...logRepo, fs };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
@@ -99,6 +135,12 @@ export async function stashChanges(
     edits.push({ path, index, target: { mode: mode ?? (await target.mode()), oid, bytes } });
   };
   const emptyDirs: string[] = [];
+  // Each file written is converted as the index will have it: with the edits in.
+  const pending = (path: string) => {
+    const edit = edits.findLast((edit) => edit.path === path);
+    return edit && (edit.target?.bytes ?? null);
+  };
+  const lineEnds = once(() => LineEnds.open(fileFs, dir, repo.gitdir, pending));
   let saved: string | undefined;
   /** What was restored is saved first; then pop and drop let the entry go. */
   let retire = async () => {};
@@ -108,6 +150,7 @@ export async function stashChanges(
       throw error;
     });
     if (op === 'push') await preflight([head]);
+    const ends = await lineEnds();
     const branch = (await git.currentBranch(repo)) || '(no branch)';
     const { commit } = await git.readCommit({ ...repo, oid: head });
     const summary = `${branch}: ${head.slice(0, 7)} ${commit.message.split('\n')[0]}`;
@@ -115,7 +158,8 @@ export async function stashChanges(
       ...repo,
       trees: [git.TREE({ ref: head }), git.STAGE(), git.WORKDIR({ refresh: false })],
       iterate,
-      map: async (path, [base, stage, work]) => {
+      map: async (path, [base, stage, file]) => {
+        const work = asStored(ends, path, file, stage);
         if ((await base?.type()) === 'tree' || (await stage?.type()) === 'tree') {
           for (const entry of [base, stage, work])
             if (entry && (await entry.type()) !== 'tree')
@@ -223,13 +267,15 @@ export async function stashChanges(
         throw new NotImplementedError('git.stash.legacy-index');
       // It looks for the ref in a file of its own, which `git gc` puts away.
       await manager.writeStashRef(entries[0].split(' ')[1]);
-      await git.stash({ ...repo, op: 'apply', refIdx });
+      const itsFs = stashWrites(withShownConfig(fileFs, dir, author));
+      await git.stash({ ...repo, fs: itsFs, op: 'apply', refIdx });
       await retire();
       return;
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
       throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
     if (restoreIndex) staged = await stagedEdits(repo, parent, second, op === 'pop');
+    const ends = await lineEnds();
     const rules = new IgnoreRules({ ...repo, fs: fileFs });
     const deletedByBoth = new Set<string>();
     const stagedDirs = new Set([...staged.keys()].flatMap(parentsOf));
@@ -246,8 +292,9 @@ export async function stashChanges(
         git.WORKDIR({ refresh: false }),
       ],
       iterate,
-      map: async (path, [base, target, index, work]) => {
+      map: async (path, [base, target, index, file]) => {
         if (path === '.') return;
+        const work = asStored(ends, path, file, index);
         if (await same(base, target)) {
           if (stagedDirs.has(path)) return;
           if (staged.has(path) && index && work && !(await same(index, work, track)))
@@ -361,7 +408,9 @@ export async function stashChanges(
   if (conflicts.size) staged.clear();
   await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
-    if (target) await placeEntry(io, abs, path, target.mode, target.bytes);
+    const file = target && (target.mode === 0o100644 || target.mode === 0o100755);
+    const bytes = file ? await (await lineEnds()).toWorktree(path, target.bytes) : target?.bytes;
+    if (target) await placeEntry(io, abs, path, target.mode, bytes);
     else await removeFile(io, abs, path);
     if ((index && !restoreIndex) || conflicts.size) staged.set(path, target);
   }

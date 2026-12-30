@@ -505,7 +505,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     init: (branch) => initRepository(carrier.fs, dir, branch),
     async add(filepath, addOpts = {}) {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
-      await addPaths(statusFs(), dir, paths, addOpts.force);
+      await addPaths(carrier.statusFs(), dir, paths, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });

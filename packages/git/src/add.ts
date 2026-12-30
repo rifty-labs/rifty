@@ -5,6 +5,8 @@ import { FileSystem } from 'isomorphic-git/models';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
+import { withShownConfig } from './isomorphic-config.ts';
+import { LineEnds } from './line-ends.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { parentsOf, worktreeMode } from './worktree-entry.ts';
@@ -19,14 +21,17 @@ interface Repo {
 }
 
 // isomorphic-git reads the rules otherwise than git: they are asked here, and it is told to add.
+/** `files`: the files and `.git/config` as they are. */
 export async function addPaths(
-  fs: GitFs,
+  files: GitFs,
   dir: string,
   specs: readonly string[],
   force = false,
 ): Promise<void> {
+  const fs = withShownConfig(files, dir, undefined, true);
   const repo: Repo = { fs, dir, cache: {} };
   const gitdir = await gitdirOf(fs, dir);
+  const ends = await LineEnds.open(files, dir, gitdir);
   const track = await tracksFileMode(fs, dir);
   const index = new Map<string, number>();
   await GitIndexManager.acquire(
@@ -73,13 +78,17 @@ export async function addPaths(
   // isomorphic-git's removal takes everything under the path with it.
   for (const path of [...there].flatMap(parentsOf)) if (index.has(path)) gone.add(path);
   for (const path of gone) await git.remove({ ...repo, filepath: path });
-  await stage({ ...repo, fs: filesOnly(repo, there, track ? undefined : index) }, there);
+  await stage({ ...repo, fs: filesOnly(repo, there, ends, track ? undefined : index) }, there);
 }
 
-/** `git.add` takes a directory whole, whatever the rules say: one in the place of a file fails. */
+/**
+ * `git.add` takes a directory whole, whatever the rules say: one in the place of a file fails.
+ * It is given each file's bytes as git puts them in a blob.
+ */
 function filesOnly(
   { fs, dir }: Repo,
   paths: Iterable<string>,
+  ends: LineEnds,
   index?: ReadonlyMap<string, number>,
 ): GitFs {
   const inner = fs.promises;
@@ -94,6 +103,12 @@ function filesOnly(
         return file === undefined
           ? stat
           : { ...stat, mode: worktreeMode(stat.mode, index.get(file), false) };
+      },
+      async readFile(path, options) {
+        const file = files.get(normalizePath(path));
+        const text = typeof options === 'string' || options?.encoding !== undefined;
+        if (file === undefined || text) return inner.readFile(path, options);
+        return ends.toGit(file, (await inner.readFile(path)) as Uint8Array);
       },
       async readdir(path) {
         if (!files.has(normalizePath(path))) return inner.readdir(path);
