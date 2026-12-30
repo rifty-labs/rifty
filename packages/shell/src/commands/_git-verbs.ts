@@ -1,6 +1,7 @@
 /**
- * Every verb git 2.53 runs (`git --list-cmds=main`). One rifty does not answer is rifty's gap, named so
- * (ADR-0167): a hook's `$(git <verb>)` then says what it missed.
+ * Every verb git 2.53 and 2.56.1 run (`git --list-cmds=main`; 2.56.1 adds `format-rev`, `history`,
+ * `url-parse`). One rifty does not answer is rifty's gap, named so (ADR-0167): a hook's
+ * `$(git <verb>)` then says what it missed.
  */
 export const GIT_VERBS: ReadonlySet<string> = new Set(
   `add am annotate apply archive backfill bisect blame branch bugreport bundle cat-file check-attr
@@ -21,7 +22,6 @@ export const GIT_VERBS: ReadonlySet<string> = new Set(
   shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace
   submodule submodule--helper subtree switch symbolic-ref tag unpack-file unpack-objects
   update-index update-ref update-server-info upload-archive upload-archive--writer upload-pack var
-  verify-commit verify-pack verify-tag version web--browse whatchanged worktree write-tree`.split(
-    /\s+/,
-  ),
+  verify-commit verify-pack verify-tag version web--browse whatchanged worktree write-tree
+  format-rev history url-parse`.split(/\s+/),
 );
