@@ -5,8 +5,10 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeGit } from '@riftydev/git';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
+import { gitFs } from '../src/commands/_sync-vfs.ts';
 import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
 import { pair } from './_git-config-pair.ts';
@@ -184,18 +186,139 @@ it('an edit in line ends alone is staged under -text', async () => {
   sameIndex();
 });
 
-it('an edit in line ends alone is not overwritten by a switch', async () => {
-  const { write, both, compare, sameFile } = await repository({
-    a: LF,
-    '.gitattributes': '* text=auto eol=lf\n',
+describe.each<[string, Record<string, string>, Record<string, string>]>([
+  ['* text=auto eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, {}],
+  ['*.bat eol=crlf', { '.gitattributes': '*.bat eol=crlf\n' }, {}],
+  ['core.autocrlf=true', {}, { 'core.autocrlf': 'true' }],
+  ['core.autocrlf=input', {}, { 'core.autocrlf': 'input' }],
+])('an edit in line ends alone, %s', (_, attributes, settings) => {
+  const MIXED = 'one\r\ntwo\n';
+  /** `other` changes a.bat; on `main` it has LF; rifty has written it itself where `stashed`. */
+  const open = async (stashed = false) => {
+    const repo = await repository({ 'a.bat': LF, 'b.bat': LF, ...attributes }, settings);
+    const { write, both, cwd, disk } = repo;
+    await both('switch', '-c', 'other');
+    write('a.bat', 'other\n');
+    await both('commit', '-am', 'other');
+    await both('switch', 'main');
+    // git's checkout converts, rifty's does not yet: the same file on both sides, stat known.
+    write('a.bat', LF);
+    utimesSync(join(cwd, 'a.bat'), 1e9, 1e9);
+    await both('add', 'a.bat');
+    if (!stashed) return repo;
+    write('a.bat', `${LF}stashed\n`);
+    await both('stash', 'push');
+    expect(Buffer.from(disk.readFileBytesSync('/r/a.bat'))).toEqual(
+      readFileSync(join(cwd, 'a.bat')),
+    );
+    return repo;
+  };
+
+  it('is seen, and staged as nothing', async () => {
+    const { write, both, same, sameIndex } = await open();
+    write('a.bat', MIXED);
+    for (const reader of READERS) await same(...reader);
+    expect(await same('status', '--porcelain')).toBe(' M a.bat\n');
+    await both('add', 'a.bat');
+    sameIndex();
+    for (const reader of READERS) await same(...reader);
+    await both('switch', 'other');
   });
-  await both('switch', '-c', 'other');
-  write('a', 'other\n');
-  await both('commit', '-am', 'other');
-  await both('switch', 'main');
-  write('a', CRLF);
-  await compare(1, 'switch', 'other');
-  sameFile('a');
+
+  it('is not removed, and goes with a stash', async () => {
+    const { write, compare, both, same, sameFile, sameIndex } = await open();
+    write('a.bat', MIXED);
+    await compare(1, 'rm', 'a.bat');
+    await both('stash', 'push');
+    sameFile('a.bat');
+    expect(await same('status', '--porcelain')).toBe('');
+    await both('stash', 'pop');
+    sameFile('a.bat');
+    sameIndex();
+  });
+
+  it.each([
+    [1, 'switch', 'other'],
+    [1, 'merge', 'other'],
+    [1, 'stash', 'pop'],
+  ] as const)('is not overwritten where stash wrote the file: %i %s %s', async (code, ...args) => {
+    const { write, compare, sameFile } = await open(true);
+    write('a.bat', MIXED);
+    await compare(code, ...args);
+    sameFile('a.bat');
+  });
+
+  it('is not overwritten by a revert', async () => {
+    const { write, both, oracle, sameFile } = await open();
+    write('a.bat', `${LF}three\n`);
+    await both('commit', '-am', 'three');
+    write('a.bat', `${MIXED}three\n`);
+    expect(oracle('revert', '--no-edit', 'HEAD').status).toBe(128);
+    // Refused in rifty's words: `git.revert.dirty-worktree`.
+    const { ctx } = makeCtx({ cwd: '/r' });
+    expect(await git(['revert', 'HEAD'], ctx)).not.toBe(0);
+    sameFile('a.bat');
+  });
+});
+
+describe.each<[string, Record<string, string>, Record<string, string>]>([
+  ['*.bat text eol=crlf', { '.gitattributes': '*.bat text eol=crlf\n' }, {}],
+  ['core.autocrlf=true', {}, { 'core.autocrlf': 'true' }],
+])('git apply, %s', (_, attributes, settings) => {
+  const PATCH = '--- a/a.bat\n+++ b/a.bat\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
+
+  it('takes a patch over the file stash wrote', async () => {
+    const { write, both, same, sameFile } = await repository(
+      { 'a.bat': LF, ...attributes },
+      settings,
+    );
+    write('a.bat', `${LF}edit\n`);
+    await both('stash', 'push');
+    write('.git/p', PATCH);
+    await both('apply', '.git/p');
+    sameFile('a.bat');
+    await same('diff');
+  });
+
+  it('adds a file, and leaves one the patch does not fit', async () => {
+    const { write, both, compare, sameFile } = await repository(
+      { 'a.bat': LF, ...attributes },
+      settings,
+    );
+    write('.git/new', '--- /dev/null\n+++ b/new.bat\n@@ -0,0 +1,2 @@\n+one\n+two\n');
+    await both('apply', '.git/new');
+    sameFile('new.bat');
+    write('a.bat', 'else\r\n');
+    write('.git/p', PATCH);
+    await compare(1, 'apply', '.git/p');
+    sameFile('a.bat');
+  });
+});
+
+it('a hook that adds asks its own index', async () => {
+  const { write, both, disk, cwd, oracle } = await repository(
+    { a: CRLF },
+    { 'core.autocrlf': 'true' },
+  );
+  const lent = `next-index-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}.lock`;
+  const before = disk.readFileBytesSync('/r/.git/index').slice();
+  // LF in the index lent to the hook, CRLF in the other.
+  write('a', LF);
+  await both('add', 'a');
+  disk.writeFileSync(`/r/.git/${lent}`, disk.readFileBytesSync('/r/.git/index'));
+  disk.writeFileSync('/r/.git/index', before);
+  write('a', `${CRLF}edit\r\n`);
+  expect(oracle('add', 'a').status).toBe(0);
+  const { ctx } = makeCtx({ cwd: '/r', env: { GIT_INDEX_FILE: `/r/.git/${lent}` } });
+  await makeGit({ fs: gitFs(ctx), dir: '/r' }).add('a');
+  const index = join(cwd, '..', 'lent-index');
+  writeFileSync(index, disk.readFileBytesSync(`/r/.git/${lent}`));
+  const listed = spawnSync('git', ['ls-files', '-s'], {
+    cwd,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, GIT_INDEX_FILE: index },
+  });
+  expect(listed.stdout).toBe(oracle('ls-files', '-s').stdout);
 });
 
 it('a committed mix of line ends is stashed and comes back', async () => {

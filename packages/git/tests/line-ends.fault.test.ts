@@ -58,6 +58,17 @@ it('[fault: torn-state] a lost object of the index does not stop add, as in git'
   expect(await g.show(':a')).toMatchObject({ content: new TextEncoder().encode('edit\n') });
 });
 
+it('[fault: torn-state] a gitdir inside the worktree is read as it is', async () => {
+  const { disk, g, write } = await seeded();
+  disk.renameSync('/r/.git', '/r/meta');
+  write('.git', 'gitdir: meta\n');
+  write('.gitattributes', '* text\n');
+  // CR LF in the index, as the seconds of an mtime.
+  disk.utimes('/r/a', 0x0d0a0102 * 1000, 0x0d0a0102 * 1000);
+  await g.add('a');
+  expect((await g.status()).map(({ filepath }) => filepath)).toContain('a');
+});
+
 /** Reads of the index. A stash looks up the attributes of the files it writes: there, then on the disk. */
 it.each([
   { verb: 'add', index: 2, attributes: false },
