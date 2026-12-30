@@ -128,10 +128,14 @@ export async function settlePackageBins(
     }
     links.push(owner);
   }
+  // Where a link goes now, the package went whole: below it is what the link leads to.
+  const linked = sources.flatMap(({ isLink, nodeModulesDir, package: { name } }) =>
+    isLink ? [`${nodeModulesDir}/${name}/`] : [],
+  );
   const removed = [prior, record]
     .flatMap(lockfilePackageBins)
     .map(packageBinPath)
-    .filter((path) => !claimed.has(path));
+    .filter((path) => !claimed.has(path) && !linked.some((dir) => path.startsWith(dir)));
   return { links, removed: [...new Set(removed)] };
 }
 
