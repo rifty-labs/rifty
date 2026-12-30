@@ -558,3 +558,113 @@ export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync(
     generated: 'export {};export {};',
   });
 });
+
+// Stop is a terminal's Ctrl-C: SIGINT to the command's whole group, each process with its own
+// listeners — a child its parent does not signal, and none of the page's (same realm) listeners.
+const GROUP_CHILD = `process.on('SIGINT', () => { console.log('child: SIGINT'); require('node:fs').writeFileSync('cleanup.txt', 'by the child'); process.exit(5); });
+setInterval(() => {}, 1000); console.log('child up');`;
+const GROUP_PARENT = `const c = require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => console.log('parent: SIGINT'));
+c.on('exit', (code) => { console.log('parent: child exit ' + code); process.exitCode = code; });`;
+/** No SIGINT listener of its own. */
+const COUNTS = `console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
+const OWN_LISTENER = `process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');`;
+
+/** Node under a terminal's Ctrl-C at `at`: its sorted lines, status, and the cleanup file. */
+async function groupOnNode(
+  files: Readonly<Record<string, string>>,
+  entry: string,
+  at: string,
+): Promise<{ lines: string[]; exitCode: number | null; cleanup: string | null }> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-group-'));
+  try {
+    for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+    const child = spawn(process.execPath, [entry], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'inherit'],
+      detached: true,
+      env: { PATH: process.env.PATH, HOME: cwd },
+    });
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      const before = out;
+      out += chunk;
+      if (!before.includes(at) && out.includes(at)) process.kill(-(child.pid as number), 'SIGINT');
+    });
+    const exitCode = await new Promise<number | null>((done) =>
+      child.on('close', (code, signal) => done(signal === 'SIGINT' ? 130 : code)),
+    );
+    const cleanup = await readFile(join(cwd, 'cleanup.txt'), 'utf8').catch(() => null);
+    return { lines: out.trim().split('\n').sort(), exitCode, cleanup };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+test("no-COI Stop: a child its parent waits for hears it, the page's listener does not", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const files = {
+    'child.cjs': GROUP_CHILD,
+    'parent.cjs': GROUP_PARENT,
+    'counts.cjs': COUNTS,
+    'own.cjs': OWN_LISTENER,
+  };
+  const node = [
+    await groupOnNode(files, 'parent.cjs', 'child up'),
+    await groupOnNode(files, 'counts.cjs', 'up'),
+    await groupOnNode(files, 'own.cjs', 'up'),
+  ];
+  expect(node[0]).toEqual({
+    lines: ['child up', 'child: SIGINT', 'parent: SIGINT', 'parent: child exit 5'],
+    exitCode: 5,
+    cleanup: 'by the child',
+  });
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const stopAt = async (line: string, at: string) => {
+        const run = project.run(line);
+        let text = '';
+        run.onOutput(({ chunk }: { chunk: string }) => {
+          const before = text;
+          text += chunk;
+          if (!before.includes(at) && text.includes(at)) void run.stop();
+        });
+        const { status, exitCode, stdout } = await run.completion;
+        const cleanup = await project.fs.readFile('cleanup.txt', 'utf8').catch(() => null);
+        await project.fs.rm('cleanup.txt', { force: true });
+        return { status, lines: stdout.trim().split('\n').sort(), exitCode, cleanup };
+      };
+      const ends = [await stopAt('node parent.cjs', 'child up')];
+      // The page's, before the commands: it would end neither with 9.
+      await sandbox.runtime.eval(
+        `process.on('SIGINT', () => { globalThis.heard = (globalThis.heard ?? 0) + 1; process.exitCode = 9; })`,
+      );
+      ends.push(await stopAt('node counts.cjs', 'up'), await stopAt('node own.cjs', 'up'));
+      await sandbox.runtime.eval(
+        `require('node:fs').writeFileSync('/app/page.json', JSON.stringify([process.listenerCount('SIGINT'), globalThis.heard ?? 0]))`,
+      );
+      const pageAfter = JSON.parse(await project.fs.readFile('page.json', 'utf8'));
+      sandbox.dispose();
+      return { ends, pageAfter };
+    },
+    { root, files },
+  );
+  expect(rifty).toEqual({
+    ends: node.map((end) => ({ status: 'cancelled', ...end })),
+    pageAfter: [1, 0],
+  });
+});
