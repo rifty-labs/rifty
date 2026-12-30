@@ -37,12 +37,14 @@ const c: ParityCase = {
         res.end('early');
       }, 900000);
       await wait(300);
+      const wrote = performance.now();
       c.s.write('b'.repeat(300000));
-      const log = [];
-      setTimeout(() => log.push('open before one wait'), 1350);
-      await Promise.race([c.over.then(() => log.push('over')), wait(2800).then(() => log.push('open after it'))]);
+      let late;
+      const tooLate = new Promise((r) => { late = setTimeout(r, 2800, 'still open after it'); });
+      const how = await Promise.race([c.over.then(() => (performance.now() - wrote < 1350 ? 'over before it' : 'over')), tooLate]);
+      clearTimeout(late);
       c.close();
-      return log.join(' | ');
+      return how;
     };
     const slowlyRead = async () => {
       const c = await open(2200, (req, res) => {
@@ -59,7 +61,7 @@ const c: ParityCase = {
       return served ? 'served' : 'lost';
     };
     Promise.all([silent(), slowlyRead()]).then(([a, b]) => {
-      console.log('silent: ' + a);
+      console.log('silent for one wait: ' + a);
       console.log('slowly read: ' + b);
     });
   `,
