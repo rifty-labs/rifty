@@ -20,7 +20,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const initial = loadLayout(storage);
   const [sidebarW, setSidebarW] = createSignal(initial.sidebarW);
   const [consoleH, setConsoleH] = createSignal(initial.consoleH);
-  const [previewW, setPreviewW] = createSignal(initial.previewW);
+  const [previewW, setPreviewW] = createSignal(initial.autoPreview ? undefined : initial.previewW);
   const [collapsed, setCollapsed] = createSignal(initial.sidebarCollapsed);
   const [preferCollapsed, setConsoleCollapsed] = createSignal(initial.consoleCollapsed);
   const [view, setView] = createSignal<SidebarView>(initial.view);
@@ -33,7 +33,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     saveLayout(storage, {
       sidebarW: sidebarW(),
       consoleH: consoleH(),
-      previewW: previewW(),
+      previewW: previewW() ?? LAYOUT_DEFAULTS.previewW,
+      ...(previewW() === undefined ? { autoPreview: true } : {}),
       sidebarCollapsed: collapsed(),
       consoleCollapsed: preferCollapsed(),
       view: view(),
@@ -82,10 +83,13 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
     const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
+    // Reserve one strip of tabs before growing the page beyond phone width.
+    const fitted = clampSize(available - 608, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
+    const preview = Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : clampSize(Math.floor(height / 4), headerTools() && !fullWidthConsole ? 162 : 174, 256);
+      : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -95,7 +99,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       maxPreview,
       maxConsole,
       defaultConsole,
-      preview: Math.min(previewW(), maxPreview),
+      preview,
+      compactSplit: available - preview < 560,
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
       optionalSplit,
@@ -190,7 +195,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       persist();
     },
     resetPreviewW() {
-      setPreviewW(LAYOUT_DEFAULTS.previewW);
+      setPreviewW(undefined);
       persist();
     },
   };

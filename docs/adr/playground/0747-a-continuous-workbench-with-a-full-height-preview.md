@@ -25,7 +25,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   second header row to reclaim the rail width. From 720 to 799 px an
   optional Split keeps the page beside code above a full-width terminal.
   This leaves room for build tables without condensing glyphs. From
-  800 px the page gets its own column by default. An open chat reserves 500 px for
+  800 px the page gets its own column by default. Grow the editor to 608 px
+  before widening the page past 320 px. An explicit preview size overrides
+  that preference within the splitter bounds. An open chat reserves 500 px for
   the editor before splitting with the page. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
   or a tree folded temporarily for Split. Agent edits to existing files reveal the

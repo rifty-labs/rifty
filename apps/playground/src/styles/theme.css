@@ -125,7 +125,7 @@
   --rf-pad: 0px;
   --rf-header-h: 56px;
   --rf-status-h: 30px;
-  --rf-tabbar-h: 49px;
+  --rf-tabbar-h: 44px;
   --rf-consolehead-h: 40px;
 
   --rf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -610,8 +610,9 @@ body {
     --rf-status-h: 28px;
   }
   .rf-header[data-tools="true"] {
-    padding: 1px 12px;
-    gap: 1px 8px;
+    padding: 0 12px;
+    gap: 2px 8px;
+    grid-template-rows: 34px 34px;
     grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 480px, 324px) minmax(0, 1fr);
   }
   .rf-header .rf-header__actions {
@@ -1187,7 +1188,7 @@ body {
 .rf-scm__commit {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 7px;
+  gap: 4px 12px;
   padding: 5px 0;
   border-radius: var(--rf-r-xs);
   color: var(--rf-text-dim);
@@ -3246,6 +3247,10 @@ button.rf-status__item:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.rf-pcard__current {
+  display: inline-flex;
+  color: var(--rf-ok-text);
 }
 .rf-pcard__meta {
   grid-column: 1;

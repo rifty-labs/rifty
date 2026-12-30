@@ -100,6 +100,7 @@ test('the saved row marks the current project once and separates storage from th
   const current = launcher.locator('.rf-pcard[data-active=true]');
   await expect(current.getByText('Return to editor')).toBeVisible({ timeout: 60_000 });
   await expect.soft(current).toHaveAttribute('aria-current', 'true', { timeout: 750 });
+  await expect.soft(current.getByTitle('Active project')).toBeVisible({ timeout: 750 });
   await expect.soft(current.getByText('ACTIVE', { exact: true })).toBeHidden({ timeout: 750 });
   const location = current.locator('.rf-pcard__location');
   await expect(location).toContainText('This browser');
@@ -124,6 +125,134 @@ test('the saved row marks the current project once and separates storage from th
   expect(spacing[0]).toBeCloseTo(spacing[1]!, 0);
 });
 
+test('the shell list identifies its total while keeping two sessions directly accessible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  for (let index = 0; index < 4; index++) await add.click();
+  const picker = page.getByRole('combobox', { name: 'Switch terminal' });
+  await picker.selectOption({ label: 'Shell 1' });
+  const caption = picker.locator('..').locator(':scope > span');
+  await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 750 });
+  const sessions = page.getByRole('tablist', { name: 'Console tabs' });
+  for (const name of ['Terminal', 'Shell 1']) {
+    await expect(sessions.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
+test('the history leaves room between the revision and the commit subject', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootProjectFiles(page);
+  await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  const row = page.locator('.rf-scm__commit').first();
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  const id = (await row.locator('.rf-scm__oid').boundingBox())!;
+  const subject = (await row.locator('.rf-scm__subject').boundingBox())!;
+  expect(subject.x - id.x - id.width).toBeGreaterThanOrEqual(12);
+});
+
+test('the initial split gives four files one line on a laptop and preserves explicit sizes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await bootProjectFiles(page);
+  const preview = page.getByTestId('preview');
+  const host = preview.locator('.rf-preview__host');
+  await expect(host).toContainText('5174', { timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  const rows = () =>
+    tabs.evaluateAll((nodes) => new Set(nodes.map((n) => n.getBoundingClientRect().top)).size);
+  const paneWidth = () => preview.evaluate((n) => n.clientWidth);
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+    expect.soft(await rows(), String(width)).toBe(1);
+    expect.soft(await paneWidth()).toBeGreaterThanOrEqual(360);
+    expect.soft(await host.evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+    await expect
+      .soft(page.getByRole('button', { name: 'New terminal', exact: true }))
+      .toHaveText('New terminal', { useInnerText: true, timeout: 700 });
+  }
+  expect(await paneWidth()).toBeGreaterThan(464);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const separator = page.getByRole('separator', { name: 'Resize preview' });
+  const initial = await paneWidth();
+  await separator.press('End');
+  const manual = await paneWidth();
+  expect(manual).toBeGreaterThan(initial);
+  await page.reload();
+  await expect(host).toContainText('5174', { timeout: 60_000 });
+  expect(await paneWidth()).toBe(manual);
+  await expect.poll(rows).toBe(2);
+  await separator.press('Enter');
+  await expect.poll(paneWidth).toBe(initial);
+  await expect.poll(rows).toBe(1);
+});
+
+test('external preview uses one line beside all four files with or without chat', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 620, height: 720 });
+  await bootProjectFiles(page);
+  const open = page.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(open).toBeEnabled({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [620, 650, 720, 1280]) {
+    await page.setViewportSize({ width, height: 760 });
+    if (width === 1280) await page.getByRole('button', { name: '+chat', exact: true }).click();
+    const caption = open.getByText('Preview in new tab', { exact: true });
+    await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
+    const lines = await open.evaluate((node) => {
+      const label = document.createRange();
+      label.selectNodeContents(node.querySelector('span')!);
+      return label.getBoundingClientRect().height;
+    });
+    expect.soft(lines).toBeLessThanOrEqual(18);
+    await expect(page.getByRole('tab', { name: 'workspace.css', exact: true })).toBeInViewport({
+      ratio: 0.99,
+    });
+  }
+});
+
+test('narrow Split keeps the source readable after a change and exposes the whole function body on return', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const editor = page.getByTestId('editor');
+  await editor.locator('.view-line').first().click({ timeout: 60_000 });
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// Project overview\n');
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const visibleLine = async (n: number) =>
+    editor.locator('.line-numbers').evaluateAll((rows, number) => {
+      const row = rows.find((item) => item.textContent === String(number));
+      return (
+        !!row &&
+        row.getBoundingClientRect().bottom <=
+          row.closest('.monaco-editor')!.getBoundingClientRect().bottom
+      );
+    }, n);
+  await expect
+    .configure({ soft: true })
+    .poll(() => visibleLine(15), { timeout: 1000 })
+    .toBe(true);
+  const handle = page.getByRole('separator', { name: 'Resize console' });
+  await handle.press('Shift+ArrowUp');
+  await handle.press('Shift+ArrowUp');
+  await expect
+    .configure({ soft: true })
+    .poll(() => visibleLine(12), { timeout: 1000 })
+    .toBe(true);
+  await handle.press('Enter');
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect.poll(() => visibleLine(21)).toBe(true);
+});
+
 test('compact Split lines up two rows of file tabs with the address and preview actions', async ({
   page,
 }) => {
@@ -138,6 +267,7 @@ test('compact Split lines up two rows of file tabs with the address and preview 
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   for (const width of [720, 779, 799, 800, 1024, 1280]) {
     await page.setViewportSize({ width, height: 760 });
+    if (width >= 1024) await page.getByRole('separator', { name: 'Resize preview' }).press('End');
     const cells = await tabs.evaluateAll((items) =>
       items.map((item) => {
         const { x, y, width, height } = item.getBoundingClientRect();
@@ -319,6 +449,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
     timeout: 60000,
   });
   await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('separator', { name: 'Resize preview' }).press('End');
   const aligned = async () => {
     const edges = await page
       .locator(

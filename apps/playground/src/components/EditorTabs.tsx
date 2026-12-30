@@ -18,9 +18,7 @@ function PreviewTabAction(props: { ready: boolean; open(): void }) {
       title={props.ready ? 'Open preview in new tab' : 'Waiting for a preview address'}
       onClick={() => props.open()}
     >
-      <span>
-        Preview <span>in new tab</span>
-      </span>
+      <span>Preview in new tab</span>
       <Icon name="external-link" size={14} />
     </button>
   );
@@ -147,7 +145,10 @@ export function EditorTabs(props: {
               )}
             </For>
           </select>
-          <span aria-hidden="true">{props.tabs.length} tabs</span>
+          <span aria-hidden="true">
+            <span class="rf-switcher__kind">All </span>
+            {props.tabs.length} tabs
+          </span>
           <Icon name="chevron-down" class="rf-switcher__arrow" size={13} />
         </span>
       </Show>

@@ -145,8 +145,15 @@ export function ProjectsTab(props: {
                   <span class="rf-pcard__name" title={p.name}>
                     {searchMatch(p.name, props.query)}
                   </span>
-                  <Show when={active() && !showReturn()}>
-                    <span class="rf-badge rf-badge--active">ACTIVE</span>
+                  <Show when={active()}>
+                    <Show
+                      when={showReturn()}
+                      fallback={<span class="rf-badge rf-badge--active">ACTIVE</span>}
+                    >
+                      <span class="rf-pcard__current" title="Active project">
+                        <Icon name="circle-check" size={15} />
+                      </span>
+                    </Show>
                   </Show>
                   <button
                     ref={trigger}

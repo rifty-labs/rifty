@@ -5,6 +5,8 @@
   without moving code or preview actions. Compact layouts move Files and Git
   to the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
+  Resize the preview to remember a width. Double-click its divider
+  or press Enter there to restore automatic sizing.
 - The project chooser searches saved projects, scratch projects and starters
   together and highlights matching text. Use the arrow keys and Enter to open a result or choose a
   project action. Escape returns to the project menu button.

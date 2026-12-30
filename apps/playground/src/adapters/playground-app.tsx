@@ -1638,6 +1638,7 @@ export function App(props: AppProps) {
                 <EditorPane
                   tabState={project.editorTabs}
                   compact={layout.compact()}
+                  narrowSplit={layout.geometry().fullWidthConsole}
                   initialEditorFiles={() => project.editorTabs.initialFiles}
                   root={() => '/'}
                   vfs={project.mirror}

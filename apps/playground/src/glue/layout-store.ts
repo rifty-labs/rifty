@@ -13,8 +13,9 @@ export interface LayoutState {
   sidebarW: number;
   /** A dragged height in pixels or a share of the live workbench. */
   consoleH: number | 'auto';
-  /** Preview pane width, px (dev/real-vite only). */
+  /** Preferred width in pixels. Existing saved numbers are explicit sizes. */
   previewW: number;
+  autoPreview?: true;
   sidebarCollapsed: boolean;
   consoleCollapsed: boolean;
   view: SidebarView;
@@ -35,6 +36,7 @@ export const LAYOUT_DEFAULTS: LayoutState = {
   sidebarW: 300,
   consoleH: 'auto',
   previewW: 472,
+  autoPreview: true,
   sidebarCollapsed: false,
   consoleCollapsed: false,
   // Explorer is the boot default — the file manager is the headline feature.
@@ -84,6 +86,9 @@ export function loadLayout(storage: StorageLike | undefined): LayoutState {
       sidebarW: typeof parsed.sidebarW === 'number' ? parsed.sidebarW : LAYOUT_DEFAULTS.sidebarW,
       consoleH: typeof parsed.consoleH === 'number' ? parsed.consoleH : LAYOUT_DEFAULTS.consoleH,
       previewW: typeof parsed.previewW === 'number' ? parsed.previewW : LAYOUT_DEFAULTS.previewW,
+      ...(typeof parsed.previewW !== 'number' || parsed.autoPreview === true
+        ? { autoPreview: true }
+        : {}),
       sidebarCollapsed:
         typeof parsed.sidebarCollapsed === 'boolean'
           ? parsed.sidebarCollapsed

@@ -191,9 +191,10 @@ export function BottomPanel(props: {
                   {(session) => <option value={session().id}>{session().title}</option>}
                 </Index>
               </select>
-              <span aria-hidden="true">{props.sessions.length}</span>
-              <span aria-hidden="true" class="rf-switcher__kind">
-                terminals
+              <span aria-hidden="true">
+                <span class="rf-switcher__kind">All </span>
+                <span>{props.sessions.length}</span>
+                <span class="rf-switcher__kind"> terminals</span>
               </span>
               <Icon name="chevron-down" size={15} />
             </span>

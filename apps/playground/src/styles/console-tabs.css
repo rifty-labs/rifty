@@ -253,14 +253,25 @@
   .rf-terminal-tabsbar .rf-switcher__kind {
     display: inline;
   }
+}
+@container (min-width: 475px) {
   .rf-console__head .rf-terminal-action {
     width: auto;
     padding-inline: 7px;
     gap: 4px;
     font: 500 12px / 18px var(--rf-font-sans);
     color: var(--rf-text-dim);
+    & span {
+      display: inline;
+    }
   }
-  .rf-terminal-action span {
-    display: inline;
+}
+@container (min-width: 475px) and (max-width: 679px) {
+  .rf-console__head:has(.rf-terminal-tab + .rf-terminal-tab) .rf-terminal-action {
+    width: var(--rf-tool-size);
+    padding: 0;
+    & span {
+      display: none;
+    }
   }
 }
