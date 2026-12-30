@@ -23,6 +23,20 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const TELL =
   'echo "$npm_package_optional|$npm_package_dev|$npm_package_peer|$npm_package_dev_optional" > told';
+/** The one that fails has one inside nobody asks for, one beside for itself alone, and one its
+ * carrier needs too. */
+const CARRIER = {
+  dependencies: { shared: '1.0.0' },
+  optionalDependencies: { inside: '1.0.0' },
+  bundleDependencies: ['inside', 'helper', 'shared'],
+  bundled: {
+    inside: {
+      dependencies: { helper: '1.0.0', shared: '1.0.0' },
+      scripts: { install: 'exit 6' },
+      bundled: { within: {} },
+    },
+  },
+};
 const PUBLISHED: Published = {
   plain: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
   host: { '1.0.0': { dependencies: { plain: '^1.0.0' } } },
@@ -50,13 +64,7 @@ const PUBLISHED: Published = {
     },
   },
   inner: { '1.0.0': {} },
-  carrier: {
-    '1.0.0': {
-      optionalDependencies: { inside: '1.0.0' },
-      bundleDependencies: ['inside'],
-      bundled: { inside: { scripts: { install: 'exit 6' } } },
-    },
-  },
+  carrier: { '1.0.0': CARRIER, '1.1.0': CARRIER },
   // What a bundled package's scripts are told: of one asked for, and of one nobody asks for.
   told: {
     '1.0.0': {
@@ -363,16 +371,36 @@ it.each(['npm install', 'npm ci'])(
     const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
     const [real, ours] = [await npm(files, line), await rifty(files, line)];
     expect([real.code, ours.code], ours.output).toEqual([0, 0]);
-    expect(real.installed).toHaveProperty(['node_modules/carrier/package.json']);
-    expect(real.installed).toHaveProperty(['node_modules/plain/package.json']);
-    expect(real.installed).not.toHaveProperty([
-      'node_modules/carrier/node_modules/inside/package.json',
+    expect(Object.keys(real.installed)).toEqual([
+      'node_modules/carrier/index.js',
+      'node_modules/carrier/node_modules/shared/package.json',
+      'node_modules/carrier/package.json',
+      'node_modules/plain/index.js',
+      'node_modules/plain/package.json',
     ]);
     expect(ours.installed).toEqual(real.installed);
     expect(ours.own).toEqual(real.own);
     expect(ours.record).toEqual(real.record);
   },
 );
+
+it('[fault: torn-state] it is back when a required package fails after it', async () => {
+  const fields = { dependencies: { carrier: '1.0.0' } };
+  const states = [];
+  for (const project of [await beside.npmProject(), await beside.riftyProject('coi')]) {
+    await project.write({ 'package.json': manifest(fields) });
+    const before = await project.run('npm install --ignore-scripts');
+    const inside = 'node_modules/carrier/node_modules/inside/package.json';
+    expect(before.installed, before.output).toHaveProperty([inside]);
+    const { code, own, installed, record } = await project.run('npm install carrier@1.1.0 broken');
+    expect({ own, installed, record }).toEqual({
+      ...{ own: before.own, installed: before.installed, record: before.record },
+    });
+    states.push({ code, own, installed, record });
+  }
+  expect(states[0]!.code).toBe(3);
+  expect(states[1]).toEqual(states[0]);
+});
 
 it.each(['npm install', 'npm ci'])(
   "a bundled package's script is told its own marks; of one nobody asks for, every one: %s",
