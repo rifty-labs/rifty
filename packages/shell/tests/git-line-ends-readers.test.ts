@@ -156,6 +156,20 @@ describe.each(REPOSITORIES)('%s', (_, attributes, settings) => {
   });
 });
 
+it.each([
+  ['add', '.'],
+  ['commit', '-am', 'edit'],
+])('a BOM stays and a binary file is taken as it is: %s', async (...args) => {
+  const { write, both, sameIndex } = await repository(
+    { bom: LF, nul: LF },
+    { 'core.autocrlf': 'true' },
+  );
+  write('bom', `\ufeff${CRLF}`);
+  write('nul', `x\0\r\n${CRLF}`);
+  await both(...args);
+  sameIndex();
+});
+
 it('an edit in line ends alone is staged under -text', async () => {
   const { write, both, same, sameIndex } = await repository(
     { 'a.txt': LF, 'b.txt': LF, '.gitattributes': '*.txt -text\n' },

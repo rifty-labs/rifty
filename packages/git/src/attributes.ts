@@ -95,7 +95,7 @@ function readFrame(data: Uint8Array, base: string, macrosHere: boolean): Frame {
   const macros = new Map<string, States>();
   if (data.length >= LARGEST_FILE) return { lines, macros };
   const text = byteText(data)
-    .replace(/\0.*/s, '')
+    .replace(/\0.*/g, '')
     .replace(/^\xef\xbb\xbf/, '');
   for (const raw of text.split('\n')) {
     if (raw.length >= LONGEST_LINE) continue;
@@ -134,18 +134,19 @@ function matcher(pattern: string, base: string): Line['matches'] | undefined {
 /** One operation, one direction (where a `.gitattributes` is taken from): each file read once. */
 export class Attributes {
   readonly #source: AttributeSource;
-  readonly #info: Promise<Frame>;
+  readonly #readInfo: () => Promise<Frame>;
+  #info: Promise<Frame> | undefined;
   readonly #frames = new Map<string, Promise<Frame>>();
 
   /** `fs`, `gitdir`: for `info/attributes`. */
   constructor(fs: GitFs, gitdir: string, source: AttributeSource) {
     this.#source = source;
-    this.#info = (async () => {
+    this.#readInfo = async () => {
       const file = joinPath(gitdir, 'info/attributes');
       const stat = await fs.promises.stat(file).catch(absentOnProbe);
       if (!stat || !stat.isFile()) return readFrame(new Uint8Array(), '', true);
       return readFrame((await fs.promises.readFile(file)) as Uint8Array, '', true);
-    })();
+    };
   }
 
   /** The attributes git gives the file `path` (from the top, `/` between names). */
@@ -153,6 +154,7 @@ export class Attributes {
     const names = path.split('/').slice(0, -1);
     const directories = names.map((_, n) => names.slice(0, n + 1).join('/'));
     const frames = await Promise.all(['', ...directories].map((base) => this.#frame(base)));
+    this.#info ??= this.#readInfo();
     const strongest = [await this.#info, ...frames.reverse()];
     const macros = new Map(BUILT_IN);
     for (const { macros: own } of [...strongest].reverse())

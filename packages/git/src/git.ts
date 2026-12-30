@@ -39,6 +39,7 @@ import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
+import { readsAsGit } from './line-ends.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
@@ -269,7 +270,11 @@ interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'c
 }
 
 /** The facade over the fs of one operation. */
-function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
+function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
+  const carrier: OperationFs = {
+    fs: readsAsGit(disk.fs, opts.dir),
+    statusFs: () => readsAsGit(disk.statusFs(), opts.dir),
+  };
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const shownFs = shown(carrier.fs);
@@ -530,7 +535,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         ...(amend ? { amend } : {}),
       });
     },
-    nextCommit: (input) => nextCommit(carrier.fs, dir, input),
+    nextCommit: (input) => nextCommit(shownFs, dir, input),
     makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
@@ -582,7 +587,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    lsFiles: (input) => lsFiles(carrier.fs, dir, input),
+    lsFiles: (input) => lsFiles(shownFs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),

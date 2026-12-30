@@ -1,18 +1,19 @@
 /**
  * Line ends between a file and its blob, decided once per path from `core.autocrlf`, `core.eol` and
  * the attributes `text`, `eol` and the older `crlf` (`git help gitattributes`), as git 2.53 converts
- * in `add`, in `stash push` and in the files `stash` writes (`shell/tests/git-line-ends.test.ts`).
+ * where it reads a file, and in the files `stash` writes (`shell/tests/git-line-ends.test.ts`).
  * Not here: `filter`, `ident`, `working-tree-encoding`, `core.safecrlf` and its warnings.
  */
-import { joinPath } from '@riftydev/vfs/internal';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { Attributes } from './attributes.ts';
 import { configBoolean } from './config-text.ts';
+import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSetting, getSwitch } from './repo-config.ts';
+import { getSetting, getSwitch, gitdirOf } from './repo-config.ts';
 
 /** `auto`: only a file that looks like text, as git guesses; `crlf`: CRLF in the file, LF in the blob. */
 type Conversion = { readonly auto: boolean; readonly crlf: boolean } | undefined;
@@ -34,42 +35,66 @@ function looksBinary(bytes: Uint8Array): boolean {
   return printable >> 7 < control;
 }
 
-const hasCrlf = (bytes: Uint8Array) =>
-  bytes.some((byte, at) => byte === CR && bytes[at + 1] === LF);
+const hasCrlf = (bytes: Uint8Array) => {
+  for (let at = bytes.indexOf(CR); at >= 0; at = bytes.indexOf(CR, at + 1))
+    if (bytes[at + 1] === LF) return true;
+  return false;
+};
+const alike = (one: Uint8Array, two: Uint8Array) =>
+  one.length === two.length && one.every((byte, at) => byte === two[at]);
 
-/** The blob the index holds for a path, ours in a conflict; null for none. */
-type IndexBlob = (path: string) => Promise<Uint8Array | null>;
 /** What the index holds for a path once the operation's writes are in: undefined, as now; null: none. */
 export type Pending = (path: string) => Uint8Array | null | undefined;
 
-/** The object of each index entry, ours in a conflict. */
-export async function indexOids(fs: GitFs, gitdir: string): Promise<Map<string, string>> {
-  const oids = new Map<string, string>();
-  await GitIndexManager.acquire(
-    { fs: new FileSystem(fs), gitdir, cache: {}, allowUnmerged: true },
-    async (index) => {
-      for (const entry of index.entries) oids.set(entry.path, (entry.stages[2] ?? entry).oid);
-    },
-  );
-  return oids;
+/** What the index holds for a path, ours in a conflict; undefined for none. Read when first asked. */
+function indexOf(fs: GitFs, dir: string, gitdir: string) {
+  const cache = {};
+  let entries: Promise<Map<string, { oid: string; size: number }>> | undefined;
+  const read = () =>
+    GitIndexManager.acquire(
+      // isomorphic-git reads a file with its lock on the index held; `/.` is the same one, not locked.
+      { fs: new FileSystem(fs), gitdir: `${gitdir}/.`, cache, allowUnmerged: true },
+      async (index) =>
+        new Map(index.entries.map((entry) => [entry.path, entry.stages[2] ?? entry])),
+    );
+  const entry = async (path: string) => {
+    entries ??= read();
+    return (await entries).get(path);
+  };
+  const blob = async (path: string): Promise<Uint8Array | undefined> => {
+    const oid = (await entry(path))?.oid;
+    if (!oid) return undefined;
+    // git goes on without a lost object, too.
+    const found = await git.readBlob({ fs, dir, gitdir, cache, oid }).catch((error: unknown) => {
+      if (!isGitNotFound(error)) throw error;
+    });
+    return found?.blob;
+  };
+  return { entry, blob };
 }
 
-function indexBlobs(
-  fs: GitFs,
-  dir: string,
-  gitdir: string,
-  oids: ReadonlyMap<string, string>,
-): IndexBlob {
-  return async (path) => {
-    const oid = oids.get(path);
-    return oid ? (await git.readBlob({ fs, dir, gitdir, oid })).blob : null;
-  };
+/** The file git writes for a blob. */
+function written(conversion: Conversion, blob: Uint8Array): Uint8Array {
+  if (!conversion?.crlf) return blob;
+  if (conversion.auto && (blob.includes(CR) || looksBinary(blob))) return blob;
+  const lone = blob.reduce(
+    (count, byte, at) => count + Number(byte === LF && blob[at - 1] !== CR),
+    0,
+  );
+  if (!lone) return blob;
+  const out = new Uint8Array(blob.length + lone);
+  let to = 0;
+  blob.forEach((byte, at) => {
+    if (byte === LF && blob[at - 1] !== CR) out[to++] = CR;
+    out[to++] = byte;
+  });
+  return out;
 }
 
 export class LineEnds {
   readonly #autocrlf: boolean | 'input';
   readonly #crlfText: boolean;
-  readonly #index: IndexBlob;
+  readonly #index: ReturnType<typeof indexOf>;
   /** `.gitattributes` of the file first; of the index for a written file, as git takes them. */
   readonly #reading: Attributes;
   readonly #writing: Attributes;
@@ -79,7 +104,6 @@ export class LineEnds {
     dir: string,
     gitdir: string,
     settings: { autocrlf: boolean | 'input'; eol?: string | undefined },
-    index: IndexBlob,
     pending: Pending,
   ) {
     this.#autocrlf = settings.autocrlf;
@@ -87,39 +111,28 @@ export class LineEnds {
       settings.autocrlf === 'input'
         ? false
         : settings.autocrlf || /^crlf$/i.test(settings.eol ?? '');
-    this.#index = index;
+    this.#index = indexOf(fs, dir, gitdir);
+    const { blob: index } = this.#index;
     const file = async (path: string) => {
       const at = joinPath(dir, path);
       const stat = await fs.promises.lstat(at).catch(absentOnProbe);
       if (!stat || !stat.isFile()) return undefined;
       return (await fs.promises.readFile(at)) as Uint8Array;
     };
-    const indexed = async (path: string) => {
-      const now = pending(path);
-      return (now === undefined ? await index(path) : now) ?? undefined;
-    };
     this.#reading = new Attributes(
       fs,
       gitdir,
-      async (path) => (await file(path)) ?? (await index(path)) ?? undefined,
+      async (path) => (await file(path)) ?? (await index(path)),
     );
-    this.#writing = new Attributes(
-      fs,
-      gitdir,
-      async (path) => (await indexed(path)) ?? (await file(path)),
-    );
+    this.#writing = new Attributes(fs, gitdir, async (path) => {
+      const soon = pending(path);
+      // Still on the disk, a file that is to go decides nothing.
+      return soon === undefined ? ((await index(path)) ?? file(path)) : (soon ?? undefined);
+    });
   }
 
-  /** `fs` reads the files and `.git/config` as they are; `oids`: {@link indexOids}, read already. */
-  static async open(
-    fs: GitFs,
-    dir: string,
-    gitdir: string,
-    {
-      pending = () => undefined,
-      oids,
-    }: { pending?: Pending; oids?: ReadonlyMap<string, string> } = {},
-  ): Promise<LineEnds> {
+  /** `fs` reads the files and `.git/config` as they are. */
+  static async open(fs: GitFs, dir: string, pending: Pending = () => undefined): Promise<LineEnds> {
     const value = await getSwitch(fs, dir, 'core.autocrlf');
     // git refuses another word; here it is off (backlog `shell/git-config-isomorphic-readers`).
     const autocrlf =
@@ -127,14 +140,7 @@ export class LineEnds {
         ? /^input$/i.test(value ?? '') && 'input'
         : configBoolean(value) === true;
     const eol = await getSetting(fs, dir, 'core.eol');
-    return new LineEnds(
-      fs,
-      dir,
-      gitdir,
-      { autocrlf, eol },
-      indexBlobs(fs, dir, gitdir, oids ?? (await indexOids(fs, gitdir))),
-      pending,
-    );
+    return new LineEnds(fs, dir, await gitdirOf(fs, dir), { autocrlf, eol }, pending);
   }
 
   async #conversion(attributes: Attributes, path: string): Promise<Conversion> {
@@ -155,33 +161,55 @@ export class LineEnds {
 
   /** The blob git makes of the file `path` (from the top) with these bytes. */
   async toGit(path: string, bytes: Uint8Array): Promise<Uint8Array> {
+    if (!hasCrlf(bytes)) return bytes;
     const conversion = await this.#conversion(this.#reading, path);
-    if (!conversion || !hasCrlf(bytes)) return bytes;
-    if (conversion.auto) {
-      if (looksBinary(bytes)) return bytes;
-      // A CRLF text already in the index stays one: else it would look changed for good.
-      const indexed = await this.#index(path);
-      if (indexed && !looksBinary(indexed) && hasCrlf(indexed)) return bytes;
-    }
+    if (!conversion || (conversion.auto && looksBinary(bytes))) return bytes;
+    const held = await this.#index.blob(path);
+    // git sees by its stat that a file is the one it wrote for this blob, and does not convert it
+    // back: a blob with CRLF under `text` would come back another.
+    if (held && (alike(held, bytes) || alike(written(conversion, held), bytes))) return held;
+    // A CRLF text already in the index stays one: else it would look changed for good.
+    if (conversion.auto && held && hasCrlf(held) && !looksBinary(held)) return bytes;
     return bytes.filter((byte, at) => byte !== CR || bytes[at + 1] !== LF);
+  }
+
+  /**
+   * The same, to tell whether a file may be overwritten: one of another size than the index
+   * remembers is changed, as in git, if in line ends alone. The size 0 remembers nothing.
+   */
+  async toCompare(path: string, bytes: Uint8Array): Promise<Uint8Array> {
+    const blob = await this.toGit(path, bytes);
+    const size = blob === bytes ? 0 : (await this.#index.entry(path))?.size;
+    return size && size !== bytes.length ? bytes : blob;
   }
 
   /** The bytes git writes for the blob of `path`. */
   async toWorktree(path: string, blob: Uint8Array): Promise<Uint8Array> {
-    const conversion = await this.#conversion(this.#writing, path);
-    if (!conversion?.crlf) return blob;
-    if (conversion.auto && (blob.includes(CR) || looksBinary(blob))) return blob;
-    const lone = blob.reduce(
-      (count, byte, at) => count + Number(byte === LF && blob[at - 1] !== CR),
-      0,
-    );
-    if (!lone) return blob;
-    const out = new Uint8Array(blob.length + lone);
-    let to = 0;
-    blob.forEach((byte, at) => {
-      if (byte === LF && blob[at - 1] !== CR) out[to++] = CR;
-      out[to++] = byte;
-    });
-    return out;
+    return written(await this.#conversion(this.#writing, path), blob);
   }
+}
+
+/**
+ * `fs` that reads the files of `dir` as git stores them. A read for a blob is told by the option
+ * `autocrlf`, which isomorphic-git's `FileSystem.read` hands down; any other one is a comparison.
+ */
+export function readsAsGit(fs: GitFs, dir: string): GitFs {
+  const root = `${normalizePath(dir)}/`.replace(/\/+$/, '/');
+  let ends: Promise<LineEnds> | undefined;
+  return {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      async readFile(path, options) {
+        const data = await fs.promises.readFile(path, options);
+        const at = typeof data === 'string' || !data ? '' : normalizePath(path);
+        if (!at.startsWith(root) || at.startsWith(`${root}.git/`)) return data;
+        const bytes = data as Uint8Array;
+        if (!hasCrlf(bytes)) return bytes;
+        ends ??= LineEnds.open(fs, dir);
+        const forBlob = typeof options === 'object' && 'autocrlf' in options;
+        return (await ends)[forBlob ? 'toGit' : 'toCompare'](at.slice(root.length), bytes);
+      },
+    },
+  };
 }

@@ -52,7 +52,7 @@ it('[fault: torn-state] a lost object of the index does not stop add, as in git'
   const { disk, g, write } = await seeded();
   await g.setConfig('core.autocrlf', 'true');
   const oid = await g.hashBlob('one\n');
-  disk.rmSync(`/r/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`);
+  disk.rmSync(`/r/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`, {});
   write('a', 'edit\r\n');
   await g.add('a');
   expect(await g.show(':a')).toMatchObject({ content: new TextEncoder().encode('edit\n') });

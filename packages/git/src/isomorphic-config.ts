@@ -21,7 +21,7 @@ export interface StashAuthor {
   readonly email: string;
 }
 
-function shown(config: string, ownLineEnds: boolean): string {
+function shown(config: string): string {
   let entries: ConfigEntry[];
   try {
     entries = configEntries(config);
@@ -33,7 +33,7 @@ function shown(config: string, ownLineEnds: boolean): string {
   const isAutocrlf = ({ section, subsection, name }: ConfigEntry) =>
     section.toLowerCase() === 'core' && subsection === undefined && name === 'autocrlf';
   return entries
-    .filter((entry) => !(ownLineEnds && isAutocrlf(entry)))
+    .filter((entry) => !isAutocrlf(entry))
     .sort((a, b) => length(b) - length(a))
     .map(({ section, subsection, name, value }) => {
       // The one boolean it reads as one: it refuses git's `0x0` and `1k`.
@@ -47,14 +47,9 @@ function shown(config: string, ownLineEnds: boolean): string {
 
 /**
  * `author`: the last word on `user.name` and `user.email`; git's own must not reach the file.
- * `ownLineEnds`: rifty converts line ends itself (`line-ends.ts`); `core.autocrlf` is not shown.
+ * `core.autocrlf` is not shown: rifty converts line ends itself (`line-ends.ts`).
  */
-export function withShownConfig(
-  fs: GitFs,
-  dir: string,
-  author?: StashAuthor,
-  ownLineEnds = false,
-): GitFs {
+export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): GitFs {
   const isConfig = async (path: string): Promise<boolean> => {
     if (!path?.endsWith('/config')) return false;
     // Without a question to the storage, whose failure would be lost here.
@@ -72,7 +67,7 @@ export function withShownConfig(
         if (!(await isConfig(path))) return fs.promises.readFile(path, options);
         const read = fs.promises.readFile(path, 'utf8');
         const config = await (author || fs.commandConfig ? read.catch(absentOnProbe) : read);
-        const text = shown(String(config || '') + (fs.commandConfig ?? ''), ownLineEnds) + user;
+        const text = shown(String(config || '') + (fs.commandConfig ?? '')) + user;
         return options === undefined ? new TextEncoder().encode(text) : text;
       },
       writeFile: async (path, data, options) => {
