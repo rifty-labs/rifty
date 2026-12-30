@@ -388,6 +388,51 @@ describe('install — partial lockfile reuse', () => {
     }
   });
 
+  it('asks no resolver, which knows only package.json, for a tree installed with no lock', async () => {
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0')]]));
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const eddyFetch = vi.fn(async () => {
+      throw new Error('expected Eddy probe failure');
+    });
+    vi.stubGlobal('fetch', eddyFetch);
+    try {
+      const again = (options: object = {}) =>
+        install(
+          'root',
+          '1.0.0',
+          { foo: '^1.0.0' },
+          {
+            ...{ vfs, cwd: '/proj', registry: new CountingFakeRegistry(db), packageLock: false },
+            ...options,
+          },
+        );
+      await again();
+      db.get('foo')!.set('1.1.0', await makeEntry('foo', '1.1.0'));
+      const { lockfile } = await again({ resolverUrl: 'https://eddy.invalid/resolve' });
+      expect(lockfile.packages['node_modules/foo']?.version).toBe('1.0.0');
+      expect(eddyFetch).not.toHaveBeenCalled();
+      expect(await vfs.exists('/proj/package-lock.json')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('with no lock an uninstall takes what an install that runs no scripts has left', async () => {
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
+    db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const registry = new CountingFakeRegistry(db);
+    const options = { vfs, cwd: '/proj', registry, packageLock: false as const };
+    await install('root', '1.0.0', { foo: '1.0.0' }, options);
+    await install('root', '1.0.0', {}, { ...options, uninstall: ['foo'] });
+    expect(await vfs.exists('/proj/node_modules/foo')).toBe(false);
+    expect(await vfs.exists('/proj/node_modules/bar')).toBe(false);
+  });
+
   it('retries a failed root optional without re-resolving the retained required graph', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('stable', new Map([['1.0.0', await makeEntry('stable', '1.0.0')]]));

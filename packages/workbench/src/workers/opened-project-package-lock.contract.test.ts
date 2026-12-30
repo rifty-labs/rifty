@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { registerBuiltins } from '@riftydev/io';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
@@ -107,4 +108,18 @@ it.each(CASES)('no-COI: toolchain.install, %s', async (_name, lock, npmrc, after
   const text = (await vfs.exists(path)) ? await vfs.readFileText(path) : false;
   if (after === true) expect(text).toContain('"node_modules/ms"');
   else expect(text).toBe(after);
+});
+
+it('no-COI: a lock that is no JSON is not read, and a later open knows the tree', async () => {
+  const { vfs, fsSync } = createMemoryFs();
+  setSyncMirror(fsSync, { async: vfs });
+  await vfs.mkdir(ROOT, { recursive: true });
+  await vfs.writeFile(`${ROOT}/package.json`, manifest);
+  await vfs.writeFile(`${ROOT}/.npmrc`, 'package-lock=false\n');
+  await vfs.writeFile(`${ROOT}/package-lock.json`, '{"name":');
+  await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
+  expect(await vfs.readFileText(`${ROOT}/package-lock.json`)).toBe('{"name":');
+  const read = (path: string) => (fsSync.existsSync(path) ? fsSync.readFileBytesSync(path) : null);
+  const installed = JSON.parse(new TextDecoder().decode(readInstalledLock(ROOT, read)!));
+  expect(installed.packages).toHaveProperty(['node_modules/ms']);
 });

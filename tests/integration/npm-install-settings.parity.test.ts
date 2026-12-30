@@ -3,11 +3,20 @@
  * and the user's `.npmrc`: rifty's install does what npm does; `omit` it refuses by name.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type Files, type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
+import {
+  type Files,
+  type NpmBesideRifty,
+  type Outcome,
+  npmBesideRifty,
+} from './fixtures/npm-beside-rifty.ts';
 
 let both: NpmBesideRifty;
 beforeAll(async () => {
-  both = await npmBesideRifty({ plain: { '1.0.0': {}, '1.1.0': {} }, dev: { '1.0.0': {} } });
+  both = await npmBesideRifty({
+    plain: { '1.0.0': {}, '1.1.0': {} },
+    dev: { '1.0.0': {} },
+    tool: { '1.0.0': { bin: 'index.js', dependencies: { plain: '^1.0.0' } } },
+  });
 });
 afterAll(() => both.close());
 
@@ -17,6 +26,12 @@ const TIERS = ['coi', 'no-coi'] as const;
 const ROW = { timeout: 60_000 };
 /** The user's `.npmrc`, at the same path for both. */
 const USER = 'npm_config_userconfig=$PWD/user.npmrc';
+
+/** All a command leaves. Of npm's record the packages: the rest of it npm takes from a lock it read. */
+const left = ({ code, own, installed, record }: Outcome) => ({
+  ...{ code, own, installed },
+  recorded: record?.packages ?? {},
+});
 
 describe('save-exact', () => {
   it.each<[string, Files, string]>([
@@ -41,10 +56,10 @@ describe('save-exact', () => {
     ['false in .npmrc', { '.npmrc': 'save-exact=false\n' }, 'npm install plain@1.0.0'],
   ])('%s', ROW, async (_, files, line) => {
     const project = { 'package.json': manifest(), ...files };
-    const { code, own, installed } = await both.npm(project, line);
-    expect(code).toBe(0);
+    const npm = left(await both.npm(project, line));
+    expect(npm.code).toBe(0);
     for (const tier of TIERS)
-      expect(await both.riftyOn(tier)(project, line), tier).toMatchObject({ code, own, installed });
+      expect(left(await both.riftyOn(tier)(project, line)), tier).toEqual(npm);
   });
 });
 
@@ -93,14 +108,27 @@ describe('omit', () => {
     await riftyRefuses(files, 'npm ci', 'omit', /\.npmrc/);
   });
 
-  it('include=dev puts it back: as npm', ROW, async () => {
-    const files = { 'package.json': project, '.npmrc': 'omit=dev\ninclude=dev\n' };
-    const { code, own, installed } = await both.npm(files, 'npm install');
-    expect(installed).toHaveProperty(['node_modules/dev/package.json']);
+  // npm reads the user's file first; what it puts back stays back.
+  it.each<[string, string, string]>([
+    ['include=dev', 'omit=dev\ninclude=dev\n', ''],
+    ['production=false below production', 'production=true\n', 'production=false\n'],
+    ['include=dev below another include', 'include=optional\n', 'omit=dev\ninclude=dev\n'],
+    ['nothing to leave out', 'omit=\noptional=true\nproduction=false\n', ''],
+  ])('%s puts it back: as npm', ROW, async (_, own, user) => {
+    const files = { 'package.json': project, '.npmrc': own, 'user.npmrc': user };
+    const npm = left(await both.npm(files, `${USER} npm install`));
+    expect(npm.installed).toHaveProperty(['node_modules/dev/package.json']);
     for (const tier of TIERS)
-      expect(await both.riftyOn(tier)(files, 'npm install'), tier).toMatchObject({
-        ...{ code, own, installed },
-      });
+      expect(left(await both.riftyOn(tier)(files, `${USER} npm install`)), tier).toEqual(npm);
+  });
+
+  it('names the setting that does it, not another one there', ROW, async () => {
+    const files = { 'package.json': project, '.npmrc': 'omit=dev\ninclude=dev\noptional=false\n' };
+    await riftyRefuses(files, 'npm install', 'optional', /\.npmrc/);
+    const flag = { 'package.json': project, '.npmrc': 'optional=true\n' };
+    const { code, output } = await both.riftyOn('coi')(flag, 'npm install --omit=dev');
+    expect(code).toBe(1);
+    expect(output).toContain("flag '--omit' not supported");
   });
 });
 
@@ -111,11 +139,9 @@ async function sameAsNpm(files: Files, lines: readonly string[]): Promise<void> 
   const tiers = await Promise.all(TIERS.map((tier) => both.riftyProject(tier)));
   for (const ours of tiers) await ours.write(files);
   for (const line of lines) {
-    const { code, own, installed, record } = await theirs.run(line);
+    const npm = left(await theirs.run(line));
     for (const [at, ours] of tiers.entries())
-      expect(await ours.run(line), `${TIERS[at]}: ${line}`).toMatchObject({
-        ...{ code, own, installed, record },
-      });
+      expect(left(await ours.run(line)), `${TIERS[at]}: ${line}`).toEqual(npm);
   }
 }
 
@@ -150,6 +176,23 @@ describe('package-lock=false', () => {
   it('a lock that is there is neither read nor written', ROW, async () => {
     const files = { ...(await locked()), ...OFF };
     await sameAsNpm(files, ['npm install', 'npm install dev', 'npm uninstall plain']);
+  });
+
+  it(
+    'with a lock there npm asks for each version anew, without one it keeps what is installed',
+    ROW,
+    async () => {
+      const lines = ['npm install plain@1.0.0', 'npm install', 'npm install dev'];
+      await sameAsNpm({ ...(await locked()), ...OFF }, lines);
+      await sameAsNpm({ 'package.json': project, ...OFF }, lines);
+    },
+  );
+
+  it('the command of a package that goes goes with it', ROW, async () => {
+    await sameAsNpm({ 'package.json': manifest(), ...OFF }, [
+      'npm install tool',
+      'npm uninstall tool',
+    ]);
   });
 
   it('npm ci reads the lock whatever it says', ROW, async () => {
