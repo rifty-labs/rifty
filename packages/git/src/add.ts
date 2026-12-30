@@ -49,7 +49,8 @@ async function indexModes(fs: GitFs, gitdir: string, cache: object): Promise<Map
 
 /**
  * As git, all is asked before a path is staged: is one beyond a link, is `from` (where the command
- * runs) inside a submodule, is a path. `link/` is beyond it too; `submodule/` is the submodule.
+ * runs) inside a submodule, is a path. `link/` and `link/.` are beyond it too;
+ * `submodule/` is the submodule.
  */
 export async function assertAddable(
   fs: GitFs,
@@ -61,7 +62,7 @@ export async function assertAddable(
   for (const spec of specs) {
     let parent = dir;
     const parts = normalizePath(spec).split('/');
-    for (const part of spec.endsWith('/') ? parts : parts.slice(0, -1)) {
+    for (const part of /\/\.{0,2}$/.test(spec) ? parts : parts.slice(0, -1)) {
       parent = joinPath(parent, part);
       const entry = await fs.promises.lstat(parent).catch(absentOnProbe);
       if (!entry) break;

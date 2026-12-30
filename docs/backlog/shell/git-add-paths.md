@@ -46,3 +46,4 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
 - `s` is in conflict, a file on our side and a submodule on theirs: `git add s/f` exits 128 (`is in submodule 's'`), the builtin replaces both stages by `s/f`.
 - `git add l/f ../o`, `l` a link: git names `l/f`, the first in the order typed, the builtin `../o`, outside the repository. Both exit 128.
+- `checkout`, `restore` and `rm` name an unknown pathspec from the root (`nope`), git as typed (`./nope`). `add` does as git.
