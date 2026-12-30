@@ -33,7 +33,8 @@ it.each(Object.entries(VERBS))(
   '[fault: quota-perm-fail] %s fails with the read of info/attributes, once',
   async (_, run) => {
     const { fs, g, write } = await seeded();
-    write('a', 'edit\r\n');
+    // Of the size the index has: only the content tells.
+    write('a', 'x\r\n\n');
     const failure = new VfsError('EIO', '/r/.git/info/attributes', 'read failed');
     const { stat } = fs.promises;
     const trap = vi.spyOn(fs.promises, 'stat').mockImplementation(async (path) => {

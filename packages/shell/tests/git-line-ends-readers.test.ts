@@ -3,7 +3,7 @@
  * host git 2.53 says, and `commit -a` stores the same blobs.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeGit } from '@riftydev/git';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
@@ -293,6 +293,53 @@ describe.each<[string, Record<string, string>, Record<string, string>]>([
     await compare(1, 'apply', '.git/p');
     sameFile('a.bat');
   });
+});
+
+it('a file a switch has just written with CRLF is not named as changed, and keeps its stat', async () => {
+  const { write, run, both, same, disk, cwd } = await repository({ a: LF, z: 'z\n' });
+  await both('switch', '-c', 'other');
+  write('a', 'other\n');
+  write('b', CRLF);
+  await run('add', '.');
+  await both('commit', '-m', 'other');
+  await both('switch', 'main');
+  await run('config', 'core.autocrlf', 'true');
+  write('a', CRLF);
+  await both('add', 'a');
+  await same('switch', 'other');
+  const index = join(cwd, '..', 'rifty-index');
+  writeFileSync(index, disk.readFileBytesSync('/r/.git/index'));
+  const { stdout } = spawnSync('git', ['ls-files', '--debug', 'b'], {
+    cwd,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, GIT_INDEX_FILE: index },
+  });
+  expect(stdout).toMatch(/size: 10\b/);
+});
+
+it.each([
+  ['core.autocrlf=input', {}, { 'core.autocrlf': 'input' }],
+  ['* text=auto eol=lf', { '.gitattributes': '* text=auto eol=lf\n' }, {}],
+])('a CRLF file is clean after a reset to its blob, %s', async (_, attributes, settings) => {
+  const { write, both, same } = await repository({ a: LF, ...attributes }, settings);
+  write('a', 'other\n');
+  await both('commit', '-am', 'other');
+  write('a', CRLF);
+  await both('reset', '--mixed', 'HEAD~1');
+  expect(await same('status', '--porcelain')).toBe('');
+});
+
+it('attributes deleted with the same add do not decide its files', async () => {
+  const { write, disk, oracle, cwd, sameIndex } = await repository(
+    { a: 'one\n', '.gitattributes': 'a -text\n' },
+    { 'core.autocrlf': 'true' },
+  );
+  rmSync(join(cwd, '.gitattributes'));
+  disk.rmSync('/r/.gitattributes', {});
+  write('a', 'edit\r\n');
+  expect(oracle('add', '-A').status).toBe(0);
+  await makeGit({ fs: gitFs(makeCtx({ cwd: '/r' }).ctx), dir: '/r' }).add('.');
+  sameIndex();
 });
 
 it('a hook that adds asks its own index', async () => {
