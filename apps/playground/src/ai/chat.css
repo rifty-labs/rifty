@@ -327,9 +327,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  margin-bottom: 14px;
+  & .rf-ai__keys {
+    color: var(--rf-text-faint);
+  }
   & .rf-ai__attachments,
-  & .rf-ai__keys,
   & .rf-btn {
     display: none;
   }

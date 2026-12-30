@@ -69,8 +69,9 @@ export function ProjectsTab(props: {
                 </div>
                 <div class="rf-scratch__sub">
                   <span>
-                    from {searchMatch(g.label, props.query)} starter ·{' '}
-                    {sc.dirty ? 'edited just now · not yet saved' : 'no edits yet'}
+                    {sc.dirty
+                      ? 'edited just now · not yet saved'
+                      : 'Save to keep this scratch when you try another starter.'}
                   </span>
                   <Show when={scratchActive()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>

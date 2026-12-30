@@ -353,7 +353,7 @@ body {
     font-weight: 560;
   }
   .rf-project-save:enabled {
-    background: var(--rf-accent-sel);
+    background: var(--rf-current);
     color: var(--rf-accent-text);
   }
   .rf-header__actions .rf-project-save {
@@ -720,7 +720,7 @@ body {
   .rf-header .rf-views {
     margin-right: 4px;
   }
-  @container (width < 118px) {
+  @container (width < 122px) {
     .rf-cmdbar .rf-kbd {
       display: none;
     }
@@ -1043,6 +1043,8 @@ body {
   }
   .rf-header .rf-chat-toggle {
     padding-inline: 7px;
+    background: var(--rf-hover);
+    box-shadow: inset 0 0 0 1px var(--rf-line-inner);
     font-weight: 535;
   }
   .rf-header .rf-cmdbar {
@@ -1632,7 +1634,7 @@ body {
     gap: 6px;
   }
   .rf-scm__open .rf-scm__badge {
-    width: 14px;
+    width: 12px;
     padding-top: 1px;
     line-height: 15px;
     font-size: 11.5px;
@@ -1646,15 +1648,17 @@ body {
     font-variation-settings: "opsz" 32;
   }
   .rf-scm__actions {
-    grid-template-columns: 44px 50px;
+    grid-template-columns: 44px 52px;
     gap: 8px;
-    &:has(> :only-child) {
-      grid-template-columns: 72px;
+    & > :only-child {
+      grid-column: 1 / -1;
+      justify-self: end;
+      width: 58px;
     }
   }
   .rf-scm__action {
     height: 28px;
-    font-size: 12.5px;
+    font-size: 12px;
     border-color: var(--rf-switch-line);
     & svg {
       display: none;
@@ -1662,7 +1666,6 @@ body {
   }
   .rf-scm__action--discard {
     color: #ffb9c3;
-    border-color: transparent;
     background: transparent;
     &:enabled:is(:hover, :focus-visible) {
       border-color: #874b54;
@@ -2747,8 +2750,15 @@ body {
   font: 450 13px / 17px var(--rf-font-sans);
   color: var(--rf-text-faint);
 }
-.rf-palette__item[data-file="true"] .rf-palette__item-hint {
-  font: 440 12.5px / 17px var(--rf-font-mono);
+.rf-palette__item[data-file="true"] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.65fr);
+  & .rf-palette__item-hint {
+    max-width: none;
+    margin: 0;
+    color: var(--rf-text-ghost);
+    font: 440 12.5px / 17px var(--rf-font-mono);
+  }
 }
 .rf-palette__item[data-description="true"] {
   contain-intrinsic-block-size: auto 58px;
@@ -2977,29 +2987,13 @@ button.rf-status__item:disabled {
 .rf-status__export {
   flex: none;
   justify-content: center;
-  min-width: 84px;
   margin-inline: 2px 14px;
   height: 24px;
   gap: 5px;
   padding-inline: 6px;
-  border: 1px solid var(--rf-line-strong);
+  color: var(--rf-text-dim);
   border-radius: var(--rf-r-xs);
-  font-weight: 550;
-}
-.rf-status__export:enabled {
-  color: var(--rf-text);
-  background: var(--rf-hover);
-  border-color: var(--rf-control-line);
-}
-@media (min-width: 941px) {
-  .rf-status__export:enabled,
-  .rf-status__export:disabled {
-    border-color: transparent;
-  }
-  .rf-status__export:enabled:not(:hover) {
-    background: none;
-    color: var(--rf-text-dim);
-  }
+  font-weight: 520;
 }
 .rf-browser-details {
   position: fixed;
@@ -3249,6 +3243,10 @@ button.rf-status__item:disabled {
     & .rf-status__info {
       gap: 14px;
     }
+    & .rf-status__tools,
+    & .rf-rail {
+      gap: 10px;
+    }
     & .rf-status__badge {
       padding-left: 2px;
       font-variation-settings: "opsz" 31;
@@ -3261,8 +3259,7 @@ button.rf-status__item:disabled {
       display: none;
     }
     & .rf-status__export {
-      min-width: 72px;
-      padding-inline: 5px;
+      padding-inline: 4px;
     }
   }
   .rf-status__export {
@@ -3788,7 +3785,7 @@ button.rf-status__item:disabled {
 .rf-launcher:has(.rf-launcher__search:focus)
   .rf-launcher__content:not(:has(.rf-projects))
   .rf-starters__card:first-of-type:enabled {
-  background: #343c26;
+  background: var(--rf-current);
   box-shadow: inset 3px 0 var(--rf-accent);
 }
 .rf-launcher:has(.rf-launcher__search:focus) .rf-starters__card:first-of-type .rf-starters__tile,
@@ -3799,7 +3796,7 @@ button.rf-status__item:disabled {
 .rf-launcher:has(.rf-launcher__search:focus) {
   & .rf-projects:not(:has(.rf-scratch)) .rf-pcard:first-child[role="button"],
   & .rf-scratch:has(button:enabled) {
-    background: #343c26;
+    background: var(--rf-current);
     box-shadow: inset 3px 0 var(--rf-accent);
   }
 }
@@ -3978,7 +3975,7 @@ button.rf-status__item:disabled {
   background: var(--rf-current);
 }
 .rf-pcard[role="button"]:focus {
-  background: #343c26;
+  background: var(--rf-current);
 }
 .rf-pcard[role="button"]:focus::before {
   content: "";
@@ -4357,7 +4354,7 @@ button.rf-status__item:disabled {
   font-size: 13px;
 }
 .rf-projects__rowmenu .rf-rowmenu__item:focus {
-  background: var(--rf-accent-sel);
+  background: var(--rf-current);
   box-shadow: inset 3px 0 var(--rf-accent);
   color: var(--rf-text);
   outline: none;

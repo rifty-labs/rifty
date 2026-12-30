@@ -290,16 +290,7 @@ body.rf-resizing iframe {
 .rf-console:focus-within .rf-console__head,
 .rf-pane:focus-within .rf-preview__chrome,
 .rf-ai:focus-within .rf-ai__head {
-  position: relative;
   border-bottom-color: var(--rf-accent);
-  &::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 -1px;
-    height: 2px;
-    background: var(--rf-accent);
-    pointer-events: none;
-  }
 }
 
 .rf-file-glyph {

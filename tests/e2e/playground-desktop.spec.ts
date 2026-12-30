@@ -348,6 +348,18 @@ test('the command palette opens on useful actions and project files, with search
   const palette = page.getByTestId('command-palette');
   await expect(palette.getByRole('button', { name: 'New terminal', exact: true })).toBeInViewport();
   await expect(palette.getByRole('button', { name: /main\.js/ })).toBeInViewport();
+  const rows = palette.locator('[data-file="true"]');
+  const names = await rows.evaluateAll((nodes) =>
+    nodes.slice(0, 4).map((row) => {
+      const name = row.querySelector('.rf-palette__item-label')!.getBoundingClientRect();
+      const path = row.querySelector('.rf-palette__item-hint')!.getBoundingClientRect();
+      return [name.left, path.left];
+    }),
+  );
+  expect(names).toHaveLength(4);
+  const paths = names.map(([, left]) => left!);
+  expect.soft(Math.max(...paths) - Math.min(...paths)).toBeLessThanOrEqual(1);
+  for (const [name, path] of names) expect.soft(path! - name!).toBeLessThanOrEqual(300);
   const input = palette.getByRole('textbox');
   await input.fill('Express');
   await expect(palette.getByRole('button', { name: /Express \+ SQLite/ })).toBeInViewport();
@@ -514,6 +526,9 @@ test('model setup starts with the endpoint and preserves an unsent draft', async
   await expect(chat.getByRole('button', { name: 'Set up model' })).toBeVisible();
   expect.soft((await draft.boundingBox())!.height).toBeLessThanOrEqual(52);
   await expect(chat.getByText('Attach files', { exact: true })).toBeInViewport();
+  await expect
+    .soft(chat.getByText('Connect a model to send', { exact: true }))
+    .toBeVisible({ timeout: 700 });
   await expect
     .soft(chat.getByRole('button', { name: 'Send', exact: true }))
     .toBeHidden({ timeout: 700 });

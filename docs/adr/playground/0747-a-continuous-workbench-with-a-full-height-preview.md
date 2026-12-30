@@ -48,8 +48,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   that group and the view controls. CLI uses the extra space for search and Save.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
   Use a distinct close icon with a warning on hover or keyboard focus.
-  Keep sessions in one row. In a tall compact panel show the command
-  on the selected tab or in a toolbar below the sessions.
+  Keep Problems, sessions and tools on one row. At 475 px show the
+  command or shell state under each name. Keep the project visible
+  while paging through whole tabs with the terminal picker.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.

@@ -175,36 +175,28 @@ export function BottomPanel(props: {
                         >
                           <span class="rf-terminal-status">
                             <Icon name={icon()} size={16} />
-                            <Show when={isActive() && current().lastCommand}>
-                              {(command) => (
-                                <>
-                                  <strong>Command</strong>
-                                  <span
-                                    class="rf-terminal-result"
-                                    data-ok={exit() === undefined ? undefined : exit() === 0}
-                                  >
-                                    <code>{command()}</code>
-                                    <Show when={exit() !== undefined}>
-                                      <span> · Exit {exit()}</span>
-                                    </Show>
-                                  </span>
-                                </>
-                              )}
-                            </Show>
-                          </span>
-                          <span class="rf-terminal-tab__label">
                             <Show
-                              when={/^Terminal (\d+)$/.exec(current().title)}
-                              fallback={current().title}
+                              when={current().lastCommand}
+                              fallback={
+                                <span class="rf-terminal-status__state">
+                                  {isRunning() ? 'Running' : 'Idle'}
+                                </span>
+                              }
                             >
-                              {(match) => (
-                                <>
-                                  <span class="rf-terminal-tab__prefix">Terminal </span>
-                                  {match()[1]}
-                                </>
+                              {(command) => (
+                                <span
+                                  class="rf-terminal-result"
+                                  data-ok={exit() === undefined ? undefined : exit() === 0}
+                                >
+                                  <code>{command()}</code>
+                                  <Show when={exit() !== undefined}>
+                                    <span> · Exit {exit()}</span>
+                                  </Show>
+                                </span>
                               )}
                             </Show>
                           </span>
+                          <span class="rf-terminal-tab__label">{current().title}</span>
                         </button>
                         {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button
@@ -266,9 +258,7 @@ export function BottomPanel(props: {
             }}
           >
             <Icon name="plus" size={17} />
-            <span class="rf-terminal-action__label">
-              <span>New </span>terminal
-            </span>
+            <span>New terminal</span>
           </button>
         </div>
         <Show when={!props.maximized}>

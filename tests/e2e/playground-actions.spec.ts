@@ -826,7 +826,7 @@ test('search keeps a useful prompt at each width and opens the palette from the 
   await expect(search).toHaveAccessibleName('Search commands, projects, files and starters');
   await expect(search).toHaveAttribute('title', 'Search commands, projects, files and starters');
   for (const width of [
-    1440, 1280, 1184, 1081, 1080, 1024, 941, 940, 800, 760, 720, 670, 668, 620,
+    1440, 1280, 1184, 1081, 1080, 1060, 1024, 949, 948, 941, 940, 800, 760, 720, 670, 668, 620,
   ]) {
     await page.setViewportSize({ width, height: 768 });
     if (width >= 620 && width <= 940) {
@@ -914,10 +914,13 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);
-  const markerHeight = await page
+  const marker = await page
     .locator('.rf-tabsbar')
-    .evaluate((el) => getComputedStyle(el, '::after').height);
-  expect.soft(markerHeight).toBe('2px');
+    .evaluate((el) => [
+      getComputedStyle(el).borderBottomWidth,
+      getComputedStyle(el, '::after').content,
+    ]);
+  expect.soft(marker).toEqual(['1px', 'none']);
   const inset = await bottomInset(tabs[0]!);
   expect.soft(focused).toBe(idleFiles);
   expect.soft(focused).not.toBe('rgba(0, 0, 0, 0)');

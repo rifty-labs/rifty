@@ -61,10 +61,15 @@ test('the Projects search marks what Enter will open and separates it from saved
   await picker.getByRole('button', { name: /^Projects/ }).click();
   await expect(picker.getByRole('searchbox')).toBeFocused();
   const scratch = picker.locator('.rf-scratch');
+  await expect.soft(scratch).toContainText('another starter', { timeout: 700 });
+  const marked = await scratch.evaluate((row) => getComputedStyle(row).backgroundColor);
   const mark = () => scratch.evaluate((row) => getComputedStyle(row).boxShadow);
   expect.soft(await mark()).toContain('rgb(199, 240, 90)');
   await picker.getByRole('button', { name: 'Save as project' }).focus();
   expect(await mark()).not.toContain('rgb(199, 240, 90)');
+  expect
+    .soft(await scratch.evaluate((row) => getComputedStyle(row).backgroundColor))
+    .toEqual(marked);
 });
 
 test('all four files stay reachable with normal type when entering and leaving Split at 720px', async ({
@@ -609,7 +614,7 @@ test('two terminal sessions fit below the page and the selected session stays cl
     await expect.soft(shell).toBeInViewport({ ratio: 0.99, timeout: 800 });
     const last = (await shell.locator('..').boundingBox())!;
     const create = (await add.boundingBox())!;
-    expect.soft(Math.abs(create.x - last.x - last.width), String(width)).toBeLessThanOrEqual(1);
+    expect.soft(create.x - last.x - last.width, String(width)).toBeGreaterThanOrEqual(0);
   }
   await add.click();
   await expect(sessions).toHaveCount(3);
@@ -802,7 +807,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect.soft(close.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 650 });
   expect
     .soft((await page.locator('.rf-console__head').boundingBox())!.height)
-    .toBeLessThanOrEqual(40);
+    .toBeLessThanOrEqual(44);
   const tab = (await completedTab.locator('..').boundingBox())!;
   const add = (await page
     .getByRole('button', { name: 'New terminal', exact: true })
@@ -810,10 +815,11 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   expect.soft(add.x - tab.x - tab.width).toBeGreaterThanOrEqual(6);
   const label = (await completedTab.locator('.rf-terminal-tab__label').boundingBox())!;
   const outcome = (await done.boundingBox())!;
-  expect.soft(outcome.x - label.x - label.width).toBeGreaterThanOrEqual(5);
-  expect
-    .soft(Math.abs(outcome.y + outcome.height / 2 - label.y - label.height / 2))
-    .toBeLessThan(1);
+  expect.soft(outcome.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect.soft(outcome.y + outcome.height).toBeLessThanOrEqual(tab.y + tab.height);
+  const project = (await close.locator('..').boundingBox())!;
+  expect.soft(Math.abs(project.width - tab.width)).toBeLessThanOrEqual(18);
+  expect.soft(await done.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect
     .soft((await close.boundingBox())!.y)
     .toBeLessThan(
@@ -866,7 +872,9 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect.soft(done).toHaveText('node · Exit 7', { useInnerText: true, timeout: 1200 });
   await expect(done).toHaveAttribute('data-ok', 'false');
   await page.getByRole('tab', { name: 'Project', exact: true }).click();
-  await expect(done).toBeHidden({ timeout: 900 });
+  await expect(completedTab).toHaveAttribute('aria-selected', 'false');
+  await expect(done).toHaveText('node · Exit 7', { useInnerText: true });
+  await expect(done).toBeInViewport({ ratio: 0.99 });
 });
 
 test('project actions and the tablet view switch frame the content', async ({ page }) => {

@@ -922,6 +922,10 @@ test('the tablet footer keeps navigation and storage on one line with a working 
     const exportAction = bar.getByRole('button', { name: 'Export', exact: true });
     await expect(exportAction).toBeInViewport({ ratio: 0.99, timeout: 800 });
     expect.soft(await exportAction.innerText()).toBe('Export');
+    expect.soft(await exportAction.evaluate((el) => getComputedStyle(el).borderWidth)).toBe('0px');
+    expect
+      .soft(await exportAction.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .toBe('rgba(0, 0, 0, 0)');
     await expect.soft(exportAction.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
     expect
       .soft((await bounds(storage)).left - (await bounds(exportAction)).right)

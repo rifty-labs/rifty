@@ -641,6 +641,7 @@ export function AiChatPanel(
         <textarea
           ref={message}
           aria-label="Message"
+          aria-describedby="rf-send-hint"
           rows={3}
           value={input()}
           disabled={running()}
@@ -693,7 +694,7 @@ export function AiChatPanel(
             ? 'Enter to send · Shift+Enter for a new line'
             : input().trim() || attachments().length
               ? 'Connect a model to send your draft'
-              : 'Shift+Enter for a new line'}
+              : 'Connect a model to send'}
         </small>
       </form>
     </>

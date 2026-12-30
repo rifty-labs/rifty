@@ -20,16 +20,17 @@ test('shell help names the New terminal action and fits alongside the running pa
   const trigger = help.locator('summary');
   const action = page.getByRole('button', { name: 'New terminal', exact: true });
   for (const width of [1280, 1024, 800, 620]) {
-    const label = width === 800 ? 'Terminal' : 'New terminal';
+    const label = width === 800 ? '' : 'New terminal';
     await page.setViewportSize({ width, height: 760 });
     await expect(action).toHaveText(label, { useInnerText: true });
     await trigger.click();
     const body = help.locator('.rf-terminal-modehint__body');
+    const instruction = body.locator(
+      label ? '.rf-terminal-modehint__named' : '.rf-terminal-modehint__compact',
+    );
+    await expect.soft(instruction.locator('strong')).toBeVisible({ timeout: 600 });
     await expect
-      .soft(body.locator('.rf-terminal-modehint__named strong'))
-      .toBeVisible({ timeout: 600 });
-    await expect
-      .soft(body.locator('.rf-terminal-modehint__named strong').locator('svg'))
+      .soft(label ? instruction.locator('strong svg') : action.locator('svg'))
       .toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
     await expect
@@ -77,8 +78,10 @@ test('shell help names the New terminal action and fits alongside the running pa
         String(width),
       )
       .toBeLessThanOrEqual(21);
-    await expect(body).toContainText(`Choose ${label}`, { useInnerText: true });
-    const instruction = body.locator('.rf-terminal-modehint__named');
+    await expect(body).toContainText(
+      label ? 'Choose New terminal' : 'Use + to open another shell',
+      { useInnerText: true },
+    );
     const line = await instruction.evaluate((el) => {
       const word = document.createRange();
       word.selectNodeContents(el.firstChild!);
