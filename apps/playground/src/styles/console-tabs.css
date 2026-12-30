@@ -88,6 +88,7 @@
 .rf-terminal__prompt-hint:not([hidden]) {
   display: flex;
   align-items: flex-end;
+  justify-content: flex-end;
   height: 100%;
   padding-bottom: 3px;
   gap: 7px;
@@ -101,13 +102,6 @@
   font-weight: 470;
   pointer-events: none;
   user-select: none;
-  &::before {
-    content: "";
-    height: 1px;
-    flex: 1;
-    background: var(--rf-divider);
-    margin: 0 4px 8px 0;
-  }
   & kbd {
     padding-inline: 4px;
     border-radius: var(--rf-r-xs);

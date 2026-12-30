@@ -90,7 +90,7 @@ function ResourceGroup(props: {
                             disabled={props.pendingKey !== undefined}
                             onClick={() => props.runAction('discard', row)}
                           >
-                            <Icon name="arrow-rotate-left" size={14} /> Discard
+                            <Icon name="arrow-rotate-left" size={14} /> <span>Discard</span>
                           </button>
                         </Show>
                         <button

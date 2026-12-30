@@ -376,8 +376,8 @@ test('the project prompt explains how to enter commands without changing termina
     const key = (await note.locator('kbd').boundingBox())!;
     expect(Math.abs(last.y + last.height / 2 - key.y - key.height / 2)).toBeLessThan(2);
     expect.soft(key.x - prompt.x).toBeGreaterThan(prompt.width / 2);
-    const rule = await note.evaluate((el) => getComputedStyle(el, '::before').height);
-    expect.soft(rule).toBe('1px');
+    expect.soft(await note.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none');
+    expect.soft(box.x + box.width - key.x).toBeLessThan(130);
     expect(await terminalBuffer(page)).not.toContain('Ctrl+C to interrupt');
   };
   await aligned();
@@ -480,17 +480,20 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   expect.soft((await page.locator('.rf-scm__oid').first().boundingBox())!.x).toBe(field.x);
   const filename = (await long.getByText('project-summary.js', { exact: true }).boundingBox())!;
   expect.soft(filename.height).toBeLessThanOrEqual(18);
-  expect.soft(filename.x - field.x).toBeGreaterThanOrEqual(18);
+  expect.soft(filename.x - field.x).toBeGreaterThanOrEqual(16);
   const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
-  expect.soft(folder.x).toBe(field.x + 18);
-  expect.soft(folder.x + folder.width).toBeCloseTo(filename.x, 0);
-  expect
-    .soft((await discard.boundingBox())!.y - filename.y - filename.height)
-    .toBeGreaterThanOrEqual(4);
+  expect.soft(folder.x).toBe(filename.x);
+  expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
+  const revert = (await discard.boundingBox())!;
+  expect.soft(revert.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
+  expect.soft(revert.width).toBeGreaterThanOrEqual(24);
+  expect.soft((await stage.boundingBox())!.x - revert.x - revert.width).toBeGreaterThanOrEqual(12);
+  await expect.soft(discard.locator('svg')).toBeVisible({ timeout: 900 });
+  await expect(discard).toHaveAttribute('title', 'Discard src/project-summary.js');
   const shortRow = page.locator('.rf-scm__row', { has: unstage });
   const longRow = page.locator('.rf-scm__row', { has: stage });
-  expect.soft((await shortRow.boundingBox())!.height).toBeLessThanOrEqual(36);
-  expect.soft((await longRow.boundingBox())!.height).toBeLessThanOrEqual(58);
+  expect.soft((await shortRow.boundingBox())!.height).toBe((await longRow.boundingBox())!.height);
+  expect.soft((await longRow.boundingBox())!.height).toBeLessThanOrEqual(42);
   const single = (await unstage.boundingBox())!;
   const shortFile = (await short.boundingBox())!;
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
@@ -563,20 +566,28 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const first = (await discard.boundingBox())!;
   const last = (await stage.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
-  expect.soft(row.height).toBeLessThanOrEqual(58);
+  expect.soft(row.height).toBeLessThanOrEqual(42);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
-  expect.soft(first.y - filename.y - filename.height).toBeGreaterThanOrEqual(4);
-  expect.soft(first.x).toBe(filename.x);
-  expect.soft(first.width).toBeGreaterThanOrEqual(56);
+  expect.soft(first.y + first.height / 2).toBeCloseTo(filename.y + filename.height / 2, 0);
+  expect.soft(first.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
+  expect.soft(first.width).toBeGreaterThanOrEqual(24);
   expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(44);
+  expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
   expect.soft(last.y).toBe(first.y);
+  const confirmation = page.waitForEvent('dialog');
+  const discarding = discard.click();
+  const dialog = await confirmation;
+  expect(dialog.message()).toContain('src/main.js');
+  await dialog.dismiss();
+  await discarding;
+  await expect(stage).toBeEnabled();
   await stage.click();
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
   expect.soft(position.x).toBe(last.x);
   expect.soft(position.width).toBe(last.width);
+  expect.soft(position.y).toBe(last.y);
   const staged = (await path.boundingBox())!;
   expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);
   await page.getByRole('tab', { name: 'project-summary.js' }).click();
@@ -585,7 +596,7 @@ test('in a compact Git panel the first file keeps its actions when another file 
     timeout: 30_000,
   });
   expect.soft(await undo.boundingBox()).toEqual(position);
-  await expect.soft(undo.locator('svg')).toBeVisible();
+  expect.soft(await undo.innerText()).toBe('Unstage');
 });
 
 test('Git keeps ten short paths and history visible across both change groups', async ({

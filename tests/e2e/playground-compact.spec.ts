@@ -222,11 +222,12 @@ test('compact status identifies the storage at risk and formats the language nam
   const label = page.locator('.rf-status__language');
   await expect.soft(label).toHaveText('JavaScript');
   const badge = page.locator('[data-storage-badge]');
-  for (const width of [700, 620, 540]) {
+  for (const width of [700, 620, 540, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     const visible = await badge.innerText();
     expect.soft(visible).toMatch(/storage.*(?:may be cleared|persistent|unknown)/i);
     expect(await badge.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(badge).toBeInViewport({ ratio: 0.99 });
   }
 });
 
@@ -375,7 +376,21 @@ test('the compact editor fits source lines through the list markup at a readable
     .toMatch(/^(normal|0px)$/);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(lines).toHaveCSS('font-size', '14px');
+  await page.getByRole('tab', { name: 'project-summary.js' }).click();
+  for (const width of [1440, 1280, 1024, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    const segments = editor.locator('.view-line');
+    await expect(segments.filter({ hasText: 'workspace files.' })).toBeVisible();
+    await expect(page.frameLocator('[data-testid=preview] iframe').locator('.lede')).toHaveText(
+      'Workspace anatomy is rendered from 4 workspace files. The preview is useful here because Vite has to resolve imports from the in-browser filesystem.',
+    );
+    expect
+      .soft((await segments.allTextContents()).some((line) => /\+\s+'\s*$/u.test(line)))
+      .toBe(false);
+  }
+  await page.getByRole('tab', { name: 'main.js' }).click();
   await page.setViewportSize({ width: 800, height: 768 });
+  await expect(lines).toHaveCSS('font-size', '14px');
   await expect.poll(visible).toBeGreaterThanOrEqual(17);
 });
 

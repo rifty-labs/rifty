@@ -797,6 +797,11 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await action.hover();
   await expect(condition).toBeVisible();
   const edge = (await action.boundingBox())!;
+  const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
+  const storage = (await page.locator('[data-storage-badge]').boundingBox())!;
+  expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(8);
+  expect.soft(edge.x - terminal.x - terminal.width).toBeLessThan(32);
+  expect.soft(storage.x - edge.x - edge.width).toBeGreaterThan(120);
   const box = (await condition.boundingBox())!;
   expect(Math.abs(box.x + box.width / 2 - edge.x - edge.width / 2)).toBeLessThan(2);
   expect(edge.y - box.y - box.height).toBeGreaterThanOrEqual(4);

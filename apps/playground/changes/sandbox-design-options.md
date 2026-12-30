@@ -16,6 +16,8 @@
   switching starts only the selected project. Arrows mark wrapped lines.
   Tabs color file extensions to match the tree and keep Close on the right.
   Use the tab list or arrow keys to reach overflow files.
+- New Project files starters show the summary expression across short
+  lines. The rendered page stays the same.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
@@ -32,10 +34,10 @@
   whether the selected terminal is busy.
   A picker lists every session when the tabs overflow.
 - Browser storage details show the site's current usage estimate when
-  available. Hover, focus or tap the locked Export button for the reason.
+  available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.
-- The default Git panel puts Discard and Stage at opposite ends of a row
-  below the path. A single action fits beside short paths. Commit and
+- The default Git panel shows folders under filenames with Stage and
+  Unstage in one column. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The
   panel shows the next step.
 - Stop the project or run it again from the header. CLI

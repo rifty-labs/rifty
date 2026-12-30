@@ -97,7 +97,13 @@ if (import.meta.hot) {
 `;
 
 const PROJECT_SUMMARY_SOURCE = `export function describeProject(project) {
-  return project.name + ' is rendered from ' + project.files.length + ' workspace files. The preview is useful here because Vite has to resolve imports from the in-browser filesystem.';
+  return (
+    project.name + ' is rendered from '
+    + project.files.length + ' workspace files. '
+    + 'The preview is useful here because Vite '
+    + 'has to resolve imports from the '
+    + 'in-browser filesystem.'
+  );
 }
 
 export function formatFileList(files) {

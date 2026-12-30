@@ -160,21 +160,6 @@ export function StatusBar(props: {
           </span>
         </button>
       </Show>
-      <span class="rf-status__spacer" />
-      <Show when={props.dirty}>
-        <span class="rf-status__unsaved" data-ephemeral={memory()}>
-          <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
-        </span>
-      </Show>
-      <span
-        class="rf-status__item rf-status__language"
-        data-mode={props.mode}
-        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
-          .filter(Boolean)
-          .join(' · ')}
-      >
-        {languageNames[props.language] ?? props.language}
-      </span>
       <span
         class="rf-status__download"
         onMouseEnter={() => setExplaining(true)}
@@ -196,7 +181,7 @@ export function StatusBar(props: {
           onFocus={() => setExplaining(true)}
           onBlur={() => setExplaining(false)}
         >
-          <Icon name={props.exportDisabled ? 'lock' : 'file-arrow-down'} size={14} />
+          <Icon name={locked() ? 'info' : 'file-arrow-down'} size={14} />
           Export
         </button>
         <Show when={locked()}>
@@ -209,6 +194,21 @@ export function StatusBar(props: {
             Stop the project to export.
           </span>
         </Show>
+      </span>
+      <span class="rf-status__spacer" />
+      <Show when={props.dirty}>
+        <span class="rf-status__unsaved" data-ephemeral={memory()}>
+          <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
+        </span>
+      </Show>
+      <span
+        class="rf-status__item rf-status__language"
+        data-mode={props.mode}
+        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {languageNames[props.language] ?? props.language}
       </span>
       <button
         type="button"
