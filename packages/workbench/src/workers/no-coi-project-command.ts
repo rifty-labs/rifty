@@ -25,6 +25,7 @@ import {
   onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
+  raiseGroupSignal,
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -81,9 +82,6 @@ interface CommandHooks {
   /** The servers and connections of one `node`; absent without net, where none can listen. */
   readonly openProgramNet?: NoCoiNet['openProgramNet'];
 }
-
-/** rifty's own, before a program can replace it: Node's default action where nothing listens. */
-const { kill } = riftyProcess;
 
 const HostPromise = Promise;
 
@@ -187,21 +185,18 @@ export async function runNoCoiProjectCommand(
     let evaluating = true;
     // Ended while suspended there.
     let cutShort = false;
-    const take = (sent: SignalName): void => {
-      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
-      if (isNodeProcessExiting(riftyProcess)) return;
+    // A terminal's key reaches the whole group: this process, then its children and theirs.
+    const toGroup = (sent: SignalName): void => {
+      const toChildren = (): void => invocation.signalChildren(sent);
       try {
-        kill(riftyProcess.pid, sent);
+        // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+        if (isNodeProcessExiting(riftyProcess)) toChildren();
+        else raiseGroupSignal(riftyProcess, sent, toChildren);
       } catch {
         // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
         // entry suspended there may run before `onNodeProcessEnd` looks.
         cutShort = evaluating;
       }
-    };
-    // A terminal's key reaches the whole group: its children, theirs, then this process.
-    const toGroup = (sent: SignalName): void => {
-      invocation.signalChildren(sent);
-      take(sent);
     };
     // Stop is Ctrl-C.
     const abort = (): void => toGroup('SIGINT');

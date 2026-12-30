@@ -566,6 +566,17 @@ setInterval(() => {}, 1000); console.log('child up');`;
 const GROUP_PARENT = `const c = require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => console.log('parent: SIGINT'));
 c.on('exit', (code) => { console.log('parent: child exit ' + code); process.exitCode = code; });`;
+/** Starts its child again unless it is stopping: it hears Stop before it sees the child end. */
+const GROUP_SUPERVISOR = `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
+const start = () => { starts += 1; const c = spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+  c.on('exit', (code, signal) => { if (stopping) return console.log('stopped ' + signal); console.log('crashed ' + signal); if (starts < 3) start(); }); return c; };
+const c = start(); process.on('SIGINT', () => { stopping = true; c.kill('SIGINT'); });`;
+const PLAIN_CHILD = `setInterval(() => {}, 1000); console.log('child up');`;
+/** Its child is in a group of its own: it finishes. */
+const GROUP_DETACHING = `const c = require('node:child_process').spawn('node', ['finishes.cjs'], { stdio: 'inherit', detached: true });
+process.on('SIGINT', () => console.log('parent: SIGINT'));
+c.on('exit', (code) => { process.exitCode = code; });`;
+const FINISHES = `setTimeout(() => { require('node:fs').writeFileSync('cleanup.txt', 'finished'); process.exit(6); }, 300); console.log('child up');`;
 /** No SIGINT listener of its own. */
 const COUNTS = `console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
 const OWN_LISTENER = `process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');`;
@@ -610,17 +621,28 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     'parent.cjs': GROUP_PARENT,
     'counts.cjs': COUNTS,
     'own.cjs': OWN_LISTENER,
+    'supervisor.cjs': GROUP_SUPERVISOR,
+    'plain.cjs': PLAIN_CHILD,
+    'detaching.cjs': GROUP_DETACHING,
+    'finishes.cjs': FINISHES,
+    'ends.cjs': '',
+    'throws.cjs': `setTimeout(() => { throw new Error('boom'); }, 0);`,
+    'rejects.cjs': `Promise.reject(new Error('boom'));`,
   };
   const node = [
     await groupOnNode(files, 'parent.cjs', 'child up'),
     await groupOnNode(files, 'counts.cjs', 'up'),
     await groupOnNode(files, 'own.cjs', 'up'),
+    await groupOnNode(files, 'supervisor.cjs', 'child up'),
+    await groupOnNode(files, 'detaching.cjs', 'child up'),
   ];
   expect(node[0]).toEqual({
     lines: ['child up', 'child: SIGINT', 'parent: SIGINT', 'parent: child exit 5'],
     exitCode: 5,
     cleanup: 'by the child',
   });
+  expect(node[3]?.lines).toEqual(['child up', 'stopped SIGINT']);
+  expect(node[4]).toMatchObject({ exitCode: 6, cleanup: 'finished' });
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
     async ({ root, files }) => {
@@ -648,23 +670,42 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
         await project.fs.rm('cleanup.txt', { force: true });
         return { status, lines: stdout.trim().split('\n').sort(), exitCode, cleanup };
       };
-      const ends = [await stopAt('node parent.cjs', 'child up')];
+      const parent = await stopAt('node parent.cjs', 'child up');
+      const group = [];
+      for (const name of ['supervisor', 'detaching'])
+        group.push(await stopAt(`node ${name}.cjs`, 'child up'));
       // The page's, before the commands: it would end neither with 9.
       await sandbox.runtime.eval(
         `process.on('SIGINT', () => { globalThis.heard = (globalThis.heard ?? 0) + 1; process.exitCode = 9; })`,
       );
-      ends.push(await stopAt('node counts.cjs', 'up'), await stopAt('node own.cjs', 'up'));
+      const counts = await stopAt('node counts.cjs', 'up');
+      const ends = [parent, counts, await stopAt('node own.cjs', 'up'), ...group];
+      // Nor is any other listener of the page's.
+      await sandbox.runtime.eval(
+        `for (const event of ['exit', 'beforeExit', 'uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 9; })`,
+      );
+      const alone = [];
+      for (const name of ['ends', 'throws', 'rejects']) {
+        const { exitCode, stderr } = await project.run(`node ${name}.cjs`).completion;
+        alone.push([exitCode, stderr.includes('Error: boom')]);
+      }
       await sandbox.runtime.eval(
         `require('node:fs').writeFileSync('/app/page.json', JSON.stringify([process.listenerCount('SIGINT'), globalThis.heard ?? 0]))`,
       );
       const pageAfter = JSON.parse(await project.fs.readFile('page.json', 'utf8'));
       sandbox.dispose();
-      return { ends, pageAfter };
+      return { ends, alone, pageAfter };
     },
     { root, files },
   );
   expect(rifty).toEqual({
     ends: node.map((end) => ({ status: 'cancelled', ...end })),
+    // Node: a new process hears no other's.
+    alone: [
+      [0, false],
+      [1, true],
+      [1, true],
+    ],
     pageAfter: [1, 0],
   });
 });

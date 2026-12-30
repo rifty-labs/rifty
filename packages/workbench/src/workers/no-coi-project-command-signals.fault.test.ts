@@ -1,5 +1,6 @@
 import { setTimeout as hostTimeout } from 'node:timers';
 import { realmRecord } from '@riftydev/io';
+import { asyncLocalStorage } from '@riftydev/io/internal';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -12,7 +13,9 @@ import '@riftydev/runtime-js';
 //   cleanup runs, status 5 (the child's);
 // - Stop before the child listens: the child dies of SIGINT (`exit` null 'SIGINT'), status 4;
 // - Stop after the child ended: the parent's listener alone, status 3;
-// - a process sees no other process's SIGINT listener: count 0, status 130.
+// - a supervisor that starts its child again unless it is stopping: its listener first, status 0;
+// - a `detached` child is in a group of its own: it finishes, status 6 (the child's);
+// - a process sees no other process's listener: SIGINT count 0, status 130; an uncaught error 1.
 // Concurrency faults at the Stop boundary: Stop races the child's listener, the child's end, and
 // a listener the page (same realm) holds.
 
@@ -46,6 +49,13 @@ c.on('exit', (code) => console.log('child exit ' + code));`;
 const COUNT = `${T} console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
 const OWN = `${T} const t = setInterval(() => {}, 1000);
 process.on('SIGINT', () => { process.exitCode = 5; clearInterval(t); }); console.log('up');`;
+const SUPERVISOR = `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
+const start = () => { starts += 1; const c = spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+  c.on('exit', (code, signal) => { if (stopping) return console.log('stopped ' + signal); console.log('crashed ' + signal); if (starts < 3) start(); }); return c; };
+const c = start(); process.on('SIGINT', () => { console.log('parent: SIGINT'); stopping = true; c.kill('SIGINT'); });`;
+const DETACHING = `const c = require('node:child_process').spawn('node', ['finishes.cjs'], { stdio: 'inherit', detached: true });
+process.on('SIGINT', () => console.log('parent: SIGINT'));
+c.on('exit', (code) => { process.exitCode = code; });`;
 
 function fixture() {
   const fs = new MemoryFsSync();
@@ -59,6 +69,12 @@ function fixture() {
     '/project/gone-parent.cjs': GONE_PARENT,
     '/project/count.cjs': COUNT,
     '/project/own.cjs': OWN,
+    '/project/plain.cjs': "console.log('child up'); setInterval(() => {}, 1000);",
+    '/project/supervisor.cjs': SUPERVISOR,
+    '/project/finishes.cjs': "console.log('child up'); setTimeout(() => process.exit(6), 200);",
+    '/project/detaching.cjs': DETACHING,
+    '/project/ends.cjs': '',
+    '/project/throws.cjs': "throw new Error('boom');",
   });
   setSyncMirror(fs);
   // Writable: a child's callbacks run as its parent (`child_process-owner.ts`).
@@ -68,7 +84,7 @@ function fixture() {
     value: riftyProcess,
   });
   /** Stopped once its stdout has `at`. */
-  const run = async (command: string, at: string) => {
+  const run = async (command: string, at?: string) => {
     let stdout = '';
     const stop = new AbortController();
     const result = await runNoCoiProjectCommand(
@@ -82,7 +98,7 @@ function fixture() {
           if (stream !== 'stdout') return;
           const before = stdout;
           stdout += chunk;
-          if (!before.includes(at) && stdout.includes(at)) hostTimeout(() => stop.abort(), 0);
+          if (at && !before.includes(at) && stdout.includes(at)) hostTimeout(() => stop.abort(), 0);
         },
       },
     );
@@ -114,10 +130,10 @@ describe('no-COI Stop: SIGINT to the command group (fault: Stop races its proces
   it('a child not listening yet dies of it', { timeout: 10_000 }, async () => {
     const { run } = fixture();
     const end = await run('node late-parent.cjs', 'child up');
-    expect({ ...end, stdout: lines(end.stdout) }).toEqual({
+    expect(end).toEqual({
       status: 'cancelled',
       exitCode: 4,
-      stdout: lines('child up\nparent: SIGINT\nparent: child exit null SIGINT'),
+      stdout: 'child up\nparent: SIGINT\nparent: child exit null SIGINT\n',
     });
   });
 
@@ -157,4 +173,59 @@ describe('no-COI Stop: SIGINT to the command group (fault: Stop races its proces
       }
     },
   );
+
+  it('a supervisor hears it before it sees its child end', { timeout: 10_000 }, async () => {
+    const { run } = fixture();
+    expect(await run('node supervisor.cjs', 'child up')).toEqual({
+      status: 'cancelled',
+      exitCode: 0,
+      stdout: 'child up\nparent: SIGINT\nstopped SIGINT\n',
+    });
+  });
+
+  it('a detached child is not in the group', { timeout: 10_000 }, async () => {
+    const { run } = fixture();
+    expect(await run('node detaching.cjs', 'child up')).toEqual({
+      status: 'cancelled',
+      exitCode: 6,
+      stdout: 'child up\nparent: SIGINT\n',
+    });
+  });
+});
+
+it.each([
+  ['exit', 'ends.cjs', 0],
+  ['beforeExit', 'ends.cjs', 0],
+  ['uncaughtException', 'throws.cjs', 1],
+])("the page's %s listener is not the command's", async (event, file, exitCode) => {
+  const { run } = fixture();
+  const page = (): void => {
+    riftyProcess.exitCode = 9;
+  };
+  riftyProcess.on(event, page);
+  try {
+    expect(await run(`node ${file}`)).toMatchObject({ status: 'exited', exitCode });
+    expect(riftyProcess.listeners(event)).toEqual([page]);
+  } finally {
+    riftyProcess.off(event, page);
+  }
+});
+
+it("the page's listener keeps the store it was added in, whatever the command listens to", async () => {
+  const { run } = fixture();
+  const AsyncLocalStorage = asyncLocalStorage();
+  const store = new AsyncLocalStorage();
+  let heard: (value: unknown) => void;
+  const page = (): void => heard(store.getStore());
+  store.run('page', () => riftyProcess.on('SIGINT', page));
+  try {
+    expect(await run('node own.cjs', 'up')).toMatchObject({ exitCode: 5 });
+    const said = new Promise((resolve) => {
+      heard = resolve;
+    });
+    riftyProcess.kill(riftyProcess.pid, 'SIGINT');
+    expect(await said).toBe('page');
+  } finally {
+    riftyProcess.off('SIGINT', page);
+  }
 });

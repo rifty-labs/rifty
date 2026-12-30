@@ -1,4 +1,3 @@
-import { isSignalName } from '@riftydev/io';
 import { captureAsyncContext } from '@riftydev/io/internal';
 import { captureStackHook, isStackProjectionOf } from './error-stack-hook.ts';
 import { returnSpawnMethods } from './spawn-methods.ts';
@@ -129,22 +128,31 @@ export function captureNodeProcessGlobals(
   };
 }
 
+type Listeners = Record<PropertyKey, unknown>;
+const ownListeners = new WeakMap<object, Listeners>();
+
+function copyListeners(events: object | undefined): Listeners {
+  const copy: Listeners = Object.assign(Object.create(null), events);
+  for (const key of ownKeys(copy)) if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
+  return copy;
+}
+
+/** Once, as `process` is made: the listeners Node itself gives a new process. */
+export function keepOwnListeners(process: object): void {
+  ownListeners.set(process, copyListeners(descriptorOf(process, '_events')?.value));
+}
+
 /** runBin shares these slots but keeps its console require and Error lifetime. */
 export function captureNodeProcessIdentity(process: object) {
   const restore = captureSlots(process, 'process');
-  // removeAllListeners swaps the table. Keep the captured table out of the guest's reach.
+  // A new process has no listener of the page's: neither run, nor counted, nor an outcome of its own
+  // changed by one. The captured table stays out of the guest's reach, and goes back with the slots.
   const table = descriptorOf(process, '_events');
   const events: unknown = table?.value;
   if (table && events && typeof events === 'object') {
-    const copy: Record<PropertyKey, unknown> = Object.assign(Object.create(null), events);
-    for (const key of ownKeys(copy)) {
-      // A signal listener is another process's (the page's): this one neither runs nor counts it.
-      if (isSignalName(key)) reflectDeletePropertyPrimordial(copy, key);
-      else if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
-    }
+    const copy = copyListeners(ownListeners.get(process));
     table.value = copy;
     reflectDefinePropertyPrimordial(process, '_events', table);
-    // Restored with the other slots.
     const count = descriptorOf(process, '_eventsCount');
     if (count && typeof count.value === 'number') {
       count.value = ownKeys(copy).length;

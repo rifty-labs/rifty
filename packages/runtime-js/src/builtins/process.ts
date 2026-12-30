@@ -37,6 +37,7 @@ import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { keepOwnListeners } from '../internal/node-process-globals.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
@@ -440,6 +441,7 @@ export class NodeProcess extends EventEmitter {
     if (launch?.kind === 'worker-thread') nameOutputs(this, launch.outputs);
     else if (launch) this.#nameOutputs(terminalOf(launch).outputs);
     installProcessWarnings(this);
+    keepOwnListeners(this);
   }
 
   // Own instance-bound fields, not prototype methods: Node's detached

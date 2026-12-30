@@ -145,11 +145,26 @@ export interface ProcessSignalsHost {
   end(status: number): void;
 }
 
+const signalsOf = new WeakMap<object, ProcessSignals>();
+
+/**
+ * The terminal's signal to a `process` whose children this realm signals itself: `toChildren` runs
+ * right after its listener (thrown or not), as `SignalDelivery.tree` has it: a supervisor hears the
+ * signal before it sees a child end.
+ */
+export function raiseGroupSignal(
+  process: object,
+  signal: SignalName,
+  toChildren: () => void,
+): void {
+  signalsOf.get(process)?.raise(signal, toChildren);
+}
+
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
-  /** Node's signal handle calls back in the store its first listener was added in. */
-  readonly #frames = new Map<SignalName, object | null>();
+  /** Node's signal handle calls back in the store its first listener was added in; by listener table. */
+  readonly #frames = new WeakMap<object, Map<SignalName, object | null>>();
   readonly kill: ReturnType<typeof createKill>;
   /** Node's `process.abort`: no listener hears it, `SIGIOT`'s neither. */
   readonly abort = (): void => {
@@ -165,9 +180,10 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
+    signalsOf.set(host.process, this);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
-      raise: (signal) => this.#raise(signal),
+      raise: (signal) => this.raise(signal),
       send: (pid, signal) => host.table().signal(pid, signal),
     });
   }
@@ -184,7 +200,18 @@ export class ProcessSignals {
 
   /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */
   #emit(signal: SignalName): void {
-    emitSignal(this.#host.process, signal, this.#frames);
+    emitSignal(this.#host.process, signal, this.#framesNow());
+  }
+
+  /** A command run in place has a table of its own (`captureNodeProcessIdentity`), and its frames. */
+  #framesNow(): Map<SignalName, object | null> {
+    const table: object = Reflect.get(this.#host.process, '_events');
+    let frames = this.#frames.get(table);
+    if (frames === undefined) {
+      frames = new Map();
+      this.#frames.set(table, frames);
+    }
+    return frames;
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -199,7 +226,7 @@ export class ProcessSignals {
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
-      if (process.listenerCount(event) === 0) this.#frames.set(event, asyncContext.c);
+      if (process.listenerCount(event) === 0) this.#framesNow().set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {
@@ -207,15 +234,25 @@ export class ProcessSignals {
     });
   }
 
-  #raise(signal: SignalName): void {
+  raise(signal: SignalName, then = (): void => {}): void {
     if (!catches(this.#host.process, signal)) {
       // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
-      this.#defaultAction(signal);
+      try {
+        this.#defaultAction(signal);
+      } finally {
+        then();
+      }
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => this.#emit(signal), 0).unref();
+    setTimeout(() => {
+      try {
+        this.#emit(signal);
+      } finally {
+        then();
+      }
+    }, 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {
