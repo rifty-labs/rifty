@@ -34,6 +34,7 @@ export {
   PushStopped,
   RemoteBranchAmbiguityError,
   CheckedOutBranchError,
+  FetchRejectedError,
   RemoteError,
   SeveralValuesError,
   StartPointError,
