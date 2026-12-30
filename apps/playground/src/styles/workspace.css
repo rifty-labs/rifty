@@ -84,7 +84,7 @@
     height: 16px;
   }
   &[aria-expanded="true"] {
-    background: var(--rf-current);
+    background: var(--rf-choice);
     color: var(--rf-text);
   }
 }
@@ -272,8 +272,11 @@ body.rf-resizing iframe {
   color: var(--rf-text);
 }
 .rf-sidebar__tab[aria-selected="true"],
-.rf-tab[data-active="true"],
 .rf-terminal-tab[data-active="true"] {
+  color: var(--rf-text);
+  background-color: var(--rf-choice);
+}
+.rf-tab[data-active="true"] {
   color: var(--rf-text);
   background-color: var(--rf-current);
 }
@@ -358,7 +361,7 @@ body.rf-resizing iframe {
   color: var(--rf-text);
 }
 .rf-views button[aria-pressed="true"] {
-  background: var(--rf-current);
+  background: var(--rf-choice);
   color: var(--rf-text);
   font-weight: 600;
   cursor: default;

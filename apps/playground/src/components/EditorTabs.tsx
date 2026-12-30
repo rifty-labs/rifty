@@ -8,7 +8,7 @@ import { fileCategory } from '../glue/file-tree.ts';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
-function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }) {
+export function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }) {
   return (
     <button
       type="button"

@@ -4,8 +4,9 @@
   At 720–799 px Split is optional and renders the page at 240–319 px.
   At 600–940 px file, Git, terminal and view controls move to the bottom.
 - Search starters, scratch work and saved projects together. Use Ctrl+K or
-  Cmd+K for commands, files, projects and starters. Name an edited scratch
-  from the header. Saving before switching starts only the chosen project.
+  Cmd+K for commands, files, projects and starters. Save a scratch from
+  the header even before the first edit. Saving before switching starts
+  only the chosen project.
 - Export current files and Git history to a .rifty.json archive from the status
   bar, project menu or command palette while the project runs. If only a
   separate server is running, stop it in Terminal. Import requires a stopped

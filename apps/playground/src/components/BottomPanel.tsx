@@ -138,7 +138,7 @@ export function BottomPanel(props: {
                 const isRunning = () => session()?.status === 'running';
                 const exit = () => {
                   const tab = session();
-                  return tab?.status === 'idle' && tab.lastCommand ? tab.exitCode : undefined;
+                  return tab?.status === 'idle' ? tab.exitCode : undefined;
                 };
                 const icon = () => {
                   if (isRunning()) return 'activity';
@@ -179,7 +179,11 @@ export function BottomPanel(props: {
                               when={current().lastCommand}
                               fallback={
                                 <span class="rf-terminal-status__state">
-                                  {isRunning() ? 'Running' : 'Idle'}
+                                  {isRunning()
+                                    ? 'Running'
+                                    : exit() === undefined
+                                      ? 'Idle'
+                                      : `Exit ${exit()}`}
                                 </span>
                               }
                             >
@@ -258,7 +262,9 @@ export function BottomPanel(props: {
             }}
           >
             <Icon name="plus" size={17} />
-            <span>New terminal</span>
+            <span class="rf-new-terminal-label">
+              <span>New </span>terminal
+            </span>
           </button>
         </div>
         <Show when={!props.maximized}>

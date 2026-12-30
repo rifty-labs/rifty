@@ -1553,6 +1553,7 @@ export function App(props: AppProps) {
         onStop={() => void stopPrimaryProject()}
         onOpen={openLauncher}
         onSearch={openPalette}
+        onOpenPreviewTab={!layout.inlineRun() && offerDetached() ? openDetached : undefined}
         onToggleChat={toggleChat}
         onShare={() => void share()}
       />
@@ -1646,7 +1647,9 @@ export function App(props: AppProps) {
                   }
                   gitStatus={gitStatus}
                   preview={activePreview}
-                  onOpenPreviewTab={offerDetached() ? openDetached : undefined}
+                  onOpenPreviewTab={
+                    layout.inlineRun() && offerDetached() ? openDetached : undefined
+                  }
                   onError={flashError}
                 />
               )}
@@ -1859,6 +1862,7 @@ export function App(props: AppProps) {
       </Show>
       <CommandPalette
         open={paletteOpen()}
+        compact={!layout.inlineRun()}
         items={paletteData()}
         onClose={() => setPaletteOpen(false)}
       />

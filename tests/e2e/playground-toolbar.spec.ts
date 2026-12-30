@@ -20,9 +20,12 @@ test('shell help names the New terminal action and fits alongside the running pa
   const trigger = help.locator('summary');
   const action = page.getByRole('button', { name: 'New terminal', exact: true });
   for (const width of [1280, 1024, 800, 620]) {
-    const label = 'New terminal';
+    const label = width === 800 ? 'Terminal' : 'New terminal';
     await page.setViewportSize({ width, height: 760 });
     await expect.soft(action).toHaveText(label, { useInnerText: true, timeout: 650 });
+    const plus = (await action.locator('svg').boundingBox())!;
+    const caption = (await action.locator(':scope > span').boundingBox())!;
+    expect.soft(caption.x - plus.x - plus.width).toBeGreaterThanOrEqual(3);
     await trigger.click();
     const body = help.locator('.rf-terminal-modehint__body');
     const instruction = body.locator('.rf-terminal-modehint__named');
@@ -74,9 +77,7 @@ test('shell help names the New terminal action and fits alongside the running pa
         String(width),
       )
       .toBeLessThanOrEqual(21);
-    await expect
-      .soft(body)
-      .toContainText('Choose New terminal', { useInnerText: true, timeout: 600 });
+    await expect.soft(body).toContainText(`Choose ${label}`, { useInnerText: true, timeout: 600 });
     const line = await instruction.evaluate((el) => {
       const word = document.createRange();
       word.selectNodeContents(el.firstChild!);
@@ -97,21 +98,21 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   await action.click();
   const hint = page.locator('.rf-terminal-slot[data-active=true] [data-testid=terminal-mode-hint]');
   await hint.locator('summary').click();
-  for (const [width, named] of [
-    [1280, true],
-    [720, true],
-    [800, false],
-    [390, false],
-    [1620, true],
+  for (const [width, label] of [
+    [1280, 'New terminal'],
+    [720, 'New terminal'],
+    [800, 'Terminal'],
+    [390, ''],
+    [1620, 'New terminal'],
   ] as const) {
     await page.setViewportSize({ width, height: 760 });
-    await expect(action).toHaveText(named ? 'New terminal' : '', {
+    await expect(action).toHaveText(label, {
       useInnerText: true,
       timeout: 1200,
     });
     await expect(hint.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
     await expect(hint).toContainText(
-      named ? 'Choose New terminal' : 'Use + to open another shell while a program is running.',
+      label ? `Choose ${label}` : 'Use + to open another shell while a program is running.',
       { useInnerText: true },
     );
     await expect(hint).toContainText('running programs own stdin', { useInnerText: true });
@@ -123,6 +124,13 @@ test('each terminal names the visible new shell control in Help', async ({ page 
   await hint.locator('summary').press('Escape');
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await expect(panel).toHaveCSS('width', '532px');
+  const link = page.getByRole('button', { name: 'Open preview in new tab' });
+  const port = (await link.locator('code').boundingBox())!;
+  const glyph = (await link.locator('svg').boundingBox())!;
+  expect.soft(glyph.x - port.x - port.width).toBeGreaterThanOrEqual(4);
+  expect.soft(glyph.y + glyph.height / 2).toBeCloseTo(port.y + port.height / 2, 0);
+  expect.soft((await link.boundingBox())!.height).toBeLessThanOrEqual(30);
+  await expect(page.getByRole('tab', { name: 'workspace.css' })).toBeInViewport({ ratio: 0.99 });
   await expect(action).toHaveText('New terminal', { useInnerText: true, timeout: 1000 });
   await hint.locator('summary').click();
   await expect(hint).toContainText('Choose New terminal', { useInnerText: true });
@@ -773,11 +781,29 @@ test('the tablet toolbar groups the live project controls without moving Stop on
     const process = (await header.locator('.rf-process').boundingBox())!;
     expect.soft(process.x - project.x - project.width).toBeGreaterThanOrEqual(12);
     expect.soft(process.x - project.x - project.width).toBeLessThanOrEqual(20);
-    expect.soft(project.width).toBeGreaterThanOrEqual(258);
+    const name = header.locator('.rf-chip__name');
+    const label = await name.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.firstChild!);
+      const { left, right, top } = range.getBoundingClientRect();
+      return { left, right, top, overflow: el.scrollWidth - el.clientWidth };
+    });
+    const scratch = (await name.locator('.rf-chip__scratch').boundingBox())!;
+    expect.soft(label.overflow).toBe(0);
+    expect.soft(scratch.y - label.top).toBeGreaterThanOrEqual(12);
+    expect.soft(scratch.x).toBeCloseTo(label.left, 0);
+    const chevron = (await header.locator('.rf-chip__chev').boundingBox())!;
+    expect.soft(chevron.x - label.right).toBeGreaterThanOrEqual(6);
+    const save = header.getByRole('button', { name: 'Save scratch project' });
+    await expect(save).toBeVisible({ timeout: 1000 });
+    const action = (await save.boundingBox())!;
+    expect.soft(action.x - chevron.x - chevron.width).toBeGreaterThanOrEqual(12);
+    expect.soft(action.x - chevron.x - chevron.width).toBeLessThanOrEqual(20);
+    expect.soft(action.x + action.width).toBeCloseTo(project.x + project.width, 0);
   }
   await page.setViewportSize({ width: 800, height: 760 });
   const before = (await stop.boundingBox())!;
-  const chip = (await header.locator('.rf-chip').boundingBox())!;
+  const saveBefore = (await header.locator('.rf-project-save').boundingBox())!;
   const search = (await header.locator('.rf-cmdbar').boundingBox())!;
   const view = (await page.locator('.rf-statusbar .rf-views').boundingBox())!;
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
@@ -787,7 +813,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect.soft(await stop.innerText()).toBe('Stop project');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
-  expect.soft(live.x - chip.x - chip.width).toBeLessThanOrEqual(110);
+  expect.soft(live.x - saveBefore.x - saveBefore.width).toBeLessThanOrEqual(20);
   expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -796,6 +822,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect(await stop.boundingBox()).toEqual(before);
   const save = (await header.locator('.rf-project-save').boundingBox())!;
   const edited = (await header.locator('.rf-chip').boundingBox())!;
+  expect.soft(save).toEqual(saveBefore);
   expect.soft(save.x).toBeCloseTo(edited.x + edited.width, 0);
   const chevron = (await header.locator('.rf-chip__chev').boundingBox())!;
   const caption = (await header.locator('.rf-save-title').boundingBox())!;
@@ -888,7 +915,7 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
   }
 });
 
-test('desktop search keeps its position and wording when Save appears', async ({ page }) => {
+test('desktop search keeps its position and wording when Save gains emphasis', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   const search = page.locator('[data-action=open-palette]');

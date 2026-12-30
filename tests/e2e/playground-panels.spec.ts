@@ -266,7 +266,7 @@ test('narrow Split pins controls and the project while paging through five sessi
   const problems = page.getByTestId('problems-tab');
   const plus = add.locator('svg');
   const initial = (await plus.boundingBox())!;
-  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 600 });
+  await expect.soft(add).toHaveText('Terminal', { useInnerText: true, timeout: 600 });
   const positions = async () =>
     page.locator('.rf-console__head').evaluate((head) => {
       const box = head.getBoundingClientRect();
@@ -378,8 +378,10 @@ test('narrow Split pins controls and the project while paging through five sessi
   const create = (await add.boundingBox())!;
   const menu = (await picker.boundingBox())!;
   const active = (await shell.locator('..').boundingBox())!;
-  expect.soft(menu.x - active.x - active.width).toBeGreaterThanOrEqual(6);
-  expect.soft(create.x - menu.x - menu.width).toBeGreaterThanOrEqual(8);
+  expect.soft(create.x - active.x - active.width).toBeGreaterThanOrEqual(6);
+  expect.soft(menu.x - create.x - create.width).toBeGreaterThanOrEqual(8);
+  await add.press('Tab');
+  await expect.soft(picker).toBeFocused({ timeout: 600 });
   expect.soft(create.y).toBeGreaterThanOrEqual(items.y);
   expect.soft(create.y + create.height).toBeLessThanOrEqual(items.y + items.height);
   expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(479);
@@ -796,7 +798,7 @@ test('terminal status follows the selected session until its foreground command 
     if (!visible && running) await expect(icon).toHaveCSS('color', 'rgb(91, 215, 155)');
     await expect(status).toHaveAttribute('aria-pressed', String(visible));
     const arrow = await status.evaluate((el) => getComputedStyle(el, '::after').display);
-    expect.soft(arrow !== 'none').toBe(visible);
+    expect.soft(arrow).not.toBe('none');
   };
   await check(true, true);
   await openShellTerminal(page);
@@ -1309,7 +1311,12 @@ test('project controls stay together and leave a clear gap before workspace sear
     const brand = (await header.locator('.rf-brand').boundingBox())!;
     const project = (await header.locator('.rf-chip').boundingBox())!;
     expect.soft(project.x - brand.x - brand.width, String(width)).toBeGreaterThanOrEqual(10);
-    expect.soft(live.x - project.x - project.width, String(width)).toBeLessThanOrEqual(24);
+    const save = header.getByRole('button', { name: 'Save scratch project' });
+    await expect(save).toBeVisible({ timeout: 1000 });
+    const action = (await save.boundingBox())!;
+    expect.soft(action.x).toBeCloseTo(project.x + project.width, 0);
+    expect.soft(live.x - action.x - action.width, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(live.x - action.x - action.width, String(width)).toBeLessThanOrEqual(24);
     expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
     expect.soft(await stop.innerText()).toBe('Stop project');
     const caption = (await stop.locator(':scope > span').boundingBox())!;

@@ -162,7 +162,7 @@
 }
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: var(--rf-text-dim);
+  color: #efcea0;
   & svg {
     width: 17px;
     height: 17px;
@@ -504,7 +504,11 @@
   .rf-terminal-tabsbar .rf-switcher {
     padding-inline: 3px;
     gap: 0;
-    margin-inline: 6px 8px;
+    margin-inline: 8px 0;
+    grid-row: 1;
+    grid-column: 4;
+    justify-self: end;
+    height: 28px;
   }
   .rf-terminal-tabsbar .rf-switcher svg {
     width: 11px;
@@ -530,27 +534,59 @@
     color: var(--rf-text-dim);
   }
 }
+/* Keep the plus fixed. The session list takes the space of its label. */
 @container (475px <= width < 576px) {
-  /* Let the caption grow to the left. Repeated clicks still hit the plus. */
-  .rf-console__head .rf-terminal-action {
-    flex-direction: row-reverse;
-    padding-inline: 5.5px;
+  .rf-terminal-tabsbar {
+    --rf-picker-space: 50px;
+    grid-template-columns: auto minmax(0, 1fr) 28px minmax(var(--rf-picker-space), max-content);
+    /* biome-ignore lint/correctness/noUnknownProperty: CSS Display 4, Chromium 137+ follows the visual order on Tab. */
+    reading-flow: grid-rows;
   }
-  .rf-console:has(.rf-terminal-tabs > :nth-child(2)) {
+  .rf-terminal-tabs {
+    margin-right: 6px;
+  }
+  .rf-console__head .rf-terminal-action {
+    grid-row: 1;
+    grid-column: 3 / 5;
+    justify-content: flex-start;
+    margin: 0;
+    padding-inline: 5.5px;
+    gap: 3px;
+    font-variation-settings: "opsz" 32;
+    white-space: nowrap;
+  }
+  .rf-terminal-action svg {
+    flex: none;
+  }
+  .rf-terminal-tabs[data-rows] ~ .rf-terminal-action {
+    grid-column: 3;
+  }
+  .rf-console:has(.rf-terminal-tabs[data-rows]) {
     & .rf-terminal-action > span,
     & .rf-terminal-modehint__named {
-      display: var(--rf-add-label, none);
+      display: none;
     }
     & .rf-terminal-modehint__compact {
-      display: var(--rf-add-symbol, inline);
+      display: inline;
     }
   }
 }
+@container (475px <= width < 528px) {
+  .rf-new-terminal-label {
+    text-transform: capitalize;
+  }
+  .rf-new-terminal-label > span {
+    display: none;
+  }
+}
 @container (528px <= width < 576px) {
-  .rf-console:has(.rf-terminal-tabs > :nth-child(2):last-child):not(:has(.rf-console__badge))
-    :is(.rf-console__head, .rf-console__body) {
-    --rf-add-label: inline;
-    --rf-add-symbol: none;
+  .rf-terminal-tabsbar {
+    --rf-picker-space: 78px;
+  }
+  .rf-terminal-tabsbar .rf-switcher {
+    gap: 4px;
+    padding-inline: 7px;
+    margin-right: 6px;
   }
 }
 

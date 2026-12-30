@@ -1,5 +1,6 @@
 import { type JSX, Show } from 'solid-js';
 import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
+import { PreviewTabAction } from '../components/EditorTabs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
@@ -27,14 +28,16 @@ export function PlaygroundHeader(props: {
   onStop(): void;
   onOpen(): void;
   onSearch(): void;
+  onOpenPreviewTab?(): void;
   onToggleChat(): void;
   onShare(): void;
 }) {
   const saveButton = () => (
-    <Show when={props.dirty && props.onSaveScratch}>
+    <Show when={props.onSaveScratch}>
       <button
         type="button"
         class="rf-project-save"
+        data-dirty={props.dirty}
         aria-label="Save scratch project"
         title={
           props.sessionOnly
@@ -118,6 +121,11 @@ export function PlaygroundHeader(props: {
               </Show>
             </span>
           </span>
+          <Show when={props.onOpenPreviewTab}>
+            {(open) => (
+              <PreviewTabAction ready={props.port !== undefined} port={props.port} open={open()} />
+            )}
+          </Show>
           <Show when={props.inlineRun}>{runActions()}</Show>
         </span>
       </div>

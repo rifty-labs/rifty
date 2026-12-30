@@ -419,13 +419,44 @@ test('footer hints fit when starting or searching on a phone', async ({ page }) 
   await page.evaluate(() => document.fonts.ready);
   const overflow = (section: typeof footer) =>
     section.evaluate((el) => el.scrollWidth - el.clientWidth);
+  const placeholderRoom = (field: typeof footer) =>
+    field.evaluate((el) => {
+      const input = el as HTMLInputElement;
+      const font = getComputedStyle(el, '::placeholder');
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = [font.fontWeight, font.fontSize, font.fontFamily].join(' ');
+      return input.clientWidth - context.measureText(input.placeholder).width;
+    });
+  expect.soft(await placeholderRoom(page.getByRole('searchbox'))).toBeGreaterThanOrEqual(3);
   expect.soft(await overflow(footer)).toBeLessThanOrEqual(1);
   await page.locator('[data-preset=project-files]').click();
   await expect(page.getByTestId('editor')).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('ControlOrMeta+KeyK');
   const palette = page.getByTestId('command-palette');
-  await palette.getByRole('textbox').fill('Express');
+  const search = palette.getByRole('textbox');
+  await expect(search).toHaveAccessibleName('Search commands, projects, files and starters');
+  for (const width of [320, 390, 416, 480, 599, 600]) {
+    await page.setViewportSize({ width, height: 740 });
+    expect.soft(await placeholderRoom(search), String(width)).toBeGreaterThanOrEqual(3);
+    for (const selector of ['.rf-palette__item-label > span', '.rf-palette__item-hint']) {
+      const label = palette.locator(selector).first();
+      await expect(label).toBeVisible();
+      expect.soft(await overflow(label), String(width)).toBe(0);
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 740 });
+  await search.fill('project-summary');
+  const result = palette.locator('[data-file=true]').first();
+  await expect(result).toBeVisible();
+  expect.soft(await overflow(result.locator('.rf-palette__item-label > span'))).toBe(0);
+  expect.soft(await overflow(result.locator('.rf-palette__item-hint'))).toBe(0);
+  await search.fill('Express');
   expect.soft(await overflow(palette.locator('footer'))).toBeLessThanOrEqual(1);
+  await search.press('Escape');
+  await page.locator('[data-action=open-launcher]').click();
+  const chooser = page.getByTestId('launcher').getByRole('searchbox');
+  await expect(chooser).toBeFocused();
+  expect.soft(await placeholderRoom(chooser)).toBeGreaterThanOrEqual(3);
 });
 
 test('the 620px file strip still has three named tabs and terminal Help fits without scrolling', async ({
@@ -927,22 +958,24 @@ test('the focus accent follows the keyboard between editor, terminal and files',
     ]);
   expect.soft(marker).toEqual(['1px', 'none']);
   const inset = await bottomInset(tabs[0]!);
-  expect.soft(focused).toBe(idleFiles);
+  expect.soft(focused).not.toBe(idleFiles);
+  expect.soft(idleFiles).not.toBe('rgba(0, 0, 0, 0)');
+  expect.soft(await fill(page.locator('.rf-row[data-active=true]'))).toBe(focused);
   expect.soft(focused).not.toBe('rgba(0, 0, 0, 0)');
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
-  expect.soft(await fill(tabs[1]!)).toBe(focused);
+  expect.soft(await fill(tabs[1]!)).toBe(idleFiles);
   expect.soft(await bottomInset(tabs[1]!)).toBe(inset);
   expect.soft(await fill(tabs[0]!)).toBe(focused);
   await files.focus();
   await expect.poll(accented).toEqual([false, false, false]);
-  expect.soft(await fill(files)).toBe(focused);
+  expect.soft(await fill(files)).toBe(idleFiles);
   expect.soft(await bottomInset(files)).toBe(inset);
   const git = page.getByRole('tab', { name: 'GIT', exact: true });
   await git.click();
   await page.getByRole('textbox', { name: 'Commit message' }).focus();
   await expect.poll(accented).toEqual([false, false, true]);
-  expect.soft(await fill(git)).toBe(focused);
+  expect.soft(await fill(git)).toBe(idleFiles);
   await files.click();
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await expect(files).toBeHidden();
@@ -950,8 +983,8 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
-  expect.soft(await fill(page.locator('.rf-chat-toggle'))).toBe(focused);
-  expect.soft(await fill(page.locator('.rf-views [aria-pressed=true]'))).toBe(focused);
+  expect.soft(await fill(page.locator('.rf-chat-toggle'))).toBe(idleFiles);
+  expect.soft(await fill(page.locator('.rf-views [aria-pressed=true]'))).toBe(idleFiles);
   const chatTitle = page.locator('.rf-ai__head strong');
   const titleInk = () => chatTitle.evaluate((el) => getComputedStyle(el).color);
   const activeInk = await titleInk();

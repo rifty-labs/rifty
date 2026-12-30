@@ -537,7 +537,9 @@ export function TerminalPanel(props: {
             Choose{' '}
             <strong>
               <Icon name="plus" size={15} />
-              New terminal
+              <span class="rf-new-terminal-label">
+                <span>New </span>terminal
+              </span>
             </strong>{' '}
             to open another shell.
           </span>

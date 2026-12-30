@@ -675,6 +675,11 @@ test('workspace actions are searchable and preview and chat open from the palett
     ratio: 0.99,
   });
   await expect(palette.getByRole('textbox')).toBeFocused();
+  await palette.getByRole('textbox').fill('download');
+  await expect
+    .soft(palette.locator('.rf-palette__section'))
+    .toContainText('Download', { timeout: 700 });
+  await expect(exportItem).toHaveAttribute('data-active', 'true');
   await palette.getByRole('textbox').fill('archive');
   await expect(palette.locator('.rf-palette__item')).toHaveCount(2);
   await expect(exportItem).toHaveAttribute('data-active', 'true');

@@ -138,9 +138,28 @@ test('the selected port stays legible next to preview actions at phone width', a
   await expect
     .poll(() => server.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
-  await expect(page.getByRole('button', { name: 'Show editor', exact: true })).toBeInViewport({
-    ratio: 0.99,
-  });
+  const editor = page.getByRole('button', { name: 'Show editor', exact: true });
+  await expect(editor).toBeInViewport({ ratio: 0.99 });
+  await editor.click();
+  const link = page.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(link).toHaveCount(1);
+  const port = await bounds(link.locator('code'));
+  const glyph = await bounds(link.locator('svg'));
+  expect.soft(glyph.left - port.right).toBeGreaterThanOrEqual(4);
+  expect.soft(glyph.center).toBeCloseTo(port.center, 0);
+  expect
+    .soft((await bounds(link)).bottom)
+    .toBeLessThanOrEqual((await bounds(page.locator('header.rf-header'))).bottom);
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const tab = await popup;
+  try {
+    await expect(
+      tab.frameLocator('iframe').getByRole('heading', { name: 'Workspace anatomy' }),
+    ).toBeVisible({ timeout: 30000 });
+  } finally {
+    await tab.close();
+  }
 });
 
 test('Split keeps the view switch, restores the tree and leaves the running page intact', async ({
@@ -193,6 +212,15 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await openPresetForLane(page, 'cli-report');
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
+  const projectTab = page.getByRole('tab', { name: 'Project', exact: true });
+  await expect.soft(projectTab.locator('.rf-terminal-status__state')).toHaveText('Exit 0', {
+    useInnerText: true,
+    timeout: 1500,
+  });
+  await expect.soft(projectTab).toHaveAccessibleDescription('Project · Exit 0', { timeout: 600 });
+  await expect
+    .soft(projectTab.locator('svg'))
+    .toHaveCSS('color', 'rgb(91, 215, 155)', { timeout: 600 });
   const positions = new Map<number, number>();
   const balanced = async (width: number) => {
     const search = await bounds(page.locator('[data-action=open-palette]'));
@@ -579,7 +607,7 @@ test('shrinking from Split keeps the last HMR result and a deliberately scrolled
   await expect.poll(output).toEqual(history);
 });
 
-test('the edited scratch has a direct save action and keeps the edited file after reload', async ({
+test('the scratch can be saved before editing and keeps the edited file after reload', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -588,13 +616,26 @@ test('the edited scratch has a direct save action and keeps the edited file afte
   const header = page.locator('header.rf-header');
   const save = header.getByRole('button', { name: 'Save scratch project', exact: true });
   const editor = page.getByTestId('editor');
-  await expect(save).toBeHidden();
+  await expect(header.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(save).toBeEnabled({ timeout: 1500 });
+  const original = await bounds(save);
+  const fill = () => save.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const quiet = await fill();
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Save as project' });
+  await expect(dialog.getByLabel('Project name')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(save).toBeFocused();
   await editor.locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// saved-from-header\n');
   await expect(save).toBeInViewport({ ratio: 0.99 });
   const project = header.locator('[data-action=open-launcher]');
   await expect(project).toHaveAttribute('data-dirty', 'true');
+  expect(await bounds(save)).toEqual(original);
+  expect(await fill()).not.toBe(quiet);
   for (const width of [320, 390, 620, 720, 800]) {
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
@@ -630,6 +671,13 @@ test('the edited scratch has a direct save action and keeps the edited file afte
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   await expect(page.locator('.rf-chip__name')).toHaveText('Header save', { timeout: 60000 });
   await expect(save).toBeHidden();
+  for (const width of [720, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 760 });
+    const arrow = await bounds(header.locator('.rf-chip__chev'));
+    const state = await bounds(header.locator('.rf-livepill'));
+    expect.soft(state.left - arrow.right, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(state.left - arrow.right, String(width)).toBeLessThanOrEqual(36);
+  }
   await expect(editor.locator('.view-lines').first()).toContainText('saved-from-header');
   await page.reload();
   await expect(page.locator('.rf-chip__name')).toHaveText('Header save', { timeout: 60000 });

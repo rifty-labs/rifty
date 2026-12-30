@@ -847,7 +847,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await help.locator('summary').click();
   await expect
     .soft(help)
-    .toContainText('Use + to open another shell', { useInnerText: true, timeout: 800 });
+    .toContainText('Choose Terminal to open another shell', { useInnerText: true, timeout: 800 });
   await page.keyboard.press('Escape');
   await expect.soft(completedTab).toBeInViewport({ ratio: 0.99 });
   expect

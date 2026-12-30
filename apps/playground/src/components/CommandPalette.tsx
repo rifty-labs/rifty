@@ -54,6 +54,7 @@ export function activatePaletteItem(item: PaletteItem, onClose: () => void): boo
 
 interface PaletteProps {
   open: boolean;
+  compact?: boolean;
   items: readonly PaletteItem[];
   onClose(): void;
 }
@@ -61,7 +62,7 @@ interface PaletteProps {
 export function CommandPalette(props: PaletteProps) {
   return (
     <Show when={props.open}>
-      <OpenPalette items={props.items} onClose={props.onClose} />
+      <OpenPalette compact={props.compact} items={props.items} onClose={props.onClose} />
     </Show>
   );
 }
@@ -104,6 +105,13 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   const active = () => matches().items[cursor()];
   const isActive = createSelector(active);
   const archive = () => !query().trim() && matches().groups.get(ARCHIVE_SECTION)?.[0];
+
+  function sectionNote(section: string) {
+    const group = matches().groups.get(section);
+    const first = group?.[0];
+    if (group?.length === 1 && first?.id === 'act:export-workspace') return 'Download .rifty.json';
+    return first?.sectionNote;
+  }
 
   function search(value: string) {
     batch(() => {
@@ -195,7 +203,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
               ref={inputEl}
               class="rf-palette__input"
               type="text"
-              placeholder={COMMAND_SEARCH}
+              placeholder={props.compact ? 'Search everywhere' : COMMAND_SEARCH}
               aria-label={COMMAND_SEARCH}
               value={query()}
               onInput={(e) => search(e.currentTarget.value)}
@@ -230,8 +238,10 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                   <>
                     <div class="rf-palette__section">
                       {section}
-                      <Show when={matches().groups.get(section)?.[0]?.sectionNote}>
-                        {(note) => <span class="rf-starters__headnote">{note()}</span>}
+                      <Show when={sectionNote(section)}>
+                        {(note) => (
+                          <span class="rf-starters__headnote">{searchMatch(note(), query())}</span>
+                        )}
                       </Show>
                     </div>
                     <For each={matches().groups.get(section)}>

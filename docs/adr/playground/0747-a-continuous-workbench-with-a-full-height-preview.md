@@ -13,12 +13,12 @@ with chat open. The terminal shortened the page even when only code needed more 
 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
-- Keep Editor, Split and Preview together. When the page is
-  hidden, offer a separate tab beside the editor tabs. Pane headers stay the
-  same height as files open and close. Filenames, Close and the server
-  address share a baseline. Color the extension like its icon in the tree.
-  Keep Close visible on all tabs. Offer a list when the tabs overflow.
-  Show the selected port beside the new tab action when the page is hidden.
+- Keep Editor, Split and Preview together. When the page is hidden, show
+  the port and new tab action beside the editor tabs. Below 600 px put
+  them beside the project status to leave room for filenames.
+  Keep pane headers aligned as files open and close. Color the extension
+  like its icon in the tree. Keep Close visible on all tabs. Offer a list
+  when the tabs overflow.
 - A cut in the lime diamond forms a prompt. Inter for controls and file tabs,
   JetBrains Mono for the active project name, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
@@ -46,7 +46,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   Below 740 px chat covers the work area. Switching to code, terminal or
   preview keeps the conversation and draft mounted. Closing ends the session.
   CLI projects give their output more space until the user resizes the terminal.
-  Group status and Run or Stop with the project. Center search between
+  Keep Save beside the scratch name before and after editing. Group
+  status and Run or Stop with the project. Center search between
   that group and the view controls. CLI uses the extra space for search and Save.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
   Use a distinct close icon with a warning on hover or keyboard focus.
