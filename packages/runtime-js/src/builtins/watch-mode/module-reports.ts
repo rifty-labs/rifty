@@ -53,6 +53,8 @@ export interface ModuleReports {
   main(module: ResolvedModule, importedByName: boolean): void;
   /** A main found to be ES module text goes on to the ES module loader. */
   mainImported(module: ResolvedModule): void;
+  /** Under `module.registerHooks`: a module whose load threw once `import` resolved it. */
+  unloaded(module: ResolvedModule): void;
 }
 
 const PACKAGE = /^((?:@[^/]+\/)?[^/]+)/;
@@ -176,6 +178,8 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   };
   // The module `deps.resolve` has found, whatever it then finds in its text.
   let resolving: ResolvedModule | undefined;
+  // `unloaded` has told of the module this `import` failed on.
+  let told = false;
   resolver.resolve = (specifier, opts) => {
     resolving = resolveModule(specifier, opts);
     return resolving;
@@ -183,9 +187,11 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   deps.resolve = (specifier, fromFile, esm, ...rest) => {
     if (!esm) return resolve(specifier, fromFile, esm, ...rest);
     resolving = undefined;
+    told = false;
     try {
       resolving = resolve(specifier, fromFile, esm, ...rest);
     } catch (error) {
+      if (told) throw error;
       if (resolving) imported(urlOf(resolving));
       else tellNotImported(error, specifier, fromFile);
       throw error;
@@ -239,6 +245,11 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
     },
     mainImported(module) {
       main = undefined;
+      imported(urlOf(module));
+    },
+    unloaded(module) {
+      // Node names its URL as it makes the module's job, before the load.
+      told = true;
       imported(urlOf(module));
     },
   };
