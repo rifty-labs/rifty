@@ -35,6 +35,24 @@ it('a kill during the work a beforeExit listener started ends the child: no befo
   expect(activeRefs()).toBe(refs);
 });
 
+it('a kill ends a child whose beforeExit listener throws a handled error for ever', async () => {
+  writeFileSync(
+    '/leaf.js',
+    `
+    let n = 0;
+    process.on('uncaughtException', () => {});
+    process.on('beforeExit', () => {
+      if (++n === 1) console.log('beforeExit');
+      if (n === 5000) process.exit(9); // no turn of the parent's in between: do not hang the run
+      throw new Error('again');
+    });
+  `,
+  );
+  const child = spawn('node', ['/leaf.js']);
+  child.stdout?.once('data', () => setTimeout(() => child.kill(), 1));
+  expect(await closed(child)).toEqual({ out: 'beforeExit\n', status: [null, 'SIGTERM'] });
+});
+
 it('sibling children drain apart: each hears its own beforeExit, its awaits stay its own', async () => {
   writeFileSync(
     '/leaf.js',

@@ -12,7 +12,7 @@ const c: ParityCase = {
   code: `
     const cp = require('node:child_process');
     const fs = require('node:fs');
-    const names = ['empty', 'again', 'microtask', 'explicit', 'explicit-in', 'uncaught', 'handled', 'code', 'throws', 'rethrown', 'async', 'report'];
+    const names = ['empty', 'again', 'microtask', 'explicit', 'explicit-in', 'uncaught', 'handled', 'code', 'throws', 'rethrown', 'async', 'jobs', 'jobs-timer', 'report'];
     const run = (name, how) => new Promise((resolve) => {
       fs.rmSync(name + '.json', { force: true });
       const child = how === 'fork'
@@ -92,6 +92,15 @@ const c: ParityCase = {
             log('beforeExit', c, ++n);
             if (n === 1) await new Promise((r) => setTimeout(r, 5));
             log('flushed', n);
+          });
+        }
+        if (name === 'jobs' || name === 'jobs-timer') {
+          process.once('beforeExit', async (c) => {
+            log('beforeExit', c);
+            for (let i = 0; i < 100; i++) await null;
+            if (name === 'jobs-timer') await new Promise((r) => setTimeout(r, 1));
+            process.exitCode = 7;
+            log('flushed');
           });
         }
         if (name === 'report') {
