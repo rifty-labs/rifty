@@ -9,20 +9,23 @@ import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type NpmContext,
+  type NpmSettings,
   type NpmWords,
   npmSettings,
   npmWords,
   validateSettings,
 } from './npm-config.ts';
-import { NPM_VERSION } from './npm-entry.ts';
+import { GLOBAL_ROOT, NPM_VERSION } from './npm-entry.ts';
 import { lifecycleEnv, npmCommandEnv, npmError, scriptFailureReport } from './npm-lifecycle.ts';
 import { type NpmLog, isNpmFailure, npmLog, validateLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
-import { npmCommandName } from './npm-route.ts';
+import { globalInstall, npmCommandName } from './npm-route.ts';
 import { appendScriptArguments } from './npm-script-arguments.ts';
 import type { NpmShellCommandDeps } from './npm-shell-command.ts';
 
 export type NpmInstallCommand = 'install' | 'ci' | 'uninstall';
+const isInstall = (command: string | undefined): command is NpmInstallCommand =>
+  command === 'install' || command === 'ci' || command === 'uninstall';
 /** `args`: the options, then the operands. */
 export type NpmInstallHandler = (
   args: readonly string[],
@@ -99,6 +102,17 @@ export async function readNpm(
   };
 }
 
+/** npm's own answer: an environment's `0` is its `false` once npm has validated it. */
+function isGlobalInstall(config: NpmSettings): boolean {
+  if (!isInstall(npmCommandName(config.parsedArgv.remain[0] ?? ''))) return false;
+  try {
+    validateSettings(config);
+  } catch {
+    // Refused by it later (`checkSettings`).
+  }
+  return !!config.get('global') || config.get('location') === 'global';
+}
+
 /** What npm says of its settings, then its refusal of them. */
 export function checkSettings({ config }: NpmContext, log: NpmLog): void {
   try {
@@ -163,6 +177,16 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       for (const { level, text } of config.said) log[level](text);
       return npmConfigGet(command, words.operands, ctx);
     }
+    if (isInstall(command)) {
+      const path = `${deps.toGuestPath?.(ctx.cwd) ?? ctx.cwd}/`;
+      if (isGlobalInstall(config)) {
+        if (command === 'install' && words.operands.some((spec) => /^npm(?:@|$)/.test(spec)))
+          throw new NotImplementedError('npm.install.npm', `npm here is always ${NPM_VERSION}`);
+        throw globalInstall();
+      }
+      // A global package's own script installs there.
+      if (path.startsWith(`${GLOBAL_ROOT}/`)) throw globalInstall();
+    }
     try {
       if (ctx.isMember && (await deps.vfs.exists(`${ctx.cwd}/.npmrc`)))
         log.warn(`npm warn config ignoring workspace config at ${guestPath(deps, ctx)}/.npmrc\n`);
@@ -171,7 +195,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
       if (log.silent) return 1;
       throw error;
     }
-    if (command === 'install' || command === 'ci' || command === 'uninstall') {
+    if (isInstall(command)) {
       try {
         return await installProject(words, asNpm(command), deps, install, command);
       } catch (error) {
