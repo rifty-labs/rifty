@@ -113,13 +113,21 @@ export function previewPrefixFromUrl(url: string, port?: number): string {
   return DEFAULT_PREVIEW_PREFIX;
 }
 
+/** A document's Accept: a root may answer a page only to it, as to the frame. */
+const DOCUMENT_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
 /** One GET of the preview: whether the program answered. */
 async function ask(url: string, host: PreviewAsker, signal: AbortSignal): Promise<boolean> {
   try {
     // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the active SW's nonce.
     const controllerBefore = host.serviceWorker?.controller ?? null;
     const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
-    const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
+    const res = await host.fetchImpl(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { accept: DOCUMENT_ACCEPT },
+      signal,
+    });
     await res.body?.cancel().catch(() => {});
     const answered = await verifyPreviewUpstreamResponse(res, {
       ...(host.serviceWorker === undefined
