@@ -102,7 +102,7 @@ export function AiChatPanel(
   props: PlaygroundAgentOptions & {
     readonly openedFrom: Element | null;
     readonly onClose: () => void;
-    onFileEdited(): void;
+    onFileChanged(kind: 'create' | 'edit'): void;
   },
 ) {
   const [settings, setSettings] = createSignal(loadSettings());
@@ -156,8 +156,8 @@ export function AiChatPanel(
   function ensureSession(): ActiveSession {
     if (active) return active;
     const selected = validateSettings(settings());
-    const host = createPlaygroundAgentHost(props, () => {
-      if (alive && active?.host === host) props.onFileEdited();
+    const host = createPlaygroundAgentHost(props, (kind) => {
+      if (alive && active?.host === host) props.onFileChanged(kind);
     });
     try {
       const { maxToolCalls, runTimeoutMs } = selected;

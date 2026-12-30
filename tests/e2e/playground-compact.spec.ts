@@ -804,6 +804,16 @@ test('the compact footer explains locked export and never shows an unlabeled iso
     if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
+  await page.setViewportSize({ width: 620, height: 768 });
+  await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+  const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
+  await expect(terminal).toContainText('Running');
+  expect.soft((await locked.innerText()).trim()).toBe('Export');
+  expect
+    .soft((await bounds(locked)).left - (await bounds(terminal)).right)
+    .toBeGreaterThanOrEqual(32);
+  await locked.focus();
+  await expect(explanation).toBeInViewport({ ratio: 0.99 });
 });
 
 test('project and command searches count matches and clear back to the focused input', async ({

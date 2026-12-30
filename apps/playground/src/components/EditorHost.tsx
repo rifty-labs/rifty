@@ -153,6 +153,7 @@ export function EditorHost(props: EditorHostProps) {
     retireBuiltinTsIntelligence();
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
+      letterSpacing: props.narrowSplit ? -0.25 : 0,
       lineHeight: lineHeight(),
       lineNumbersMinChars: 3,
       // Monaco reserves the fold control in addition to the decorations gutter.

@@ -384,16 +384,9 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   const body = lines.filter({ hasText: '</code><span>' });
   await expect.soft(body).toHaveText(/^\s{6}'<\/code><span>'/, { timeout: 1200 });
   const wrapped = await lines.allTextContents();
-  const segment = wrapped.findIndex((row) => row.includes('</code><span>'));
-  expect
-    .soft(
-      wrapped
-        .slice(segment, segment + 2)
-        .map((row) => row.trim())
-        .join(' ')
-        .replaceAll('\u00a0', ' '),
-    )
-    .toContain("'</code><span>' + file.reason + '</span></li>')");
+  await expect
+    .soft(body)
+    .toHaveText("'</code><span>' + file.reason + '</span></li>')", { timeout: 1200 });
   expect.soft(wrapped.some((row) => row.trimEnd().endsWith("+ '"))).toBe(false);
   for (const text of [
     "const app = document.getElementById('app');",
@@ -415,7 +408,7 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     }, n);
   await expect
     .configure({ soft: true })
-    .poll(() => visibleLine(20), { timeout: 1000 })
+    .poll(() => visibleLine(23), { timeout: 1000 })
     .toBe(true);
   const handle = page.getByRole('separator', { name: 'Resize console' });
   await handle.press('Shift+ArrowUp');
@@ -572,6 +565,10 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
       const address = (await preview.locator('.rf-switcher').boundingBox())!;
       const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
       await expect(scale).toHaveAttribute('title', /full size/i);
+      await expect.soft(preview.locator('.rf-switcher > svg')).toBeVisible({ timeout: 500 });
+      await expect
+        .soft(scale)
+        .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
       const zoom = (await scale.boundingBox())!;
       expect.soft(zoom.x - address.x - address.width).toBeGreaterThanOrEqual(8);
       expect.soft(reload.x - zoom.x - zoom.width).toBeGreaterThanOrEqual(8);
@@ -622,6 +619,10 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
     await servers.click({ trial: true });
     await page.getByRole('button', { name: 'Open preview in new tab' }).click({ trial: true });
   }
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect(page.locator('.rf-tab-action__port')).toHaveText(':30005', { timeout: 1500 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await servers.selectOption('5174');
   await expect(
     page
@@ -630,7 +631,7 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
   ).toBeVisible();
 });
 
-test('a two-row header groups the live project controls without moving Stop on edit', async ({
+test('a single toolbar groups the live project controls without moving Stop on edit', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 760 });
@@ -653,7 +654,8 @@ test('a two-row header groups the live project controls without moving Stop on e
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await header.getByRole('button', { name: 'Maximize editor' }).click();
-  await expect(header.locator('.rf-livepill__port')).toBeVisible();
+  await expect(page.locator('.rf-tab-action__port')).toBeInViewport({ ratio: 0.99, timeout: 1500 });
+  await expect(header.locator('.rf-livepill__port')).toBeHidden();
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(await stop.boundingBox()).toEqual(before);
 });
@@ -686,20 +688,26 @@ test('a laptop header keeps search in place through the first edit', async ({ pa
   }
 });
 
-test('the view switch pairs each label with its pane icon without wrapping Search', async ({
-  page,
-}) => {
+test('the view switch keeps each label, adding pane icons when they fit', async ({ page }) => {
   await bootProjectFiles(page);
   const views = page.getByRole('group', { name: 'Workspace view' });
   const search = page.locator('.rf-cmdbar');
   await expect(views).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [620, 720, 800, 1024, 1184, 1280, 1440]) {
+  for (const width of [620, 720, 799, 800, 877, 878, 940, 1024, 1184, 1280, 1440]) {
     await page.setViewportSize({ width, height: 760 });
     const buttons = views.getByRole('button');
     await expect(buttons).toHaveCount(width < 720 ? 2 : 3);
-    expect.soft(await page.locator('.rf-header .rf-wordmark').isVisible()).toBe(true);
-    expect.soft(await buttons.locator('svg:visible').count()).toBe(await buttons.count());
+    await expect(page.locator('.rf-header .rf-brand__mark')).toBeVisible();
+    expect
+      .soft(await page.locator('.rf-header .rf-wordmark').isVisible())
+      .toBe(width < 720 || width >= 800);
+    expect
+      .soft(await buttons.locator('span:visible').allTextContents())
+      .toEqual(width < 720 ? ['Editor', 'Preview'] : ['Editor', 'Split', 'Preview']);
+    expect
+      .soft(await buttons.locator('svg:visible').count())
+      .toBe(width >= 720 && width < 878 ? 0 : await buttons.count());
     expect
       .soft(await search.locator('.rf-kbd').evaluate((el) => el.clientHeight))
       .toBeLessThanOrEqual(20);

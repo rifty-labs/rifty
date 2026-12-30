@@ -490,11 +490,22 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   expect.soft((await stage.boundingBox())!.x - revert.x - revert.width).toBeGreaterThanOrEqual(12);
   await expect.soft(discard.locator('svg')).toBeVisible({ timeout: 900 });
   await expect(discard).toHaveAttribute('title', 'Discard src/project-summary.js');
+  const reload = page.getByRole('button', { name: 'Reload preview' });
+  await expect(reload).toBeVisible({ timeout: 60_000 });
+  expect
+    .soft(await discard.locator('svg path').first().getAttribute('d'))
+    .not.toBe(await reload.locator('svg path').first().getAttribute('d'));
   const shortRow = page.locator('.rf-scm__row', { has: unstage });
   const longRow = page.locator('.rf-scm__row', { has: stage });
   expect.soft((await shortRow.boundingBox())!.height).toBe((await longRow.boundingBox())!.height);
   expect.soft((await longRow.boundingBox())!.height).toBeLessThanOrEqual(42);
   const single = (await unstage.boundingBox())!;
+  const labelWidth = await unstage.evaluate((button) => {
+    const contents = document.createRange();
+    contents.selectNodeContents(button);
+    return contents.getBoundingClientRect().width;
+  });
+  expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(14);
   const shortFile = (await short.boundingBox())!;
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
   expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
@@ -634,6 +645,25 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   await message.fill('Summarize project files');
   await expect(commit).toBeDisabled({ timeout: 1500 });
   await expect(commit).toHaveAccessibleDescription('Working tree clean');
+  const contrast = await commit.evaluate((node) => {
+    const rgb = (css: string) => css.match(/[\d.]+/g)!.map(Number);
+    const luminance = (values: number[]) =>
+      values.reduce((sum, channel, i) => {
+        const n = channel / 255;
+        return (
+          sum +
+          [0.2126, 0.7152, 0.0722][i]! * (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+        );
+      }, 0);
+    const style = getComputedStyle(node);
+    const panel = rgb(getComputedStyle(node.closest('.rf-sidebar')!).backgroundColor);
+    const background = rgb(style.backgroundColor);
+    const alpha = background[3] ?? 1;
+    const surface = panel.slice(0, 3).map((n, i) => n * (1 - alpha) + background[i]! * alpha);
+    return (luminance(rgb(style.color).slice(0, 3)) + 0.05) / (luminance(surface) + 0.05);
+  });
+  expect.soft(contrast).toBeGreaterThanOrEqual(6);
+
   await message.press('Control+Enter');
   await expect(message).toHaveValue('Summarize project files');
   await expect(page.locator('.rf-toast')).toHaveCount(0);

@@ -215,7 +215,7 @@ export function PlaygroundWorkspace(props: {
             onClick={layout.toggleSidebar}
           >
             <Icon name={layout.compact() ? 'x' : 'sidebar'} size={16} />
-            <Show when={layout.headerTools()}>
+            <Show when={layout.stacked()}>
               <span>Close panel</span>
             </Show>
           </button>

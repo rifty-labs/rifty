@@ -80,7 +80,15 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Split can borrow the tree's space without changing the user's sidebar preference.
     const columns = width - chat - (headerTools() ? 1 : 2);
     const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
-    const temporaryRail = splitWithRail && focus() === 'split';
+    // When chat first opens, favour a readable line over a fourth column.
+    const foldForChat =
+      chat > 0 &&
+      !rail &&
+      !focus() &&
+      view() === 'explorer' &&
+      reservePreview &&
+      columns - preferredSide < 560 + LAYOUT_BOUNDS.previewW[0];
+    const temporaryRail = foldForChat || (splitWithRail && focus() === 'split');
     const side = temporaryRail ? RAIL_WIDTH : preferredSide;
     // Size all tracks from one measurement. A new window width with the old
     // sidebar and preview can shrink xterm to just a few cells before resize.
@@ -93,16 +101,18 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Grow the editor to about 72 columns alongside a phone-sized page.
     const code = clampSize(available - 368, 600, 640);
     const fitted = clampSize(available - code, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
-    // Fit a phone viewport beside 52 code columns and the fold gutter.
+    // Leave room for 53 code columns and the fold gutter.
     const phone = LAYOUT_BOUNDS.previewW[0];
     const preview = fullWidthConsole
       ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
-    // Five 18 px rows, a header and insets, including fractional display scaling.
+    // Keep five rows on compact screens and give taller windows more history.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : clampSize(Math.floor(height / 5), headerTools() ? 136 : 152, 256);
+      : headerTools()
+        ? clampSize(Math.floor(height / 5), 136, 256)
+        : clampSize(Math.floor(height * 0.23), 160, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -116,6 +126,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       previewScale: Math.min(1, preview / phone),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
+      canSplitWithSidebar: reservePreview,
       optionalSplit,
       fullWidthConsole,
       splitWithRail,
@@ -133,7 +144,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   createEffect(() => {
     if (!compact()) setDrawer(false);
     if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
-    if (focus() === 'split' && !geometry().splitWithRail && !geometry().optionalSplit)
+    if (focus() === 'split' && !hasChat() && !geometry().splitWithRail && !geometry().optionalSplit)
       setFocus(undefined);
     if (focus() === 'work' && !hasChat()) setFocus(undefined);
   });
@@ -141,7 +152,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   function selectView(next: SidebarView) {
     const hide = !sidebarCollapsed() && view() === next;
     batch(() => {
-      if (geometry().temporaryRail) setFocus('work');
+      if (!compact() && !hide && hasChat() && mode() === 'split')
+        setFocus(geometry().canSplitWithSidebar ? 'split' : 'work');
       setView(next);
       if (compact()) setDrawer(!hide);
       else {
@@ -176,6 +188,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     observe,
     compact,
     headerTools,
+    stacked: () => headerTools() && size().width < 720,
     inlineRun,
     drawer,
     mode,
@@ -184,9 +197,11 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     showView,
     revealEditor,
     revealTerminal,
-    revealAgentChanges() {
-      // Borrow the tree's space only while the user hasn't picked a view.
-      if (!focus() && hasPreview() && geometry().splitWithRail) setFocus('split');
+    revealAgentChanges(kind: 'create' | 'edit') {
+      if (focus() || !hasPreview()) return;
+      // Make the result visible without overriding an explicit layout.
+      if (kind === 'create' ? geometry().temporaryRail : geometry().splitWithRail)
+        setFocus('split');
     },
     restore: () => setFocus(undefined),
     sidebarCollapsed,

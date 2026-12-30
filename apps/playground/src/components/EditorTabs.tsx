@@ -8,7 +8,7 @@ import { fileCategory } from '../glue/file-tree.ts';
 import { followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
 
-function PreviewTabAction(props: { ready: boolean; open(): void }) {
+function PreviewTabAction(props: { ready: boolean; port?: number; open(): void }) {
   return (
     <button
       type="button"
@@ -18,6 +18,9 @@ function PreviewTabAction(props: { ready: boolean; open(): void }) {
       title={props.ready ? 'Open preview in new tab' : 'Waiting for a preview address'}
       onClick={() => props.open()}
     >
+      <Show when={props.port !== undefined}>
+        <span class="rf-tab-action__port">:{props.port}</span>
+      </Show>
       <span>Preview in new tab</span>
       <Icon name="external-link" size={14} />
     </button>
@@ -44,6 +47,7 @@ export function EditorTabs(props: {
   onSelect(id: string): void;
   onClose(id: string): void;
   previewUrl?: string;
+  previewPort?: number;
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
 }) {
@@ -167,7 +171,11 @@ export function EditorTabs(props: {
       </Show>
       <Show when={props.onOpenPreviewTab}>
         <div class="rf-tabs__actions">
-          <PreviewTabAction ready={!!props.previewUrl} open={() => props.onOpenPreviewTab?.()} />
+          <PreviewTabAction
+            ready={!!props.previewUrl}
+            port={props.previewPort}
+            open={() => props.onOpenPreviewTab?.()}
+          />
         </div>
       </Show>
     </div>

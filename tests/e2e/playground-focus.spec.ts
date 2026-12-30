@@ -275,7 +275,7 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   await expect(code).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await expect.soft(code).toHaveCSS('font-family', /^"JetBrains Mono"/, { timeout: 1500 });
-  await expect.soft(code).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1500 });
+  await expect.soft(code).toHaveCSS('letter-spacing', '-0.25px', { timeout: 1500 });
   const editor = page.getByTestId('editor');
   const terminal = page.getByTestId('terminal-panel');
   const frame = await preview.locator('iframe').elementHandle();
@@ -337,6 +337,7 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   await page.getByRole('button', { name: 'Expand panel' }).click();
   await expect.poll(() => preview.boundingBox()).toEqual(initial);
   await page.setViewportSize({ width: 800, height: 760 });
+  await expect(code).toHaveCSS('letter-spacing', /^(normal|0px)$/);
   await expect
     .poll(async () => (await preview.boundingBox())!.y)
     .toBe((await list.boundingBox())!.y);

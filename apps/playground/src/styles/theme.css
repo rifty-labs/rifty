@@ -652,7 +652,7 @@ body {
     gap: 5px;
   }
 }
-@media (max-width: 940px) {
+@media (max-width: 719px) {
   :root {
     --rf-header-h: 84px;
   }
@@ -687,33 +687,11 @@ body {
 }
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
-    --rf-header-h: 73px;
     --rf-status-h: 28px;
-  }
-  .rf-header[data-tools="true"] {
-    padding: 2px 12px;
-    gap: 2px 8px;
-    grid-template-rows: 34px 32px;
-    grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 480px, 324px) minmax(0, 1fr);
-  }
-  .rf-header .rf-header__actions {
-    margin-left: auto;
-  }
-  .rf-header .rf-header__actions .rf-views {
-    margin: 0;
   }
   .rf-header .rf-chip {
     padding-inline: 3px;
     gap: 5px;
-  }
-  .rf-header__divider {
-    margin-inline: 5px 1px;
-  }
-  .rf-process:has(button) {
-    margin-right: clamp(12px, 10vw - 56px, 36px);
-  }
-  .rf-process:has(button) .rf-livepill {
-    padding-inline: 8px;
   }
   .rf-header .rf-process .rf-btn {
     height: 28px;
@@ -729,6 +707,32 @@ body {
   .rf-header .rf-views button {
     height: 24px;
   }
+}
+@media (min-width: 600px) and (max-width: 719px) {
+  :root {
+    --rf-header-h: 73px;
+  }
+  .rf-header[data-tools="true"] {
+    padding: 2px 12px;
+    gap: 2px 8px;
+    grid-template-rows: 34px 32px;
+    grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 480px, 324px) minmax(0, 1fr);
+  }
+  .rf-header .rf-header__actions {
+    margin-left: auto;
+  }
+  .rf-header .rf-header__actions .rf-views {
+    margin: 0;
+  }
+  .rf-header__divider {
+    margin-inline: 5px 1px;
+  }
+  .rf-process:has(button) {
+    margin-right: clamp(12px, 10vw - 56px, 36px);
+  }
+  .rf-process:has(button) .rf-livepill {
+    padding-inline: 8px;
+  }
   .rf-header .rf-cmdbar {
     width: 100%;
     justify-content: start;
@@ -738,6 +742,87 @@ body {
   .rf-header .rf-cmdbar__hint,
   .rf-header .rf-cmdbar .rf-kbd {
     display: inline;
+  }
+}
+@media (min-width: 720px) and (max-width: 940px) {
+  :root {
+    --rf-header-h: 48px;
+  }
+  .rf-header {
+    display: flex;
+    padding-inline: 10px 8px;
+    gap: 4px;
+  }
+  .rf-header__project {
+    flex: 1;
+    padding-left: 0;
+    gap: inherit;
+  }
+  .rf-brand {
+    gap: 8px;
+    margin-inline: 3px 5px;
+  }
+  .rf-header__divider {
+    margin: 0;
+  }
+  .rf-chip__name {
+    font-size: 12.5px;
+  }
+  .rf-process {
+    margin-inline: auto 5px;
+  }
+  .rf-process:has(button) .rf-livepill {
+    padding-inline: 6px;
+  }
+  .rf-header .rf-process .rf-stop {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .rf-header .rf-cmdbar {
+    width: 30px;
+    margin-left: 1px;
+  }
+  .rf-header__actions {
+    gap: 4px;
+  }
+  .rf-header .rf-views {
+    margin-inline: 4px;
+  }
+  .rf-header__actions :is(.rf-chat-toggle, .rf-share, a.rf-iconbtn) {
+    flex: none;
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+  .rf-header .rf-share {
+    background: transparent;
+    box-shadow: none;
+    color: var(--rf-text-dim);
+  }
+  .rf-header :is(.rf-chat-toggle, .rf-share) span,
+  .rf-app:has(.rf-tab-action__port) .rf-livepill__port {
+    display: none;
+  }
+}
+@media (min-width: 720px) and (max-width: 799px) {
+  .rf-header .rf-wordmark {
+    display: none;
+  }
+  .rf-views button {
+    padding-inline: 5px;
+  }
+}
+@media (min-width: 800px) and (max-width: 940px) {
+  .rf-header {
+    gap: clamp(5px, 5vw - 38px, 7px);
+  }
+  .rf-header__divider {
+    margin-right: 4px;
+  }
+}
+@media (min-width: 720px) and (max-width: 877px) {
+  .rf-views button svg {
+    display: none;
   }
 }
 @media (min-width: 600px) and (max-width: 693px) {
@@ -1287,7 +1372,7 @@ body {
     font-variation-settings: "opsz" 32;
   }
   .rf-scm__actions {
-    grid-template-columns: 24px 60px;
+    grid-template-columns: 24px 64px;
   }
   .rf-scm__action {
     height: 28px;
@@ -2742,6 +2827,11 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
     padding-left: 10px;
   }
 }
+@media (max-width: 719px) {
+  .rf-status__terminal[aria-pressed="false"] ~ .rf-status__download .rf-status__export span {
+    display: none;
+  }
+}
 @media (max-width: 560px) {
   .rf-status__terminal span,
   .rf-status__terminal::after {
@@ -2940,6 +3030,9 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   background: var(--rf-hover);
   border-color: transparent;
   font-weight: 500;
+}
+.rf-scm__commitbtn:disabled {
+  color: var(--rf-text-faint);
 }
 .rf-btn--amber {
   background: var(--rf-warn);

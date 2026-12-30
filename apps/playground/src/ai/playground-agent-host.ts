@@ -18,7 +18,7 @@ export interface PlaygroundAgentOptions {
 
 export function createPlaygroundAgentHost(
   options: PlaygroundAgentOptions,
-  onEdit: () => void,
+  onFileChanged: (kind: 'create' | 'edit') => void,
 ): AgentHost {
   let owned: { id: string; terminal: ProjectTerminal } | undefined;
   const ensureTerminal = () => {
@@ -83,13 +83,18 @@ export function createPlaygroundAgentHost(
           ...files,
           async change(path, transform) {
             // A new file belongs in Files. Only a committed edit can borrow its space.
-            let edited = false;
+            let kind: 'create' | 'edit' | undefined;
             await files.change(path, (before) => {
               const after = transform(before);
-              edited = before !== null && after !== null && before !== after;
+              kind =
+                after === null || after === before
+                  ? undefined
+                  : before === null
+                    ? 'create'
+                    : 'edit';
               return after;
             });
-            if (edited) onEdit();
+            if (kind) onFileChanged(kind);
           },
         },
       };

@@ -1552,6 +1552,7 @@ export function App(props: AppProps) {
         }
         launcherOpen={store.launcherOpen()}
         inlineRun={layout.inlineRun()}
+        stacked={layout.stacked()}
         status={livePillLabel()}
         port={activePreview()?.port}
         onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
@@ -1657,7 +1658,7 @@ export function App(props: AppProps) {
                     readPlaygroundGitOriginalText(project.context.tools.scm, project.mirror, input)
                   }
                   gitStatus={gitStatus}
-                  previewUrl={() => activePreview()?.url}
+                  preview={activePreview}
                   onOpenPreviewTab={offerDetached() ? openDetached : undefined}
                   onError={flashError}
                 />
@@ -1722,7 +1723,7 @@ export function App(props: AppProps) {
                   context={project.context}
                   terminalUi={project.terminal}
                   preview={() => (bound() === project ? agentPreview() : undefined)}
-                  onFileEdited={layout.revealAgentChanges}
+                  onFileChanged={layout.revealAgentChanges}
                   showTerminal={(signal) => {
                     layout.revealTerminal();
                     setTerminalReveal({});

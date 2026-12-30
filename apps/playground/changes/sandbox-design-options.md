@@ -4,6 +4,7 @@
   the full-width terminal. Below 784 px the page fits at the scale shown
   beside its address. Choose Preview for full size.
   Compact layouts move Files and Git to the toolbar or a side rail.
+  From 720 px a single row holds project and view controls.
   Copy the link or open the selected server in a new tab from the
   preview toolbar, even with multiple ports live.
   Resize the preview to remember a width. Double-click its divider
@@ -22,8 +23,9 @@
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
-- Chat keeps the tree, code and running page together at 1280 px.
-  It offers direct model setup. Edits to existing files can reveal the
+- At 1280 px opening chat folds Files to give code and the page more
+  room. Reopen Files to see all four panes. Chat offers direct model
+  setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   Choosing a view takes precedence.
 - Clicking a view focuses its pane. Keyboard navigation stays in the

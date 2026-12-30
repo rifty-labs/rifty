@@ -33,6 +33,15 @@ test('the terminal shares the editor column and leaves the running page full hei
   ).toBeVisible({ timeout: 90_000 });
   const left = await box(editor);
   const bottom = await box(terminal);
+  const rows = terminal.locator('.xterm-rows > div');
+  await expect
+    .configure({ soft: true })
+    .poll(() => rows.count(), { timeout: 1500 })
+    .toBeGreaterThanOrEqual(7);
+  await expect(rows.filter({ hasText: 'localhost:5174' })).toBeInViewport({
+    ratio: 0.99,
+    timeout: 1500,
+  });
   const right = await box(preview);
   expect(bottom.right).toBeCloseTo(left.right, 0);
   expect(right.bottom).toBeCloseTo(bottom.bottom, 0);
@@ -273,7 +282,16 @@ test('chat leaves room for code and offers a direct path to model setup', async 
   const preview = page.getByTestId('preview');
   const tree = page.getByRole('tree', { name: 'Workspace files' });
   await expect.soft(preview).toBeInViewport({ ratio: 0.99, timeout: 1600 });
+  await expect(tree).toBeHidden({ timeout: 1500 });
+  expect((await box(editor)).width).toBeGreaterThanOrEqual(600);
+  expect((await box(preview)).width).toBeGreaterThanOrEqual(360);
+  const frame = await preview.locator('iframe').elementHandle({ timeout: 60_000 });
+  const terminal = await page.getByTestId('terminal').locator('.xterm-screen').elementHandle();
+  await page.getByRole('button', { name: 'Show files panel' }).click();
   await expect(tree).toBeInViewport({ ratio: 0.99 });
+  expect((await box(editor)).width).toBeGreaterThanOrEqual(500);
+  expect(await frame.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await terminal.evaluate((el) => el.isConnected)).toBe(true);
   const file = tree
     .getByRole('treeitem', { name: /^project-summary\.js/ })
     .locator('.rf-row__name');
@@ -785,7 +803,14 @@ test('chat can make room to split code and preview using one visible action', as
   const live = await heading.elementHandle();
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await expect.soft(heading).toBeInViewport({ timeout: 1200 });
+  const files = page.getByRole('button', { name: 'Show files panel' });
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await files.click();
+  await page.getByRole('button', { name: 'Hide files panel' }).click();
   await page.setViewportSize({ width: 1220, height: 800 });
+  await files.click();
+  await expect(tree).toBeInViewport({ ratio: 0.99, timeout: 1500 });
+  await expect(page.getByTestId('preview')).toBeHidden();
   const split = page.getByRole('button', { name: 'Split editor and preview', exact: true });
   await expect(split).toBeVisible();
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();

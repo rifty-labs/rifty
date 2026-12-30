@@ -122,7 +122,7 @@ export interface EditorHostProps {
   /** Owner durability is unproved; presentation marks editable tabs without
    * conflating storage risk with unpublished editor bytes. */
   readonly persistenceAtRisk?: Accessor<boolean>;
-  readonly previewUrl?: Accessor<string | undefined>;
+  readonly preview?: Accessor<{ url: string; port: number } | undefined>;
   onOpenPreviewTab?(): void;
   /** Async owner read-port (ADR-0080, widened ADR-0148): opening a file the sync
    *  `vfs` (owner snapshot) does not hold — node_modules, over-cap, or owner-only

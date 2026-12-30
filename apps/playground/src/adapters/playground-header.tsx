@@ -24,6 +24,7 @@ export function PlaygroundHeader(props: {
   detail: string;
   chatOpen: boolean;
   inlineRun: boolean;
+  stacked: boolean;
   showRun: boolean;
   showStop: boolean;
   runDisabled: boolean;
@@ -136,7 +137,7 @@ export function PlaygroundHeader(props: {
           </span>
           <Show when={props.inlineRun}>{runActions()}</Show>
         </span>
-        <Show when={props.onSelectSidebar}>{projectActions()}</Show>
+        <Show when={props.stacked}>{projectActions()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
         {(select) => <WorkspaceNavigation select={select()} drawer={props.drawer} />}
@@ -156,7 +157,7 @@ export function PlaygroundHeader(props: {
       <div class="rf-header__actions">
         {props.views}
         <Show when={!props.inlineRun}>{runActions()}</Show>
-        <Show when={!props.onSelectSidebar}>{projectActions()}</Show>
+        <Show when={!props.stacked}>{projectActions()}</Show>
       </div>
     </header>
   );
