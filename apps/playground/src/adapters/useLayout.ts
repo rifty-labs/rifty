@@ -29,7 +29,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
   const inlineRun = () => size().width >= 600;
-  const headerTools = createMemo(() => inlineRun() && size().width <= 940);
+  const bottomTools = createMemo(() => inlineRun() && size().width <= 940);
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -65,11 +65,11 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const chat = !hasChat() || width < 740 ? 0 : clampSize(width / 5, 268, 348);
     const pageTarget = chat ? 360 : 368;
     const codeTarget = chat ? 580 : 600;
-    const minEditor = !chat && headerTools() ? 479 : 500;
+    const minEditor = !chat && bottomTools() ? 479 : 500;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
     // A wider window may restore Files, but must not narrow the page to do it.
-    const columns = width - chat - (headerTools() ? 1 : 2);
+    const columns = width - chat - (bottomTools() ? 1 : 2);
     const sidebarRoom = width - chat - (reservePreview ? minSplit : minEditor) - 2;
     const maxSidebar = clampSize(
       chat && reservePreview
@@ -77,7 +77,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
         : sidebarRoom,
       ...LAYOUT_BOUNDS.sidebarW,
     );
-    const preferredSide = headerTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
+    const preferredSide = bottomTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
     // Split can borrow the tree's space without changing the user's sidebar preference.
     const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
     // When chat first opens, favour a readable line over a fourth column.
@@ -95,7 +95,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const workspace = width - side - chat - (side ? 1 : 0);
     const available = workspace - 1;
     // A manual tablet Split can use a narrower page at its native width.
-    const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
+    const optionalSplit = bottomTools() && !chat && width >= 720 && available < minSplit;
     const narrowSplit = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     // Grow the editor to about 72 columns alongside a phone-sized page.
@@ -113,8 +113,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // Six terminal rows plus the header and insets. Taller windows show more history.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : headerTools()
-        ? clampSize(Math.floor(height / 5), width >= 720 && width < 800 ? 140 : 152, 256)
+      : bottomTools()
+        ? clampSize(Math.floor(height / 5), 150, 256)
         : clampSize(Math.floor(height * 0.23), 166, 256);
     const preferred = consoleH();
     return {
@@ -143,6 +143,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     return focus() ?? (geometry().canSplit ? 'split' : 'work');
   });
   const consoleCollapsed = () => mode() !== 'terminal' && preferCollapsed();
+  const terminalVisible = () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed();
   createEffect(() => {
     if (!compact()) setDrawer(false);
     if (!hasPreview() && focus() !== 'terminal') setFocus(undefined);
@@ -189,11 +190,17 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     geometry,
     observe,
     compact,
-    headerTools,
+    bottomTools,
     inlineRun,
     drawer,
     mode,
-    terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),
+    terminalVisible,
+    toggleTerminal() {
+      setDrawer(false);
+      if (mode() === 'terminal') setFocus(undefined);
+      else if (!terminalVisible()) revealTerminal();
+      else toggleConsole();
+    },
     toggleFocus,
     showView,
     revealEditor,

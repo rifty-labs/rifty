@@ -1,4 +1,4 @@
-import { Show, createEffect, createResource, createSignal, onCleanup } from 'solid-js';
+import { type JSX, Show, createEffect, createResource, createSignal, onCleanup } from 'solid-js';
 import type { Mode } from '../adapters/useMode.ts';
 import { statusStorageChip } from '../glue/degraded-storage.ts';
 import { Icon } from './icons.tsx';
@@ -53,6 +53,8 @@ export function StatusBar(props: {
   exportDisabled?: boolean;
   /** Tooltip explaining what Export does / why it is disabled. */
   exportTitle?: string;
+  navigation?: JSX.Element;
+  views?: JSX.Element;
   gitBranch?: string;
   onGit?(): void;
   onTerminal?(): void;
@@ -122,186 +124,200 @@ export function StatusBar(props: {
           details?.hidePopover();
       }}
     >
-      <Show when={props.gitBranch}>
-        {(branch) => (
+      <div class="rf-status__tools">
+        {props.navigation}
+        <Show when={props.gitBranch}>
+          {(branch) => (
+            <button
+              type="button"
+              class="rf-status__item rf-status__branch"
+              title={`rifty-git branch · ${branch()}`}
+              aria-label={branch()}
+              onClick={props.onGit}
+            >
+              <Icon name="branch" size={15} />
+              <span>{branch()}</span>
+            </button>
+          )}
+        </Show>
+        <Show when={props.onTerminal}>
           <button
             type="button"
-            class="rf-status__item rf-status__branch"
-            title={`rifty-git branch · ${branch()}`}
-            aria-label={branch()}
-            onClick={props.onGit}
+            class="rf-status__item rf-status__terminal"
+            aria-pressed={props.terminalVisible}
+            data-running={props.terminalStatus === 'running'}
+            title={`Toggle terminal · ${terminalLabel()}`}
+            aria-label={`Toggle terminal · ${terminalLabel()}`}
+            onClick={props.onTerminal}
           >
-            <Icon name="branch" size={15} />
-            <span>{branch()}</span>
+            <Icon
+              name={
+                !props.terminalVisible && props.terminalStatus === 'running'
+                  ? 'activity'
+                  : 'terminal'
+              }
+              size={16}
+            />
+            <span>
+              Terminal
+              <Show when={!props.terminalVisible && props.terminalStatus}>
+                <span class="rf-status__command">
+                  <span> · </span>
+                  {props.terminalStatus === 'running' ? 'Running' : 'Ready'}
+                </span>
+              </Show>
+            </span>
           </button>
-        )}
-      </Show>
-      <Show when={props.onTerminal}>
-        <button
-          type="button"
-          class="rf-status__item rf-status__terminal"
-          aria-pressed={props.terminalVisible}
-          data-running={props.terminalStatus === 'running'}
-          title={`Toggle terminal · ${terminalLabel()}`}
-          aria-label={`Toggle terminal · ${terminalLabel()}`}
-          onClick={props.onTerminal}
-        >
-          <Icon
-            name={
-              !props.terminalVisible && props.terminalStatus === 'running' ? 'activity' : 'terminal'
-            }
-            size={16}
-          />
-          <span>
-            Terminal
-            <Show when={!props.terminalVisible && props.terminalStatus}>
-              {props.terminalStatus === 'running' ? ' · Running' : ' · Ready'}
-            </Show>
-          </span>
-        </button>
-      </Show>
+        </Show>
+      </div>
+      {props.views}
       <span class="rf-status__spacer" />
-      <Show when={props.dirty}>
-        <span class="rf-status__unsaved" data-ephemeral={memory()}>
-          <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
+      <div class="rf-status__info">
+        <Show when={props.dirty}>
+          <span class="rf-status__unsaved" data-ephemeral={memory()}>
+            <span>{memory() ? 'EPHEMERAL' : 'UNSAVED'}</span>
+          </span>
+        </Show>
+        <span
+          class="rf-status__item rf-status__language"
+          data-mode={props.mode}
+          title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
+            .filter(Boolean)
+            .join(' · ')}
+        >
+          {languageNames[props.language] ?? props.language}
         </span>
-      </Show>
-      <span
-        class="rf-status__item rf-status__language"
-        data-mode={props.mode}
-        title={[props.activeName, props.activeStarter, props.modeLabel, props.activeFile]
-          .filter(Boolean)
-          .join(' · ')}
-      >
-        {languageNames[props.language] ?? props.language}
-      </span>
-      <span
-        class="rf-status__download"
-        onMouseEnter={() => setExplaining(true)}
-        onMouseLeave={(event) => {
-          if (!event.currentTarget.matches(':focus-within')) setExplaining(false);
-        }}
-      >
+        <span
+          class="rf-status__download"
+          onMouseEnter={() => setExplaining(true)}
+          onMouseLeave={(event) => {
+            if (!event.currentTarget.matches(':focus-within')) setExplaining(false);
+          }}
+        >
+          <button
+            type="button"
+            class="rf-status__item rf-status__export"
+            aria-label="Export"
+            onClick={() => {
+              if (props.exportDisabled) setExplaining(true);
+              else props.onExport?.();
+            }}
+            disabled={props.exportDisabled && !locked()}
+            aria-disabled={locked() || undefined}
+            title={locked() ? undefined : exportTitle()}
+            aria-describedby={locked() ? 'rf-export-help' : undefined}
+            onFocus={() => setExplaining(true)}
+            onBlur={() => setExplaining(false)}
+          >
+            <Icon name={locked() ? 'file' : 'file-arrow-down'} size={14} />
+            Export
+            <Show when={locked()}>
+              <span aria-hidden="true">after stop</span>
+            </Show>
+          </button>
+          <Show when={locked()}>
+            <span
+              id="rf-export-help"
+              class="rf-status__export-help"
+              role="tooltip"
+              hidden={!explaining()}
+            >
+              Stop the project to export.
+            </span>
+          </Show>
+        </span>
         <button
           type="button"
-          class="rf-status__item rf-status__export"
-          aria-label="Export"
-          onClick={() => {
-            if (props.exportDisabled) setExplaining(true);
-            else props.onExport?.();
-          }}
-          disabled={props.exportDisabled && !locked()}
-          aria-disabled={locked() || undefined}
-          title={locked() ? undefined : exportTitle()}
-          aria-describedby={locked() ? 'rf-export-help' : undefined}
-          onFocus={() => setExplaining(true)}
-          onBlur={() => setExplaining(false)}
+          popovertarget="rf-browser-details"
+          class="rf-status__item rf-status__badge"
+          data-storage-badge
+          data-tone={storageTone()}
+          title={`Browser details · ${storageLabel()} · ${storageTitle()}`}
         >
-          <Icon name={locked() ? 'file' : 'file-arrow-down'} size={14} />
-          Export
-          <Show when={locked()}>
-            <span aria-hidden="true">after stop</span>
+          <Icon name="database" size={14} />
+          <Show
+            when={!memory()}
+            fallback={
+              <span>
+                <span class="rf-status__scope">
+                  Memory<span class="rf-status__separator"> · </span>
+                </span>
+                Session only
+              </span>
+            }
+          >
+            <span>
+              <span class="rf-status__scope">
+                <span>Browser </span>storage<span class="rf-status__separator"> · </span>
+              </span>
+              {durability()}
+            </span>
           </Show>
         </button>
-        <Show when={locked()}>
-          <span
-            id="rf-export-help"
-            class="rf-status__export-help"
-            role="tooltip"
-            hidden={!explaining()}
-          >
-            Stop the project to export.
-          </span>
-        </Show>
-      </span>
-      <button
-        type="button"
-        popovertarget="rf-browser-details"
-        class="rf-status__item rf-status__badge"
-        data-storage-badge
-        data-tone={storageTone()}
-        title={`Browser details · ${storageLabel()} · ${storageTitle()}`}
-      >
-        <Icon name="database" size={14} />
-        <Show
-          when={!memory()}
-          fallback={
-            <span>
-              <span class="rf-status__scope">Memory · </span>Session only
-            </span>
-          }
+        <section
+          ref={details}
+          id="rf-browser-details"
+          class="rf-browser-details"
+          aria-label="Browser details"
+          popover="auto"
+          onBeforeToggle={(event) => setDetailsOpen(event.newState === 'open')}
         >
-          <span>
-            <span class="rf-status__scope">
-              <span>Browser </span>storage ·{' '}
-            </span>
-            {durability()}
-          </span>
-        </Show>
-      </button>
-      <section
-        ref={details}
-        id="rf-browser-details"
-        class="rf-browser-details"
-        aria-label="Browser details"
-        popover="auto"
-        onBeforeToggle={(event) => setDetailsOpen(event.newState === 'open')}
-      >
-        <strong>
-          <Icon name="database" size={16} />
-          {memory() ? 'Files in this session' : 'Files in this browser'}
-        </strong>
-        <p>
-          {memory()
-            ? 'Files are kept in memory. Export before closing this tab.'
-            : props.storagePersisted === undefined
-              ? 'This browser could not confirm whether your files will be kept.'
-              : props.storagePersisted
-                ? 'Your files stay in this browser until you clear its site data.'
-                : 'This browser may clear your files when disk space runs low.'}
-        </p>
-        <Show when={props.storageReason}>
-          <p>{props.storageReason}</p>
-        </Show>
-        <Show when={!memory() && detailsOpen()}>
-          <p class="rf-browser-details__kind">Origin private file system (OPFS)</p>
-          <p class="rf-browser-details__usage" aria-live="polite">
-            {usage.loading ? 'Checking site storage…' : usage()}
+          <strong>
+            <Icon name="database" size={16} />
+            {memory() ? 'Files in this session' : 'Files in this browser'}
+          </strong>
+          <p>
+            {memory()
+              ? 'Files are kept in memory. Export before closing this tab.'
+              : props.storagePersisted === undefined
+                ? 'This browser could not confirm whether your files will be kept.'
+                : props.storagePersisted
+                  ? 'Your files stay in this browser until you clear its site data.'
+                  : 'This browser may clear your files when disk space runs low.'}
           </p>
-        </Show>
-        <Show when={props.onExport}>
-          <Show when={props.exportDisabled}>
-            <p class="rf-browser-details__prerequisite">
-              {props.onStop ? 'Stop the project first to export your files.' : exportTitle()}
+          <Show when={props.storageReason}>
+            <p>{props.storageReason}</p>
+          </Show>
+          <Show when={!memory() && detailsOpen()}>
+            <p class="rf-browser-details__kind">Origin private file system (OPFS)</p>
+            <p class="rf-browser-details__usage" aria-live="polite">
+              {usage.loading ? 'Checking site storage…' : usage()}
             </p>
           </Show>
-          <div class="rf-browser-details__export">
-            <Show when={props.onStop}>
-              <button class="rf-btn" type="button" onClick={() => props.onStop?.()}>
-                <Icon name="stop" size={14} /> Stop project
-              </button>
+          <Show when={props.onExport}>
+            <Show when={props.exportDisabled}>
+              <p class="rf-browser-details__prerequisite">
+                {props.onStop ? 'Stop the project first to export your files.' : exportTitle()}
+              </p>
             </Show>
-            <button
-              class="rf-btn"
-              type="button"
-              disabled={props.exportDisabled}
-              onClick={() => {
-                details?.hidePopover();
-                props.onExport?.();
-              }}
-            >
-              <Icon name="file-arrow-down" size={15} /> Export archive
-            </button>
-          </div>
-        </Show>
-        <strong class="rf-status__coi">
-          <Icon name="browser" size={16} />
-          {props.coi ? 'Shared memory available' : 'Shared memory unavailable'}
-        </strong>
-        <p class="rf-browser-details__kind">
-          Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
-        </p>
-      </section>
+            <div class="rf-browser-details__export">
+              <Show when={props.onStop}>
+                <button class="rf-btn" type="button" onClick={() => props.onStop?.()}>
+                  <Icon name="stop" size={14} /> Stop project
+                </button>
+              </Show>
+              <button
+                class="rf-btn"
+                type="button"
+                disabled={props.exportDisabled}
+                onClick={() => {
+                  details?.hidePopover();
+                  props.onExport?.();
+                }}
+              >
+                <Icon name="file-arrow-down" size={15} /> Export archive
+              </button>
+            </div>
+          </Show>
+          <strong class="rf-status__coi">
+            <Icon name="browser" size={16} />
+            {props.coi ? 'Shared memory available' : 'Shared memory unavailable'}
+          </strong>
+          <p class="rf-browser-details__kind">
+            Cross-origin <span data-coi={props.coi}>{props.coi ? 'Isolated' : 'Not isolated'}</span>
+          </p>
+        </section>
+      </div>
     </footer>
   );
 }

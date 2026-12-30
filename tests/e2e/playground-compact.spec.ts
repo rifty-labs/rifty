@@ -194,7 +194,15 @@ test('CLI shows the entire report by default and respects a manual console heigh
   const balanced = async (width: number) => {
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
-    const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
+    const control = page.getByRole('button', { name: 'Run again', exact: true });
+    if (width >= 1024) {
+      expect.soft(await control.innerText()).toBe('Run again');
+      expect.soft(await page.locator('.rf-cmdbar').innerText()).toMatch(/Ctrl K|⌘ K/);
+    }
+    expect
+      .soft(await page.locator('.rf-chip__name').evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBe(0);
+    const run = await bounds(control);
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
@@ -210,6 +218,14 @@ test('CLI shows the entire report by default and respects a manual console heigh
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');
   expect(await output()).toContain(done);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// report\n');
+  await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  for (const width of [941, 1024, 1081, 1161, 1184, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    await balanced(width);
+  }
   const resize = page.getByRole('separator', { name: 'Resize console' });
   const height = () => bounds(page.getByTestId('terminal-panel')).then((rect) => rect.height);
   const initial = await height();

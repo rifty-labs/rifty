@@ -132,8 +132,8 @@
 }
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: #e6b8b5;
-  background: #ff94a00d;
+  color: #ffb1a8;
+  background: #ff84781b;
 }
 .rf-terminal-close-hint {
   display: none;
@@ -358,7 +358,7 @@
 }
 @container (min-width: 475px) and (width < 576px) {
   .rf-console__head .rf-terminal-action {
-    padding-inline: 4px;
+    padding-inline: 9px 4px;
     gap: 3px;
   }
   .rf-terminal-action__label {

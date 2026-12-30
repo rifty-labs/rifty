@@ -513,7 +513,7 @@ export function TerminalPanel(props: {
             </strong>
             <span>Stop the project and keep its terminal</span>
             <strong>
-              <Icon name="x" size={15} />
+              <Icon name="power" size={15} />
               Close
             </strong>
             <span>Close the terminal and stop its command</span>

@@ -41,6 +41,7 @@ export type IconName =
   | 'save'
   | 'list-checks'
   | 'stop'
+  | 'power'
   | 'repeat'
   | 'package'
   | 'filesystem'
@@ -112,6 +113,7 @@ const PATHS: Record<IconName, string> = {
   play: 'M6 3.5v17l14-8.5z',
   save: 'M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 21v-8h10v8M7 3v5h8V3',
   'list-checks': 'M10 6h11M10 12h11M10 18h11M2 6l1.5 1.5L7 4M2 12l1.5 1.5L7 10M2 18l1.5 1.5L7 16',
+  power: 'M12 2v10 M6 5.8a9 9 0 1 0 12 0',
   stop: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   repeat: 'M17 2l4 4-4 4 M3 11V10a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3',
   package:

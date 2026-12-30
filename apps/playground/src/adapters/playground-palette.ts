@@ -6,6 +6,32 @@ import type { ActiveId, Project, Scratch } from '../glue/project-index.ts';
 import { PRESETS } from '../presets.ts';
 import type { LayoutController } from './useLayout.ts';
 
+export function panelItems(
+  disabled: () => boolean,
+  createTerminal: () => void,
+  chatOpen: boolean,
+  toggleChat: () => void,
+): PaletteItem[] {
+  return [
+    {
+      id: 'act:new-terminal',
+      section: 'Commands',
+      label: 'New terminal',
+      icon: 'terminal',
+      disabled,
+      run: createTerminal,
+    },
+    {
+      id: 'act:chat',
+      section: 'Commands',
+      label: chatOpen ? 'Close chat' : 'Open chat',
+      icon: 'chat',
+      disabled,
+      run: toggleChat,
+    },
+  ];
+}
+
 export function previewAction(layout: LayoutController, hasPreview: () => boolean): PaletteItem {
   const restore = layout.mode() === 'preview';
   return {

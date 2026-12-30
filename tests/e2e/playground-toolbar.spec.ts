@@ -38,6 +38,20 @@ test('shell help names the New terminal action and fits alongside the running pa
     await expect
       .soft(body)
       .toContainText('Close the terminal and stop its command', { timeout: 700 });
+    const keys = body.locator('.rf-terminal-modehint__keys');
+    const close = page.locator('.rf-terminal-tab__close svg path').first();
+    await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+    expect
+      .soft(await keys.locator('strong svg path').last().getAttribute('d'))
+      .toBe(await close.getAttribute('d'));
+    for (const title of await keys.locator('strong').all()) {
+      const offset = await title.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const copy = el.nextElementSibling!.getBoundingClientRect();
+        return Math.abs(box.y + box.height / 2 - copy.y - copy.height / 2);
+      });
+      expect.soft(offset).toBeLessThan(1);
+    }
     await expect(body).toContainText(`Choose ${label}`, { useInnerText: true });
     const instruction = body.locator('.rf-terminal-modehint__named');
     const line = await instruction.evaluate((el) => {
@@ -667,7 +681,11 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   for (const width of [720, 760, 800, 860, 940]) {
     await page.setViewportSize({ width, height: 760 });
     const box = (await header.locator('.rf-cmdbar').boundingBox())!;
-    expect.soft(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(8);
+    const views = (await page.locator('.rf-statusbar .rf-views').boundingBox())!;
+    expect.soft(Math.abs(views.x + views.width / 2 - width / 2)).toBeLessThan(2);
+    expect
+      .soft(box.x - (await stop.boundingBox())!.x - (await stop.boundingBox())!.width)
+      .toBeGreaterThanOrEqual(8);
     const project = (await header.locator('.rf-current-project').boundingBox())!;
     const process = (await header.locator('.rf-process').boundingBox())!;
     expect.soft(process.x - project.x - project.width).toBeGreaterThanOrEqual(12);
@@ -677,12 +695,12 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   await page.setViewportSize({ width: 800, height: 760 });
   const before = (await stop.boundingBox())!;
   const chip = (await header.locator('.rf-chip').boundingBox())!;
-  const git = (await header.getByRole('button', { name: 'Show Git panel' }).boundingBox())!;
   const search = (await header.locator('.rf-cmdbar').boundingBox())!;
-  const view = (await header.locator('.rf-views').boundingBox())!;
-  const left = search.x - git.x - git.width;
-  const right = view.x - search.x - search.width;
-  expect.soft(Math.abs(left - right)).toBeLessThanOrEqual(24);
+  const view = (await page.locator('.rf-statusbar .rf-views').boundingBox())!;
+  const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
+  const download = (await page.locator('.rf-status__export').boundingBox())!;
+  expect.soft(view.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(10);
+  expect.soft(download.x - view.x - view.width).toBeGreaterThanOrEqual(10);
   expect.soft(await stop.innerText()).toBe('Stop');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
@@ -695,7 +713,8 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   expect(await stop.boundingBox()).toEqual(before);
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  await header.getByRole('button', { name: 'Maximize editor' }).click();
+  expect(await header.locator('.rf-cmdbar').boundingBox()).toEqual(search);
+  await page.locator('.rf-statusbar').getByRole('button', { name: 'Maximize editor' }).click();
   await expect(page.locator('.rf-tab-action__port')).toBeInViewport({ ratio: 0.99, timeout: 1500 });
   await expect(header.locator('.rf-livepill__port')).toBeHidden();
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -757,14 +776,18 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
       .toBe(0);
     const box = (await search.boundingBox())!;
     const view = (await views.boundingBox())!;
-    expect.soft(view.x - box.x - box.width).toBeGreaterThanOrEqual(8);
+    if (width >= 941) expect.soft(view.x - box.x - box.width).toBeGreaterThanOrEqual(8);
+    else {
+      expect.soft(Math.abs(view.x + view.width / 2 - width / 2)).toBeLessThan(2);
+      expect.soft(view.y).toBeGreaterThanOrEqual(716);
+    }
     expect.soft(view.height).toBe(box.height);
     const project = (await page.locator('.rf-chip').boundingBox())!;
     const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
     expect.soft(share.height).toBe(project.height);
     expect.soft((await page.locator('.rf-process').boundingBox())!.height).toBe(project.height);
     expect.soft(box.height).toBe(project.height);
-    if (width >= 941) expect.soft(box.y).toBe(project.y);
+    expect.soft(box.y).toBe(project.y);
   }
 });
 
@@ -888,8 +911,8 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(condition).toBeHidden();
   await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
-  await expect.soft(action).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
-  await expect.soft(action).toHaveCSS('color', 'rgb(139, 146, 161)', { timeout: 600 });
+  await expect.soft(action).toHaveCSS('border-top-color', 'rgb(65, 72, 84)', { timeout: 600 });
+  await expect.soft(action).toHaveCSS('color', 'rgb(178, 185, 200)', { timeout: 600 });
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('box-shadow', 'none');
   await page.getByRole('button', { name: 'Stop project process' }).click();

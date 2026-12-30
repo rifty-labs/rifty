@@ -117,7 +117,9 @@ test('catalog and command search show the same starter details and a close butto
   await expect(dialog).toBeHidden();
 });
 
-test('view modes stay in the header, separate from files and external links', async ({ page }) => {
+test('view modes stay in the workspace controls, separate from files and external links', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
@@ -128,7 +130,9 @@ test('view modes stay in the header, separate from files and external links', as
   await views.getByRole('button', { name: 'Maximize editor' }).click();
   for (const width of [1440, 1280, 1081, 1024, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    expect.soft(await views.evaluate((el) => !!el.closest('header'))).toBe(true);
+    expect
+      .soft(await views.evaluate((el) => el.closest('header, footer')?.tagName))
+      .toBe(width <= 940 ? 'FOOTER' : 'HEADER');
     expect.soft(await previewLink.locator('svg').isVisible()).toBe(true);
     await expect(
       page.locator('.rf-tabsbar').getByRole('button', { name: 'Open preview in new tab' }),
@@ -179,7 +183,11 @@ test('the project name stays readable above file tabs on small screens', async (
     await expect(views).toBeInViewport({ ratio: 0.99 });
     expect
       .soft(await views.evaluate((el) => el.getBoundingClientRect().bottom))
-      .toBeLessThanOrEqual(await header.evaluate((el) => el.getBoundingClientRect().bottom));
+      .toBeLessThanOrEqual(
+        await page
+          .locator(width >= 600 && width <= 940 ? '.rf-statusbar' : 'header.rf-header')
+          .evaluate((el) => el.getBoundingClientRect().bottom),
+      );
   }
 });
 
@@ -399,7 +407,7 @@ test('the 620px file strip still has three named tabs and terminal Help fits wit
   expect(await help.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 });
 
-test('the tablet toolbar groups views below project actions and offers Split by choice at 720px', async ({
+test('the tablet workspace groups navigation at the bottom and offers Split by choice at 720px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -410,22 +418,27 @@ test('the tablet toolbar groups views below project actions and offers Split by 
   });
   await expect(preview).toBeHidden();
   const header = page.locator('header.rf-header');
-  const files = header.getByRole('button', { name: 'Show files panel' });
+  const bar = page.locator('.rf-statusbar');
+  const files = bar.getByRole('button', { name: 'Show files panel' });
   await expect(files).toBeInViewport({ timeout: 1500 });
   const search = header.locator('.rf-cmdbar');
   const searchBox = (await search.boundingBox())!;
-  const view = header.getByRole('group', { name: 'Workspace view' });
+  const view = bar.getByRole('group', { name: 'Workspace view' });
   const original = await view.boundingBox();
-  const git = header.getByRole('button', { name: 'Show Git panel' });
+  const git = bar.getByRole('button', { name: 'Show Git panel' });
+  const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
   const share = header.getByRole('button', { name: 'Share', exact: true });
   const chat = header.getByRole('button', { name: '+chat', exact: true });
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const stopBox = (await stop.boundingBox())!;
-  expect.soft(searchBox.y - stopBox.y - stopBox.height).toBeGreaterThanOrEqual(3);
-  expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(76);
-  for (const item of [stop, files, git, search, view, chat, share]) {
+  const bottom = (await bar.boundingBox())!;
+  expect(bottom.y + bottom.height).toBe(760);
+  expect(bottom.height).toBeLessThanOrEqual(44);
+  expect.soft(searchBox.x - stopBox.x - stopBox.width).toBeGreaterThanOrEqual(8);
+  expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
+  for (const item of [stop, files, git, search, terminal, view, chat, share]) {
     const box = (await item.boundingBox())!;
-    const row = [stop, chat, share].includes(item) ? stopBox : searchBox;
+    const row = [stop, chat, share, search].includes(item) ? stopBox : bottom;
     expect.soft(box.y + box.height / 2).toBeCloseTo(row.y + row.height / 2, 0);
     expect.soft(box.width).toBeGreaterThanOrEqual(28);
     await expect(item).toBeInViewport({ ratio: 0.99 });
@@ -443,8 +456,12 @@ test('the tablet toolbar groups views below project actions and offers Split by 
     await expect(item).toHaveAttribute('title', /\S/);
   }
   expect.soft(await share.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+  await search.focus();
+  await page.keyboard.press('Tab');
+  if (await header.getByRole('link').count()) await page.keyboard.press('Tab');
+  await expect(chat).toBeFocused();
   await files.focus();
-  for (const next of [git, search, view.getByRole('button').first()]) {
+  for (const next of [git, terminal, view.getByRole('button').first()]) {
     await page.keyboard.press('Tab');
     await expect(next).toBeFocused({ timeout: 1500 });
   }
@@ -461,18 +478,18 @@ test('the tablet toolbar groups views below project actions and offers Split by 
   const gitTab = tabs.getByRole('tab', { name: 'GIT', exact: true });
   await expect(filesTab).toHaveAttribute('aria-selected', 'true');
   await expect(filesTab).toBeFocused();
-  await expect(header.locator('.rf-sidebar-recovery')).toHaveAttribute('aria-expanded', 'true');
-  await expect(header.locator('.rf-git-recovery')).toHaveAttribute('aria-expanded', 'false');
-  await expect.soft(files).toBeHidden({ timeout: 800 });
-  await expect.soft(git).toBeHidden({ timeout: 800 });
-  const dismiss = page.getByRole('button', { name: 'Hide files panel' });
+  await expect(bar.locator('.rf-sidebar-recovery')).toHaveAttribute('aria-expanded', 'true');
+  await expect(bar.locator('.rf-git-recovery')).toHaveAttribute('aria-expanded', 'false');
+  await expect(files).toBeInViewport({ ratio: 0.99 });
+  await expect(git).toBeInViewport({ ratio: 0.99 });
+  await expect(git).toHaveAttribute('title', /main/);
+  const dismiss = tabs.getByRole('button', { name: 'Hide files panel' });
   await expect(dismiss.locator('svg')).toBeInViewport({ ratio: 0.99 });
-  await expect.soft(dismiss).toHaveText('Close panel', { useInnerText: true, timeout: 800 });
   const dismissal = (await dismiss.boundingBox())!;
-  expect
-    .soft(dismissal.y + dismissal.height)
-    .toBeLessThanOrEqual((await header.boundingBox())!.height);
-  expect.soft(dismissal.x + dismissal.width).toBeLessThan(searchBox.x);
+  const strip = (await tabs.boundingBox())!;
+  expect.soft(dismissal.y).toBeGreaterThanOrEqual(strip.y);
+  expect.soft(dismissal.y + dismissal.height).toBeLessThanOrEqual(strip.y + strip.height);
+  await dismiss.click({ trial: true });
   expect.soft(await view.boundingBox()).toEqual(original);
   expect.soft(await search.boundingBox()).toEqual(searchBox);
   await gitTab.click();
@@ -492,9 +509,21 @@ test('the tablet toolbar groups views below project actions and offers Split by 
   await files.click();
   await dismiss.click();
   await expect(files).toBeFocused();
-  const split = header.getByRole('button', { name: 'Split editor and preview' });
+  await files.click();
+  await expect(page.getByRole('tree')).toBeVisible();
+  await view.getByRole('button', { name: 'Show editor' }).click();
+  await expect(page.getByRole('tree')).toBeHidden({ timeout: 1000 });
+  await git.click();
+  await expect(gitTab).toHaveAttribute('aria-selected', 'true');
+  await terminal.click();
+  await expect(gitTab).toBeHidden({ timeout: 1000 });
+  await terminal.click();
+  const split = bar.getByRole('button', { name: 'Split editor and preview' });
   const position = await split.boundingBox();
+  const stripHeight = () => page.locator('.rf-tabsbar').evaluate((el) => el.clientHeight);
+  const heightBefore = await stripHeight();
   await split.click();
+  expect(await stripHeight()).toBe(heightBefore);
   await expect(split).toHaveAttribute('aria-pressed', 'true');
   expect(await split.boundingBox()).toEqual(position);
   expect(await stop.boundingBox()).toEqual(stopBox);
@@ -509,9 +538,9 @@ test('the tablet toolbar groups views below project actions and offers Split by 
   for (const width of [720, 740, 800, 880, 940]) {
     await page.setViewportSize({ width, height: 768 });
     for (const control of [files, git, chat, share]) {
-      await expect(control.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+      await expect(control.locator('span').first()).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     }
-    expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(76);
+    expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
     await expect(preview).toBeInViewport({ ratio: 0.99 });
     await expect.poll(() => editor.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(479);
     const viewport = await heading.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
@@ -595,7 +624,10 @@ for (const scale of [1, 1.5, 2]) {
         expect.soft(rowHeight).toBeLessThanOrEqual(19);
         expect
           .soft((await page.getByTestId('terminal-panel').boundingBox())!.height)
-          .toBeLessThanOrEqual(140);
+          .toBeLessThanOrEqual(152);
+        expect
+          .soft((await page.getByTestId('editor').boundingBox())!.height)
+          .toBeGreaterThanOrEqual(466);
         await expect(rows.filter({ hasText: /Local:.*localhost/ })).toBeInViewport({ ratio: 0.99 });
         await expect(rows.filter({ hasText: /Network:.*host/ })).toBeInViewport({ ratio: 0.99 });
       }
@@ -729,7 +761,7 @@ test('the save dialog isolates its controls and returns focus to the projects li
   await expect(save).toBeFocused();
 });
 
-test('search keeps the shortcut and opens the palette from the tablet toolbar', async ({
+test('search keeps a useful prompt at each width and opens the palette from the toolbar', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -738,17 +770,19 @@ test('search keeps the shortcut and opens the palette from the tablet toolbar', 
   await expect(search).toHaveAttribute('title', 'Search commands, projects, files and starters');
   for (const width of [1440, 1280, 1184, 1081, 1080, 1024, 941, 940, 800, 720, 670, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    if (width >= 720 && width <= 940) {
+    if (width >= 620 && width <= 940) {
       await expect(search.locator('svg')).toBeInViewport({ ratio: 0.99 });
       await expect(search).toHaveAccessibleName(/Search commands/);
       await search.press('Enter');
       await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
       await page.keyboard.press('Escape');
-      expect.soft(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
+      if (width >= 720 && !(await page.locator('header.rf-header a').count()))
+        expect.soft(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
     }
-    expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
+    if (width >= 720 || !(await page.locator('header.rf-header a').count()))
+      expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
     const hint = search.locator('.rf-cmdbar__hint');
-    expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    if (width >= 800) expect.soft(await hint.innerText(), String(width)).toBe('Search all');
     expect.soft(await hint.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(search).toBeInViewport({ ratio: 0.99 });
   }

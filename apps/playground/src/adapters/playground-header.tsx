@@ -3,9 +3,6 @@ import { COMMAND_SEARCH } from '../components/CommandPalette.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { Icon } from '../components/icons.tsx';
-import type { SidebarView } from '../glue/layout-store.ts';
-import type { PlaygroundSelectableSidebarView } from './playground-sidebar-view.ts';
-import { WorkspaceNavigation } from './playground-workspace.tsx';
 
 export function PlaygroundHeader(props: {
   name: string;
@@ -18,8 +15,6 @@ export function PlaygroundHeader(props: {
   launcherOpen: boolean;
   status: string;
   port?: number;
-  drawer?: SidebarView;
-  onSelectSidebar?(view: PlaygroundSelectableSidebarView): void;
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
@@ -65,37 +60,9 @@ export function PlaygroundHeader(props: {
       </Show>
     </>
   );
-  const projectActions = () => (
-    <>
-      <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
-      <button
-        type="button"
-        class="rf-btn rf-chat-toggle"
-        aria-label={props.chatOpen ? 'Close chat' : '+chat'}
-        title={props.chatOpen ? 'Close chat' : 'Open chat'}
-        disabled={!props.hasProject}
-        aria-pressed={props.chatOpen}
-        onClick={props.onToggleChat}
-      >
-        <Icon name="chat" size={17} />
-        <span>Chat</span>
-      </button>
-      <button
-        type="button"
-        aria-label="Share"
-        title="Copy link to this playground"
-        class="rf-share"
-        data-action="share"
-        onClick={props.onShare}
-      >
-        <Icon name="share" size={16} />
-        <span>Share</span>
-      </button>
-    </>
-  );
 
   return (
-    <header class="rf-header rf-card" data-tools={!!props.onSelectSidebar}>
+    <header class="rf-header rf-card">
       <div class="rf-header__project">
         <span class="rf-brand" aria-hidden={props.launcherOpen && !props.hasProject}>
           <span class="rf-brand__mark" aria-hidden="true" />
@@ -139,11 +106,7 @@ export function PlaygroundHeader(props: {
           </span>
           <Show when={props.inlineRun}>{runActions()}</Show>
         </span>
-        <Show when={props.onSelectSidebar}>{projectActions()}</Show>
       </div>
-      <Show when={props.onSelectSidebar}>
-        {(select) => <WorkspaceNavigation select={select()} drawer={props.drawer} />}
-      </Show>
       <button
         type="button"
         class="rf-cmdbar"
@@ -153,13 +116,38 @@ export function PlaygroundHeader(props: {
         title={COMMAND_SEARCH}
       >
         <Icon name="search" size={16} />
-        <span class="rf-cmdbar__hint">Search all</span>
+        <span class="rf-cmdbar__hint">
+          Search<span> all</span>
+        </span>
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">
         {props.views}
         <Show when={!props.inlineRun}>{runActions()}</Show>
-        <Show when={!props.onSelectSidebar}>{projectActions()}</Show>
+        <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
+        <button
+          type="button"
+          class="rf-btn rf-chat-toggle"
+          aria-label={props.chatOpen ? 'Close chat' : '+chat'}
+          title={props.chatOpen ? 'Close chat' : 'Open chat'}
+          disabled={!props.hasProject}
+          aria-pressed={props.chatOpen}
+          onClick={props.onToggleChat}
+        >
+          <Icon name="chat" size={17} />
+          <span>Chat</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Share"
+          title="Copy link to this playground"
+          class="rf-share"
+          data-action="share"
+          onClick={props.onShare}
+        >
+          <Icon name="share" size={16} />
+          <span>Share</span>
+        </button>
       </div>
     </header>
   );

@@ -93,6 +93,7 @@ import { PlaygroundHeader } from './playground-header.tsx';
 import { PlaygroundHealthBanner, createPlaygroundHealthUi } from './playground-health-ui.tsx';
 import {
   archiveItems,
+  panelItems,
   previewAction,
   projectChooserItem,
   projectFileItems,
@@ -118,7 +119,12 @@ import { type PlaygroundTerminalUi, createPlaygroundTerminalUi } from './playgro
 import type { TerminalSessionSnapshot } from './playground-terminal-ui.ts';
 import { createPlaygroundStoreToastDismissal } from './playground-toast-policy.ts';
 import type { PlaygroundTsDevHooksHandle } from './playground-ts-dev-hooks.ts';
-import { PlaygroundWorkspace, TerminalToggle, WorkspaceViews } from './playground-workspace.tsx';
+import {
+  PlaygroundWorkspace,
+  TerminalToggle,
+  WorkspaceNavigation,
+  WorkspaceViews,
+} from './playground-workspace.tsx';
 import { useLayout } from './useLayout.ts';
 import { useMode } from './useMode.ts';
 
@@ -1299,22 +1305,7 @@ export function App(props: AppProps) {
         store.setLauncherTab('projects');
       }),
       createSidebarTogglePaletteItem(layout),
-      {
-        id: 'act:new-terminal',
-        section: 'Commands',
-        label: 'New terminal',
-        icon: 'terminal',
-        disabled: () => !bound(),
-        run: createTerminal,
-      },
-      {
-        id: 'act:chat',
-        section: 'Commands',
-        label: chatOpen() ? 'Close chat' : 'Open chat',
-        icon: 'chat',
-        disabled: () => !bound(),
-        run: toggleChat,
-      },
+      ...panelItems(() => !bound(), createTerminal, chatOpen(), toggleChat),
     ];
     if (hasPreview()) items.push(previewAction(layout, hasPreview));
     items.push(
@@ -1505,6 +1496,15 @@ export function App(props: AppProps) {
     })().catch((error: unknown) => console.error('[playground] close failed', error));
   });
 
+  const views = () =>
+    hasPreview() &&
+    layout.mode() !== 'terminal' && (
+      <WorkspaceViews
+        layout={layout}
+        focusEditor={() => (editorApi ?? document.getElementById('rf-editor'))?.focus()}
+      />
+    );
+
   return (
     <div
       class="rf-app"
@@ -1543,21 +1543,11 @@ export function App(props: AppProps) {
         saveDisabled={projectAdmissionBlocked()}
         sessionOnly={storageMode() === 'memory'}
         hasProject={!!bound()}
-        views={
-          hasPreview() &&
-          layout.mode() !== 'terminal' && (
-            <WorkspaceViews
-              layout={layout}
-              focusEditor={() => (editorApi ?? document.getElementById('rf-editor'))?.focus()}
-            />
-          )
-        }
+        views={!layout.bottomTools() && views()}
         launcherOpen={store.launcherOpen()}
         inlineRun={layout.inlineRun()}
         status={livePillLabel()}
         port={activePreview()?.port}
-        onSelectSidebar={layout.headerTools() ? selectSidebarView : undefined}
-        drawer={layout.drawer() ? layout.view() : undefined}
         state={livePillState()}
         detail={modeLabel()}
         chatOpen={chatOpen()}
@@ -1769,13 +1759,19 @@ export function App(props: AppProps) {
           onStop={showStop() && !projectAdmissionBlocked() ? stopPrimaryProject : undefined}
           exportDisabled={archiveBlocked()}
           exportTitle={projectAdmissionBlocked() ? 'Workspace not ready for export.' : undefined}
-          gitBranch={scmSnapshot().branch}
+          navigation={
+            layout.bottomTools() && (
+              <WorkspaceNavigation
+                select={selectSidebarView}
+                drawer={layout.drawer() ? layout.view() : undefined}
+                branch={scmSnapshot().branch}
+              />
+            )
+          }
+          views={layout.bottomTools() && views()}
+          gitBranch={!layout.bottomTools() ? scmSnapshot().branch : undefined}
           onGit={() => selectSidebarView('scm')}
-          onTerminal={() => {
-            if (layout.mode() === 'terminal') layout.restore();
-            else if (!layout.terminalVisible()) layout.revealTerminal();
-            else layout.toggleConsole();
-          }}
+          onTerminal={layout.toggleTerminal}
           terminalVisible={layout.terminalVisible()}
           terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />

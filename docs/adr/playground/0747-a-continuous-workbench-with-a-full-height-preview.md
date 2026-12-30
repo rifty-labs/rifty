@@ -13,7 +13,7 @@ with chat open. The terminal shortened the page even when only code needed more 
 
 - Replace the floating cards of ADR-0124 with adjacent panes. Terminal and editor
   share a column. The page gets its own full-height column while serving.
-- Keep Editor, Split and Preview together in the header. When the page is
+- Keep Editor, Split and Preview together. When the page is
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
   same height as files open and close. Filenames, Close and the server
   address share a baseline. Color the extension like its icon in the tree.
@@ -23,8 +23,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   tabs, JetBrains Mono for code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
-- Bound splitters by available space. At 600–940 px put Files, Git,
-  search and views in a row below project actions. At 720–799 px Split
+- Bound splitters by available space. At 600–940 px keep one project
+  header with search. Put Files, Git, Terminal and the view switcher in
+  the status bar to leave two rows above the code. At 720–799 px Split
   is optional. Keep 479 px for code and 57 terminal columns.
   The page renders at the remaining 240–319 px, so its media queries
   match the pane. Resizing the terminal never shortens the page.

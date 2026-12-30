@@ -35,6 +35,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
     maximize() && mode() !== 'split' ? `Restore ${mode()} layout` : 'Split editor and preview';
 
   function switchTo(next: 'editor' | 'split' | 'preview', event: MouseEvent) {
+    props.layout.closeDrawer();
     if (view() !== next) props.layout.showView(next === 'editor' && !maximize() ? 'work' : next);
     // Keep keyboard navigation in the view switcher.
     if (!event.detail) return;
@@ -88,6 +89,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
 export function WorkspaceNavigation(props: {
   select(view: PlaygroundSelectableSidebarView): void;
   drawer?: SidebarView;
+  branch?: string;
 }) {
   return (
     <nav class="rf-rail" aria-label="Workspace">
@@ -101,11 +103,14 @@ export function WorkspaceNavigation(props: {
         class="rf-iconbtn rf-git-recovery"
         aria-label="Show Git panel"
         aria-expanded={props.drawer === 'scm'}
-        title="Show Git panel"
+        title={props.branch ? `Show Git panel · ${props.branch}` : 'Show Git panel'}
         onClick={() => props.select('scm')}
       >
         <Icon name="branch" size={19} />
         <span>Git</span>
+        <Show when={props.branch}>
+          <span class="rf-rail__branch">{props.branch}</span>
+        </Show>
       </button>
     </nav>
   );
@@ -140,7 +145,9 @@ export function PlaygroundWorkspace(props: {
           const toggle = previous === 'scm' ? '.rf-git-recovery' : '.rf-sidebar-recovery';
           shell
             .closest('.rf-app')
-            ?.querySelector<HTMLElement>(`${toggle}, .rf-sidebar [aria-selected="true"]`)
+            ?.querySelector<HTMLElement>(
+              layout.compact() ? toggle : `${toggle}, .rf-sidebar [aria-selected="true"]`,
+            )
             ?.focus();
         }
       });
@@ -174,7 +181,7 @@ export function PlaygroundWorkspace(props: {
         '--rf-chat-w': `${sizes().chat}px`,
       }}
     >
-      <Show when={layout.sidebarCollapsed() && !layout.headerTools()}>
+      <Show when={layout.sidebarCollapsed() && !layout.bottomTools()}>
         <WorkspaceNavigation select={props.selectSidebarView} />
       </Show>
       <Show when={drawerOpen()}>
@@ -215,9 +222,6 @@ export function PlaygroundWorkspace(props: {
             onClick={layout.toggleSidebar}
           >
             <Icon name={layout.compact() ? 'x' : 'sidebar'} size={16} />
-            <Show when={layout.headerTools()}>
-              <span>Close panel</span>
-            </Show>
           </button>
         </div>
         {props.sidebar}

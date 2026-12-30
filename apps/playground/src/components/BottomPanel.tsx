@@ -197,7 +197,7 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name="x" size={14} />
+                          <Icon name={isRunning() ? 'power' : 'x'} size={16} />
                         </button>
                       </div>
                     )}
@@ -234,7 +234,9 @@ export function BottomPanel(props: {
               onClick={() => selectTerminal(props.activeSessionId)}
             >
               Terminals
-              <span class="rf-terminal-activity">{running()} running</span>
+              <span class="rf-terminal-activity">
+                {running()} of {props.sessions.length} running
+              </span>
             </button>
           </Show>
           <button

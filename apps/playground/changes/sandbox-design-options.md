@@ -2,8 +2,8 @@
   between Editor, Split and Preview without restarting the project.
   At 720–799 px choose Split to see the running page at its actual
   pane width (240–319 px), or Preview for the full window width.
-  Compact layouts move Files and Git to the toolbar or a side rail.
-  From 600 to 940 px the second row groups Files, Git, search and views.
+  From 600 to 940 px switch views and open Files, Git or Terminal
+  at the bottom. Search stays beside the project controls.
   Copy the link or open the selected server in a new tab from the
   preview toolbar. In Editor, the selected port and the new tab action
   stay together beside the files.
@@ -42,8 +42,8 @@
   action follows the tabs. Narrow panels show numbered shells by
   their icon and number. In a tall compact panel, three or more
   sessions get a separate row. Tabs can show the last command name
-  without its arguments. Close stops a terminal's command. Stop in
-  the header keeps the terminal open. Help explains both actions.
+  without its arguments. The power button closes a busy terminal and
+  stops its command. Stop in the header keeps the terminal open.
 - Browser storage details show the site's current usage estimate when
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.

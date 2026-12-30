@@ -360,13 +360,14 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   expect(await frame.evaluate((node) => node.isConnected)).toBe(true);
 });
 
-test('a single pane with room for search keeps its text prompt beside the files button', async ({
-  page,
-}) => {
+test('a single pane keeps the project search directly available beside Stop', async ({ page }) => {
   await page.setViewportSize({ width: 620, height: 760 });
   await bootProjectFiles(page);
   const search = page.locator('.rf-cmdbar');
-  expect(await search.innerText()).toContain('Search all');
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await expect(search.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  if (!(await page.locator('header.rf-header a').count()))
+    expect(await search.innerText()).toContain('Search');
   await expect(search).toHaveAttribute('title', /commands, projects, files and starters/);
   await search.click();
   await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
@@ -749,7 +750,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });
 
-test('project actions leave a gap above the tablet view switch', async ({ page }) => {
+test('project actions and the tablet view switch frame the content', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);
   await page.getByTestId('editor').locator('.view-line').first().click();
@@ -761,7 +762,9 @@ test('project actions leave a gap above the tablet view switch', async ({ page }
     await page.setViewportSize({ width, height: 760 });
     const view = (await page.getByRole('group', { name: 'Workspace view' }).boundingBox())!;
     const action = (await save.boundingBox())!;
-    expect.soft(view.y - action.y - action.height).toBeGreaterThanOrEqual(width === 720 ? 4 : 6);
+    const work = (await page.locator('.rf-shell').boundingBox())!;
+    expect.soft(action.y + action.height).toBeLessThanOrEqual(work.y);
+    expect.soft(view.y).toBeGreaterThanOrEqual(work.y + work.height);
     const live = (await page.locator('.rf-livepill').boundingBox())!;
     expect.soft(live.x - action.x - action.width).toBeGreaterThanOrEqual(12);
   }
