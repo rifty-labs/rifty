@@ -18,7 +18,7 @@ test('the last editor stays visible when the tab font arrives after layout', asy
   const ready = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/fonts/inter.woff2', async (route) => {
+  await page.route(/\/fonts\/(?:inter|open-sans)\.woff2$/, async (route) => {
     await ready;
     await route.continue();
   });
@@ -733,7 +733,7 @@ test('compact file glyphs stay separate from labels and the new tab action names
     await page.setViewportSize({ width, height: 760 });
     const icon = await bounds(entry.locator('.rf-file-glyph'));
     const name = await bounds(entry.locator('.rf-tab__label'));
-    expect.soft(Math.max(name.left - icon.right, name.top - icon.bottom)).toBeGreaterThanOrEqual(5);
+    expect.soft(name.left - icon.right).toBeGreaterThanOrEqual(5);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
       expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);

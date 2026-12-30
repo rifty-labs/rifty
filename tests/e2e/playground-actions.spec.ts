@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
-  holdChatImport,
+  holdPanelImport,
   openShellTerminal,
   runTerminalLine,
 } from './helpers/playground.ts';
@@ -481,8 +481,10 @@ test('the small workspace toolbar frees code space and offers Split by choice at
     await expect(preview).toBeInViewport({ ratio: 0.99 });
     await expect
       .poll(() => editor.evaluate((el) => el.clientWidth))
-      .toBeGreaterThanOrEqual(width < 800 ? 399 : 475);
-    expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(320);
+      .toBeGreaterThanOrEqual(width < 800 ? 447 : 475);
+    const viewport = await heading.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
+    expect(viewport).toBeGreaterThanOrEqual(320);
+    expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(viewport * 0.85);
   }
   expect(await initial.evaluate((el) => el.isConnected)).toBe(true);
 });
@@ -780,7 +782,7 @@ test('opening a pane sends typing to its input and settings return to the draft'
 });
 
 test('a delayed chat import leaves focus with a user who moved back to code', async ({ page }) => {
-  const release = await holdChatImport(page);
+  const release = await holdPanelImport(page, 'chat');
   try {
     await bootProjectFiles(page);
     await page.getByRole('button', { name: '+chat', exact: true }).click();

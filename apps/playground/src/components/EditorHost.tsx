@@ -154,6 +154,7 @@ export function EditorHost(props: EditorHostProps) {
     const metrics = (): monaco.editor.IEditorOptions => ({
       fontSize: 14,
       lineHeight: lineHeight(),
+      lineNumbersMinChars: props.narrowSplit ? 2 : 3,
       lineDecorationsWidth: props.compact ? 4 : 10,
       scrollbar: { verticalScrollbarSize: props.compact ? 8 : 10, horizontalScrollbarSize: 10 },
       padding: { top: inset(), bottom: inset() },
@@ -165,7 +166,6 @@ export function EditorHost(props: EditorHostProps) {
       minimap: { enabled: false },
       ...metrics(),
       fontFamily: MONO_FONT_STACK,
-      lineNumbersMinChars: 3,
       fontLigatures: true,
       wordWrap: 'on',
       wrappingIndent: 'indent',
@@ -209,9 +209,11 @@ export function EditorHost(props: EditorHostProps) {
     core.registerHydratedApi(() => {
       props.registerApi(core.api);
     });
-    // A lazy editor must not take focus back from another control.
+    // A click on Editor or Split can focus the pane before Monaco mounts.
     queueMicrotask(() => {
-      if (document.activeElement === document.body && container?.checkVisibility())
+      if (!container?.isConnected || !container.checkVisibility()) return;
+      const focused = document.activeElement;
+      if (focused === document.body || focused === container.closest('#rf-editor'))
         core.api.focus();
     });
 

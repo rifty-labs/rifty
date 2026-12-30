@@ -4,6 +4,24 @@
 @import "./console-tabs.css";
 
 @font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 800;
+  font-stretch: 75% 100%;
+  src: url("/fonts/open-sans.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 800;
+  font-stretch: 75% 100%;
+  src: url("/fonts/open-sans-cyr.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
   font-family: "Inter";
   src: url("/fonts/inter.woff2") format("woff2");
   font-weight: 100 900;
@@ -964,14 +982,14 @@ body {
   cursor: not-allowed;
 }
 .rf-scm__group {
-  padding: 8px 0 5px;
+  padding: 12px 0 9px;
   border-top: 1px solid var(--rf-line-inner);
 }
 .rf-scm__group-title {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin: 0 0 5px;
+  margin: 0 0 8px;
   color: var(--rf-text-dim);
   font: 560 13px / 18px var(--rf-font-sans);
 }
@@ -991,6 +1009,7 @@ body {
 }
 .rf-scm__rows {
   display: grid;
+  row-gap: 6px;
   container-type: inline-size;
 }
 .rf-scm__row {
@@ -1805,7 +1824,9 @@ body {
   container-type: size;
 }
 .rf-terminal-modehint__label {
-  display: block;
+  display: flex;
+  gap: 4px;
+  align-items: center;
   color: var(--rf-text);
   font-weight: 600;
 }
@@ -1821,10 +1842,7 @@ body {
 }
 .rf-terminal-modehint__body strong {
   font: 450 17px / 1 var(--rf-font-sans);
-  color: var(--rf-text-dim);
-  background: var(--rf-hover);
-  padding-inline: 3px;
-  border-radius: 4px;
+  color: var(--rf-text);
   vertical-align: -1px;
 }
 .rf-terminal-find {
@@ -2404,13 +2422,11 @@ button.rf-status__item:disabled {
   align-items: center;
   vertical-align: middle;
   gap: 5px;
-  padding: 0 7px;
+  padding: 0 2px;
   height: 22px;
   border-radius: var(--rf-r-xs);
   font-weight: 550;
-  color: var(--rf-text-faint);
-  background: var(--rf-hover);
-  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
+  color: inherit;
 }
 .rf-status__export span span {
   margin-left: 4px;
@@ -2418,6 +2434,9 @@ button.rf-status__item:disabled {
 }
 .rf-status__export:enabled strong {
   color: var(--rf-text);
+  padding-inline: 7px;
+  background: var(--rf-hover);
+  box-shadow: inset 0 0 0 1px var(--rf-line-strong);
 }
 .rf-status__export:enabled svg {
   color: var(--rf-accent);
@@ -3265,6 +3284,8 @@ button.rf-status__item:disabled {
   grid-area: 1 / 2 / 3 / 3;
   font: 450 12.5px / 18px var(--rf-font-sans);
   color: var(--rf-text-faint);
+  border-left: 1px solid var(--rf-line-strong);
+  padding-left: 18px;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
@@ -3276,8 +3297,7 @@ button.rf-status__item:disabled {
   gap: 6px;
 }
 .rf-pcard__store {
-  color: var(--rf-text-dim);
-  font: 500 12px / 18px var(--rf-font-mono);
+  color: inherit;
 }
 .rf-pcard__menu {
   position: absolute;
@@ -3412,6 +3432,7 @@ button.rf-status__item:disabled {
     margin: 5px 0 0 54px;
   }
   .rf-pcard__foot {
+    border: 0;
     grid-area: 3 / 1;
     margin-right: 0;
     padding-left: 54px;

@@ -175,7 +175,7 @@
 }
 @container (min-width: 466px) and (max-width: 699px) {
   .rf-tabsbar > .rf-tabs__actions:last-child {
-    margin-left: 0;
+    margin-left: 3px;
     padding-left: 8px;
     margin-right: 10px;
     box-shadow: none;
@@ -202,102 +202,51 @@
   }
 }
 
-/* Compact tabs put the name below a separate 24px row for the glyph
-   and Close. Use the space in the actual strip, not the outer window. */
-@container (max-width: 680px) {
-  .rf-tabs:has(> :nth-child(5)) .rf-tab {
-    padding-inline: 8px 4px;
+/* Width axis follows the actual tab strip. Reserve ~53px per file for
+   the type icon, gaps and a 24px Close target. Never condense the code. */
+@container (max-width: 700px) {
+  .rf-tabs:has(> :nth-child(4)) .rf-tab {
+    --rf-tab-width: clamp(75%, (100cqi - 222px) / 3.26px * 1%, 100%);
+    min-width: 0;
+    padding-inline: 6px 0;
     gap: 5px;
+    & .rf-tab__label {
+      font-family: "Open Sans", var(--rf-font-sans);
+      font-weight: 495;
+      font-stretch: var(--rf-tab-width);
+      text-rendering: geometricPrecision;
+      padding: 0;
+    }
+    & .rf-file-glyph {
+      width: 14px;
+    }
     & .rf-tab__close {
-      width: 16px;
+      margin-left: -1px;
+      width: 24px;
     }
   }
+  .rf-tabs:has(> :nth-child(5)) .rf-tab {
+    --rf-tab-width: clamp(75%, (100cqi - 275px) / 4.08px * 1%, 100%);
+    flex-grow: 1;
+    justify-content: center;
+  }
 }
-@container (max-width: 592px) {
+@container (min-width: 580px) and (max-width: 700px) {
+  .rf-tabs:has(> :nth-child(4):last-child) .rf-tab {
+    padding-inline: 10px 4px;
+    gap: 6px;
+  }
+}
+@container (max-width: 579px) {
   .rf-tabs:has(> :nth-child(4)) .rf-tab {
     flex-grow: 1;
     justify-content: center;
-    padding-inline: 8px 4px;
-    gap: 5px;
-    font-variation-settings: "opsz" 18;
-    & .rf-tab__close {
-      width: 16px;
-    }
   }
 }
-@container (max-width: 640px) {
-  .rf-tabs:has(> :nth-child(4)) .rf-tab {
-    min-width: min(90px, 100%);
-    grid-template-columns: 16px minmax(0, 1fr) 20px;
-    grid-template-rows: 24px 16px;
-    justify-items: start;
-    align-content: start;
-    & .rf-file-glyph {
-      grid-area: 1 / 1;
-      margin-bottom: 2px;
-    }
-    & .rf-tab__label {
-      grid-area: 2 / 1 / 3 / -1;
-      line-height: 16px;
-      padding: 0;
-    }
-    & .rf-tab__close {
-      grid-area: 1 / 3;
-    }
-    & .rf-tab__dot {
-      top: 9px;
-      left: calc(var(--rf-tab-inset) + 18px);
-    }
-    & .rf-tab__persistence-risk {
-      grid-area: 1 / 2;
-    }
+@container (max-width: 459px) {
+  .rf-tabs:not([data-rows]):has(> :nth-child(4)) .rf-tab__label {
+    font-size: 12.5px;
   }
-}
-@container (max-width: 640px) {
-  .rf-tabs:has(> :nth-child(5)) .rf-tab {
-    --rf-tab-inset: 11px;
-    display: grid;
-    flex-grow: 1;
-    gap: 0;
-    padding-inline: var(--rf-tab-inset);
-    font-variation-settings: normal;
-    border-right: 1px solid var(--rf-divider);
-    &::before {
-      display: none;
-    }
-    & .rf-tab__close {
-      width: 24px;
-      margin-left: -1px;
-    }
-    & .rf-tab__persistence-risk {
-      margin-left: 10px;
-    }
-  }
-}
-@container (max-width: 550px) {
-  .rf-tabs:has(> :nth-child(4)) .rf-tab {
-    --rf-tab-inset: 11px;
-    display: grid;
-    flex-grow: 1;
-    gap: 0;
-    padding-inline: var(--rf-tab-inset);
-    font-variation-settings: normal;
-    border-right: 1px solid var(--rf-divider);
-    &::before {
-      display: none;
-    }
-    & .rf-tab__close {
-      width: 24px;
-      margin-left: -1px;
-    }
-    & .rf-tab__persistence-risk {
-      margin-left: 10px;
-    }
-  }
-}
-.rf-editorarea[data-full-width-console="true"] .rf-tabs:has(> :nth-child(4)) .rf-tab {
-  --rf-tab-inset: 7px;
-  min-width: 0;
 }
 
 .rf-tab + .rf-tab::before {
@@ -316,6 +265,10 @@
   container-type: inline-size;
   padding-left: 0;
   gap: 2px;
+}
+.rf-editorarea[data-full-width-console="true"] .rf-preview__chrome {
+  padding-right: 5px;
+  gap: 1px;
 }
 .rf-preview__address {
   display: flex;
@@ -361,6 +314,18 @@
   }
   .rf-preview__address .rf-switcher {
     gap: 4px;
+  }
+}
+@container (max-width: 319px) {
+  .rf-preview__address {
+    padding-inline: 6px 1px;
+  }
+  .rf-preview__address .rf-switcher {
+    padding: 0;
+    gap: 2px;
+  }
+  .rf-preview__address .rf-preview__status {
+    margin-right: 2px;
   }
 }
 @container (max-width: 258px) {
@@ -420,11 +385,20 @@
 .rf-preview__status[data-phase="live"] {
   color: var(--rf-text-faint);
 }
-.rf-preview__status[data-phase="live"] .rf-preview__status-label {
+/* Startup and failure messages are also visible in the page itself. */
+.rf-preview__status-label {
   position: absolute;
   width: 1px;
   height: 1px;
   clip-path: inset(50%);
+}
+@container (min-width: 520px) {
+  .rf-preview__status:not([data-phase="live"]) .rf-preview__status-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
 }
 .rf-preview__status[data-phase="starting"] {
   color: var(--rf-warn);
@@ -436,12 +410,29 @@
 .rf-preview__chrome > .rf-iconbtn span {
   display: none;
 }
+@container (min-width: 312px) and (max-width: 449px) {
+  .rf-preview__chrome > .rf-iconbtn[aria-label="Copy preview URL"] {
+    display: flex;
+    gap: 4px;
+    width: auto;
+    padding-inline: 5px;
+    font: 500 12px / 18px var(--rf-font-sans);
+    & > span {
+      display: inline;
+    }
+  }
+}
+@container (min-width: 350px) {
+  .rf-preview__chrome > .rf-iconbtn span span {
+    display: inline;
+  }
+}
 @container (min-width: 450px) {
   .rf-preview__chrome > .rf-iconbtn {
     display: flex;
-    gap: 6px;
+    gap: 5px;
     width: auto;
-    padding-inline: 8px;
+    padding-inline: 5px;
     font: 500 12px / 18px var(--rf-font-sans);
   }
   .rf-preview__chrome > .rf-iconbtn span {

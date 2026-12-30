@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
-  holdChatImport,
+  expectWholeTabLabels,
+  holdPanelImport,
   openShellTerminal,
   runTerminalLine,
 } from './helpers/playground.ts';
@@ -26,6 +27,10 @@ test('shell help names the New terminal action and fits alongside the running pa
     await expect
       .soft(body.getByText('New terminal', { exact: true }))
       .toBeVisible({ timeout: 600 });
+    await expect
+      .soft(body.getByText('New terminal', { exact: true }).locator('svg'))
+      .toBeVisible({ timeout: 600 });
+    await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
     await expect(body).toBeInViewport({ ratio: 0.99 });
     expect.soft(await body.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1);
     await trigger.press('Escape');
@@ -291,6 +296,14 @@ test('narrow Split keeps the source readable after a change and exposes the whol
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('// Project overview\n');
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const lines = editor.locator('.view-line');
+  for (const text of [
+    "const app = document.getElementById('app');",
+    "throw new Error('Missing #app root');",
+    'const fileItems = formatFileList(project.files)',
+  ]) {
+    await expect.soft(lines.filter({ hasText: text })).toBeVisible({ timeout: 1000 });
+  }
   const visibleLine = async (n: number) =>
     editor.locator('.line-numbers').evaluateAll((rows, number) => {
       const row = rows.find((item) => item.textContent === String(number));
@@ -302,14 +315,14 @@ test('narrow Split keeps the source readable after a change and exposes the whol
     }, n);
   await expect
     .configure({ soft: true })
-    .poll(() => visibleLine(15), { timeout: 1000 })
+    .poll(() => visibleLine(18), { timeout: 1000 })
     .toBe(true);
   const handle = page.getByRole('separator', { name: 'Resize console' });
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   await expect
     .configure({ soft: true })
-    .poll(() => visibleLine(12), { timeout: 1000 })
+    .poll(() => visibleLine(14), { timeout: 1000 })
     .toBe(true);
   await handle.press('Enter');
   await page.getByRole('button', { name: 'Show editor', exact: true }).click();
@@ -331,6 +344,8 @@ test('compact Split keeps the files, server and all preview actions on a single 
   for (const width of [720, 779, 799, 800, 1024, 1280]) {
     await page.setViewportSize({ width, height: 760 });
     if (width >= 1024) await page.getByRole('separator', { name: 'Resize preview' }).press('End');
+    await tabs.first().focus();
+    await page.evaluate(() => document.fonts.ready);
     const cells = await tabs.evaluateAll((items) =>
       items.map((item) => {
         const cell = item.getBoundingClientRect();
@@ -345,8 +360,9 @@ test('compact Split keeps the files, server and all preview actions on a single 
           tracking: getComputedStyle(label).letterSpacing,
           clipped: label.scrollWidth - label.clientWidth,
           start: text.left - cell.left,
-          gap: text.top - close.bottom,
-          markGap: text.top - item.querySelector('button path')!.getBoundingClientRect().bottom,
+          nameCenter: text.top + text.height / 2,
+          gap: close.left - text.right,
+          markGap: item.querySelector('button path')!.getBoundingClientRect().left - text.right,
           target: close.width,
           close: close.height,
         };
@@ -362,15 +378,14 @@ test('compact Split keeps the files, server and all preview actions on a single 
       expect.soft(cell.tracking).toBe('normal');
       expect.soft(cell.clipped).toBe(0);
       expect.soft(cell.start).toBeGreaterThanOrEqual(6);
-      expect.soft(cell.gap).toBeGreaterThanOrEqual(0);
-      expect.soft(cell.markGap).toBeGreaterThanOrEqual(6);
+      expect.soft(cell.nameCenter).toBeCloseTo(baseline, 0);
+      expect.soft(cell.gap).toBeGreaterThanOrEqual(4);
+      expect.soft(cell.markGap).toBeGreaterThanOrEqual(10);
       expect.soft(cell.target).toBeGreaterThanOrEqual(24);
       expect.soft(cell.close).toBeGreaterThanOrEqual(24);
     }
     const strip = page.getByRole('tablist', { name: 'Open editors' });
-    const frame = await strip.screenshot();
-    const full = await strip.screenshot({ style: '.rf-tab__label {overflow:visible;}' });
-    expect.soft(frame.equals(full), String(width)).toBe(true);
+    await expectWholeTabLabels(strip, width);
     if (width <= 800) {
       const share = page.getByRole('button', { name: 'Share', exact: true });
       expect.soft((await share.boundingBox())!.y).toBeGreaterThanOrEqual(4);
@@ -382,6 +397,8 @@ test('compact Split keeps the files, server and all preview actions on a single 
     expect.soft(accent).toContain('rgb(199, 240, 90)');
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
       const action = preview.getByRole('button', { name });
+      if (name === 'Copy preview URL' && width >= 779)
+        expect.soft(await action.innerText()).toContain('Copy');
       const box = (await action.boundingBox())!;
       await expect(action).toHaveAttribute('title', name);
       await expect(action.locator('svg')).toBeVisible();
@@ -389,6 +406,40 @@ test('compact Split keeps the files, server and all preview actions on a single 
       expect.soft(box.height).toBeGreaterThanOrEqual(28);
     }
   }
+});
+
+test('manual Split fits a phone viewport beside the code and Preview restores its natural scale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const preview = page.getByTestId('preview');
+  const frame = preview.locator('iframe');
+  const title = frame.contentFrame().getByRole('heading', { name: 'Workspace anatomy' });
+  const split = page.getByRole('button', { name: 'Split editor and preview' });
+  await split.click();
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  const original = await title.elementHandle();
+  const viewport = () => title.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
+  for (const width of [720, 735, 749, 767, 768, 799]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.poll(viewport).toBe(320);
+    const fraction = (await frame.boundingBox())!.width / 320;
+    expect.soft(fraction).toBeGreaterThanOrEqual(0.85);
+    expect.soft(fraction).toBeLessThanOrEqual(1);
+    const scale = preview.locator('.rf-preview__scale');
+    if (width < 768) {
+      await expect.soft(scale).toHaveText(`${Math.floor(fraction * 100)}%`, { timeout: 600 });
+      await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
+    } else await expect(scale).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.getByRole('button', { name: 'Show preview' }).click();
+  await expect.poll(viewport).toBe(720);
+  await expect(preview.locator('.rf-preview__scale')).toHaveCount(0);
+  await split.click();
+  await expect.poll(viewport).toBe(320);
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true);
 });
 
 test('the shared toolbar keeps four files and the selected five-digit port in view', async ({
@@ -409,11 +460,14 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
   await expect(body).toHaveText('second', { timeout: 30_000 });
   const last = page.getByRole('tab', { name: /^workspace\.css/ });
   const host = page.locator('.rf-preview__host');
-  for (const width of [720, 755, 799, 800]) {
+  // Include the points where Copy gains its label and the buttons grow.
+  for (const width of [720, 755, 799, 800, 981, 1006, 1007, 1008, 1110, 1440]) {
     await page.setViewportSize({ width, height: 760 });
     await expect.soft(last).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     expect.soft(await host.innerText()).toBe('localhost:30005');
-    expect.soft(await host.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect
+      .soft(await host.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+      .toBe(0);
     const file = (await last.boundingBox())!;
     const source = (await page.getByTestId('editor').boundingBox())!;
     expect.soft(file.x + file.width).toBeLessThanOrEqual(source.x + source.width);
@@ -552,7 +606,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
   await page.getByRole('tab', { name: 'GIT', exact: true }).click();
   await aligned();
   const chat = page.getByTestId('ai-panel');
-  const release = await holdChatImport(page);
+  const release = await holdPanelImport(page, 'chat');
   try {
     await page.getByRole('button', { name: '+chat', exact: true }).click();
     await page.getByRole('button', { name: 'Split editor and preview', exact: true }).click();
@@ -582,5 +636,30 @@ test('the locked Export command and its explanation are visually distinct', asyn
   const edge = (await label.boundingBox())!;
   expect((await condition.boundingBox())!.x - edge.x - edge.width).toBeGreaterThanOrEqual(4);
   await expect(label.locator('svg')).toBeVisible();
-  await expect(label).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect.soft(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
+  await expect.soft(label).toHaveCSS('box-shadow', 'none', { timeout: 500 });
 });
+
+for (const moveAway of [false, true]) {
+  test(`a Split click before the editor loads ${moveAway ? 'respects later focus' : 'focuses the code'}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 720, height: 760 });
+    const release = await holdPanelImport(page, 'editor');
+    const editor = page.getByTestId('editor').locator('textarea.inputarea').first();
+    const preview = page.getByRole('combobox', { name: 'Preview server' });
+    try {
+      await bootProjectFiles(page);
+      await page.getByRole('button', { name: 'Split editor and preview' }).click();
+      await expect(editor).not.toBeAttached();
+      if (moveAway) {
+        await expect(preview).toBeVisible({ timeout: 60_000 });
+        await preview.focus();
+      }
+    } finally {
+      release();
+    }
+    await expect(editor).toBeAttached({ timeout: 60_000 });
+    await expect(moveAway ? preview : editor).toBeFocused({ timeout: 1500 });
+  });
+}

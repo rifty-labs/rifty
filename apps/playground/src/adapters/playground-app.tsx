@@ -63,8 +63,7 @@ import { scratchDisplayName } from '../glue/project-display-name.ts';
 import type { ActiveId } from '../glue/project-index.ts';
 import { withProjectOpenProgress } from '../glue/project-open-progress.ts';
 import type { ScmResourceRow } from '../glue/scm-status.ts';
-import type { StarterGroup } from '../glue/starter.ts';
-import { starterById } from '../glue/starter.ts';
+import { type StarterGroup, starterById } from '../glue/starter.ts';
 import { pathFromTerminalFileLink } from '../glue/terminal-links.ts';
 import type { TerminalPersistence } from '../glue/terminal-persistence.ts';
 import { createTsDiagnosticsSync } from '../glue/ts-diagnostics-sync.ts';
@@ -271,9 +270,7 @@ export function App(props: AppProps) {
     toastTimer = setTimeout(() => setToast(null), tone === 'success' ? 2200 : 4200);
   }
 
-  function flashError(message: string): void {
-    flashToast(message, 'error');
-  }
+  const flashError = (message: string) => flashToast(message, 'error');
 
   function currentRuntime(): PlaygroundAppRuntime {
     if (runtime === null) throw new Error('Playground Workbench is not ready');
@@ -1550,7 +1547,10 @@ export function App(props: AppProps) {
         views={
           hasPreview() &&
           layout.mode() !== 'terminal' && (
-            <WorkspaceViews layout={layout} focusEditor={() => editorApi?.focus()} />
+            <WorkspaceViews
+              layout={layout}
+              focusEditor={() => (editorApi ?? document.getElementById('rf-editor'))?.focus()}
+            />
           )
         }
         launcherOpen={store.launcherOpen()}
@@ -1668,6 +1668,7 @@ export function App(props: AppProps) {
           }
           preview={
             <PreviewPanel
+              scale={layout.geometry().previewScale}
               initialPort={previewPorts()[0]?.port}
               onOpenTab={openPreviewTab}
               onNotify={flashToast}

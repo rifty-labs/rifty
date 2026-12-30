@@ -85,7 +85,11 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     // Reserve one strip of tabs before growing the page beyond phone width.
     const fitted = clampSize(available - 600, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
-    const preview = Math.min(previewW() ?? fitted, maxPreview);
+    // Fit a phone viewport in manual Split while leaving space for a 50-column editor.
+    const phone = LAYOUT_BOUNDS.previewW[0];
+    const preview = fullWidthConsole
+      ? Math.min(phone, available - 447)
+      : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
@@ -100,6 +104,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       maxConsole,
       defaultConsole,
       preview,
+      previewScale: Math.min(1, preview / phone),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
       optionalSplit,

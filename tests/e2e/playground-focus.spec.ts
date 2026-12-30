@@ -2,6 +2,7 @@ import { type Locator, expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
   expectFileTabClearance,
+  expectWholeTabLabels,
   openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
@@ -293,8 +294,9 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
     expect(result.y).toEqual((await list.boundingBox())!.y);
     expect(result.y + result.height).toBeLessThanOrEqual(output.y);
     expect(result.x).toBeGreaterThanOrEqual(source.x + source.width);
-    expect(result.width).toBeGreaterThanOrEqual(320);
-    expect(source.width).toBeGreaterThanOrEqual(399);
+    expect(result.width).toBeGreaterThanOrEqual(272);
+    expect(await frame.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(320);
+    expect(source.width).toBeGreaterThanOrEqual(447);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
     expect.soft(picker.x + picker.width).toBeLessThanOrEqual(source.x + source.width);
@@ -552,11 +554,11 @@ test('compact tabs retain file types and space on either side of the filename', 
   for (const width of [1280, 1024, 800, 620]) {
     await page.setViewportSize({ width, height: 768 });
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+    await tabs.first().focus();
+    await page.evaluate(() => document.fonts.ready);
     // A glyph can overhang its advance even when scrollWidth equals clientWidth.
     const strip = page.getByRole('tablist', { name: 'Open editors' });
-    const rendered = await strip.screenshot();
-    const unclipped = await strip.screenshot({ style: '.rf-tab__label { overflow: visible; }' });
-    expect.soft(rendered.equals(unclipped), `whole glyphs at ${width}px`).toBe(true);
+    await expectWholeTabLabels(strip, width);
     for (const tab of await tabs.all()) {
       const glyph = tab.locator('.rf-file-glyph');
       await expect.soft(glyph).toBeVisible({ timeout: 250 });
@@ -748,15 +750,15 @@ test('the footer states the export prerequisite once and keeps the storage warni
   const exportStatus = footer.getByRole('button', { name: 'Export when stopped', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 60000 });
   expect.soft(await exportStatus.innerText()).toBe('Export when stopped');
-  await expect
-    .soft(exportStatus.getByText('Export', { exact: true }))
-    .not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
+  const label = footer.locator('.rf-status__export strong');
+  await expect.soft(label).toHaveCSS('box-shadow', 'none', { timeout: 1000 });
   await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,
   );
   await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(footer.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+  await expect.soft(label).not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
 });
 
 test('the global reset stays with its warning and outside the active project menu', async ({

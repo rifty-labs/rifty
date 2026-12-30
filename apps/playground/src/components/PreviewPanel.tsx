@@ -67,6 +67,7 @@ type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 export function PreviewPanel(props: {
   initialPort?: number;
+  scale?: number;
   onOpenTab?: (url: string) => void;
   /** Toast bridge for copy-URL feedback. */
   onNotify?: (message: string, tone: 'error' | 'success') => void;
@@ -294,7 +295,7 @@ export function PreviewPanel(props: {
               </select>
               <Icon name="chevron-down" size={16} />
             </span>
-            <PhasePill phase={phase} />
+            <PhasePill phase={phase} scale={props.scale} />
           </Show>
         </div>
         <Show when={selectedEntry() !== undefined}>
@@ -316,7 +317,9 @@ export function PreviewPanel(props: {
             onClick={() => void copyUrl()}
           >
             <Icon name="copy" size={16} />
-            <span>Copy URL</span>
+            <span>
+              Copy<span> URL</span>
+            </span>
           </button>
           <button
             type="button"
@@ -337,6 +340,7 @@ export function PreviewPanel(props: {
               <iframe
                 ref={frame}
                 class="rf-preview__frame"
+                style={{ zoom: props.scale }}
                 src="about:blank"
                 title={`Preview port ${String(selectedEntry()?.port)}`}
               />
@@ -388,7 +392,7 @@ export function PreviewPanel(props: {
   );
 }
 
-function PhasePill(props: { phase: Accessor<Phase> }) {
+function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
   const title = (): string =>
     props.phase() === 'live'
       ? 'Preview is live'
@@ -405,7 +409,11 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
       aria-label={title()}
     >
       <Show when={props.phase() === 'live'} fallback={<span class="rf-preview__status-dot" />}>
-        <Icon name="globe" size={15} />
+        <Show when={props.scale && props.scale < 1} fallback={<Icon name="globe" size={15} />}>
+          <span class="rf-preview__scale" title="Fitted preview. Select Preview for full size.">
+            {Math.floor(100 * (props.scale ?? 1))}%
+          </span>
+        </Show>
       </Show>
       <span class="rf-preview__status-label">
         {props.phase() === 'live' ? 'LIVE' : props.phase() === 'starting' ? 'Starting' : 'Offline'}
